@@ -104,3 +104,17 @@ def _enforce_test_timeout():
     yield
     signal.alarm(0)
     signal.signal(signal.SIGALRM, old)
+
+
+@pytest.fixture(autouse=True)
+def _forget_model_server_kinds():
+    """gateway.local_models remembers which server answers at an address: one test's fake must not
+    decide what another test's same address is (failed only when xdist put them in one worker)."""
+    try:
+        from gateway import local_models
+    except ImportError:
+        yield
+        return
+    local_models._kinds.clear()
+    yield
+    local_models._kinds.clear()

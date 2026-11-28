@@ -38,10 +38,10 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   ok(await mine.locator('.mx-quote').isVisible(), `${tag}: the reply shows a quote of the message it answers`);
   ok((await mine.innerText()).includes('answering that one') && !(await mine.innerText()).includes('> <'), `${tag}: no "> <name>" text in the reply`);
   ok(await bar.isHidden(), `${tag}: the strip goes once sent`);
-  // As Matrix writes a reply, so hermes tells the agent which message: "> <@user:server> the whole quote".
+  // "> Name: the whole quote", so hermes tells the agent which message. Never "> <@…>": mautrix strips that form.
   const sent = await page.evaluate(() => window.__mx.sent[window.__mx.sent.length - 1][1]);
-  ok(/^> <@[^>]+:[^>]+> /.test(sent.body) && sent.body.endsWith('\n\nanswering that one') && !sent.body.includes('…'),
-    `${tag}: sent with the author's Matrix id and the whole quote (${JSON.stringify(sent.body).slice(0, 80)})`);
+  ok(/^> [^<\n][^\n]*: /.test(sent.body) && sent.body.endsWith('\n\nanswering that one') && !sent.body.includes('…'),
+    `${tag}: sent with the author's name and the whole quote (${JSON.stringify(sent.body).slice(0, 80)})`);
   ok(sent['m.relates_to']?.['m.in_reply_to']?.event_id, `${tag}: and m.in_reply_to`);
   // A reply to the message just above (an agent marks every answer so) shows no quote: it would say nothing.
   await page.locator('.log .msg.user').last().click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);

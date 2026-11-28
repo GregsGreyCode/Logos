@@ -6,9 +6,11 @@ reach (``LOGOS_RENAME_URL``, policy rule ``agent_rename``), signed with the agen
 (``LOGOS_RENAME_TOKEN``). Logos checks the name and asks the person to confirm (Notifications and a
 phone alert); nothing is renamed before they tap Confirm (gateway/agent_rename.py).
 
-A ``pre_llm_call`` hook tells the agent its new name on its next turns: Logos leaves
-``/opt/data/logos-name.json`` in its home once the person answers. Without it a conversation started
-before the rename would still go by the instructions it started with.
+A ``pre_llm_call`` hook tells the agent its new name once in each conversation that started before
+the rename: Logos leaves ``/opt/data/logos-name.json`` in its home once the person answers. Without it
+such a conversation would still go by the instructions it started with. Once per conversation, not on
+every turn (28 Nov: told on every message, Mira kept talking about her name instead of the question).
+A conversation started after the rename has the new name in its instructions and is not told.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ from typing import Optional
 logger = logging.getLogger("logos.rename")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 NOTE = "logos-name.json"
+TOLD = "logos-name-told.json"      # {"ts": <the note's ts>, "sessions": [conversations already told]}
 RENAMED_NOTE_S = 3 * 86400         # long enough for every conversation to start again with the new SOUL.md
 DECLINED_NOTE_S = 86400
 TOKEN_ENV, URL_ENV, AGENT_ENV = "LOGOS_RENAME_TOKEN", "LOGOS_RENAME_URL", "LOGOS_AGENT_NAME"
@@ -104,7 +107,44 @@ def _read_note(home: str = HOME) -> Optional[dict]:
         return None
 
 
-def note(now: Optional[float] = None, home: str = HOME, **_) -> Optional[dict]:
+def _told(home: str, ts) -> list:
+    try:
+        with open(os.path.join(home, TOLD), encoding="utf-8") as f:
+            data = json.load(f)
+        return list(data.get("sessions") or []) if data.get("ts") == ts else []
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _mark_told(home: str, ts, session_id: str) -> None:
+    sessions = (_told(home, ts) + [session_id])[-200:]
+    try:
+        tmp = os.path.join(home, TOLD + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"ts": ts, "sessions": sessions}, f)
+        os.replace(tmp, os.path.join(home, TOLD))
+    except OSError:
+        pass
+
+
+def note(now: Optional[float] = None, home: str = HOME, session_id: str = "",
+         is_first_turn: bool = False, **_) -> Optional[dict]:
+    out = _note(now, home)
+    if not out:
+        return None
+    renamed = out.pop("_renamed", False)
+    if not session_id:
+        return out
+    ts = (_read_note(home) or {}).get("ts")
+    if session_id in _told(home, ts):
+        return None
+    _mark_told(home, ts, session_id)
+    if is_first_turn and renamed:
+        return None      # a new conversation: its instructions already carry the new name
+    return out
+
+
+def _note(now: Optional[float], home: str) -> Optional[dict]:
     data = _read_note(home)
     if not data:
         return None
@@ -120,7 +160,7 @@ def note(now: Optional[float] = None, home: str = HOME, **_) -> Optional[dict]:
         new_sp, old_sp = data.get("speaker_name") or "", data.get("old_speaker_name") or ""
         if new_sp and new_sp != old_sp:
             text += f' At the house speaker you now wake to "Hey {new_sp}"' + (f'; "Hey {old_sp}" no longer works.' if old_sp else ".")
-        return {"context": text}
+        return {"context": text, "_renamed": True}
     if data.get("state") == "declined" and 0 <= age < DECLINED_NOTE_S:
         return {"context": (f"Note from Logos: your person chose Not now for the name {data.get('asked')}. "
                             f"You are still {data.get('display_name')}. Do not ask again unless they bring it up.")}

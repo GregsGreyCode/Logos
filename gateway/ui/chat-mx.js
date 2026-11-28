@@ -859,10 +859,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // A voice message carries its length and shape beside the words (agents ignore it; Element X shows plain text).
     const extra = spoken && spoken.seconds > 0 ? { 'org.logos.voice': { seconds: spoken.seconds, wave: spoken.wave || [] } } : {};
     const quoting = replyTo;
-    // The quote as Matrix writes it, "> <@user:server> …" line by line: hermes reads the author and the whole quote
-    // from it and tells the agent "[Replying to your previous message: …]" (28 Nov: with a name and a cut quote,
-    // Mira could not tell what "this" was).
-    const fallback = (q) => (q.full || q.text).split('\n').map((l, i) => `> ${i ? '' : `<${q.sender}> `}${l}`).join('\n');
+    // The whole quote, "> Name: …" line by line: hermes reads it and tells the agent "[Replying to: "Name: …"]"
+    // (28 Nov: with a cut quote Mira could not tell what "this" was). Not Matrix's "> <@user:server> …": the
+    // Matrix library inside hermes (mautrix) strips that form before hermes sees it, so the agent got no quote.
+    const fallback = (q) => (q.full || q.text).split('\n').map((l, i) => `> ${i ? '' : `${q.name || 'Someone'}: `}${l}`).join('\n');
     if (quoting) {
       extra['m.relates_to'] = { 'm.in_reply_to': { event_id: quoting.id } };
       text = `${fallback(quoting)}\n\n${text}`;

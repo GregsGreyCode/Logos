@@ -111,7 +111,7 @@ def test_unload_never_touches_the_agents_model():
     with pytest.raises(ValueError):
         ms.unload(lm, BASE, QWEN + ":2", [QWEN])
     ms.unload(lm, BASE, "google/gemma-4-31b", [QWEN])
-    assert lm.calls == [("/api/v1/models/unload", {"instance_id": "google/gemma-4-31b"})]
+    assert [c for c in lm.calls if c[0] != "/running"] == [("/api/v1/models/unload", {"instance_id": "google/gemma-4-31b"})]
 
 
 def test_each_servers_gpu_is_remembered(tmp_path):

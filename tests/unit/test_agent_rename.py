@@ -452,6 +452,19 @@ def test_plugin_tells_the_agent_its_new_name(tmp_path):
     assert p.note(home=str(tmp_path)) is None
 
 
+def test_plugin_tells_the_new_name_once_per_conversation(tmp_path):
+    p = plugin()
+    (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 1000, "display_name": "Nova"}))
+    assert "your name is now Nova" in p.note(now=1100, home=str(tmp_path), session_id="s1")["context"]
+    assert p.note(now=1200, home=str(tmp_path), session_id="s1") is None       # not on every turn
+    assert p.note(now=1200, home=str(tmp_path), session_id="s2")["context"]    # another old conversation
+    # A conversation started after the rename already has the new name in its instructions.
+    assert p.note(now=1200, home=str(tmp_path), session_id="s3", is_first_turn=True) is None
+    # A later rename is told again.
+    (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 2000, "display_name": "Mira"}))
+    assert "your name is now Mira" in p.note(now=2100, home=str(tmp_path), session_id="s1")["context"]
+
+
 def test_matrix_name_is_set_with_the_agents_own_login():
     calls = []
 

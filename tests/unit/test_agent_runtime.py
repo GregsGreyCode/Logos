@@ -450,7 +450,8 @@ class TestEnsureModel:
     def test_loads_when_missing(self, repo, capsys):
         runner = FakeRunner()
         rt(repo, runner).ensure_model(self.MODEL)
-        url, data, headers, timeout = runner.http_calls[1]
+        calls = [c for c in runner.http_calls if not c[0].endswith("/running")]   # the server-kind probe
+        url, data, headers, timeout = calls[1]
         assert url == "http://10.0.0.5:1234/api/v1/models/load"
         assert json.loads(data) == {"model": "some/model", "context_length": 65536}
         assert headers == {"Content-Type": "application/json"} and timeout == 600
