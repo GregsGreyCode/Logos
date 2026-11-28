@@ -48,7 +48,8 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
       const room = hgt >= 900 ? 1 : 120;
       ok(k.y + k.height <= hgt + room, `${w} month: six weeks and the key fit the screen (${Math.round(k.y + k.height)} ≤ ${hgt}${room > 1 ? ' + ' + room : ''})`);
       ok(g.height >= hgt - 360, `${w} month: the grid uses the screen's height (${Math.round(g.height)} px)`);
-      const cut = await page.$$eval('.cal-pill', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+      // (a bar over several days writes its title across the bar, on purpose)
+      const cut = await page.$$eval('.cal-pill:not(.span)', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
       ok(cut === 0, `${w} month: no event name runs out of its cell sideways (${cut})`);
     }
     if (v === 'day' || v === 'list') {

@@ -123,6 +123,8 @@ def _cal_events():
           f'{D(1)} 08:00', f'{D(1)} 12:00', notes='Reference BX-40417. Call the office if nobody has turned up by 11:30.'),
         E('deborah', 'bere', "Deborah's birthday", D(3), D(4), repeats=True, read_only=True),
         E('bath', 'household', 'Weekend in Bath', D(5), D(7), location='Bath'),
+        # Several days, across a week's end (Béré, 28 Nov: one bar across them in the month).
+        E('guests', 'household', 'Jo staying', D(-2), D(5)),
         E('yoga', 'personal', 'Yoga', f'{D(-2)} 18:00', f'{D(-2)} 19:00'),
         E('dinner', 'personal', 'Team dinner', f'{D(9)} 19:30', f'{D(9)} 22:00'),
         E('flight', 'bere', 'Flight to Lyon', f'{D(12)} 07:10', f'{D(12)} 09:55', read_only=True),

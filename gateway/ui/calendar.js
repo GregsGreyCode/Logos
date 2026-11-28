@@ -294,8 +294,58 @@ export async function calendarView(root, rest, state) {
     const heads = Array.from({ length: 7 }, (_, i) => h('span', { class: 'cal-dow', 'aria-hidden': 'true' },
       add(a, i).toLocaleDateString([], { weekday: 'short' })));
     const cells = [];
-    for (let d = a; d <= b; d = add(d, 1)) {
+    // Events over several days are one bar across them (Béré, 28 Nov: "so it's clear when someone is travelling or
+    // friends are staying over"): each keeps one row ("lane") through a week, on top; the day's own events below.
+    const lanesOf = new Map();          // week start -> Map(event -> lane)
+    for (let w = a; w <= b; w = add(w, 7)) {
+      const lanes = new Map(), used = [];          // used[lane] = Set of days taken
+      const seen = new Set();
+      for (let i = 0; i < 7; i++) for (const e of map.get(iso(add(w, i))) || []) {
+        if (seen.has(e) || daysOf(e).length < 2) continue;
+        seen.add(e);
+      }
+      const spans = [...seen].sort((x, y) => String(x.start).localeCompare(String(y.start)) || daysOf(y).length - daysOf(x).length);
+      for (const e of spans) {
+        const days = daysOf(e);
+        let lane = 0;
+        while (used[lane] && days.some((k) => used[lane].has(k))) lane++;
+        (used[lane] ||= new Set()); days.forEach((k) => used[lane].add(k));
+        lanes.set(e, lane);
+      }
+      lanesOf.set(iso(w), lanes);
+    }
+    const SHOWN = 3;
+    const pillOf = (e, i, key, weekStart, col) => {
+      const days = daysOf(e), span = days.length > 1;
+      const first = key === days[0], last = key === days[days.length - 1];
+      const lead = first || key === weekStart;            // the title is written where the bar starts in a week
+      // How many days of this bar are in this week from here: its title may run across them.
+      const ahead = span ? Math.min(7 - col, days.filter((k) => k >= key).length) : 1;
+      const text = [e.all_day || span || !(timeOf(e.start) && String(e.start).slice(0, 10) === key) ? '' : [h('span', { class: 'cal-ev-time' }, timeOf(e.start)), ' '],
+        e.busy ? 'Busy' : e.title];
+      return h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}${span ? ' span' : ''}${span && first ? ' starts' : ''}${span && last ? ' ends' : ''}`,
+        'data-i': String(i), title: e.busy ? 'Busy' : e.title, style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'};--ahead:${ahead}` },
+        // (a space after the time, so a long title can go to the next line instead of out of the cell)
+        ...(span ? [h('span', { class: 'cal-span-text' }, lead ? (e.busy ? 'Busy' : e.title) : '\u00a0')] : text.flat()));
+    };
+    const chipsOf = (evs, key, weekStart, col) => {
+      const lanes = lanesOf.get(weekStart) || new Map();
+      const slots = [];
+      for (const e of evs) if (lanes.has(e)) slots[lanes.get(e)] = e;
+      const rest = evs.filter((e) => !lanes.has(e));
+      const out = [];
+      for (let l = 0; l < slots.length; l++) out.push(slots[l] || null);
+      for (const e of rest) { const gap = out.indexOf(null); if (gap >= 0) out[gap] = e; else out.push(e); }
+      const shown = out.slice(0, SHOWN);
+      while (shown.length && shown[shown.length - 1] === null) shown.pop();
+      const hiddenCount = evs.length - shown.filter(Boolean).length;
+      return [h('span', { class: 'cal-chips', 'aria-hidden': 'true' }, shown.map((e) => e ? pillOf(e, evs.indexOf(e), key, weekStart, col) : h('span', { class: 'cal-pill gap' }))),
+        hiddenCount > 0 ? h('span', { class: 'cal-more' }, `+${hiddenCount} more`) : null];
+    };
+    let n = 0;
+    for (let d = a; d <= b; d = add(d, 1), n++) {
       const key = iso(d), evs = map.get(key) || [];
+      const col = n % 7, weekStart = iso(add(d, -col));
       const words = dayWords(d);
       // A day is a cell, not a button, so it can hold its "+" (Greg, 28 Nov: on a desktop, a click on a day opens it, its
       // "+" adds an event on it). Enter or Space on it does what a click does.
@@ -305,14 +355,11 @@ export async function calendarView(root, rest, state) {
         'aria-current': key === today ? 'date' : null, 'aria-selected': String(key === selected) },
       h('span', { class: 'cal-num' }, String(d.getDate())),
       h('span', { class: 'cal-dots', 'aria-hidden': 'true' }, evs.slice(0, 4).map((e) => h('span', { class: `dot ${(pal[e.calendar] || {}).cls || ''}`, style: `background:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` }))),
-      h('span', { class: 'cal-chips', 'aria-hidden': 'true' }, evs.slice(0, 3).map((e, i) => h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}`, 'data-i': String(i), title: e.busy ? 'Busy' : e.title, style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` },
-        // (a space after the time, so a long title can go to the next line instead of out of the cell)
-        e.all_day || !(timeOf(e.start) && String(e.start).slice(0, 10) === key) ? '' : [h('span', { class: 'cal-ev-time' }, timeOf(e.start)), ' '], e.busy ? 'Busy' : e.title)),
-      evs.length > 3 ? h('span', { class: 'cal-more' }, `+${evs.length - 3} more`) : null), plus);
+      ...chipsOf(evs, key, weekStart, col), plus);
       plus.addEventListener('click', (ev) => { ev.stopPropagation(); editor(null, key, plus); });
       plus.addEventListener('keydown', (ev) => ev.stopPropagation());
       const pick = (ev) => {
-        const pill = ev && ev.target.closest && ev.target.closest('.cal-pill');
+        const pill = ev && ev.target.closest && ev.target.closest('.cal-pill[data-i]');
         if (desktop()) {
           if (pill) { details(evs[Number(pill.dataset.i)], cell); return; }    // an event in the cell opens that event
           history.pushState(null, '', `#/calendar/day/${key}`);              // Back comes back to the month

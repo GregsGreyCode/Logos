@@ -45,7 +45,26 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(calls.length === 5, `then two months either side, fetched ahead (${calls.length})`);
   const chips = await page.$$eval('.cal-legend .cal-chip', (els) => els.map((e) => e.textContent.trim()));
   ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Béré']), `a switch per calendar, yours first: ${chips}`);
-  ok(await page.locator('.cal-day.today .cal-dots .dot').count() >= 2, 'a phone month shows dots for the day\'s events');
+  // A phone's month names the events (Béré, 28 Nov: dots did not say what was on), one line each, inside the cell.
+  ok(await page.locator('.cal-day.today .cal-pill[data-i]').count() >= 2, 'a phone month shows the day\'s events by name');
+  const cut = await page.$$eval('.cal-day.today .cal-pill[data-i]:not(.span)', (els) => els.every((e) => e.getBoundingClientRect().height <= 15 && e.getBoundingClientRect().right <= e.closest('.cal-day').getBoundingClientRect().right + 1));
+  ok(cut, 'each on one line, inside its day');
+  ok(!(await page.locator('.cal-month').innerText()).includes('[object'), 'every event shows its own words');
+  // An event over several days is one bar: its title once where it starts in a week, the bar unbroken across the days.
+  const barOf = () => page.$$eval('.cal-pill.span', (els) => els.filter((e) => e.title === 'Jo staying').map((e) => {
+    const r = e.getBoundingClientRect(); return { day: e.closest('.cal-day').dataset.day, top: Math.round(r.top), left: r.left, right: r.right,
+      text: e.innerText.trim(), starts: e.classList.contains('starts'), ends: e.classList.contains('ends'), col: [...e.closest('.cal-month').querySelectorAll('.cal-day')].indexOf(e.closest('.cal-day')) % 7 };
+  }));
+  const bar = await barOf();
+  ok(bar.length >= 2, `a bar over several days is drawn (${bar.length} days)`);
+  if (bar.length) {
+    ok(bar.filter((b) => b.starts).length <= 1 && bar.filter((b) => b.ends).length <= 1 && bar.slice(1, -1).every((b) => !b.starts && !b.ends), `the bar starts and ends once (${bar.length} days in this month)`);
+    ok(bar.every((b, i) => (b.text === 'Jo staying') === (b.starts || b.col === 0 || i === 0)), 'its title where it starts, and again at the start of a week');
+    const sameRow = bar.filter((b, i) => i && b.col !== 0).every((b, i) => b.top === bar[bar.indexOf(b) - 1].top);
+    ok(sameRow, 'the bar keeps its row through a week');
+    const joined = bar.filter((b, i) => i && b.col !== 0).every((b) => Math.abs(b.left - bar[bar.indexOf(b) - 1].right) <= 2);
+    ok(joined, 'and no gap between its days');
+  }
   ok(await noSideScroll(page), 'nothing wider than the phone');
   const side = await page.locator('.cal-side').innerText();
   ok(side.includes('Call Maman') && side.includes('Rubbish bins'), 'today\'s events under the month');
