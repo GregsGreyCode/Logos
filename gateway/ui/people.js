@@ -182,7 +182,7 @@ export async function peopleView(root, [who], state) {
   root.replaceChildren(h('div', { class: 'page people-page' },
     h('header', {}, h('h1', {}, 'People', h('span', { class: 'beta-tag' }, 'Beta')),
       h('p', { class: 'when lead' }, 'Who can sign in, and which agents each one uses.')),
-    addBox, everyone, pending, sites,
+    addBox, h('div', { class: 'people-groups' }, everyone, pending, sites),
     h('div', { class: 'two-col' }, log, admin)));
   await load();
   return () => { alive = false; };

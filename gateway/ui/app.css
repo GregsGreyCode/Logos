@@ -2935,6 +2935,16 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .set-row.no-link { cursor: default; }
 .set-row.no-link:hover { background: none; }
 .people-page .set-group, .people-page .people-add { max-width: 760px; }
+.people-groups { display: flex; flex-direction: column; gap: inherit; }     /* spaced as when they were the page's own */
+.people-groups > :empty { display: none; }
+/* A wide screen (Greg, 29 Nov: "every page should take advantage of it"): People, Invited and Removed, and Sites side by
+   side instead of one narrow column, as many as fit. */
+@media (min-width: 1280px) {
+  .people-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px 32px; align-items: start; }
+  .people-groups .set-group { max-width: none; }
+  /* Sites has no title of its own: an empty line as tall as one, so its row lines up with the first person's */
+  .people-groups > .people-sites > .set-group::before { content: '\00a0'; margin: 0; font: 600 var(--t-sm) var(--font-body); }
+}
 .people-add { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
 .people-add form { align-self: stretch; }
 
