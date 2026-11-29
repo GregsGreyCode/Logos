@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio", "pytest-xdist"]
+dev = ["pytest", "pytest-asyncio", "pytest-xdist", "numpy"]   # numpy: the speech-to-text tests (gateway/stt.py runs in its own container)
 
 [project.scripts]
 logos = "logos_cli.main:main"
