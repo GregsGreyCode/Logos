@@ -153,6 +153,8 @@ WIDGETS = ("next", "calendar", "messages", "lists", "lights", "weather", "coming
 SIZE_NAMES = ("compact", "full")
 # Weather (Greg, 24 Nov): more than one place, in the order you keep them.
 MAX_WEATHER_PLACES = 8
+# The Lists screen: at most this many lists kept in your order (more than anyone has)
+MAX_LISTS_ORDER = 200
 # F41: the screens whose first-visit tips someone has seen (gateway/ui/tips.js)
 TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")
 
@@ -198,6 +200,11 @@ def _pref_ok(key: str, value: Any) -> bool:
                 and all(isinstance(i, dict) and set(i) == {"id", "size"} and isinstance(i["id"], str)
                         and (i["id"] in WIDGETS or i["id"] in KINDS) and i["size"] in SIZE_NAMES for i in value)
                 and len({i["id"] for i in value}) == len(value))
+    if key == "lists_order":
+        # The Lists screen's board (Greg, 29 Nov): the lists in your order, each "personal/<name>" or "shared/<name>", once
+        return (isinstance(value, list) and len(value) <= MAX_LISTS_ORDER and len(set(value)) == len(value)
+                and all(isinstance(k, str) and k.partition("/")[0] in ("personal", "shared") and 0 < len(k.partition("/")[2]) <= 200
+                        for k in value))
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
     return key in PREFS and value in PREFS[key]

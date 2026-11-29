@@ -559,6 +559,16 @@ def test_the_looks_and_the_desktop_widget_layout_are_validated_by_the_server():
         assert not d._pref_ok("widget_grid", bad), bad
 
 
+def test_the_lists_order_is_validated_by_the_server():
+    from gateway import dashboard_api as d
+    assert d._pref_ok("lists_order", []) and d._pref_ok("lists_order", ["personal/Video games", "shared/Shopping list", "shared/a/b"])
+    for bad in (["personal/x", "personal/x"],                  # twice
+                ["mine/x"], ["personal/"], ["x"], [3], ["shared/" + "x" * 201],
+                ["shared/x%d" % i for i in range(d.MAX_LISTS_ORDER + 1)],
+                "shared/x", {"shared/x": 1}, None):
+        assert not d._pref_ok("lists_order", bad), bad
+
+
 def test_the_phone_layout_and_its_own_list_are_validated_by_the_server():
     from gateway import dashboard_api as d
     assert d._pref_ok("phone_layout", "same") and d._pref_ok("phone_layout", "own")

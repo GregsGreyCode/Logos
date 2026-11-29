@@ -1,12 +1,21 @@
 // The Lists screen (Greg, 28 Nov): your personal lists (only you see them) and the shared ones (both of you, also in
 // the Home Assistant app). Everything goes through your own agent's house key (/api/v2/lists, gateway/home.py), so the
 // house service decides exactly as it does for the agent. Add, tick, edit and remove items; make, move and delete lists.
+// A wide screen (Greg, 29 Nov: "in the home page we can move widgets but not the lists yet"): each section is a board of
+// cards in columns, packed like Home's two columns, and the cards are dragged into your order by their handle (or the head
+// of the card, with a mouse), or moved with the arrow keys on the handle. The order is yours, kept with your login (the
+// "lists_order" pref) as Home keeps its widgets; a phone shows the lists in the same order, one under the other.
 import { h, api, getJSON, loading, emptyState, ask, dialog, none, reveal, focusIfKeyboard, icon, ICONS } from './util.js';
+import { getPref, setPref } from './prefs.js';
 
 const PATH = '/api/v2/lists';
+const ORDER = 'lists_order';
+const ROW = 4, GAP = 20;                                  // the board's rows (px) and the gap under each card, as on Home
+const CONTROLS = 'button, a, input, select, textarea, label, summary, form, .list-items, .list-done';
 
 export async function listsView(root, rest, state) {
   let alive = true, data = null, editing = null, shown = false;      // editing: `${kind}/${list}/${item}`
+  const wide = matchMedia('(min-width: 820px)');                     // the board, from an unfolded foldable up
   const msg = h('p', { class: 'when lists-msg', role: 'status' });
   const newBtn = h('button', { type: 'button', class: 'btn quiet small lists-new', onclick: () => newList() }, icon(ICONS.plus), 'New list');
   const body = h('div', { class: 'lists-body' }, loading('cards', 2));
@@ -36,6 +45,100 @@ export async function listsView(root, rest, state) {
 
   const kindOf = (l) => (l.kind === 'personal' ? 'personal' : 'shared');
   const base = (l) => ({ list: l.name, kind: kindOf(l) });
+  const keyOf = (l) => `${kindOf(l)}/${l.name}`;
+
+  // ── Your order: the saved one first; a list not in it yet (new, or just shared) after the rest, as the house gives it ──
+  function inOrder(lists) {
+    const saved = getPref(ORDER, []);
+    const at = new Map((Array.isArray(saved) ? saved : []).map((k, i) => [k, i]));
+    return lists.map((l, i) => ({ l, i })).sort((a, b) => (at.get(keyOf(a.l)) ?? 1e6 + a.i) - (at.get(keyOf(b.l)) ?? 1e6 + b.i)).map((x) => x.l);
+  }
+  const orderNow = () => [...body.querySelectorAll('.list-card')].map((c) => c.dataset.key);
+  async function keepOrder() {
+    if (!(await setPref(ORDER, orderNow()))) msg.textContent = 'The new order could not be saved just now: try moving it again in a moment.';
+  }
+
+  // Packed (as Home's columns are): 4 px rows, each card spanning its height plus the gap, so a short card does not leave
+  // a hole beside a long one. Reading order stays left to right, then down.
+  function pack() {
+    for (const el of body.querySelectorAll('.lists-board > .list-card')) {
+      el.style.gridRowEnd = wide.matches ? `span ${Math.max(1, Math.ceil((el.getBoundingClientRect().height + GAP) / ROW))}` : '';
+    }
+  }
+  const sizes = new ResizeObserver(() => requestAnimationFrame(pack));
+  wide.addEventListener('change', pack);
+
+  // One place earlier or later in its section (the arrow keys on the handle); false at either end.
+  function moveBy(el, by) {
+    const sib = by < 0 ? el.previousElementSibling : el.nextElementSibling;
+    if (!sib || !sib.classList.contains('list-card')) return false;
+    if (by < 0) sib.before(el); else sib.after(el);
+    pack();
+    const cards = [...el.parentElement.children];
+    msg.textContent = `${el.getAttribute('aria-label')}: ${cards.indexOf(el) + 1} of ${cards.length}.`;
+    keepOrder();
+    return true;
+  }
+
+  // Dragging (Home's way): the card follows the pointer and changes places with the card it is moved over, in its own
+  // section (a list goes between Yours and Shared with Share or Make mine, which ask first); the page scrolls near the
+  // top or bottom. The click that ends a drag is swallowed: a drag never presses anything.
+  let lifted = false;
+  function drag(el, e) {
+    const board = el.parentElement, pid = e.pointerId, r0 = el.getBoundingClientRect();
+    const grab = { x: e.clientX - r0.left, y: e.clientY - r0.top }, was = orderNow().join('\n');
+    lifted = true;
+    el.classList.add('dragging');
+    document.documentElement.classList.add('widget-moving');
+    let last = e;
+    const place = () => {
+      el.style.transform = '';
+      const r = el.getBoundingClientRect();
+      el.style.transform = `translate(${last.clientX - grab.x - r.left}px, ${last.clientY - grab.y - r.top}px)`;
+    };
+    const move = (ev) => {
+      if (ev.pointerId !== pid) return;
+      ev.preventDefault();
+      last = ev;
+      const over = [...board.children].find((s) => s !== el && s.classList.contains('list-card') && (() => {
+        const b = s.getBoundingClientRect(); return ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom;
+      })());
+      if (over) {
+        const kids = [...board.children];
+        if (kids.indexOf(over) > kids.indexOf(el)) over.after(el); else over.before(el);
+      }
+      if (ev.clientY < 90) window.scrollBy(0, -12); else if (ev.clientY > window.innerHeight - 120) window.scrollBy(0, 12);
+      place();
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== pid) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      lifted = false;
+      el.classList.remove('dragging'); el.style.transform = '';
+      document.documentElement.classList.remove('widget-moving');
+      const eat = (c) => { c.preventDefault(); c.stopPropagation(); };
+      window.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', eat, { capture: true }), 80);
+      if (orderNow().join('\n') !== was) keepOrder();
+    };
+    window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    place();
+  }
+  // The handle picks the card up at once (finger or mouse); the head of the card does with a mouse, once it moves a few
+  // pixels, so a plain click there still does what it did.
+  body.addEventListener('pointerdown', (e) => {
+    if (!wide.matches || e.button > 0 || lifted) return;
+    const el = e.target.closest('.lists-board > .list-card');
+    if (!el) return;
+    if (e.target.closest('.list-handle')) { e.preventDefault(); drag(el, e); return; }
+    if (e.pointerType !== 'mouse' || !e.target.closest('.list-head') || e.target.closest(CONTROLS)) return;
+    const pid = e.pointerId, x0 = e.clientX, y0 = e.clientY;
+    e.preventDefault();                                    // no words selected by a mouse drag
+    const off = () => { window.removeEventListener('pointermove', watch); window.removeEventListener('pointerup', quit); };
+    const watch = (m) => { if (m.pointerId === pid && Math.hypot(m.clientX - x0, m.clientY - y0) > 4) { off(); drag(el, { pointerId: pid, clientX: x0, clientY: y0 }); } };
+    const quit = (u) => { if (u.pointerId === pid) off(); };
+    window.addEventListener('pointermove', watch); window.addEventListener('pointerup', quit);
+  });
 
   function newList() {
     const personal = !!(data && data.personal);
@@ -121,8 +224,10 @@ export async function listsView(root, rest, state) {
       if (out && again) focusIfKeyboard(again);
     } }, input, h('button', { type: 'submit', class: 'btn small' }, 'Add'));
     const personal = kindOf(l) === 'personal';
-    return h('section', { class: 'card list-card', 'data-key': `${kindOf(l)}/${l.name}`, 'aria-label': l.name },
-      h('div', { class: 'list-head' },
+    const handle = h('button', { type: 'button', class: 'list-handle', 'aria-label': `Move ${l.name}`,
+      title: 'Drag to move · or the arrow keys', 'aria-describedby': 'lists-move-hint' }, '⠿');
+    const el = h('section', { class: 'card list-card', 'data-key': keyOf(l), 'aria-label': l.name },
+      h('div', { class: 'list-head' }, handle,
         h('h3', {}, l.name), h('span', { class: 'list-count' }, String(open.length)),
         h('span', { class: 'list-actions' },
           data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
@@ -131,6 +236,14 @@ export async function listsView(root, rest, state) {
       add,
       ticked.length ? h('details', { class: 'list-done' }, h('summary', {}, `Ticked (${ticked.length})`),
         h('ul', { class: 'list-items' }, ...ticked.map((i) => itemRow(l, i)))) : null);
+    handle.addEventListener('keydown', (e) => {
+      const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      if (moveBy(el, by)) handle.focus();
+    });
+    sizes.observe(el);
+    return el;
   }
 
   function draw() {
@@ -143,22 +256,27 @@ export async function listsView(root, rest, state) {
         : emptyState({ icon: 'alert', heading: 'The lists could not be loaded', text: data.message || 'The house service did not answer.', action: { label: 'Try again', onclick: () => load() } }));
       return;
     }
-    const mine = lists.filter((l) => l.kind === 'personal'), ours = lists.filter((l) => l.kind !== 'personal');
+    sizes.disconnect();                                   // the cards drawn now are watched again as they are made
+    const ordered = inOrder(lists);
+    const mine = ordered.filter((l) => l.kind === 'personal'), ours = ordered.filter((l) => l.kind !== 'personal');
+    const board = (kind, items) => [h('div', { class: 'lists-board', 'data-kind': kind }, ...items.map(card))];
     const yours = h('section', { class: 'lists-sec', 'aria-label': 'Yours' },
       h('h2', { class: 'label' }, 'Yours'), h('p', { class: 'when' }, 'Only you see these.'),
-      ...(mine.length ? mine.map(card)
+      ...(mine.length ? board('personal', mine)
         : [data.personal
           ? emptyState({ icon: 'plus', heading: 'No lists of your own yet', text: 'Games to play, books to read: lists only you see. Make one here, or ask your agent.', action: { label: 'New list', onclick: () => newList() } })
           : emptyState({ icon: 'lock', heading: 'No personal lists', text: 'They come with your own agent, once it works the lists.' })]));
     const shared = h('section', { class: 'lists-sec', 'aria-label': 'Shared' },
       h('h2', { class: 'label' }, 'Shared'), h('p', { class: 'when' }, 'Both of you see these, here and in the Home Assistant app.'),
       ...(data.note ? [h('p', { class: 'when lists-note' }, data.note)] : []),
-      ...(ours.length ? ours.map(card) : [emptyState({ icon: 'people', heading: 'No shared lists', text: 'Shopping, jobs around the house: lists you both see.' })]));
-    body.replaceChildren(yours, shared);
+      ...(ours.length ? board('shared', ours) : [emptyState({ icon: 'people', heading: 'No shared lists', text: 'Shopping, jobs around the house: lists you both see.' })]));
+    body.replaceChildren(yours, shared,
+      h('p', { id: 'lists-move-hint', class: 'visually-hidden' }, 'Arrow keys move the list earlier or later.'));
+    requestAnimationFrame(pack);
     if (!shown) { shown = true; reveal(body); }
   }
 
   if (state) state.refresh = load;                    // pulling down (app.js)
   await load();
-  return () => { alive = false; };
+  return () => { alive = false; sizes.disconnect(); wide.removeEventListener('change', pack); };
 }
