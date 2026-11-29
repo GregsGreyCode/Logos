@@ -144,6 +144,7 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+_CAL_KEY = re.compile(r"^[a-z0-9_-]{1,40}$")
 
 
 # Home's widgets, each person's own choice (Greg, 22 Nov); the calendar is always there.
@@ -205,6 +206,11 @@ def _pref_ok(key: str, value: Any) -> bool:
         return (isinstance(value, list) and len(value) <= MAX_LISTS_ORDER and len(set(value)) == len(value)
                 and all(isinstance(k, str) and k.partition("/")[0] in ("personal", "shared") and 0 < len(k.partition("/")[2]) <= 200
                         for k in value))
+    if key == "calendar_colours":
+        # Your own colour for each calendar (Greg, 29 Nov): {calendar key: "#rrggbb"}; only your screen changes
+        return (isinstance(value, dict) and len(value) <= 40
+                and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) and isinstance(v, str) and bool(_HEX.match(v))
+                        for k, v in value.items()))
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
     return key in PREFS and value in PREFS[key]

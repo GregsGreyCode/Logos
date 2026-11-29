@@ -581,3 +581,10 @@ def test_the_phone_layout_and_its_own_list_are_validated_by_the_server():
                 [{"id": "weather"}], [{"id": "weather", "size": "full", "x": 1}], ["weather"],
                 {"weather": "full"}, "x", None, [{"id": "weather", "size": "full"}] * 41):
         assert not d._pref_ok("widget_phone", bad), bad
+
+
+def test_calendar_colours_are_validated_by_the_server():
+    from gateway import dashboard_api as d
+    assert d._pref_ok("calendar_colours", {}) and d._pref_ok("calendar_colours", {"personal": "#ff00aa", "household": "#123456"})
+    for bad in ([], {"personal": "red"}, {"Personal!": "#ffffff"}, {"personal": "#fff"}, {f"k{i}": "#000000" for i in range(41)}):
+        assert not d._pref_ok("calendar_colours", bad), bad

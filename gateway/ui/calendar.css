@@ -269,3 +269,9 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .cal-mini .cal-dots .dot { width: 5px; height: 5px; }
 /* The narrowest phones: the period without its ▾, a size smaller, so ‹ it › and Today stay on one line. */
 @media (max-width: 359px) { .cal-nav .cal-title-btn > .icon { display: none; } .cal-nav .cal-title { font-size: 17px; } }
+
+/* Your own calendar colours (Greg, 29 Nov): one picker per calendar. */
+.cal-colours { color: var(--muted); }
+.cal-colour-list { display: grid; gap: 10px; margin: 12px 0; }
+.cal-colour-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.cal-colour-row input[type="color"] { width: 44px; height: 36px; padding: 0; border: 1px solid var(--line, var(--chip)); border-radius: 8px; background: none; cursor: pointer; }

@@ -9,6 +9,7 @@
 import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog } from './util.js';
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
+import { getPref, setPref } from './prefs.js';
 
 const MIN = 60000;
 const VIEWS = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['list', 'List']];
@@ -87,12 +88,18 @@ export function ownerOf(key, name) {
   return n ? `${n}'s calendar` : 'Calendar';
 }
 
-// Each calendar's colour: the person's own (or their agent's) colour, Household's, else one of a few spare ones.
+// Each calendar's colour: the one you picked for it (Greg, 29 Nov: "people can make the calendar look however they
+// want"; kept with your login, only your screen changes), else the person's own (or their agent's) colour,
+// Household's, else one of a few spare ones.
+const COLOURS = 'calendar_colours';
+const HEX = /^#[0-9a-f]{6}$/i;
+const picked = () => { const v = getPref(COLOURS, {}); return v && typeof v === 'object' ? v : {}; };
 function paletteFor(d, me) {
-  const out = {};
+  const out = {}, own = picked();
   (d.calendars || []).forEach((c, i) => {
     const cls = String(c.key === 'personal' ? me : c.key).replace(/[^a-z0-9_-]/gi, '');
-    out[c.key] = { cls, colour: `var(--agent-${cls}, var(--${cls}, ${FALLBACK[i % FALLBACK.length]}))`,
+    const mine = HEX.test(own[c.key] || '') ? own[c.key] : '';
+    out[c.key] = { cls: mine ? '' : cls, colour: mine || `var(--agent-${cls}, var(--${cls}, ${FALLBACK[i % FALLBACK.length]}))`,
       name: c.key === 'personal' ? 'Yours' : c.name, owner: ownerOf(c.key, c.name) };
   });
   return out;
@@ -311,7 +318,40 @@ export async function calendarView(root, rest, state) {
         saveHidden(hidden); draw();
       });
       return b;
-    }));
+    }), h('button', { type: 'button', class: 'cal-chip cal-colours', title: 'Choose each calendar\'s colour', onclick: (ev) => colours(pal, ev.currentTarget) }, 'Colours'));
+  }
+
+  // Your colours: one picker per calendar, saved with your login; Reset brings back the usual ones.
+  function colours(pal, opener) {
+    const cals = (data && data.calendars) || [];
+    const own = { ...picked() };
+    const resolved = (c) => {                    // what the colour is now, as #rrggbb, for the picker to start from
+      const probe = h('span', { style: `color:${pal[c.key].colour};position:absolute;opacity:0` });
+      document.body.append(probe);
+      const m = getComputedStyle(probe).color.match(/\d+/g) || [128, 128, 128];
+      probe.remove();
+      return '#' + m.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+    };
+    const msg = h('p', { class: 'when', role: 'status' });
+    const save = async (next) => {
+      if (!(await setPref(COLOURS, next))) { msg.textContent = 'Your colours could not be saved just now: try again in a moment.'; return; }
+      msg.textContent = ''; draw();
+    };
+    const rows = cals.map((c) => {
+      const input = h('input', { type: 'color', id: `cal-col-${c.key}`, value: own[c.key] || resolved(c) });
+      input.addEventListener('change', () => { own[c.key] = input.value.toLowerCase(); save({ ...own }); });
+      return h('label', { class: 'cal-colour-row', for: `cal-col-${c.key}` }, input, h('span', {}, pal[c.key].name));
+    });
+    const reset = h('button', { type: 'button', class: 'btn quiet', onclick: async () => {
+      for (const k of Object.keys(own)) delete own[k];
+      await save({});
+      for (const c of cals) { const i = document.getElementById(`cal-col-${c.key}`); if (i) i.value = resolved(c); }
+    } }, 'Reset');
+    const d = dialog({ label: 'Calendar colours', cls: 'cal-colours-panel', opener },
+      h('h2', {}, 'Calendar colours'), h('p', { class: 'when' }, 'Only your screen changes.'),
+      h('div', { class: 'cal-colour-list' }, rows), msg,
+      h('div', { class: 'row' }, reset, h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'Done')));
+    focusIfKeyboard(rows[0] && rows[0].querySelector('input'));
   }
 
   // One event: its time, colour and title, whose, and (in the Day view, where there is room: Greg, 27 Nov) where and
