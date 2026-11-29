@@ -10,9 +10,14 @@
 Description=Logos: recreate agents left in Error by a restart
 # Not ordered after OpenShell's unit (a cycle at boot: see logos-gateway.service); the command
 # waits up to 10 minutes for OpenShell to answer instead.
+#
+# Type=exec, not oneshot: a oneshot unit holds default.target in "starting" until it exits,
+# and NVIDIA's openshell-gateway.service is After=default.target, so OpenShell could not start
+# until revive had given up waiting for it. Agents stayed down after every restart (26 and
+# 29 Nov). With exec, default.target is reached as soon as this has started.
 
 [Service]
-Type=oneshot
+Type=exec
 WorkingDirectory=@REPO@
 ExecStart=@REPO@/scripts/logos-agent revive
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
