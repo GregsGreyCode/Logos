@@ -40,7 +40,7 @@ for (const [tag, opts, menuSel] of [
   ok((await page.locator('.chat-head .group-who').innerText()).includes('Béré'), `${tag}: who is in it, under the name`);
   const nameText = await page.locator('.chat-head .group-title .mark-name').evaluate((e) => e.scrollWidth <= e.clientWidth + 1);
   ok(nameText, `${tag}: the group's name is not cut`);
-  ok(await page.locator('.nav-links a[aria-current="page"], .tabbar a[aria-current="page"]').filter({ visible: true }).first().innerText().then((t) => /Agents/.test(t)),
+  ok(await page.locator('.nav-links a[aria-current="page"], .tabbar a[aria-current="page"]').filter({ visible: true }).first().evaluate((a) => a.getAttribute('aria-label') || a.innerText).then((t) => /Agents/.test(t)),   // the phone's tabs are icons (29 Nov)
     `${tag}: Agents is lit in the menu for a group`);
   // Nothing cut at the top: the messages start below the header; scrolled, the top edge fades; at the top, "Earlier messages"
   // sits as far from the top as in an agent chat.

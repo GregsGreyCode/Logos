@@ -1,5 +1,6 @@
-// The phone tab bar (Greg, 27 Nov): Calendar is the fourth tab, after Home, Agents and Notifications.
-// Every label fits and nothing spills at 320 px; the tab lights up on the Calendar (and the account
+// The phone tab bar (Greg, 27 Nov): Calendar is a tab. Since 29 Nov the bar is icons only (Home, Agents,
+// Calendar, Lists, then your initial; Notifications moved to the bell, top right), so the tabs are read by
+// their accessible names. Nothing spills at 320 px; the tab lights up on the Calendar (and the account
 // initial does not); the bar keeps the home-indicator gap.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -14,26 +15,26 @@ for (const [w, hgt] of [[320, 640], [360, 800], [412, 915]]) {
     const tabs = [...document.querySelectorAll('.tabbar a')];
     const vw = document.documentElement.clientWidth;
     return {
-      labels: tabs.map((a) => [...a.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()),
-      cut: tabs.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent.trim()),
+      labels: tabs.map((a) => a.getAttribute('aria-label')),
+      cut: tabs.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.getAttribute('aria-label')),
       out: tabs.filter((a) => { const r = a.getBoundingClientRect(); return r.left < -1 || r.right > vw + 1; }).length,
       icons: tabs.map((a) => Math.round(a.querySelector('svg').getBoundingClientRect().width)),
-      current: tabs.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent.trim()),
+      current: tabs.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.getAttribute('aria-label')),
       acct: document.querySelector('.avatar-btn')?.getAttribute('aria-current') || null,
       pad: getComputedStyle(document.querySelector('.tabbar')).paddingBottom,
       scroll: document.documentElement.scrollWidth > vw + 1,
       sheetCal: !!document.querySelector('#acct-sheet a[href="#/calendar"]'),
     };
   });
-  ok(JSON.stringify(bar.labels) === JSON.stringify(['Home', 'Agents', 'Notifications', 'Calendar']), `${w}px: four tabs (${bar.labels})`);
+  ok(JSON.stringify(bar.labels) === JSON.stringify(['Home', 'Agents', 'Calendar', 'Lists']), `${w}px: four tabs (${bar.labels})`);
   ok(bar.cut.length === 0 && bar.out === 0 && !bar.scroll, `${w}px: every tab fits${bar.cut.length ? ' (cut: ' + bar.cut + ')' : ''}`);
   ok(new Set(bar.icons).size === 1, `${w}px: the icons are one size (${bar.icons})`);
   ok(JSON.stringify(bar.current) === '["Calendar"]' && bar.acct !== 'page', `${w}px: the Calendar tab is lit, the account initial is not (${bar.current})`);
   ok(bar.pad !== '' && !bar.sheetCal, `${w}px: the safe-area padding stays (${bar.pad}); the Calendar left the account panel`);
   await page.screenshot({ path: `${process.argv[2]}/phone-tabs-${w}.png` });
-  await page.locator('.tabbar a', { hasText: 'Home' }).click(); await page.waitForTimeout(900);
-  ok(await page.evaluate(() => location.hash) === '#/home' && (await page.locator('.tabbar a[aria-current="page"]').innerText()).trim() === 'Home', `${w}px: the Home tab goes back`);
-  await page.locator('.tabbar a', { hasText: 'Calendar' }).click(); await page.waitForTimeout(1200);
+  await page.locator('.tabbar a[aria-label="Home"]').click(); await page.waitForTimeout(900);
+  ok(await page.evaluate(() => location.hash) === '#/home' && await page.locator('.tabbar a[aria-current="page"]').getAttribute('aria-label') === 'Home', `${w}px: the Home tab goes back`);
+  await page.locator('.tabbar a[aria-label="Calendar"]').click(); await page.waitForTimeout(1200);
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar'), `${w}px: the Calendar tab opens the Calendar`);
   ok(errs.filter((e) => !/model_server/.test(e)).length === 0, `${w}px: no page errors ${errs.join('|')}`);
   await page.close();

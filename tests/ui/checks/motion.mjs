@@ -32,11 +32,14 @@ async function swipe(dx, steps, stepMs) {
 }
 ok(await swipe(-60, 12, 40) === '#/home', 'a short slow drag springs back');
 ok(await page.evaluate(() => document.querySelector('#view').style.transform) === '', 'and the screen is back in place');
-ok(await swipe(-170, 8, 16) === '#/chat', 'a long drag goes to Agents');
+// Notifications left the tab bar for the bell, top right (29 Nov): Agents is the last tab a swipe reaches, so the
+// quick flick is tried from Home (a flick on a Home just slid back in does not take, before this change too).
+ok(await swipe(-70, 4, 8) === '#/chat', 'a quick flick goes to Agents');
 await page.waitForTimeout(600);
 const [gx2, ax2] = await glowX(); ok(Math.abs(gx2 - ax2) < 2, 'the highlight moved to Agents');
-ok(await swipe(-70, 4, 8) === '#/noticeboard', 'a quick flick goes to Notifications');
-ok(await swipe(-200, 8, 16) === '#/noticeboard', 'nothing past the last tab (it stretches and comes back)');
-ok(await swipe(220, 8, 16) === '#/chat', 'swipe right goes back');
+ok(await swipe(-200, 8, 16) === '#/chat', 'nothing past the last tab (it stretches and comes back)');
+ok(await swipe(220, 8, 16) === '#/home', 'swipe right goes back to Home');
+await page.waitForTimeout(600);
+ok(await swipe(-170, 8, 16) === '#/chat', 'a long drag goes to Agents');
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);
 await browser.close();

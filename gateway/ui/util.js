@@ -43,6 +43,7 @@ export const ICONS = {
   pencil: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
   plus: ['M12 5v14', 'M5 12h14'],
   check: ['M5 12l5 5 9-10'],
+  listCard: ['M5 4h14v16H5z', 'M9 9h6M9 13h6M9 17h3'],     // the phone's Lists tab: a card that fills in when lit
   list: ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
   agents: ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M12 12l8-4.5', 'M12 12v9', 'M12 12L4 7.5'],
   shield: ['M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z', 'M8.5 12l2.5 2.5 4.5-5'],

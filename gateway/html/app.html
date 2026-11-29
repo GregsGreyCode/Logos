@@ -39,8 +39,10 @@ try {
     <a class="logo-link" href="#/home" title="Logos · Home"><img class="logo" src="/static/logo.svg" alt="Logos"></a>
     <span class="topbar-sep" aria-hidden="true"></span>
     <span class="screen-name" id="screen-name"></span>
-    <button type="button" class="avatar-btn" id="acct-btn" aria-label="Your account" aria-haspopup="dialog"
-      aria-controls="acct-sheet" aria-expanded="false"><span class="avatar" id="avatar"></span></button>
+    <!-- Notifications: a bell at the top right (Greg, 29 Nov: the phone laid out like a photo-sharing app;
+         your initial moved to the bottom bar's last place). -->
+    <a class="topbar-bell" href="#/noticeboard" data-view="noticeboard" aria-label="Notifications" title="Notifications">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="tab-badge nb-badge" hidden></span></a>
   </header>
 
   <nav class="nav" aria-label="Main">
@@ -69,17 +71,13 @@ try {
 
   <main class="main" id="view"></main>
 
-  <!-- Phone (21 Nov): Home, your Agents (tap one for its Chat, Brain and About), and Notifications. The rest is
-       in your account panel (the initial, top right). -->
+  <!-- Phone (29 Nov): icons only, each with its name for screen readers and as a tooltip. The tabs are drawn
+       from one ordered list, PHONE_TABS in app.js (Home, Agents, Calendar, Lists); last comes your initial:
+       the account panel (Settings, Routines, what only whoever manages Logos uses, Sign out).
+       Notifications: the bell, top right. -->
   <nav class="tabbar" aria-label="Main">
-    <a href="#/home" data-view="home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6 8 6v8H4z"/><path d="M10 19v-5h4v5"/></svg>Home</a>
-    <a href="#/chat" data-view="chat" data-also="brain agents">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>Agents</a>
-    <a href="#/noticeboard" data-view="noticeboard">
-      <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="tab-badge nb-badge" hidden></span></span>Notifications</a>
-    <a href="#/calendar" data-view="calendar">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4z"/><path d="M4 10h16"/><path d="M8 3v5M16 3v5"/></svg>Calendar</a>
+    <button type="button" class="avatar-btn" id="acct-btn" aria-label="Your account" title="Your account" aria-haspopup="dialog"
+      aria-controls="acct-sheet" aria-expanded="false"><span class="avatar" id="avatar"></span></button>
   </nav>
 
   <div class="scrim" id="scrim" hidden></div>
@@ -90,7 +88,8 @@ try {
     <a hidden class="sheet-row admin-only" href="#/advisor" data-view="advisor" data-icon="shield">Claude Advisor</a>
     <a hidden class="sheet-row admin-only" href="#/models" data-view="models" data-icon="chip">Models</a>
     <a hidden class="sheet-row admin-only" href="#/people" data-view="people" data-icon="people">People</a>
-    <a class="sheet-row" href="#/lists" data-view="lists" data-icon="list">Lists</a>
+    <!-- Routines: what the agents do on their own; on a phone only here (Lists became a tab, 29 Nov). -->
+    <a class="sheet-row" href="#/agents" data-view="agents" data-icon="clock">Routines</a>
     <a class="sheet-row" href="#/settings" data-view="settings" data-icon="gear">Settings</a>
     <button type="button" class="sheet-row logout-btn danger-text" data-icon="logout">Sign out</button>
   </div>

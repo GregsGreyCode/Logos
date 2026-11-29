@@ -232,7 +232,7 @@ no admin login. Then the items are copied but the shared list is still in Home A
 the tool says so; it can be removed in the Home Assistant app.
 
 **The Lists screen.** Logos has a Lists screen (`#/lists`; in the menu on a desktop, in the
-account panel on a phone, and Home's Lists label opens it) with two parts: **Yours** (personal)
+tab bar on a phone, and Home's Lists label opens it) with two parts: **Yours** (personal)
 and **Shared**. Add, tick, put back, edit and remove items; make a list (yours or shared); share
 one of yours or make a shared one yours, and delete one of yours, each asked first. It goes
 through `/api/v2/lists` with your own agent's house token, so the service decides exactly as it

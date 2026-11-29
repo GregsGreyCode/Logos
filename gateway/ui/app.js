@@ -29,9 +29,28 @@ let cleanup = null;
 
 const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calendar', lists: 'Lists', noticeboard: 'Notifications', agents: 'Routines', models: 'Models',
   people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings' };
-// The screens in the account panel: the initial, top right, lights up on them.
-// Lists (28 Nov) are in the panel on a phone, whose tab bar is full; Home's Lists widget opens them too.
-const IN_ACCOUNT = ['advisor', 'models', 'people', 'settings', 'lists'];   // the Calendar is a phone tab (27 Nov), not in the panel
+// The screens in the account panel: your initial, last in the phone's tab bar (29 Nov), lights up on them.
+// The Calendar (27 Nov) and Lists (29 Nov) are phone tabs, not in the panel; Routines is in the panel but
+// lights the Agents tab, as it always has.
+const IN_ACCOUNT = ['advisor', 'models', 'people', 'settings'];
+
+// The phone's tab bar (29 Nov), in order: one list, so that each person could later choose and order their
+// own tabs (a Settings story to come). Each is a screen from NAMES with its icon; `also` are the screens
+// that light it up too. Your initial (the account panel) always comes last, after these; Notifications are
+// the bell in the top bar, not a tab. Anything not here stays reachable from the account panel or Home.
+const PHONE_TABS = ['home', 'chat', 'calendar', 'lists'];
+const TAB_ICON = { home: 'home', chat: 'agents', calendar: 'calendar', lists: 'listCard', brain: 'doc', agents: 'clock',
+  noticeboard: 'bell', settings: 'gear', people: 'people', models: 'chip', advisor: 'shield' };
+const TAB_ALSO = { chat: 'brain agents' };
+{
+  const bar = document.querySelector('.tabbar');
+  const acct = document.getElementById('acct-btn');
+  for (const name of PHONE_TABS) {
+    const a = h('a', { href: `#/${name}`, 'data-view': name, 'aria-label': NAMES[name], title: NAMES[name] }, icon(ICONS[TAB_ICON[name]]));
+    if (TAB_ALSO[name]) a.dataset.also = TAB_ALSO[name];
+    bar.insertBefore(a, acct);
+  }
+}
 
 function soon(name) {
   root.replaceChildren(h('div', { class: 'empty' },
@@ -143,7 +162,7 @@ async function route() {
   tips.hide();
   leaveSubpage();                        // a sub-page's back arrow leaves the top bar with it
   if (cleanup) { cleanup(); cleanup = null; }
-  for (const a of document.querySelectorAll('.nav-links a, .tabbar a, .sheet a')) {
+  for (const a of document.querySelectorAll('.nav-links a, .tabbar a, .sheet a, .topbar-bell')) {
     const on = a.dataset.view === name || (a.closest('.tabbar') && (a.dataset.also || '').split(' ').includes(name));
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
@@ -258,6 +277,7 @@ for (const el of document.querySelectorAll('.sheet-who .who')) el.textContent = 
 for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = state.me.role === 'admin' ? 'Manages Logos' : 'Member';
 for (const el of document.querySelectorAll('.avatar')) el.textContent = (shown || '?').trim().charAt(0).toUpperCase();
 acctBtn.setAttribute('aria-label', `Your account (${shown})`);
+acctBtn.title = `Your account (${shown})`;
 // Keep the "waiting on you" count in the menu current on every screen.
 // The bell's number: what waits on you plus what is new (notify.js).
 const badge = () => import('./notify.js').then((n) => n.countNew()).then(setBadge).catch(() => {});
@@ -290,21 +310,21 @@ document.addEventListener('click', (e) => {
   if (last && last.startsWith(`#/${a.dataset.view}/`) && last !== a.getAttribute('href')) { e.preventDefault(); location.hash = last; }
 });
 
-// Phone (Greg, 21 Nov; 22 Nov: smoother): swipe between Home, Agents and Notifications, the first three tabs.
-// (Not on to the Calendar, the fourth: there a swipe moves a month or a week.)
+// Phone (Greg, 21 Nov; 22 Nov: smoother): swipe between Home and Agents, the first two tabs. Notifications
+// were the third until they moved to the bell, top right (29 Nov). (Not on to the Calendar or Lists: there
+// a swipe moves a month or a week, or across the board.)
 // The screen follows the finger one to one (and only stretches a little past the first and last tab);
 // let go past about a third of the width, or with a flick, and it carries on off the screen while the
 // next slides in from the side you swiped towards; otherwise it springs back. The tab bar's highlight
 // follows the finger. Settings › Animations › Off (or the phone's reduced motion) stops the movement; Agent
 // movement is only about the agents' marks. Inside an agent the swipe right goes back to all agents (chat-mx), not caught here.
-const SWIPE_TABS = ['#/home', '#/chat', '#/noticeboard'];
+const SWIPE_TABS = ['#/home', '#/chat'];
 function swipeTabs(el) {
   let s = null, leaving = false;
   const here = () => {
     const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
     if (name === 'home') return 0;
     if (name === 'chat' && !rest[0]) return 1;
-    if (name === 'noticeboard') return 2;
     return -1;
   };
   const phone = () => window.matchMedia('(max-width: 599px)').matches;

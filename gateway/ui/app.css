@@ -3194,3 +3194,25 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
     margin: -20px -20px 8px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
     border-bottom: 1px solid var(--line); }
 }
+
+/* ── The phone laid out like a photo-sharing app (Greg, 29 Nov) ───────────────────────────────────
+   The tab bar is icons only (each keeps its name as aria-label and title); the one you are on is
+   accented and filled in. Your initial is the last tab, a small round avatar that opens the account
+   panel. Notifications are a bell at the top right of the top bar, with the same number on it. */
+@media (max-width: 599px) {
+  .topbar-bell { position: relative; display: flex; align-items: center; justify-content: center; flex: none;
+    width: 44px; height: 44px; border-radius: 50%; color: var(--ink); text-decoration: none; }
+  .topbar-bell svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .topbar-bell[aria-current="page"] { color: var(--accent-text); }
+  .topbar-bell[aria-current="page"] svg { fill: color-mix(in srgb, currentColor 28%, transparent); stroke-width: 2.2; }
+  .topbar-bell:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+  .topbar-bell .tab-badge { top: 3px; right: 0; pointer-events: none; }
+  .tabbar a, .tabbar button { gap: 0; font-size: 0; line-height: 0; }
+  .tabbar svg { width: 26px; height: 26px; }
+  .tabbar [aria-current="page"] svg { fill: color-mix(in srgb, currentColor 28%, transparent); stroke-width: 2.3; }
+  .tabbar a:focus-visible, .tabbar button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -4px; }
+  .tabbar .avatar-btn { width: auto; height: auto; border-radius: 0; cursor: pointer; }
+  .tabbar .avatar { width: 28px; height: 28px; font-size: 12px; line-height: 1; }
+  .tabbar .avatar-btn[aria-expanded="true"] .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-text); }
+}

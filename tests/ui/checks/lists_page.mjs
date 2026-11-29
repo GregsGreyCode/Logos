@@ -1,5 +1,5 @@
 // The Lists screen (Greg, 28 Nov): your personal lists ("Yours", only you see them) and the shared ones, on a phone
-// and a desktop. Reached from the menu (desktop), the account panel (phone) and Home's Lists label. Add, tick, edit,
+// and a desktop. Reached from the menu (desktop), the tab bar (phone, 29 Nov) and Home's Lists label. Add, tick, edit,
 // remove items; make a list; share one, make a shared one yours, delete one (each asked first); empty states.
 // Made-up lists from serve.py (reset at the start of each size). Honours $PORT.
 import { createRequire } from 'module';
@@ -26,11 +26,11 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/#/home`); await page.waitForTimeout(1800);
   ok(await page.locator('.home-lists h2 a.label-link[href="#/lists"]').count() === 1, `${n}: Home's Lists label opens the Lists screen`);
   if (phone) {
-    await tap(page.locator('#acct-btn')); await page.waitForTimeout(400);
-    const row = page.locator('#acct-sheet a.sheet-row[href="#/lists"]');
-    ok(await row.isVisible() && (await row.textContent()).trim() === 'Lists', `${n}: Lists is in the account panel (the tab bar is full)`);
-    ok(await page.locator('.tabbar a').count() === 4, `${n}: the tab bar keeps its four tabs`);
-    await tap(row);
+    // A tab of its own since 29 Nov (Notifications moved to the bell, top right), no longer in the account panel.
+    const tab = page.locator('.tabbar a[href="#/lists"]');
+    ok(await tab.isVisible() && (await tab.getAttribute('aria-label')) === 'Lists', `${n}: Lists is a tab`);
+    ok(await page.locator('#acct-sheet a[href="#/lists"]').count() === 0 && await page.locator('.tabbar a').count() === 4, `${n}: four tabs; Lists left the account panel`);
+    await tap(tab);
   } else {
     const link = page.locator('.nav-links a[href="#/lists"]');
     ok(await link.isVisible() && (await link.textContent()).trim() === 'Lists', `${n}: Lists is in the menu`);

@@ -82,17 +82,9 @@
 
 @media (max-width: 599px) {
   [data-look="hud"] .tabbar { background: rgba(5, 8, 10, 0.94); }
-  [data-look="hud"] .tabbar svg { display: none; }
-  [data-look="hud"] .tabbar a, [data-look="hud"] .tabbar button { font-size: 11px; letter-spacing: 0.08em;
-    text-transform: uppercase; }
   [data-look="hud"] .tabbar [aria-current="page"] { border-image: none; border-top-color: var(--accent); }
   [data-look="hud"] .topbar { background: rgba(5, 8, 10, 0.94); }
   [data-look="hud"] .topbar .brand { font-size: 13px; }
 }
 [data-look="hud"] .hud-strip:empty { display: none; }
-/* The tab bar has words only here: the bell's number sits at the tab's top right, not over the word. */
-@media (max-width: 599px) {
-  [data-look="hud"] .tabbar a { position: relative; }
-  [data-look="hud"] .tabbar .tab-icon { position: static; }
-  [data-look="hud"] .tabbar .tab-badge { top: 6px; right: 6px; }
-}
+/* The tab bar is icons only in every look (29 Nov), HUD too; the bell's number is in the top bar. */
