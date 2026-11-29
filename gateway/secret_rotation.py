@@ -29,6 +29,7 @@ SERVICE_SECRETS: Dict[str, tuple] = {
     "house": ("LOGOS_HOUSE_TOKEN", "house_host", "HouseHost"),
     "mail": ("LOGOS_MAIL_TOKEN", "mail_host", "MailHost"),
     "advisor": ("LOGOS_ADVISOR_TOKEN", "advisor_host", "AdvisorHost"),
+    "homelab_alerts": ("LOGOS_HOMELAB_ALERTS_TOKEN", "alerts_host", "AlertsHost"),
     "model": ("LOGOS_MODEL_KEY", "model_gateway", "ModelGateway"),
 }
 #: Also per agent, but special: the agent's own API key, and its Matrix access token.

@@ -775,6 +775,45 @@ network_policies:
           - allow: {method: tools/call, tool: {any: [list_lights, set_lights, list_scenes, activate_scene]}}
 """
 
+    POLICY_ALERTS = """
+version: 1
+network_policies:
+  lm_studio:
+    endpoints:
+      - {host: 10.0.0.5, port: 1234, allowed_ips: [10.0.0.5/32]}
+  homelab_alerts:
+    endpoints:
+      - host: 192.0.2.1
+        port: 8102
+        protocol: mcp
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: tools/list}
+"""
+
+    def test_homelab_alerts_only_for_the_household_agent(self, repo):
+        path = repo / "infra/agent-image/policy.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.POLICY_ALERTS)
+        (repo / "souls/_shared/alerts.md").write_text("## The homelab's alerts\n")
+        r = rt(repo)
+        base = r.load("alpha")
+        # A person's agent never gets it, even when its definition asks; nor the household without the switch.
+        for agent in (base, {**base, "homelab_alerts": {"enabled": True}}, {**base, "role": "household"}):
+            assert "LOGOS_HOMELAB_ALERTS_TOKEN" not in r.env_file(agent, "logos-home-alpha")
+            assert "homelab_alerts" not in (yaml.safe_load(r.config_text("alpha", agent, alerts_token="ta")).get("mcp_servers") or {})
+            assert "homelab_alerts" not in yaml.safe_load(r.policy_path("alpha", agent).read_text())["network_policies"]
+            assert "homelab's alerts" not in r.soul_text(agent)
+        house = {**base, "role": "household", "homelab_alerts": {"enabled": True}}
+        assert "LOGOS_HOMELAB_ALERTS_TOKEN=" in r.env_file(house, "logos-home-alpha")
+        cfg = yaml.safe_load(r.config_text("alpha", house, alerts_token="ta"))
+        assert cfg["mcp_servers"]["homelab_alerts"] == {"url": "http://172.17.0.1:8102/mcp",
+                                                        "headers": {"Authorization": "Bearer ta"}}
+        assert "homelab's alerts" in r.soul_text(house)
+        ep = yaml.safe_load(r.policy_path("alpha", house).read_text())["network_policies"]["homelab_alerts"]["endpoints"][0]
+        assert (ep["host"], ep["port"], ep["allowed_ips"]) == ("172.17.0.1", 8102, ["172.17.0.1/32"])
+        assert ep["rules"][-1] == {"allow": {"method": "tools/call", "tool": {"any": ["recent_alerts", "alert_history"]}}}
+
     POLICY_MAIL = """
 version: 1
 network_policies:

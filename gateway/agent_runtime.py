@@ -534,7 +534,7 @@ class AgentRuntime:
     def config_text(self, name: str, agent: Mapping[str, Any], noticeboard_token: str = "",
                     voice_token: str = "", calendar_token: str = "", web_token: str = "",
                     changes_token: str = "", house_token: str = "", mail_token: str = "",
-                    advisor_token: str = "") -> str:
+                    advisor_token: str = "", alerts_token: str = "") -> str:
         """The hermes ``config.yaml`` written into the agent's home. ``noticeboard_token`` and
         ``voice_token`` are the agent's own tokens for those services (the file lives in its
         private home volume, next to ``.env``)."""
@@ -630,6 +630,12 @@ class AgentRuntime:
             cfg.setdefault("mcp_servers", {})["house"] = {
                 "url": hh.HouseHost(self).url(),
                 "headers": {"Authorization": f"Bearer {house_token}"}}
+        alh = _sibling("alerts_host")
+        if alh.uses_alerts(agent) and alerts_token:
+            # The homelab's alerts and job notices, read only (docs/alerts.md).
+            cfg.setdefault("mcp_servers", {})["homelab_alerts"] = {
+                "url": alh.AlertsHost(self).url(),
+                "headers": {"Authorization": f"Bearer {alerts_token}"}}
         ah = _sibling("advisor_host")
         if ah.uses_advisor(agent) and advisor_token:
             # Questions to Claude, each approved by the person first (docs/advisor.md).
@@ -708,6 +714,8 @@ class AgentRuntime:
             notes = hh.config_dir(self.env) / hh.NOTES_FILE      # facts about this home, never in git
             if notes.exists() and notes.read_text().strip():
                 text = text.rstrip() + "\n\n### About this home's lights\n\n" + notes.read_text().strip() + "\n"
+        if _sibling("alerts_host").uses_alerts(agent) and (self.repo / "souls/_shared/alerts.md").exists():
+            text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/alerts.md").read_text()
         if _sibling("advisor_host").uses_advisor(agent) and (self.repo / "souls/_shared/advisor.md").exists():
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/advisor.md").read_text()
         if _sibling("mail_host").uses_mail(agent) and (self.repo / "souls/_shared/mail.md").exists():
@@ -877,6 +885,11 @@ class AgentRuntime:
         else:
             cur.pop(hh.TOKEN_ENV, None)
             cur.pop("LOGOS_HOUSE_URL", None)
+        alh = _sibling("alerts_host")
+        if alh.uses_alerts(agent):
+            cur.setdefault(alh.TOKEN_ENV, secrets.token_urlsafe(32))
+        else:
+            cur.pop(alh.TOKEN_ENV, None)
         ah = _sibling("advisor_host")
         if ah.uses_advisor(agent):
             cur.setdefault(ah.TOKEN_ENV, secrets.token_urlsafe(32))
@@ -1202,6 +1215,15 @@ class AgentRuntime:
                     {"allow": {"method": "tools/call", "tool": {"any": tools}}}]
         else:
             rules.pop("house", None)
+        alh = _sibling("alerts_host")
+        if alh.uses_alerts(agent) and "homelab_alerts" in rules:
+            point("homelab_alerts", alh.AlertsHost(self).url())
+            for e in rules["homelab_alerts"].get("endpoints") or []:
+                e["rules"] = [{"allow": {"method": m}} for m in
+                              ("initialize", "notifications/initialized", "ping", "tools/list")] + [
+                    {"allow": {"method": "tools/call", "tool": {"any": list(alh.TOOLS)}}}]
+        else:
+            rules.pop("homelab_alerts", None)
         ah = _sibling("advisor_host")
         if ah.uses_advisor(agent) and "advisor" in rules:
             point("advisor", ah.AdvisorHost(self).url())
@@ -1278,7 +1300,7 @@ class AgentRuntime:
     SECRET_RULES = {"matrix": ("matrix",), "model": ("lm_studio",), "noticeboard": ("noticeboard", "noticeboard_poll"),
                     "voice": ("voice",), "calendar": ("calendar",), "web": ("web", "weather"),
                     "changes": ("changes",), "house": ("house",), "mail": ("mail",), "advisor": ("advisor",),
-                    "alert": ("alerts",), "speaker_say": ("speaker_say",)}
+                    "homelab_alerts": ("homelab_alerts",), "alert": ("alerts",), "speaker_say": ("speaker_say",)}
 
     def secret_endpoints(self, name: str, agent: Mapping[str, Any]) -> dict:
         """``{secret: (endpoints, binaries)}`` from the agent's rendered sandbox policy: where each of
@@ -1427,9 +1449,11 @@ class AgentRuntime:
         hh = _sibling("house_host")
         mh = _sibling("mail_host")
         ah = _sibling("advisor_host")
+        alh = _sibling("alerts_host")
         self.put(home, "config.yaml", self.config_text(
             name, agent, tok(nb.TOKEN_ENV), tok(vh.TOKEN_ENV), tok(ch.TOKEN_ENV), tok(wh.TOKEN_ENV),
-            tok(wh.CHANGES_TOKEN_ENV), tok(hh.TOKEN_ENV), tok(mh.TOKEN_ENV), tok(ah.TOKEN_ENV)), mode="0600")
+            tok(wh.CHANGES_TOKEN_ENV), tok(hh.TOKEN_ENV), tok(mh.TOKEN_ENV), tok(ah.TOKEN_ENV),
+            tok(alh.TOKEN_ENV)), mode="0600")
         for plugin in LOGOS_PLUGINS:
             for path in sorted((self.repo / "infra" / "agent-plugins" / plugin).iterdir()):
                 if path.is_file():
@@ -1495,6 +1519,12 @@ class AgentRuntime:
                     print("house: started with the current agents")
             except (hh.HouseError, ValueError, TimeoutError) as e:
                 raise AgentRuntimeError(f"house: {e}")
+        if alh.uses_alerts(agent):
+            try:
+                if alh.AlertsHost(self).up():
+                    print("homelab alerts: started with the current agents")
+            except (alh.AlertsError, ValueError, TimeoutError) as e:
+                raise AgentRuntimeError(f"homelab alerts: {e}")
         if ah.uses_advisor(agent):
             try:
                 if ah.AdvisorHost(self).up():
