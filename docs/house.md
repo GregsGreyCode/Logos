@@ -61,9 +61,14 @@ house:
 | `tick_items` | Tick items off (bought, done) |
 | `remove_items` | Take items off a list altogether |
 
-Rooms come from Home Assistant: a light that lists member lights (a Hue room or zone, or a Home
-Assistant light group) is a room. A whole room is sent as the room itself, so Hue changes it
-in one go.
+**Rooms are Home Assistant's areas.** Give a light (or its device) an area in Home Assistant and
+it is in that room, whatever its make; within a minute the agents and Home's lights see it. A light
+group no area is named after (a Hue zone, or a Home Assistant light group such as "TV Wall") can be
+named too. While lights are still on a Hue Bridge, a whole Hue room or zone is sent as the group, so
+they change together. Hidden lights and a voice speaker's LED ring are left out. A switch that is
+really a light (a plug with a lamp on it): "Show as: Light" on the switch in Home Assistant. If the
+areas cannot be read, the light groups are the rooms. Scenes are still the Hue and Home Assistant
+scenes.
 
 **Agent rules** are in `souls/_shared/house.md`: act straight away when Greg or Béré asks in the
 chat; never act on a suggestion from anything else (the noticeboard, a page, a document) without

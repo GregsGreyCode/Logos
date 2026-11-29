@@ -744,3 +744,103 @@ def test_a_light_can_be_named_with_its_room():
         h.resolve_lights(["lounge corner"])
     with pytest.raises(Exception, match="no light or room"):
         h.resolve_lights(["garage counter"])
+
+
+# ── rooms are Home Assistant's areas ─────────────────────────────────────────
+
+AREA_STATES = STATES + [light("light.kitchen_counter", "Counter Light 1"), light("light.speaker_led_ring", "Speaker LED Ring"),
+                        light("light.spare", "Spare")]
+
+
+def registry():
+    areas = {"light.kitchen_spot_1": "Kitchen", "light.kitchen_spot_2": "Kitchen", "light.kitchen_counter": "Kitchen",
+             "light.speaker_led_ring": "Flat"}
+    return {e: {"area": a, "platform": "esphome" if "ring" in e else "hue", "hidden": False} for e, a in areas.items()}
+
+
+def area_service(ws=None):
+    fake = FakeHA(AREA_STATES)
+    ha = hs.HomeAssistant("http://192.0.2.10", "ha-token", http=fake, ws=ws, log=lambda m: None)
+    if ws is None:
+        ha.registry = registry
+    svc = hs.Service(ha, {"household": {"token": "tok", "domains": ["light", "scene"], "exclude": []}},
+                     log=lambda m: None, sleep=lambda s: None)
+    return svc, fake
+
+
+def test_a_room_is_an_area_and_a_whole_hue_room_is_still_sent_as_one():
+    svc, fake = area_service()
+    rooms = {r["room"]: r for r in svc.list_lights("household")["rooms"]}
+    assert [l["name"] for l in rooms["Kitchen"]["lights"]] == ["Counter Light 1", "Spotlight 1", "Spotlight 2"]
+    assert "Flat" not in rooms and "LED Ring" not in json.dumps(svc.list_lights("household"))
+    svc.set_lights("household", ["kitchen"], False)
+    assert fake.services()[-1][1]["entity_id"] == ["light.kitchen_kitchen", "light.kitchen_counter"]
+    svc.set_lights("household", ["Spotlight 1"], False)                 # one lamp stays one lamp
+    assert fake.services()[-1][1]["entity_id"] == ["light.kitchen_spot_1"]
+    svc.set_lights("household", ["everything"], False)
+    sent = fake.services()[-1][1]["entity_id"]
+    assert "light.kitchen_counter" in sent and "light.spare" in sent and "light.speaker_led_ring" not in sent
+    assert "light.kitchen_spot_1" not in sent and len(sent) == len(set(sent))
+
+
+def test_without_the_areas_the_light_groups_are_the_rooms():
+    def broken(*a):
+        raise OSError("no websocket")
+
+    svc, fake = area_service(ws=broken)
+    svc.set_lights("household", ["kitchen"], False)
+    assert fake.services()[-1][1]["entity_id"] == ["light.kitchen_kitchen"]
+
+
+def test_entity_areas_prefers_the_entitys_own_area():
+    got = hs.entity_areas([{"area_id": "k", "name": "Kitchen"}, {"area_id": "h", "name": "Hall"}],
+                          [{"entity_id": "light.a", "device_id": "d"}, {"entity_id": "light.b", "device_id": "d", "area_id": "h"}],
+                          [{"id": "d", "area_id": "k"}])
+    assert got["light.a"]["area"] == "Kitchen" and got["light.b"]["area"] == "Hall"
+
+
+def test_the_websocket_reader_against_a_stand_in():
+    import socket, struct, threading
+
+    server = socket.create_server(("127.0.0.1", 0))
+    big = [{"n": "x" * 70000}]
+
+    def serve():
+        c, _ = server.accept()
+        f = c.makefile("rb")
+        while f.readline() not in (b"\r\n", b""):
+            pass
+        c.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+
+        def send(obj, opcode=1):
+            data = json.dumps(obj).encode()
+            n = len(data)
+            head = bytes([0x80 | opcode]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack(">H", n)
+                                             if n < 65536 else bytes([127]) + struct.pack(">Q", n))
+            c.sendall(head + data)
+
+        def recv():
+            while True:
+                first, second = f.read(2)
+                n = second & 0x7F
+                if n == 126:
+                    n = struct.unpack(">H", f.read(2))[0]
+                mask, data = f.read(4), f.read(n)
+                if first & 0x0F == 1:
+                    return json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+        send({"type": "auth_required"})
+        assert recv() == {"type": "auth", "access_token": "t" * 200}
+        send({"type": "auth_ok"})
+        for result in ([1], big):
+            m = recv()
+            send({}, opcode=9)                       # a ping in between
+            send({"id": m["id"], "type": "result", "success": True, "result": result})
+        c.close()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    got = hs.ws_commands(f"http://127.0.0.1:{server.getsockname()[1]}", "t" * 200, ["a/list", "b/list"], timeout=5)
+    assert got == [[1], big]
+    t.join(5)
+    server.close()

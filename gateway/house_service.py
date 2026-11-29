@@ -39,8 +39,12 @@ copied, then the Home Assistant list removed with the admin login, but only a Lo
 whose config entry has exactly that name; anything else (the Shopping List integration, a list
 renamed in Home Assistant) stays where it is and the answer says so.
 
-Rooms come from Home Assistant itself: a light whose state lists member lights (a Hue room or
-zone, or a Home Assistant light group) is a room, and Hue scenes carry their room's name.
+Rooms are Home Assistant's AREAS (Greg, 29 Nov: rely on Hue as little as possible), so a room holds
+every light in it whatever its make. A light whose state lists member lights (a Hue room or zone, or
+a Home Assistant light group) still counts as a zone when no area has its name ("TV Wall"), and when
+every light of one is being switched the group is sent instead of its lights, so a Hue Bridge changes
+them in one go. Hue scenes carry their room's name. The areas come over Home Assistant's websocket
+API (the REST API gives them to admins only); when they cannot be read, the groups are the rooms.
 
 It runs in a plain Python image with no DNS (``ha_url`` is an address, not a name).
 Run:  python house_service.py  (config from $HOUSE_CONFIG, personal lists in $HOUSE_LISTS)
@@ -48,14 +52,19 @@ Run:  python house_service.py  (config from $HOUSE_CONFIG, personal lists in $HO
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import os
 import re
+import socket
+import ssl
+import struct
 import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -71,6 +80,7 @@ SET_DUE_DATE, SET_DESCRIPTION = 16, 64   # Home Assistant TodoListEntityFeature 
 #: Never, whatever the definition says: these need a confirmation step first.
 NEVER = ("lock", "alarm_control_panel", "climate", "cover", "camera", "siren", "valve", "water_heater")
 MAX_TARGETS = 40
+AREAS_FOR = 60.0                # seconds the areas are kept before being read again
 SETTLE_SECONDS = 1.5            # Hue reports the new state about a second after the command
 EVERYWHERE = {"all", "everything", "everywhere", "whole house", "house", "home", "all lights"}
 LIST_NAME_MAX = 40
@@ -100,11 +110,115 @@ def norm(text: Any) -> str:
 
 # ── Home Assistant ───────────────────────────────────────────────────────────
 
+def ws_commands(url: str, token: str, types: List[str], timeout: float = 10.0) -> List[Any]:
+    """The results of read commands on Home Assistant's websocket API (this image has no websocket
+    library). Raises OSError or ValueError when they cannot be had."""
+    u = urllib.parse.urlsplit(url)
+    secure = u.scheme == "https"
+    port = u.port or (443 if secure else 80)
+    sock = socket.create_connection((u.hostname, port), timeout=timeout)
+    try:
+        if secure:
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=u.hostname)
+        f = sock.makefile("rb")
+
+        def read(n: int) -> bytes:
+            got = f.read(n)
+            if len(got) != n:
+                raise OSError("Home Assistant closed the websocket")
+            return got
+
+        def frame(opcode: int, data: bytes) -> None:
+            mask = os.urandom(4)
+            n = len(data)
+            head = bytes([0x80 | opcode]) + (bytes([0x80 | n]) if n < 126 else
+                                             bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else
+                                             bytes([0x80 | 127]) + struct.pack(">Q", n))
+            sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+        def message() -> Dict[str, Any]:
+            parts, size = [], 0
+            while True:
+                first, second = read(2)
+                n = second & 0x7F
+                if n == 126:
+                    n = struct.unpack(">H", read(2))[0]
+                elif n == 127:
+                    n = struct.unpack(">Q", read(8))[0]
+                size += n
+                if size > 32_000_000:
+                    raise ValueError("websocket message too large")
+                data, opcode = read(n), first & 0x0F
+                if opcode == 8:
+                    raise OSError("Home Assistant closed the websocket")
+                if opcode == 9:
+                    frame(10, data)
+                elif opcode in (0, 1):
+                    parts.append(data)
+                    if first & 0x80:
+                        return json.loads(b"".join(parts))
+
+        sock.sendall((f"GET {u.path.rstrip('/')}/api/websocket HTTP/1.1\r\nHost: {u.hostname}:{port}\r\n"
+                      "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                      f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\n\r\n").encode())
+        if b" 101 " not in f.readline():
+            raise OSError("Home Assistant would not open a websocket")
+        while f.readline() not in (b"\r\n", b""):
+            pass
+        message()                                                   # auth_required
+        frame(1, json.dumps({"type": "auth", "access_token": token}).encode())
+        if message().get("type") != "auth_ok":
+            raise OSError("Home Assistant refused the websocket login")
+        results = []
+        for i, kind in enumerate(types, 1):
+            frame(1, json.dumps({"id": i, "type": kind}).encode())
+            reply = message()
+            while reply.get("id") != i:
+                reply = message()
+            if not reply.get("success"):
+                raise ValueError(f"Home Assistant refused {kind}")
+            results.append(reply.get("result"))
+        return results
+    finally:
+        sock.close()
+
+
+def entity_areas(areas: List[Dict[str, Any]], entities: List[Dict[str, Any]],
+                 devices: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """From the three registries: {entity id: {"area": name or "", "platform", "hidden"}}. An entity's
+    own area wins over its device's."""
+    names = {a.get("area_id"): str(a.get("name") or "") for a in areas}
+    of_device = {d.get("id"): d.get("area_id") for d in devices}
+    return {str(e.get("entity_id")): {"area": names.get(e.get("area_id") or of_device.get(e.get("device_id")), ""),
+                                      "platform": str(e.get("platform") or ""),
+                                      "hidden": bool(e.get("hidden_by"))} for e in entities}
+
+
 class HomeAssistant:
-    def __init__(self, url: str, token: str, http: Optional[Callable] = None):
+    def __init__(self, url: str, token: str, http: Optional[Callable] = None, ws: Optional[Callable] = None,
+                 clock: Callable[[], float] = time.monotonic, log: Callable[[str], None] = print):
         self.url = url.rstrip("/")
         self.token = token
         self.http = http or self._urllib
+        self.ws = ws or (ws_commands if http is None else None)      # a stand-in http: no areas unless given too
+        self.clock, self.log = clock, log
+        self._areas: Optional[Dict[str, Dict[str, Any]]] = None
+        self._areas_at: Optional[float] = None
+
+    def registry(self) -> Optional[Dict[str, Dict[str, Any]]]:
+        """Where each entity is (:func:`entity_areas`), or None when Home Assistant has never said."""
+        if self.ws is None:
+            return None
+        now = self.clock()
+        if self._areas_at is None or now - self._areas_at >= AREAS_FOR:
+            self._areas_at = now
+            try:
+                self._areas = entity_areas(*self.ws(self.url, self.token, [
+                    "config/area_registry/list", "config/entity_registry/list", "config/device_registry/list"]))
+            except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
+                self.log(f"areas could not be read ({e}); "
+                         + ("using the last ones" if self._areas is not None else "light groups are the rooms"))
+        return self._areas
 
     @staticmethod
     def _urllib(method: str, url: str, headers: Dict[str, str], body: Optional[bytes]) -> Tuple[int, bytes]:
@@ -264,36 +378,43 @@ class PersonalLists:
 class House:
     """The allowed part of Home Assistant's states, with rooms worked out."""
 
-    def __init__(self, states: List[Dict[str, Any]], domains: List[str], exclude: List[str]):
+    def __init__(self, states: List[Dict[str, Any]], domains: List[str], exclude: List[str],
+                 registry: Optional[Dict[str, Dict[str, Any]]] = None):
         allowed = {d for d in domains if d in SUPPORTED_DOMAINS}
         skip = set(exclude or [])
+        where = registry or {}
+        # Never a room light: one hidden in Home Assistant, and a voice speaker's own LED ring.
+        for eid, r in where.items():
+            if eid.startswith("light.") and (r.get("hidden") or (r.get("platform") == "esphome"
+                                                                 and eid.endswith("_led_ring"))):
+                skip.add(eid)
         self.by_id: Dict[str, Dict[str, Any]] = {}
         for s in states:
             eid = str(s.get("entity_id") or "")
             domain = eid.split(".", 1)[0]
             if domain in allowed and domain not in NEVER and eid not in skip:
                 self.by_id[eid] = s
-        self.rooms: Dict[str, Dict[str, Any]] = {}       # group entity id -> state
+        self.groups: Dict[str, Dict[str, Any]] = {}      # light group entity id -> state
         self.lights: Dict[str, Dict[str, Any]] = {}
         for eid, s in self.by_id.items():
             if not eid.startswith("light."):
                 continue
             members = (s.get("attributes") or {}).get("entity_id")
             if isinstance(members, list) and members:
-                self.rooms[eid] = s
+                self.groups[eid] = s
             else:
                 self.lights[eid] = s
         # A room, zone or group switches its members itself: one with a member that is excluded,
         # never allowed or unknown is never sent as a whole, only as its allowed lights (split).
         everything = {str(s.get("entity_id") or ""): s for s in states}
         self.split: Dict[str, List[str]] = {}
-        for rid in self.rooms:
+        for rid in self.groups:
             leaves = self._leaves(rid, everything)
             if any(l not in self.lights for l in leaves):
                 self.split[rid] = sorted(l for l in leaves if l in self.lights)
         # A scene may set anything: Home Assistant's own scenes list what they set (only allowed
         # lights pass), and a Hue scene sets its room (only a room sent whole passes).
-        rooms_by_name = {norm(self.name(s)): rid for rid, s in self.rooms.items()}
+        rooms_by_name = {norm(self.name(s)): rid for rid, s in self.groups.items()}
         self.scenes = {}
         for eid, s in self.by_id.items():
             if not eid.startswith("scene."):
@@ -301,12 +422,29 @@ class House:
             a = s.get("attributes") or {}
             sets = a.get("entity_id")
             if isinstance(sets, list) and sets:
-                if all(m in self.lights or (m in self.rooms and m not in self.split) for m in sets):
+                if all(m in self.lights or (m in self.groups and m not in self.split) for m in sets):
                     self.scenes[eid] = s
             elif a.get("group_name"):
                 rid = rooms_by_name.get(norm(a.get("group_name")))
                 if rid is not None and rid not in self.split:
                     self.scenes[eid] = s
+        # The rooms: the areas, plus any group no area is named after (a zone). Without areas: the groups.
+        self.areas = registry is not None
+        self.rooms: Dict[str, Dict[str, Any]] = dict(self.groups)
+        if self.areas:
+            in_area: Dict[str, List[str]] = {}
+            for eid in sorted(self.lights):
+                area = str((where.get(eid) or {}).get("area") or "")
+                if area:
+                    in_area.setdefault(area, []).append(eid)
+            named = {norm(a) for a in in_area}
+            self.rooms = {rid: g for rid, g in self.groups.items()
+                          if str((g.get("attributes") or {}).get("hue_type") or "") != "room"
+                          and norm(self.name(g)) not in named}
+            for area, members in in_area.items():
+                rid = "area." + (re.sub(r"[^a-z0-9]+", "_", area.lower()).strip("_") or str(len(self.rooms)))
+                self.rooms[rid] = {"entity_id": rid, "attributes": {"friendly_name": area, "hue_type": "room",
+                                                                   "entity_id": members}}
         self.lists = {eid: s for eid, s in self.by_id.items() if eid.startswith("todo.")}
 
     @staticmethod
@@ -330,6 +468,26 @@ class House:
     def room_kind(self, room_id: str) -> str:
         return str((self.rooms[room_id].get("attributes") or {}).get("hue_type") or "group")
 
+    def together(self, targets: List[str]) -> List[str]:
+        """Areas and zones as their lights; then, where every light of a group is among them, the group."""
+        lights: List[str] = []
+        for t in targets:
+            if t in self.rooms:
+                lights += self.members(t)
+            elif t in self.groups:
+                lights += self.split.get(t) or sorted(self._leaves(t, self.groups))
+            else:
+                lights.append(t)
+        left = dict.fromkeys(lights)
+        out: List[str] = []
+        whole = {g: self._leaves(g, self.groups) for g in self.groups if g not in self.split}
+        for g in sorted(whole, key=lambda g: (-len(whole[g]), g)):
+            if len(whole[g]) > 1 and whole[g] <= left.keys():
+                out.append(g)
+                for l in whole[g]:
+                    del left[l]
+        return out + list(left)
+
     def room_of(self, light_id: str) -> str:
         """The room (not zone) a light is in, by name, or ''."""
         for rid in sorted(self.rooms, key=lambda r: (self.room_kind(r) != "room", r)):
@@ -339,7 +497,7 @@ class House:
 
     def resolve_lights(self, targets: List[str]) -> List[str]:
         """Names (a room, a zone, a light, or 'everything') -> entity ids to send the command to.
-        A whole room is sent as the room itself, so Hue changes it in one go."""
+        A whole Hue room or zone is sent as the group itself, so Hue changes it in one go."""
         out: List[str] = []
         for raw in targets:
             want = norm(raw)
@@ -360,27 +518,24 @@ class House:
                 if len(rooms) == 1 and all(h in rooms or h in self.members(rooms[0]) for h in hits):
                     hits = rooms                 # "the bathroom" = the room, not also its one lamp
             if not hits:
-                hits = [eid for eid, s in {**self.rooms, **self.lights}.items() if want in norm(self.name(s))]
+                hits = [eid for eid, s in every.items() if want in norm(self.name(s))]
                 if len(hits) > 1:
-                    names = sorted(self.name(self.by_id[h]) for h in hits)
+                    names = sorted(self.name(every[h]) for h in hits)
                     raise Refused(f"'{raw}' could mean several lights: {', '.join(names)}. Say which.")
             if not hits:                                  # "kitchen counter": the room and the light's name
                 words = set(want.split())
                 hits = [eid for eid, s in every.items()
                         if words <= set(norm(self.name(s)).split()) | set(norm(eid.split(".", 1)[1].replace("_", " ")).split())]
                 if len(hits) > 1:
-                    names = sorted(self.name(self.by_id[h]) for h in hits)
+                    names = sorted(self.name(every[h]) for h in hits)
                     raise Refused(f"'{raw}' could mean several lights: {', '.join(names)}. Say which.")
             if not hits:
                 raise Refused(f"There is no light or room called '{raw}'. "
                               f"Rooms: {', '.join(sorted(self.name(s) for s in self.rooms.values())) or 'none'}. "
                               "Use list_lights to see every light.")
             out += hits
-        seen, unique = set(), []
-        for eid in [l for e in out for l in self.split.get(e, [e])]:
-            if eid not in seen:
-                seen.add(eid)
-                unique.append(eid)
+        flat = self.together(out) if self.areas else [l for e in out for l in self.split.get(e, [e])]
+        unique = list(dict.fromkeys(flat))
         if not unique:
             raise Refused("Say which lights: a room, a light, or 'everything'.")
         if len(unique) > MAX_TARGETS:
@@ -518,7 +673,7 @@ class Service:
 
     def house(self, agent: str) -> House:
         a = self.agents[agent]
-        return House(self.ha.states(), list(a.get("domains") or []), list(a.get("exclude") or []))
+        return House(self.ha.states(), list(a.get("domains") or []), list(a.get("exclude") or []), self.ha.registry())
 
     def _need(self, agent: str, domain: str) -> None:
         if domain not in (self.agents[agent].get("domains") or []):
@@ -1122,7 +1277,7 @@ class Service:
 TOOLS = [
     {"name": "list_lights",
      "description": ("Every light you can control, room by room, with whether it is on, its brightness (%) and "
-                     "colour. 'unavailable' means the light has no power (switched off at the wall)."),
+                     "colour. 'unavailable' means it cannot be reached (often switched off at the wall)."),
      "inputSchema": {"type": "object", "properties": {
          "room": {"type": "string", "description": "Only this room. Default: every room."}}}},
     {"name": "set_lights",
