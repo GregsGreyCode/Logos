@@ -179,7 +179,7 @@ function cameras(d, expand, compact) {
   })), compact ? '' : h('p', { class: 'when' }, 'Snapshots, not live video, through Logos.')];
 }
 
-// Compact: each agent and how many messages today, without when the last went and the note. Each agent is a link to
+// Compact: each agent and how many messages today, without when the last went. Each agent is a link to
 // its chat (Greg, 27 Nov), the same place the Agents screen opens; while arranging Home, links in a widget do nothing.
 function agentsToday(d, expand, compact) {
   const rows = d.items || [];
@@ -196,7 +196,7 @@ function agentsToday(d, expand, compact) {
       h('span', { class: 'w-mark', style: colour ? `background:color-mix(in srgb, ${colour} 22%, transparent);color:${colour}` : '', 'aria-hidden': 'true' },
         (r.name || '?').trim().charAt(0).toUpperCase()),
       h('div', { class: 'w-agent-words' }, h('strong', {}, r.name), h('span', { class: 'when' }, words(r))));
-  })), compact ? '' : h('p', { class: 'when' }, 'Counts only: never what was said.')];
+  }))];   // (no "Counts only: never what was said" under it: Greg, 29 Nov)
 }
 
 // The Las Vegas sign (Greg, 23 Nov): text scrolling across the top of Home on a wide screen. The items run twice

@@ -673,8 +673,24 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // they are (UI review, 28 Nov: "+, Main and ≡ without labels: a lot to decode").
     const panel = sideBits.convBtn ? h('button', { type: 'button', class: 'mx-chip panel', 'aria-label': 'All conversations', title: 'All conversations',
       onclick: () => sideBits.convBtn.click() }, h('span', { 'aria-hidden': 'true' }, '☰'), ' Chats') : null;
-    chipsRow.replaceChildren(chip(`${main}/thread/new`, '+ New', isNew, ' add', 'New conversation'), chip(main, 'Main', !threadId, '', 'Main conversation'),
-      ...list.map((t) => chip(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.id === threadId)), panel);
+    // + New, then the conversations in a strip of their own that scrolls sideways between it and Chats (Greg, 29 Nov: the
+    // topics ran under Chats), fading at whichever edge has more; the one you are in is scrolled into view.
+    const topics = h('div', { class: 'mx-topics' }, chip(main, 'Main', !threadId, '', 'Main conversation'),
+      ...list.map((t) => chip(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.id === threadId)));
+    const edges = () => {
+      const more = topics.scrollWidth - topics.clientWidth;
+      topics.classList.toggle('more-left', topics.scrollLeft > 2);
+      topics.classList.toggle('more-right', more - topics.scrollLeft > 2);
+    };
+    topics.addEventListener('scroll', edges, { passive: true });
+    chipsRow.replaceChildren(chip(`${main}/thread/new`, '+ New', isNew, ' add', 'New conversation'), topics, panel);
+    requestAnimationFrame(() => {
+      const on = topics.querySelector('.mx-chip.on');
+      if (on && (on.offsetLeft < topics.scrollLeft || on.offsetLeft + on.offsetWidth > topics.scrollLeft + topics.clientWidth)) {
+        topics.scrollLeft = Math.max(0, on.offsetLeft + on.offsetWidth - topics.clientWidth);   // (.mx-topics is positioned)
+      }
+      edges();
+    });
   }
 
   // The events of what is on screen: the main timeline, or one thread (its first message, then the replies).

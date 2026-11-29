@@ -989,9 +989,17 @@ a.btn.mx-new { justify-content: center; }
 .conv-link[aria-current="true"] { font-weight: 600; color: var(--accent-text); }
 .mx-chips { display: none; }
 @media (max-width: 599px) {
-  .mx-chips.phone-only { display: flex !important; gap: 6px; padding: 8px 16px; overflow-x: auto; white-space: nowrap;
-    border-bottom: 1px solid var(--line); -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
-    mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  /* + New, the conversations (a strip that scrolls on its own, faded at the edge that has more), then Chats: the topics no
+     longer run under Chats (Greg, 29 Nov). */
+  .mx-chips.phone-only { display: flex !important; align-items: center; gap: 6px; padding: 8px 16px; white-space: nowrap;
+    border-bottom: 1px solid var(--line); }
+  .mx-topics { position: relative; display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .mx-topics > .mx-chip { max-width: min(200px, 100%); }   /* a long title fits the strip on a narrow phone, cut with … */
+  .mx-topics::-webkit-scrollbar { display: none; }
+  .mx-topics.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .mx-topics.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
+  .mx-topics.more-left.more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   .mx-chip { flex: none; display: inline-flex; align-items: center; height: 36px; max-width: 200px; padding: 0 14px;
     border: 1px solid var(--line); border-radius: 18px; color: var(--ink); text-decoration: none; font-size: var(--t-sm);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1399,7 +1407,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 }
 @media (max-width: 599px) {
   .in-agent .chat-head .conv-btn { display: none; }
-  .mx-chips .mx-chip.panel { margin-left: auto; flex: none; position: sticky; right: 0; background: var(--surface); }
+  .mx-chips .mx-chip.panel { margin-left: auto; flex: none; background: var(--surface); }
 }
 
 @media (min-width: 600px) and (max-width: 1099px) {

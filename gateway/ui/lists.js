@@ -265,7 +265,7 @@ export async function listsView(root, rest, state) {
       ...(mine.length ? board('personal', mine)
         : [data.personal
           // (no New list of its own here: the one above the lists does it, Greg 29 Nov: "doesn't need two")
-          ? emptyState({ icon: 'plus', heading: 'No lists of your own yet', text: 'Games to play, books to read: lists only you see. Make one with New list above, or ask your agent.' })
+          ? emptyState({ icon: 'list', heading: 'No lists of your own yet', text: 'Games to play, books to read: lists only you see. Make one with New list above, or ask your agent.' })
           : emptyState({ icon: 'lock', heading: 'No personal lists', text: 'They come with your own agent, once it works the lists.' })]));
     const shared = h('section', { class: 'lists-sec', 'aria-label': 'Shared' },
       h('h2', { class: 'label' }, 'Shared'), h('p', { class: 'when' }, 'Both of you see these, here and in the Home Assistant app.'),
