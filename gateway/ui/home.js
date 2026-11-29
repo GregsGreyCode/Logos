@@ -622,7 +622,7 @@ export async function homeView(root, rest, state) {
         };
         window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
       },
-      fit(el) { const c = layout[el.dataset.widget]; if (c) { layout[el.dataset.widget] = { ...c, h: 0 }; api.apply(); api.persist(); } },
+      fit(el) { const id = typeof el === 'string' ? el : el.dataset.widget, c = layout[id]; if (c) { layout[id] = { ...c, h: 0 }; api.apply(); api.persist(); } },
       // Keyboard: arrows move it a column or a row-step; with Alt they resize it.
       key(el, e) {
         const id = el.dataset.widget, c = layout[id];
@@ -727,7 +727,8 @@ export async function homeView(root, rest, state) {
       } }, `+ ${WIDGETS[id]}`)));
   }
   // Compact or Full, in the widget's bar while arranging; kept with your login, redrawn at once. On a desktop the widget
-  // grows to the new size's minimum if it is narrower or shorter than that.
+  // is then as tall as its new content (Greg, 29 Nov: Next turned Compact kept Full's height, a gap under it), and as
+  // wide as the new size's minimum if it was narrower.
   function sizeSwitch(id) {
     const now = sizeOf(id);
     return h('div', { class: 'widget-size', role: 'group', 'aria-label': `${WIDGETS[id]} size` }, ...SIZES.map(([k, label]) => h('button', {
@@ -736,7 +737,7 @@ export async function homeView(root, rest, state) {
         if (phoneOwn()) saveOwn(orderNow().map((x) => ({ id: x, size: x === id ? k : sizeOf(x) })));
         else setPref('widget_sizes', { ...(getPref('widget_sizes', {}) || {}), [id]: k });     // kept in the background; the page at once
         markSize(id); REDRAW[id]?.(); decorate();
-        if (grid.on()) { grid.apply(id); grid.persist(); }
+        if (grid.on()) { grid.apply(id); grid.fit(id); grid.persist(); }
       } }, label)));
   }
   function decorate() {
