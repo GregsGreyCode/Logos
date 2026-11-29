@@ -961,8 +961,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox,
       h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote, leaveBtn));
   } else sideBits.side.replaceChildren(sideBits.sideTop || '',
-    h('a', { href: `${main}/thread/new`, class: 'btn mx-new' }, 'New conversation'),
-    h('h2', { class: 'label' }, 'Chats'), convList,
+    // The column's head lines up with the chat's (Greg, 28 Nov: "the alignment sucks"): "Chats" and "+ New" on the
+    // row the chat's name is on, the same line under both.
+    h('div', { class: 'col-head' }, h('h2', { class: 'label' }, 'Chats'),
+      h('a', { href: `${main}/thread/new`, class: 'linkish mx-new', 'aria-label': 'New conversation', title: 'New conversation' }, '+ New')),
+    convList,
     h('h2', { class: 'label' }, 'Archive (old web chats)'), archive,
     ...(sideBits.toggles || []));
   if (!group) getJSON(`/api/v2/agents/${agent.name}/conversations`).then(({ conversations }) => {

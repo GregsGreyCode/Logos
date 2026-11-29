@@ -3154,3 +3154,14 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .widget-bar:has(> .widget-steps) > .widget-remove { order: 1; }
 .widget-bar:has(> .widget-steps)::after { content: ''; order: 2; flex-basis: 100%; height: 0; }
 .widget-bar:has(> .widget-steps) > :is(.widget-steps, .widget-size, .linkish) { order: 3; }
+
+/* A column's head (the chats list beside a chat, and on Agents) on the same row as the page's head, the same line
+   under both (Greg, 28 Nov: "the alignment sucks"). Only where the column stands beside the page, not in a sheet. */
+.col-head .label { margin: 0; }
+.col-head .mx-new, .col-head .void-new { font-size: var(--t-sm); line-height: 1.2; text-decoration: none; padding: 0; margin: 0; }
+.col-head .mx-new:hover, .col-head .void-new:hover { text-decoration: underline; }
+@media (min-width: 600px) {
+  .side.pin-wide > .col-head, .chat.void > .void-groups > .col-head { box-sizing: border-box; height: var(--col-head-h, 68px); flex: none;
+    margin: -20px -20px 8px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid var(--line); }
+}

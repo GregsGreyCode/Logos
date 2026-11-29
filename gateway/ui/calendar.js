@@ -219,7 +219,7 @@ export async function calendarView(root, rest, state) {
   const title = h('h2', { class: 'cal-title' }, titleBtn, goTo);
   const tabs = h('div', { class: 'tabs cal-views', role: 'tablist', 'aria-label': 'Show' },
     VIEWS.map(([k, label]) => h('button', { type: 'button', role: 'tab', 'data-view': k, 'aria-selected': String(k === view) }, label)));
-  const addBtn = h('button', { type: 'button', class: 'btn small cal-add' }, icon(ICONS.plus), 'Add');
+  const addBtn = h('button', { type: 'button', class: 'btn small cal-add', 'aria-label': 'Add an event' }, icon(ICONS.plus), 'Add');
   const legend = h('div', { class: 'cal-legend', role: 'group', 'aria-label': 'Calendars shown' });
   const body = h('div', { class: 'cal-body' }, loading('rows', 5));
   const note = h('p', { class: 'when cal-note', role: 'status' });

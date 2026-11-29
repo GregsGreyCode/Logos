@@ -163,11 +163,16 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
       const [p, n] = [...document.querySelectorAll('.cal-nav .cal-step')].map((e) => e.getBoundingClientRect());
       const t = g('.cal-title'), td = g('.cal-today'), ad = g('.cal-add'), vw = g('.cal-views');
       const line = parseFloat(getComputedStyle(document.querySelector('.cal-title')).lineHeight);
+      // Two short rows (Greg, 28 Nov: less to scroll past): "‹ the period ›" and Today; the views; Add a round button
+      // in the corner over the tab bar.
+      const bar = document.querySelector('.tabbar').getBoundingClientRect();
       return { row1: Math.abs(p.top - n.top) < 2 && p.right <= t.left + 1 && n.left >= t.right - 1, oneLine: t.height < line * 1.5,
-        row2: td.top >= Math.max(p.bottom, t.bottom) - 1 && Math.abs(td.top - ad.top) < 2 && ad.right > innerWidth - 40, row3: vw.top >= td.bottom - 1,
-        wide: document.documentElement.scrollWidth > innerWidth + 1, text: document.querySelector('.cal-title').textContent };
+        today: Math.abs((td.top + td.bottom) / 2 - (t.top + t.bottom) / 2) < 6 && td.left >= n.right - 1 && td.right <= innerWidth - 8,
+        row2: vw.top >= Math.max(td.bottom, t.bottom) - 1 && vw.top - t.bottom < 24,
+        add: ad.right > innerWidth - 40 && ad.bottom <= bar.top - 4 && Math.abs(ad.width - ad.height) < 2,
+        th: Math.round(t.height), lh: line, wide: document.documentElement.scrollWidth > innerWidth + 1, text: document.querySelector('.cal-title').textContent };
     });
-    ok(r.row1 && r.oneLine && r.row2 && r.row3 && !r.wide, `320 ${v}: "‹ ${r.text} ›" on one line, Today and Add under it, the views under them`);
+    ok(r.row1 && r.oneLine && r.today && r.row2 && r.add && !r.wide, `320 ${v}: "‹ ${r.text} ›" and Today on one line, the views under them, Add round in the corner (${JSON.stringify(r)})`);
     await page.screenshot({ path: `${OUT}/calendar-320-${v}-bar.png` });
   }
   await ctx.close();

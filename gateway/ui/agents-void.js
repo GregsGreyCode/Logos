@@ -384,7 +384,7 @@ export async function voidView(root, agents, others = []) {
       }
       const picture = (r) => (r.kind === 'agent' ? mark(r.agent, { size: 'tiny' })
         : groupAvatar(r.agent));
-      convBox.replaceChildren(h('div', { class: 'void-convs-head' }, h('h2', { class: 'label' }, 'Chats'), newBtn),
+      convBox.replaceChildren(h('div', { class: 'void-convs-head col-head' }, h('h2', { class: 'label' }, 'Chats'), newBtn),
         ...(chips || search ? [h('div', { class: 'void-tools' }, chips, search)] : []),
         ...invites.map((r) => h('div', { class: 'void-group invite' },
           h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name || 'A group'), h('span', { class: 'void-unread' }, 'Invited')),
