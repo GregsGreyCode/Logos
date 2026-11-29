@@ -36,11 +36,11 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
       const [p, n] = document.querySelectorAll('.cal-nav .cal-step'), t = document.querySelector('.cal-title').getBoundingClientRect();
       const a = p.getBoundingClientRect(), b = n.getBoundingClientRect(), td = document.querySelector('.cal-today');
       return { p: p.getAttribute('aria-label'), n: n.getAttribute('aria-label'), pt: p.title, around: a.right <= t.left + 1 && b.left >= t.right - 1 && b.left - t.right < 16 && t.left - a.right < 16,
-        todayApart: !document.querySelector('.cal-nav').contains(td), disabled: td.disabled };
+        todayApart: !document.querySelector('.cal-nav').contains(td), disabled: td.disabled && getComputedStyle(td).visibility === 'hidden' };
     });
     ok(nav.p === `Previous ${unit}` && nav.n === `Next ${unit}` && nav.pt === nav.p, `${w} ${v}: the arrows say "${nav.p}" / "${nav.n}"`);
     ok(nav.around, `${w} ${v}: the arrows sit either side of the period`);
-    ok(nav.todayApart && nav.disabled, `${w} ${v}: Today is its own button, disabled while today is shown`);
+    ok(nav.todayApart && nav.disabled, `${w} ${v}: Today is its own button, hidden while today is shown`);
     if (v === 'month') {
       const [g, s, k] = [await box(page, '.cal-month'), await box(page, '.cal-side'), await box(page, '.cal-legend')];
       ok(s.x > g.x + g.width && Math.abs(s.y - g.y) < 2, `${w} month: the day's list beside the grid, tops in line`);
@@ -124,7 +124,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   ok(anims === 1, `${w} week: the new week slides in (${anims})`);
   ok(await page.locator('.cal-week .cal-col').first().getAttribute('data-day') === plus7(mon0, 7) && await page.evaluate(() => location.hash) === `#/calendar/week/${plus7(today, 7)}`
     && (await page.locator('.cal-title').textContent()) !== t0, `${w} week: Next week moves exactly one week, heading and address with it`);
-  ok(!(await page.locator('.cal-today').isDisabled()), `${w} week: Today wakes up once today is not shown`);
+  ok(!(await page.locator('.cal-today').isDisabled()) && await page.locator('.cal-today').isVisible(), `${w} week: Today shows once today is not shown`);
   ok(await page.evaluate(() => document.activeElement.dataset.nav) === 'week-next', `${w} week: the arrow keeps the focus`);
   if (w === 1440) await page.screenshot({ path: `${OUT}/desk/calendar-${w}-week-next.png` });
   await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(250);
@@ -132,7 +132,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
   ok(await page.locator('.cal-week .cal-col').first().getAttribute('data-day') === plus7(mon0, 7), `${w} week: Right goes on a week`);
   await page.locator('.cal-nav .cal-step[aria-label="Previous week"]').click(); await page.waitForTimeout(250);
-  ok(await page.locator('.cal-week .cal-col').first().getAttribute('data-day') === mon0 && await page.locator('.cal-today').isDisabled(), `${w} week: the bar's arrow steps the same week, Today quiet again`);
+  ok(await page.locator('.cal-week .cal-col').first().getAttribute('data-day') === mon0 && await page.locator('.cal-today').isDisabled(), `${w} week: the bar's arrow steps the same week, Today hidden again`);
   await page.locator('[data-nav="week-prev"]').click(); await page.waitForTimeout(250);
   await page.locator('.cal-today').click(); await page.waitForTimeout(250);
   ok(await page.locator('.cal-week .cal-col').first().getAttribute('data-day') === mon0, `${w} week: Today comes back to this week`);

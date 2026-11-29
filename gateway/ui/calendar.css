@@ -18,7 +18,8 @@
 .cal-nav { gap: 2px; }
 .cal-nav .cal-title { margin: 0 2px; }
 .cal-nav .cal-title-btn { margin-left: 0; }
-.cal-today:disabled { opacity: .45; }
+/* Today shows only once you have stepped away from today: greyed out it read as broken (Greg, 29 Nov). Its place is kept so the arrows stay put. */
+.cal-today:disabled { visibility: hidden; }
 .cal-goto { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .cal-views button { min-height: 30px; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 8px; }
