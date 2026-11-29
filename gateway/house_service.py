@@ -364,6 +364,13 @@ class House:
                 if len(hits) > 1:
                     names = sorted(self.name(self.by_id[h]) for h in hits)
                     raise Refused(f"'{raw}' could mean several lights: {', '.join(names)}. Say which.")
+            if not hits:                                  # "kitchen counter": the room and the light's name
+                words = set(want.split())
+                hits = [eid for eid, s in every.items()
+                        if words <= set(norm(self.name(s)).split()) | set(norm(eid.split(".", 1)[1].replace("_", " ")).split())]
+                if len(hits) > 1:
+                    names = sorted(self.name(self.by_id[h]) for h in hits)
+                    raise Refused(f"'{raw}' could mean several lights: {', '.join(names)}. Say which.")
             if not hits:
                 raise Refused(f"There is no light or room called '{raw}'. "
                               f"Rooms: {', '.join(sorted(self.name(s) for s in self.rooms.values())) or 'none'}. "

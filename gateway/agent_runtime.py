@@ -55,6 +55,7 @@ MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_
 #: The advisor tools let through the sandbox rule (gateway/advisor_service.py TOOL_NAMES).
 ADVISOR_TOOLS = ("ask_advisor", "advisor_answer", "advisor_budget", "request_more_budget")
 SOUL_MAX_CHARS = 60_000            # hermes context_file_max_chars (40,000 until 28 Nov: about 15k tokens at most, a small share of the 135k window); `up` refuses a SOUL.md longer than this
+MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words")
@@ -559,7 +560,10 @@ class AgentRuntime:
         # hermes's own web and browser tools are off: an agent has no network of its own, so they can
         # only fail, and its built-in web_search would hide the web reader's tool. Searching goes
         # through the web reader (search_web), for the agents that have it.
-        cfg["agent"] = {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser"]}
+        # A task ends after MAX_TURNS model calls (hermes's default is no limit): on 28 Nov a stuck scheduled
+        # job read one empty note thousands of times and held the model for hours. A person's requests have
+        # needed 14 at most, the jobs about 23.
+        cfg["agent"] = {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser"], "max_turns": MAX_TURNS}
         # Every tool in view: hermes otherwise hides MCP tools (calendar, noticeboard, web reader)
         # behind a tool_search step, which the local model often skips, so it never sees them.
         # Our agents have about a dozen MCP tools, so the extra context is small.

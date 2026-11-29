@@ -730,3 +730,17 @@ def test_admin_settings_are_optional_and_go_only_to_the_service(tmp_path):
     cfg = json.loads([i for i in rt.inputs if i][0])
     assert cfg["ha_admin_token"] == "admin-secret" and cfg["ha_token"] == "ha-secret"
     assert not any("admin-secret" in part for c in rt.calls for part in c)   # never on a command line
+
+
+def test_a_light_can_be_named_with_its_room():
+    # "kitchen counter": a lamp outside the Hue room, whose name lacks the room (its entity id has it)
+    states = STATES + [light("light.kitchen_counter_light_1", "Counter Light 1"), light("light.lounge_corner_1", "Corner Light 1"),
+                       light("light.lounge_corner_2", "Corner Light 2")]
+    h = service(FakeHA(states))[0].house("household")
+    for said in ("kitchen counter", "the kitchen counter light", "counter"):
+        assert h.resolve_lights([said]) == ["light.kitchen_counter_light_1"], said
+    assert h.resolve_lights(["kitchen"]) == ["light.kitchen_kitchen"]
+    with pytest.raises(Exception, match="several"):
+        h.resolve_lights(["lounge corner"])
+    with pytest.raises(Exception, match="no light or room"):
+        h.resolve_lights(["garage counter"])

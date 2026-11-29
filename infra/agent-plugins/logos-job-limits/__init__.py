@@ -65,6 +65,8 @@ def blocked(tool_name: str) -> bool:
 # conversation went back to the model), holding up a question at the house speaker. Any session:
 # a call repeated with the very same arguments more than REPEAT_LIMIT times within one task (a gap
 # of REPEAT_GAP_S starts a new one) is refused, and the model is told to use what it has.
+# A refusal does not end the task, and hermes's own loop guard never counts a refused call: the step cap
+# (agent.max_turns, gateway/agent_runtime.py MAX_TURNS) is what stops a model that keeps asking.
 REPEAT_LIMIT = 3
 REPEAT_GAP_S = 600
 REPEAT_REFUSAL = ("Not run: you have already made this exact call {n} times in this task, and it gave the same "
