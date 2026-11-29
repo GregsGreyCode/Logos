@@ -152,7 +152,8 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await ctx.close();
 }
 
-// A 320 px phone: ‹ period › on one line, then Today and Add, then the views; nothing sideways.
+// A 320 px phone: "‹ period ›" in the top bar where "Calendar" was (Greg, 29 Nov), between the logo and the bell, on one
+// line; the views first on the page under it, Today hidden while today is shown; Add round in the corner; nothing sideways.
 {
   const ctx = await browser.newContext({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
@@ -160,19 +161,19 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
     await page.goto(`${BASE}#/calendar/${v}/${today}`); await page.waitForTimeout(900);
     const r = await page.evaluate(() => {
       const g = (s) => document.querySelector(s).getBoundingClientRect();
-      const [p, n] = [...document.querySelectorAll('.cal-nav .cal-step')].map((e) => e.getBoundingClientRect());
-      const t = g('.cal-title'), td = g('.cal-today'), ad = g('.cal-add'), vw = g('.cal-views');
+      const [p, n] = [...document.querySelectorAll('.topbar .cal-nav .cal-step')].map((e) => e.getBoundingClientRect());
+      const t = g('.topbar .cal-title'), ad = g('.cal-add'), vw = g('.cal-views'), top = g('.topbar'), logo = g('.topbar .logo-link'), bell = g('.topbar-bell');
       const line = parseFloat(getComputedStyle(document.querySelector('.cal-title')).lineHeight);
-      // Two short rows (Greg, 28 Nov: less to scroll past): "‹ the period ›" and Today; the views; Add a round button
-      // in the corner over the tab bar.
       const bar = document.querySelector('.tabbar').getBoundingClientRect();
-      return { row1: Math.abs(p.top - n.top) < 2 && p.right <= t.left + 1 && n.left >= t.right - 1, oneLine: t.height < line * 1.5,
-        today: Math.abs((td.top + td.bottom) / 2 - (t.top + t.bottom) / 2) < 6 && td.left >= n.right - 1 && td.right <= innerWidth - 8,
-        row2: vw.top >= Math.max(td.bottom, t.bottom) - 1 && vw.top - t.bottom < 24,
+      const name = document.getElementById('screen-name');
+      return { row1: Math.abs(p.top - n.top) < 2 && p.right <= t.left + 1 && n.left >= t.right - 1 && p.left >= logo.right - 1 && n.right <= bell.left + 1
+          && t.top >= top.top && t.bottom <= top.bottom, oneLine: t.height < line * 1.5,
+        noName: !name.offsetParent, today: getComputedStyle(document.querySelector('.cal-today')).display === 'none',
+        row2: vw.top >= top.bottom && vw.top - top.bottom < 24,
         add: ad.right > innerWidth - 40 && ad.bottom <= bar.top - 4 && Math.abs(ad.width - ad.height) < 2,
         th: Math.round(t.height), lh: line, wide: document.documentElement.scrollWidth > innerWidth + 1, text: document.querySelector('.cal-title').textContent };
     });
-    ok(r.row1 && r.oneLine && r.today && r.row2 && r.add && !r.wide, `320 ${v}: "‹ ${r.text} ›" and Today on one line, the views under them, Add round in the corner (${JSON.stringify(r)})`);
+    ok(r.row1 && r.oneLine && r.noName && r.today && r.row2 && r.add && !r.wide, `320 ${v}: "‹ ${r.text} ›" in the top bar in place of its name, the views first under it, Add round in the corner (${JSON.stringify(r)})`);
     await page.screenshot({ path: `${OUT}/calendar-320-${v}-bar.png` });
   }
   await ctx.close();

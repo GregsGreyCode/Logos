@@ -20,7 +20,7 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
     await page.waitForTimeout(200);
     ok(await page.locator('.home-widgets.editing').count() === 1, `${label}: long press starts Edit`);
   } else {
-    await page.locator('.home-edit-link').click();
+    await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click();
     ok(await page.locator('.home-widgets.editing').count() === 1, `${label}: Edit Home starts Edit`);
   }
   await page.screenshot({ path: `${out}/e-${label}-edit.png` });
@@ -47,7 +47,7 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
   ok((await order()).at(-1) === 'coming', `${label}: Add puts it back at the end`);
   // Done: the bar at the bottom on a phone, the button in the title band on a wide screen
   const bottom = page.locator('.home-ask .ask-done');
-  if (await bottom.isVisible()) await bottom.click(); else await page.locator('.home-edit-link').click();
+  if (await bottom.isVisible()) await bottom.click(); else await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click();
   await page.waitForTimeout(200);
   ok(await page.locator('.home-widgets.editing').count() === 0 && await page.locator('.widget-bar').count() === 0, `${label}: Done leaves Edit`);
   await page.screenshot({ path: `${out}/e-${label}-done.png` });

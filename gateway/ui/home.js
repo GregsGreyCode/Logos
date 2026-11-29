@@ -664,6 +664,9 @@ export async function homeView(root, rest, state) {
     onclick: () => setEditing(!editing) });
   const drawEditBtn = () => editBtn.replaceChildren(...(editing ? ['Done'] : [icon(ICONS.pencil), h('span', { class: 'home-edit-words' }, 'Edit')]));
   drawEditBtn();
+  // On a phone Edit is at the foot of Home instead, centred under the last widget (Greg, 29 Nov: at the top right it was
+  // awkward to reach); while arranging, Done is the bar at the bottom and stays at the top too.
+  const editFoot = h('button', { type: 'button', class: 'home-edit-foot', onclick: () => setEditing(true) }, icon(ICONS.pencil), 'Edit Home');
   const headTools = h('span', { class: 'home-grid-tools', hidden: true },
     h('button', { type: 'button', class: 'btn quiet small home-tidy', title: 'Pack everything neatly, in the same order', onclick: () => grid.tidy() }, 'Tidy up'),
     h('button', { type: 'button', class: 'linkish small home-reset', onclick: () => grid.reset() }, 'Reset layout'));
@@ -815,6 +818,7 @@ export async function homeView(root, rest, state) {
     drawEditBtn();
     editBtn.setAttribute('aria-label', v ? 'Done arranging' : 'Edit Home'); editBtn.title = v ? 'Done' : 'Arrange Home';
     editBtn.classList.toggle('done', v);
+    editFoot.hidden = v;
     askForm.classList.toggle('editing', v);
     if (!v) for (const el of board.querySelectorAll('.home-places-edit')) el.remove();
     decorate(); drawTray(); drawPhoneSeg();
@@ -1017,6 +1021,7 @@ export async function homeView(root, rest, state) {
       h('div', { class: 'home-date-row' }, h('h1', { class: 'home-date' }, new Date().toLocaleDateString([], DAY)), bandSlot, phoneSeg, headTools, editBtn), statusWords),
     waitingSec,
     board,
+    editFoot,
     tray,
     askForm));                                   // the Ask box stays at the bottom (Greg, 21 Nov)
   addKinds((peek('/api/v2/widgets') || {}).v?.widgets);     // known from last time: in place at once

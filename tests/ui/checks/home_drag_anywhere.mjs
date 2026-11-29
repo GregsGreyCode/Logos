@@ -20,7 +20,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   await page.route('**/api/v2/me/prefs', async (route) => { const b = JSON.parse(route.request().postData() || '{}'); if (b.widget_grid) saved = b.widget_grid; if (b.widgets) order = b.widgets; await route.fulfill({ json: { ok: true } }); });
   await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.tips_seen = TIPS; await route.fulfill({ json: d }); });
   await page.goto(URL_HOME); await page.waitForTimeout(2500);
-  await page.locator('.home-edit-link').click(); await page.waitForTimeout(600);
+  await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(600);
   const W = (id) => page.locator(`.home-widget[data-widget="${id}"]`);
   const place = (id) => W(id).evaluate((e) => `${e.style.gridColumn} | ${e.style.gridRow}`);
   const count = () => page.locator('.home-widgets > .home-widget:not(.off)').count();
@@ -122,7 +122,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   const cdp = await ctx.newCDPSession(page);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const ids = () => page.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
-  await page.locator('.home-edit-link').tap(); await page.waitForTimeout(600);
+  await page.locator('.home-edit-link:visible, .home-edit-foot:visible').tap(); await page.waitForTimeout(600);
   const W = (id) => page.locator(`.home-widget[data-widget="${id}"]`);
   const lifted = () => page.evaluate(() => !!document.querySelector('.home-widget.dragging, .home-widget.lifted'));
 

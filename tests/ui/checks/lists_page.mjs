@@ -107,7 +107,7 @@ for (const phone of [true, false]) {
   await page.route('**/api/v2/lists', (r) => r.fulfill({ json: { personal: true, lists: [] } }));
   await page.goto(`${BASE}/#/home`); await page.goto(`${BASE}/#/lists`); await page.waitForTimeout(1200);
   ok(await sec('Yours').locator('.empty-state').count() === 1 && await sec('Shared').locator('.empty-state').count() === 1, `${n}: empty states when there are no lists`);
-  ok(await sec('Yours').locator('.empty-state .btn').count() === 1, `${n}: with a way to make one`);
+  ok(await sec('Yours').locator('.empty-state .btn').count() === 0 && await page.locator('.lists-new').isVisible(), `${n}: one way to make one, New list above (not a second in the empty state)`);
   await page.screenshot({ path: `${OUT}/lists-empty-${n}.png`, fullPage: true });
   await page.unroute('**/api/v2/lists');
   await page.route('**/api/v2/lists', (r) => r.fulfill({ json: { personal: false, lists: [{ name: 'Shopping list', kind: 'shared', items: [] }] } }));

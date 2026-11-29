@@ -2138,6 +2138,18 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   .home > .home-head .home-date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .home > .home-head .home-date-row { position: static; width: auto; height: auto; overflow: visible; clip: auto; justify-content: flex-end; margin: -8px 0 -10px; }
 }
+/* Edit Home on a phone (Greg, 29 Nov): not at the top right but centred at the foot of Home, under the last widget, above the
+   Ask box. The band at the top shows only while arranging (Done, and Same as desktop | Its own). */
+.home-edit-foot { display: none; }
+@media (max-width: 599px) {
+  .home > .home-head:not(:has(.home-edit-link.done)):has(> .home-status[hidden]) { display: none; }
+  .home > .home-head .home-edit-link:not(.done) { display: none; }
+  .home-edit-foot:not([hidden]) { display: inline-flex; align-self: center; align-items: center; justify-content: center; gap: 6px; height: 40px;
+    margin: 18px 0 8px; padding: 0 18px 0 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted);
+    cursor: pointer; font: 600 14px/1 var(--font-body, inherit); }
+  .home-edit-foot:hover, .home-edit-foot:focus-visible { background: var(--chip); color: var(--ink); }
+  .home-edit-foot .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+}
 /* While arranging on a wide screen, the title band (with Done) stays at the top as you scroll. */
 @media (min-width: 600px) { .home > .home-head:has(.home-edit-link.done) { position: sticky; top: 0; z-index: 6; background: var(--ground); } }
 /* On a touch screen (Greg, 23 Nov): no text getting selected or copied by a press: the app is tapped, held

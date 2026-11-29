@@ -31,7 +31,7 @@ const URL_HOME = `http://127.0.0.1:${process.env.PORT || 8779}/#/home`;
 const rects = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.home-widgets > .home-widget')].filter((e) => e.offsetParent)
   .map((e) => { const b = e.getBoundingClientRect(); return [e.dataset.widget, { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom }]; })));
 const clear = (rs) => { const v = Object.values(rs); return v.every((a, i) => v.every((b, j) => i === j || a.r <= b.x + 1 || b.r <= a.x + 1 || a.b <= b.y + 1 || b.b <= a.y + 1)); };
-const edit = async (page) => { await page.locator('.home-edit-link').evaluate((b) => b.click()); await page.waitForTimeout(500); };
+const edit = async (page) => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').evaluate((b) => b.click()); await page.waitForTimeout(500); };
 
 // Month (27 Nov): Full is the small month and today's events; Compact the month and its dots only, drawn again
 // from what is on screen (no new call), and back. (Edit is on.)
