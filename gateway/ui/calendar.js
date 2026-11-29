@@ -77,9 +77,12 @@ export function daysOf(e) {
 
 // Whose calendar an event is in, said the same way wherever it shows (Greg, 28 Nov: "it would be obvious because it
 // says Calendar Béré"): "Your calendar", "Household", "Béré's calendar". Someone else's is never offered to change.
+// The calendars a person may change from this screen: their own, Household and Other (yellow, Greg 29 Nov).
+const CHANGEABLE_KEYS = ['personal', 'household', 'other'];
 export function ownerOf(key, name) {
   if (key === 'personal') return 'Your calendar';
   if (key === 'household') return 'Household';
+  if (key === 'other') return 'Other';
   const n = String(name || key || '').replace(/\s*\(.*\)\s*$/, '');
   return n ? `${n}'s calendar` : 'Calendar';
 }
@@ -139,6 +142,45 @@ function whenLong(e) {
   if (e.all_day) return days.length > 1 ? `${dayWords(s)} to ${dayWords(last)}, all day` : `${dayWords(s)}, all day`;
   if (days.length > 1) return `${dayWords(s)} ${timeOf(e.start)} to ${dayWords(parse(e.end))} ${timeOf(e.end)}`;
   return `${dayWords(s)}, ${whenShort(e)}`;
+}
+// Sharing an event (Greg, 29 Nov): words anyone can read, and the same event as an .ics file a calendar app adds.
+// The times are the reader's own local times, written "floating" so the event lands at that hour on the other phone.
+function shareText(e) {
+  return [e.title || '(no title)', whenLong(e), e.location ? `Where: ${e.location}` : '', e.notes ? `\n${e.notes}` : '']
+    .filter(Boolean).join('\n');
+}
+function icsOf(e) {
+  const esc = (t) => String(t || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  const d = (s) => String(s).slice(0, 10).replace(/-/g, '');
+  const t = (s) => `${d(s)}T${timeOf(s).replace(':', '')}00`;
+  const end = e.end || e.start;
+  const when = e.all_day
+    ? [`DTSTART;VALUE=DATE:${d(e.start)}`, `DTEND;VALUE=DATE:${e.end ? d(end) : d(iso(add(parse(e.start), 1)))}`]
+    : [`DTSTART:${t(e.start)}`, `DTEND:${t(end)}`];
+  const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Logos//Calendar//EN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    `UID:${(e.id || '').split('/').pop().replace(/\.ics$/, '') || now}-shared`, `DTSTAMP:${now}`, ...when, `SUMMARY:${esc(e.title)}`,
+    e.location ? `LOCATION:${esc(e.location)}` : '', e.notes ? `DESCRIPTION:${esc(e.notes)}` : '',
+    'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n') + '\r\n';
+}
+const icsName = (e) => `${(e.title || 'event').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40) || 'event'}.ics`;
+// The phone's share sheet with the words and the file; else (most desktops) the words copied and the file offered.
+async function shareEvent(e, msg, row) {
+  const text = shareText(e), file = new File([icsOf(e)], icsName(e), { type: 'text/calendar' });
+  if (navigator.share) {
+    const withFile = { title: e.title, text, files: [file] };
+    try {
+      await navigator.share(navigator.canShare && navigator.canShare(withFile) ? withFile : { title: e.title, text });
+      return;
+    } catch (err) { if (err && err.name === 'AbortError') return; }   // closed the sheet: nothing more to do
+  }
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch (err) { /* not allowed here */ }
+  const url = URL.createObjectURL(file);
+  row.querySelector('.cal-ics')?.remove();
+  row.append(h('a', { class: 'btn quiet cal-ics', href: url, download: file.name }, 'Download .ics'));
+  msg.textContent = copied ? 'The event is copied: paste it anywhere. Or download it for a calendar app.'
+    : 'Download it for a calendar app.';
 }
 // A location that is a web address shows as a short link, never the whole address (as words only inside
 // an event's own button, where a link cannot go: the event in full has it).
@@ -579,7 +621,7 @@ export async function calendarView(root, rest, state) {
     // Someone else's calendar needs no saying more than whose it is: it simply has no Change or Cancel.
     const why = e.busy ? `Only the time ${e.who} is busy is shared.`
       : e.repeats && canChange({ ...e, repeats: false }) ? 'A repeating event: change it on your phone.'
-        : ['personal', 'household'].includes(e.calendar) && !canChange(e) && !e.repeats ? 'To change it, ask your agent.' : '';
+        : CHANGEABLE_KEYS.includes(e.calendar) && !canChange(e) && !e.repeats ? 'To change it, ask your agent.' : '';
     const msg = h('p', { class: 'when', role: 'status' });
     const btns = [];
     if (canChange(e)) {
@@ -590,7 +632,9 @@ export async function calendarView(root, rest, state) {
         if (!r.ok) { msg.textContent = r.message; return; }
         close(); changed(`“${e.title}” is cancelled.`);
       } }, 'Cancel event'));
-    } else if (!e.busy && data.agent && !(data.can_change || []).length) {
+    }
+    if (!e.busy) btns.push(h('button', { type: 'button', class: 'btn quiet', onclick: (ev) => shareEvent(e, msg, ev.currentTarget.parentNode) }, 'Share'));
+    if (!canChange(e) && !e.busy && data.agent && !(data.can_change || []).length) {
       btns.push(h('a', { class: 'btn quiet', href: `#/chat/${data.agent}`, onclick: () => draftFor(data.agent, `About “${e.title}” on ${dayWords(parse(e.start))}: `) }, 'Ask your agent'));
     }
     panel.append(...[
@@ -609,7 +653,7 @@ export async function calendarView(root, rest, state) {
   // Only ever the calendars this person can change (theirs and Household), never someone else's.
   function editor(e, onDay, opener) {
     if (!data || data.error) return;
-    const can = (data.can_change || []).filter((k) => k === 'personal' || k === 'household');
+    const can = (data.can_change || []).filter((k) => CHANGEABLE_KEYS.includes(k));
     if (!can.length) {                         // no agent of their own with their calendar: the words go to its chat
       if (!data.agent) { note.textContent = 'There is no agent to add it for you.'; return; }
       draftFor(data.agent, `Add an event on ${dayWords(parse(onDay || day))}: `);
@@ -623,7 +667,7 @@ export async function calendarView(root, rest, state) {
     const endDay = e ? (e.all_day ? iso(add(parse(e.end || e.start), e.end ? -1 : 0)) : String(e.end || e.start).slice(0, 10)) : startDay;
     const f = {
       title: h('input', { type: 'text', id: 'cal-f-title', maxlength: '200', required: true, value: e ? e.title : '', autocomplete: 'off' }),
-      calendar: h('select', { id: 'cal-f-cal', disabled: e ? true : null },
+      calendar: h('select', { id: 'cal-f-cal' },
         can.map((k) => h('option', { value: k, selected: e ? e.calendar === k : k === 'personal' ? true : null }, ownerOf(k)))),
       allDay: h('input', { type: 'checkbox', id: 'cal-f-allday', checked: allDay0 ? true : null, disabled: e ? true : null }),
       date: h('input', { type: 'date', id: 'cal-f-date', required: true, value: startDay }),
@@ -650,14 +694,14 @@ export async function calendarView(root, rest, state) {
         end: all ? (validDay(f.endDate.value) && f.endDate.value > f.date.value ? f.endDate.value : f.date.value)
           : `${f.to.value && f.to.value <= (f.from.value || '') ? iso(add(parse(f.date.value), 1)) : f.date.value} ${f.to.value || f.from.value}` };
       if (!all && !f.to.value) delete payload.end;
-      if (e) payload.id = e.id; else payload.calendar = f.calendar.value;
+      if (e) { payload.id = e.id; if (f.calendar.value !== e.calendar) payload.calendar = f.calendar.value; } else payload.calendar = f.calendar.value;
       save.disabled = true; msg.textContent = e ? 'Saving…' : 'Adding…';
       const r = await send(e ? 'update' : 'add', payload);
       save.disabled = false;
       if (!r.ok) { msg.textContent = r.message; return; }
       close();
       day = f.date.value; selected = day;
-      changed(e ? `“${payload.title}” is changed.` : `“${payload.title}” is in ${f.calendar.value === 'household' ? 'Household' : 'your calendar'}.`);
+      changed(e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`);
     } },
     h('label', { class: 'field-label', for: 'cal-f-title' }, 'What', f.title),
     h('div', { class: 'cal-form-row' },
@@ -667,7 +711,7 @@ export async function calendarView(root, rest, state) {
     times, ends,
     h('label', { class: 'field-label', for: 'cal-f-where' }, 'Where (optional)', f.location),
     h('label', { class: 'field-label', for: 'cal-f-notes' }, 'Notes (optional)', f.notes),
-    e ? h('p', { class: 'when' }, 'Its calendar, and whether it is all day, stay as they are.') : null,
+    e ? h('p', { class: 'when' }, 'Whether it is all day stays as it is.') : null,
     msg, h('div', { class: 'row' }, save));
     panel.append(form);
     focusIfKeyboard(f.title);

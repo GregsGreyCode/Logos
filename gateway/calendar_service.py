@@ -534,8 +534,12 @@ class Service:
         return cal, events[0], etag
 
     def update_event(self, agent: str, event_id: str, title: str = "", start: str = "", end: str = "",
-                     location: Optional[str] = None, notes: Optional[str] = None) -> Dict[str, Any]:
+                     location: Optional[str] = None, notes: Optional[str] = None,
+                     calendar: str = "") -> Dict[str, Any]:
         key, path = self._target(agent, event_id)
+        # Moving it to another calendar (Greg, 29 Nov: from yours to Household without asking an agent) needs the
+        # right to change both; it keeps its UID, is written in the new one first, then taken out of the old.
+        dest = self._full(agent, calendar) if calendar and calendar != key else None
         cal, ev, etag = self._load_single(path)
         tz = self.tz(agent)
         old_s, old_e = ev.dtstart.value, (ev.dtend.value if "dtend" in ev.contents else None)
@@ -584,9 +588,21 @@ class Service:
             ev.dtstamp.value = vutc(self.clock())
         if "sequence" in ev.contents:
             ev.sequence.value = str(int(ev.sequence.value or 0) + 1)
-        self._put(path, cal.serialize(), etag)
+        if dest is not None:
+            name = path.rsplit("/", 1)[1]
+            self._put(dest["path"] + name, cal.serialize())     # If-None-Match: never over another event
+            try:
+                self.dav.delete(path, etag)
+            except Refused:
+                self.dav.delete(dest["path"] + name, "")        # the old one changed meanwhile: undo the copy
+                raise
+            finally:
+                self._changed(path)
+            key, event_id = calendar, f"{calendar}/{urllib.parse.unquote(name)}"
+        else:
+            self._put(path, cal.serialize(), etag)
         self.log(f"{agent} update_event {event_id}")
-        return {"updated": {"id": event_id, "title": str(ev.summary.value) if "summary" in ev.contents else "",
+        return {"updated": {"id": event_id, "calendar": key, "title": str(ev.summary.value) if "summary" in ev.contents else "",
                             "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if all_day else e, tz),
                             "all_day": all_day}}
 
@@ -670,7 +686,7 @@ TOOLS = [
          "end": {"type": "string", "description": "Last day (included) or end time. Default: the start day."}},
          "required": ["start"]}},
     {"name": "add_event",
-     "description": "Add an event to a calendar you may change ('personal' or 'household').",
+     "description": "Add an event to a calendar you may change ('personal', 'household' or 'other').",
      "inputSchema": {"type": "object", "properties": {
          "calendar": {"type": "string", "description": "A calendar from list_calendars that you may change."},
          "title": {"type": "string"},
@@ -680,9 +696,11 @@ TOOLS = [
          "required": ["calendar", "title", "start"]}},
     {"name": "update_event",
      "description": ("Move or rename an event, by the id from list_events. Leave out what stays the same. "
-                     "Moving only the start keeps its length. Repeating events cannot be changed here."),
+                     "Moving only the start keeps its length. `calendar` moves it to another calendar you may "
+                     "change (its id changes). Repeating events cannot be changed here."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string"}, "title": {"type": "string"},
+         "calendar": {"type": "string", "description": "Move it to this calendar ('personal', 'household' or 'other')."},
          "start": {"type": "string", "description": WHEN}, "end": {"type": "string", "description": WHEN},
          "location": {"type": "string", "description": "'' removes it."},
          "notes": {"type": "string", "description": "'' removes them."}},
@@ -726,7 +744,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                args.get("end") or "", args.get("location") or "", args.get("notes") or ""),
             "update_event": lambda: svc.update_event(agent, args.get("id"), args.get("title") or "",
                                                      args.get("start") or "", args.get("end") or "",
-                                                     args.get("location"), args.get("notes")),
+                                                     args.get("location"), args.get("notes"),
+                                                     args.get("calendar") or ""),
             "cancel_event": lambda: svc.cancel_event(agent, args.get("id")),
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",

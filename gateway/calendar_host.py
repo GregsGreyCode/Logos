@@ -58,6 +58,7 @@ ROOT = "/var/lib/radicale"
 PYTHON = "/app/bin/python"          # the image's own Python (has bcrypt)
 MEMORY = "256m"
 SHARED = "household"                # the shared calendar's owner directory; not a login
+OTHER_PATH = "/household/other/"    # the shared Other calendar (yellow), beside Household
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 GITIGNORE = ".Radicale.cache\n.Radicale.lock\n.Radicale.tmp-*\n"
@@ -190,6 +191,10 @@ shared = f"{top}/household/calendar"
 if not os.path.isdir(shared):
     os.makedirs(shared)
     write(f"{shared}/.Radicale.props", req["shared_props"], 0o644)
+other_cal = f"{top}/household/other"            # Other (Greg, 29 Nov): shared too, for what is neither
+if req.get("other_props") and not os.path.isdir(other_cal):
+    os.makedirs(other_cal)
+    write(f"{other_cal}/.Radicale.props", req["other_props"], 0o644)
 for name in people:
     if name == req["service"]:
         continue
@@ -198,9 +203,15 @@ for name in people:
     if add and add["name"] == name and not os.path.isdir(f"{home}/personal"):
         os.makedirs(f"{home}/personal")
         write(f"{home}/personal/.Radicale.props", add["props"], 0o644)
-    link = f"{home}/household"
-    if not os.path.lexists(link):
-        os.symlink("../household/calendar", link)
+    # Household and Other are the household's own (Greg, 29 Nov): linked only into its members' accounts,
+    # taken away from anyone else (None: no household agent, so everyone).
+    members = req.get("members")
+    for link, target in (("household", "../household/calendar"), ("other", "../household/other")):
+        if os.path.isdir(f"{top}/{target[3:]}") and (members is None or name in members):
+            if not os.path.lexists(f"{home}/{link}"):
+                os.symlink(target, f"{home}/{link}")
+        elif os.path.islink(f"{home}/{link}"):
+            os.remove(f"{home}/{link}")
     # Everyone sees everyone else's own calendar, read only (the rights file makes view-* read only).
     for other in people:
         if other in (name, req["service"]) or not os.path.isdir(f"{top}/{other}/personal"):
@@ -229,12 +240,34 @@ def uses_calendar(agent: Mapping[str, Any]) -> bool:
     return bool((agent.get("calendar") or {}).get("enabled"))
 
 
+def household_people(agents: Mapping[str, Mapping[str, Any]]) -> Optional[List[str]]:
+    """Who is in the household: the owners of the household agent (with the people added from the dashboard
+    as household members, which loading it lays over). None when there is no household agent: then everyone."""
+    found = [a for a in agents.values() if a.get("role") == "household" and isinstance(a.get("owners"), list)]
+    if not found:
+        return None
+    return sorted({str(o).lower() for a in found for o in a["owners"]})
+
+
+def in_household(agent: Mapping[str, Any], household: Optional[List[str]]) -> bool:
+    """Household and Other are the household's: its members' agents and the household agent, no one else."""
+    if household is None or agent.get("role") == "household":
+        return True
+    person = (agent.get("calendar") or {}).get("person")
+    return bool(person) and person in household
+
+
 def calendars_for(agent: Mapping[str, Any], people: List[str],
-                  agents: Optional[Mapping[str, Mapping[str, Any]]] = None) -> Dict[str, dict]:
+                  agents: Optional[Mapping[str, Mapping[str, Any]]] = None,
+                  household: Optional[List[str]] = None) -> Dict[str, dict]:
     """What one agent may see: ``full`` calendars (details, changes), ``read`` ones (the other people's,
     in full but never changed: so it can tell when they are free) and ``busy`` ones (times only)."""
     cal = agent.get("calendar") or {}
-    full = {"household": {"path": "/household/calendar/", "label": "Household (shared by everyone)"}}
+    full = {}
+    if in_household(agent, household):
+        full["household"] = {"path": "/household/calendar/", "label": "Household (shared by the household)"}
+        full["other"] = {"path": OTHER_PATH, "label": "Other (the household's, for anything not one person's "
+                                                       "and not Household)"}
     busy = {}
     person = cal.get("person")
     if person:
@@ -268,10 +301,13 @@ def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
     return name.capitalize()
 
 
-def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]]) -> Dict[str, dict]:
+def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]],
+                     household: Optional[List[str]] = None) -> Dict[str, dict]:
     """What a person sees on their phone: their own calendar, Household and everyone else's, all read-only."""
-    full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"},
-            "household": {"path": "/household/calendar/", "label": "Household"}}
+    full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
+    if household is None or name in household:
+        full["household"] = {"path": "/household/calendar/", "label": "Household"}
+        full["other"] = {"path": OTHER_PATH, "label": "Other"}
     for other in people:
         if other != name:
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
@@ -279,15 +315,18 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
 
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
-                   password: str, readers: Optional[Mapping[str, str]] = None) -> dict:
+                   password: str, readers: Optional[Mapping[str, str]] = None,
+                   household: Optional[List[str]] = None) -> dict:
+    if household is None:
+        household = household_people(agents)
     out = {"radicale": f"http://{CONTAINER}:{PORT}", "user": SERVICE_USER, "password": password,
            "agents": {n: {"token": tokens[n], "timezone": str(a.get("timezone") or "UTC"),
-                          **calendars_for(a, people, agents)} for n, a in sorted(agents.items())}}
+                          **calendars_for(a, people, agents, household)} for n, a in sorted(agents.items())}}
     tz_of = {(a.get("calendar") or {}).get("person"): str(a.get("timezone") or "UTC") for a in agents.values()}
     for name, token in sorted((readers or {}).items()):
         if name in people:
             out["agents"][READER + name] = {"token": token, "timezone": tz_of.get(name) or "UTC",
-                                            **reader_calendars(name, people, agents)}
+                                            **reader_calendars(name, people, agents, household)}
     return out
 
 
@@ -332,7 +371,9 @@ class CalendarHost:
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
             self.rt.run(["docker", "volume", "create", VOLUME])
         req = {"config": radicale_config(), "rights": RIGHTS, "gitignore": GITIGNORE,
-               "shared_props": calendar_props("Household", "#2e7d32"), "add": add, "service": SERVICE_USER, **extra}
+               "shared_props": calendar_props("Household", "#2e7d32"),
+               "other_props": calendar_props("Other", "#eab308"), "add": add, "service": SERVICE_USER,
+               "members": household_people(self.agents()), **extra}
         out = self._in_image(SETUP, json.dumps(req), ROOT)
         found = json.loads(out.strip().splitlines()[-1])
         self._service_password = found["service_password"]
@@ -409,12 +450,13 @@ class CalendarHost:
 
     def _up_service(self, people: List[str]) -> bool:
         agents = {n: a for n, a in self.agents().items()}
+        household = household_people(agents)           # before the agents without a token yet are left out
         tokens = {n: self.token_for(n) for n in agents}
         agents = {n: a for n, a in agents.items() if tokens[n]}  # joins on its first `up`
         if not agents:
             return False
         config = json.dumps(service_config(agents, tokens, people, self._service_password,
-                                           self.reader_tokens(people)), indent=1,
+                                           self.reader_tokens(people), household), indent=1,
                             sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self._service_running() and self._service_label() == stamp:

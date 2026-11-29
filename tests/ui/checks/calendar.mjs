@@ -44,7 +44,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(calls.filter((c) => c === calls[0]).length === 1, `one call for the month shown (${calls.join(', ')})`);
   ok(calls.length === 5, `then two months either side, fetched ahead (${calls.length})`);
   const chips = await page.$$eval('.cal-legend .cal-chip', (els) => els.map((e) => e.textContent.trim()));
-  ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Béré']), `a switch per calendar, yours first: ${chips}`);
+  ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Other', 'Béré']), `a switch per calendar, yours first: ${chips}`);
   // A phone's month names the events (Béré, 28 Nov: dots did not say what was on), one line each, inside the cell.
   ok(await page.locator('.cal-day.today .cal-pill[data-i]').count() >= 2, 'a phone month shows the day\'s events by name');
   const cut = await page.$$eval('.cal-day.today .cal-pill[data-i]:not(.span)', (els) => els.every((e) => e.getBoundingClientRect().height <= 15 && e.getBoundingClientRect().right <= e.closest('.cal-day').getBoundingClientRect().right + 1));
@@ -99,7 +99,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await sideAdd.tap(); await page.waitForTimeout(250);
   ok(await page.locator('.cal-form').isVisible() && (await page.inputValue('#cal-f-date')) === today && !(await page.isChecked('#cal-f-allday')), 'it opens the form on that day, not all day');
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
-  ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household']), `the form offers only yours and Household (${opts})`);
+  ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other']), `the form offers only yours, Household and Other (${opts})`);
   const hr = Math.min(now.getHours() + 1, 23);
   ok((await page.inputValue('#cal-f-from')) === `${pad(hr)}:00`, `today, it starts at the next hour (${await page.inputValue('#cal-f-from')})`);
   await page.screenshot({ path: `${OUT}/calendar-phone-add-on.png` });
@@ -146,7 +146,24 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok((await page.inputValue('#cal-f-title')) === 'Dentist' && (await page.inputValue('#cal-f-from')) === '10:30', 'Change starts from the event as it is');
   await page.fill('#cal-f-from', '11:00'); await page.fill('#cal-f-to', '11:45');
   await page.locator('.cal-form button[type=submit]').tap(); await page.waitForTimeout(500);
-  ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && / 11:00"/.test(p)), 'the change is sent for that event');
+  ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && / 11:00"/.test(p) && !p.includes('"calendar"')), 'the change is sent for that event, its calendar left as it is');
+  // Moving it to Household (Greg, 29 Nov): the calendar can be changed in the form.
+  await page.goto(BASE + `#/calendar/day/${iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}`); await page.waitForTimeout(900);
+  await page.locator('.cal-dayview .cal-event', { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
+  await page.locator('.cal-panel button', { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
+  ok(!(await page.isDisabled('#cal-f-cal')), 'the calendar can be changed when changing an event');
+  await page.selectOption('#cal-f-cal', 'household');
+  await page.locator('.cal-form button[type=submit]').tap(); await page.waitForTimeout(500);
+  ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && p.includes('"calendar":"household"')), 'moving it to Household sends the new calendar');
+  // Share: with no share sheet (this browser), the words are copied and an .ics is offered.
+  await page.goto(BASE + `#/calendar/day/${iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}`); await page.waitForTimeout(900);
+  await page.evaluate(() => { delete Navigator.prototype.share; window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+  await page.locator('.cal-dayview .cal-event', { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
+  await page.locator('.cal-panel button', { hasText: 'Share' }).tap(); await page.waitForTimeout(300);
+  const copied = await page.evaluate(() => window.__copied) || '';
+  const ics = await page.locator('.cal-panel a.cal-ics').getAttribute('href').then((u) => u && page.evaluate((u) => fetch(u).then((r) => r.text()), u)).catch(() => '');
+  ok(copied.startsWith('Dentist\n') && /10:30/.test(copied), `Share copies the event's words (${JSON.stringify(copied.slice(0, 60))})`);
+  ok(/BEGIN:VEVENT/.test(ics) && /SUMMARY:Dentist/.test(ics) && /DTSTART:\d{8}T103000/.test(ics) && /DTEND:\d{8}T\d{6}/.test(ics), 'and offers the event as an .ics file');
 
   // Earlier and later: a call per new range, kept after that.
   await page.goto(BASE + '#/calendar/month/' + today); await page.waitForTimeout(800);

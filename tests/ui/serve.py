@@ -126,14 +126,16 @@ def _cal_events():
         # Several days, across a week's end (Béré, 28 Nov: one bar across them in the month).
         E('guests', 'household', 'Jo staying', D(-2), D(5)),
         E('yoga', 'personal', 'Yoga', f'{D(-2)} 18:00', f'{D(-2)} 19:00'),
+        E('quiz', 'other', 'Pub quiz with Sam', f'{D(2)} 20:00', f'{D(2)} 22:00'),
         E('dinner', 'personal', 'Team dinner', f'{D(9)} 19:30', f'{D(9)} 22:00'),
         E('flight', 'bere', 'Flight to Lyon', f'{D(12)} 07:10', f'{D(12)} 09:55', read_only=True),
     ]
 def calendar_range(q):
     a, b = q.get('start', [d])[0], q.get('end', [d])[0]
     ev = [e for e in _cal_events() if e['start'][:10] <= b and (e['end'] or e['start'])[:10] >= a]
-    return {'start': a, 'end': b, 'today': d, 'agent': 'greg', 'can_change': ['personal', 'household'], 'busy': [], 'events': ev,
+    return {'start': a, 'end': b, 'today': d, 'agent': 'greg', 'can_change': ['personal', 'household', 'other'], 'busy': [], 'events': ev,
             'calendars': [{'key': 'personal', 'name': 'Your own calendar', 'busy_only': False}, {'key': 'household', 'name': 'Household', 'busy_only': False},
+                          {'key': 'other', 'name': 'Other', 'busy_only': False},
                           {'key': 'bere', 'name': 'Béré', 'busy_only': False}]}
 # Agent settings (E6): Greg's agent, its soul, two models, the chat settings; a restart that goes well.
 SOUL = "# General\n\nYou are a peer assistant.\n\n## Avoid\n\nNo emojis. No sycophancy.\n"

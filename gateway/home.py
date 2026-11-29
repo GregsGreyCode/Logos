@@ -119,7 +119,7 @@ def parse_range(start: str, end: str) -> Optional[tuple]:
 
 def calendar_order(key: str) -> tuple:
     """Your own first, then Household, then everyone else's by name."""
-    return ({"personal": 0, "household": 1}.get(key, 2), key)
+    return ({"personal": 0, "household": 1, "other": 2}.get(key, 3), key)
 
 
 def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], username: str, start: str, end: str,
@@ -162,10 +162,10 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # change goes through the person's own agent (one that is theirs alone and whose calendar is theirs): the same
 # rights their agent has when asked in chat, checked again by the calendar service (their own calendar and
 # Household only; never someone else's; never a repeating event).
-CHANGEABLE = ("personal", "household")
+CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
 CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes"),
-                 "update": ("id", "title", "start", "end", "location", "notes"), "cancel": ("id",)}
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes"), "cancel": ("id",)}
 
 
 def calendar_writer(agents: Mapping[str, Mapping[str, Any]], username: str) -> Optional[str]:
@@ -182,12 +182,14 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, str]:
     if action not in CHANGE_TOOLS:
         raise ValueError("Unknown change.")
     args = {k: str(body[k]).strip()[:1000] for k in CHANGE_FIELDS[action] if body.get(k) is not None}
+    if action == "update" and args.get("calendar") and args["calendar"] not in CHANGEABLE:
+        raise ValueError("Events can be moved to your own calendar, Household or Other.")
     if action == "add" and args.get("calendar") not in CHANGEABLE:
-        raise ValueError("Events can be added to your own calendar or Household.")
+        raise ValueError("Events can be added to your own calendar, Household or Other.")
     if action == "add" and not args.get("title"):
         raise ValueError("An event needs a title.")
     if action != "add" and args.get("id", "").partition("/")[0] not in CHANGEABLE:
-        raise ValueError("Only events in your own calendar or Household can be changed here.")
+        raise ValueError("Only events in your own calendar, Household or Other can be changed here.")
     return args
 
 

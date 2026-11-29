@@ -2045,7 +2045,10 @@ async def handle_calendar(request: web.Request) -> web.Response:
         return web.json_response(cache[key][1])
     out = await asyncio.to_thread(home.calendar_range, runtime, name, agents[name]["definition"], user["username"], start, end)
     # whose chat "Ask your agent" opens, and which calendars this screen may change (through that person's own agent)
-    out = {**out, "agent": name, "can_change": list(home.CHANGEABLE) if home.calendar_writer(agents, user["username"]) else []}
+    # (only those this person has: Other is the household's alone)
+    have = {c.get("key") for c in out.get("calendars") or []}
+    out = {**out, "agent": name, "can_change": [k for k in home.CHANGEABLE if k in have]
+           if home.calendar_writer(agents, user["username"]) else []}
     if not out.get("error"):
         for k in [k for k, v in cache.items() if now - v[0] >= CALENDAR_CACHE_SECONDS]:
             cache.pop(k, None)

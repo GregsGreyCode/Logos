@@ -33,6 +33,18 @@ so it can tell when someone is free. Any change to them is refused ("someone els
 calendar"); to get something into someone else's calendar it uses Household or asks their
 agent through the noticeboard. The household agent still sees only busy times.
 
+**Other** (29 Nov) is a second shared calendar, yellow, beside Household, for anything that is
+not one person's and not Household. Like Household (since 29 Nov), it is the household's alone: it lives at `/household/other/`
+and is linked (as `other`) only into the accounts of the household's members, the owners of the
+household agent (people added from the dashboard count when added as household members). Their
+agents, the household agent, their phones and their Calendar screen see and change it; anyone else
+sees nothing of it, and someone who leaves the household loses it at the next `up`. With no
+household agent at all, everyone counts as the household.
+
+The Calendar screen can change an event's calendar (yours, Household or Other) in its Change form,
+and every event has **Share**: the phone's share sheet with the event's words and an `.ics` file,
+or, where there is no share sheet, the words copied and the `.ics` offered as a download.
+
 The dashboard's Home reads with each person's own read-only key (`person:<name>`), which
 sees what their phone sees: their calendar, Household and the other people's.
 
@@ -40,8 +52,8 @@ sees what their phone sees: their calendar, Household and the other people's.
 | --- | --- |
 | `list_calendars` | What the agent can use, and how |
 | `list_events` | Events in a date range, repeats expanded. Busy-only calendars give times, never titles |
-| `add_event` | Add to `personal` or `household` |
-| `update_event` | Move or rename. Moving keeps the length |
+| `add_event` | Add to `personal`, `household` or `other` |
+| `update_event` | Move or rename. Moving keeps the length. `calendar` moves it to another calendar the agent may change |
 | `cancel_event` | Delete one event |
 | `find_free_time` | Free slots across everything the agent can see. Books nothing |
 

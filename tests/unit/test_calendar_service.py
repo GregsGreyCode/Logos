@@ -110,6 +110,25 @@ def test_add_list_move_cancel(svc):
     assert svc.list_events("greg", "2026-11-22")["events"] == []
 
 
+def test_an_event_moves_between_calendars_its_agent_may_change(svc):
+    added = svc.add_event("greg", "personal", "Dinner with Mum", "2026-11-21 19:00", location="Home")["added"]
+    moved = svc.update_event("greg", added["id"], calendar="household", start="2026-11-21 19:30")["updated"]
+    assert moved["calendar"] == "household" and moved["id"].startswith("household/")
+    assert moved["id"].partition("/")[2] == added["id"].partition("/")[2]       # same event, same name
+    listed = svc.list_events("greg", "2026-11-21")["events"]
+    assert [(e["id"], e["calendar"], e["start"], e["location"]) for e in listed] == [
+        (moved["id"], "household", "2026-11-21 19:30", "Home")]
+    back = svc.update_event("greg", moved["id"], calendar="personal")["updated"]
+    assert back["id"] == added["id"]
+    assert [e["calendar"] for e in svc.list_events("greg", "2026-11-21")["events"]] == ["personal"]
+    same = svc.update_event("greg", added["id"], calendar="personal", title="Dinner")["updated"]
+    assert same["id"] == added["id"] and same["title"] == "Dinner"            # its own calendar: no move
+    for bad in ("bere", "nope"):
+        with pytest.raises(cs.Refused):
+            svc.update_event("greg", added["id"], calendar=bad)
+    assert [e["id"] for e in svc.list_events("greg", "2026-11-21")["events"]] == [added["id"]]   # nothing half done
+
+
 def test_all_day_event_end_is_inclusive(svc):
     added = svc.add_event("greg", "personal", "Trip", "2026-12-01", "2026-12-03")["added"]
     assert (added["start"], added["end"], added["all_day"]) == ("2026-12-01", "2026-12-03", True)

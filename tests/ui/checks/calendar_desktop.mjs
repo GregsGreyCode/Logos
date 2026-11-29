@@ -88,7 +88,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
     && (await page.inputValue('#cal-f-from')) === '09:00', `${w}: "+" opens Add with ${target} filled in, not all day, from 09:00`);
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month') && await page.locator('.cal-month').isVisible(), `${w}: and stays on the month`);
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
-  ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household']), `${w}: only the calendars you can change (${opts})`);
+  ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other']), `${w}: only the calendars you can change (${opts})`);
   // ✕ in the corner, Escape closes, the focus goes back to the "+"
   const [xb, panel, ttl] = [await box(page, '.cal-panel .cal-x'), await box(page, '.cal-panel'), await box(page, '.cal-panel-title h2')];
   ok(xb && panel.x + panel.width - (xb.x + xb.width) < 24 && xb.y - panel.y < 30 && Math.abs((xb.y + xb.height / 2) - (ttl.y + ttl.height / 2)) < 8, `${w}: the form's ✕ in its top-right corner, in line with the title`);
@@ -103,7 +103,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await page.goto(`${BASE}#/calendar/month/${today}`); await page.waitForTimeout(800);
   await page.locator(`.cal-day[data-day="${today}"] .cal-pill`, { hasText: 'Call Maman' }).click(); await page.waitForTimeout(250);
   ok(/Call Maman/.test(await page.locator('.cal-panel').innerText().catch(() => '')) && (await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), `${w}: an event in a day opens that event, not the day`);
-  ok((await page.locator('.cal-panel .cal-owner').innerText()) === 'Béré\'s calendar' && await page.locator('.cal-panel .row').count() === 0, `${w}: Béré's event says whose, with nothing to change`);
+  ok((await page.locator('.cal-panel .cal-owner').innerText()) === 'Béré\'s calendar' && (await page.locator('.cal-panel .row button').allInnerTexts()).join() === 'Share', `${w}: Béré's event says whose, with nothing to change (only Share)`);
   if (w === 1440) await page.screenshot({ path: `${OUT}/desk/calendar-${w}-event.png` });
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);
   if (w === 1440) { await cell.hover(); await page.waitForTimeout(200); await page.screenshot({ path: `${OUT}/desk/calendar-${w}-month-plus.png` }); }

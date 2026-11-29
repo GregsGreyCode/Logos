@@ -81,7 +81,8 @@ def test_what_each_agent_sees():
     assert "bere" not in greg["full"]
     house = ch.calendars_for({"name": "household", "calendar": {"enabled": True,
                                                                 "free_busy": {"greg": "Greg", "bere": "Béré"}}}, people)
-    assert list(house["full"]) == ["household"]                     # no one's personal calendar in full
+    assert list(house["full"]) == ["household", "other"]            # no one's personal calendar in full
+    assert greg["full"]["other"]["path"] == "/household/other/"      # Other: shared, like Household
     assert house["read"] == {}                                       # the household agent: busy times only
     assert house["busy"]["bere"] == {"paths": ["/bere/personal/"], "label": "Béré"}
     with pytest.raises(ch.CalendarError):
@@ -108,7 +109,30 @@ def test_people_get_read_only_reader_keys():
     assert reader["token"] == "rg" and reader["read_only"] is True and reader["busy"] == {}
     assert reader["timezone"] == "Europe/London"
     assert {k: v["path"] for k, v in reader["full"].items()} == {
-        "personal": "/greg/personal/", "household": "/household/calendar/", "bere": "/bere/personal/"}
+        "personal": "/greg/personal/", "household": "/household/calendar/", "other": "/household/other/",
+        "bere": "/bere/personal/"}
     assert reader["full"]["bere"]["label"] == "Béré"
     assert "person:nobody" not in cfg["agents"]                      # only people with a calendar account
     assert "read_only" not in cfg["agents"]["greg"]                  # the agents keep what they had
+
+
+def test_household_and_other_are_the_households_alone():
+    # Greg and Béré are the household; Sam was added from the dashboard but is not a member.
+    agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
+              "sam": {"calendar": {"enabled": True, "person": "sam"}},
+              "household": {"role": "household", "owners": ["greg", "bere"],
+                            "calendar": {"enabled": True, "free_busy": {"greg": "Greg"}}}}
+    people = ["bere", "greg", "sam"]
+    assert ch.household_people(agents) == ["bere", "greg"]
+    assert "other" in ch.calendars_for(agents["greg"], people, agents, ["bere", "greg"])["full"]
+    assert "other" in ch.calendars_for(agents["household"], people, agents, ["bere", "greg"])["full"]
+    assert list(ch.calendars_for(agents["sam"], people, agents, ["bere", "greg"])["full"]) == ["personal"]
+    cfg = ch.service_config(agents, {"greg": "tg", "sam": "ts", "household": "th"}, people, "pw",
+                            {"greg": "rg", "bere": "rb", "sam": "rs"})
+    seen = {n: "other" in a["full"] for n, a in cfg["agents"].items()}
+    assert seen == {n: "household" in a["full"] for n, a in cfg["agents"].items()}
+    assert seen == {"greg": True, "household": True, "sam": False,
+                    "person:greg": True, "person:bere": True, "person:sam": False}
+    # No household agent at all: everyone is the household, as before.
+    assert ch.household_people({"greg": agents["greg"]}) is None
+    assert "other" in ch.calendars_for(agents["sam"], people, agents, None)["full"]
