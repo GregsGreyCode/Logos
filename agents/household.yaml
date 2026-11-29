@@ -23,6 +23,8 @@ house:                          # the lights and their scenes, through the house
   enabled: true
   domains: [light, scene, todo]   # todo: the shared shopping and to-do lists
   exclude: []                   # entity ids it must leave alone, e.g. light.balcony_balcony
+homelab_alerts:                 # the homelab's alerts and the patcher's notices, read only (docs/alerts.md)
+  enabled: true
 
 model:
   provider: lmstudio

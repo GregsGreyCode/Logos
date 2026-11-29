@@ -5,7 +5,7 @@ outside (Home Assistant, mail, GitHub, Anthropic), are in docs/secrets.md.
 Usage:
   scripts/logos-rotate status [agent...]       where each agent's secrets are kept (never the values)
   scripts/logos-rotate <agent> <secret>...     rotate one or more of an agent's secrets:
-        noticeboard voice calendar web changes house mail advisor model
+        noticeboard voice calendar web changes house mail advisor homelab_alerts model
                                                its token for that Logos service (or its model-gateway key)
         matrix                                 its Matrix access token (same device: keys and
                                                verification stay)

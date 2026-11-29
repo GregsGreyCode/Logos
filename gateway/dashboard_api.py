@@ -1433,6 +1433,7 @@ HOUSE_SERVICES = (
     ("logos-sync", "Syncthing", "brains to the phones for Obsidian", "http://127.0.0.1:8384/rest/noauth/health"),
     ("logos-mail", "Mail service", "how agents read their person's email", "http://{bind}:8099/health"),
     ("logos-advisor", "Claude Advisor", "questions to Claude, approved first", "http://{bind}:8100/health"),
+    ("logos-alerts", "Homelab alerts", "what the household agent knows of the homelab's alerts", "http://{bind}:8102/health"),
 )
 
 

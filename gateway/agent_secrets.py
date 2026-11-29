@@ -47,6 +47,7 @@ SECRETS: Dict[str, str] = {
     "house": "LOGOS_HOUSE_TOKEN",
     "mail": "LOGOS_MAIL_TOKEN",
     "advisor": "LOGOS_ADVISOR_TOKEN",
+    "homelab_alerts": "LOGOS_HOMELAB_ALERTS_TOKEN",
     "alert": "LOGOS_ALERT_TOKEN",
     "speaker_say": "LOGOS_SPEAKER_SAY_TOKEN",
 }
