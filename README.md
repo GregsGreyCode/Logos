@@ -211,7 +211,7 @@ There is no one-step installer yet. These are the steps the reference install us
    ```shell
    python3 -m venv venv && . venv/bin/activate
    pip install -e ".[dev]"
-   logos doctor
+   logos doctor --host-only
    ```
 
 5. Install the systemd unit in `infra/systemd/logos-gateway.service` (instructions are in its
@@ -230,6 +230,8 @@ There is no one-step installer yet. These are the steps the reference install us
    ```
 
 9. Add people from **People › Add a person** ([docs/people.md](docs/people.md)).
+10. Check everything with `logos doctor` ([docs/doctor.md](docs/doctor.md)): sandboxes and their
+    policies, secrets, services, deploy, disk and backup. It only reads, so it is safe at any time.
 
 To update, run `scripts/logos-deploy` or use the **Updates** screen: it moves to the newest
 commit on `main`, restarts only what changed and can roll back. For backups, see

@@ -62,7 +62,7 @@ def test_doctor_exit_code_propagates(monkeypatch):
 
 def test_logos_cli_package_is_only_the_trimmed_modules():
     modules = {p.name for p in (REPO_ROOT / "logos_cli").glob("*.py")}
-    assert modules == {"__init__.py", "main.py", "gateway.py", "doctor.py"}
+    assert modules == {"__init__.py", "main.py", "gateway.py", "doctor.py", "doctor_checks.py"}
 
 
 def test_gateway_does_not_import_logos_cli():

@@ -239,7 +239,8 @@ The Matrix database in it holds every account's sessions. Rotate:
 2. Run `scripts/logos-agent up <agent> --no-model-load` for each agent. The first `up` moves the
    agent's existing tokens to the host store **with the same values**, so no service restarts
    for that. It creates the providers and recreates the sandbox. Check:
-   `scripts/logos-rotate status`, `openshell provider list`, and a message to each agent.
+   `logos doctor` (its Secrets lines, [doctor.md](doctor.md)), `scripts/logos-rotate status`,
+   `openshell provider list`, and a message to each agent.
 3. Recommended once, because the old values sat in readable files for weeks (and in VM backups):
    `scripts/logos-rotate <agent> all` for each agent, then `scripts/logos-rotate alert-key`.
 4. On production, after the house, mail and advisor were checked: switch them on in

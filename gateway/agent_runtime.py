@@ -469,6 +469,7 @@ def mounts_config(name: str) -> dict:
 # F13: the boundary every agent's policy is proven against before its sandbox is created.
 BOUNDARY = "infra/agent-image/boundary.yaml"
 PLACEHOLDER_HOST = "192.0.2.1"          # the Logos machine on the Docker bridge, in policy.yaml and boundary.yaml
+BEYOND = "beyond_boundary"              # AgentRuntime.prove_docs: what the Logos-side checks found (not the prover's)
 
 
 def _endpoints(rules: Mapping[str, Any]):
@@ -1580,6 +1581,15 @@ class AgentRuntime:
         """The boundary with its placeholder addresses filled in as :meth:`policy_path` fills the
         policy's: the Docker bridge for Logos's own services, and the model server from
         ``model.base_url`` (that rule is left out for an agent that does not talk to it directly)."""
+        boundary = self.boundary_doc(name, agent)
+        out = self.repo / ".rendered" / f"{name}.boundary.yaml"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(f"# Rendered from {BOUNDARY} for agent {name}. Do not edit or commit.\n"
+                       + yaml.safe_dump(boundary, sort_keys=False))
+        return out
+
+    def boundary_doc(self, name: str, agent: Mapping[str, Any]) -> dict:
+        """:meth:`boundary_path`'s boundary, without writing it anywhere (``logos doctor`` uses this)."""
         boundary = yaml.safe_load((self.repo / BOUNDARY).read_text()) or {}
         rules = boundary.get("network_policies") or {}
         bridge = _sibling("matrix_host").MatrixHost(self).bind_address()
@@ -1603,11 +1613,7 @@ class AgentRuntime:
                     e["allowed_ips"] = [f"{ipaddress.ip_address(e['host'])}/32"]
                 except ValueError:
                     e.pop("allowed_ips", None)
-        out = self.repo / ".rendered" / f"{name}.boundary.yaml"
-        out.parent.mkdir(exist_ok=True)
-        out.write_text(f"# Rendered from {BOUNDARY} for agent {name}. Do not edit or commit.\n"
-                       + yaml.safe_dump(boundary, sort_keys=False))
-        return out
+        return boundary
 
     def prove(self, name: str, agent: Mapping[str, Any]) -> str:
         """F13 (30 Nov): prove the agent's rendered policy stays inside the boundary, with
@@ -1628,37 +1634,52 @@ class AgentRuntime:
             raise AgentRuntimeError(f"{name}: no {BOUNDARY} to prove the sandbox policy against; nothing was changed")
         policy = yaml.safe_load(src.read_text()) or {}
         boundary = yaml.safe_load(self.boundary_path(name, agent).read_text()) or {}
+        folder = self.repo / ".rendered"
+        try:
+            result, why = self.prove_docs(name, policy, boundary, folder)
+        except FileNotFoundError:
+            raise AgentRuntimeError(f"{name}: openshell-prover is not installed (it comes with OpenShell), so the "
+                                    "sandbox policy cannot be checked against the boundary; nothing was changed")
+        if result == BEYOND:
+            raise AgentRuntimeError(f"{name}: the sandbox policy goes beyond {BOUNDARY}, so it was not created: {why}")
+        if result != "within_boundary":
+            raise AgentRuntimeError(f"{name}: the sandbox policy is not proven within {BOUNDARY} "
+                                    f"({result or 'no result'}: {why}), so it was not created. "
+                                    f"Policy: {folder / f'{name}.prover-policy.yaml'}, "
+                                    f"boundary: {folder / f'{name}.prover-boundary.yaml'}")
+        return result
+
+    def prove_docs(self, name: str, policy: Mapping[str, Any], boundary: Mapping[str, Any],
+                   folder: Path) -> tuple:
+        """The proof itself, on a policy and a boundary already read: ``(result, why)``. ``result`` is
+        the prover's (``within_boundary`` when the proof holds), or :data:`BEYOND` for what
+        :func:`unmodelled_problems` found. The prover's input files go in ``folder``: ``logos doctor``
+        passes a temporary one, to prove a running sandbox's policy without writing to the repo.
+        Raises FileNotFoundError when ``openshell-prover`` is not installed."""
+        policy = json.loads(json.dumps(policy))
         net = _sibling("network_approvals")
         rules = {k: v for k, v in (policy.get("network_policies") or {}).items() if not k.startswith(net.RULE_PREFIX)}
         policy["network_policies"] = rules
         problems = unmodelled_problems(rules, boundary.get("network_policies") or {})
         if problems:
-            raise AgentRuntimeError(f"{name}: the sandbox policy goes beyond {BOUNDARY}, so it was not created: "
-                                    + "; ".join(problems))
-        folder = self.repo / ".rendered"
+            return BEYOND, "; ".join(problems)
         files = []
         for label, doc in (("policy", policy), ("boundary", boundary)):
-            path = folder / f"{name}.prover-{label}.yaml"
+            path = Path(folder) / f"{name}.prover-{label}.yaml"
             path.write_text(f"# For openshell-prover only (MCP as plain host:port). Do not use or commit.\n"
                             + yaml.safe_dump(as_l4(doc), sort_keys=False))
             files.append(path)
-        try:
-            p = self.runner.run(["openshell-prover", "check", "-o", "json", "--boundary", str(files[1]), str(files[0])])
-        except FileNotFoundError:
-            raise AgentRuntimeError(f"{name}: openshell-prover is not installed (it comes with OpenShell), so the "
-                                    "sandbox policy cannot be checked against the boundary; nothing was changed")
+        p = self.runner.run(["openshell-prover", "check", "-o", "json", "--boundary", str(files[1]), str(files[0])])
         try:
             found = json.loads(_text(p.stdout))
         except ValueError:
             found = {}
         result = str(found.get("result") or "")
+        why = ""
         if result != "within_boundary":
             why = found.get("reason") or (json.dumps(found["counterexample"]) if found.get("counterexample") else "") \
                 or ANSI.sub("", _text(p.stderr) or _text(p.stdout))[-300:]
-            raise AgentRuntimeError(f"{name}: the sandbox policy is not proven within {BOUNDARY} "
-                                    f"({result or 'no result'}: {why}), so it was not created. "
-                                    f"Policy: {files[0]}, boundary: {files[1]}")
-        return result
+        return result, why
 
     def create_argv(self, name: str, agent: Mapping[str, Any], placeholders: Sequence[str] = ()) -> list[str]:
         """The full ``openshell sandbox create`` command for ``agent``. ``placeholders``: the secrets

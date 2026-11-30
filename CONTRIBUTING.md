@@ -38,7 +38,7 @@ Run the gateway against a throwaway home so you never touch a real `~/.logos`:
 
 ```shell
 export LOGOS_HOME="$(mktemp -d)" LOGOS_PORT=18091
-logos doctor
+logos doctor --host-only
 logos gateway run
 ```
 

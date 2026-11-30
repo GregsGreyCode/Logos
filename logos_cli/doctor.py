@@ -1,18 +1,21 @@
-"""``logos doctor``: host checks for running the Logos gateway.
+"""``logos doctor``: checks for running Logos, read-only.
 
-Checks: Python version, Docker daemon reachable, OpenShell CLI present (and
-its version), LOGOS_HOME writable, auth DB opens.
+Host checks here: Python version, Docker daemon reachable, OpenShell CLI present (and its
+version), LOGOS_HOME writable, auth DB opens. The checks of the running Logos (sandboxes and
+their policies, secrets, the daily fresh start, services, deploy, disk, backup) are in
+:mod:`logos_cli.doctor_checks`. Each line says PASS, WARN, FAIL or SKIP, with a one-line fix
+under a WARN or FAIL. ``--json`` prints the same for machines. Exit status 1 only on a FAIL.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 from typing import Callable, List, Optional, Tuple
 
 from gateway.local_config import get_logos_home
@@ -21,8 +24,7 @@ MIN_PYTHON = (3, 11)
 # OpenShell release the v2 infra targets (see infra/openshell/README.md).
 EXPECTED_OPENSHELL = "0.1.8"
 
-OK, WARN, FAIL = "ok", "warn", "fail"
-_MARKS = {OK: "✓", WARN: "⚠", FAIL: "✗"}
+OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 _COLORS = {OK: "\033[32m", WARN: "\033[33m", FAIL: "\033[31m"}
 
 # (status, label, detail)
@@ -73,14 +75,17 @@ def check_openshell() -> Result:
 
 
 def check_logos_home() -> Result:
+    """Writable, asked without writing (the doctor changes nothing)."""
     home = get_logos_home()
-    try:
-        home.mkdir(parents=True, exist_ok=True)
-        fd, probe = tempfile.mkstemp(dir=str(home), prefix=".doctor_")
-        os.close(fd)
-        os.unlink(probe)
-    except OSError as exc:
-        return FAIL, "LOGOS_HOME", f"{home} is not writable: {exc}"
+    if not home.exists():
+        parent = next((p for p in home.parents if p.exists()), None)
+        if parent is not None and parent.is_dir() and os.access(parent, os.W_OK | os.X_OK):
+            return OK, "LOGOS_HOME", f"{home} not created yet (the gateway creates it)"
+        return FAIL, "LOGOS_HOME", f"{home} does not exist and cannot be created"
+    if not home.is_dir():
+        return FAIL, "LOGOS_HOME", f"{home} is not a directory"
+    if not os.access(home, os.W_OK | os.X_OK):
+        return FAIL, "LOGOS_HOME", f"{home} is not writable"
     return OK, "LOGOS_HOME", f"{home} is writable"
 
 
@@ -109,24 +114,73 @@ CHECKS: List[Callable[[], Result]] = [
     check_auth_db,
 ]
 
+FIXES = {
+    "Python": "install Python 3.11 or later",
+    "Docker": "install Docker, or start it: sudo systemctl start docker",
+    "OpenShell CLI": f"install OpenShell {EXPECTED_OPENSHELL} (infra/openshell/README.md)",
+    "LOGOS_HOME": "check the owner and mode of LOGOS_HOME (default ~/.logos)",
+    "Auth DB": "restore auth.db from the backup export (docs/backups.md)",
+}
 
-def _format(result: Result) -> str:
-    status, label, detail = result
-    mark = _MARKS[status]
-    if sys.stdout.isatty():
-        mark = f"{_COLORS[status]}{mark}\033[0m"
-    return f"  {mark} {label}: {detail}"
+WORDS = {OK: "PASS", WARN: "WARN", FAIL: "FAIL", SKIP: "SKIP"}
+
+
+def _normalise(result) -> Tuple[str, str, str, str]:
+    """(status, label, detail, fix) from a 3- or 4-tuple."""
+    status, label, detail = result[0], result[1], result[2]
+    fix = result[3] if len(result) > 3 else ("" if status in (OK, SKIP) else FIXES.get(label, ""))
+    return status, label, detail, fix
+
+
+def _format(status: str, label: str, detail: str, fix: str = "") -> str:
+    word = WORDS[status]
+    if sys.stdout.isatty() and status in _COLORS:
+        word = f"{_COLORS[status]}{word}\033[0m"
+    line = f"  {word}  {label}: {detail}"
+    if fix and status in (WARN, FAIL):
+        line += f"\n        fix: {fix}"
+    return line
+
+
+def collect(host_only: bool = False) -> List[Tuple[str, Tuple[str, str, str, str]]]:
+    """Every result as ``(section, (status, label, detail, fix))``."""
+    results = []
+    for check in CHECKS:
+        try:
+            got = check()
+        except Exception as exc:              # a check that breaks is a failure, never a crash
+            got = (FAIL, getattr(check, "__name__", "check"), f"check broke: {exc}")
+        results.append(("Host", _normalise(got)))
+    if host_only:
+        return results
+    from logos_cli import doctor_checks
+    for section, result in doctor_checks.run_all(doctor_checks.make_context()):
+        results.append((section, _normalise(result)))
+    return results
 
 
 def run_doctor(args=None) -> int:
-    """Run all checks, print a report, return the process exit code."""
-    print("Logos doctor")
-    results = [check() for check in CHECKS]
-    for result in results:
-        print(_format(result))
+    """Run all checks, print a report, return the process exit code (1 only when a check FAILs)."""
+    as_json = bool(getattr(args, "json", False))
+    results = collect(host_only=bool(getattr(args, "host_only", False)))
+    failed = sum(1 for _, r in results if r[0] == FAIL)
+    warned = sum(1 for _, r in results if r[0] == WARN)
+    if as_json:
+        print(json.dumps({
+            "ok": not failed, "failed": failed, "warned": warned,
+            "checks": [{"section": sec, "status": WORDS[st], "label": label, "detail": detail, "fix": fix}
+                       for sec, (st, label, detail, fix) in results],
+        }, indent=1))
+        return 1 if failed else 0
 
-    failed = sum(1 for r in results if r[0] == FAIL)
-    warned = sum(1 for r in results if r[0] == WARN)
+    print("Logos doctor (read-only)")
+    section = None
+    for sec, result in results:
+        if sec != section:
+            print(f"\n{sec}")
+            section = sec
+        print(_format(*result))
+
     print()
     if failed:
         print(f"{failed} check(s) failed" + (f", {warned} warning(s)" if warned else ""))

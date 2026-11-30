@@ -53,7 +53,7 @@ logos/
 │   │                         the code those containers run (stdlib only)
 │   └── lib/                  shared helpers (state DB, redaction)
 │
-├── logos_cli/                the `logos` command: gateway run/start/stop/status, doctor, version
+├── logos_cli/                the `logos` command: gateway run/start/stop/status, doctor (docs/doctor.md), version
 ├── evals/                    eval cases for scripts/logos-eval
 ├── tests/                    pytest suite (what CI runs)
 ├── assets/                   logo, icons, web app manifest, login stylesheet
