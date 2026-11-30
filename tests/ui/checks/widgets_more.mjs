@@ -14,7 +14,7 @@ const KINDS = { widgets: [kind('proxmox', 'Proxmox', { uses: 'servers' }), kind(
     fields: [{ key: 'links', label: 'Links', kind: 'lines', value: '' }] })] };
 const DATA = {
   proxmox: { state: 'ok', summary: '2 running · 1 stopped', at: now, items: [
-    { id: 101, name: 'homeassistant', running: true, kind: 'vm', cpu: 3, mem_gb: 2 }, { id: 110, name: 'logos', running: true, kind: 'vm', cpu: 9, mem_gb: 6.1 },
+    { id: 101, name: 'homeassistant', running: true, kind: 'vm', cpu: 3, mem_gb: 2 }, { id: 102, name: 'logos', running: true, kind: 'vm', cpu: 9, mem_gb: 6.1 },
     { id: 130, name: 'test', running: false, kind: 'container' }] },
   backups: { state: 'needs', summary: 'Photos to NAS: failed', at: now, items: [
     { name: 'Photos to NAS', ran: now - 3 * 86400, ok: false, detail: 'failed' }, { name: 'Logos export', ran: now - 7200, ok: true, detail: '' }] },

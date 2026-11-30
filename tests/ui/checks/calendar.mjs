@@ -124,7 +124,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   // List: only the days with something on.
   await page.locator('.cal-views button', { hasText: 'List' }).tap(); await page.waitForTimeout(600);
   const listText = await page.locator('.cal-agenda').innerText();
-  ok(listText.includes('Weekend in Bath') && listText.includes('Team dinner') && await page.locator('.cal-agenda .none').count() === 0, 'List: what is coming, day by day');
+  ok(listText.includes('Weekend away') && listText.includes('Team dinner') && await page.locator('.cal-agenda .none').count() === 0, 'List: what is coming, day by day');
 
   // Add one: through your own agent, to your calendar.
   await page.locator('.cal-add').tap(); await page.waitForTimeout(300);

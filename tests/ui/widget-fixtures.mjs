@@ -15,7 +15,7 @@ export const DATA = {
   servers: { state: 'ok', summary: '1 node', at: now, items: [
     { name: 'pve', online: true, cpu: 18, mem: 64, mem_gb: 41, mem_total_gb: 64, disk: 86, uptime: 23 * 86400 }] },
   proxmox: { state: 'ok', summary: '2 running · 1 stopped', at: now, items: [
-    { id: 101, name: 'homeassistant', running: true, kind: 'vm', cpu: 3, mem_gb: 2 }, { id: 110, name: 'logos', running: true, kind: 'vm', cpu: 9, mem_gb: 6.1 },
+    { id: 101, name: 'homeassistant', running: true, kind: 'vm', cpu: 3, mem_gb: 2 }, { id: 102, name: 'logos', running: true, kind: 'vm', cpu: 9, mem_gb: 6.1 },
     { id: 130, name: 'test', running: false, kind: 'container' }] },
   backups: { state: 'needs', summary: 'Photos to NAS: failed', at: now, items: [
     { name: 'Photos to NAS', ran: now - 3 * 86400, ok: false, detail: 'failed' }, { name: 'Logos export', ran: now - 7200, ok: true, detail: '' }] },
