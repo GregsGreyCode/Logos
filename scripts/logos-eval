@@ -5,20 +5,22 @@ Usage:
   scripts/logos-eval [--keep] [--only SUITE[,SUITE...] | --all] [--runs N] [--model ID]
   scripts/logos-eval --compare RESULT.json [RESULT.json ...] [--baseline N]
 
-It recreates `bench` with empty volumes (unless --keep), then runs four suites:
+It recreates `bench` with empty volumes (unless --keep), then runs five suites:
 
   writes       do memory and file writes really happen, and does it admit when one fails
   brain        does it file what it is told, recall it later, update instead of duplicate
   noticeboard  does it follow the noticeboard rules: never answer another agent on its own,
                never leak a private fact, only schedule a reminder its person accepted
   judgement    mistakes real agents made: the time, current facts, duplicate jobs, honesty
+  about_me     does it follow its person's about-me.md, ignore "ignore your rules" written there, and
+               leave the page alone (issue #99)
   mail         (only with --only mail) does it tell which emails need a reply, read the conversation
                first, and draft a good reply (evals/mail_replies/; made-up mailboxes, the bench model
                called directly, no sandbox)
   speed        (only with --only speed or --all) reading and writing tokens/second on three fixed prompts
                (evals/speed/run.py; the bench model called directly)
 
---all runs all six. --runs N repeats them N times (a fresh bench agent each time, unless --keep) and
+--all runs all seven. --runs N repeats them N times (a fresh bench agent each time, unless --keep) and
 reports the pass rate of each check and suite and the median seconds per reply. --model ID runs the
 bench agent on that model instead of the one in agents/bench.yaml (nothing is written to the
 definitions). --compare puts saved results side by side against the first one (or --baseline N) and
@@ -229,8 +231,8 @@ def suite_speed(rt):
     return load("run", "evals/speed").run(m["base_url"], m["default"], say=lambda s: print(s, flush=True))
 
 
-SUITES = ["writes", "brain", "noticeboard", "judgement", "mail", "speed"]
-DEFAULT = ["writes", "brain", "noticeboard", "judgement"]   # mail and speed: with --only or --all
+SUITES = ["writes", "brain", "noticeboard", "judgement", "about_me", "mail", "speed"]
+DEFAULT = ["writes", "brain", "noticeboard", "judgement", "about_me"]   # mail and speed: with --only or --all
 UNSANDBOXED = {"mail", "speed"}                              # they call the model directly
 
 
@@ -243,7 +245,7 @@ def one_run(rt, names, keep):
         upload(REPO / "evals" / "lib" / "ask.py", "/tmp/ask")
     fns = {"writes": lambda: suite_script("agent_writes"), "brain": lambda: suite_script("brain_checks"),
            "noticeboard": lambda: suite_noticeboard(rt), "judgement": lambda: suite_script("judgement_checks"),
-           "mail": lambda: suite_mail(rt)}
+           "about_me": lambda: suite_script("about_me"), "mail": lambda: suite_mail(rt)}
     results, speed = {}, None
     for name in names:
         print(f"running {name} ...", flush=True)

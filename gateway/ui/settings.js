@@ -1090,9 +1090,12 @@ function agentsGroup(agentsP, sitesP, id = null) {
     const agents = (d && d.agents) || [];
     if (!agents.length && !sites) { sec.remove(); return; }
     const mood = await moods(agents).catch(() => ({}));
+    // About me (issue #99): your own agent's about-me.md, how you like to be answered, opened in the brain editor.
+    const own = agents.find((a) => !a.shared);
     sec.replaceChildren(sec.firstChild, ...agents.map((a) => row({ href: `#/agents/${encodeURIComponent(a.name)}/settings`, name: a.display_name,
       dot: h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))` }),
       value: MOODS[mood[a.name]] || (a.running === false ? MOODS.off : a.model_up === false ? MOODS.unplugged : MOODS.asleep), cls: ' set-agent' })),
+    ...(own ? [row({ href: `#/brain/${encodeURIComponent(own.name)}/about-me.md`, name: 'About me', glyph: 'user', value: 'How your agent answers you', cls: ' set-about-me' })] : []),
     ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []));
     filterIndex(sec.closest('.set-index'));
   }).catch(() => sec.remove());
