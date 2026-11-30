@@ -161,7 +161,10 @@ FAKE['/api/v2/agents/greg/settings/soul/20261127T101500Z-ab12'] = {'text': SOUL 
 FAKE['/api/v2/agents/greg/settings/apply'] = {'state': 'done', 'message': "Greg's agent is back, with the new settings.", 'seconds': 58, 'started': 1, 'finished': 59,
   'by': 'greg', 'lines': ['model: not checked or loaded (--no-model-load)', 'greg: Ready']}
 # S6.6 Activity (30 Nov): made-up runs, as gateway/run_timeline.view answers: times, kinds and outcomes only.
-def _timeline(agent, display, admin_view=False):
+# The dashboard (30 Nov): ?days=1|7|30; today's and yesterday's nine runs as before, then made-up earlier days (the
+# same every time), the range before in short, messages per day and the AI computer's numbers.
+def _timeline(agent, display, admin_view=False, days=2):
+    import random
     now = int(datetime.datetime.now().timestamp()); mid = int(datetime.datetime.combine(today, datetime.time()).timestamp())
     at = lambda h, m=0: min(now - 60, mid + h * 3600 + m * 60)
     R = lambda start, seconds, kind, label, outcome, tools=0, why='', open=None, used=(): {'start': start, 'seconds': seconds, 'kind': kind, 'label': label,
@@ -175,13 +178,27 @@ def _timeline(agent, display, admin_view=False):
             R(at(0, 30), 41, 'noticeboard', 'Check messages from the other agents', 'done', 2),
             R(mid - 3 * 3600, 0, 'job', 'Daily question', 'missed'),
             R(mid - 5 * 3600, 63, 'chat', 'Chat reply', 'failed', 1, why='no_reply', open=f'#/chat/{agent}')]
-    return {'agent': agent, 'display_name': display, 'days': 2, 'admin_view': admin_view, 'today': {'messages': 7},
+    for n in range(2, 2 * days):                                   # earlier days: a few runs each, the same every time
+        rnd, base = random.Random(n), mid - n * 86400
+        runs.append(R(base + 7 * 3600, 60 + rnd.randint(0, 90), 'job', 'Morning briefing (weekdays)', 'failed' if n % 6 == 0 else 'done', rnd.randint(3, 8), why='ai_off' if n % 6 == 0 else ''))
+        runs.append(R(base + 1800, 30 + rnd.randint(0, 30), 'noticeboard', 'Check messages from the other agents', 'done', 2))
+        for c in range(rnd.randint(1, 4)):
+            runs.append(R(base + (9 + 3 * c + rnd.randint(0, 2)) * 3600 + rnd.randint(0, 3000), 5 + rnd.randint(0, 120), 'chat', 'Chat reply',
+                          'failed' if (n + c) % 9 == 0 else 'done', rnd.randint(0, 5), why='no_reply' if (n + c) % 9 == 0 else '', open=f'#/chat/{agent}'))
+        if n % 3 == 0: runs.append(R(base + 18 * 3600 + 600, 4, 'voice', 'House speaker', 'done'))
+        if n % 9 == 0: runs.append(R(base + 10 * 3600, 0, 'job', 'Daily question', 'missed'))
+    since = mid - (days - 1) * 86400
+    key = lambda n: (today - datetime.timedelta(days=n)).isoformat()
+    shown = sorted([r for r in runs if r['start'] >= since], key=lambda r: -r['start'])
+    before = [[r['start'], r['seconds'], r['kind'], r['outcome'], r['tools'], r['label']] for r in runs if r['start'] < since]
+    return {'agent': agent, 'display_name': display, 'days': days, 'admin_view': admin_view, 'today': {'messages': 7}, 'since': since,
             'agents': [{'name': 'bere', 'display_name': "Béré's agent", 'yours': False}, {'name': 'greg', 'display_name': "Greg's agent", 'yours': True},
                        {'name': 'household', 'display_name': 'Household agent', 'yours': True}],
-            'runs': runs, 'checks': {today.isoformat(): 212, (today - datetime.timedelta(days=1)).isoformat(): 288}}
-FAKE['/api/v2/agents/greg/timeline'] = _timeline('greg', "Greg's agent")
-FAKE['/api/v2/agents/household/timeline'] = _timeline('household', 'Household agent')
-FAKE['/api/v2/agents/bere/timeline'] = _timeline('bere', "Béré's agent", admin_view=True)
+            'runs': shown, 'before': before,
+            'checks': {key(0): 212, key(1): 288, **{key(n): 280 for n in range(2, 2 * days)}},
+            'daily': {key(n): {'messages': 7 if n == 0 else 4 + n % 5} for n in range(2 * days)},
+            'model': {key(n): {'off_min': 95.0 if n % 6 == 0 else 0.0, 'served': 40, 'waited': 6, 'wait_s': 40.0 * (3 + n % 4), 'wait_max': 30.0 + n} for n in range(2 * days)}}
+TIMELINES = {'greg': ("Greg's agent", False), 'household': ('Household agent', False), 'bere': ("Béré's agent", True)}
 EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.path.join(HERE, 'extra.json')) else {}
 # The daily question's next run is always tomorrow at 10:00, whatever day the checks run (a fixed date
 # turned into "next Monday" once it had passed, and the routines check failed).
@@ -256,6 +273,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'reset=1' in self.path: LISTS = _lists_start()
             return self.send(200, json.dumps(LISTS).encode(), 'application/json')
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')
+        m = re.match(r'^/api/v2/agents/(\w+)/timeline$', p)
+        if m and m.group(1) in TIMELINES:
+            q = dict(x.split('=', 1) for x in (self.path.split('?', 1)[1].split('&') if '?' in self.path else []) if '=' in x)
+            days = max(1, min(30, int(q.get('days') or 3)))
+            return self.send(200, json.dumps(_timeline(m.group(1), *TIMELINES[m.group(1)], days=days)).encode(), 'application/json')
         if p in FAKE: return self.send(200, json.dumps(FAKE[p]).encode(), 'application/json')
         if p.startswith('/api/'): return self.send(200, b'{}', 'application/json')
         base, rest = (UI, p[4:]) if p.startswith('/ui/') else (ASSETS, p[8:]) if p.startswith('/static/') else (None, None)

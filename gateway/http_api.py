@@ -757,6 +757,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _push.register(app, _hermes_home)
     from gateway import activity as _activity           # what each agent did today (counts only)
     app["activity"] = _activity.Activity(_hermes_home)
+    from gateway import activity_history as _activity_history  # the Activity dashboard's 90 days (no content)
+    _activity_history.register(app, _hermes_home)
     from gateway import alert_text as _alert_text       # what an agent said, for its phone alert
     _alert_text.register(app)
     from gateway import models_catalogue as _models_catalogue  # the agents' copy of models.dev's catalogue (read only)

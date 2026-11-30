@@ -30,7 +30,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-MAX_DAYS = 7                 # how far back the timeline goes
+MAX_DAYS = 30                # the longest range the Activity dashboard shows (it compares it with the one before)
+READ_MAX_DAYS = 60           # how far back one read may go (gateway/activity_history.py keeps the rest)
 CACHE_SECONDS = 60
 WORKING_SECONDS = 15 * 60    # an unanswered turn older than this did not finish (as dashboard_api.ACTIVITY_WINDOW_SECONDS)
 SAME_REQUEST_SECONDS = 120   # messages sent this close together, before any answer, are one request (photos and words)
@@ -380,14 +381,14 @@ def since_for(days: int, now: float) -> float:
     """Midnight (server time) ``days - 1`` days ago: ``days=1`` is today."""
     t = time.localtime(now)
     midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
-    return midnight - (max(1, min(MAX_DAYS, days)) - 1) * 86400
+    return midnight - (max(1, min(READ_MAX_DAYS, days)) - 1) * 86400
 
 
 def read(runtime: Any, agent: str, days: int, now: float = 0.0) -> Optional[dict]:
     """The reader's answer for this agent, or None (no volume, or it failed). Blocks: run it in a thread."""
     from gateway import agent_stats
     now = now or time.time()
-    days = max(1, min(MAX_DAYS, int(days)))
+    days = max(1, min(READ_MAX_DAYS, int(days)))
     key = (agent, days)
     hit = _cache.get(key)
     if hit and now - hit[0] < CACHE_SECONDS:

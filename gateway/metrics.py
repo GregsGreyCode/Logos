@@ -109,6 +109,18 @@ async def model_up(app: web.Application, names: Optional[Mapping[str, Mapping[st
     return True if any(u is True for u in ups) else (False if any(u is False for u in ups) else None)
 
 
+async def guard_health(runtime: Any) -> Optional[Dict[str, Any]]:
+    """The model guard's own numbers: ``{off, off_since, queue}``; None when there is no guard (or it is down).
+    Also kept a day at a time for the Activity dashboard (gateway/activity_history.py)."""
+    try:
+        from gateway import model_gateway
+        url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
+        h = json.loads(await asyncio.to_thread(runtime.runner.http, url, timeout=3))
+        return {"off": bool(h.get("model_server_off")), "off_since": h.get("off_since"), "queue": h.get("queue")}
+    except Exception:
+        return None
+
+
 # ── the exposition format ────────────────────────────────────────────────────────────────────
 
 def esc(v: Any) -> str:
@@ -234,15 +246,7 @@ async def handle_metrics(request: web.Request) -> web.Response:
     from gateway import agent_chat, vault_stats
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     vaults = {r["agent"]: await asyncio.to_thread(vault_stats.read, runtime, r["agent"]) for r in rows} if runtime is not None else {}
-    guard = None
-    if runtime is not None:
-        try:
-            from gateway import model_gateway
-            url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
-            h = json.loads(await asyncio.to_thread(runtime.runner.http, url, timeout=3))
-            guard = {"off": bool(h.get("model_server_off")), "off_since": h.get("off_since"), "queue": h.get("queue")}
-        except Exception:
-            guard = None                                      # no guard (or it is down): no model queue numbers
+    guard = await guard_health(runtime) if runtime is not None else None
     extra = await gather_extra(request.app, runtime, rows)
     body = render(rows, model, needs, dashboard_api.version(), vaults, guard, extra)
     voice = request.app.get("voice_stats")                    # the house speaker's answer times (voice_converse)

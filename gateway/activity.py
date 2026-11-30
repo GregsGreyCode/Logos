@@ -3,7 +3,7 @@
 Every time an agent sends a text message, its logos-alert-text plugin tells Logos (gateway/alert_text.py).
 Logos already counts that: per agent and day, how many messages, and when the last one went, plus a total
 that only ever grows (so a Prometheus counter behaves). Kept in ``activity.json`` beside ``push.db``;
-days older than 40 are dropped. No text, no person, no room: only the agent's name and numbers.
+days older than 62 are dropped. No text, no person, no room: only the agent's name and numbers.
 
 S6.6 (the activity timeline): when someone pressed Stop on an agent's reply in the app, the time alone, so the
 timeline says "Stopped" rather than "Failed" (gateway/run_timeline.py). The last week is kept.
@@ -18,7 +18,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-KEEP_DAYS = 40
+KEEP_DAYS = 62                # two months: the Activity dashboard compares 30 days with the 30 before
 KEEP_STOPS = 50              # Stop presses kept per agent...
 STOPS_FOR = 7 * 86400        # ...for a week
 FILE = "activity.json"
@@ -85,6 +85,11 @@ class Activity:
     def today(self, agent: str) -> Dict[str, int]:
         row = (self.data["days"].get(day_of(self.clock())) or {}).get(agent) or {}
         return {"messages": int(row.get("n", 0)), "last": int(row.get("last", 0)) or 0}
+
+    def per_day(self, agent: str, since_day: str) -> Dict[str, int]:
+        """Messages sent per day from ``since_day`` on (the Activity dashboard)."""
+        return {d: int((row.get(agent) or {}).get("n", 0)) for d, row in self.data["days"].items()
+                if d >= since_day and (row.get(agent) or {}).get("n")}
 
     def last_ever(self, agent: str) -> int:
         """The latest message time on any kept day (0 when never)."""
