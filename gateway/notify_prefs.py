@@ -58,7 +58,8 @@ GROUPS: List[Dict[str, Any]] = [
      "levels": PUSHED},
     {"id": "birthdays", "name": "Birthdays",
      "text": "A birthday or anniversary today or tomorrow, from the household's calendars you can see. "
-             "Alerts arrive after your morning starts.", "levels": PUSHED, "default": QUIET},
+             "Shown in Notifications; your phone stays quiet, unless you choose Alert (then after your morning starts).",
+     "levels": PUSHED, "default": QUIET},
     # Greg, 30 Nov: a phone alert is optional for these two; Quiet (no alert) is as it was. One alert per new
     # problem, never one per refresh.
     {"id": "agent_problems", "name": "Problems with an agent",
@@ -99,6 +100,8 @@ CONVERSATION_KINDS = tuple(c["id"] for c in CONVERSATIONS)
 
 MUTE_MAX_SECONDS = 2 * 86400          # a do-not-disturb ends within two days
 MORNING_DEFAULT = "07:00"             # "Until tomorrow morning", and when birthday alerts may arrive
+# When the person's morning starts (Greg, 30 Nov): weekdays (Mon-Fri) and weekends (Sat-Sun) apart.
+MORNING_KEYS = {"weekday": "morning_time", "weekend": "morning_time_weekend"}
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -142,14 +145,19 @@ def valid(key: str, value: Any) -> Optional[bool]:
     if key == "notify_mute_until":
         return (isinstance(value, (int, float)) and not isinstance(value, bool)
                 and 0 <= value <= time.time() + MUTE_MAX_SECONDS)
-    if key == "morning_time":
+    if key in MORNING_KEYS.values():
         return isinstance(value, str) and bool(_HHMM.match(value))
     return None
 
 
-def morning_time(prefs: Mapping[str, Any]) -> str:
-    v = prefs.get("morning_time")
+def morning_time(prefs: Mapping[str, Any], weekend: bool = False) -> str:
+    v = prefs.get(MORNING_KEYS["weekend" if weekend else "weekday"])
     return v if isinstance(v, str) and _HHMM.match(v) else MORNING_DEFAULT
+
+
+def morning_on(prefs: Mapping[str, Any], day: Any) -> str:
+    """The person's morning on that date: the weekend's on Saturday and Sunday."""
+    return morning_time(prefs, weekend=day.weekday() >= 5)
 
 
 def level(prefs: Mapping[str, Any], group: Optional[str]) -> str:
@@ -221,7 +229,7 @@ def settings_for(prefs: Mapping[str, Any], is_admin: bool, now: Optional[float] 
     off = prefs.get("conversations_off") if isinstance(prefs.get("conversations_off"), list) else []
     conversations = [{**c, "level": OFF if c["id"] in off else SHOW} for c in CONVERSATIONS]
     return {"groups": groups, "conversations": conversations, "mute_until": muted_until(prefs, now) or None,
-            "morning_time": morning_time(prefs)}
+            "morning_time": morning_time(prefs), "morning_time_weekend": morning_time(prefs, weekend=True)}
 
 
 def prefs_of_username(username: str) -> Dict[str, Any]:

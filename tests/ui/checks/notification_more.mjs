@@ -25,14 +25,29 @@ await row('widget:services').locator('label', { hasText: 'Alert' }).tap(); await
 ok(puts.some((p) => p.notify_levels && p.notify_levels['widget:services'] === 'alert' && p.notify_levels.homelab === 'quiet'),
   'a widget\'s Alert is saved with your login, on its own line');
 const pause = page.locator('section[aria-label="Pause phone alerts"]');
-const time = pause.locator('input[type="time"]');
-ok(await time.inputValue() === '07:00', 'your morning starts at 07:00 unless you change it');
-await time.fill('08:30'); await time.dispatchEvent('change'); await page.waitForTimeout(400);
-ok(puts.some((p) => p.morning_time === '08:30'), 'a new time is saved with your login');
+const wd = pause.locator('input[type="time"][data-which="weekday"]'), we = pause.locator('input[type="time"][data-which="weekend"]');
+ok(await pause.locator('label', { hasText: 'Weekdays' }).count() === 1 && await pause.locator('label', { hasText: 'Weekends' }).count() === 1,
+  'two times: Weekdays and Weekends');
+ok(await wd.inputValue() === '07:00' && await we.inputValue() === '07:00', 'both 07:00 unless you change them');
+await wd.fill('06:40'); await wd.dispatchEvent('change');
+await we.fill('09:10'); await we.dispatchEvent('change'); await page.waitForTimeout(400);
+ok(puts.some((p) => p.morning_time === '06:40') && puts.some((p) => p.morning_time_weekend === '09:10'), 'each saved with your login');
 await pause.locator('button', { hasText: 'Until tomorrow morning' }).tap(); await page.waitForTimeout(400);
 const until = puts.find((p) => 'notify_mute_until' in p);
 const d = until && new Date(until.notify_mute_until * 1000);
-ok(d && d.getHours() === 8 && d.getMinutes() === 30 && d > new Date(), `"Until tomorrow morning" ends at your morning (${d && d.toString().slice(0, 21)})`);
+const want = d && ((d.getDay() === 0 || d.getDay() === 6) ? [9, 10] : [6, 40]);
+ok(d && d > new Date() && d - new Date() < 36 * 3600e3 && d.getHours() === want[0] && d.getMinutes() === want[1],
+  `"Until tomorrow morning" ends at that day's morning (${d && d.toString().slice(0, 21)})`);
+const morn = await page.evaluate(async () => {
+  const { morning } = await import('/ui/settings.js');
+  const t = { weekday: '06:40', weekend: '09:10' };
+  const at = (s) => new Date(morning(t, new Date(s)) * 1000).toString().slice(0, 21);
+  return [at('2026-12-04T22:00'), at('2026-12-06T22:00'), at('2026-12-05T02:00')];
+});
+ok(JSON.stringify(morn) === JSON.stringify(['Sat Dec 05 2026 09:10', 'Mon Dec 07 2026 06:40', 'Sat Dec 05 2026 09:10']),
+  `Friday night: Saturday's; Sunday night: Monday's; 2 am Saturday: that morning (${morn.join(' | ')})`);
+const bd = kinds.locator('.notify-kind[data-kind="birthdays"]');
+ok((await bd.innerText()).includes('Shown in Notifications; your phone stays quiet'), 'Birthdays says Quiet keeps the phone quiet');
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
 await page.locator('section[aria-label="Pause phone alerts"]').screenshot({ path: process.argv[2] + '/notification-morning.png' });
 await page.close();

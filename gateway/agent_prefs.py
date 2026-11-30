@@ -1,13 +1,15 @@
 """A person's own agent reads and sets when their morning starts (Greg, 30 Nov: "I'm fine with agents being
 able to change it").
 
-``morning_time`` ("HH:MM", default 07:00) is one of the person's options (Settings › Notifications): when
-"Until tomorrow morning" ends a pause of phone alerts, and the earliest a birthday alert arrives. The agent
-plugin ``logos-prefs`` gives the person's own agent one tool, ``my_morning(time?)``, posting here on the one
+``morning_time`` (Monday to Friday) and ``morning_time_weekend`` (Saturday and Sunday), "HH:MM", 07:00 unless the
+person sets them, are among the person's options (Settings › Notifications): when "Until tomorrow morning" ends a
+pause of phone alerts, and the earliest a birthday alert arrives. The agent plugin ``logos-prefs`` gives the
+person's own agent one tool, ``my_morning(time?, which?)`` (which: weekday, weekend or both), posting here on the one
 dashboard path its sandbox may reach (``agent_prefs`` in its network policy), signed with the agent's own token
 (worked out from its name under the alert key, like gateway/agent_rename.py)::
 
-    POST /api/v2/agent-prefs/morning  {agent, token, time?}  ->  {"morning_time": "08:00", "changed": bool}
+    POST /api/v2/agent-prefs/morning  {agent, token, time?, which?}
+        ->  {"weekdays": "08:00", "weekends": "08:30", "changed": bool}
 
 Only an agent that is one person's alone (``owners: [that person]``) has it, and it reads and sets only that
 person's: a shared agent (the household's) has no tool and is refused here. Each change is in the audit log.
@@ -56,11 +58,16 @@ def valid(agent: str, token: str, env: Optional[Mapping[str, str]] = None) -> bo
     return bool(agent) and bool(token) and hmac.compare_digest(token_for(agent, env), token)
 
 
-def set_morning(user_id: str, value: str) -> None:
-    """Blocking: the person's ``morning_time``, beside their other options (dashboard_api.prefs_of)."""
+WHICH = {"weekday": ("weekday",), "weekend": ("weekend",), "both": ("weekday", "weekend")}
+
+
+def set_morning(user_id: str, value: str, which: str = "both") -> None:
+    """Blocking: the person's morning on weekdays, weekends or both, beside their other options (dashboard_api.prefs_of)."""
     from gateway import dashboard_api as d
+    from gateway.notify_prefs import MORNING_KEYS
     raw = d._raw_ui(user_id)
-    raw["morning_time"] = value
+    for w in WHICH[which]:
+        raw[MORNING_KEYS[w]] = value
     d.auth_db.update_user_settings(user_id, ui_prefs=json.dumps(raw, sort_keys=True))
 
 
@@ -73,6 +80,7 @@ async def handle_morning(request: Any) -> Any:
         body = await request.json()
         agent, token = str(body["agent"]), str(body["token"])
         value = body.get("time")
+        which = str(body.get("which") or "both").strip().lower()
     except (ValueError, KeyError, TypeError, AttributeError):
         return web.json_response({"error": "bad_request"}, status=400)
     if not _AGENT.fullmatch(agent) or not valid(agent, token):
@@ -85,22 +93,28 @@ async def handle_morning(request: Any) -> Any:
     if not user:
         return web.json_response({"error": "forbidden", "tell": "Only a person's own agent can do this."}, status=403)
     uid = str(user["id"])
+    which = {"weekdays": "weekday", "weekends": "weekend"}.get(which, which)
+    if which not in WHICH:
+        return web.json_response({"changed": False, "tell": "which is weekday, weekend or both."})
+
+    def times(prefs):
+        return {"weekdays": notify_prefs.morning_time(prefs), "weekends": notify_prefs.morning_time(prefs, weekend=True)}
     if value is not None and value != "":
         value = str(value).strip()
         if len(value) == 4 and value[1] == ":":
             value = "0" + value                                   # 8:00 -> 08:00
         if not notify_prefs.valid("morning_time", value):
             return web.json_response({"changed": False, "tell": "Give the time as HH:MM, 24-hour, e.g. 08:00."})
-        before = notify_prefs.morning_time(await asyncio.to_thread(d.prefs_of, uid))
-        await asyncio.to_thread(set_morning, uid, value)
+        before = times(await asyncio.to_thread(d.prefs_of, uid))
+        await asyncio.to_thread(set_morning, uid, value, which)
+        after = times(await asyncio.to_thread(d.prefs_of, uid))
         try:
             await asyncio.to_thread(d.auth_db.write_audit_log, None, "morning_time_set_by_agent", target_type="user",
-                                    target_id=person, metadata={"agent": agent, "from": before, "to": value})
+                                    target_id=person, metadata={"agent": agent, "which": which, "from": before, "to": after})
         except Exception:
             pass
-        return web.json_response({"morning_time": value, "changed": value != before})
-    return web.json_response({"morning_time": notify_prefs.morning_time(await asyncio.to_thread(d.prefs_of, uid)),
-                              "changed": False})
+        return web.json_response({**after, "changed": after != before})
+    return web.json_response({**times(await asyncio.to_thread(d.prefs_of, uid)), "changed": False})
 
 
 def register(app: Any) -> None:

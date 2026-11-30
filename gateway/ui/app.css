@@ -814,6 +814,9 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .notify-kind.notify-focus { background: var(--accent-soft); border-radius: var(--r-ctl); }
 .notify-morning-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; margin-top: 12px; }
 .notify-morning-row > span { display: flex; flex-direction: column; gap: 2px; }
+.notify-morning-row > .notify-mornings { flex-direction: row; gap: 12px; }
+.notify-mornings label { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 599px) { .notify-morning-row { grid-template-columns: minmax(0, 1fr); } }
 .notify-morning { min-height: var(--ctl); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
   background: transparent; color: inherit; font: inherit; }
 .notify-paused { color: var(--accent-text); }

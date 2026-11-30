@@ -55,6 +55,18 @@ def test_morning_time():
     assert not np.valid("morning_time", "6:30") and not np.valid("morning_time", "24:00") and not np.valid("morning_time", 7)
     assert np.morning_time({}) == "07:00" and np.morning_time({"morning_time": "08:15"}) == "08:15"
     assert np.settings_for({"morning_time": "08:15"}, False)["morning_time"] == "08:15"
+    # weekdays and weekends apart (Greg, 30 Nov): 07:00 both unless set
+    prefs = {"morning_time": "06:45", "morning_time_weekend": "09:00"}
+    assert np.valid("morning_time_weekend", "09:00") and not np.valid("morning_time_weekend", "9")
+    assert np.morning_time({}, weekend=True) == "07:00"
+    assert np.morning_on(prefs, dt.date(2026, 12, 4)) == "06:45"         # a Friday
+    assert np.morning_on(prefs, dt.date(2026, 12, 5)) == "09:00"         # a Saturday
+    assert np.settings_for(prefs, False)["morning_time_weekend"] == "09:00"
+
+
+def test_birthdays_say_quiet_keeps_the_phone_quiet():
+    text = np.GROUP["birthdays"]["text"]
+    assert "Shown in Notifications; your phone stays quiet" in text
 
 
 # ── calendar items ───────────────────────────────────────────────────────────────────────────
@@ -87,6 +99,14 @@ def test_calendar_suggestions_and_birthdays_today_and_tomorrow(monkeypatch):
     assert len(items) == 3                                                  # no ordinary event, nothing after tomorrow
     morning = dt.datetime(2026, 12, 1, 8, 0, tzinfo=dt.timezone.utc).timestamp()
     assert by["birthday:birthdays/a:2026-12-01"]["not_before"] == morning
+    # on a Saturday, the weekend's morning
+    sat = dt.datetime(2026, 12, 5, 6, 0, tzinfo=dt.timezone.utc).timestamp()
+    monkeypatch.setattr(home, "calendar_range", lambda rt, n, de, u, s, e: {"events": [
+        {"id": "birthdays/a", "calendar": "birthdays", "title": "Sam's birthday", "start": "2026-12-05"}]})
+    got = nw.calendar_items_now(object(), AGENTS, "alex", {"morning_time": "08:00", "morning_time_weekend": "09:30"}, sat)
+    bday = next(i for i in got if i["kind"] == "birthday")
+    assert bday["not_before"] == dt.datetime(2026, 12, 5, 9, 30, tzinfo=dt.timezone.utc).timestamp()
+    monkeypatch.setattr(home, "calendar_range", rng)
     # the calendars switched off on the Calendar screen stay off here
     hidden = nw.calendar_items_now(object(), AGENTS, "alex", {"calendar_hidden": ["birthdays"]}, now)
     assert [i["id"] for i in hidden if i["kind"] == "birthday"] == ["birthday:anniversaries/b:2026-12-02"]
@@ -162,6 +182,35 @@ def test_each_new_item_alerts_once_and_a_cleared_problem_may_alert_again(watch):
     assert sent == []
 
 
+def test_a_widget_or_an_agent_alerts_at_most_once_in_half_an_hour(watch):
+    app, feed, sent = watch
+    t = 1_000_000
+    run(app, now=t)                                                         # first look
+    svc = {"id": "widget-services", "kind": "widget", "type": "needs", "title": "Services: 1 down"}
+    feed["items"] = [svc]
+    run(app, now=t + 60)
+    feed["items"] = []                                                      # back up
+    run(app, now=t + 120)
+    feed["items"] = [svc]                                                   # down again, 3 minutes later
+    run(app, now=t + 180)
+    assert sent == [("widget:services", "Services: 1 down")]
+    feed["items"] = []
+    run(app, now=t + 60 + 1700)
+    feed["items"] = [svc]                                                   # down again after the half hour
+    run(app, now=t + 60 + 1801)
+    assert len(sent) == 2
+    # per agent, and kept across a restart
+    a1 = {"id": "down:alex", "kind": "agent_down", "type": "problem", "agent": "alex", "title": "Alex agent is not running"}
+    a2 = {"id": "sync:alex:Phone", "kind": "sync", "type": "problem", "agent": "alex", "title": "Phone is behind"}
+    b1 = {"id": "down:house", "kind": "agent_down", "type": "problem", "agent": "house", "title": "House agent is not running"}
+    feed["items"] = [svc, a1]
+    run(app, now=t + 4000)
+    restarted = {"push_store": app["push_store"]}
+    feed["items"] = [svc, a1, a2, b1]
+    run(restarted, now=t + 4100)
+    assert [s[1] for s in sent[2:]] == ["Alex agent is not running", "House agent is not running"]
+
+
 def test_a_birthday_waits_for_the_persons_morning(watch):
     app, feed, sent = watch
     run(app)
@@ -223,16 +272,22 @@ def test_an_agent_sets_only_its_own_persons_morning(door):
     tok = lambda a: agent_prefs.token_for(a, key=b"test-key")
     out = post({"agent": "alex", "token": tok("alex")},
                {"agent": "alex", "token": tok("alex"), "time": "8:30"},
+               {"agent": "alex", "token": tok("alex"), "time": "09:15", "which": "weekend"},
+               {"agent": "alex", "token": tok("alex"), "time": "09:15", "which": "someday"},
                {"agent": "alex", "token": tok("alex"), "time": "25:00"},
                {"agent": "house", "token": tok("house"), "time": "06:00"},
                {"agent": "alex", "token": tok("house"), "time": "06:00"})
-    assert out[0] == (200, {"morning_time": "07:00", "changed": False})
-    assert out[1] == (200, {"morning_time": "08:30", "changed": True})
-    assert out[2][0] == 200 and out[2][1]["changed"] is False and "HH:MM" in out[2][1]["tell"]
-    assert out[3][0] == 403                                                 # a shared agent sets nobody's
-    assert out[4][0] == 403                                                 # another agent's token
-    assert d.prefs_of("u1")["morning_time"] == "08:30" and "u2" not in db.rows
-    assert db.audit and db.audit[0][1]["metadata"] == {"agent": "alex", "from": "07:00", "to": "08:30"}
+    assert out[0] == (200, {"weekdays": "07:00", "weekends": "07:00", "changed": False})
+    assert out[1] == (200, {"weekdays": "08:30", "weekends": "08:30", "changed": True})       # both, unless told
+    assert out[2] == (200, {"weekdays": "08:30", "weekends": "09:15", "changed": True})
+    assert out[3][1]["changed"] is False and "weekday, weekend or both" in out[3][1]["tell"]
+    assert out[4][0] == 200 and out[4][1]["changed"] is False and "HH:MM" in out[4][1]["tell"]
+    assert out[5][0] == 403                                                 # a shared agent sets nobody's
+    assert out[6][0] == 403                                                 # another agent's token
+    prefs = d.prefs_of("u1")
+    assert (prefs["morning_time"], prefs["morning_time_weekend"]) == ("08:30", "09:15") and "u2" not in db.rows
+    assert db.audit[0][1]["metadata"] == {"agent": "alex", "which": "both", "from": {"weekdays": "07:00", "weekends": "07:00"},
+                                          "to": {"weekdays": "08:30", "weekends": "08:30"}}
 
 
 def test_only_one_persons_own_agent_has_the_tool():
