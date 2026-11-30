@@ -2,7 +2,7 @@
 // took, what kind of run it was (a chat reply, a scheduled job by its name, a noticeboard check, the house speaker),
 // how it ended, and how many tools it used. Times, kinds and outcomes only: never what was said, asked or looked up
 // (the household admin sees every agent's, so it must never show a conversation). gateway/run_timeline.py.
-// Your own chat replies open their chat. Quick checks that did not need the AI (every few minutes) are counted per day.
+// Your own runs open to the tools they used (in words) and, for a chat, its chat. Quick checks that did not need the AI (every few minutes) are counted per day.
 import { h, getJSON, none, loading, reveal } from './util.js';
 import { agentBar } from './agents-void.js';
 
@@ -28,17 +28,30 @@ function dayName(key) {
   return ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : day.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
 }
 
+// A row opens (tap or click) when there is more to it: which tools it used, in words, on your own runs (Greg, 30 Nov:
+// the count in the row, the names when opened; never what they were asked), and its chat when it is yours.
+const opened = new Set();                  // rows left open across the minute's refresh
 function runRow(r) {
   const o = OUTCOMES[r.outcome] || OUTCOMES.failed;
   const why = r.outcome === 'queued' ? 'runs when the AI computer is back' : r.outcome === 'failed' ? WHY[r.why] || '' : '';
   const meta = [took(r.seconds), tools(r.tools), why].filter(Boolean).join(' · ');
   const words = `${hhmm(r.start)} ${r.label}: ${o.word}${meta ? `, ${meta}` : ''}`;
-  const tag = r.open ? 'a' : 'div';
-  return h(tag, { class: `run-row kind-${r.kind}${r.open ? ' opens' : ''}`, href: r.open || null, role: r.open ? null : 'listitem',
-    'aria-label': r.open ? `${words}. Open the chat` : words },
-  h('span', { class: 'run-time' }, hhmm(r.start)),
-  h('span', { class: 'run-what' }, h('span', { class: 'run-label' }, r.label), meta ? h('span', { class: 'run-meta' }, meta) : null),
-  h('span', { class: `pill run-outcome ${o.cls}` }, o.word));
+  const cells = [h('span', { class: 'run-time' }, hhmm(r.start)),
+    h('span', { class: 'run-what' }, h('span', { class: 'run-label' }, r.label), meta ? h('span', { class: 'run-meta' }, meta) : null),
+    h('span', { class: `pill run-outcome ${o.cls}` }, o.word)];
+  const used = (r.used || []).length ? h('p', { class: 'run-used' }, `Used: ${r.used.join(', ')}`) : null;
+  if (!used && !r.open) return h('div', { class: `run-item kind-${r.kind}`, role: 'listitem' }, h('div', { class: 'run-row', 'aria-label': words }, ...cells));
+  const key = `${r.start} ${r.label}`;
+  const more = h('div', { class: 'run-more', hidden: !opened.has(key) },
+    used || (r.tools ? null : h('p', { class: 'run-used' }, 'No tools used.')),
+    r.open ? h('a', { class: 'run-open', href: r.open }, 'Open the chat ›') : null);
+  const btn = h('button', { type: 'button', class: 'run-row opens', 'aria-expanded': String(opened.has(key)), 'aria-label': words }, ...cells);
+  btn.addEventListener('click', () => {
+    const open = more.hidden;
+    more.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+    if (open) opened.add(key); else opened.delete(key);
+  });
+  return h('div', { class: `run-item kind-${r.kind}`, role: 'listitem' }, btn, more);
 }
 
 export async function activityView(root, name) {

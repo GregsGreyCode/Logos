@@ -164,12 +164,12 @@ FAKE['/api/v2/agents/greg/settings/apply'] = {'state': 'done', 'message': "Greg'
 def _timeline(agent, display, admin_view=False):
     now = int(datetime.datetime.now().timestamp()); mid = int(datetime.datetime.combine(today, datetime.time()).timestamp())
     at = lambda h, m=0: min(now - 60, mid + h * 3600 + m * 60)
-    R = lambda start, seconds, kind, label, outcome, tools=0, why='', open=None: {'start': start, 'seconds': seconds, 'kind': kind, 'label': label,
-        'outcome': outcome, 'why': why, 'tools': tools, 'open': None if admin_view else open}
+    R = lambda start, seconds, kind, label, outcome, tools=0, why='', open=None, used=(): {'start': start, 'seconds': seconds, 'kind': kind, 'label': label,
+        'outcome': outcome, 'why': why, 'tools': tools, 'open': None if admin_view else open, 'used': None if admin_view else list(used)}
     runs = [R(now - 40, None, 'chat', 'Chat reply', 'working', 1, open=f'#/chat/{agent}'),
-            R(at(9, 30), 14, 'chat', 'Chat reply', 'done', 3, open=f'#/chat/{agent}/abc'),
+            R(at(9, 30), 14, 'chat', 'Chat reply', 'done', 3, open=f'#/chat/{agent}/abc', used=['calendar', 'mail', 'web search']),
             R(at(8, 5), 2, 'chat', 'Chat reply', 'queued', why='ai_off', open=f'#/chat/{agent}'),
-            R(at(7), 95, 'job', 'Morning briefing (weekdays)', 'done', 6),
+            R(at(7), 95, 'job', 'Morning briefing (weekdays)', 'done', 6, used=['calendar', 'mail', 'web search']),
             R(at(6, 40), 0, 'voice', 'House speaker', 'stopped'),
             R(at(3), 312, 'job', 'Tidy the brain (nightly)' if not admin_view else 'A routine someone asked for', 'failed', 12, why='ai_off'),
             R(at(0, 30), 41, 'noticeboard', 'Check messages from the other agents', 'done', 2),

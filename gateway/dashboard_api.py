@@ -860,7 +860,7 @@ async def handle_timeline(request: web.Request) -> web.Response:
         built, agent=name, jobs=raw.get("jobs") or {}, may_use=may_use, admin=admin,
         visible=lambda s: visible_conversation(s, user["id"], sole_owner, user["username"]),
         chat_id=lambda sid: sid[len(prefix):] if sid.startswith(prefix) else None,
-        job_label=job_words, managed=lambda n: n in MANAGED))
+        job_label=job_words, managed=lambda n: n in MANAGED, own_agent=may_use and sole_owner))
     return web.json_response(out)
 
 

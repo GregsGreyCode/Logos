@@ -4,14 +4,17 @@ A run is one piece of work: a chat reply, a scheduled job, a noticeboard check, 
 For each one the timeline shows when it started, how long it took, what kind of run it was, how it ended (done,
 failed, queued until the AI computer is back, stopped, missed, still working) and how many tools it used.
 
-Greg, 30 Nov: times, kind and outcome only. No message, no prompt, no tool arguments, no tool names: the household
-admin sees every agent's timeline, and must not read anyone's conversations through it. So the reader below never
-lets a word of a message out of the agent's volume:
+Greg, 30 Nov: times, kind and outcome only. No message, no prompt, no tool arguments: the household admin sees
+every agent's timeline, and must not read anyone's conversations through it. Then (30 Nov, "both"): the count in the
+row, and which tools in plain words ("calendar, mail, web search") when you open one of your own runs. So the reader
+below never lets a word of a message out of the agent's volume:
 
 - it runs in a short-lived helper container (no network, the agent's home volume mounted read-only), like
   gateway/agent_stats.py;
 - from hermes's ``state.db`` it selects, per message, only the role, the time, *whether* it has text, how many tool
-  calls it asked for, its finish reason (one of a few known words) and *whether* it says the AI computer was off;
+  calls it asked for and, for each, the tool in words from :data:`TOOL_WORDS` (the name of a tool it does not know is
+  "a tool"; never what it was asked or answered), its finish reason (one of a few known words) and *whether* it says
+  the AI computer was off;
   from a session only its id, where it came from and the Matrix name of who it is with (to decide who may see it);
 - from ``cron/executions.db`` each run's job, status and times, and *whether* its error was the AI computer being off;
   from ``cron/jobs.json`` each job's name and whether it uses the model; from ``waitlist.json`` which conversations
@@ -35,6 +38,25 @@ MATCH_SECONDS = 180         # a scheduled run and its hermes session start withi
 FINISH_WORDS = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
 NOTICEBOARD_JOBS = ("noticeboard-check", "noticeboard-urgent")
 OUTCOMES = ("done", "failed", "queued", "stopped", "missed", "working")
+# Tools in words, for "Used: …" (exact names, then the start of an MCP server's tools: hermes names them mcp_<server>_<tool>).
+# Anything else is "a tool": its name could say what it was for (a skill or a server someone added).
+TOOL_WORDS = {
+    "web_search": "web search", "x_search": "web search", "web_extract": "web pages", "browser_exec": "browser",
+    "browser_cdp": "browser", "browser_dialog": "browser", "browser_vault": "browser", "terminal": "commands",
+    "process_manage": "commands", "execute_code": "commands", "read_terminal": "commands", "close_terminal": "commands",
+    "read_file": "files", "write_file": "files", "patch": "files", "search_files": "files", "memory": "memory",
+    "session_search": "past chats", "skill_view": "skills", "skills_list": "skills", "skill_manage": "skills",
+    "cronjob": "routines", "cronjob_manage": "routines", "todo": "to-do list", "todo_list": "to-do list",
+    "clarify": "a question to you", "delegate_task": "a helper", "vision_analyze": "images", "video_analyze": "video",
+    "image_generate": "image maker", "text_to_speech": "speech", "send_message": "messages", "react_to_message": "reactions",
+    "vault_search": "vault search", "say_on_speaker": "speaker", "set_my_name": "its name", "my_morning": "briefing settings",
+    "voice_transcripts": "voice notes",
+}
+TOOL_PREFIXES = {
+    "mcp_calendar_": "calendar", "mcp_mail_": "mail", "mcp_noticeboard_": "noticeboard", "mcp_house_": "home",
+    "mcp_homelab_alerts_": "homelab alerts", "mcp_advisor_": "Claude Advisor", "mcp_logos_web_": "web reader",
+}
+OTHER_TOOL = "a tool"
 
 # The reader. Python in the agent's own image; prints one JSON object. Nothing in it reads a message's content
 # into Python: the SQL turns it into yes/no answers first (tested: tests/unit/test_run_timeline.py).
@@ -43,6 +65,11 @@ import json, os, sqlite3, sys
 from datetime import datetime
 H = os.environ.get("HERMES_HOME") or "/opt/data"
 SINCE = float(sys.argv[1])
+WORDS, PREFIXES, OTHER = json.loads(sys.argv[2]) if len(sys.argv) > 2 else ({}, {}, "a tool")
+def word(name):
+    name = str(name or "")
+    if name in WORDS: return WORDS[name]
+    return next((w for p, w in PREFIXES.items() if name.startswith(p)), OTHER)
 OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")
 FINISH = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
 def at(s):
@@ -69,13 +96,17 @@ if c:
         u = str(uid or "")
         who = u[1:].split(":", 1)[0] if u.startswith("@") and ":" in u else ""
         out["sessions"][str(sid)] = {"source": str(source or ""), "who": who, "started": float(started or 0)}
-    q = ("select session_id, role, timestamp, trim(coalesce(content, '')) != '', tool_calls, finish_reason, " + off_sql("content") +
+    # A tool call's name only (SQLite's JSON functions): its arguments never reach Python.
+    names = ("case when json_valid(tool_calls) and json_type(tool_calls) = 'array' then (select json_group_array("
+             "coalesce(json_extract(value, '$.function.name'), json_extract(value, '$.name'), '')) from json_each(tool_calls)) end")
+    q = ("select session_id, role, timestamp, trim(coalesce(content, '')) != '', " + names + ", finish_reason, " + off_sql("content") +
          " from messages where timestamp >= ? and role in ('user', 'assistant', 'tool') order by timestamp, id")
-    for sid, role, ts, has_text, calls, finish, off in c.execute(q, OFF + (SINCE,)):
+    for sid, role, ts, has_text, called, finish, off in c.execute(q, OFF + (SINCE,)):
         if str(sid) not in out["sessions"]: continue
-        try: n = len(json.loads(calls)) if calls else 0
-        except Exception: n = 0
-        out["messages"].setdefault(str(sid), []).append([role, float(ts), int(bool(has_text)), n, finish if finish in FINISH else "", int(bool(off))])
+        try: used = [word(n) for n in json.loads(called)] if called else []
+        except Exception: used = []
+        out["messages"].setdefault(str(sid), []).append([role, float(ts), int(bool(has_text)), len(used), finish if finish in FINISH else "",
+                                                          int(bool(off)), used])
 e = db(os.path.join("cron", "executions.db"))
 if e:
     day = datetime.fromtimestamp(SINCE - 86400).strftime("%Y-%m-%d")
@@ -141,30 +172,34 @@ def cron_job_of(sid: str) -> str:
 
 
 def turns(messages: List[list], now: float) -> List[dict]:
-    """One session's messages (``[role, ts, has_text, tool_calls, finish, off]``, oldest first) -> its runs.
+    """One session's messages (``[role, ts, has_text, tool_calls, finish, off, tool_words]``, oldest first) -> its runs.
 
     A run starts with the person's message (several in a row are one run: a photo and its words) and takes in the
     agent's work until the next one. Outcome: ``done`` when it ended with words; ``failed`` (``off``: the AI computer
     was off) or ``working`` (the newest, still going) when not."""
     runs: List[dict] = []
     cur: Optional[dict] = None
-    for role, ts, has_text, calls, finish, off in messages:
+    for role, ts, has_text, calls, finish, off, *rest in messages:
+        words = rest[0] if rest and isinstance(rest[0], list) else []
         if role == "user":
             if cur is not None and not cur["answered"] and ts - cur["end"] <= SAME_REQUEST_SECONDS:
                 cur["end"] = ts
                 cur["off"] = cur["off"] or bool(off)
                 continue                                  # still the same request
-            cur = {"start": ts, "end": ts, "tools": 0, "answered": False, "replied": False, "off": bool(off), "finish": ""}
+            cur = {"start": ts, "end": ts, "tools": 0, "used": [], "answered": False, "replied": False, "off": bool(off), "finish": ""}
             runs.append(cur)
             continue
         if cur is None:                                   # the agent spoke first (a reminder delivered later): its own run
-            cur = {"start": ts, "end": ts, "tools": 0, "answered": False, "replied": False, "off": False, "finish": ""}
+            cur = {"start": ts, "end": ts, "tools": 0, "used": [], "answered": False, "replied": False, "off": False, "finish": ""}
             runs.append(cur)
         cur["end"] = max(cur["end"], ts)
         cur["off"] = cur["off"] or bool(off)
         if role == "assistant":
             cur["answered"] = True
             cur["tools"] += int(calls or 0)
+            for w in words:
+                if isinstance(w, str) and w not in cur["used"]:
+                    cur["used"].append(w)
             cur["finish"] = finish or cur["finish"]
             if has_text and not calls:
                 cur["replied"] = True
@@ -256,6 +291,7 @@ def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = Non
             continue
         run = {"start": started, "end": finished or (session or {}).get("end") or started, "kind": "job", "job": jid,
                "sid": (session or {}).get("sid", ""), "source": "cron", "who": "", "tools": (session or {}).get("tools", 0),
+               "used": list((session or {}).get("used") or []),
                "outcome": outcome, "why": "ai_off" if outcome == "failed" and (off or (session or {}).get("why") == "ai_off") else "",
                "no_model": bool(job.get("no_agent"))}
         if outcome == "failed":
@@ -283,7 +319,8 @@ KIND_WORDS = {"chat": "Chat reply", "noticeboard": "Noticeboard", "voice": "Hous
 
 def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str, Any]], may_use: bool,
          visible: Callable[[Mapping[str, Any]], Optional[str]], chat_id: Callable[[str], Optional[str]],
-         admin: bool, job_label: Callable[[str], str], managed: Callable[[str], bool]) -> Dict[str, Any]:
+         admin: bool, job_label: Callable[[str], str], managed: Callable[[str], bool],
+         own_agent: bool = False) -> Dict[str, Any]:
     """The runs one person may see, each ``{start, seconds, kind, label, outcome, why, tools, open}``: never content.
 
     - Someone the agent belongs to sees its scheduled jobs, speaker and Logos runs, and the conversations the
@@ -292,6 +329,9 @@ def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str
     - The household admin sees every run of every agent, still only times, kinds and outcomes; a routine someone
       asked their agent for is not named to them unless the agent is theirs too (its name may say what it is for).
     - ``open``: where the run can be opened (its chat), only for a conversation the person may read.
+    - ``used``: the tools in words, in order of first use (Greg, 30 Nov), only on the person's own runs: every run of
+      an agent that is theirs alone (``own_agent``); on a shared agent, only their own conversations. Otherwise None,
+      the admin's view of someone else's agent included: they see the count alone.
     """
     out: List[dict] = []
     for r in built.get("runs") or []:
@@ -312,10 +352,12 @@ def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str
             link = f"#/chat/{agent}/{cid}" if cid else None
         elif where in ("matrix", "telegram"):
             link = f"#/chat/{agent}"
+        names = may_use and (own_agent or (conversation and where in ("web", "matrix", "telegram")))
         end = r.get("end") or r["start"]
         out.append({"start": int(r["start"]), "seconds": max(0, int(round(end - r["start"]))) if r["outcome"] != "working" else None,
                     "kind": r["kind"] if r["kind"] != "voice_check" else "voice", "label": label, "outcome": r["outcome"],
-                    "why": r.get("why") or "", "tools": int(r.get("tools") or 0), "open": link})
+                    "why": r.get("why") or "", "tools": int(r.get("tools") or 0), "open": link,
+                    "used": [str(w) for w in r.get("used") or []] if names else None})
     return {"runs": out, "checks": dict(built.get("checks") or {})}
 
 
@@ -342,7 +384,7 @@ def read(runtime: Any, agent: str, days: int, now: float = 0.0) -> Optional[dict
         return hit[1]
     try:
         out = agent_stats._run(runtime, f"logos-home-{agent}", "/opt/data", "/usr/local/bin/python3", agent_stats.AGENT_IMAGE,
-                               ["-c", READER, str(since_for(days, now))])
+                               ["-c", READER, str(since_for(days, now)), json.dumps([TOOL_WORDS, TOOL_PREFIXES, OTHER_TOOL])])
         value = parse(out) if out is not None else None
     except Exception:
         value = None

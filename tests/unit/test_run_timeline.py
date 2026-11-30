@@ -36,7 +36,9 @@ def _state_db(home):
         c.execute("insert into sessions (id, source, user_id, started_at, system_prompt, title) values (?, ?, ?, ?, ?, ?)",
                   (sid, source, uid, NOW - 10 * H if sid != "old" else NOW - 30 * 86400, SECRET, SECRET))
     call = json.dumps([{"id": "c1", "type": "function", "function": {"name": "secret_tool", "arguments": json.dumps({"q": SECRET})}},
-                       {"id": "c2", "type": "function", "function": {"name": "secret_tool", "arguments": "{}"}}])
+                       {"id": "c2", "type": "function", "function": {"name": "mcp_calendar_list_events", "arguments": json.dumps({"q": SECRET})}},
+                       {"id": "c3", "type": "function", "function": {"name": "web_search", "arguments": "{}"}},
+                       {"id": "c4", "type": "function", "function": {"name": "mcp_calendar_add_event", "arguments": "{}"}}])
     rows = [
         # a web chat: asked, two tools, answered
         ("web-u-alex-chat1", "user", SECRET, None, NOW - 5 * H, None),
@@ -97,7 +99,8 @@ def home(tmp_path):
 
 
 def read(home):
-    out = subprocess.run([sys.executable, "-c", run_timeline.READER, str(NOW - 86400 * 2)], capture_output=True, text=True,
+    words = json.dumps([run_timeline.TOOL_WORDS, run_timeline.TOOL_PREFIXES, run_timeline.OTHER_TOOL])
+    out = subprocess.run([sys.executable, "-c", run_timeline.READER, str(NOW - 86400 * 2), words], capture_output=True, text=True,
                          env={"HERMES_HOME": str(home)}, check=True).stdout
     return run_timeline.parse(out), out
 
@@ -105,18 +108,22 @@ def read(home):
 def test_the_reader_lets_no_content_out(home):
     raw, out = read(home)
     assert SECRET not in out and "secret_tool" not in out and "dentist" in out    # job names stay for the server to judge
+    assert "mcp_calendar" not in out and "list_events" not in out and "web_search" not in out   # tools in words only
     assert "old" not in raw["sessions"]                                            # outside the window
     assert raw["sessions"]["mx-1"] == {"source": "matrix", "who": "sam", "started": NOW - 10 * H}
     assert "example.org" not in out                                                # the Matrix server is not needed either
-    assert raw["messages"]["web-u-alex-chat1"][1] == ["assistant", NOW - 5 * H + 2, 0, 2, "tool_calls", 0]
+    assert raw["messages"]["web-u-alex-chat1"][1] == ["assistant", NOW - 5 * H + 2, 0, 4, "tool_calls", 0,
+                                                       ["a tool", "calendar", "web search", "calendar"]]
     assert raw["messages"]["mx-1"][1][5] == 1                                      # "the AI computer was off", as a yes
     assert {e[0] for e in raw["executions"]} == {"job1", "watch", "digest", "nb"}
     assert raw["jobs"]["watch"]["no_agent"] and raw["jobs"]["digest"]["failed_off"]
     assert raw["waiting"] == ["mx-1"]
     for msgs in raw["messages"].values():
         for m in msgs:
-            assert len(m) == 6 and all(isinstance(v, (int, float)) or v in ("user", "assistant", "tool", *run_timeline.FINISH_WORDS, "")
-                                       for v in m)
+            words = set(run_timeline.TOOL_WORDS.values()) | set(run_timeline.TOOL_PREFIXES.values()) | {run_timeline.OTHER_TOOL}
+            assert len(m) == 7 and all(isinstance(v, (int, float)) or v in ("user", "assistant", "tool", *run_timeline.FINISH_WORDS, "")
+                                       for v in m[:6])
+            assert set(m[6]) <= words
 
 
 def test_the_reader_reads_what_is_still_in_the_write_ahead_log(home):
@@ -167,7 +174,7 @@ def test_build_outcomes(home):
     raw, b = built(home, stops=[NOW - 4 * H + 30])
     by = {(r["kind"], r.get("job") or r["sid"], r["start"]): r for r in b["runs"]}
     chat = by[("chat", "web-u-alex-chat1", NOW - 5 * H)]
-    assert (chat["outcome"], chat["tools"], chat["end"] - chat["start"]) == ("done", 2, 20)
+    assert (chat["outcome"], chat["tools"], chat["end"] - chat["start"]) == ("done", 4, 20)
     assert by[("chat", "web-u-alex-chat1", NOW - 4 * H)]["outcome"] == "stopped"          # someone pressed Stop
     by = {(r["kind"], r.get("job") or r["sid"]): r for r in b["runs"]}
     assert by[("chat", "mx-1")]["outcome"] == "queued"                    # waits for the AI computer (waitlist)
@@ -194,16 +201,16 @@ def test_a_job_that_already_ran_again_is_not_queued(home):
     assert next(r for r in b["runs"] if r.get("job") == "digest")["outcome"] == "failed"
 
 
-def see(home, *, may_use, admin, sole_owner=False, user="u-alex", username="alex", stops=()):
+def see(home, *, may_use, admin, sole_owner=False, user="u-alex", username="alex", stops=(), own_agent=False):
     raw, b = built(home, stops)
     prefix = dashboard_api.conversation_prefix(user)
     return run_timeline.view(b, agent="household", jobs=raw["jobs"], may_use=may_use, admin=admin,
                              visible=lambda s: dashboard_api.visible_conversation(s, user, sole_owner, username),
                              chat_id=lambda sid: sid[len(prefix):] if sid.startswith(prefix) else None,
-                             job_label=dashboard_api.job_words, managed=lambda n: n in dashboard_api.MANAGED)
+                             job_label=dashboard_api.job_words, managed=lambda n: n in dashboard_api.MANAGED, own_agent=own_agent)
 
 
-ALLOWED = {"start", "seconds", "kind", "label", "outcome", "why", "tools", "open"}
+ALLOWED = {"start", "seconds", "kind", "label", "outcome", "why", "tools", "open", "used"}
 
 
 def test_a_person_on_a_shared_agent_sees_their_own_chats_and_its_jobs(home):
@@ -217,6 +224,18 @@ def test_a_person_on_a_shared_agent_sees_their_own_chats_and_its_jobs(home):
     assert ("Check messages from the other agents", "stopped", None) in labels
     for r in v["runs"]:
         assert set(r) == ALLOWED and r["outcome"] in run_timeline.OUTCOMES
+
+
+def test_tool_names_only_on_your_own_runs(home):
+    shared = see(home, may_use=True, admin=False)                       # the household agent: names on your own chats only
+    chat = max((r for r in shared["runs"] if r["open"] == "#/chat/household/chat1"), key=lambda r: r["tools"])
+    assert (chat["tools"], chat["used"]) == (4, ["a tool", "calendar", "web search"])   # deduped, in order of first use
+    assert all(r["used"] is None for r in shared["runs"] if r["kind"] != "chat")
+    mine = see(home, may_use=True, admin=False, sole_owner=True, own_agent=True)       # an agent that is yours alone: every run
+    assert all(isinstance(r["used"], list) for r in mine["runs"])
+    admin = see(home, may_use=False, admin=True, user="u-admin", username="admin")     # someone else's agent: counts only
+    assert all(r["used"] is None for r in admin["runs"]) and max(r["tools"] for r in admin["runs"]) == 4
+    assert "calendar" not in json.dumps(admin) and SECRET not in json.dumps(mine)
 
 
 def test_sam_sees_their_matrix_chat_and_can_open_it(home):
