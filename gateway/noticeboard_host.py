@@ -25,7 +25,7 @@ RUN_AS = "10000:10000"                  # `hermes` in the logos-agent image
 TOKEN_ENV = "LOGOS_NOTICEBOARD_TOKEN"   # the agent's own token, kept in its home volume .env
 SERVER_FILE = Path(__file__).with_name("noticeboard.py")
 # How often each agent looks (the sandbox cron jobs, gateway/agent_runtime.py ensure_jobs). The noticeboard is told
-# the same numbers, so it can say when a message will be read (Béré, 30 Nov: "when will my message be read?").
+# the same numbers, so it can say when a message will be read (a household request, 30 Nov: "when will my message be read?").
 CHECK_SCHEDULE = "*/10 * * * *"         # the check: the model runs only when something new waits
 URGENT_SCHEDULE = "* * * * *"           # urgent messages are shown to the person, no model
 

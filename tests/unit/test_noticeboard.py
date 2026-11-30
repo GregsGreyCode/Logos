@@ -190,7 +190,7 @@ class TestRules:
 
 
 class TestWhenRead:
-    """Béré, 30 Nov: when will my message be read, and how many are waiting ahead of it."""
+    """Household request, 30 Nov: when will my message be read, and how many are waiting ahead of it."""
 
     def test_says_how_often_from_the_config_and_the_urgent_line(self, tmp_path):
         agents = {**AGENTS, "bere": {**AGENTS["bere"], "check_minutes": 5, "urgent_minutes": 2}}

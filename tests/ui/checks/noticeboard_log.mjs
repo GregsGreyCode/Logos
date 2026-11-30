@@ -14,7 +14,7 @@ const msg = (id, ago, from, to, kind, text, status, answer = null, extra = {}) =
   from_name: { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' }[from],
   to_name: { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' }[to],
   kind, text, urgent: false, status, answer, to_mine: to === 'greg' || to === 'household', from_mine: from === 'greg' || from === 'household', ...extra });
-// Béré, 30 Nov: a request still waiting on another agent says when it will be seen and how many wait ahead.
+// Household request, 30 Nov: a request still waiting on another agent says when it will be seen and how many wait ahead.
 const WAIT = "Sam's agent checks for messages every 10 minutes, so it should see this within about 10 minutes. 2 requests are waiting ahead of it.";
 const log = [
   msg(47, 120, 'greg', 'bere', 'question', 'Lunch on Sunday?', 'open', null, { expires_at: now + 86000, wait: { state: 'ok', ahead: 2, text: WAIT } }),

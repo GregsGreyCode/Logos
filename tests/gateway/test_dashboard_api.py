@@ -276,7 +276,7 @@ def test_noticeboard_lists_what_waits_on_each_person(nb):
 
 
 def test_your_own_agents_request_never_waits_on_you(nb, monkeypatch):
-    # Béré, 30 Nov: her agent asked the household agent (which she shares) a question, and the dashboard put it to
+    # Household request, 30 Nov: her agent asked the household agent (which she shares) a question, and the dashboard put it to
     # her as "waiting on you". A request sent by the agent that is yours alone waits on the others, never on you.
     monkeypatch.setitem(DEFS, "bere", {"display_name": "Béré's agent", "owners": ["bere"], "model": {"default": "m"}})
     go, board, _runs = nb

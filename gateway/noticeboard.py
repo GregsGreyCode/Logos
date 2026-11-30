@@ -226,7 +226,7 @@ class Board:
             return set()
 
     def _wait(self, to: str, now: float, *, before_id: Optional[int] = None, urgent: bool = False) -> Dict[str, Any]:
-        """When ``to`` will see a message, in plain words for the sender and its person (Béré, 30 Nov:
+        """When ``to`` will see a message, in plain words for the sender and its person (a household request, 30 Nov:
         "when will my message be read?"). With ``before_id`` (a request), also how many of ``to``'s
         requests are still waiting ahead of it: a count only, never whose or what.
 
@@ -269,6 +269,7 @@ class Board:
             out["text"] += (" Nothing else is waiting ahead of it." if not ahead else
                             " 1 request is waiting ahead of it." if ahead == 1 else
                             f" {ahead} requests are waiting ahead of it.")
+        out["text"] = out["text"][:1].upper() + out["text"][1:]   # a lowercase display name still starts a sentence
         return out
 
     # ── read ─────────────────────────────────────────────────────────────

@@ -220,7 +220,7 @@ def mail_calendar(agent: Mapping[str, Any]) -> bool:
 def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_agents: Sequence[str] = ()) -> str:
     """The noticeboard check's instructions. The household agent's report goes to the group chat, so a question
     one of its own people asked through their own agent is answered back to that agent instead, never posted in
-    the group and never put to that person as a request to decide (Béré, 30 Nov: "it replied to me in the group
+    the group and never put to that person as a request to decide (a household request, 30 Nov: "it replied to me in the group
     chat, when there was no reason to"; and she was asked to answer her own question)."""
     text = logos_job(Path(jobs_dir) / "noticeboard_check.md")
     if agent.get("role") == "household" and member_agents:

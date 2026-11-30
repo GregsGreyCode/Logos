@@ -42,7 +42,7 @@ async function decide(m, decision, text, card, doing, reload) {
   }
   if (d.delegated) doing[m.id] = `${m.to_name} is doing this now and will answer when it is done.`;
   else if (d.when_read) {
-    // When the asking agent will see the answer (Béré, 30 Nov), for a moment before the card goes.
+    // When the asking agent will see the answer (household request, 30 Nov), for a moment before the card goes.
     card.querySelector('.result').textContent = `Sent. ${d.when_read}`;
     setTimeout(reload, 4000);
     return;
@@ -272,7 +272,7 @@ function logRow(m) {
     h('div', { class: 'card-text' }, m.text),
     h('div', { class: 'nb-outcome' }, h('span', { class: `nb-status ${tone}` }, status),
       m.answer ? h('span', { class: 'nb-answer' }, m.answer) : null,
-      // Still waiting on the other agent: when it will see it, and how many wait ahead (Béré, 30 Nov). Not on one that waits on you.
+      // Still waiting on the other agent: when it will see it, and how many wait ahead (household request, 30 Nov). Not on one that waits on you.
       m.wait && m.wait.text && m.status === 'open' && !(m.to_mine && !m.from_own) ? h('span', { class: 'nb-wait' }, m.wait.text) : null),
     h('div', { class: 'req-body' }, h('span', { class: 'when' },
       new Date(m.ts * 1000).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }),
