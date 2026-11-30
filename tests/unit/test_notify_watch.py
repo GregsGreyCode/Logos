@@ -1,0 +1,241 @@
+"""Calendar notifications, phone alerts for problems, per-widget homelab lines and the person's morning (30 Nov):
+gateway/notify_watch.py, gateway/notify_prefs.py, gateway/agent_prefs.py."""
+import asyncio
+import datetime as dt
+import json
+import time
+import types
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from gateway import agent_prefs, alert_text, home, notify_prefs as np, notify_watch as nw, push
+from gateway import dashboard_api as d
+
+
+# ── per-widget homelab lines, defaults ───────────────────────────────────────────────────────
+
+def test_problems_and_homelab_default_to_quiet_and_may_alert():
+    assert np.level({}, "agent_problems") == "quiet" and np.level({}, "homelab") == "quiet"
+    assert not np.should_push({}, "agent_problems")                       # as before: no phone alert
+    assert np.should_push({"notify_levels": {"agent_problems": "alert"}}, "agent_problems")
+    assert np.valid("notify_levels", {"homelab": "alert", "agent_problems": "off"})
+    # what was chosen before these could alert ("show") still reads, as Quiet
+    assert np.valid("notify_levels", {"homelab": "show"}) and np.level({"notify_levels": {"homelab": "show"}}, "homelab") == "quiet"
+    assert np.level({}, "calendar_suggestions") == "alert" and np.level({}, "birthdays") == "quiet"
+
+
+def test_each_widget_has_its_own_line_and_falls_back_to_homelab():
+    assert np.valid("notify_levels", {"widget:services": "alert", "widget:backups": "off"})
+    assert not np.valid("notify_levels", {"widget:bookmarks": "alert"})      # cannot raise a problem
+    assert not np.valid("notify_levels", {"widget:services": "show"})
+    item = {"id": "widget-services", "kind": "widget"}
+    assert np.item_group(item) == "widget:services"
+    prefs = {"notify_levels": {"widget:services": "alert", "homelab": "off"}}
+    assert np.level(prefs, "widget:services") == "alert" and np.level(prefs, "widget:backups") == "off"
+    assert np.should_push(prefs, "widget:services") and not np.should_push(prefs, "widget:backups")
+    items = [item, {"id": "widget-backups", "kind": "widget"}]
+    assert [i["id"] for i in np.filter_items(items, prefs)] == ["widget-services"]
+    out = np.settings_for(prefs, True, widgets=[("services", "Services"), ("backups", "Backups")])
+    lab = next(g for g in out["groups"] if g["id"] == "homelab")
+    assert [(w["id"], w["level"]) for w in lab["widgets"]] == [("widget:services", "alert"), ("widget:backups", "off")]
+
+
+def test_only_set_up_widgets_that_can_raise_a_problem_are_listed(tmp_path):
+    from gateway import widgets
+    path = tmp_path / "widgets.json"
+    path.write_text(json.dumps({"services": {"list": "x"}, "servers": {"url": "x"}, "bookmarks": {"links": "x"}}))
+    assert widgets.problem_widgets(True, path) == [("services", "Services"), ("servers", "Servers"), ("backups", "Backups")]
+    assert widgets.problem_widgets(False, path) == [("services", "Services")]      # Servers and Backups: admin only
+
+
+def test_morning_time():
+    assert np.valid("morning_time", "06:30") and np.valid("morning_time", "23:59")
+    assert not np.valid("morning_time", "6:30") and not np.valid("morning_time", "24:00") and not np.valid("morning_time", 7)
+    assert np.morning_time({}) == "07:00" and np.morning_time({"morning_time": "08:15"}) == "08:15"
+    assert np.settings_for({"morning_time": "08:15"}, False)["morning_time"] == "08:15"
+
+
+# ── calendar items ───────────────────────────────────────────────────────────────────────────
+
+AGENTS = {"alex": {"owners": ["alex"], "definition": {"timezone": "UTC"}},
+          "house": {"owners": ["alex", "sam"], "definition": {"timezone": "UTC"}}}
+
+
+def test_calendar_suggestions_and_birthdays_today_and_tomorrow(monkeypatch):
+    now = dt.datetime(2026, 12, 1, 12, 0, tzinfo=dt.timezone.utc).timestamp()
+    monkeypatch.setattr(home, "drafts", lambda rt, user: {"drafts": [
+        {"id": "d1", "title": "Dentist", "start": "2026-12-05T09:30", "sender": "clinic@example.org"}]})
+    asked = []
+
+    def rng(rt, name, definition, user, start, end):
+        asked.append((name, user, start, end))
+        return {"today": start, "events": [
+            {"id": "birthdays/a", "calendar": "birthdays", "title": "Sam's birthday", "start": "2026-12-01"},
+            {"id": "anniversaries/b", "calendar": "anniversaries", "title": "Wedding anniversary", "start": "2026-12-02"},
+            {"id": "household/c", "calendar": "household", "title": "Bins", "start": "2026-12-01"},
+            {"id": "birthdays/d", "calendar": "birthdays", "title": "Too late", "start": "2026-12-03"}]}
+    monkeypatch.setattr(home, "calendar_range", rng)
+    items = nw.calendar_items_now(object(), AGENTS, "alex", {"morning_time": "08:00"}, now)
+    assert asked == [("alex", "alex", "2026-12-01", "2026-12-02")]      # with the person's own keys: what they may see
+    by = {i["id"]: i for i in items}
+    assert by["draft:d1"]["kind"] == "calendar_draft" and "Dentist" in by["draft:d1"]["title"]
+    assert "Sat 5 Dec, 09:30" in by["draft:d1"]["text"] and "from an email" in by["draft:d1"]["text"]
+    assert by["birthday:birthdays/a:2026-12-01"]["title"] == "Today: Sam's birthday"
+    assert by["birthday:anniversaries/b:2026-12-02"]["title"] == "Tomorrow: Wedding anniversary"
+    assert len(items) == 3                                                  # no ordinary event, nothing after tomorrow
+    morning = dt.datetime(2026, 12, 1, 8, 0, tzinfo=dt.timezone.utc).timestamp()
+    assert by["birthday:birthdays/a:2026-12-01"]["not_before"] == morning
+    # the calendars switched off on the Calendar screen stay off here
+    hidden = nw.calendar_items_now(object(), AGENTS, "alex", {"calendar_hidden": ["birthdays"]}, now)
+    assert [i["id"] for i in hidden if i["kind"] == "birthday"] == ["birthday:anniversaries/b:2026-12-02"]
+
+
+def test_no_calendar_no_items(monkeypatch):
+    monkeypatch.setattr(home, "drafts", lambda rt, user: {"error": "no_calendar"})
+    monkeypatch.setattr(home, "calendar_range", lambda *a: {"error": "no_calendar"})
+    assert nw.calendar_items_now(object(), AGENTS, "alex", {}, time.time()) == []
+
+
+# ── the phone-alert watch ────────────────────────────────────────────────────────────────────
+
+class Store:
+    folder = None
+
+    def usernames(self):
+        return ["alex"]
+
+
+@pytest.fixture
+def watch(monkeypatch, tmp_path):
+    feed = {"items": []}
+    sent = []
+
+    async def items(request, user, for_alerts=False):
+        assert for_alerts
+        return [dict(i) for i in feed["items"]]
+    monkeypatch.setattr(d, "notification_items", items)
+    import gateway.auth.db as auth_db
+    monkeypatch.setattr(auth_db, "get_user_by_username", lambda name: {"id": "u1", "role": "admin", "status": "active"})
+
+    async def send_to(app, username, group, message):
+        sent.append((group, message["title"]))
+        return 1
+    monkeypatch.setattr(push, "send_to", send_to)
+    store = Store()
+    store.folder = tmp_path
+    app = {"push_store": store}
+    return app, feed, sent
+
+
+def run(app, now=None):
+    return asyncio.run(nw.watch_once(app, now))
+
+
+def test_each_new_item_alerts_once_and_a_cleared_problem_may_alert_again(watch):
+    app, feed, sent = watch
+    down = {"id": "down:alex", "kind": "agent_down", "type": "problem", "title": "Alex agent is not running"}
+    feed["items"] = [down]
+    run(app)
+    assert sent == []                                                       # the first look only notes
+    draft = {"id": "draft:d1", "kind": "calendar_draft", "type": "needs", "title": "Calendar suggestion: Dentist"}
+    widget = {"id": "widget-services", "kind": "widget", "type": "needs", "title": "Services: 1 down"}
+    brain = {"id": "brain:x", "kind": "brain", "type": "update", "title": "Page"}
+    history = {"id": "ai:1", "kind": "ai", "type": "update", "title": "AI computer back on"}
+    feed["items"] = [down, draft, widget, brain, history]
+    run(app)
+    assert sorted(sent) == [("calendar_suggestions", "Calendar suggestion: Dentist"), ("widget:services", "Services: 1 down")]
+    sent.clear()
+    run(app)
+    assert sent == []                                                       # not on every look
+    feed["items"] = [draft, widget]                                         # the agent is back
+    run(app)
+    feed["items"] = [down, draft, widget]                                   # and down again
+    run(app)
+    assert sent == [("agent_problems", "Alex agent is not running")]
+    kept = json.loads((app["push_store"].folder / "notify-watch.json").read_text())
+    again = {"push_store": app["push_store"]}                               # a restart: nothing repeats
+    assert set(kept["alerted"]["alex"]) == {"down:alex", "draft:d1", "widget-services"}
+    sent.clear()
+    run(again)
+    assert sent == []
+
+
+def test_a_birthday_waits_for_the_persons_morning(watch):
+    app, feed, sent = watch
+    run(app)
+    bday = {"id": "birthday:birthdays/a:2026-12-01", "kind": "birthday", "type": "update", "title": "Today: Sam's birthday",
+            "not_before": 1_000_000}
+    feed["items"] = [bday]
+    run(app, now=999_000)
+    assert sent == []
+    run(app, now=1_000_100)
+    assert sent == [("birthdays", "Today: Sam's birthday")]
+    run(app, now=1_000_200)
+    assert len(sent) == 1
+
+
+# ── the agent sets its own person's morning ──────────────────────────────────────────────────
+
+class Db:
+    def __init__(self):
+        self.rows, self.audit = {}, []
+
+    def get_user_settings(self, uid):
+        return self.rows.get(uid)
+
+    def update_user_settings(self, uid, **fields):
+        self.rows.setdefault(uid, {}).update(fields)
+
+    def get_user_by_username(self, name):
+        return {"alex": {"id": "u1"}, "sam": {"id": "u2"}}.get(name)
+
+    def write_audit_log(self, *a, **k):
+        self.audit.append((a, k))
+
+
+@pytest.fixture
+def door(monkeypatch):
+    db = Db()
+    monkeypatch.setattr(d, "auth_db", db)
+    monkeypatch.setattr(alert_text, "key", lambda env=None: b"test-key")
+    defs = {"alex": {"owners": ["alex"]}, "house": {"owners": ["alex", "sam"]}}
+    runtime = types.SimpleNamespace(defined=lambda: list(defs), load=lambda n: defs[n])
+    monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: runtime)
+
+    def post(*bodies):
+        async def go():
+            app = web.Application()
+            agent_prefs.register(app)
+            out = []
+            async with TestClient(TestServer(app)) as c:
+                for b in bodies:
+                    r = await c.post(agent_prefs.PATH, json=b)
+                    out.append((r.status, await r.json()))
+            return out
+        return asyncio.run(go())
+    return db, post
+
+
+def test_an_agent_sets_only_its_own_persons_morning(door):
+    db, post = door
+    tok = lambda a: agent_prefs.token_for(a, key=b"test-key")
+    out = post({"agent": "alex", "token": tok("alex")},
+               {"agent": "alex", "token": tok("alex"), "time": "8:30"},
+               {"agent": "alex", "token": tok("alex"), "time": "25:00"},
+               {"agent": "house", "token": tok("house"), "time": "06:00"},
+               {"agent": "alex", "token": tok("house"), "time": "06:00"})
+    assert out[0] == (200, {"morning_time": "07:00", "changed": False})
+    assert out[1] == (200, {"morning_time": "08:30", "changed": True})
+    assert out[2][0] == 200 and out[2][1]["changed"] is False and "HH:MM" in out[2][1]["tell"]
+    assert out[3][0] == 403                                                 # a shared agent sets nobody's
+    assert out[4][0] == 403                                                 # another agent's token
+    assert d.prefs_of("u1")["morning_time"] == "08:30" and "u2" not in db.rows
+    assert db.audit and db.audit[0][1]["metadata"] == {"agent": "alex", "from": "07:00", "to": "08:30"}
+
+
+def test_only_one_persons_own_agent_has_the_tool():
+    assert agent_prefs.uses_prefs({"owners": ["alex"]})
+    assert not agent_prefs.uses_prefs({"owners": ["alex", "sam"]})
+    assert not agent_prefs.uses_prefs({"owners": []}) and not agent_prefs.uses_prefs({"owners": ["alex"], "sandbox": False})

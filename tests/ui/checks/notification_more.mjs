@@ -1,0 +1,70 @@
+// Settings › Notifications, second round (Greg, 30 Nov): calendar suggestions and birthdays, problems and homelab
+// alerts that may alert the phone (Quiet by default), one line per homelab widget reached from its Alerts… link in
+// Home › Edit, and your morning's time for "Until tomorrow morning".
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const errs = [];
+
+let page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+page.on('pageerror', (e) => errs.push(e.message));
+const puts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/me/prefs')) puts.push(JSON.parse(r.postData())); });
+await page.goto(`${BASE}/#/settings/notifications`); await page.waitForTimeout(2000);
+const kinds = page.locator('section[aria-label="Kinds of notification"]');
+const row = (k) => kinds.locator(`.notify-kind[data-kind="${k}"]`);
+ok(await row('calendar_suggestions').locator('input[value="alert"]').isChecked(), 'Calendar suggestions: Alert by default');
+ok(await row('birthdays').locator('input[value="quiet"]').isChecked(), 'Birthdays: Quiet by default');
+ok(await row('agent_problems').locator('input[value="quiet"]').isChecked() && await row('agent_problems').locator('input[value="alert"]').count() === 1,
+  'Problems with an agent: may alert now, Quiet (as before) by default');
+ok(await row('homelab').locator('input').count() === 0, 'Homelab alerts: a heading over its widgets');
+ok(await row('widget:services').isVisible() && await row('widget:backups').isVisible(), 'one line per widget that can raise a problem');
+await row('widget:services').locator('label', { hasText: 'Alert' }).tap(); await page.waitForTimeout(400);
+ok(puts.some((p) => p.notify_levels && p.notify_levels['widget:services'] === 'alert' && p.notify_levels.homelab === 'quiet'),
+  'a widget\'s Alert is saved with your login, on its own line');
+const pause = page.locator('section[aria-label="Pause phone alerts"]');
+const time = pause.locator('input[type="time"]');
+ok(await time.inputValue() === '07:00', 'your morning starts at 07:00 unless you change it');
+await time.fill('08:30'); await time.dispatchEvent('change'); await page.waitForTimeout(400);
+ok(puts.some((p) => p.morning_time === '08:30'), 'a new time is saved with your login');
+await pause.locator('button', { hasText: 'Until tomorrow morning' }).tap(); await page.waitForTimeout(400);
+const until = puts.find((p) => 'notify_mute_until' in p);
+const d = until && new Date(until.notify_mute_until * 1000);
+ok(d && d.getHours() === 8 && d.getMinutes() === 30 && d > new Date(), `"Until tomorrow morning" ends at your morning (${d && d.toString().slice(0, 21)})`);
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+await page.locator('section[aria-label="Pause phone alerts"]').screenshot({ path: process.argv[2] + '/notification-morning.png' });
+await page.close();
+
+// From the widget: #/settings/notifications/<widget> opens the page with that widget's line in view.
+page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+page.on('pageerror', (e) => errs.push(e.message));
+await page.goto(`${BASE}/#/settings/notifications/backups`); await page.waitForTimeout(2200);
+const target = page.locator('.notify-kind[data-widget="backups"]');
+const box = await target.boundingBox();
+ok(box && box.y >= 0 && box.y + box.height <= 915, 'a widget\'s link lands with its line on screen');
+ok(await target.evaluate((e) => e.classList.contains('notify-focus')), 'and marks it');
+await target.screenshot({ path: process.argv[2] + '/notification-widget-line.png' });
+await page.close();
+
+// Home › Edit: an Alerts… link on each widget that can raise a problem, and on no other.
+page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('pageerror', (e) => errs.push(e.message));
+await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
+  me.prefs.widgets = ['services', 'bookmarks', 'weather']; me.prefs.widgets_v2 = true; await r.fulfill({ json: me }); });
+await page.route('**/api/v2/widgets', (r) => r.fulfill({ json: { widgets: [
+  { id: 'services', name: 'Services', who: 'home', refresh: 60, set_up: true, can_set_up: true, alerts: true, about: '', fields: [] },
+  { id: 'bookmarks', name: 'Bookmarks', who: 'home', refresh: 3600, set_up: true, can_set_up: true, alerts: false, about: '', fields: [] }] } }));
+await page.route('**/api/v2/widgets/services', (r) => r.fulfill({ json: { state: 'ok', summary: 'All up', at: Date.now() / 1000, items: [] } }));
+await page.route('**/api/v2/widgets/bookmarks', (r) => r.fulfill({ json: { state: 'ok', at: Date.now() / 1000, items: [] } }));
+await page.goto(`${BASE}/#/home`); await page.waitForTimeout(2500);
+await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(500);
+const link = page.locator('.home-widget[data-widget="services"] .widget-alerts');
+ok(await link.count() === 1 && (await link.getAttribute('href')) === '#/settings/notifications/services', 'Services has Alerts… to its line');
+ok(await page.locator('.home-widget[data-widget="bookmarks"] .widget-alerts').count() === 0, 'Bookmarks has none');
+await link.click(); await page.waitForTimeout(2000);
+ok(page.url().endsWith('#/settings/notifications/services') && await page.locator('.notify-kind[data-widget="services"].notify-focus').count() === 1,
+  'and it opens Settings › Notifications at that widget');
+ok(errs.length === 0, `no page errors ${errs.join('|')}`);
+await browser.close();

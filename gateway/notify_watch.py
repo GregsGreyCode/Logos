@@ -1,0 +1,220 @@
+"""Calendar notifications and phone alerts for what no one pushes on its own (Greg, 30 Nov).
+
+Two parts:
+
+* ``calendar_items``: for the Notifications feed, the person's **calendar suggestions** (C6 draft events waiting
+  for Add or Discard on the Calendar screen) and **birthdays and anniversaries today or tomorrow**, read with the
+  person's own calendar keys (so only calendars they may see, notify_prefs never widens that) and without the
+  calendars they switched off on the Calendar screen (``calendar_hidden``).
+
+* ``watch_once`` (every two minutes): for each person with phone alerts on, a phone alert for each *new* item of
+  the kinds nothing else pushes: calendar suggestions, birthdays, problems with an agent and homelab alerts. Each
+  item alerts once (what was alerted is kept in ``notify-watch.json`` beside ``push.db``, so a restart does not
+  repeat it); a problem that clears and comes back alerts again. Muting (notify_prefs) decides whether an alert
+  is sent: Quiet and Off send none, a pause holds them back. A birthday alerts no earlier than the person's
+  morning (``morning_time``). The first look at a person only notes what is there: no flood after an update.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import logging
+import time
+import types
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional
+from zoneinfo import ZoneInfo
+
+logger = logging.getLogger(__name__)
+
+WATCH_SECONDS = 120
+CALENDAR_CACHE_SECONDS = 60
+FIRST_SEEN_KEEP = 30 * 86400
+YEARLY = {"birthdays": "Birthday", "anniversaries": "Anniversary"}
+WATCHED = ("calendar_suggestions", "birthdays", "agent_problems", "homelab")
+
+
+# ── what is kept ─────────────────────────────────────────────────────────────────────────────
+
+def _path(app: Any) -> Optional[Path]:
+    store = app.get("push_store")
+    return Path(store.folder) / "notify-watch.json" if store is not None else None
+
+
+def state(app: Any) -> Dict[str, Any]:
+    if "notify_watch_state" not in app:
+        loaded: Any = {}
+        path = _path(app)
+        try:
+            loaded = json.loads(path.read_text()) if path and path.exists() else {}
+        except (OSError, ValueError):
+            loaded = {}
+        loaded = loaded if isinstance(loaded, dict) else {}
+        app["notify_watch_state"] = {"first_seen": dict(loaded.get("first_seen") or {}),
+                                     "alerted": dict(loaded.get("alerted") or {})}
+    return app["notify_watch_state"]
+
+
+def save(app: Any) -> None:
+    path = _path(app)
+    if not path:
+        return
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state(app), sort_keys=True))
+        tmp.replace(path)
+    except OSError:
+        logger.warning("notifications: could not keep what was alerted")
+
+
+def first_seen(app: Any, key: str, now: float) -> float:
+    """When Logos first saw this draft: its time in the feed (a draft has no time of its own there)."""
+    seen = state(app)["first_seen"]
+    if key not in seen:
+        seen[key] = now
+        for k in [k for k, ts in seen.items() if now - float(ts) > FIRST_SEEN_KEEP]:
+            seen.pop(k, None)
+    return float(seen[key])
+
+
+# ── calendar items for the feed ──────────────────────────────────────────────────────────────
+
+def _when(start: str) -> str:
+    """"2026-12-05" -> "Sat 5 Dec"; "2026-12-05T18:30..." -> "Sat 5 Dec, 18:30"."""
+    try:
+        day = dt.date.fromisoformat(start[:10])
+    except ValueError:
+        return start
+    words = f"{day:%a} {day.day} {day:%b}"
+    return f"{words}, {start[11:16]}" if len(start) >= 16 and start[10] in "T " else words
+
+
+def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], username: str,
+                       prefs: Mapping[str, Any], now: float, seen=lambda key: 0.0) -> List[Dict[str, Any]]:
+    """Blocking: the person's calendar suggestions, and birthdays/anniversaries today and tomorrow."""
+    from gateway import home, notify_prefs
+    items: List[Dict[str, Any]] = []
+    d = home.drafts(runtime, username)
+    for x in d.get("drafts") or [] if not d.get("error") else []:
+        key = f"draft:{x.get('id')}"
+        source = " · from an email" if x.get("sender") or x.get("source") == "email" else ""
+        items.append({"id": key, "kind": "calendar_draft", "type": "needs", "ts": seen(key) or now,
+                      "title": f"Calendar suggestion: {x.get('title') or 'an event'}",
+                      "text": f"{_when(str(x.get('start') or ''))}{source}. Add or Discard it on the Calendar.",
+                      "link": "#/calendar"})
+    name = home.own_agent(agents, username)
+    if not name:
+        return items
+    definition = agents[name].get("definition") or {}
+    tzname = str(definition.get("timezone") or "UTC")
+    try:
+        tz = ZoneInfo(tzname)
+    except Exception:
+        tz = ZoneInfo("UTC")
+    today = home.today_in(tzname, now)
+    tomorrow = today + dt.timedelta(days=1)
+    hidden = set(prefs.get("calendar_hidden") or [])
+    out = home.calendar_range(runtime, name, definition, username, today.isoformat(), tomorrow.isoformat())
+    midnight = dt.datetime.combine(today, dt.time(0), tz).timestamp()
+    hh, mm = (int(p) for p in notify_prefs.morning_time(prefs).split(":"))
+    morning = dt.datetime.combine(today, dt.time(hh, mm), tz).timestamp()
+    for ev in out.get("events") or [] if not out.get("error") else []:
+        cal, start = str(ev.get("calendar") or ""), str(ev.get("start") or "")
+        if cal not in YEARLY or cal in hidden:
+            continue
+        which = {today.isoformat(): "Today", tomorrow.isoformat(): "Tomorrow"}.get(start[:10])
+        if not which:
+            continue
+        items.append({"id": f"birthday:{ev.get('id')}:{start[:10]}", "kind": "birthday", "type": "update", "ts": midnight,
+                      "title": f"{which}: {ev.get('title') or YEARLY[cal]}", "text": YEARLY[cal],
+                      "link": f"#/calendar/day/{start[:10]}", "not_before": morning})
+    return items
+
+
+async def calendar_items(app: Any, runtime: Any, agents: Mapping[str, Mapping[str, Any]], user: Mapping[str, Any],
+                         now: float) -> List[Dict[str, Any]]:
+    """For the feed; kept a minute per person. [] when there is no calendar or it cannot be reached."""
+    if runtime is None or not agents:
+        return []
+    from gateway.dashboard_api import prefs_of
+    cache = app.setdefault("notify_calendar_cache", {})
+    hit = cache.get(user["username"])
+    if hit and now - hit[0] < CALENDAR_CACHE_SECONDS:
+        return [dict(i) for i in hit[1]]
+    try:
+        prefs = await asyncio.to_thread(prefs_of, str(user.get("id") or ""))
+        items = await asyncio.to_thread(calendar_items_now, runtime, agents, user["username"], prefs, now,
+                                        lambda key: first_seen(app, key, now))
+    except Exception as e:                      # the rest of the feed still shows
+        logger.info("notifications: calendar not read for %s (%s)", user["username"], type(e).__name__)
+        return []
+    cache[user["username"]] = (now, items)
+    return [dict(i) for i in items]
+
+
+# ── phone alerts ─────────────────────────────────────────────────────────────────────────────
+
+def watched(item: Mapping[str, Any]) -> Optional[str]:
+    """The kind an item alerts as, when this watch alerts for it: a problem only while it is one."""
+    from gateway import notify_prefs
+    base = notify_prefs.FEED_KIND.get(str(item.get("kind") or ""))
+    if base not in WATCHED or (base == "agent_problems" and item.get("type") != "problem"):
+        return None
+    return notify_prefs.item_group(item)              # a widget's problem: muted by that widget's own line
+
+
+async def watch_once(app: Any, now: Optional[float] = None) -> int:
+    """One look for each person with phone alerts on. Returns how many alerts were sent."""
+    from gateway import push
+    from gateway.auth import db as auth_db
+    from gateway.dashboard_api import notification_items
+    store = app.get("push_store")
+    if store is None:
+        return 0
+    now = now or time.time()
+    alerted, sent = state(app)["alerted"], 0
+    for username in await asyncio.to_thread(store.usernames):
+        row = await asyncio.to_thread(auth_db.get_user_by_username, username)
+        if not row or (row.get("status") not in (None, "active")):
+            continue
+        user = {"id": str(row["id"]), "username": username, "role": row.get("role") or "user"}
+        items = await notification_items(types.SimpleNamespace(app=app), user, for_alerts=True)
+        current = {str(i["id"]): (i, g) for i in items for g in [watched(i)] if g}
+        if username not in alerted:
+            alerted[username] = sorted(current)                    # the first look: note, do not alert
+            continue
+        done = set(alerted[username]) & set(current)               # a problem that cleared may alert again
+        for key, (item, group) in current.items():
+            if key in done:
+                continue
+            if float(item.get("not_before") or 0) > now:
+                continue                                           # a birthday, before the person's morning
+            done.add(key)
+            message = {"title": str(item.get("title") or "Logos")[:200], "body": str(item.get("text") or "")[:300],
+                       "link": str(item.get("link") or "#/noticeboard"), "room": f"n-{key}"[:120]}
+            try:
+                sent += await push.send_to(app, username, group, message)
+            except Exception as e:                                 # one failed alert never stops the others
+                logger.warning("notifications: phone alert failed: %s", type(e).__name__)
+        alerted[username] = sorted(done)
+    save(app)
+    return sent
+
+
+async def start(app: Any) -> None:
+    async def loop() -> None:
+        await asyncio.sleep(30)                                    # after the dashboard has settled
+        while True:
+            try:
+                await watch_once(app)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("notifications: watch failed: %s", type(exc).__name__, exc_info=True)
+            await asyncio.sleep(WATCH_SECONDS)
+    app["notify_watch"] = asyncio.create_task(loop())
+
+    async def stop(_app: Any) -> None:
+        _app["notify_watch"].cancel()
+    app.on_cleanup.append(stop)

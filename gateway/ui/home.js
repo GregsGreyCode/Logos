@@ -798,6 +798,8 @@ export async function homeView(root, rest, state) {
       el.prepend(h('div', { class: 'widget-bar' }, handle, h('span', { class: 'widget-name' }, WIDGETS[id]),
         grid.on() ? null : h('span', { class: 'widget-steps' }, step(true), step(false)),
         sizeSwitch(id),
+        // Its phone alerts, in Settings › Notifications (Greg, 30 Nov): a widget that can raise a problem.
+        KINDS[id]?.alerts ? h('a', { class: 'linkish small widget-alerts', href: `#/settings/notifications/${id}` }, 'Alerts…') : null,
         id === 'weather' ? h('button', { type: 'button', class: 'linkish small', 'aria-expanded': String(!!el.querySelector('.home-places-edit')), onclick: (e) => {
           const open = el.querySelector('.home-places-edit');
           if (open) open.remove(); else el.querySelector('.widget-bar').after(placesEditor());

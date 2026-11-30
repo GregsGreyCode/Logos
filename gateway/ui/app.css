@@ -808,6 +808,14 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .notify-kind .appearance-mode { min-height: 36px; padding: 0 12px; }
 .notify-kind .appearance-mode.off input { cursor: default; }
 .notify-locked { font-style: italic; }
+.notify-kind.notify-head { grid-template-columns: minmax(0, 1fr); padding-bottom: 4px; }
+.notify-kind.notify-sub { border-top: 0; padding: 6px 0 6px 16px; }
+.notify-kind.notify-sub .who strong { font-weight: 500; }
+.notify-kind.notify-focus { background: var(--accent-soft); border-radius: var(--r-ctl); }
+.notify-morning-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; margin-top: 12px; }
+.notify-morning-row > span { display: flex; flex-direction: column; gap: 2px; }
+.notify-morning { min-height: var(--ctl); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  background: transparent; color: inherit; font: inherit; }
 .notify-paused { color: var(--accent-text); }
 @media (max-width: 599px) {
   .notify-kind { grid-template-columns: minmax(0, 1fr); }

@@ -24,7 +24,7 @@ FAKE = {
 # Settings › Notifications (30 Nov): the kinds, as the real server lists them, nothing chosen yet.
 sys.path.insert(0, REPO)
 from gateway import notify_prefs as _np                # standard library only
-FAKE['/api/v2/notifications/settings'] = _np.settings_for({}, True)
+FAKE['/api/v2/notifications/settings'] = _np.settings_for({}, True, widgets=[('services', 'Services'), ('backups', 'Backups')])
 # Models (28 Nov): the agents' model on llama-swap, with the PC's live numbers (gateway/model_server_metrics.live).
 _SWAP_MODEL = 'qwen/qwen3.6-35b-a3b'
 FAKE['/api/v2/models'] = {'month': 'November', 'paid_providers': [], 'agents': [], 'all_agents': True, 'total': None,

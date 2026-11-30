@@ -1921,14 +1921,30 @@ async def handle_notifications(request: web.Request) -> web.Response:
       * ``problem``: something wrong right now (the AI computer off, an agent not running);
       * ``update``: what happened (brain changes, the AI computer back on, an earlier outage).
     The page adds ``needs`` (requests, Advisor questions and budget asks) and ``message`` (unread chat)."""
-    from gateway import brain_reader
     user = _user(request)
+    items = await notification_items(request, user)
+    seen = await asyncio.to_thread(_seen_until, user["id"])
+    read = await asyncio.to_thread(_read_ids, user["id"])
+    # Muting by kind (Greg, 30 Nov): the kinds switched off in Settings › Notifications are left out; the page
+    # leaves out its own (your agents' unread messages, Advisor questions) by ``hidden``.
+    from gateway import notify_prefs
+    prefs = await asyncio.to_thread(prefs_of, user["id"])
+    items = notify_prefs.filter_items(items, prefs)
+    return web.json_response({"items": items[:60], "seen_until": seen, "read_ids": read,
+                              "hidden": notify_prefs.hidden_groups(prefs)})
+
+
+async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: bool = False) -> List[Dict[str, Any]]:
+    """Everything for this person's Notifications, newest first, before their muting. ``request`` may be anything
+    with an ``app`` (the phone-alert watch, notify_watch.py, asks with no request, ``for_alerts``: without the
+    brain changes, which never alert, and the kinds that send their own alerts)."""
+    from gateway import brain_reader
     now = time.time()
     since = now - NOTIFY_DAYS * 86400
     items: List[Dict[str, Any]] = []
     agents = await _visible_agents(request, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
-    if runtime is not None:
+    if runtime is not None and not for_alerts:
         names = sorted(agents)
         listings = await asyncio.gather(*(asyncio.to_thread(brain_reader.list_pages, runtime, n) for n in names),
                                         return_exceptions=True)
@@ -1996,25 +2012,27 @@ async def handle_notifications(request: web.Request) -> web.Response:
                           "title": "AI computer back on" if e["up"] else "AI computer off",
                           "text": "The agents answer again." if e["up"] else
                           ("Messages wait until it is back." if current else "It came back on.")})
-    # E6: a site an agent's sandbox refused, waiting for its person's answer; and the answers of the week.
-    from gateway import network_api
-    items.extend(await asyncio.to_thread(network_api.notification_items, request.app, user["username"],
-                                         {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()},
-                                         now, since))
-    # An agent that asked for a new name, waiting for its person's Confirm (gateway/agent_rename.py).
-    from gateway import agent_rename
-    items.extend(await asyncio.to_thread(agent_rename.notifications_for, request.app, user["username"],
-                                         {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()},
-                                         now, since))
-    # Someone at the house speaker who said they were you, with a voice that was not yours (impostor.py).
-    from gateway import impostor
-    items.extend(await asyncio.to_thread(impostor.notifications_for, user["username"], now))
-    # Your voice print switched on (the speaker recognises you now), or went back to learning (voice_id.py, VO.3).
-    from gateway import voice_id
-    items.extend(await asyncio.to_thread(voice_id.notifications_for, user["username"], now))
+    if not for_alerts:                  # these send their own phone alerts as they happen
+        # E6: a site an agent's sandbox refused, waiting for its person's answer; and the answers of the week.
+        from gateway import network_api
+        items.extend(await asyncio.to_thread(network_api.notification_items, request.app, user["username"],
+                                             {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()},
+                                             now, since))
+        # An agent that asked for a new name, waiting for its person's Confirm (gateway/agent_rename.py).
+        from gateway import agent_rename
+        items.extend(await asyncio.to_thread(agent_rename.notifications_for, request.app, user["username"],
+                                             {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()},
+                                             now, since))
+        # Someone at the house speaker who said they were you, with a voice that was not yours (impostor.py).
+        from gateway import impostor
+        items.extend(await asyncio.to_thread(impostor.notifications_for, user["username"], now))
+        # Your voice print switched on (the speaker recognises you now), or went back to learning (voice_id.py, VO.3).
+        from gateway import voice_id
+        items.extend(await asyncio.to_thread(voice_id.notifications_for, user["username"], now))
+    # Calendar suggestions waiting for Add or Discard, and birthdays today or tomorrow (Greg, 30 Nov: notify_watch.py).
+    from gateway import notify_watch
+    items.extend(await notify_watch.calendar_items(request.app, runtime, agents, user, now))
     items.sort(key=lambda i: -i["ts"])
-    seen = await asyncio.to_thread(_seen_until, user["id"])
-    read = await asyncio.to_thread(_read_ids, user["id"])
     # F42: a widget whose last check needs someone (a service down, a disk full) says so here too.
     w = request.app.get("widgets")
     if w is not None:
@@ -2027,13 +2045,7 @@ async def handle_notifications(request: web.Request) -> web.Response:
         if ready:
             items.append(ready)
             items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
-    # Muting by kind (Greg, 30 Nov): the kinds switched off in Settings › Notifications are left out; the page
-    # leaves out its own (your agents' unread messages, Advisor questions) by ``hidden``.
-    from gateway import notify_prefs
-    prefs = await asyncio.to_thread(prefs_of, user["id"])
-    items = notify_prefs.filter_items(items, prefs)
-    return web.json_response({"items": items[:60], "seen_until": seen, "read_ids": read,
-                              "hidden": notify_prefs.hidden_groups(prefs)})
+    return items
 
 
 async def handle_notification_settings(request: web.Request) -> web.Response:
@@ -2043,7 +2055,14 @@ async def handle_notification_settings(request: web.Request) -> web.Response:
     from gateway import notify_prefs
     user = _user(request)
     prefs = await asyncio.to_thread(prefs_of, user["id"])
-    return web.json_response(notify_prefs.settings_for(prefs, user.get("role") == "admin"))
+    admin = user.get("role") == "admin"
+    w = request.app.get("widgets")
+    if w is not None:
+        from gateway.widgets import problem_widgets
+        shown = await asyncio.to_thread(problem_widgets, admin, w.path)
+    else:
+        shown = []
+    return web.json_response(notify_prefs.settings_for(prefs, admin, widgets=shown))
 
 
 async def handle_notifications_seen(request: web.Request) -> web.Response:
@@ -2364,6 +2383,8 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/notifications/seen", require_csrf(handle_notifications_seen))
     app.router.add_post("/api/v2/notifications/read", require_csrf(handle_notifications_read))
     app.on_startup.append(_watch_ai)
+    from gateway import notify_watch          # phone alerts for calendar suggestions, birthdays, problems (30 Nov)
+    app.on_startup.append(notify_watch.start)
     app.router.add_post("/api/v2/agents/{name}/voice", require_csrf(handle_voice))
     app.router.add_get("/api/v2/agents/{name}/voice/{job}", handle_voice_job)
     app.router.add_get("/api/v2/agents/{name}/status", handle_agent_status)

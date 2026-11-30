@@ -28,7 +28,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 import aiohttp
 from aiohttp import web
@@ -702,6 +702,21 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
               help="One per line: a name, a comma, then its address."),
     ], fetch_bookmarks, about="Your services, a tap away."),
 ]}
+# The widgets whose check can say "needs a look" (state "needs"): each has its own line in Settings ›
+# Notifications (Alert / Quiet / Off, notify_prefs.py), reached from the widget's Alerts… link in Home › Edit.
+PROBLEM_KINDS = ("services", "servers", "backups", "downloads", "energy", "network")
+
+
+def problem_widgets(is_admin: bool, path: Optional[Path] = None) -> List[Tuple[str, str]]:
+    """(id, name) of the widgets set up here that can raise a problem and this person may see."""
+    conf = load_all(path)
+    out = []
+    for kid in PROBLEM_KINDS:
+        k = KINDS[kid]
+        if (k.who == "admin" and not is_admin) or not (conf.get(k.conf_id) or needs_no_setup(k)):
+            continue
+        out.append((kid, k.name))
+    return out
 
 
 # ── setup, kept owner-only ───────────────────────────────────────────────────────────────────
@@ -872,7 +887,7 @@ async def handle_list(request: web.Request) -> web.Response:
             continue
         item = {"id": k.id, "name": k.name, "who": k.who, "refresh": k.refresh, "about": k.about,
                 "set_up": bool(saved.get(k.conf_id)) or needs_no_setup(k), "can_set_up": is_admin,
-                "uses": k.uses}
+                "uses": k.uses, "alerts": k.id in PROBLEM_KINDS}       # an Alerts… link in Home › Edit
         if is_admin:
             item["fields"] = public_fields(KINDS[k.conf_id], saved.get(k.conf_id) or {})
         out.append(item)

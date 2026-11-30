@@ -22,6 +22,7 @@ follows them between devices; the server filters the feeds and the phone alerts,
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
@@ -31,7 +32,8 @@ ALERT, QUIET, OFF, SHOW = "alert", "quiet", "off", "show"
 PUSHED = (ALERT, QUIET, OFF)
 SHOWN = (SHOW, OFF)
 
-# The list as the person sees it, in this order. ``levels``: the choices it has (the first is the default);
+# The list as the person sees it, in this order. ``levels``: the choices it has, in the order shown; ``default``:
+# the one used until the person chooses (else the first);
 # ``locked``: why it cannot be switched off (only for a kind that cannot); ``always``: safety, or an agent blocked
 # on the person, so a do-not-disturb lets it through too.
 GROUPS: List[Dict[str, Any]] = [
@@ -51,10 +53,19 @@ GROUPS: List[Dict[str, Any]] = [
      "levels": (ALERT, QUIET), "locked": "A safety alert: you should always know.", "always": True},
     {"id": "voice", "name": "Your voice print",
      "text": "The speaker starts recognising your voice, or goes back to learning it.", "levels": PUSHED},
+    {"id": "calendar_suggestions", "name": "Calendar suggestions",
+     "text": "Your agent found an event (in an email, say) and waits for your Add or Discard on the Calendar.",
+     "levels": PUSHED},
+    {"id": "birthdays", "name": "Birthdays",
+     "text": "A birthday or anniversary today or tomorrow, from the household's calendars you can see. "
+             "Alerts arrive after your morning starts.", "levels": PUSHED, "default": QUIET},
+    # Greg, 30 Nov: a phone alert is optional for these two; Quiet (no alert) is as it was. One alert per new
+    # problem, never one per refresh.
     {"id": "agent_problems", "name": "Problems with an agent",
-     "text": "An agent is not running, the AI computer is off, or a phone is behind on a brain.", "levels": SHOWN},
+     "text": "An agent is not running, the AI computer is off, or a phone is behind on a brain.",
+     "levels": PUSHED, "default": QUIET},
     {"id": "homelab", "name": "Homelab alerts",
-     "text": "A Home widget needs a look: a service down, a disk full.", "levels": SHOWN},
+     "text": "A Home widget needs a look: a service down, a disk full.", "levels": PUSHED, "default": QUIET},
     {"id": "brain", "name": "Brain changes",
      "text": "Pages your agents changed, and pages with two copies to tidy up.", "levels": SHOWN},
     {"id": "updates", "name": "Logos updates",
@@ -71,6 +82,7 @@ FEED_KIND = {
     "voiceprint": "voice",
     "agent_down": "agent_problems", "ai": "agent_problems", "sync": "agent_problems",
     "widget": "homelab",
+    "calendar_draft": "calendar_suggestions", "birthday": "birthdays",
     "brain": "brain", "conflict": "brain",
     "logos-update": "updates",
 }
@@ -86,29 +98,72 @@ CONVERSATIONS: List[Dict[str, str]] = [
 CONVERSATION_KINDS = tuple(c["id"] for c in CONVERSATIONS)
 
 MUTE_MAX_SECONDS = 2 * 86400          # a do-not-disturb ends within two days
+MORNING_DEFAULT = "07:00"             # "Until tomorrow morning", and when birthday alerts may arrive
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+# Homelab alerts, one line per Home widget that can raise a problem (Greg, 30 Nov): "widget:<id>" in
+# notify_levels; a widget not chosen follows the Homelab alerts line.
+WIDGET_PREFIX = "widget:"
+
+
+def _widget(key: Any) -> bool:
+    if not isinstance(key, str) or not key.startswith(WIDGET_PREFIX):
+        return False
+    from gateway.widgets import PROBLEM_KINDS
+    return key[len(WIDGET_PREFIX):] in PROBLEM_KINDS
+
+
+def item_group(item: Mapping[str, Any]) -> Optional[str]:
+    """What a Notifications item is muted by: its kind's group, or its own widget's line."""
+    group = FEED_KIND.get(str(item.get("kind") or ""))
+    if group == "homelab" and str(item.get("id") or "").startswith("widget-"):
+        return WIDGET_PREFIX + str(item["id"])[len("widget-"):]
+    return group
+
+
+def default_of(g: Mapping[str, Any]) -> str:
+    return g.get("default") or g["levels"][0]
+
+
+def _allowed(g: Mapping[str, Any], v: Any) -> bool:
+    # "show" was the choice of a kind that had only Show / Off before it could alert (30 Nov): it reads as Quiet.
+    return isinstance(v, str) and (v in g["levels"] or (v == SHOW and QUIET in g["levels"]))
 
 
 def valid(key: str, value: Any) -> Optional[bool]:
     """Whether ``value`` may be kept under ``key``; None when the key is not one of these."""
     if key == "notify_levels":
-        return (isinstance(value, dict) and len(value) <= len(GROUPS)
-                and all(k in GROUP and isinstance(v, str) and v in GROUP[k]["levels"] for k, v in value.items()))
+        return (isinstance(value, dict) and len(value) <= len(GROUPS) + 20
+                and all(k in GROUP and _allowed(GROUP[k], v) or (_widget(k) and v in PUSHED) for k, v in value.items()))
     if key == "conversations_off":
         return (isinstance(value, list) and len(set(value)) == len(value)
                 and all(isinstance(k, str) and k in CONVERSATION_KINDS for k in value))
     if key == "notify_mute_until":
         return (isinstance(value, (int, float)) and not isinstance(value, bool)
                 and 0 <= value <= time.time() + MUTE_MAX_SECONDS)
+    if key == "morning_time":
+        return isinstance(value, str) and bool(_HHMM.match(value))
     return None
+
+
+def morning_time(prefs: Mapping[str, Any]) -> str:
+    v = prefs.get("morning_time")
+    return v if isinstance(v, str) and _HHMM.match(v) else MORNING_DEFAULT
 
 
 def level(prefs: Mapping[str, Any], group: Optional[str]) -> str:
     """The level the person chose for ``group``; its default when they chose none, or when the group is unknown."""
+    if isinstance(group, str) and group.startswith(WIDGET_PREFIX):
+        chosen = prefs.get("notify_levels", {}).get(group) if isinstance(prefs.get("notify_levels"), dict) else None
+        return chosen if chosen in PUSHED else level(prefs, "homelab")
     g = GROUP.get(group or "")
     if g is None:
         return ALERT
     chosen = (prefs.get("notify_levels") or {}).get(group) if isinstance(prefs.get("notify_levels"), dict) else None
-    return chosen if chosen in g["levels"] else g["levels"][0]
+    if chosen == SHOW and QUIET in g["levels"]:
+        return QUIET
+    return chosen if chosen in g["levels"] else default_of(g)
 
 
 def muted_until(prefs: Mapping[str, Any], now: Optional[float] = None) -> float:
@@ -137,8 +192,7 @@ def hidden_groups(prefs: Mapping[str, Any]) -> List[str]:
 
 def filter_items(items: Iterable[Mapping[str, Any]], prefs: Mapping[str, Any]) -> List[Mapping[str, Any]]:
     """Notifications without the kinds switched off. A kind that is not known stays."""
-    off = set(hidden_groups(prefs))
-    return [i for i in items if FEED_KIND.get(str(i.get("kind") or "")) not in off]
+    return [i for i in items if level(prefs, item_group(i)) != OFF]
 
 
 def filter_log(log: Iterable[Mapping[str, Any]], waiting: Iterable[Mapping[str, Any]],
@@ -151,7 +205,8 @@ def filter_log(log: Iterable[Mapping[str, Any]], waiting: Iterable[Mapping[str, 
     return [m for m in log if m.get("kind") not in off or m.get("id") in keep]
 
 
-def settings_for(prefs: Mapping[str, Any], is_admin: bool, now: Optional[float] = None) -> Dict[str, Any]:
+def settings_for(prefs: Mapping[str, Any], is_admin: bool, now: Optional[float] = None,
+                 widgets: Iterable[Any] = ()) -> Dict[str, Any]:
     """What Settings › Notifications shows: each kind with its choices and what is chosen now."""
     groups = []
     for g in GROUPS:
@@ -159,9 +214,14 @@ def settings_for(prefs: Mapping[str, Any], is_admin: bool, now: Optional[float] 
             continue
         groups.append({"id": g["id"], "name": g["name"], "text": g["text"], "levels": list(g["levels"]),
                        "level": level(prefs, g["id"]), "locked": g.get("locked") if OFF not in g["levels"] else None})
+        if g["id"] == "homelab":
+            # one line each for the widgets set up here that can raise a problem (widgets.problem_widgets)
+            groups[-1]["widgets"] = [{"id": WIDGET_PREFIX + kid, "widget": kid, "name": name, "levels": list(PUSHED),
+                                      "level": level(prefs, WIDGET_PREFIX + kid)} for kid, name in widgets]
     off = prefs.get("conversations_off") if isinstance(prefs.get("conversations_off"), list) else []
     conversations = [{**c, "level": OFF if c["id"] in off else SHOW} for c in CONVERSATIONS]
-    return {"groups": groups, "conversations": conversations, "mute_until": muted_until(prefs, now) or None}
+    return {"groups": groups, "conversations": conversations, "mute_until": muted_until(prefs, now) or None,
+            "morning_time": morning_time(prefs)}
 
 
 def prefs_of_username(username: str) -> Dict[str, Any]:
