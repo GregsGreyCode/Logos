@@ -2637,7 +2637,12 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 .widget-size button { min-height: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); font: 600 var(--t-sm) var(--font-body); cursor: pointer; }
 .widget-size button.on { background: var(--accent-soft); color: var(--accent-text); }
 .home-lists-row.full { display: flex; flex-direction: column; gap: 10px; }
-@media (min-width: 820px) { .home-lists-row.full { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; } }
+/* Wide: newspaper columns, so each list sits right under the one above it (Greg, 30 Nov: on a very wide screen a short
+   list had a big gap under it, the height of the tallest list in its grid row). */
+@media (min-width: 820px) {
+  .home-lists-row.full { display: block; columns: 260px; column-gap: 10px; }
+  .home-lists-row.full > .home-list-card { break-inside: avoid; margin: 0 0 10px; width: 100%; box-sizing: border-box; }
+}
 .home-list-card.full { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-decoration: none; color: var(--ink); cursor: default; }
 .home-list-card.full .home-list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); text-decoration: none; }
 .home-list-all { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
