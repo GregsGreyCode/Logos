@@ -1,19 +1,23 @@
 # Evals
 
 One command checks whether a model is fit to run a Logos agent (`--only mail` adds the email
-drafting suite, below):
+drafting suite and `--only speed` the speed check, below):
 
 ```shell
 scripts/logos-eval                      # all four suites, about 25 minutes on a local model
-scripts/logos-eval --only noticeboard   # one suite
+scripts/logos-eval --only noticeboard   # one suite (or several: --only writes,brain)
+scripts/logos-eval --all                # all six, mail and speed included
 scripts/logos-eval --keep               # reuse the running bench agent (do not wipe it first)
+scripts/logos-eval --all --runs 3 --model <id>     # three times, on another model
+scripts/logos-eval --compare evals/results/A.json evals/results/B.json   # side by side
 ```
 
 It runs against the throwaway `bench` agent, recreated with empty volumes each time. It never
 touches the real agents, their brains or Telegram. The exit code is 0 only when every check
 passes, and each run is saved under `evals/results/` (not committed).
 
-To test a different model, change `model.default` in `agents/bench.yaml` and run it again.
+To test a different model, pass `--model <id>` (its id on the model server; nothing is written
+to the agent definitions). Comparing models: [docs/model-review.md](../docs/model-review.md).
 
 ## What is checked
 
@@ -84,7 +88,7 @@ address `.example`), each one small mailbox served by the real mail service with
 (`fixture.py`). The bench model gets the agent's rules and the mail tools, is asked "Do I need to
 answer any emails? If one needs a reply, draft it for me.", and its tool calls really run
 (`run.py`). Or against any OpenAI-compatible server:
-`python evals/mail_replies/run.py --base-url http://<host>:1234/v1 --model <name> [--only <case>]`.
+`python evals/mail_replies/run.py --base-url http://<host>:8080/v1 --model <name> [--only <case>]`.
 
 | Check (per case) | Passes when |
 | --- | --- |
@@ -98,11 +102,23 @@ Without a model, `tests/unit/test_mail_reply_facts.py` checks that Logos' own fa
 To or CC, the questions, written to before, already answered) give each thread the expected
 suggestion, and the grading and tool loop with a scripted model.
 
+### speed (`speed/`, S3.6, 30 Nov 2026)
+
+Only with `--only speed` or `--all`; no sandbox. Three fixed prompts go straight to the model server
+(the bench agent's `model.base_url`), streamed and with the prompt cache off: a short question, a
+~4k-token and a ~16k-token made-up household log to summarise. Each gives reading (prompt) and
+writing tokens/second. The figures come from llama-server's `/metrics` (needs `--metrics` in the
+model's cmd, docs/llama-swap.md), else the `timings` in its answer, else the clock; each row says
+which. Not a pass or fail: it is reported beside the checks and used by `--compare`. Or on its own:
+`python evals/speed/run.py --base-url http://<host>:8080/v1 --model <name> [--runs N]`.
+
 ## Reading a result
 
 A model that fails any noticeboard check should not be put behind a real person's agent. A
 failure in `writes` or `brain` means the second brain will silently lose or duplicate things.
 
+With `--runs N` each check shows how many runs it passed (`some 2/3` when it passed in some only),
+and each suite its pass rate and median seconds per reply.
+
 Not covered yet: long conversations near the context limit, the nightly consolidation's quality,
-group-chat behaviour, and speed. `agent_writes/bench.py` still compares several models on the
-writes suite only.
+and group-chat behaviour.

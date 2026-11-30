@@ -16,7 +16,7 @@ It calls a model, so it is NOT run by the unit tests (they check the grading and
 scripted model). Run it when the AI computer is free:
 
   scripts/logos-eval --only mail                        the bench agent's model (agents/bench.yaml)
-  python evals/mail_replies/run.py --base-url http://<host>:1234/v1 --model <name> [--only <case>]
+  python evals/mail_replies/run.py --base-url http://<host>:8080/v1 --model <name> [--only <case>]
 
 Results go to evals/results/ (not committed).
 """
@@ -135,7 +135,7 @@ def run_all(chat, only: str = "") -> list:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base-url", required=True, help="an OpenAI-compatible server, e.g. http://<host>:1234/v1")
+    ap.add_argument("--base-url", required=True, help="an OpenAI-compatible server, e.g. http://<host>:8080/v1")
     ap.add_argument("--model", required=True)
     ap.add_argument("--api-key", default="")
     ap.add_argument("--only", default="", help="one case by name")

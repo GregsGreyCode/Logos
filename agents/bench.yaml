@@ -1,5 +1,5 @@
-# Throwaway agent used by the evals (scripts/logos-eval); evals/agent_writes/bench.py rewrites
-# model.default when comparing models.
+# Throwaway agent used by the evals (scripts/logos-eval). `scripts/logos-eval --model <id>` runs it
+# on another model without changing this file (docs/model-review.md).
 name: bench
 dashboard: false                # benchmark runs only; not shown in the web dashboard
 display_name: Benchmark agent
@@ -12,8 +12,8 @@ noticeboard: true               # only so the evals can test the noticeboard rul
 voice: true                     # voice notes are turned into text by the voice service (docs/voice.md)
 role: test                      # test agents and real agents cannot message each other
 model:
-  provider: lmstudio
-  base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/bench.local.yaml
+  provider: lmstudio              # the local model server; llama-swap since 28 Nov (docs/llama-swap.md)
+  base_url: http://192.0.2.117:8080/v1   # placeholder; put the real address in agents/bench.local.yaml
   default: qwen/qwen3.6-35b-a3b
   context_length: 65536           # until the model server is seen; then 3/4 of its loaded window (local_models.auto_context)
   gateway: true                 # model calls go through the model gateway (docs/model-gateway.md)

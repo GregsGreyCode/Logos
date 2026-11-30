@@ -1,5 +1,5 @@
 """Runs inside an agent sandbox: sends tasks to the local hermes API and checks what really
-happened on disk. Prints one JSON object. Used by evals/agent_writes/bench.sh (story S3.4)."""
+happened on disk. Prints one JSON object. Used by scripts/logos-eval (story S3.4)."""
 import json, os, re, sys, time, urllib.request, pathlib, shutil
 
 KEY = dict(l.strip().split("=", 1) for l in open("/opt/data/.env") if "=" in l)["API_SERVER_KEY"]
