@@ -207,6 +207,26 @@ def digest_prompt(jobs_dir: Path, agent: Mapping[str, Any]) -> str:
                  'from their agent.\n')
     return text
 
+def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_agents: Sequence[str] = ()) -> str:
+    """The noticeboard check's instructions. The household agent's report goes to the group chat, so a question
+    one of its own people asked through their own agent is answered back to that agent instead, never posted in
+    the group and never put to that person as a request to decide (Béré, 30 Nov: "it replied to me in the group
+    chat, when there was no reason to"; and she was asked to answer her own question)."""
+    text = logos_job(Path(jobs_dir) / "noticeboard_check.md")
+    if agent.get("role") == "household" and member_agents:
+        names = ", ".join(f"`{n}`" for n in member_agents)
+        text += ("\nYou are the household agent, and this report goes to the household group chat. One exception "
+                 "to the rules above: a **question** from " + names + " is one of your own people asking you, "
+                 "privately, through their own agent. Do not pass it on to the group and do not ask anyone to "
+                 "decide it. Answer it yourself now from what you know (your brain, the shared lists, the "
+                 "calendar): call send_message once with kind \"answer\", reply_to its id, decision \"accepted\" "
+                 "and the answer in plain words for that person. If you know nothing about it, say so in the "
+                 "answer. Their agent passes it on to them privately. It does not appear in your report: if that "
+                 "was all that arrived, reply with exactly [SILENT]. A reminder or a shared change from them still "
+                 "goes to the group as above.\n")
+    return text
+
+
 class AgentRuntimeError(Exception):
     """A step failed; the message is what the CLI prints before exiting 1."""
 
@@ -554,6 +574,23 @@ class AgentRuntime:
         if folder.is_dir():
             names |= {p.stem for p in folder.glob("*.yaml") if not p.stem.endswith(".local")}
         return sorted(names)
+
+    def member_agents(self, name: str, agent: Mapping[str, Any]) -> list[str]:
+        """For the household agent: the agents that belong to one of its people alone (Greg's, Béré's)."""
+        if agent.get("role") != "household":
+            return []
+        people = {str(o).lower() for o in agent.get("owners") or []}
+        out = []
+        for other in self.defined():
+            if other == name:
+                continue
+            try:
+                owners = [str(o).lower() for o in (self.load(other).get("owners") or [])]
+            except Exception:
+                continue
+            if len(owners) == 1 and owners[0] in people:
+                out.append(other)
+        return out
 
     def load(self, name: str, settings: bool = True) -> dict:
         path = self.definition_path(name)
@@ -1200,7 +1237,7 @@ class AgentRuntime:
             self.sbx(name, f'{HERMES} cron create --name noticeboard-check '
                            f'--monitor-script noticeboard_state.py --timezone {tz} '
                            f'--deliver {deliver} --failure-deliver local "*/10 * * * *" "$(cat)"',
-                     input=logos_job(self.jobs_dir / "noticeboard_check.md"))
+                     input=noticeboard_check_prompt(self.jobs_dir, agent, self.member_agents(name, agent)))
             # Every minute, no model: an urgent message is shown to the person at once.
             self.sbx(name, f'{HERMES} cron create --name noticeboard-urgent --no-agent '
                            f'--script noticeboard_urgent.py --timezone {tz} --deliver {deliver} '

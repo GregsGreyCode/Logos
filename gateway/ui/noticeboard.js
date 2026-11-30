@@ -7,7 +7,7 @@ const ASKS = { question: 'asks a question', shared_change: 'proposes a shared ch
 
 export function outcome(m) {
   if (m.kind === 'fyi') return ['Noted', 'plain'];
-  if (m.status === 'open') return [m.to_mine ? 'Waiting on you' : `Waiting on ${m.to_name}`, m.to_mine ? 'wait' : 'plain'];
+  if (m.status === 'open') return [m.to_mine && !m.from_own ? 'Waiting on you' : `Waiting on ${m.to_name}`, m.to_mine && !m.from_own ? 'wait' : 'plain'];
   if (m.status === 'expired') return ['Expired, no answer', 'bad'];
   const text = m.answer ? `: ${m.answer}` : '';
   if (m.status === 'replied') return [`Replied${text}`, 'plain'];

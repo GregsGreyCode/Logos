@@ -275,6 +275,19 @@ def test_noticeboard_lists_what_waits_on_each_person(nb):
     assert all(m["id"] != 5 for m in hers["log"])                       # nothing addressed to Greg's agent
 
 
+def test_your_own_agents_request_never_waits_on_you(nb, monkeypatch):
+    # Béré, 30 Nov: her agent asked the household agent (which she shares) a question, and the dashboard put it to
+    # her as "waiting on you". A request sent by the agent that is yours alone waits on the others, never on you.
+    monkeypatch.setitem(DEFS, "bere", {"display_name": "Béré's agent", "owners": ["bere"], "model": {"default": "m"}})
+    go, board, _runs = nb
+    board.items["bere"] = [m for m in board.items["household"] if m["id"] == 6]
+    hers = go("u-bere", "GET", "/api/v2/noticeboard")[1]
+    assert hers["waiting"] == [] and next(m for m in hers["log"] if m["id"] == 6)["from_own"] is True
+    assert go("u-bere", "POST", "/api/v2/noticeboard/6/answer", {"decision": "declined"})[0] == 404
+    his = go("u-greg", "GET", "/api/v2/noticeboard")[1]
+    assert 6 in [m["id"] for m in his["waiting"]] and 4 in [m["id"] for m in his["waiting"]]   # the household's to him
+
+
 def test_answering_a_question_and_declining_go_straight_to_the_noticeboard(nb):
     go, board, runs = nb
     assert go("u-greg", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": ""})[0] == 400

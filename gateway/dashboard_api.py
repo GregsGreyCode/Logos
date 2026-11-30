@@ -1226,9 +1226,14 @@ async def _noticeboard(request: web.Request) -> tuple[List[dict], List[dict], Di
         except NoticeboardError as e:
             logger.warning("noticeboard: %s: %s", name, e)
     log = sorted((m for m in seen.values() if m["kind"] != "answer"), key=lambda m: m["id"], reverse=True)
+    own = {n for n, info in agents.items() if (info.get("owners") or []) == [user["username"]]}
     for m in log:
         m["to_mine"], m["from_mine"] = m["to"] in mine, m["from"] in mine
-    waiting = [m for m in log if m["kind"] in REQUEST_KINDS and m["status"] == "open" and m["to_mine"]]
+        m["from_own"] = m["from"] in own          # sent by the agent that is this person's alone
+    # Never one this person's own agent sent (Béré, 30 Nov: asked to answer her own question, sent by her agent to
+    # the household agent she shares): it waits on the other people of that agent, or on the agent itself.
+    waiting = [m for m in log if m["kind"] in REQUEST_KINDS and m["status"] == "open" and m["to_mine"]
+               and not m["from_own"]]
     return waiting, log, user
 
 

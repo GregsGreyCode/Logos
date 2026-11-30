@@ -1486,6 +1486,31 @@ def test_only_the_household_digest_speaks_of_the_household(tmp_path):
     assert private.startswith(LOGOS_JOB_MARK) and house.startswith(LOGOS_JOB_MARK)
 
 
+def test_the_household_answers_its_own_peoples_questions_back_to_their_agent(tmp_path):
+    # Béré, 30 Nov: her question, sent through her agent, was answered in the group chat, and she was asked to
+    # decide it. The household agent's check now answers a member's own agent's question on the noticeboard.
+    from gateway.agent_runtime import noticeboard_check_prompt
+    (tmp_path / "noticeboard_check.md").write_text((Path(__file__).resolve().parents[2] / "infra/agent-jobs/noticeboard_check.md").read_text())
+    private = noticeboard_check_prompt(tmp_path, {"name": "bere"}, ["greg"])
+    house = noticeboard_check_prompt(tmp_path, {"name": "household", "role": "household"}, ["bere", "greg"])
+    assert "household agent" not in private and "must not call send_message" in private
+    extra = house[len(private):]
+    assert "`bere`, `greg`" in extra and 'kind "answer"' in extra and "[SILENT]" in extra
+    assert "Do not pass it on to the group" in extra and "reminder or a shared change from them still" in extra
+    assert noticeboard_check_prompt(tmp_path, {"name": "household", "role": "household"}, []) == private
+
+
+def test_member_agents_are_those_of_one_household_person_alone(repo):
+    from gateway.agent_runtime import AgentRuntime
+    rt = AgentRuntime(repo)
+    defs = {"household": {"role": "household", "owners": ["greg", "bere"]}, "greg": {"owners": ["greg"]},
+            "bere": {"owners": ["bere"]}, "shared": {"owners": ["greg", "bere"]}, "sam": {"owners": ["sam"]}}
+    rt.defined = lambda: sorted(defs)
+    rt.load = lambda n, settings=True: defs[n]
+    assert rt.member_agents("household", defs["household"]) == ["bere", "greg"]
+    assert rt.member_agents("greg", defs["greg"]) == []
+
+
 def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
     """Routines page (Greg, 22 Nov): a new briefing time removes and re-creates the routine jobs only;
     brain saving, the noticeboard and the jobs people asked for are left alone."""
