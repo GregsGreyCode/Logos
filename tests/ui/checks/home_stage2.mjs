@@ -31,6 +31,10 @@ const URL_HOME = `http://127.0.0.1:${process.env.PORT || 8779}/#/home`;
 const rects = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.home-widgets > .home-widget')].filter((e) => e.offsetParent)
   .map((e) => { const b = e.getBoundingClientRect(); return [e.dataset.widget, { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom }]; })));
 const clear = (rs) => { const v = Object.values(rs); return v.every((a, i) => v.every((b, j) => i === j || a.r <= b.x + 1 || b.r <= a.x + 1 || a.b <= b.y + 1 || b.b <= a.y + 1)); };
+// Where to press for a drag, scrolled into the window first: on a runner whose fonts make the widgets taller, Network's
+// corner was below the window and the drag started on nothing (flaky in CI: "minimum in columns", "Compact Network may
+// be narrower").
+const inView = async (loc) => { await loc.scrollIntoViewIfNeeded(); return loc.boundingBox(); };
 const edit = async (page) => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').evaluate((b) => b.click()); await page.waitForTimeout(500); };
 
 // Month (27 Nov): Full is the small month and today's events; Compact the month and its dots only, drawn again
@@ -126,14 +130,14 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     await edit(page);
     const boardW = await page.locator('.home-widgets').evaluate((e) => e.getBoundingClientRect().width);
     const grip = page.locator('.grip-layer .widget-grip[data-widget="network"]');
-    let gb = await grip.boundingBox();
+    let gb = await inView(grip);
     await page.mouse.move(gb.x + 12, gb.y + 12); await page.mouse.down(); await page.mouse.move(gb.x - 900, gb.y - 600, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(500);
     let r = (await rects(page)).network;
     const [fw, fh] = G.minPx('network', 'full');
     ok(r.w >= fw - 1 && r.h >= fh - 1, `${n}: Network (Full) will not be made smaller than ${fw}×${fh} px (${Math.round(r.w)}×${Math.round(r.h)}; ${st.prefs.widget_grid.network.w} columns)`);
     ok(st.prefs.widget_grid.network.w === G.minCols('network', 'full', boardW), `${n}: that is its own minimum in columns on this board (${G.minCols('network', 'full', boardW)})`);
     await page.locator('[data-widget="network"] .widget-size').getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(300);
-    gb = await grip.boundingBox();
+    gb = await inView(grip);
     await page.mouse.move(gb.x + 12, gb.y + 12); await page.mouse.down(); await page.mouse.move(gb.x - 900, gb.y - 600, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(500);
     const cw = st.prefs.widget_grid.network.w;
     ok(cw === G.minCols('network', 'compact', boardW) && cw < G.minCols('network', 'full', boardW), `${n}: Compact Network may be narrower (${cw} columns)`);
@@ -144,7 +148,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
     // ── (4) the ghost and the guides while dragging ──
     const before = await rects(page);
-    const hb = await page.locator('[data-widget="lights"] .widget-handle').boundingBox();
+    const hb = await inView(page.locator('[data-widget="lights"] .widget-handle'));
     await page.mouse.move(hb.x + 10, hb.y + 10); await page.mouse.down();
     await page.mouse.move(hb.x + 160, hb.y + 30, { steps: 6 }); await page.waitForTimeout(150);
     const ghost = await page.locator('.guide-layer .grid-ghost').boundingBox().catch(() => null);
@@ -156,7 +160,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     await page.mouse.up(); await page.waitForTimeout(500);
     ok(await page.locator('.guide-layer .grid-ghost').count() === 0 && await page.locator('.guide-layer .snap-guide').count() === 0, `${n}: and they go when it is let go`);
     // resizing shows the ghost too
-    const g2 = await page.locator('.grip-layer .widget-grip[data-widget="coming"]').boundingBox();
+    const g2 = await inView(page.locator('.grip-layer .widget-grip[data-widget="coming"]'));
     await page.mouse.move(g2.x + 12, g2.y + 12); await page.mouse.down(); await page.mouse.move(g2.x + 80, g2.y + 60, { steps: 5 });
     ok(await page.locator('.guide-layer .grid-ghost').count() === 1, `${n}: resizing shows the ghost as well`);
     await page.mouse.up(); await page.waitForTimeout(400);
