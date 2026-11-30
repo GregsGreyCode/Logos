@@ -2442,6 +2442,14 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   border-color: var(--line); }
 .update-bar .reach-again { border-color: var(--line); color: var(--ink); }
 .update-bar .reach-again.quiet { border: 0; padding: 0 8px; color: var(--muted); }
+/* A small card at the bottom right (Greg, 30 Nov), not across the top: above the tab bar on a phone, clear of the
+   home indicator and rounded corners. */
+.update-bar { top: auto; left: auto; transform: none; right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px)); width: min(380px, calc(100vw - 32px)); animation-name: update-in; }
+@keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 599px) {
+  .update-bar { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--below-visible, 0px) + 12px); }
+}
 
 /* Settings as a list (F45, Greg 23 Nov: like Element X). Grouped rows with an icon and what each is
    set to; a phone opens a row as its own page with a back arrow, a wider screen keeps the list on
