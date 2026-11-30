@@ -60,7 +60,7 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 
 The jobs and the brain are read the same way (a helper container with no network and the volume mounted read-only: the agent's own Python for the job history, which it opens immutable, and alpine/git for the brain), and kept five minutes. The vault numbers are counted by a short helper container with no network that mounts the agent's volume read-only; the count is kept five minutes (`gateway/vault_stats.py`), so a frequent scrape costs nothing. Only counts and sizes: never a file name or what is in it.
 
-**Never:** a message, a person's name, a room, a key. Agent names only as labels (`greg`, not "Greg's
+**Never:** a message, a person's name, a room, a key. Agent names only as labels (`alex`, not "Alex's
 agent"). The widget numbers come from each widget's last copy: `/metrics` never calls a service itself.
 
 ### Watching the speaker get faster (Grafana)

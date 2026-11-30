@@ -4,14 +4,14 @@ Each agent's brain is a folder of markdown on a Docker volume. `scripts/logos-sy
 Syncthing container (`logos-sync`) that shares each brain as its own folder with the devices
 it was given to, where Obsidian opens it as a normal vault.
 
-A device only receives the brains it was added to. Greg's phone gets `brain-greg`, Béré's gets
-`brain-bere`, and both can be given `brain-household`. The server has one device ID, so each
+A device only receives the brains it was added to. Alex's phone gets `brain-alex`, Robin's gets
+`brain-robin`, and both can be given `brain-household`. The server has one device ID, so each
 device pairs with it once.
 
 ## Server (once per agent)
 
 ```shell
-scripts/logos-sync up bere        # share this brain; prints the server's device ID
+scripts/logos-sync up robin       # share this brain; prints the server's device ID
 scripts/logos-sync status         # every folder, who it is shared with, connected and pending devices
 ```
 
@@ -25,9 +25,9 @@ sync away from home; traffic is encrypted between devices either way.
    Syncthing app from the Play Store or F-Droid) and Obsidian.
 2. In Syncthing, add a device and enter or scan the server's device ID.
 3. On the server, the device shows up as pending in `scripts/logos-sync status`. Allow it and
-   share the brain: `scripts/logos-sync add bere <DEVICE-ID> "Béré's phone"`
-4. On the device, accept the folder "bere brain" and choose where it lives. If no prompt
-   appears (common on Android), add the folder by hand: folder ID `brain-bere` exactly, turn the
+   share the brain: `scripts/logos-sync add robin <DEVICE-ID> "Robin's phone"`
+4. On the device, accept the folder "robin brain" and choose where it lives. If no prompt
+   appears (common on Android), add the folder by hand: folder ID `brain-robin` exactly, turn the
    server device on for it, and make sure it is not paused.
 5. In Obsidian: "Open folder as vault" and pick that folder.
 

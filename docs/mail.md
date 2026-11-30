@@ -2,7 +2,7 @@
 
 Story E1 (read), F43 (several mailboxes, 27 Nov 2026), E2 (the agent drafts replies, 27 Nov).
 Decided 20 Nov 2026: read, then drafts, then sending only after the person presses **Send** on the
-dashboard (E3, on hold). Greg's and Béré's agents; the household agent never.
+dashboard (E3, on hold). Each person's own agent; the household agent never.
 
 ## How it fits together
 
@@ -51,7 +51,7 @@ The agent writes a reply in the chat, marked **Draft reply to <name>** (not sent
 it if it works, say what to change, or skip. The person sends it from their own mail app. **Logos
 sends nothing**; there is no tool for it. The rules are in `souls/_shared/mail.md`, "Drafting replies".
 
-Greg's worry (27 Nov): the agent was not good at telling what needs a reply or what earlier emails
+The problem (27 Nov): the agent was not good at telling what needs a reply or what earlier emails
 said. So the service works out the facts itself, `reply_facts` in `gateway/mail_service.py`, and
 gives them with each email:
 
@@ -113,8 +113,8 @@ and, if no mailbox is left, stops the service.
   dashboard waits for the sign-in in the background. Microsoft renews the token by itself; if it is
   unused for 90 days, connect again.
 
-**From the server** (the same files): `scripts/logos-mail connect greg --outlook --address <address>`
-(uses the Logos app unless `--client-id` is given) or `scripts/logos-mail connect bere --gmail --address <address>`.
+**From the server** (the same files): `scripts/logos-mail connect alex --outlook --address <address>`
+(uses the Logos app unless `--client-id` is given) or `scripts/logos-mail connect robin --gmail --address <address>`.
 
 Then `scripts/logos-agent up <agent>` (or a deploy) starts the service. `scripts/logos-mail status`
 shows every mailbox and the last refresh; the dashboard's Models screen shows the service.

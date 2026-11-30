@@ -1,6 +1,6 @@
 # How Logos talks to people
 
-Everything Logos or an agent sends Greg and Béré, in Element X or on the dashboard, follows
+Everything Logos or an agent sends the people in the household, in Element X or on the dashboard, follows
 these rules (decided 19 Nov 2026). Check a new message, prompt or fallback against them.
 
 ## Rules
@@ -12,7 +12,7 @@ these rules (decided 19 Nov 2026). Check a new message, prompt or fallback again
     "the model", "LM Studio", "the model server" or "I'm offline" (the agent is running; the
     computer it thinks with is not).
   - The parts of the system are **"the agents"** (Logos) and **"the home servers"** (homelab).
-  - Other agents are "Béré's agent", "Greg's agent", "the household agent".
+  - Other agents are "Robin's agent", "Alex's agent", "the household agent".
 - **One message per event.** The group chat hears about the AI computer going off once (from the
   household agent's model-watch). After that, the household agent answers each message there
   with one short line ("Noted. I'll answer this when the AI computer is back on."), not the full
@@ -24,12 +24,12 @@ these rules (decided 19 Nov 2026). Check a new message, prompt or fallback again
   Several requests are numbered for the person ("1.", "2."); ids stay with the agent.
 - **No system-speak in fallbacks.** When a model-written post could not be made, the plain version
   is sent as it is, without "(Plain version: ...)" or apologies.
-- **No admin instructions to people.** The dashboard says "Greg can start it again", never a
+- **No admin instructions to people.** The dashboard says "The Household Admin can start it again", never a
   shell command.
 
 ## Promises in the interface
 
-Say what a thing does, not what Logos guarantees behind it (Greg, 22 Nov). A reassurance ("…never
+Say what a thing does, not what Logos guarantees behind it (22 Nov). A reassurance ("…never
 messages other agents", "…end-to-end encrypted") belongs on a screen only where it helps someone
 decide:
 
@@ -43,7 +43,7 @@ Anywhere else it is plumbing: leave it to the docs and the code.
 
 An emoji reaction on an agent's message reaches the agent (`infra/agent-plugins/logos-reactions/`,
 22 Nov). It does not reply to a reaction: it is told at the start of its next turn in that chat
-("Greg reacted 👍 to your message: "…""). Some reactions do more:
+("Alex reacted 👍 to your message: "…""). Some reactions do more:
 
 - 👎 and ❤️ also add a dated line to the agent's `topics/lessons.md`, which the nightly
   consolidation and the weekly digest learn from.

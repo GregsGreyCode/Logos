@@ -1,7 +1,7 @@
 # When LM Studio is offline
 
 Stories D1 and D2 (the **Model downtime** tab of the spec doc). All agents think with LM Studio
-on Greg's PC. The PC is usually on, but LM Studio is closed while Greg is gaming, and two large
+on the model PC. The PC is usually on, but LM Studio is sometimes closed while the PC is in other use, and two large
 requests at once can fill its shared context. The brain stays local, so there is no cloud
 fallback: agents wait, and nothing is lost. People see this as "the AI computer is off"
 (docs/messages.md).
@@ -72,5 +72,5 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
 ```shell
 docker exec logos-model-guard python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8094/guard/health').read().decode())"
 docker logs logos-model-guard | tail          # "model server not answering", "answering again"
-scripts/logos-agent exec greg -- sh -c 'cat /opt/data/waitlist.json; tail /opt/data/logs/waitlist.log'
+scripts/logos-agent exec alex -- sh -c 'cat /opt/data/waitlist.json; tail /opt/data/logs/waitlist.log'
 ```

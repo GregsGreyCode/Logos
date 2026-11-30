@@ -8,7 +8,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
                                      privacy filter
 ```
 
-- **Who:** person agents with `web: {enabled: true}` (greg, bere, dev). Never the household
+- **Who:** person agents with `web: {enabled: true}` (each person's agent, dev). Never the household
   agent, whatever its definition says.
 - **logos-reader** (`gateway/web_service.py`): an MCP server on the Docker bridge, port 8096,
   one tool, `search_web(query, kind)`, `kind` = general, code or news. Read-only container,
@@ -75,7 +75,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
 - **Homelab docs (story DM1):** `search_docs` (key words), `read_doc` (page id or exact title,
   long pages in parts of about 6,000 characters, part 1 with the headings) and `list_docs` read
   the Docmost pages under `DOCMOST_READ_ROOTS` (page ids in `~/.config/logos/docmost`,
-  comma separated: on prod the HomeLab page and Béré's guide), with the same `Logos` login.
+  comma separated: for example a homelab page and a guide), with the same `Logos` login.
   - Read-only: the reader calls only Docmost's page info, page list and search, and drops
     search hits outside those pages, so the rest of the space (to-do lists, plans) stays out.
     Known key formats and `password: …`-style values are replaced before an agent sees them.

@@ -1,7 +1,7 @@
 # Homelab widgets on Home (F42, 23 Nov 2026)
 
-Design: https://claude.ai/artifact/DJ7eLVTkisqY2p7rWggQKs (adding a widget, the twelve widgets on a
-phone, the states they share, desktop Home). Server: `gateway/widgets.py`. Page: `gateway/ui/widgets.js`.
+The design covers adding a widget, the twelve widgets on a
+phone, the states they share and desktop Home. Server: `gateway/widgets.py`. Page: `gateway/ui/widgets.js`.
 
 ## Using them
 
@@ -69,7 +69,7 @@ household agent keeps (refreshed every 15 minutes) shows instead, to read only. 
 ## Starting and ending Edit
 
 **Edit** (a pencil and the word) is at the right of Home's title band, where the other screens keep their actions and
-where Home Assistant has *Edit dashboard* (Greg, 28 Nov: the pencil used to sit at the end of Home on a phone, out of
+where Home Assistant has *Edit dashboard* (28 Nov: the pencil used to sit at the end of Home on a phone, out of
 sight until you scrolled down). On a phone the date is in the top bar, so the band is a slim row with only Edit at its
 right, like Notifications' *Mark all read*. A long press on any widget also starts Edit on a phone. While arranging,
 **Done** takes Edit's place; on a desktop **Tidy up** and **Reset layout** sit beside it, and the band stays at the top
@@ -101,7 +101,7 @@ single column, in that order.
 
   | Widget | Compact |
   |---|---|
-  | Next | one line: the calendar's colour dot, the time and title (cut with …), "40 min" at the end; when today has nothing more, tomorrow's first event ("Tomorrow 09:00 Standup") or "Nothing more today" instead of disappearing (Greg, 28 Nov: it used to say "null") |
+  | Next | one line: the calendar's colour dot, the time and title (cut with …), "40 min" at the end; when today has nothing more, tomorrow's first event ("Tomorrow 09:00 Standup") or "Nothing more today" instead of disappearing (28 Nov: it used to say "null") |
   | Weather | a line a place: now, the town, tomorrow's high |
   | Calendar | today only, what is still to come, without whose and where |
   | Messages | who and when, not the message's first words |

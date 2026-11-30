@@ -33,7 +33,7 @@ Changing their dashboard password later does not change their chat or calendar p
 
 ### The template
 
-The new agent is like the first people's agents (`agents/greg.yaml`): the general soul, the noticeboard, voice notes, web
+The new agent is like the first people's agents (`agents/<name>.yaml`): the general soul, the noticeboard, voice notes, web
 search, the nightly tidy-up, the weekly digest, the morning briefing (with chat and a calendar), owners `[<username>]` and
 chat only with them. The model, image and timezone are copied from the household agent. Not included: the house speaker, the
 lights, and the Claude advisor; add them to the definition by hand if wanted.

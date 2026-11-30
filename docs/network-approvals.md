@@ -30,7 +30,7 @@ say enough to judge it):
   ("Finn and Household agent want to reach models.dev") and one phone alert per person, not one per
   agent. Each person sees only their own agents in it, and an answer decides only those
   (`decide_group`): the household agent's question goes to both people as before, either can answer
-  it, and Greg's answer on the card does not decide Béré's private agent. The audit log still has one
+  it, and Alex's answer on the card does not decide Robin's private agent. The audit log still has one
   line per agent.
 
 The question is under **Needs you** in Logos Notifications and comes as a phone alert. Only the

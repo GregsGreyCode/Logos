@@ -23,9 +23,9 @@ The Logos calendar service (`gateway/calendar_service.py`) runs in the `logos-ca
 Each agent definition says what that agent sees:
 
 ```yaml
-calendar: {enabled: true, person: greg}                  # Greg's own calendar + Household, in full;
-                                                         # Béré's calendar read only (seen, never changed)
-calendar: {enabled: true, free_busy: {greg: Greg, bere: Béré}}   # Household in full; each person's busy times only
+calendar: {enabled: true, person: alex}                  # Alex's own calendar + Household, in full;
+                                                         # Robin's calendar read only (seen, never changed)
+calendar: {enabled: true, free_busy: {alex: Alex, robin: Robin}}   # Household in full; each person's busy times only
 ```
 
 A person's agent sees the other people's own calendars in full but read only (decided 19 Nov),
@@ -88,7 +88,7 @@ Every call is logged in `docker logs logos-calendar-service`: the agent, the act
 
 ## The Calendar screen in the dashboard
 
-Béré asked for it on 27 Nov, and Greg made it a full app the same day. It is in the side menu on a desktop and the fourth tab on a phone (after Home, Agents and Notifications), and Home's calendar widgets open it.
+Asked for on 27 Nov and made a full app the same day, it is in the side menu on a desktop and the fourth tab on a phone (after Home, Agents and Notifications), and Home's calendar widgets open it.
 
 - **Views:** Month (the default), Week, Day and List (the next four weeks, only the days with something on).
   - On a phone the month shows dots, and the day you tap is listed under it, with **Add on <day>** to add an event on it. A swipe moves a month or a week.
@@ -102,7 +102,7 @@ Béré asked for it on 27 Nov, and Greg made it a full app the same day. It is i
 - **Fast:** the calendar is always fetched a whole month at a time (as the month view shows it, so a week or a day is inside it): switching Month, Week, Day and List never waits. This month and the ones either side are fetched quietly when the app opens; two months either side of the one shown are fetched ahead. What the device kept (five minutes) draws at once; a fresh copy replaces it in place only if something changed, keeping the picked day and an open event. A first visit shows a placeholder. `tests/ui/checks/calendar_speed.mjs` times every switch with the calendar answering in 1.6 s.
 - **Calendars:** each has its colour and a switch: yours, Household, then everyone else's. The key with the switches sits under the calendar (under the month grid, above the day's list). The switches are remembered on that device.
 - **An event:** tap it to see all of it (when, calendar, where, notes, whether it repeats).
-- **Whose it is** is said the same way everywhere (the day's list, Day, an event, Home): "Your calendar", "Household", "Béré's calendar". Someone else's event has no Change or Cancel, and the Add form only offers your calendar and Household. The key keeps the plain names.
+- **Whose it is** is said the same way everywhere (the day's list, Day, an event, Home): "Your calendar", "Household", "Robin's calendar". Someone else's event has no Change or Cancel, and the Add form only offers your calendar and Household. The key keeps the plain names.
 - **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other people's. Someone without a calendar account sees what their agent sees: busy times show as "Busy".
 - **Adding, changing, cancelling:** these go through your own agent. That is an agent that is yours alone and has `calendar: {person: <you>}`. It has the same rights as when you ask it in chat:
   - only your calendar and Household
@@ -123,8 +123,8 @@ Béré asked for it on 27 Nov, and Greg made it a full app the same day. It is i
 
 ```
 scripts/logos-calendar up
-scripts/logos-calendar add-person greg Greg
-scripts/logos-calendar add-person bere "Béré"
+scripts/logos-calendar add-person alex Alex
+scripts/logos-calendar add-person robin Robin
 tailscale serve --bg --https=8443 http://127.0.0.1:5232
 ```
 

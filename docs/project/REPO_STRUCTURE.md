@@ -35,7 +35,7 @@ logos/
 │   └── logos-backup-export   the nightly export for the offsite backup
 │
 ├── souls/
-│   ├── general/              the person agents' persona (Greg, Béré, dev, bench)
+│   ├── general/              the person agents' persona (each person's agent, dev, bench)
 │   ├── household/            the household agent's persona
 │   └── _shared/              rules added to every soul: brain, noticeboard, voice, calendar, web,
 │                             house (lights; household agent only)

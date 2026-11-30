@@ -30,9 +30,9 @@ Installed as a systemd user timer: `infra/systemd/logos-backup-export.{service,t
 
 ```
 git clone calendar.bundle collections            # then copy into the logos-calendar volume
-git clone brain-greg.bundle brain                # then into logos-brain-greg
-tar -xzf agent-greg.tar.gz                       # memories/ and cron/jobs.json into logos-home-greg
-gunzip -c state-greg.db.gz > state.db            # agent stopped: replace /opt/data/state.db in logos-home-greg
+git clone brain-alex.bundle brain                # then into logos-brain-alex
+tar -xzf agent-alex.tar.gz                       # memories/ and cron/jobs.json into logos-home-alex
+gunzip -c state-alex.db.gz > state.db            # agent stopped: replace /opt/data/state.db in logos-home-alex
 gunzip -c auth.db.gz > ~/.logos/auth.db          # gateway stopped
 # Matrix: stop logos-matrix, empty the logos-matrix volume, then
 docker run --rm -v logos-matrix:/m -v "$PWD":/in alpine:3 tar -xzf /in/matrix.tar.gz -C /m

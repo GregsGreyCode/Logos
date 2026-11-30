@@ -66,7 +66,7 @@ docker run --rm -v logos-noticeboard:/d:ro alpine:3 sh -c \
 
 `urgent: true` on a message tells the recipient's person straight away. A script in the recipient's
 sandbox runs every minute with no model call and delivers the line to the person in the agent's Matrix home room
-("Urgent from Béré's agent: ..."). It never runs the recipient's agent; the agent deals with the
+("Urgent from Robin's agent: ..."). It never runs the recipient's agent; the agent deals with the
 message at its normal check. An agent can send three urgent messages a day to another agent; more
 go as normal messages. In the live test the line arrived 21 seconds after it was sent.
 
@@ -102,15 +102,15 @@ brain tidy-up, the noticeboard check and the daily changes. Their prompts start 
 `LOGOS_JOB_MARK`, the `logos-job-limits` plugin refuses the call in a job carrying it, and the model
 is told why. Their reply goes to the person only.
 
-A job a person set up in chat ("every Friday, remind Béré's agent the bins go out") has no mark and
+A job a person set up in chat ("every Friday, remind Robin's agent the bins go out") has no mark and
 may send, because the person asked for it ahead of time. The noticeboard's rules still apply: the
 other agent passes it to its person, and requests wait for that person's answer.
 
 The household agent's digest covers only the household: the house, shared lists, shared plans
 and dates. It never includes one person's own matters, even if they reached the household agent.
 
-**Why:** on 22 Nov Béré's agent, writing her weekly digest, sent it to the household agent as an
-FYI. Her own notes reached the shared agent, and so Greg's Notifications. A line in the digest's
+**Why:** on 22 Nov one person's agent, writing their weekly digest, sent it to the household agent as an
+FYI. Their own notes reached the shared agent, and so the other person's Notifications. A line in the digest's
 instructions about the household chat had been read as "send it to the household agent". That
 line is now given only to the household agent, and the digest says it is not to be sent anywhere
 else. Because a model can misread instructions again, the plugin enforces the rule in code.

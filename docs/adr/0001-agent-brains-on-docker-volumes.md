@@ -3,11 +3,10 @@
 - Status: accepted
 - Date: 2026-11-15
 - Story: S2.1 (epic E2, OpenShell 0.1 foundation)
-- Spec: https://claude.ai/artifact/JpSGvsY25zM7VHPdce6v6P
 
 ## Context
 
-Each Logos v2 agent (Greg's, Béré's, Household) keeps a markdown "brain" vault that must outlive its
+Each Logos v2 agent (each person's own agent and the Household agent) keeps a markdown "brain" vault that must outlive its
 sandbox, survive host reboots, and be reachable from the host for git backups and Obsidian sync.
 Agents run in OpenShell 0.1.8 sandboxes on the Docker compute driver.
 

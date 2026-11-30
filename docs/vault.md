@@ -1,6 +1,6 @@
 # The vault: what people send an agent is kept (F47, phase 1, 23 Nov 2026)
 
-Greg, 23 Nov: "I shouldn't have to reshare." The household agent had been sent the bin rota as images and
+"I shouldn't have to reshare." The household agent had been sent the bin rota as images and
 could not answer "whose turn is it?" until it was sent again. hermes downloads every photo and document into a
 cache and **empties that cache after about a day**; the agent keeps only what it wrote down at the time.
 
@@ -36,8 +36,8 @@ photo or document ──► Matrix ──► agent (hermes) ──► logos-vaul
 
 ## Where it lives, and who can see it
 
-- In the agent's **own home volume** (`logos-home-<name>`): private to that agent. Béré's files never reach
-  Greg's agent. The household agent's vault is the household's, like its chat.
+- In the agent's **own home volume** (`logos-home-<name>`): private to that agent. Robin's files never reach
+  Alex's agent. The household agent's vault is the household's, like its chat.
 - The **originals are not in the brain**, so Syncthing does not carry them to phones. The **notes are**
   (they are brain pages, as every note is), so they show up in Obsidian beside the agent's other pages.
 - Nothing leaves the household: the vision model is the local one, through the model gateway.

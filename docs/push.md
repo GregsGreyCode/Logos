@@ -3,7 +3,7 @@
 Logos's web app on an Android phone (opened from its home-screen icon in Chrome) shows a notification
 for each new message that Matrix says should notify you: your agents' replies and briefings, and the
 people and agents in your groups. Element X is no longer needed for this. iPhone is not supported
-for now (Greg, 22 Nov).
+for now (22 Nov).
 
 A notification says **who** wrote (and the group's name). For an **agent's** reply it also says
 **what**: the agent hands Logos the first words as it sends them (see "What an agent said" below).
@@ -74,7 +74,7 @@ agent sends a reply ──► Matrix server ──push──► dashboard waits 
 
 ### Later: option 2, the phone reads the message itself
 
-Option 2 would also show what **people** write (Béré writing to Greg, a group), which option 1
+Option 2 would also show what **people** write (one person writing to another, a group), which option 1
 cannot: only the phone has the keys. The service worker would fetch the event and decrypt it with
 the phone's own Matrix keys. Not built, because:
 

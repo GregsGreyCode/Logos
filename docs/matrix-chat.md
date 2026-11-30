@@ -16,7 +16,7 @@ id, so hermes runs it as its own session. "New conversation" in the dashboard wi
 purpose. But every decrypted message carries the sending device's trust from the Matrix library
 (`event["mautrix"]["trust_state"]`: unverified 0, cross-signed by its owner 100 (TOFU), 200, verified
 300). Logos's own agent plugin will wrap the adapter's `_on_room_message` and drop messages below
-"cross-signed by its owner" (what verifying a device in Element gives), once Greg's and Béré's
+"cross-signed by its owner" (what verifying a device in Element gives), once everyone's
 browsers are verified.
 
 **The Matrix files are served by Logos, not a CDN.** `scripts/logos-vendor-matrix` builds them into
@@ -34,13 +34,13 @@ in a headless browser in about 0.3 s with no request leaving Logos.
 
 ## M5: the switch-over (21 Nov 2026)
 
-Greg's and Béré's browsers are connected and verified (checked from the server: their Element X,
+Everyone's browsers are connected and verified (checked from the server: their Element X,
 Element and Logos devices all carry their own cross-signing signature). Since then:
 
 - **Chat is only in the Matrix room.** A browser that is not connected sees "Connect this browser to chat
   here" (Settings › Matrix device) and the old web chats of the last 30 days, read only. Agents without
   Matrix (none on prod) keep the web chat.
-- **The agents answer verified devices only** (`matrix.verified_only: true` on greg, bere and household;
+- **The agents answer verified devices only** (`matrix.verified_only: true` on each person's agent and household;
   plugin `infra/agent-plugins/logos-verified-only`). A message from a device below "cross-signed by its
   owner", or an unencrypted one, is dropped and logged ("not from a verified device"). So a Matrix
   password alone is not enough to talk to an agent: a new device must be verified first, in Element

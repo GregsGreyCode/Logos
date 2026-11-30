@@ -37,7 +37,7 @@ Four hermes jobs per agent, installed by `scripts/logos-agent up` (`gateway/agen
   - the weather, from the web reader's `GET /weather` (port 8097, the agent's web token);
   - today's events, from the calendar service's `list_events` (the agent's calendar token).
     Other people's events are passed on marked read only; the model mentions one only when it
-    matters ("Béré is out until 21:00").
+    matters ("Robin is out until 21:00").
 - **The message** (`infra/agent-jobs/morning_briefing.md`) is written by the agent's own local
   model. It also adds any reminder the agent set for today.
 - **The fallback** (`infra/agent-jobs/briefing_check.py`) covers a busy or switched-off model
@@ -59,7 +59,7 @@ Four hermes jobs per agent, installed by `scripts/logos-agent up` (`gateway/agen
 ## Checking it
 
 ```shell
-scripts/logos-agent exec greg -- sh -c 'export HERMES_HOME=/opt/data; hermes cron list'   # next runs
-scripts/logos-agent exec greg -- sh -c 'export HERMES_HOME=/opt/data; hermes cron run <id>'  # send one now
-docker logs logos-reader | grep weather       # "greg weather: fetched" (never the forecast)
+scripts/logos-agent exec alex -- sh -c 'export HERMES_HOME=/opt/data; hermes cron list'   # next runs
+scripts/logos-agent exec alex -- sh -c 'export HERMES_HOME=/opt/data; hermes cron run <id>'  # send one now
+docker logs logos-reader | grep weather       # "alex weather: fetched" (never the forecast)
 ```

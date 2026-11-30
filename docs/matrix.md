@@ -7,7 +7,7 @@ Matrix is how people talk to their agents. Every message stays on our own machin
   - It also listens on the Docker bridge, which is how agent sandboxes reach it.
   - It is not reachable from the LAN or the internet.
 - **Federation is off.** The server never talks to any other Matrix server, and nothing ever looks up its name.
-- **Server name:** `example.org`. It is permanent and part of every ID (`@bere:example.org`). It does not have to resolve.
+- **Server name:** `example.org`. It is permanent and part of every ID (`@alex:example.org`). It does not have to resolve.
 - **Signing in:** people type the tailnet address into Element (prod: `logos.<tailnet>.ts.net`). The server's `/.well-known/matrix/client` answers with that same address.
 
 ## Settings
@@ -62,7 +62,7 @@ It answers only people in its `allowed_users`, and any room they invite it to wo
 
 ```
 ssh logos@<the Logos server>            # or, already on the server as yourself: sudo -iu logos
-cd ~/logos && scripts/logos-matrix reset-password bere
+cd ~/logos && scripts/logos-matrix reset-password alex
 ```
 
 It runs on the server as the `logos` user (Logos lives in /home/logos/logos). It asks first, then gives them a new random password using the server's own

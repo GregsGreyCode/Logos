@@ -1,6 +1,6 @@
 # Advisor: ask Claude, with the person's yes first
 
-Story A1 (the design is the "Advisor" tab of the Logos spec doc). Greg's and Béré's agents can ask
+Story A1 (the design is the "Advisor" tab of the Logos spec doc). Each person's own agent can ask
 Claude one question at a time. The household agent never can. The brain stays local: agents still
 run only on the local model, and the only thing that leaves the house is a question the agent wrote
 for the purpose, that passed the filter, and that its person approved word for word.
@@ -16,7 +16,7 @@ for the purpose, that passed the filter, and that its person approved word for w
    the reason and rewrites it.
 3. **The person approves** on the dashboard's **Advisor** screen: the exact text, the model
    (Haiku 5.5, Sonnet 5.5, Opus 5.5), the most it can cost and the budget left. Send or Decline.
-   Only the person the question belongs to can decide; Greg (admin) can read Béré's log.
+   Only the person the question belongs to can decide; the Household Admin can read everyone's log.
 4. **Claude answers** (official Anthropic SDK 2.5.0, one Messages call, the fixed system prompt
    "You are helping someone at home. Answer the question; you do not know who they are.", web
    search only for research on Sonnet or Opus, server-side refusal fallback on).
@@ -39,11 +39,11 @@ spend the same money. A send that fails part-way keeps the cost of the calls tha
 one cut off by a restart is marked failed and counted at its most (it may have been charged).
 Every request, its approver, model, answer and cost stays in the log for 180 days.
 
-**Asking for more (A3).** The agent's `request_more_budget(reason)`, or "Ask Greg for more" on the
-person's Claude Advisor screen, asks the admin (`advisor: {admin: true}`, Greg). He answers **raise 10**
+**Asking for more (A3).** The agent's `request_more_budget(reason)`, or "Ask the Household Admin for more" on the
+person's Claude Advisor screen, asks the admin (`advisor: {admin: true}`, the Household Admin). They answer **raise 10**
 (any amount up to $200), **reset** (this month's spending counts from zero again) or **no** (a bare
-"no" goes to the budget request only when no question of his own is also waiting), in his
-Claude Advisor room or with the buttons in the admin part of his Claude Advisor screen. Only the admin can change
+"no" goes to the budget request only when no question of their own is also waiting), in their
+Claude Advisor room or with the buttons in the admin part of their Claude Advisor screen. Only the admin can change
 a limit; every change is in the budget log. The default goes back to $20 on the 1st.
 
 ## Approving from Matrix (A2)
@@ -70,7 +70,7 @@ dashboard.
   0600, given to the container with `--env-file`. A key for Logos only, with a monthly spend limit
   of $45 on the Anthropic account as a backstop. Without the file the advisor runs and says no key
   is set up; nothing can be sent.
-- Agents opt in with `advisor: {enabled: true, person: greg}`; the sandbox rule `advisor` lets only
+- Agents opt in with `advisor: {enabled: true, person: alex}`; the sandbox rule `advisor` lets only
   the three tools through.
 - **Names the filter knows** come from `~/.config/logos/home-names.txt` and each brain's `people/`
   pages. A name that is only in a calendar or an email (a friend, a relative) is not on it until it

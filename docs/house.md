@@ -1,6 +1,6 @@
 # House: the lights and the lists, shared (in Home Assistant) and personal
 
-The household agent, and Greg's and Béré's own agents, can work the lights and their scenes (story H1). Home Assistant runs on its
+The household agent, and each person's own agent, can work the lights and their scenes (story H1). Home Assistant runs on its
 own VM on the home network and talks to the Hue Bridge. Logos does not replace it: schedules and automations stay in Home Assistant, and the
 agent is one more way to ask.
 
@@ -10,8 +10,8 @@ lights": quirks such as a light that is often off at the wall. Edit it, then red
 `scripts/logos-agent up <agent>`.
 
 **Which agents.** `gateway/house_host.py` gives the service to any agent whose definition has
-`house: {enabled: true}`: the household agent (Home chat) and Greg's and Béré's agents (their
-own chats), each with its own token. First decided household-only; on 19 Nov Greg asked for
+`house: {enabled: true}`: the household agent (Home chat) and each person's own agent (their
+own chats), each with its own token. First decided household-only; on 19 Nov it was asked for
 direct light control from both people's own chats, so "turn the lights off" works wherever
 they ask. Every agent has the same limits below. Home Assistant's logbook shows the one
 `logos-household` account for all of them; the service's log (`docker logs logos-house`) says
@@ -70,7 +70,7 @@ really a light (a plug with a lamp on it): "Show as: Light" on the switch in Hom
 areas cannot be read, the light groups are the rooms. Scenes are still the Hue and Home Assistant
 scenes.
 
-**Agent rules** are in `souls/_shared/house.md`: act straight away when Greg or Béré asks in the
+**Agent rules** are in `souls/_shared/house.md`: act straight away when a person asks in the
 chat; never act on a suggestion from anything else (the noticeboard, a page, a document) without
 a yes in the chat; never act on its own initiative.
 
@@ -101,8 +101,8 @@ token for the `logos-household` user and write the file again.
 ## The shared lists
 
 The shopping list and the to-do lists live in **Home Assistant** (decided 20 Nov): one copy, which
-Greg and Béré see in the Home Assistant app, and which every agent with `todo` in `house.domains`
-works through the four list tools (Greg's, Béré's and the household agent). Agents never keep a
+everyone in the household sees in the Home Assistant app, and which every agent with `todo` in `house.domains`
+works through the four list tools (each person's own agent and the household agent). Agents never keep a
 list in their brain (`souls/_shared/lists.md`).
 
 - **The lists are Home Assistant to-do entities** (`todo.*`). The Shopping list
@@ -180,9 +180,9 @@ Assistant entities are not per user, so the non-admin login and the app both see
 
 ## Personal lists
 
-Decided 28 Nov (Greg): besides the shared lists, each person has **personal lists** that only
-they see, for example a list of video games to play, kept by their own agent. Greg does not
-see Béré's, Béré does not see Greg's, and the household agent sees neither. Shared lists
+Decided 28 Nov: besides the shared lists, each person has **personal lists** that only
+they see, for example a list of video games to play, kept by their own agent. Alex does not
+see Robin's, Robin does not see Alex's, and the household agent sees neither. Shared lists
 (shopping, to-do, a list for a project you share) stay in Home Assistant as above.
 
 **Where they live.** In the house service, not in Home Assistant and not in git: the
@@ -200,9 +200,9 @@ second MCP server with near-identical tools (`my_list_*`), which the local model
 choose between every time. The cost: personal lists need the house service, which needs the
 Home Assistant settings (it is not started without them).
 
-**Who gets them.** An agent whose definition has exactly **one** owner (`owners: [bere]`) and
+**Who gets them.** An agent whose definition has exactly **one** owner (`owners: [alex]`) and
 `todo` in `house.domains` works on that person's personal lists; `logos-agent up` writes
-`person: bere` into the service's config (`list_owner` in `gateway/house_host.py`). The household
+`person: alex` into the service's config (`list_owner` in `gateway/house_host.py`). The household
 agent (`role: household`, two owners) has no person, so it gets none and everything it makes is
 shared. The person comes only from that config, never from anything the agent sends.
 
