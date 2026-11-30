@@ -24,6 +24,12 @@ The homelab docs (story DM1): with ``DOCMOST_READ_ROOTS`` in that same file (pag
 separated: the HomeLab page and Béré's guide) every agent of the reader gets ``search_docs``,
 ``read_doc`` and ``list_docs``, read-only, over those pages and the pages under them.
 
+The changelog kept for good: with ``DOCMOST_CHANGELOG_PAGE`` (or, without it, a page "Changelog"
+found or made next to ``DOCMOST_BACKLOG_PAGE``, else next to the requests page) the household
+agent's ``changes-check`` hands each day's post to ``POST /changelog`` and the reader puts it in
+Docmost (:mod:`changelog_book`, mounted next to the service). The page id it found is remembered
+in the names volume (``changelog.json``); nothing is written to ``~/.config``.
+
 Reading a page (story W2): the same agents get ``read_page``. The reader fetches the page itself
 (public addresses and web ports only), keeps its readable text for an hour, and has the local
 model answer the agent's question from it, through the model guard (:func:`page_reader`), never
@@ -55,6 +61,7 @@ READER_VOLUME = "logos-reader"
 NAMES_VOLUME = "logos-reader-names"      # names the agents added (add_private_name); the only writable place
 READER_IMAGE = "python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"  # 3.12-alpine
 SERVICE_FILE = Path(__file__).with_name("web_service.py")
+BOOK_FILE = Path(__file__).resolve().parents[1] / "infra" / "agent-jobs" / "changelog_book.py"   # the changelog's pages
 PORT = 8096
 WEATHER_PORT = 8097                      # GET /weather for the morning briefing (plain REST, same tokens)
 TOKEN_ENV = "LOGOS_WEB_TOKEN"
@@ -250,6 +257,10 @@ def reader_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, 
     roots = [r.strip() for r in (docmost or {}).get("DOCMOST_READ_ROOTS", "").split(",") if r.strip()]
     if docmost and docmost.get("DOCMOST_URL") and roots:
         config["docs"] = {"url": docmost["DOCMOST_URL"], "roots": roots}
+    beside = (docmost or {}).get("DOCMOST_BACKLOG_PAGE") or (docmost or {}).get("DOCMOST_REQUESTS_PAGE") or ""
+    page = (docmost or {}).get("DOCMOST_CHANGELOG_PAGE") or ""
+    if changes and docmost and docmost.get("DOCMOST_URL") and (page or beside):
+        config["changelog"] = {"url": docmost["DOCMOST_URL"], "page": page, "beside": beside}
     return config
 
 
@@ -389,7 +400,8 @@ class WebHost:
         login = "".join(f"{k}={docmost[k]}\n" for k in ("DOCMOST_EMAIL", "DOCMOST_PASSWORD") if docmost.get(k))
         github = self.github_token() if changes_agents else ""
         git_dir = Path(self.rt.repo) / ".git"
-        stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + READER_IMAGE + github + login).encode()).hexdigest()[:16]
+        book = BOOK_FILE.read_text() if BOOK_FILE.exists() else ""
+        stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + book + READER_IMAGE + github + login).encode()).hexdigest()[:16]
         if self._running(READER) and self._label(READER) == stamp:
             return changed
         self._write_volume(READER_VOLUME, "config.json", config, "1000:1000")
@@ -410,6 +422,8 @@ class WebHost:
                      "-p", f"{self.bind_address()}:{WEATHER_PORT}:{WEATHER_PORT}",
                      "-v", f"{READER_VOLUME}:/data:ro", "-v", f"{NAMES_VOLUME}:/names",
                      "-v", f"{SERVICE_FILE}:/app/web_service.py:ro",
+                     *(["-v", f"{BOOK_FILE}:/app/changelog_book.py:ro"] if book else []),
+                     "-e", "WEB_CHANGELOG_STATE=/names/changelog.json",
                      "-e", "WEB_CONFIG=/data/config.json", "-e", f"WEB_PORT={PORT}",
                      "-e", f"WEB_WEATHER_PORT={WEATHER_PORT}",
                      "-e", "WEB_ADDED_NAMES=/names/added.txt", "-e", "WEB_GITHUB_TOKEN=/data/github-token", "-e", "WEB_DOCMOST=/data/docmost",

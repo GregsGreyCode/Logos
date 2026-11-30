@@ -207,6 +207,7 @@ def repo(tmp_path):
     (jobs / "carry_monitor_state.py").write_text("print('')\n")
     (jobs / "changes_facts.py").write_text("# facts\n")
     (jobs / "changes_check.py").write_text("# check\n")
+    (jobs / "changelog_book.py").write_text("# book\n")
     (jobs / "lists_mirror.py").write_text("# lists\n")
     (jobs / "vault_digest.py").write_text("# vault\n")
     (jobs / "mail_calendar_state.py").write_text("print('')\n")
@@ -938,6 +939,11 @@ network_policies:
         env = r.env_file(on, "logos-home-alpha")
         assert "LOGOS_CHANGES_URL=http://172.17.0.1:8097/changes" in env and "LOGOS_CHANGES_TOKEN=" in env
         assert "LOGOS_WEB_TOKEN" not in env                     # still no web search
+        login = repo / ".test-config" / "logos" / "docmost"     # the changelog: the login stays on the host
+        login.parent.mkdir(parents=True, exist_ok=True)
+        login.write_text("DOCMOST_URL=https://docs.example\nDOCMOST_EMAIL=a@example.org\nDOCMOST_PASSWORD=pw-secret\n")
+        env = r.env_file(on, "logos-home-alpha")
+        assert "DOCMOST" not in env and "pw-secret" not in env
         rules = yaml.safe_load(r.policy_path("alpha", on).read_text())["network_policies"]
         assert "weather" not in rules
         assert rules["web"]["endpoints"][0]["rules"][-1]["allow"]["tool"] == {"any": art.HOUSEHOLD_READER_TOOLS}
