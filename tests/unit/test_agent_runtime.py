@@ -1039,6 +1039,32 @@ network_policies:
         assert "--no-agent --script noticeboard_urgent.py" in urgent and "--deliver matrix" in urgent
         assert "LOGOS_NOTICEBOARD_POLL_URL=http://172.17.0.1:8092" in r.env_file(agent, "logos-home-alpha")
 
+    def test_mail_calendar_job_for_a_second_person_and_the_household_check_prompt(self, repo):
+        """C6 for someone else than the first person (30 Nov): `mail: {calendar: true}` with their own mail and calendar
+        is all it takes; the job and its prompt name no one. The household agent's check carries its answers mark."""
+        runner = FakeRunner()
+        r = rt(repo, runner)
+        agent = {**r.load("alpha"), "matrix": {"enabled": True}, "noticeboard": True,
+                 "calendar": {"enabled": True, "person": "sam"},
+                 "mail": {"enabled": True, "person": "sam", "calendar": True}}
+        r.ensure_jobs("alpha", agent, "logos-home-alpha")
+        cmds = [(c[-1], i) for c, i in zip(runner.calls, runner.inputs) if "cron create" in c[-1]]
+        ((job, prompt),) = [(c, i) for c, i in cmds if "--name mail-calendar " in c]
+        assert "--monitor-script mail_calendar_state.py" in job and "--deliver matrix" in job and '"*/15 * * * *"' in job
+        assert prompt.startswith(art.LOGOS_JOB_MARK) and art.LOGOS_ANSWERS_MARK not in prompt
+        ((_c, check),) = [(c, i) for c, i in cmds if "--name noticeboard-check " in c]
+        assert art.LOGOS_ANSWERS_MARK not in check                        # a person's agent: no exception
+
+        runner = FakeRunner()
+        r = rt(repo, runner)
+        r.member_agents = lambda name, a: ["alex", "sam"]
+        house = {**r.load("alpha"), "matrix": {"enabled": True}, "noticeboard": True, "role": "household"}
+        r.ensure_jobs("alpha", house, "logos-home-alpha")
+        cmds = [(c[-1], i) for c, i in zip(runner.calls, runner.inputs) if "cron create" in c[-1]]
+        ((_c, check),) = [(c, i) for c, i in cmds if "--name noticeboard-check " in c]
+        assert art.LOGOS_ANSWERS_MARK in check and "`alex`, `sam`" in check
+        assert not [c for c, _ in cmds if "--name mail-calendar " in c]
+
     def test_no_weekly_digest_without_matrix_or_when_disabled(self, repo):
         for agent_extra in ({}, {"matrix": {"enabled": True}, "digest": {"enabled": False}}):
             runner = FakeRunner()

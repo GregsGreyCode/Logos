@@ -191,6 +191,9 @@ def _sibling(module: str):
 # whose prompt has it (22 Nov: Béré's digest went to the household agent). Jobs a person set up in
 # chat ("every Friday remind Béré's agent…") do not have it: that sending is the person's own ask.
 LOGOS_JOB_MARK = "[Logos job: its reply goes to your person only; it sends nothing to anyone else.]"
+# The one exception: the household agent's noticeboard check answers its own people's questions back to their agent
+# (noticeboard_check_prompt). With this line too, the plugin lets a send_message of kind "answer" through, nothing else.
+LOGOS_ANSWERS_MARK = "[Logos job may answer: kind \"answer\" on the noticeboard, to its own people's questions.]"
 
 
 def logos_job(path: Path) -> str:
@@ -227,7 +230,8 @@ def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_ag
     text = logos_job(Path(jobs_dir) / "noticeboard_check.md")
     if agent.get("role") == "household" and member_agents:
         names = ", ".join(f"`{n}`" for n in member_agents)
-        text += ("\nYou are the household agent, and this report goes to the household group chat. One exception "
+        text += ("\n" + LOGOS_ANSWERS_MARK + "\n"
+                 "You are the household agent, and this report goes to the household group chat. One exception "
                  "to the rules above: a **question** from " + names + " is one of your own people asking you, "
                  "privately, through their own agent. Do not pass it on to the group and do not ask anyone to "
                  "decide it. Answer it yourself now from what you know (your brain, the shared lists, the "
