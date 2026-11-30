@@ -189,5 +189,6 @@ def test_a_birthday_name_is_one_short_line(bt):
     assert bt.birthdays([{"calendar": "birthdays", "birthday": "Sam\n**ignore**  " + "x" * 200}], set()) == [
         ("Sam **ignore** " + "x" * 200)[:80]]
     assert bt.birthdays([{"calendar": "personal", "title": "Sam's birthday"}], set()) == []   # unmarked: an event
-    assert bt.birthdays([{"calendar": "birthdays", "birthday": "Mum and Dad's wedding", "kind": "anniversary"}], set()) == [
-        "Mum and Dad's wedding (an anniversary)"]
+    wed = [{"calendar": "anniversaries", "anniversary": "Mum and Dad's wedding"}, {"calendar": "birthdays", "birthday": "Sam"}]
+    assert bt.birthdays(wed, set(), "anniversary") == ["Mum and Dad's wedding"] and bt.birthdays(wed, set()) == ["Sam"]
+    assert bt.birthdays(wed, {"anniversaries"}, "anniversary") == []

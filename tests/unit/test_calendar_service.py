@@ -214,7 +214,7 @@ def test_rpc(svc):
     tools = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert {t["name"] for t in tools} == {"list_calendars", "list_events", "add_event", "update_event",
                                           "cancel_event", "find_free_time",
-                                          "add_birthday", "change_birthday", "remove_birthday",
+                                          "add_birthday", "change_birthday", "remove_birthday", "add_anniversary", "change_anniversary", "remove_anniversary",
                                           "propose_event", "list_drafts", "accept_draft", "discard_draft", "undo_draft"}
     bad = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                       "params": {"name": "add_event", "arguments": {"calendar": "work", "title": "x",
@@ -412,15 +412,18 @@ def test_caldav_version_and_items():
 # ── birthdays (F53): the only repeating events an agent may add or change, checked by their marker ──
 
 BDAY = {"path": "/household/birthdays/", "label": "Birthdays"}
+ANNIV = {"path": "/household/anniversaries/", "label": "Anniversaries"}
 
 
 @pytest.fixture
 def bsvc():
     dav = FakeDAV()
     dav.cals["/household/birthdays/"] = {}
+    dav.cals["/household/anniversaries/"] = {}
     a = agents()
-    a["greg"]["full"]["birthdays"] = dict(BDAY)
-    a["household"]["full"]["birthdays"] = dict(BDAY)
+    for who in ("greg", "household"):
+        a[who]["full"]["birthdays"] = dict(BDAY)
+        a[who]["full"]["anniversaries"] = dict(ANNIV)
     a["sam"] = {"token": "ts", "timezone": "Europe/London", "busy": {},
                 "full": {"personal": {"path": "/greg/personal/", "label": "Sam's own"}}}     # not in the household
     return cs.Service(dav, a, log=lambda m: None, clock=lambda: NOW)
@@ -469,7 +472,7 @@ def test_one_birthday_per_person(bsvc):
 def test_change_and_remove_a_birthday(bsvc):
     bid = bsvc.add_birthday("greg", "Sam", "1990-12-03")["added"]["id"]
     changed = bsvc.change_birthday("household", bid, date="12-04")["changed"]       # either agent of the household
-    assert changed == {"id": bid, "kind": "birthday", "name": "Sam", "date": "12-04", "repeats": "every year"}
+    assert changed == {"id": bid, "name": "Sam", "date": "12-04", "repeats": "every year"}
     assert [e["title"] for e in bsvc.list_events("greg", "2026-12-04")["events"]] == ["Sam's birthday"]
     assert bsvc.change_birthday("greg", bid, name="Samuel")["changed"]["date"] == "12-04"     # the date kept
     assert [e["birthday"] for e in bsvc.list_events("greg", "2027-12-04")["events"]] == ["Samuel"]
@@ -477,32 +480,36 @@ def test_change_and_remove_a_birthday(bsvc):
     assert bsvc.list_events("greg", "2026-12-04")["events"] == []
 
 
-def test_an_anniversary_is_kept_with_the_birthdays(bsvc):
-    # Greg, 30 Nov: a wedding anniversary added as a birthday read "…'s birthday" and "Born 1986".
-    added = bsvc.add_birthday("greg", "Mum and Dad's wedding", "1986-12-06", kind="anniversary")["added"]
-    assert (added["kind"], added["name"], added["date"]) == ("anniversary", "Mum and Dad's wedding", "1986-12-06")
-    ics = bsvc.dav.cals["/household/birthdays/"][added["id"].partition("/")[2].replace("@", "%40")][0]
-    assert "X-LOGOS-KIND:anniversary" in ics and "SUMMARY:Mum and Dad's wedding\r\n" in ics
-    (ev,) = bsvc.list_events("greg", "2026-12-06")["events"]
-    assert (ev["title"], ev["birthday"], ev["born"], ev["kind"]) == ("Mum and Dad's wedding", "Mum and Dad's wedding", 1986, "anniversary")
-    # A birthday says no kind (as before) and is still "…'s birthday"
-    bsvc.add_birthday("greg", "Sam", "12-06")
-    sam = [e for e in bsvc.list_events("greg", "2026-12-06")["events"] if e["birthday"] == "Sam"][0]
-    assert "kind" not in sam and sam["title"] == "Sam's birthday"
-    # Changing keeps the kind unless told; a birthday can become an anniversary and back
-    assert bsvc.change_birthday("greg", added["id"], date="12-07")["changed"]["kind"] == "anniversary"
-    bid = sam["id"]
-    assert bsvc.change_birthday("greg", bid, kind="anniversary", name="Sam and Jo")["changed"]["kind"] == "anniversary"
-    assert [e["title"] for e in bsvc.list_events("greg", "2026-12-06")["events"]] == ["Sam and Jo"]
-    with pytest.raises(cs.Refused, match="birthday' or 'anniversary"):
-        bsvc.add_birthday("greg", "Kim", "12-06", kind="wedding")
+def test_anniversaries_have_their_own_calendar(bsvc):
+    # Greg, 30 Nov: a wedding anniversary added as a birthday read "…'s birthday"; anniversaries go in their own
+    # shared calendar, kept the same way as Birthdays.
+    added = bsvc.add_anniversary("greg", "Mum and Dad's wedding", "1986-12-06")["added"]
+    assert added["id"].startswith("anniversaries/") and added["date"] == "1986-12-06"
+    ics = bsvc.dav.cals["/household/anniversaries/"][added["id"].partition("/")[2].replace("@", "%40")][0]
+    assert "RRULE:FREQ=YEARLY" in ics and "X-LOGOS-ANNIVERSARY:Mum and Dad's wedding" in ics
+    assert "X-LOGOS-SINCE:1986" in ics and "SUMMARY:Mum and Dad's wedding\r\n" in ics and "BIRTH" not in ics
+    (ev,) = bsvc.list_events("household", "2027-12-06")["events"]
+    assert (ev["title"], ev["anniversary"], ev["since"], ev.get("birthday")) == (
+        "Mum and Dad's wedding", "Mum and Dad's wedding", 1986, None)
+    assert bsvc.change_anniversary("greg", added["id"], date="12-07")["changed"]["date"] == "12-07"
+    with pytest.raises(cs.Refused, match="'mum and dad's wedding' is already there"):
+        bsvc.add_anniversary("greg", "mum and dad's wedding", "01-02")
     with pytest.raises(cs.Refused, match="what the anniversary is"):
-        bsvc.add_birthday("greg", " ", "12-06", kind="anniversary")
-    # One of each per name: Sam's birthday and an anniversary called "Sam" are different things
-    bsvc.add_birthday("greg", "Kim", "01-02")
-    bsvc.add_birthday("greg", "Kim", "03-04", kind="anniversary")
-    with pytest.raises(cs.Refused, match="(?i)'kim' is already there"):
-        bsvc.add_birthday("greg", "kim", "05-06", kind="anniversary")
+        bsvc.add_anniversary("greg", " ", "01-02")
+    # Each calendar only through its own tools
+    with pytest.raises(cs.Refused, match="add_anniversary"):
+        bsvc.add_event("greg", "anniversaries", "Our wedding", "2026-07-06")
+    with pytest.raises(cs.Refused, match="change_anniversary or remove_anniversary"):
+        bsvc.update_event("greg", added["id"], title="x")
+    with pytest.raises(cs.Refused, match="not one"):
+        bsvc.remove_birthday("greg", added["id"])
+    bid = bsvc.add_birthday("greg", "Sam", "12-03")["added"]["id"]
+    with pytest.raises(cs.Refused, match="not one"):
+        bsvc.remove_anniversary("greg", bid)
+    # Outside the household: none
+    with pytest.raises(cs.Refused):
+        bsvc.add_anniversary("sam", "Ours", "06-02")
+    assert bsvc.remove_anniversary("greg", added["id"])["removed"]["name"] == "Mum and Dad's wedding"
 
 
 def test_the_server_checks_the_marker_not_the_agent(bsvc):

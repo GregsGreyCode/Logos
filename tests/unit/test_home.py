@@ -384,7 +384,7 @@ def test_birthdays_on_the_calendar_screen_go_through_the_birthday_tools(monkeypa
     home.calendar_change(object(), "bere", "add", {"calendar": "birthdays", "title": "Jo", "start": "06-03"}, post=post)
     home.calendar_change(object(), "bere", "update", {"id": "birthdays/b.ics", "title": "Jo M", "start": "1990-06-04"}, post=post)
     home.calendar_change(object(), "bere", "cancel", {"id": "birthdays/b.ics"}, post=post)
-    home.calendar_change(object(), "bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01", "kind": "anniversary"}, post=post)
+    home.calendar_change(object(), "bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"}, post=post)
     assert seen == [("add_birthday", {"name": "Jo", "date": "06-03"}),
                     ("change_birthday", {"id": "birthdays/b.ics", "name": "Jo M", "date": "1990-06-04"}),
                     ("remove_birthday", {"id": "birthdays/b.ics"}),
@@ -393,13 +393,16 @@ def test_birthdays_on_the_calendar_screen_go_through_the_birthday_tools(monkeypa
         out = home.calendar_change(object(), "bere", "update", args, post=post)
         assert out["error"] == "refused" and "stays in Birthdays" in out["message"]
     assert len(seen) == 4
-    # An anniversary (Greg, 30 Nov): the kind goes to the birthday tools, and only to them
-    home.calendar_change(object(), "bere", "add", {"calendar": "birthdays", "title": "Our wedding", "start": "2019-07-06", "kind": "anniversary"}, post=post)
-    home.calendar_change(object(), "bere", "update", {"id": "birthdays/b.ics", "kind": "anniversary"}, post=post)
-    assert seen[4:] == [("add_birthday", {"name": "Our wedding", "date": "2019-07-06", "kind": "anniversary"}),
-                        ("change_birthday", {"id": "birthdays/b.ics", "kind": "anniversary"})]
-    with pytest.raises(ValueError, match="birthday or an anniversary"):
-        home.change_args("add", {"calendar": "birthdays", "title": "x", "start": "01-02", "kind": "wedding"})
+    # Anniversaries (Greg, 30 Nov): their own calendar and tools
+    home.calendar_change(object(), "bere", "add", {"calendar": "anniversaries", "title": "Our wedding", "start": "2019-07-06"}, post=post)
+    home.calendar_change(object(), "bere", "update", {"id": "anniversaries/a.ics", "start": "07-07"}, post=post)
+    home.calendar_change(object(), "bere", "cancel", {"id": "anniversaries/a.ics"}, post=post)
+    assert seen[4:] == [("add_anniversary", {"name": "Our wedding", "date": "2019-07-06"}),
+                        ("change_anniversary", {"id": "anniversaries/a.ics", "date": "07-07"}),
+                        ("remove_anniversary", {"id": "anniversaries/a.ics"})]
+    for args in ({"id": "anniversaries/a.ics", "calendar": "birthdays"}, {"id": "personal/x.ics", "calendar": "anniversaries"}):
+        assert home.calendar_change(object(), "bere", "update", args, post=post)["error"] == "refused"
+    assert len(seen) == 7
 
 
 def test_change_arguments_are_checked_before_anything_is_sent():

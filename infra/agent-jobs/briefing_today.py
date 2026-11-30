@@ -61,11 +61,11 @@ def hidden():
         return set()
 
 
-def birthdays(evs, off):
-    """Whose birthday it is, from the birthday tools' marked events, leaving out calendars switched off. An
-    anniversary kept with them says so: "Mum and Dad's wedding (an anniversary)"."""
-    return [" ".join(str(ev["birthday"]).split())[:80] + (" (an anniversary)" if ev.get("kind") == "anniversary" else "")
-            for ev in evs or [] if ev.get("birthday") and ev.get("calendar") not in off]
+def birthdays(evs, off, field="birthday"):
+    """Whose birthday it is, from the birthday tools' marked events, leaving out calendars switched off. With
+    field="anniversary", which anniversaries (Greg, 30 Nov: their own calendar)."""
+    return [" ".join(str(ev[field]).split())[:80] for ev in evs or []
+            if ev.get(field) and ev.get("calendar") not in off]
 
 
 def mail(e):
@@ -115,7 +115,8 @@ def facts(today=None):
         return lines + ["Calendar: could not be read this morning."]
     off = hidden()
     born = birthdays(evs, off)
-    evs = [ev for ev in evs if not ev.get("birthday")]       # said once, in their own line below
+    wed = birthdays(evs, off, "anniversary")
+    evs = [ev for ev in evs if not ev.get("birthday") and not ev.get("anniversary")]   # said once, in their own lines
     mine = [ev for ev in evs if not ev.get("read_only")]
     others = [ev for ev in evs if ev.get("read_only")]
     lines.append(f"Your person's events today ({len(mine)}):" if mine else "Your person's events today: none.")
@@ -127,11 +128,16 @@ def facts(today=None):
         lines += [f"- {when(ev)}: {ev['title']} ({ev['calendar']})" for ev in others]
     if born:
         lines.append(f"Birthdays today: {', '.join(born)}.")
+    if wed:
+        lines.append(f"Anniversaries today: {', '.join(wed)}.")
     later = today + datetime.timedelta(days=AHEAD)
-    soon = birthdays(events(e, later), off)
+    ahead = events(e, later)
+    soon, wed_soon = birthdays(ahead, off), birthdays(ahead, off, "anniversary")
     if soon:
         lines.append(f"Birthdays in a week, on {later:%A} {later.day} {later:%B}: {', '.join(soon)}. "
                      "(Time enough for a card or a present.)")
+    if wed_soon:
+        lines.append(f"Anniversaries in a week, on {later:%A} {later.day} {later:%B}: {', '.join(wed_soon)}.")
     return lines
 
 

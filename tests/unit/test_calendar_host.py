@@ -81,7 +81,7 @@ def test_what_each_agent_sees():
     assert "bere" not in greg["full"]
     house = ch.calendars_for({"name": "household", "calendar": {"enabled": True,
                                                                 "free_busy": {"greg": "Greg", "bere": "Béré"}}}, people)
-    assert list(house["full"]) == ["household", "other", "birthdays"]   # no one's personal calendar in full
+    assert list(house["full"]) == ["household", "other", "birthdays", "anniversaries"]   # no one's personal calendar in full
     assert greg["full"]["other"]["path"] == "/household/other/"      # Other: shared, like Household
     assert house["read"] == {}                                       # the household agent: busy times only
     assert house["busy"]["bere"] == {"paths": ["/bere/personal/"], "label": "Béré"}
@@ -110,7 +110,7 @@ def test_people_get_read_only_reader_keys():
     assert reader["timezone"] == "Europe/London"
     assert {k: v["path"] for k, v in reader["full"].items()} == {
         "personal": "/greg/personal/", "household": "/household/calendar/", "other": "/household/other/",
-        "birthdays": "/household/birthdays/", "bere": "/bere/personal/"}
+        "birthdays": "/household/birthdays/", "anniversaries": "/household/anniversaries/", "bere": "/bere/personal/"}
     assert reader["full"]["bere"]["label"] == "Béré"
     assert "person:nobody" not in cfg["agents"]                      # only people with a calendar account
     assert "read_only" not in cfg["agents"]["greg"]                  # the agents keep what they had
@@ -150,7 +150,7 @@ def test_people_may_change_their_households_calendars_themselves_but_their_agent
                             {"bere": "rb"}, None, {"bere": "eb", "sam": "es", "nobody": "x"})
     bere = cfg["agents"]["edit:bere"]
     assert bere["token"] == "eb" and "read_only" not in bere
-    assert set(bere["full"]) == {"personal", "household", "other", "birthdays", "greg"}
+    assert set(bere["full"]) == {"personal", "household", "other", "birthdays", "anniversaries", "greg"}
     assert bere["full"]["greg"]["path"] == "/greg/personal/" and bere["read"] == {}      # Sam's: not even seen
     sam = cfg["agents"]["edit:sam"]
     assert set(sam["full"]) == {"personal"} and sam["read"] == {}                          # nothing of ours
@@ -218,6 +218,10 @@ def test_birthdays_is_a_shared_pink_calendar_like_other():
     assert greg["full"]["birthdays"]["path"] == "/household/birthdays/"
     assert "add_birthday" in greg["full"]["birthdays"]["label"]          # the agent reads how it is changed
     assert ch.BIRTHDAYS_COLOUR == "#ec4899"
+    # Anniversaries (Greg, 30 Nov): the same, violet, with its own tools
+    assert greg["full"]["anniversaries"]["path"] == "/household/anniversaries/"
+    assert "add_anniversary" in greg["full"]["anniversaries"]["label"]
+    assert ch.ANNIVERSARIES_COLOUR == "#8b5cf6"
 
 
 def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path):
@@ -230,7 +234,8 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
     (etc / "users").write_text("logos-service:$2b$04$x\ngreg:$2b$12$g\nbere:$2b$12$b\nsam:$2b$12$s\n")
     req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service",
            "shared_props": ch.calendar_props("Household", "#2e7d32"), "other_props": ch.calendar_props("Other", "#eab308"),
-           "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR), "add": None, "members": ["bere", "greg"]}
+           "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
+           "anniversaries_props": ch.calendar_props("Anniversaries", ch.ANNIVERSARIES_COLOUR), "add": None, "members": ["bere", "greg"]}
 
     def run():
         subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req),
@@ -242,6 +247,11 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
     assert (top / "greg" / "birthdays").is_symlink() and (top / "bere" / "birthdays").is_symlink()
     assert not (top / "sam" / "birthdays").exists()                    # not a member: not linked in
     assert str((top / "greg" / "birthdays").readlink()) == "../household/birthdays"
+    props = json.loads((top / "household" / "anniversaries" / ".Radicale.props").read_text())
+    assert props["D:displayname"] == "Anniversaries" and props["ICAL:calendar-color"] == "#8b5cf6"
+    assert str((top / "bere" / "anniversaries").readlink()) == "../household/anniversaries"
+    assert not (top / "sam" / "anniversaries").exists()
     req["members"] = ["greg"]                                           # Béré leaves the household: taken away
     run()
     assert not (top / "bere" / "birthdays").exists() and (top / "greg" / "birthdays").is_symlink()
+    assert not (top / "bere" / "anniversaries").exists() and (top / "greg" / "anniversaries").is_symlink()

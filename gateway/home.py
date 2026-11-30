@@ -118,8 +118,8 @@ def parse_range(start: str, end: str) -> Optional[tuple]:
 
 
 def calendar_order(key: str) -> tuple:
-    """Your own first, then Household, Other and Birthdays, then everyone else's by name."""
-    return ({"personal": 0, "household": 1, "other": 2, "birthdays": 3}.get(key, 4), key)
+    """Your own first, then Household, Other, Birthdays and Anniversaries, then everyone else's by name."""
+    return ({"personal": 0, "household": 1, "other": 2, "birthdays": 3, "anniversaries": 4}.get(key, 5), key)
 
 
 def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], username: str, start: str, end: str,
@@ -164,9 +164,8 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # event; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
-CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "kind"),
-                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "kind"), "cancel": ("id",)}
-BIRTHDAY_KINDS = ("birthday", "anniversary")     # what Birthdays holds (Greg, 30 Nov: anniversaries too)
+CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes"),
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes"), "cancel": ("id",)}
 CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 
@@ -265,45 +264,42 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, str]:
         raise ValueError("Pick a calendar.")
     if action == "add" and not args.get("title"):
         raise ValueError("An event needs a title.")
-    if args.get("kind") and args["kind"] not in BIRTHDAY_KINDS:
-        raise ValueError("A date in Birthdays is a birthday or an anniversary.")
     if action != "add" and not CALENDAR_KEY.match(args.get("id", "").partition("/")[0]):
         raise ValueError("That is not an event.")
     return args
 
 
+YEARLY_TOOLS = {"birthdays": "birthday", "anniversaries": "anniversary"}    # their own tools (F53; Greg, 30 Nov)
+
+
 def birthday_call(action: str, args: Mapping[str, Any]) -> Optional[Tuple[str, Dict[str, str]]]:
-    """The birthday tool and its arguments for a change on the Calendar screen in Birthdays; None for any other
-    calendar. Raises ValueError for an event moved in or out of Birthdays."""
+    """The birthday (or anniversary) tool and its arguments for a change on the Calendar screen in Birthdays or
+    Anniversaries; None for any other calendar. Raises ValueError for an event moved in or out of one."""
     key = args.get("calendar") if action == "add" else str(args.get("id", "")).partition("/")[0]
     target = args.get("calendar") or key
-    if key != "birthdays" and target != "birthdays":
-        return None                                # ("kind" means nothing to an ordinary event: dropped by the caller)
+    if key not in YEARLY_TOOLS and target not in YEARLY_TOOLS:
+        return None
     if key != target:
-        raise ValueError("A birthday stays in Birthdays, and an event cannot become one: add the birthday instead.")
+        what = "A birthday stays in Birthdays" if "birthdays" in (key, target) else "An anniversary stays in Anniversaries"
+        raise ValueError(f"{what}, and an event cannot become one: add it there instead.")
+    kind = YEARLY_TOOLS[key]
     if action == "add":
-        out = {"name": args.get("title", ""), "date": args.get("start", "")}
-        if args.get("kind"):
-            out["kind"] = args["kind"]
-        return "add_birthday", out
+        return f"add_{kind}", {"name": args.get("title", ""), "date": args.get("start", "")}
     if action == "update":
         out = {"id": args["id"]}
-        if args.get("kind"):
-            out["kind"] = args["kind"]
         if args.get("title"):
             out["name"] = args["title"]
         if args.get("start"):
             out["date"] = args["start"]
-        return "change_birthday", out
-    return "remove_birthday", {"id": args["id"]}
+        return f"change_{kind}", out
+    return f"remove_{kind}", {"id": args["id"]}
 
 
 def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mapping[str, Any], post=None,
                     username: str = "") -> Dict[str, Any]:
     """Do one change with the person's editor key (else their agent's): what the service answered, or
     ``{"error", "message"}``. A change in Birthdays goes through the birthday tools (Béré, 30 Nov): the title is
-    whose birthday it is (or what an anniversary is of, with kind 'anniversary'), the start its date ('YYYY-MM-DD',
-    or 'MM-DD' when the year is not known)."""
+    whose birthday it is, the start its date ('YYYY-MM-DD', or 'MM-DD' when the year is not known)."""
     from gateway import calendar_host
     host = calendar_host.CalendarHost(runtime)
     token = host.reader_token(username, calendar_host.EDITOR) if username else ""
@@ -312,7 +308,7 @@ def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mappi
     if not token:
         return {"error": "no_calendar", "message": "Your agent has no calendar."}
     try:
-        tool, args = birthday_call(action, args) or (CHANGE_TOOLS[action], {k: v for k, v in args.items() if k != "kind"})
+        tool, args = birthday_call(action, args) or (CHANGE_TOOLS[action], args)
         return rpc_result((post or _post)(host.service_url(), _call(tool, args), token))
     except ValueError as e:                        # the service said no: its words, without "Not done: "
         return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}

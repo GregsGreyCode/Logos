@@ -16,6 +16,7 @@ Layout of the volume (mounted at /var/lib/radicale)::
       collection-root/household/calendar
       collection-root/household/other      Other (yellow), linked in as "other"
       collection-root/household/birthdays  Birthdays (pink), linked in as "birthdays"
+      collection-root/household/anniversaries  Anniversaries (violet), linked in as "anniversaries"
 
 Each person sees their own calendars plus the shared Household calendar, which appears under
 their account through the symlink. The household's people also see each other's own calendars,
@@ -66,6 +67,8 @@ SHARED = "household"                # the shared calendar's owner directory; not
 OTHER_PATH = "/household/other/"    # the shared Other calendar (yellow), beside Household
 BIRTHDAYS_PATH = "/household/birthdays/"    # the shared Birthdays calendar (pink, F53): only birthday tools change it
 BIRTHDAYS_COLOUR = "#ec4899"
+ANNIVERSARIES_PATH = "/household/anniversaries/"    # Anniversaries (Greg, 30 Nov): kept like Birthdays, violet
+ANNIVERSARIES_COLOUR = "#8b5cf6"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 GITIGNORE = ".Radicale.cache\n.Radicale.lock\n.Radicale.tmp-*\n"
@@ -207,6 +210,10 @@ birthdays_cal = f"{top}/household/birthdays"    # Birthdays (F53): shared the sa
 if req.get("birthdays_props") and not os.path.isdir(birthdays_cal):
     os.makedirs(birthdays_cal)
     write(f"{birthdays_cal}/.Radicale.props", req["birthdays_props"], 0o644)
+anniversaries_cal = f"{top}/household/anniversaries"    # Anniversaries (Greg, 30 Nov): the same, violet
+if req.get("anniversaries_props") and not os.path.isdir(anniversaries_cal):
+    os.makedirs(anniversaries_cal)
+    write(f"{anniversaries_cal}/.Radicale.props", req["anniversaries_props"], 0o644)
 for name in people:
     if name == req["service"]:
         continue
@@ -215,11 +222,11 @@ for name in people:
     if add and add["name"] == name and not os.path.isdir(f"{home}/personal"):
         os.makedirs(f"{home}/personal")
         write(f"{home}/personal/.Radicale.props", add["props"], 0o644)
-    # Household, Other and Birthdays (F53) are the household's own (Greg, 29 Nov): linked only into its members' accounts,
+    # Household, Other, Birthdays (F53) and Anniversaries are the household's own (Greg, 29 Nov): linked only into its members' accounts,
     # taken away from anyone else (None: no household agent, so everyone).
     members = req.get("members")
     for link, target in (("household", "../household/calendar"), ("other", "../household/other"),
-                         ("birthdays", "../household/birthdays")):
+                         ("birthdays", "../household/birthdays"), ("anniversaries", "../household/anniversaries")):
         if os.path.isdir(f"{top}/{target[3:]}") and (members is None or name in members):
             if not os.path.lexists(f"{home}/{link}"):
                 os.symlink(target, f"{home}/{link}")
@@ -276,7 +283,7 @@ def may_see(viewer: Optional[str], owner: str, household: Optional[List[str]]) -
 
 
 def in_household(agent: Mapping[str, Any], household: Optional[List[str]]) -> bool:
-    """Household, Other and Birthdays are the household's: its members' agents and the household agent, no one else."""
+    """Household, Other, Birthdays and Anniversaries are the household's: its members' agents and the household agent, no one else."""
     if household is None or agent.get("role") == "household":
         return True
     person = (agent.get("calendar") or {}).get("person")
@@ -296,6 +303,9 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
                                                        "and not Household)"}
         full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays (the household's; changed only with "
                                                                "add_birthday, change_birthday, remove_birthday)"}
+        full["anniversaries"] = {"path": ANNIVERSARIES_PATH, "label": "Anniversaries (the household's: weddings and "
+                                 "other yearly days that are not birthdays; changed only with add_anniversary, "
+                                 "change_anniversary, remove_anniversary)"}
     busy = {}
     person = cal.get("person")
     if person:
@@ -342,6 +352,7 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
         full["household"] = {"path": "/household/calendar/", "label": "Household"}
         full["other"] = {"path": OTHER_PATH, "label": "Other"}
         full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
+        full["anniversaries"] = {"path": ANNIVERSARIES_PATH, "label": "Anniversaries"}
     for other in people:
         if other != name and may_see(name, other, household):
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
@@ -360,6 +371,7 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
         full["household"] = {"path": "/household/calendar/", "label": "Household"}
         full["other"] = {"path": OTHER_PATH, "label": "Other"}
         full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
+        full["anniversaries"] = {"path": ANNIVERSARIES_PATH, "label": "Anniversaries"}
     for other in people:
         if other != name and may_see(name, other, household):    # outside the household: nothing of anyone's
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
@@ -429,7 +441,8 @@ class CalendarHost:
         req = {"config": radicale_config(), "rights": RIGHTS, "gitignore": GITIGNORE,
                "shared_props": calendar_props("Household", "#2e7d32"),
                "other_props": calendar_props("Other", "#eab308"),
-               "birthdays_props": calendar_props("Birthdays", BIRTHDAYS_COLOUR), "add": add, "service": SERVICE_USER,
+               "birthdays_props": calendar_props("Birthdays", BIRTHDAYS_COLOUR),
+               "anniversaries_props": calendar_props("Anniversaries", ANNIVERSARIES_COLOUR), "add": add, "service": SERVICE_USER,
                "members": household_people(self.agents()), **extra}
         out = self._in_image(SETUP, json.dumps(req), ROOT)
         found = json.loads(out.strip().splitlines()[-1])
