@@ -98,7 +98,8 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
 
   // "Add on <day>" in the day's list: the form, that day filled in, only the calendars you can change.
   const sideAdd = page.locator('.cal-side .cal-side-add');
-  ok(/^Add on (\S+ \d+|\d+ \S+)$/.test((await sideAdd.innerText()).trim()), `the day's list has "Add on <day>" (${(await sideAdd.innerText()).trim()})`);
+  ok(/^Add on (\S+ \d+|\d+ \S+)$/.test(await sideAdd.getAttribute('aria-label')) && (await sideAdd.innerText()).trim() === 'Add',
+    `the day's list has "Add" (said "Add on <day>") beside its title (${await sideAdd.getAttribute('aria-label')})`);
   await sideAdd.tap(); await page.waitForTimeout(250);
   ok(await page.locator('.cal-form').isVisible() && (await page.inputValue('#cal-f-date')) === today && !(await page.isChecked('#cal-f-allday')), 'it opens the form on that day, not all day');
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));

@@ -109,6 +109,10 @@
 .cal-side-head { flex-wrap: wrap; }
 .cal-side-head .linkish { min-height: 0; font-size: var(--t-sm); text-decoration: none; }
 .cal-side-acts { display: inline-flex; align-items: center; gap: 14px; margin-left: auto; }
+/* The day's title, Add and Open day on one line (Greg, 30 Nov); a long title gives way, never the buttons. */
+.cal-side-head { flex-wrap: nowrap; align-items: center; }
+.cal-side-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-side-acts { flex: none; gap: 12px; }
 .cal-side-add { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font: inherit; font-size: var(--t-sm); }
 .cal-side-add .icon { width: 14px; height: 14px; stroke-width: 2.4; }
 

@@ -278,6 +278,10 @@ export async function calendarView(root, rest, state) {
   const me = (state.me && state.me.username) || '';
   const today = iso(new Date());
   let [view, day, openId] = rest;
+  // #/calendar/drafts (Greg, 30 Nov: a calendar suggestion in Notifications opens straight on them): the usual
+  // Calendar, with the drafts brought into view once they are in.
+  let toDrafts = view === 'drafts';
+  if (toDrafts) [view, day, openId] = [];
   let pickedView = null;
   try { pickedView = localStorage.getItem(VIEW_KEY); } catch (e) { /* none */ }
   if (!VIEWS.some(([k]) => k === view)) view = VIEWS.some(([k]) => k === pickedView) ? pickedView : 'month';
@@ -311,7 +315,7 @@ export async function calendarView(root, rest, state) {
   const bar = h('div', { class: 'cal-bar' }, nav, h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn));
   // Draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email, to add or throw
   // away here. Above the calendar, only when there is something.
-  const draftsBox = h('section', { class: 'cal-drafts', 'aria-label': 'Drafts to add', hidden: true });
+  const draftsBox = h('section', { class: 'cal-drafts', id: 'cal-drafts', 'aria-label': 'Drafts to add', tabindex: '-1', hidden: true });
   const page = h('div', { class: 'page calendar' },
     h('header', { class: 'page-band' }, h('h1', {}, 'Calendar')), bar, note, draftsBox, body);
   root.replaceChildren(page);
@@ -503,7 +507,9 @@ export async function calendarView(root, rest, state) {
     }
     const grid = h('div', { class: 'cal-month', role: 'grid', 'aria-label': titleText.textContent }, heads, cells);
     const sd = parse(selected);
-    const onSel = h('button', { type: 'button', class: 'linkish small cal-side-add' }, icon(ICONS.plus), `Add on ${dayWords(sd, { weekday: 'short', day: 'numeric' })}`);
+    // "Add", beside the day's title on its line (Greg, 30 Nov: it sat under it on a phone); said "Add on Mon 30".
+    const addWords = `Add on ${dayWords(sd, { weekday: 'short', day: 'numeric' })}`;
+    const onSel = h('button', { type: 'button', class: 'linkish small cal-side-add', 'aria-label': addWords, title: addWords }, icon(ICONS.plus), 'Add');
     onSel.addEventListener('click', () => editor(null, selected, onSel));
     const side = h('section', { class: 'cal-side card', 'aria-label': dayWords(sd) },
       h('div', { class: 'cal-side-head' }, h('h3', {}, selected === today ? `Today · ${dayWords(sd, { day: 'numeric', month: 'long' })}` : dayWords(sd)),
@@ -860,6 +866,11 @@ export async function calendarView(root, rest, state) {
     if (!alive) return;
     if (!d || d.error) { draftsBox.hidden = true; return; }
     drawDrafts(d);
+    if (toDrafts) {
+      toDrafts = false;
+      if (draftsBox.hidden) note.textContent = 'Nothing is waiting to be added.';
+      else { draftsBox.scrollIntoView({ block: 'start', behavior: 'smooth' }); draftsBox.focus({ preventScroll: true }); }
+    }
   }
   async function draftDo(path, body, done) {
     const r = await api(path, { method: 'POST', body: body || {} }).catch(() => null);

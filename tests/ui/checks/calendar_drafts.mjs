@@ -56,6 +56,18 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await box.locator('button', { hasText: 'Undo' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await page.locator('.cal-note').innerText()), `${n}: Undo takes it out and the sender is asked about again`);
   ok(await box.isHidden(), `${n}: nothing left, nothing shown`);
+  // #/calendar/drafts (Greg, 30 Nov): a calendar suggestion in Notifications opens straight on the drafts.
+  state = { ...state, drafts: [{ id: 'd9', calendar: 'personal', title: 'Concert', start: '2026-12-09 19:30', end: '', all_day: false, status: 'open', source: 'your screenshot' }] };
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(600);
+  await page.goto(`${BASE}/#/calendar/drafts`); await page.waitForTimeout(1500);
+  const bb = await box.boundingBox();
+  ok(await box.isVisible() && bb && bb.y >= 0 && bb.y < vp.height / 2 && await page.evaluate(() => document.activeElement && document.activeElement.id === 'cal-drafts'),
+    `${n}: #/calendar/drafts opens the Calendar on its drafts (${bb && Math.round(bb.y)})`);
+  ok(/#\/calendar\/(month|week|day|list)\//.test(page.url()), `${n}: and keeps the Calendar's own address (${page.url()})`);
+  state = { ...state, drafts: [] };
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(600);
+  await page.goto(`${BASE}/#/calendar/drafts`); await page.waitForTimeout(1500);
+  ok(/Nothing is waiting to be added/.test(await page.locator('.cal-note').innerText()), `${n}: with none, it says so`);
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
   await ctx.close();
 }

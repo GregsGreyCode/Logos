@@ -248,6 +248,14 @@ export const noteTitle = (t) => (/^\d{4}-\d{2}-\d{2}$/.test(String(t))
 // { layer, panel, close }; close() runs onClose once.
 export const SHEET_MEDIA = '(max-width: 870px), (max-height: 500px)';
 const openDialogs = [];
+// The phone's Back (Greg, 30 Nov: the Android swipe in from the edge) closes the pop-up on top, not the screen
+// under it: each pop-up asks the browser for that with a CloseWatcher (Chrome on Android; no history entries, so
+// nothing to undo when a pop-up closes and the app moves on in the same step). Where there is none, Back leaves
+// the screen as before; either way, leaving the screen closes every pop-up, so none is left behind holding the
+// page still (html.dialog-open: the Calendar would not scroll).
+window.addEventListener('hashchange', () => {
+  for (const d of [...openDialogs].reverse()) d.close();
+});
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const stillMotion = () => document.documentElement.dataset.anim === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function dialog({ label, form = false, cls = '', onsubmit = null, onClose = null, opener = document.activeElement }, ...children) {
@@ -257,10 +265,11 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
   const scrim = h('div', { class: 'ask-scrim' });
   const layer = h('div', { class: 'ask-layer' }, scrim, panel);
   const me = { layer, panel };
-  let closed = false;
+  let closed = false, watcher = null;
   const close = () => {
     if (closed) return;
     closed = true;
+    if (watcher) { const w = watcher; watcher = null; try { w.destroy(); } catch (e) { /* gone already */ } }
     layer.remove();
     openDialogs.splice(openDialogs.indexOf(me), 1);
     document.removeEventListener('keydown', key, true);
@@ -321,6 +330,9 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
   panel.addEventListener('touchend', release, { passive: true });
   panel.addEventListener('touchcancel', release, { passive: true });
   openDialogs.push(me);
+  if (typeof window.CloseWatcher === 'function') {
+    try { watcher = new window.CloseWatcher(); watcher.onclose = () => { watcher = null; close(); }; } catch (e) { watcher = null; }
+  }
   document.addEventListener('keydown', key, true);
   document.addEventListener('focusin', keepIn);
   document.documentElement.classList.add('dialog-open');
