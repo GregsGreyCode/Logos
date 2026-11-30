@@ -70,6 +70,7 @@ BIRTHDAYS_COLOUR = "#ec4899"
 ANNIVERSARIES_PATH = "/household/anniversaries/"    # Anniversaries (Greg, 30 Nov): kept like Birthdays, violet
 ANNIVERSARIES_COLOUR = "#8b5cf6"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
+FIRST_HOUSEHOLD = "household"       # the first household's id (gateway/households.py FIRST): it owns /household/*
 
 GITIGNORE = ".Radicale.cache\n.Radicale.lock\n.Radicale.tmp-*\n"
 
@@ -238,7 +239,11 @@ for name in people:
         if other in (name, req["service"]):
             continue
         view = f"{home}/view-{other}"
-        both = members is None or (name in members and other in members)
+        homes = req.get("homes")       # F50: {person: household id}; the same household, else nothing
+        if homes is not None:
+            both = bool(homes.get(name)) and homes.get(name) == homes.get(other)
+        else:
+            both = members is None or (name in members and other in members)
         if both and os.path.isdir(f"{top}/{other}/personal"):
             if not os.path.lexists(view):
                 os.symlink(f"../{other}/personal", view)
@@ -274,25 +279,44 @@ def household_people(agents: Mapping[str, Mapping[str, Any]]) -> Optional[List[s
     return sorted({str(o).lower() for a in found for o in a["owners"]})
 
 
-def may_see(viewer: Optional[str], owner: str, household: Optional[List[str]]) -> bool:
-    """Whether one person (or their agent) may see another's own calendar at all, even busy times (Greg, 30 Nov):
-    only when both are in the household. ``viewer`` None is the household agent. No household agent: everyone."""
+Walls = Optional[Mapping[str, str]]     # {person: household id} (F50); None: no households, everyone sees everyone
+
+
+def homes_map(household: Any) -> Walls:
+    """The walls in the form the functions here use. ``household`` is a ``{person: household id}`` (F50,
+    gateway/households.py), or, as before households existed, the list of the one household's people."""
     if household is None:
+        return None
+    if isinstance(household, Mapping):
+        return {str(k): str(v) for k, v in household.items() if v}
+    return {str(p): FIRST_HOUSEHOLD for p in household}
+
+
+def may_see(viewer: Optional[str], owner: str, household: Any, viewer_home: Optional[str] = None) -> bool:
+    """Whether one person (or their agent) may see another's own calendar at all, even busy times (Greg, 30 Nov):
+    only when both are in the same household (F50). ``viewer`` None is a household agent, of ``viewer_home``
+    (the first household when not given). No households at all: everyone."""
+    homes = homes_map(household)
+    if homes is None:
         return True
-    return owner in household and (viewer is None or viewer in household)
+    home = (viewer_home or FIRST_HOUSEHOLD) if viewer is None else homes.get(viewer)
+    return bool(home) and homes.get(owner) == home
 
 
-def in_household(agent: Mapping[str, Any], household: Optional[List[str]]) -> bool:
+def in_household(agent: Mapping[str, Any], household: Any) -> bool:
     """Household, Other, Birthdays and Anniversaries are the household's: its members' agents and the household agent, no one else."""
-    if household is None or agent.get("role") == "household":
+    homes = homes_map(household)
+    if homes is None:
         return True
+    if agent.get("role") == "household":
+        return str(agent.get("household_id") or FIRST_HOUSEHOLD) == FIRST_HOUSEHOLD
     person = (agent.get("calendar") or {}).get("person")
-    return bool(person) and person in household
+    return bool(person) and homes.get(person) == FIRST_HOUSEHOLD
 
 
 def calendars_for(agent: Mapping[str, Any], people: List[str],
                   agents: Optional[Mapping[str, Mapping[str, Any]]] = None,
-                  household: Optional[List[str]] = None) -> Dict[str, dict]:
+                  household: Any = None) -> Dict[str, dict]:
     """What one agent may see: ``full`` calendars (details, changes), ``read`` ones (the other people's,
     in full but never changed: so it can tell when they are free) and ``busy`` ones (times only)."""
     cal = agent.get("calendar") or {}
@@ -315,6 +339,7 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
                 **full}
     read = {}
     viewer = person or (None if agent.get("role") == "household" else "")
+    viewer_home = str(agent.get("household_id") or FIRST_HOUSEHOLD) if viewer is None else None
     if person:                                   # a person's agent sees the other household people's calendars
         for other in people:
             if other != person and may_see(person, other, household):
@@ -322,7 +347,7 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
     for who, label in (cal.get("free_busy") or {}).items():
         if who not in people:
             raise CalendarError(f"agent {agent.get('name')}: free_busy {who!r} has no calendar account")
-        if who != person and who not in read and may_see(viewer, who, household):
+        if who != person and who not in read and may_see(viewer, who, household, viewer_home):
             busy[who] = {"paths": [f"/{who}/personal/"], "label": str(label)}
     out = {"full": full, "read": read, "busy": busy}
     if person:
@@ -345,10 +370,11 @@ def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
 
 
 def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]],
-                     household: Optional[List[str]] = None) -> Dict[str, dict]:
+                     household: Any = None) -> Dict[str, dict]:
     """What a person sees on their phone: their own calendar, Household and everyone else's, all read-only."""
     full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
-    if household is None or name in household:
+    homes = homes_map(household)
+    if homes is None or homes.get(name) == FIRST_HOUSEHOLD:
         full["household"] = {"path": "/household/calendar/", "label": "Household"}
         full["other"] = {"path": OTHER_PATH, "label": "Other"}
         full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
@@ -360,12 +386,13 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
 
 
 def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]],
-                     household: Optional[List[str]] = None) -> Dict[str, dict]:
+                     household: Any = None) -> Dict[str, dict]:
     """What a person may change themselves on the Calendar screen (Greg, 30 Nov): their own calendar, the
     household's, and the own calendars of the other people in their household (Béré may write in Greg's).
     Someone outside the household gets their own calendar only. Their agent never gets this: an agent changes another
     person's calendar only by asking that person's agent through the noticeboard, who asks its person."""
-    member = household is None or name in household
+    homes = homes_map(household)
+    member = homes is None or homes.get(name) == FIRST_HOUSEHOLD
     full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
     if member:
         full["household"] = {"path": "/household/calendar/", "label": "Household"}
@@ -380,7 +407,7 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
                    password: str, readers: Optional[Mapping[str, str]] = None,
-                   household: Optional[List[str]] = None, editors: Optional[Mapping[str, str]] = None) -> dict:
+                   household: Any = None, editors: Optional[Mapping[str, str]] = None) -> dict:
     if household is None:
         household = household_people(agents)
     out = {"radicale": f"http://{CONTAINER}:{PORT}", "user": SERVICE_USER, "password": password,
@@ -443,7 +470,7 @@ class CalendarHost:
                "other_props": calendar_props("Other", "#eab308"),
                "birthdays_props": calendar_props("Birthdays", BIRTHDAYS_COLOUR),
                "anniversaries_props": calendar_props("Anniversaries", ANNIVERSARIES_COLOUR), "add": add, "service": SERVICE_USER,
-               "members": household_people(self.agents()), **extra}
+               **self.walls_request(), **extra}
         out = self._in_image(SETUP, json.dumps(req), ROOT)
         found = json.loads(out.strip().splitlines()[-1])
         self._service_password = found["service_password"]
@@ -502,6 +529,20 @@ class CalendarHost:
     def agents(self) -> Dict[str, dict]:
         return {n: a for n in self.rt.defined() for a in [self.rt.load(n)] if uses_calendar(a)}
 
+    def homes(self, agents: Optional[Mapping[str, Mapping[str, Any]]] = None) -> Walls:
+        """Who is in which household (F50, gateway/households.py): with no households file, the household
+        agent's owners are the one household, exactly as before."""
+        from gateway import households
+        return households.homes(self.rt.env, self.agents() if agents is None else agents)
+
+    def walls_request(self) -> Dict[str, Any]:
+        """For the setup script: ``members`` (the first household's people: Household and the others are
+        linked into their accounts) and ``homes`` (``view-`` links only within one household)."""
+        homes = self.homes()
+        if homes is None:
+            return {"members": None, "homes": None}
+        return {"members": sorted(p for p, h in homes.items() if h == FIRST_HOUSEHOLD), "homes": homes}
+
     def token_for(self, name: str) -> str:
         if hasattr(self.rt, "secret"):           # E7: the host store first (gateway/agent_secrets.py)
             return self.rt.secret(name, TOKEN_ENV)
@@ -520,7 +561,7 @@ class CalendarHost:
 
     def _up_service(self, people: List[str]) -> bool:
         agents = {n: a for n, a in self.agents().items()}
-        household = household_people(agents)           # before the agents without a token yet are left out
+        household = self.homes(agents)                  # before the agents without a token yet are left out
         tokens = {n: self.token_for(n) for n in agents}
         agents = {n: a for n, a in agents.items() if tokens[n]}  # joins on its first `up`
         if not agents:

@@ -1,0 +1,230 @@
+"""Settings › Households (F50, docs/households.md): the endpoints. Admin only, with the CSRF check.
+
+* ``GET    /api/v2/households``                    the households, their people and agent, and who is in none
+* ``POST   /api/v2/households``          {name}    a new, empty household (no household agent yet)
+* ``PATCH  /api/v2/households/{id}``     {name?, addons?}
+* ``DELETE /api/v2/households/{id}``               an empty one without an agent
+* ``PUT    /api/v2/households/people/{username}`` {household}   move someone ("" = in no household)
+
+The data model is :mod:`gateway.households`. A change of who is where is applied to the calendars at
+once, in the background (the calendar server's links and the calendar service's walls); nothing else
+is restarted.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from aiohttp import web
+
+import gateway.auth.db as auth_db
+from gateway import agent_chat
+from gateway import households as hh
+
+logger = logging.getLogger(__name__)
+
+PATH = "/api/v2/households"
+
+
+def _runtime(app: Any) -> Any:
+    return agent_chat.runtime_of(app.get("sandbox_backend"))
+
+
+def _env(app: Any) -> Mapping[str, str]:
+    rt = _runtime(app)
+    return rt.env if rt is not None else os.environ
+
+
+def agents_of(rt: Any) -> Dict[str, dict]:
+    """Every agent defined here, loaded (household agents with the people who joined them)."""
+    out: Dict[str, dict] = {}
+    for name in rt.defined() if rt is not None else []:
+        try:
+            out[name] = rt.load(name)
+        except Exception:
+            continue
+    return out
+
+
+def _people() -> Dict[str, str]:
+    """``{username: display name}`` of everyone who can sign in (or is invited)."""
+    users, _ = auth_db.list_users(page=1, limit=1000)
+    return {u["username"]: (u.get("display_name") or u["username"]) for u in users
+            if u.get("status") in (None, "active", "pending")}
+
+
+def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
+    """Blocking: what the page shows."""
+    agents = agents_of(rt)
+    names = _people()
+    data = hh.current(env, agents)
+    homes = hh.homes_of(data, agents) or {}
+    running = {}
+    out: List[Dict[str, Any]] = []
+    by_agent = hh.household_agents(agents)
+    for h in (data or {}).get("households") or []:
+        hid = h["id"]
+        agent = h.get("agent") or by_agent.get(hid)
+        if agent and agent not in agents:
+            agent = None
+        state = "none"
+        if agent:
+            if agent not in running:
+                try:
+                    running[agent] = rt.phase(agent) == "Ready"
+                except Exception:
+                    running[agent] = False
+            state = "running" if running[agent] else "stopped"
+        addons = hh.addons_of(data, hid)
+        out.append({"id": hid, "name": h.get("name") or hid, "first": hid == hh.FIRST,
+                    "agent": agent, "agent_name": str(agents[agent].get("display_name") or agent) if agent else "",
+                    "agent_state": state, "addons": addons, "lists_mode": hh.lists_mode(addons),
+                    "members": [{"username": p, "display_name": names.get(p, p)} for p in hh.members(homes, hid)]})
+    outside = [{"username": u, "display_name": d} for u, d in sorted(names.items(), key=lambda x: x[1].lower())
+               if u not in homes]
+    return {"households": out, "outside": outside, "walls": data is not None, "saved": hh.read(env) is not None,
+            "addons": [{"id": k, "label": v} for k, v in hh.ADDONS.items()]}
+
+
+def _refuse(message: str, status: int = 400) -> web.Response:
+    return web.json_response({"error": "refused", "message": message}, status=status)
+
+
+async def _body(request: web.Request) -> Dict[str, Any]:
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text='{"error":"invalid_json"}', content_type="application/json")
+    return body
+
+
+def _audit(request: web.Request, action: str, **meta: Any) -> None:
+    try:
+        by = (request.get("current_user") or {}).get("sub")
+        auth_db.write_audit_log(by, action, target_type="household", target_id=meta.get("household"),
+                                metadata={k: v for k, v in meta.items() if v is not None} or None,
+                                ip_address=request.remote)
+    except Exception:
+        pass
+
+
+def _lock(app: web.Application) -> asyncio.Lock:
+    from gateway import people_api
+    return people_api._lock(app)              # one at a time with the People jobs: they share the services
+
+
+def apply_walls(rt: Any) -> str:
+    """Blocking: the calendars follow the households now (links on phones, the service's walls)."""
+    if rt is None:
+        return "no agents here"
+    from gateway.calendar_host import CalendarHost
+    cal = CalendarHost(rt)
+    try:
+        if not cal.running():
+            return "no calendar server here"
+        cal.up()
+        return "calendars updated"
+    except Exception as e:
+        logger.warning("households: the calendars were not updated: %s", e)
+        return "the calendars were not updated"
+
+
+def _after_change(app: web.Application) -> None:
+    rt = _runtime(app)
+
+    async def run() -> None:
+        async with _lock(app):
+            done = await asyncio.to_thread(apply_walls, rt)
+            logger.info("households: %s", done)
+    app["households_task"] = asyncio.ensure_future(run())
+
+
+async def _change(request: web.Request, fn) -> Tuple[Optional[web.Response], Any]:
+    """Run ``fn(data, agents, people)`` on the file and save it; a HouseholdError is the admin's message."""
+    rt = _runtime(request.app)
+    env = _env(request.app)
+
+    def work():
+        agents = agents_of(rt)
+        people = _people()
+        data = hh.materialise(env, agents, people)
+        result = fn(data, agents, people)
+        hh.write(env, data)
+        return result
+    try:
+        return None, await asyncio.to_thread(work)
+    except hh.HouseholdError as e:
+        return _refuse(str(e)), None
+
+
+async def handle_list(request: web.Request) -> web.Response:
+    app = request.app
+    return web.json_response(await asyncio.to_thread(listing, _runtime(app), _env(app)))
+
+
+async def handle_create(request: web.Request) -> web.Response:
+    b = await _body(request)
+    taken = lambda agents, people: [*agents, *people]       # noqa: E731
+    bad, hid = await _change(request, lambda d, a, p: hh.create(d, b.get("name"), taken(a, p)))
+    if bad:
+        return bad
+    _audit(request, "household_created", household=hid, name=str(b.get("name") or ""))
+    return web.json_response({"id": hid, **await asyncio.to_thread(listing, _runtime(request.app), _env(request.app))},
+                             status=201)
+
+
+async def handle_patch(request: web.Request) -> web.Response:
+    hid = request.match_info["hid"]
+    b = await _body(request)
+
+    def fn(d, a, p):
+        if "name" in b:
+            hh.rename(d, hid, b["name"])
+        if isinstance(b.get("addons"), dict):
+            hh.set_addons(d, hid, b["addons"])
+        hh.find(d, hid)
+    bad, _ = await _change(request, fn)
+    if bad:
+        return bad
+    _audit(request, "household_changed", household=hid, name=b.get("name"), addons=b.get("addons"))
+    return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
+
+
+async def handle_delete(request: web.Request) -> web.Response:
+    hid = request.match_info["hid"]
+    bad, _ = await _change(request, lambda d, a, p: hh.remove(d, hid, hh.homes_of(d, a)))
+    if bad:
+        return bad
+    _audit(request, "household_deleted", household=hid)
+    return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
+
+
+async def handle_move(request: web.Request) -> web.Response:
+    username = request.match_info["username"].lower()
+    b = await _body(request)
+    hid = str(b.get("household") or "")
+
+    def fn(d, a, people):
+        if username not in people:
+            raise hh.HouseholdError("There is no one here with that username.")
+        hh.move(d, username, hid)
+    bad, _ = await _change(request, fn)
+    if bad:
+        return bad
+    _audit(request, "household_member_moved", household=hid or None, username=username)
+    _after_change(request.app)
+    return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
+
+
+def register(app: web.Application) -> None:
+    from gateway.auth.middleware import require_csrf, require_permission
+    admin = lambda h: require_permission("manage_users")(require_csrf(h))        # noqa: E731
+    app.router.add_get(PATH, require_permission("manage_users")(handle_list))
+    app.router.add_post(PATH, admin(handle_create))
+    app.router.add_put(PATH + "/people/{username}", admin(handle_move))
+    app.router.add_patch(PATH + "/{hid}", admin(handle_patch))
+    app.router.add_delete(PATH + "/{hid}", admin(handle_delete))

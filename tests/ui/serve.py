@@ -72,6 +72,10 @@ FAKE['/api/v2/household-words'] = {'max': 100, 'words': [
   {'word': 'Zoé', 'heard_as': ['Zoey', 'Joey'], 'note': 'Sam’s sister'},
   {'word': 'Sam', 'heard_as': [], 'source': 'person'},
   {'word': 'Quill', 'heard_as': [], 'source': 'agent'}]}
+# Settings › Households (F50): the one household, as on an install that never made a second (checks/households.mjs).
+FAKE['/api/v2/households'] = {'walls': True, 'saved': False, 'outside': [], 'addons': [], 'households': [
+  {'id': 'household', 'name': 'Household', 'first': True, 'agent': 'household', 'agent_name': 'Household agent', 'agent_state': 'running',
+   'addons': {}, 'lists_mode': 'live', 'members': [{'username': 'bere', 'display_name': 'Béré'}, {'username': 'greg', 'display_name': 'Greg'}]}]}
 # People (F38): an admin's view with someone invited and someone removed, one person's page, the admin actions.
 import time as _time
 _NOW = int(_time.time())
