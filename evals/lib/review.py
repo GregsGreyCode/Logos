@@ -12,7 +12,7 @@ import re
 import statistics
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-#: Greg's bar for a faster model (decided 30 Nov): at least this share of the baseline's pass rate...
+#: The bar for a faster model (decided 30 Nov): at least this share of the baseline's pass rate...
 BAR_PASS = 0.95
 #: ...and replies at least this many times faster.
 BAR_SPEED = 1.5
@@ -152,7 +152,7 @@ def _common_rate(s: Mapping[str, Any], suites: Iterable[str]) -> Optional[float]
 
 def compare(results: List[Mapping[str, Any]], baseline: int = 0) -> Dict[str, Any]:
     """Every result against ``results[baseline]``: pass rate on the suites all of them ran, its share of
-    the baseline's, how many times faster its replies are, and whether it meets Greg's bar.
+    the baseline's, how many times faster its replies are, and whether it meets the bar.
 
     Faster replies = the baseline's median seconds per task over the candidate's; when either has no
     task timings, the ratio of writing tokens/second stands in (and ``speed_from`` says so)."""
