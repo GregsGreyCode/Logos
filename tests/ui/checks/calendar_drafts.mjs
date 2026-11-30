@@ -1,0 +1,62 @@
+// Draft events on the Calendar screen (C6): what agents found in screenshots, photos, forwarded messages and emails,
+// above the calendar with Add and Discard; events added on their own this week with Undo; the senders trusted, each
+// with "Ask first again". Nothing shows when there is nothing. Phone and desktop. Honours $PORT.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+
+for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['desktop', { width: 1440, height: 900 }, false]]) {
+  const ctx = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  let state = {
+    drafts: [{ id: 'd1', calendar: 'personal', title: 'Dentist check-up', start: '2026-12-02 10:30', end: '', all_day: false,
+               status: 'open', source: 'email from the dentist', sender: 'info@dentist.example', location: 'High Street' },
+             { id: 'd2', calendar: 'household', title: 'Jo staying', start: '2026-12-05', end: '2026-12-07', all_day: true,
+               status: 'open', source: 'your screenshot' }],
+    added_on_their_own: [{ id: 'd3', calendar: 'personal', title: 'Yoga class', start: '2026-12-01 18:00', end: '2026-12-01 19:00',
+                           all_day: false, status: 'added', automatic: true, sender: 'club@yoga.example' }],
+    trusted_senders: ['club@yoga.example'], counting: {}, trust_after: 3 };
+  const posts = [];
+  await page.route('**/api/v2/calendar/drafts', (r) => r.fulfill({ json: state }));
+  await page.route('**/api/v2/calendar/drafts/*/*', async (r) => {
+    const [, id, action] = new URL(r.request().url()).pathname.match(/drafts\/([^/]+)\/([^/]+)$/);
+    posts.push([id, action]);
+    if (action !== 'undo') state = { ...state, drafts: state.drafts.filter((d) => d.id !== id) };
+    else state = { ...state, added_on_their_own: [], trusted_senders: [] };
+    r.fulfill({ json: action === 'accept' && id === 'd1' ? { added: {}, trusted: 'info@dentist.example', note: 'From now on, events from info@dentist.example go straight in (each one can be undone).' }
+      : action === 'undo' ? { undone: id, untrusted: 'club@yoga.example' } : { ok: true } });
+  });
+  await page.route('**/api/v2/calendar/senders/forget', async (r) => { posts.push(['forget', JSON.parse(r.request().postData()).address]); r.fulfill({ json: { forgotten: 'x' } }); });
+  await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1300);
+
+  const box = page.locator('.cal-drafts');
+  ok(await box.isVisible() && (await box.locator('.label').textContent()) === 'To add? (2)', `${n}: two drafts above the calendar`);
+  const d1 = box.locator('[data-draft="d1"]');
+  const t1 = await d1.innerText();
+  ok(t1.includes('Dentist check-up') && t1.includes('From email from the dentist · info@dentist.example') && /10:30/.test(t1), `${n}: a draft says what, when and where it came from`);
+  ok((await box.locator('[data-draft="d2"]').innerText()).includes('Household'), `${n}: and which calendar`);
+  const [b1, bx] = [await d1.locator('button', { hasText: 'Add' }).boundingBox(), await box.boundingBox()];
+  ok(b1 && bx && b1.x + b1.width <= bx.x + bx.width + 1, `${n}: its buttons fit the screen`);
+  ok(await box.locator('details', { hasText: 'Added on their own this week (1)' }).count() === 1
+    && await box.locator('details', { hasText: 'Added without asking, from one sender' }).count() === 1, `${n}: the automatic adds and trusted senders fold away`);
+
+  await d1.locator('button', { hasText: 'Add' }).click(); await page.waitForTimeout(500);
+  ok(posts.at(-1).join() === 'd1,accept' && /From now on, events from info@dentist.example go straight in/.test(await page.locator('.cal-note').innerText()),
+    `${n}: Add adds it and says when a sender becomes trusted`);
+  ok((await box.locator('.label').textContent()) === 'To add?' && await box.locator('[data-draft="d1"]').count() === 0, `${n}: and it leaves the list`);
+  await box.locator('[data-draft="d2"] button', { hasText: 'Discard' }).click(); await page.waitForTimeout(500);
+  ok(posts.at(-1).join() === 'd2,discard', `${n}: Discard throws it away`);
+
+  await box.locator('summary', { hasText: 'Added on their own' }).click();
+  await box.locator('button', { hasText: 'Undo' }).click(); await page.waitForTimeout(500);
+  ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await page.locator('.cal-note').innerText()), `${n}: Undo takes it out and the sender is asked about again`);
+  ok(await box.isHidden(), `${n}: nothing left, nothing shown`);
+  ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
+  await ctx.close();
+}
+await browser.close();

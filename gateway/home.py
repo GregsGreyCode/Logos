@@ -195,6 +195,50 @@ def changeable(runtime: Any, username: str, post=None) -> Optional[List[str]]:
                    if c.get("access") == "read and change"), key=calendar_order)
 
 
+# Draft events (C6): what agents found in screenshots, photos, forwarded messages and emails, for the person to add or
+# throw away on the Calendar screen. Always with the person's own editor key: only their own Add counts towards
+# trusting a sender.
+DRAFT_ACTIONS = {"accept": "accept_draft", "discard": "discard_draft", "undo": "undo_draft"}
+
+
+def _editor(runtime: Any, username: str) -> Tuple[Any, str]:
+    from gateway import calendar_host
+    host = calendar_host.CalendarHost(runtime)
+    return host, (host.reader_token(username, calendar_host.EDITOR) if username else "")
+
+
+def drafts(runtime: Any, username: str, post=None) -> Dict[str, Any]:
+    host, token = _editor(runtime, username)
+    if not token:
+        return {"error": "no_calendar"}
+    try:
+        return rpc_result((post or _post)(host.service_url(), _call("list_drafts", {}), token))
+    except ValueError as e:
+        return {"error": "refused", "message": str(e)[:300]}
+    except Exception:
+        return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
+def draft_action(runtime: Any, username: str, action: str, draft_id: str, calendar: str = "", post=None) -> Dict[str, Any]:
+    if action not in DRAFT_ACTIONS and action != "forget":
+        return {"error": "refused", "message": "Unknown action."}
+    host, token = _editor(runtime, username)
+    if not token:
+        return {"error": "no_calendar", "message": "You have no calendar here."}
+    if action == "forget":
+        tool, args = "forget_sender", {"address": draft_id}
+    else:
+        tool, args = DRAFT_ACTIONS[action], {"id": draft_id}
+        if action == "accept" and calendar:
+            args["calendar"] = calendar
+    try:
+        return rpc_result((post or _post)(host.service_url(), _call(tool, args), token))
+    except ValueError as e:
+        return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}
+    except Exception:
+        return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
 HIDDEN_FILE = "calendar-hidden.json"     # in the agent's home volume: /opt/data/calendar-hidden.json
 
 

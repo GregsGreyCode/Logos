@@ -784,6 +784,7 @@ JOB_LABELS = {
     "brain-index": "Refresh the list of pages it knows",
     "vault-digest": "Write notes on the files you sent",
     "noticeboard-check": "Check messages from the other agents",
+    "mail-calendar": "Look for dates in new email",
     "noticeboard-urgent": "Watch for urgent messages",
     "weekly-digest": "Sunday summary of the week",
     "morning-briefing": "Morning briefing (weekdays)",
@@ -2150,6 +2151,32 @@ async def handle_calendar_change(request: web.Request) -> web.Response:
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 
+async def handle_calendar_drafts(request: web.Request) -> web.Response:
+    """GET /api/v2/calendar/drafts — draft events waiting for you (C6), those added on their own this week, and the
+    senders you trust. POST /api/v2/calendar/drafts/{id}/{accept|discard|undo} {calendar?}, and
+    POST /api/v2/calendar/senders/forget {address}: always with your own editor key."""
+    from gateway import home
+    user = _user(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "calendar_unavailable"}, status=503)
+    if request.method == "GET":
+        return web.json_response(await asyncio.to_thread(home.drafts, runtime, user["username"]))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    action = request.match_info.get("action") or "forget"
+    target = request.match_info.get("id") or str(body.get("address") or "")
+    if not target or len(target) > 300:
+        return web.json_response({"error": "bad_request"}, status=400)
+    out = await asyncio.to_thread(home.draft_action, runtime, user["username"], action, target,
+                                  str(body.get("calendar") or "")[:40])
+    request.app.setdefault("calendar_cache", {}).clear()
+    return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
+
+
 async def handle_home_lights(request: web.Request) -> web.Response:
     """GET /api/v2/home/lights — rooms and how many lights are on; POST {targets, on} switches them.
     Through the house service as the household agent (or your own), with its limits."""
@@ -2322,6 +2349,9 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/home", handle_home)
     app.router.add_get("/api/v2/home/coming", handle_home_coming)
     app.router.add_get("/api/v2/calendar", handle_calendar)
+    app.router.add_get("/api/v2/calendar/drafts", handle_calendar_drafts)
+    app.router.add_post("/api/v2/calendar/drafts/{id}/{action}", require_csrf(handle_calendar_drafts))
+    app.router.add_post("/api/v2/calendar/senders/forget", require_csrf(handle_calendar_drafts))
     app.router.add_post("/api/v2/calendar/{action}", require_csrf(handle_calendar_change))
     app.router.add_get("/api/v2/home/lights", handle_home_lights)
     app.router.add_post("/api/v2/home/lights", require_csrf(handle_home_lights))

@@ -549,3 +549,27 @@ def test_share_hidden_writes_the_file_but_never_makes_a_volume():
     assert rt.puts == [("logos-home-bere", "calendar-hidden.json", {"hidden": ["birthdays", "household"]}, "0644")]
     rt = Rt(False)
     assert not home.share_hidden(rt, "bere", []) and rt.puts == []
+
+
+def test_drafts_on_the_calendar_screen_always_use_your_own_editor_key(monkeypatch):
+    # C6: only the person's own Add counts towards trusting a sender, so the dashboard never uses an agent's key here.
+    from gateway import calendar_host
+
+    class Host(_CalHost):
+        def reader_token(self, name, kind=""):
+            return "tok-edit" if (name, kind) == ("bere", calendar_host.EDITOR) else ""
+    monkeypatch.setattr(calendar_host, "CalendarHost", Host)
+    seen = []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        seen.append((token, req["params"]["name"], req["params"]["arguments"]))
+        return tool({"ok": True})
+    home.drafts(object(), "bere", post=post)
+    home.draft_action(object(), "bere", "accept", "d1", "household", post=post)
+    home.draft_action(object(), "bere", "undo", "d1", post=post)
+    home.draft_action(object(), "bere", "forget", "a@x.example", post=post)
+    assert seen == [("tok-edit", "list_drafts", {}), ("tok-edit", "accept_draft", {"id": "d1", "calendar": "household"}),
+                    ("tok-edit", "undo_draft", {"id": "d1"}), ("tok-edit", "forget_sender", {"address": "a@x.example"})]
+    assert home.drafts(object(), "greg", post=post) == {"error": "no_calendar"}
+    assert home.draft_action(object(), "bere", "delete_all", "x", post=post)["error"] == "refused"

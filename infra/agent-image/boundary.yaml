@@ -244,7 +244,7 @@ network_policies:
           - allow:
               method: tools/call
               tool:
-                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread]
+                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread, mail_for_calendar, mail_calendar_done]
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

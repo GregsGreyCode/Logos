@@ -290,3 +290,15 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .cal-colour-list { display: grid; gap: 10px; margin: 12px 0; }
 .cal-colour-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .cal-colour-row input[type="color"] { width: 44px; height: 36px; padding: 0; border: 1px solid var(--line, var(--chip)); border-radius: 8px; background: none; cursor: pointer; }
+
+/* Draft events (C6): above the calendar, one card each, Add and Discard; what was added on its own and the trusted
+   senders fold away under them. */
+.cal-drafts { display: grid; gap: .5rem; margin: 0 0 .75rem; }
+.cal-drafts > .label { margin: 0; }
+.cal-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
+  padding: .6rem .75rem; border-left: 3px dashed var(--accent, currentColor); }
+.cal-draft-what { display: grid; gap: .1rem; min-width: 0; flex: 1 1 16rem; }
+.cal-draft-what strong { overflow-wrap: anywhere; }
+.cal-draft .row { gap: .4rem; }
+.cal-draft-more summary { cursor: pointer; font-size: .9rem; }
+.cal-draft-more ul { margin: .35rem 0 0; padding-left: 1.1rem; display: grid; gap: .25rem; font-size: .9rem; }

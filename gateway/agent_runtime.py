@@ -51,7 +51,8 @@ MEMORY_CHAR_LIMIT = 6000             # hermes default is 2,200; raised so the br
 RESET_PLUGIN = "hermes-session-reset-policy"
 # Logos' own hermes plugins (infra/agent-plugins/<name>/), copied into the home by `up`.
 #: The mail tools let through the sandbox rule (gateway/mail_service.py TOOL_NAMES).
-MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread")
+MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
+              "mail_calendar_done")
 #: The advisor tools let through the sandbox rule (gateway/advisor_service.py TOOL_NAMES).
 ADVISOR_TOOLS = ("ask_advisor", "advisor_answer", "advisor_budget", "request_more_budget")
 SOUL_MAX_CHARS = 60_000            # hermes context_file_max_chars (40,000 until 28 Nov: about 15k tokens at most, a small share of the 135k window); `up` refuses a SOUL.md longer than this
@@ -60,6 +61,7 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
+                "mail-calendar",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
                 "morning-briefing-weekend-check", "rerun-after-outage", "model-watch", "changes-daily",
                 "changes-week", "changes-check", "lists-mirror",
@@ -206,6 +208,14 @@ def digest_prompt(jobs_dir: Path, agent: Mapping[str, Any]) -> str:
                  'one person alone (their memories, hobbies, health, work or plans), even if it reached you '
                  'from their agent.\n')
     return text
+
+def mail_calendar(agent: Mapping[str, Any]) -> bool:
+    """C6: dates in a person's new email become draft events, when switched on (mail: {calendar: true}) for an agent
+    that reads its person's mail and has their calendar."""
+    mail, cal = agent.get("mail") or {}, agent.get("calendar") or {}
+    return bool(mail.get("enabled") and mail.get("person") and mail.get("calendar")
+                and cal.get("enabled") and cal.get("person"))
+
 
 def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_agents: Sequence[str] = ()) -> str:
     """The noticeboard check's instructions. The household agent's report goes to the group chat, so a question
@@ -1196,7 +1206,8 @@ class AgentRuntime:
         for script in ("brain_commit.sh", "brain_inbox_state.sh", "brain_index.py", "noticeboard_state.py",
                        "noticeboard_urgent.py", "briefing_today.py", "briefing_check.py",
                        "carry_monitor_state.py", "rerun_after_outage.py", "model_watch.py",
-                       "changes_facts.py", "changes_check.py", "lists_mirror.py", "vault_digest.py"):
+                       "changes_facts.py", "changes_check.py", "lists_mirror.py", "vault_digest.py",
+                       "mail_calendar_state.py"):
             self.put(home, f"scripts/{script}", (self.jobs_dir / script).read_text(), mode="0750")
         for script in CHANGES_SCRIPTS:
             self.put(home, f"scripts/{script}", (self.jobs_dir / "changes_facts.py").read_text(), mode="0750")
@@ -1243,6 +1254,13 @@ class AgentRuntime:
                            f'--script noticeboard_urgent.py --timezone {tz} --deliver {deliver} '
                            f'--failure-deliver local "* * * * *"')
         self.install_briefing(name, agent, tz)
+        if mail_calendar(agent):
+            # C6 (issue #93): every quarter of an hour a script asks the mail service whether new emails wait to be
+            # looked at for dates; the model runs only when they do, proposes draft events, and tells the person.
+            self.sbx(name, f'{HERMES} cron create --name mail-calendar '
+                           f'--monitor-script mail_calendar_state.py --timezone {tz} '
+                           f'--deliver {delivery(agent)} --failure-deliver local "*/15 * * * *" "$(cat)"',
+                     input=logos_job(self.jobs_dir / "mail_calendar.md"))
         if _sibling("model_gateway").uses_gateway(agent):
             # Story D2: a digest or brain tidy that failed while LM Studio was off runs again when it is back.
             self.sbx(name, f'{HERMES} cron create --name rerun-after-outage --no-agent '

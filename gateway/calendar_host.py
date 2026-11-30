@@ -50,6 +50,7 @@ from typing import Any, Dict, List, Mapping, Optional
 CONTAINER = "logos-calendar"
 VOLUME = "logos-calendar"
 SERVICE = "logos-calendar-service"      # container and config volume of the agents' calendar service
+STATE = "logos-calendar-drafts"         # the service's own state (C6): draft events and trusted senders
 NETWORK = "logos-calendar"              # private network: Radicale + the service, nothing else
 SERVICE_PORT = 8095
 SERVICE_USER = "logos-service"          # the service's Radicale account
@@ -313,7 +314,10 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
             raise CalendarError(f"agent {agent.get('name')}: free_busy {who!r} has no calendar account")
         if who != person and who not in read and may_see(viewer, who, household):
             busy[who] = {"paths": [f"/{who}/personal/"], "label": str(label)}
-    return {"full": full, "read": read, "busy": busy}
+    out = {"full": full, "read": read, "busy": busy}
+    if person:
+        out["person"] = person                   # whose drafts it proposes (C6)
+    return out
 
 
 READER = "person:"          # a person's read-only key, for the dashboard's Home
@@ -359,7 +363,7 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
     for other in people:
         if other != name and may_see(name, other, household):    # outside the household: nothing of anyone's
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
-    return {"full": full, "read": {}, "busy": {}}
+    return {"full": full, "read": {}, "busy": {}, "person": name, "editor": True}
 
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
@@ -515,17 +519,20 @@ class CalendarHost:
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self._service_running() and self._service_label() == stamp:
             return False
-        if self.rt.runner.run(["docker", "volume", "inspect", SERVICE]).returncode != 0:
-            self.rt.run(["docker", "volume", "create", SERVICE])
-        self.rt.run(["docker", "run", "--rm", "-i", "-v", f"{SERVICE}:/v", "alpine:3", "sh", "-c",
-                     "cat > /v/config.json && chown -R 1000:1000 /v && chmod 0600 /v/config.json"], input=config)
+        for vol in (SERVICE, STATE):
+            if self.rt.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
+                self.rt.run(["docker", "volume", "create", vol])
+        self.rt.run(["docker", "run", "--rm", "-i", "-v", f"{SERVICE}:/v", "-v", f"{STATE}:/s", "alpine:3", "sh", "-c",
+                     "cat > /v/config.json && chown -R 1000:1000 /v /s && chmod 0600 /v/config.json && chmod 0700 /s"],
+                     input=config)
         self.rt.run(["docker", "rm", "-f", SERVICE], check=False)
         self.rt.run(["docker", "run", "-d", "--name", SERVICE, "--restart", "unless-stopped",
                      "--label", f"logos.calendar.stamp={stamp}", "--network", NETWORK,
                      "--memory", MEMORY, "--read-only", "--tmpfs", "/tmp", "--dns", "127.0.0.1",
                      "-p", f"{self.bind_address()}:{SERVICE_PORT}:{SERVICE_PORT}",
-                     "-v", f"{SERVICE}:/data:ro", "-v", f"{SERVICE_FILE}:/app/calendar_service.py:ro",
+                     "-v", f"{SERVICE}:/data:ro", "-v", f"{STATE}:/state", "-v", f"{SERVICE_FILE}:/app/calendar_service.py:ro",
                      "-e", "CALENDAR_CONFIG=/data/config.json", "-e", f"CALENDAR_PORT={SERVICE_PORT}",
+                     "-e", "CALENDAR_STATE=/state",
                      "--entrypoint", PYTHON, IMAGE, "/app/calendar_service.py"])
         for _ in range(30):
             try:

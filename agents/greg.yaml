@@ -44,6 +44,7 @@ advisor:                        # ask Claude, each question approved on the dash
 mail:                           # Greg's own email, read only (docs/mail.md); connect with scripts/logos-mail
   enabled: true
   person: greg
+  calendar: true                # C6: dates in new email become draft events (docs/calendar.md)
 
 house:                          # the lights and their scenes, through the house service (docs/house.md)
   enabled: true

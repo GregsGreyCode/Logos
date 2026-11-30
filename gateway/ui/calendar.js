@@ -287,8 +287,11 @@ export async function calendarView(root, rest, state) {
   const note = h('p', { class: 'when cal-note', role: 'status' });
   const nav = h('div', { class: 'cal-nav' }, prev, title, next);
   const bar = h('div', { class: 'cal-bar' }, nav, h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn));
+  // Draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email, to add or throw
+  // away here. Above the calendar, only when there is something.
+  const draftsBox = h('section', { class: 'cal-drafts', 'aria-label': 'Drafts to add', hidden: true });
   const page = h('div', { class: 'page calendar' },
-    h('header', { class: 'page-band' }, h('h1', {}, 'Calendar')), bar, note, body);
+    h('header', { class: 'page-band' }, h('h1', {}, 'Calendar')), bar, note, draftsBox, body);
   root.replaceChildren(page);
   // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (Greg, 29 Nov), so Month · Week ·
   // Day · List and the month itself move up a row. Back in the page's own bar on a wider screen, and when you leave.
@@ -818,7 +821,51 @@ export async function calendarView(root, rest, state) {
     focusIfKeyboard(f.title);
   }
 
-  state.refresh = () => load(true);
+  // ── Drafts (C6) ──────────────────────────────────────────────────────────────────────────────────────────
+  async function loadDrafts() {
+    const d = await getJSON('/api/v2/calendar/drafts').catch(() => null);
+    if (!alive) return;
+    if (!d || d.error) { draftsBox.hidden = true; return; }
+    drawDrafts(d);
+  }
+  async function draftDo(path, body, done) {
+    const r = await api(path, { method: 'POST', body: body || {} }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok || out.error) { note.textContent = out.message || 'The calendar could not be reached just now.'; return; }
+    await changed(done(out));
+    loadDrafts();
+  }
+  function drawDrafts(d) {
+    const open = d.drafts || [], auto = d.added_on_their_own || [], trusted = d.trusted_senders || [];
+    const from = (x) => [x.source, x.sender].filter(Boolean).join(' · ');
+    const card = (x) => h('div', { class: 'cal-draft card', 'data-draft': x.id },
+      h('div', { class: 'cal-draft-what' },
+        h('strong', {}, x.title),
+        h('span', { class: 'when' }, `${whenLong({ ...x, end: x.end || '' })} · ${ownerOf(x.calendar)}`),
+        x.location ? h('span', { class: 'when' }, placeOf(x.location)) : null,
+        from(x) ? h('span', { class: 'when cal-draft-from' }, `From ${from(x)}`) : null),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn small', onclick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/accept`, {},
+          (o) => o.note || `“${x.title}” is in ${x.calendar === 'personal' ? 'your calendar' : ownerOf(x.calendar)}.`) }, 'Add'),
+        h('button', { type: 'button', class: 'btn small quiet', onclick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/discard`, {},
+          () => `“${x.title}” is thrown away.`) }, 'Discard')));
+    const autoRow = (x) => h('li', {}, `“${x.title}”, ${whenLong({ ...x, end: x.end || '' })}, from ${x.sender || x.source} `,
+      h('button', { type: 'button', class: 'linkish small', onclick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/undo`, {},
+        (o) => `“${x.title}” is taken out${o.untrusted ? `; ${o.untrusted} is asked about again` : ''}.`) }, 'Undo'));
+    const trustRow = (a) => h('li', {}, `${a} `, h('button', { type: 'button', class: 'linkish small',
+      onclick: () => draftDo('/api/v2/calendar/senders/forget', { address: a }, () => `Events from ${a} will be asked about again.`) }, 'Ask first again'));
+    draftsBox.replaceChildren(...[
+      open.length ? h('h2', { class: 'label' }, open.length === 1 ? 'To add?' : `To add? (${open.length})`) : null,
+      ...open.map(card),
+      auto.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added on their own this week (${auto.length})`), h('ul', {}, auto.map(autoRow))) : null,
+      trusted.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added without asking, from ${trusted.length === 1 ? 'one sender' : `${trusted.length} senders`}`),
+        h('p', { class: 'when' }, `After you add ${d.trust_after || 3} events from the same email address, its events go straight in.`), h('ul', {}, trusted.map(trustRow))) : null,
+    ].filter(Boolean));
+    draftsBox.hidden = !draftsBox.childElementCount;
+  }
+
+  state.refresh = () => { loadDrafts(); return load(true); };
+  loadDrafts();
   await load();
   return () => { alive = false; phone.removeEventListener('change', placeNav); placeNav(); document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
 }

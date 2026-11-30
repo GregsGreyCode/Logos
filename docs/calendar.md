@@ -101,6 +101,29 @@ the calendar, seconds for a calendar imported from Google with years of history.
 
 Every call is logged in `docker logs logos-calendar-service`: the agent, the action and the event id, never the event details. Every change is also in Radicale's git history, as "Changes by logos-service".
 
+## Draft events (C6, issue #93)
+
+A date an agent *finds* (in a screenshot or photo sent for another reason, a forwarded message, or an email) is not
+added: the agent saves it with `propose_event` as a **draft** and tells its person in one line. A date the person
+*asks* to add (a screenshot with "put this in") is added straight away, as before.
+
+- **Where they wait:** above the calendar on the Calendar screen, each with **Add** and **Discard**; or the person
+  answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits.
+- **Trusted senders:** a draft from an email carries its sender's address. When the person has tapped **Add** on
+  three drafts from the same address, its events go straight in, each reported with **Undo** (and listed on the
+  Calendar screen under "Added on their own this week"). A **Discard** starts that address's count again; an
+  **Undo** takes it off the list; "Ask first again" on the Calendar screen does the same.
+- **Why an email cannot trust itself:** the drafts and the list live in the calendar service's own state volume
+  (`logos-calendar-drafts`), not in any sandbox. Only an Add made with the person's own editor key counts; an
+  agent's `accept_draft` (even when an email talks it into one) never does.
+- Open drafts are put away after 30 days or once their day has passed.
+
+**From email** (`mail: {calendar: true}` on an agent that reads its person's mail and has their calendar): the
+`mail-calendar` job checks every 15 minutes, without the model, whether new emails wait (`mail_for_calendar` with
+`peek`). Only then the model reads them (`mail_for_calendar`, at most 8 at a time), proposes a draft per real date,
+marks them done (`mail_calendar_done`) and tells the person in a few lines, or stays silent. Only mail that arrives
+after it is switched on is ever read for this. A failed run is retried every half hour until the mail is marked done.
+
 ## The Calendar screen in the dashboard
 
 Asked for on 27 Nov and made a full app the same day, it is in the side menu on a desktop and the fourth tab on a phone (after Home, Agents and Notifications), and Home's calendar widgets open it.

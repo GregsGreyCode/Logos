@@ -214,7 +214,8 @@ def test_rpc(svc):
     tools = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert {t["name"] for t in tools} == {"list_calendars", "list_events", "add_event", "update_event",
                                           "cancel_event", "find_free_time",
-                                          "add_birthday", "change_birthday", "remove_birthday"}
+                                          "add_birthday", "change_birthday", "remove_birthday",
+                                          "propose_event", "list_drafts", "accept_draft", "discard_draft", "undo_draft"}
     bad = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                       "params": {"name": "add_event", "arguments": {"calendar": "work", "title": "x",
                                                                                      "start": "2026-11-21"}}})
@@ -530,3 +531,91 @@ def test_birthday_tools_over_rpc(bsvc):
     assert not call("change_birthday", {"id": bid, "date": "12-05"})["isError"]
     assert not call("remove_birthday", {"id": bid})["isError"]
     assert call("remove_birthday", {"id": bid})["isError"]
+
+
+# ── draft events (C6) ─────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def dsvc():
+    a = agents()
+    a["greg"]["person"] = "greg"
+    a["edit:greg"] = {"token": "eg", "timezone": "Europe/London", "busy": {}, "read": {}, "person": "greg", "editor": True,
+                      "full": {"personal": {"path": "/greg/personal/", "label": "Your own calendar"},
+                               "household": {"path": "/household/calendar/", "label": "Household"}}}
+    return cs.Service(FakeDAV(), a, log=lambda m: None, clock=lambda: NOW)
+
+
+def _events(svc, day="2026-12-02"):
+    return [e["title"] for e in svc.list_events("greg", day)["events"]]
+
+
+def test_a_draft_waits_for_a_yes_and_is_added_when_given(dsvc):
+    out = dsvc.propose_event("greg", "personal", "Check-up", "2026-12-02 10:30", source="email from the dentist",
+                             sender="Dentist <Info@Dentist.example>")
+    d = out["draft"]
+    assert d["sender"] == "info@dentist.example" and d["status"] == "open" and _events(dsvc) == []
+    again = dsvc.propose_event("greg", "personal", "Check-up", "2026-12-02 10:30", source="the same email")
+    assert again["already"]["id"] == d["id"]                                  # no duplicate
+    assert [x["id"] for x in dsvc.list_drafts("greg")["drafts"]] == [d["id"]]
+    added = dsvc.accept_draft("edit:greg", d["id"])["added"]
+    assert added["calendar"] == "personal" and _events(dsvc) == ["Check-up"]
+    assert dsvc.list_drafts("greg")["drafts"] == [] and dsvc.list_drafts("greg")["counting"] == {"info@dentist.example": 1}
+    with pytest.raises(cs.Refused, match="added already"):
+        dsvc.accept_draft("greg", d["id"])
+    dsvc.undo_draft("greg", d["id"])
+    assert _events(dsvc) == []
+
+
+def test_three_of_your_own_yeses_trust_a_sender_and_an_undo_ends_it(dsvc):
+    for day in (2, 3, 4):
+        d = dsvc.propose_event("greg", "personal", f"Class {day}", f"2026-12-0{day} 18:00", source="email", sender="club@x.example")["draft"]
+        out = dsvc.accept_draft("edit:greg", d["id"])
+    assert out["trusted"] == "club@x.example" and "straight in" in out["note"]
+    auto = dsvc.propose_event("greg", "personal", "Class 5", "2026-12-05 18:00", source="email", sender="club@x.example")
+    assert auto["automatic"] and _events(dsvc, "2026-12-05") == ["Class 5"]
+    listed = dsvc.list_drafts("greg")
+    assert listed["trusted_senders"] == ["club@x.example"] and listed["added_on_their_own"][0]["title"] == "Class 5"
+    undone = dsvc.undo_draft("edit:greg", auto["added"]["draft"])
+    assert undone["untrusted"] == "club@x.example" and _events(dsvc, "2026-12-05") == []
+    again = dsvc.propose_event("greg", "personal", "Class 6", "2026-12-06 18:00", source="email", sender="club@x.example")
+    assert "draft" in again                                                    # asks first again
+
+
+def test_an_agent_cannot_make_a_sender_trusted(dsvc):
+    # Only the person's own Add (their editor key) counts: an email that talks its agent into accepting does not.
+    for day in (2, 3, 4, 5):
+        d = dsvc.propose_event("greg", "personal", f"Offer {day}", f"2026-12-0{day} 09:00", source="email", sender="promo@x.example")["draft"]
+        dsvc.accept_draft("greg", d["id"])
+    assert dsvc.list_drafts("greg")["trusted_senders"] == [] and dsvc.list_drafts("greg")["counting"] == {}
+    assert "draft" in dsvc.propose_event("greg", "personal", "Offer 6", "2026-12-06 09:00", source="email", sender="promo@x.example")
+
+
+def test_a_no_starts_the_count_again(dsvc):
+    for day, yes in ((2, True), (3, True), (4, False), (5, True)):
+        d = dsvc.propose_event("greg", "personal", f"Thing {day}", f"2026-12-0{day} 09:00", source="email", sender="a@x.example")["draft"]
+        (dsvc.accept_draft if yes else dsvc.discard_draft)("edit:greg", d["id"])
+    assert dsvc.list_drafts("greg")["counting"] == {"a@x.example": 1}
+
+
+def test_drafts_are_checked_like_events_and_only_for_a_persons_agent(dsvc):
+    with pytest.raises(cs.Refused):
+        dsvc.propose_event("greg", "bere", "x", "2026-12-02", source="photo")            # someone else's: never
+    with pytest.raises(cs.Refused, match="dates|times"):
+        dsvc.propose_event("greg", "personal", "x", "2026-12-02", "2026-12-02 10:00", source="photo")
+    with pytest.raises(cs.Refused, match="sender"):
+        dsvc.propose_event("greg", "personal", "x", "2026-12-02", source="email", sender="not an address")
+    with pytest.raises(cs.Refused, match="person"):
+        dsvc.propose_event("household", "household", "x", "2026-12-02", source="photo")
+    trip = dsvc.propose_event("greg", "household", "Trip", "2026-12-02", "2026-12-04", source="your screenshot")["draft"]
+    assert trip["all_day"] and trip["end"] == "2026-12-04"
+    dsvc.accept_draft("edit:greg", trip["id"])
+    ev = [e for e in dsvc.list_events("greg", "2026-12-03")["events"] if e["title"] == "Trip"]
+    assert ev and ev[0]["calendar"] == "household"
+    with pytest.raises(cs.Refused, match="person"):
+        dsvc.list_drafts("household")                                                   # no person: no drafts
+
+
+def test_old_and_past_drafts_are_put_away(dsvc):
+    dsvc.propose_event("greg", "personal", "Yesterday", "2026-11-17 09:00", source="photo")
+    dsvc.propose_event("greg", "personal", "Soon", "2026-11-20 09:00", source="photo")
+    assert [d["title"] for d in dsvc.list_drafts("greg")["drafts"]] == ["Soon"]

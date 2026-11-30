@@ -37,6 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 from collections import OrderedDict
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -49,6 +50,10 @@ DAV, CALDAV = "DAV:", "urn:ietf:params:xml:ns:caldav"
 NAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,200}\.ics$")
 BIRTHDAYS = "birthdays"                 # the calendar key birthdays live in (F53)
 MAX_NAME = 80
+TRUST_AFTER = 3                         # Yes taps from one sender before its events go straight in (issue #93)
+DRAFT_DAYS = 30                         # an open draft nobody answered is put away after this
+ADDED_SHOWN_DAYS = 7                    # an event added on its own stays listed (with Undo) this long
+ADDRESS_RE = re.compile(r"^[^@\s<>]{1,64}@[^@\s<>]{1,190}$")
 
 
 class Refused(Exception):
@@ -409,14 +414,78 @@ class EventCache:
 
 # ── the service ──────────────────────────────────────────────────────────────
 
+# ── draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email ─────────
+
+class Drafts:
+    """Draft events and the senders each person trusts, in SQLite in the service's own state volume: no agent can
+    reach it except through the tools below. Only a person's own Add (their editor key, the Calendar screen) counts
+    towards trusting a sender; an agent's accept never does, so no email can put its own sender on the list."""
+
+    def __init__(self, path: str = ":memory:"):
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.lock = threading.Lock()
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY, person TEXT, created REAL, calendar TEXT,
+                title TEXT, start TEXT, end_ TEXT, location TEXT, notes TEXT, source TEXT, sender TEXT,
+                status TEXT, event_id TEXT, automatic INTEGER DEFAULT 0, decided REAL);
+            CREATE TABLE IF NOT EXISTS senders (person TEXT, address TEXT, yes INTEGER DEFAULT 0,
+                trusted INTEGER DEFAULT 0, since REAL, PRIMARY KEY (person, address));""")
+        self.db.commit()
+
+    def run(self, sql: str, args: tuple = ()) -> List[sqlite3.Row]:
+        with self.lock:
+            rows = self.db.execute(sql, args).fetchall()
+            self.db.commit()
+            return rows
+
+    def get(self, person: str, did: str) -> sqlite3.Row:
+        rows = self.run("SELECT * FROM drafts WHERE id = ? AND person = ?", (str(did or ""), person))
+        if not rows:
+            raise Refused(f"There is no draft '{did}'. Use the id list_drafts gives.")
+        return rows[0]
+
+    def sender(self, person: str, address: str) -> Optional[sqlite3.Row]:
+        rows = self.run("SELECT * FROM senders WHERE person = ? AND address = ?", (person, address))
+        return rows[0] if rows else None
+
+    def trusted(self, person: str, address: str) -> bool:
+        row = self.sender(person, address) if address else None
+        return bool(row and row["trusted"])
+
+    def count_yes(self, person: str, address: str, now: float) -> bool:
+        """One more Yes from this person for this sender; True when that makes it trusted."""
+        row = self.sender(person, address)
+        yes = (row["yes"] if row else 0) + 1
+        newly = yes >= TRUST_AFTER and not (row and row["trusted"])
+        self.run("INSERT INTO senders (person, address, yes, trusted, since) VALUES (?, ?, ?, ?, ?) "
+                 "ON CONFLICT(person, address) DO UPDATE SET yes = excluded.yes, trusted = excluded.trusted, "
+                 "since = CASE WHEN excluded.trusted = 1 AND senders.trusted = 0 THEN excluded.since ELSE senders.since END",
+                 (person, address, yes, 1 if yes >= TRUST_AFTER else 0, now if yes >= TRUST_AFTER else None))
+        return newly
+
+    def forget(self, person: str, address: str) -> None:
+        self.run("UPDATE senders SET yes = 0, trusted = 0, since = NULL WHERE person = ? AND address = ?", (person, address))
+
+
+def sender_address(text: Any) -> str:
+    """The plain lower-case address from 'Dentist <info@dentist.example>' or 'info@dentist.example'; '' if none."""
+    s = str(text or "").strip()
+    m = re.search(r"<([^<>]+)>", s)
+    s = (m.group(1) if m else s).strip().lower()
+    return s if ADDRESS_RE.match(s) else ""
+
+
 class Service:
     """``agents``: name -> {"token", "timezone", "full": {key: {"path", "label"}}, "read": {key: {"path", "label"}},
     "busy": {key: {"paths", "label"}}}. ``full`` calendars can be changed; ``read`` ones (another
     person's) are seen in full but never changed; ``busy`` ones show only when someone is busy."""
 
     def __init__(self, dav: CalDAV, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
-                 clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc)):
+                 clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc),
+                 drafts: Optional[Drafts] = None):
         self.dav, self.agents, self.log, self.clock = dav, agents, log, clock
+        self.drafts = drafts or Drafts()
         self.cache = EventCache()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="caldav")
         self._locks: Dict[str, threading.Lock] = {}
@@ -769,6 +838,146 @@ class Service:
         self.log(f"{agent} remove_birthday {event_id}")
         return {"removed": {"id": event_id, "name": str(ev.contents["x-logos-birthday"][0].value)}}
 
+    # ── drafts (C6) ──────────────────────────────────────────────────────────────────────────────────────────
+
+    def _owner(self, agent: str) -> str:
+        person = self.agents[agent].get("person")
+        if not person or self.agents[agent].get("read_only"):
+            raise Refused("Drafts are for a person's own agent: add it with add_event after asking, instead.")
+        return person
+
+    def _draft_out(self, r: Any, tz: ZoneInfo) -> Dict[str, Any]:
+        out = {"id": r["id"], "calendar": r["calendar"], "title": r["title"], "start": r["start"],
+               "end": r["end_"], "all_day": len(r["start"]) == 10, "status": r["status"]}
+        for k in ("location", "notes", "source", "sender", "event_id"):
+            if r[k]:
+                out[k] = r[k]
+        if r["automatic"]:
+            out["automatic"] = True
+        return out
+
+    def propose_event(self, agent: str, calendar: str, title: str, start: str, end: str = "", location: str = "",
+                      notes: str = "", source: str = "", sender: str = "") -> Dict[str, Any]:
+        """A draft for the person to confirm; straight into the calendar when it came by email from a sender they
+        trust (three of their own Yes taps). Checked exactly like add_event first."""
+        person = self._owner(agent)
+        self._full(agent, calendar)
+        self._not_birthdays(calendar)
+        title = str(title or "").strip()[:MAX_TEXT]
+        if not title:
+            raise Refused("A draft needs a title.")
+        tz = self.tz(agent)
+        s, s_day = parse_when(start, tz)
+        e_txt = ""
+        if end:
+            e, e_day = parse_when(end, tz)
+            if e_day != s_day:
+                raise Refused("Give the start and end both as dates (all day) or both as times.")
+            if (e if not s_day else e + dt.timedelta(days=1)) <= s:
+                raise Refused("The end must be after the start.")
+            e_txt = show(e, tz)
+        address = sender_address(sender)
+        if sender and not address:
+            raise Refused("sender is the email address the email came from, e.g. 'info@dentist.example'.")
+        open_same = self.drafts.run("SELECT * FROM drafts WHERE person = ? AND title = ? AND start = ? "
+                                    "AND status IN ('open', 'added')", (person, title, show(s, tz)))
+        if open_same:
+            return {"already": self._draft_out(open_same[0], tz),
+                    "note": "This is already proposed or in the calendar; nothing new was made."}
+        did = uuid.uuid4().hex[:10]
+        now = self.clock().timestamp()
+        self.drafts.run("INSERT INTO drafts (id, person, created, calendar, title, start, end_, location, notes, source, "
+                        "sender, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+                        (did, person, now, calendar, title, show(s, tz), e_txt, str(location or "")[:MAX_TEXT],
+                         str(notes or "")[:MAX_TEXT], str(source or "")[:200], address))
+        self.log(f"{agent} propose_event {did}")
+        if address and self.drafts.trusted(person, address):
+            added = self._add_draft(agent, did, automatic=True)
+            return {"added": added, "automatic": True,
+                    "note": (f"Added straight away: {person} trusts {address}. Tell them in one line what was "
+                             f"added and from whom, and that they can undo it (undo_draft '{did}').")}
+        return {"draft": self._draft_out(self.drafts.get(person, did), tz),
+                "note": "Saved as a draft. Ask your person in one line; they can also add it on the Calendar screen."}
+
+    def _add_draft(self, agent: str, did: str, calendar: str = "", automatic: bool = False) -> Dict[str, Any]:
+        person = self._owner(agent)
+        r = self.drafts.get(person, did)
+        if r["status"] != "open":
+            raise Refused(f"That draft is {r['status']} already.")
+        cal = calendar or r["calendar"]
+        added = self.add_event(agent, cal, r["title"], r["start"], r["end_"], r["location"], r["notes"])["added"]
+        self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = ?, decided = ?, calendar = ? "
+                        "WHERE id = ?", (added["id"], 1 if automatic else 0, self.clock().timestamp(), cal, did))
+        return {**added, "draft": did}
+
+    def accept_draft(self, agent: str, draft_id: str, calendar: str = "") -> Dict[str, Any]:
+        person = self._owner(agent)
+        added = self._add_draft(agent, draft_id, calendar)
+        out: Dict[str, Any] = {"added": added}
+        r = self.drafts.get(person, draft_id)
+        # Only the person's own tap counts towards trusting a sender (their editor key), never an agent's call.
+        if self.agents[agent].get("editor") and r["sender"]:
+            if self.drafts.count_yes(person, r["sender"], self.clock().timestamp()):
+                out["trusted"] = r["sender"]
+                out["note"] = f"From now on, events from {r['sender']} go straight in (each one can be undone)."
+        self.log(f"{agent} accept_draft {draft_id}")
+        return out
+
+    def discard_draft(self, agent: str, draft_id: str) -> Dict[str, Any]:
+        person = self._owner(agent)
+        r = self.drafts.get(person, draft_id)
+        if r["status"] != "open":
+            raise Refused(f"That draft is {r['status']} already.")
+        self.drafts.run("UPDATE drafts SET status = 'discarded', decided = ? WHERE id = ?", (self.clock().timestamp(), draft_id))
+        if self.agents[agent].get("editor") and r["sender"]:
+            self.drafts.forget(person, r["sender"])          # a No starts that sender's count again
+        self.log(f"{agent} discard_draft {draft_id}")
+        return {"discarded": draft_id}
+
+    def undo_draft(self, agent: str, draft_id: str) -> Dict[str, Any]:
+        """Take an added draft's event out again; one added on its own also takes its sender off the trusted list."""
+        person = self._owner(agent)
+        r = self.drafts.get(person, draft_id)
+        if r["status"] != "added":
+            raise Refused("Only a draft that was added can be undone.")
+        try:
+            self.cancel_event(agent, r["event_id"])
+        except Refused:
+            pass                                            # already changed or gone in the calendar: nothing to take out
+        self.drafts.run("UPDATE drafts SET status = 'undone', decided = ? WHERE id = ?", (self.clock().timestamp(), draft_id))
+        out: Dict[str, Any] = {"undone": draft_id}
+        if r["sender"] and (r["automatic"] or self.drafts.trusted(person, r["sender"])):
+            self.drafts.forget(person, r["sender"])
+            out["untrusted"] = r["sender"]
+        self.log(f"{agent} undo_draft {draft_id}")
+        return out
+
+    def list_drafts(self, agent: str) -> Dict[str, Any]:
+        person = self._owner(agent)
+        tz = self.tz(agent)
+        now = self.clock()
+        drafts = self.drafts.run("SELECT * FROM drafts WHERE person = ? AND status = 'open' AND created > ? "
+                                 "ORDER BY start", (person, now.timestamp() - DRAFT_DAYS * 86400))
+        today = show(now, tz)[:10]
+        open_ = [self._draft_out(r, tz) for r in drafts if (r["end_"] or r["start"])[:10] >= today]
+        added = self.drafts.run("SELECT * FROM drafts WHERE person = ? AND status = 'added' AND automatic = 1 "
+                                "AND decided > ? ORDER BY decided DESC", (person, now.timestamp() - ADDED_SHOWN_DAYS * 86400))
+        senders = self.drafts.run("SELECT address, yes, trusted FROM senders WHERE person = ? AND (trusted = 1 OR yes > 0) "
+                                  "ORDER BY address", (person,))
+        return {"drafts": open_, "added_on_their_own": [self._draft_out(r, tz) for r in added],
+                "trusted_senders": [r["address"] for r in senders if r["trusted"]],
+                "counting": {r["address"]: r["yes"] for r in senders if not r["trusted"]},
+                "trust_after": TRUST_AFTER}
+
+    def forget_sender(self, agent: str, address: str) -> Dict[str, Any]:
+        person = self._owner(agent)
+        a = sender_address(address)
+        if not a:
+            raise Refused("Give the sender's email address.")
+        self.drafts.forget(person, a)
+        self.log(f"{agent} forget_sender")
+        return {"forgotten": a}
+
     def find_free_time(self, agent: str, start: str, end: str, minutes: int = 60,
                        earliest: str = "08:00", latest: str = "21:00") -> Dict[str, Any]:
         """Times in the window when everyone this agent can see is free, within earliest..latest each day."""
@@ -888,6 +1097,34 @@ TOOLS = [
     {"name": "remove_birthday",
      "description": "Remove a birthday from the Birthdays calendar, by its id.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
+    {"name": "propose_event",
+     "description": ("Save a DRAFT event for your person to confirm: for something you found in a screenshot, a "
+                     "photo, a forwarded message or an email, rather than something they asked you to add. They "
+                     "see it on the Calendar screen with Add and Discard. For an email give `sender` (the address "
+                     "it came from): events from a sender your person has added three times go straight in."),
+     "inputSchema": {"type": "object", "properties": {
+         "calendar": {"type": "string", "description": "'personal', or 'household' for things the household does together."},
+         "title": {"type": "string"},
+         "start": {"type": "string", "description": WHEN},
+         "end": {"type": "string", "description": WHEN + " Default: one hour after the start, or the same day."},
+         "location": {"type": "string"}, "notes": {"type": "string"},
+         "source": {"type": "string", "description": "Where it came from, in a few words: 'your screenshot', 'email from the dentist'."},
+         "sender": {"type": "string", "description": "For an email only: the sender's address."}},
+         "required": ["calendar", "title", "start", "source"]}},
+    {"name": "list_drafts",
+     "description": "The drafts waiting for your person, the events added on their own this week, and the trusted senders.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "accept_draft",
+     "description": "Add a draft to the calendar, only after your person has said yes to it.",
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "string"}, "calendar": {"type": "string", "description": "Another calendar than proposed."}},
+         "required": ["id"]}},
+    {"name": "discard_draft",
+     "description": "Throw a draft away when your person says no.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
+    {"name": "undo_draft",
+     "description": "Take an added draft's event out of the calendar again (an event added on its own also stops trusting its sender).",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
 ]
 
 
@@ -924,6 +1161,15 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "change_birthday": lambda: svc.change_birthday(agent, args.get("id"), args.get("name") or "",
                                                            args.get("date") or ""),
             "remove_birthday": lambda: svc.remove_birthday(agent, args.get("id")),
+            "propose_event": lambda: svc.propose_event(agent, args.get("calendar"), args.get("title"), args.get("start"),
+                                                       args.get("end") or "", args.get("location") or "",
+                                                       args.get("notes") or "", args.get("source") or "",
+                                                       args.get("sender") or ""),
+            "list_drafts": lambda: svc.list_drafts(agent),
+            "accept_draft": lambda: svc.accept_draft(agent, args.get("id"), args.get("calendar") or ""),
+            "discard_draft": lambda: svc.discard_draft(agent, args.get("id")),
+            "undo_draft": lambda: svc.undo_draft(agent, args.get("id")),
+            "forget_sender": lambda: svc.forget_sender(agent, args.get("address")),
         }
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
@@ -993,7 +1239,9 @@ def make_handler(svc: Service):
 def main() -> None:
     config = json.load(open(os.environ.get("CALENDAR_CONFIG", "/data/config.json")))
     dav = CalDAV(config["radicale"], config["user"], config["password"])
-    svc = Service(dav, config["agents"], log=lambda m: print(m, flush=True))
+    state = os.environ.get("CALENDAR_STATE", "")
+    drafts = Drafts(os.path.join(state, "drafts.db")) if state else Drafts()
+    svc = Service(dav, config["agents"], log=lambda m: print(m, flush=True), drafts=drafts)
     port = int(os.environ.get("CALENDAR_PORT", "8095"))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(svc))
     print(f"calendar service: {len(config['agents'])} agents, MCP on :{port}", flush=True)

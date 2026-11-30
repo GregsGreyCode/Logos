@@ -202,6 +202,8 @@ def repo(tmp_path):
     (jobs / "changes_check.py").write_text("# check\n")
     (jobs / "lists_mirror.py").write_text("# lists\n")
     (jobs / "vault_digest.py").write_text("# vault\n")
+    (jobs / "mail_calendar_state.py").write_text("print('')\n")
+    (jobs / "mail_calendar.md").write_text("Mail check.\n")
     (jobs / "changes_summary.md").write_text("Daily changes.\n")
     (jobs / "rerun_after_outage.py").write_text("print('')\n")
     (jobs / "model_watch.py").write_text("print('')\n")
@@ -861,7 +863,8 @@ network_policies:
         ep = yaml.safe_load(r.policy_path("alpha", greg).read_text())["network_policies"]["mail"]["endpoints"][0]
         assert (ep["host"], ep["port"]) == ("172.17.0.1", 8099)
         assert ep["rules"][-1] == {"allow": {"method": "tools/call", "tool": {"any": [
-            "mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread"]}}}   # read only: nothing that sends
+            "mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
+            "mail_calendar_done"]}}}   # read only: nothing that sends
         assert "## Your person's email" in r.soul_text(greg)
 
     def test_house_only_when_the_definition_asks(self, repo):
@@ -1637,3 +1640,21 @@ def test_context_with_no_window_ever_seen_keeps_the_definition(repo, tmp_path):
     r = rt(repo, FakeRunner(), env={"HOME": str(tmp_path)})
     agent = r.load("alpha")
     assert r.context_for("alpha", agent) == int(agent["model"]["context_length"])
+
+
+def test_mail_calendar_is_switched_on_per_agent_and_its_check_wakes_the_model_only_for_new_mail(tmp_path):
+    from gateway.agent_runtime import mail_calendar
+    base = {"mail": {"enabled": True, "person": "greg"}, "calendar": {"enabled": True, "person": "greg"}}
+    assert not mail_calendar(base)
+    assert mail_calendar({**base, "mail": {**base["mail"], "calendar": True}})
+    assert not mail_calendar({"mail": {"enabled": True, "person": "greg", "calendar": True}, "calendar": {"enabled": True}})
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mcs", Path(__file__).resolve().parents[2] / "infra/agent-jobs/mail_calendar_state.py")
+    mcs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mcs)
+    t = 1796050000.0
+    waiting = mcs.fingerprint({"waiting": 2, "newest": "b:9"}, t, "")
+    assert waiting.startswith("waiting up to b:9, retry")
+    assert mcs.fingerprint({"waiting": 2, "newest": "b:9"}, t + 60, waiting) == waiting          # same half hour: no rerun
+    assert mcs.fingerprint({"waiting": 0}, t + 120, waiting) == waiting                         # handled: not a change
+    assert mcs.fingerprint({"waiting": 1, "newest": "b:10"}, t + 180, waiting) != waiting       # new mail: run
