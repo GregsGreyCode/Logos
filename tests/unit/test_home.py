@@ -39,8 +39,8 @@ def test_calendar_today_asks_for_today_and_tomorrow_with_the_agents_token(monkey
         def token_for(self, name):
             return "tok-agent"
 
-        def reader_token(self, name):
-            return "tok-reader" if name == "greg" else ""
+        def reader_token(self, name, kind=""):
+            return "tok-reader" if name == "greg" and not kind else ""
 
         def service_url(self):
             return "http://svc/mcp"
@@ -80,7 +80,7 @@ def test_coming_up_asks_from_the_day_after_tomorrow_for_two_weeks(monkeypatch):
     class Host:
         def __init__(self, rt): pass
         def token_for(self, name): return "tok-agent"
-        def reader_token(self, name): return "tok-reader"
+        def reader_token(self, name, kind=""): return "" if kind else "tok-reader"
         def service_url(self): return "http://svc/mcp"
     monkeypatch.setattr(calendar_host, "CalendarHost", Host)
     monkeypatch.setattr(calendar_host, "uses_calendar", lambda d: True)
@@ -270,7 +270,7 @@ def test_tips_seen_is_a_list_of_known_screens():
 class _CalHost:
     def __init__(self, rt): pass
     def token_for(self, name): return "tok-agent"
-    def reader_token(self, name): return "tok-reader" if name in ("greg", "bere") else ""
+    def reader_token(self, name, kind=""): return "" if kind else "tok-reader" if name in ("greg", "bere") else ""
     def service_url(self): return "http://svc/mcp"
 
 
@@ -342,6 +342,7 @@ def test_calendar_endpoint_answers_once_per_range_and_keeps_it_a_minute(monkeypa
         calls.append((agent, username, start, end))
         return {"start": start, "end": end, "today": "2026-11-27", "events": [], "busy": [], "calendars": []}
     monkeypatch.setattr(home, "calendar_range", fake_range)
+    monkeypatch.setattr(home, "changeable", lambda rt, username, post=None: None)      # no editor key: as her agent may
 
     async def run():
         app = web.Application()
@@ -376,8 +377,12 @@ def test_change_arguments_are_checked_before_anything_is_sent():
     assert home.change_args("update", {"id": "personal/a.ics", "title": "Dentist", "location": ""}) == \
         {"id": "personal/a.ics", "title": "Dentist", "location": ""}
     assert home.change_args("cancel", {"id": "household/a.ics", "title": "ignored"}) == {"id": "household/a.ics"}
-    for action, body in (("add", {"calendar": "bere", "title": "x", "start": "2026-11-30"}), ("add", {"calendar": "personal", "title": " "}),
-                         ("update", {"id": "bere/a.ics", "title": "mine now"}), ("cancel", {"id": "a.ics"}), ("delete_all", {})):
+    # Whose calendar it is the calendar service checks (Greg, 30 Nov: Béré may write in Greg's); here only the shape.
+    assert home.change_args("add", {"calendar": "greg", "title": "x", "start": "2026-11-30"})["calendar"] == "greg"
+    assert home.change_args("update", {"id": "greg/a.ics", "calendar": "personal"})["calendar"] == "personal"
+    for action, body in (("add", {"calendar": "../x", "title": "x", "start": "2026-11-30"}), ("add", {"calendar": "personal", "title": " "}),
+                         ("add", {"title": "x"}), ("update", {"id": "a/../b", "calendar": "Greg's"}),
+                         ("cancel", {"id": "a.ics"}), ("delete_all", {})):
         with pytest.raises(ValueError):
             home.change_args(action, body)
 
@@ -412,7 +417,10 @@ def test_calendar_change_endpoint_refuses_without_your_own_agent_and_forgets_wha
     monkeypatch.setattr(d, "_visible_agents", visible)
     monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: object())
     done = []
-    monkeypatch.setattr(home, "calendar_change", lambda rt, agent, action, args: done.append((agent, action, args)) or {"added": {}})
+    def change(rt, agent, action, args, post=None, username=""):
+        done.append((agent, action, args))
+        return {"added": {}} if agent else {"error": "no_calendar", "message": "x"}
+    monkeypatch.setattr(home, "calendar_change", change)
 
     async def run():
         app = web.Application()
@@ -421,12 +429,39 @@ def test_calendar_change_endpoint_refuses_without_your_own_agent_and_forgets_wha
         async with TestClient(TestServer(app)) as c:
             none = await c.post("/api/v2/calendar/add", json={"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})
             agents["bere"] = {"owners": ["bere"], "definition": {"calendar": {"enabled": True, "person": "bere"}}}
-            bad = await c.post("/api/v2/calendar/add", json={"calendar": "greg", "title": "Yoga", "start": "2026-12-01"})
+            bad = await c.post("/api/v2/calendar/add", json={"calendar": "Greg's", "title": "Yoga", "start": "2026-12-01"})
             good = await c.post("/api/v2/calendar/add", json={"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})
             return none.status, bad.status, good.status, app["calendar_cache"]
     s_none, s_bad, s_good, cache = asyncio.run(run())
     assert (s_none, s_bad, s_good) == (403, 400, 200)
-    assert done == [("bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})] and cache == {}
+    assert done[-1] == ("bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"}) and cache == {}
+
+
+def test_your_own_changes_use_your_editor_key_even_in_someone_elses_calendar(monkeypatch):
+    # Greg, 30 Nov: Béré as herself may write in Greg's calendar (one household); the service decides, with her
+    # editor key, never her agent's key (her agent must ask Greg's agent through the noticeboard).
+    from gateway import calendar_host
+
+    class Host(_CalHost):
+        def reader_token(self, name, kind=""):
+            return "tok-edit-bere" if (name, kind) == ("bere", calendar_host.EDITOR) else ""
+    monkeypatch.setattr(calendar_host, "CalendarHost", Host)
+    seen = []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        seen.append((token, req["params"]["name"]))
+        if req["params"]["name"] == "list_calendars":
+            return tool({"calendars": [{"name": "personal", "access": "read and change"},
+                                       {"name": "birthdays", "access": "read and change"},
+                                       {"name": "greg", "access": "read and change"},
+                                       {"name": "sam", "access": "read only (see, never change)"}]})
+        return tool({"added": {"id": "greg/n.ics"}})
+    out = home.calendar_change(object(), "bere", "add", {"calendar": "greg", "title": "Dinner", "start": "2026-12-01 19:00"},
+                               post=post, username="bere")
+    assert out == {"added": {"id": "greg/n.ics"}} and seen[-1] == ("tok-edit-bere", "add_event")
+    assert home.changeable(object(), "bere", post=post) == ["personal", "greg"]     # birthdays: the birthday tools
+    assert home.changeable(object(), "greg", post=post) is None                     # no editor key yet: as before
 
 
 def test_calendar_switches_reach_your_own_agent_for_its_briefing(monkeypatch):

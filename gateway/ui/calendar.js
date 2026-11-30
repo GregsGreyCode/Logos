@@ -712,10 +712,11 @@ export async function calendarView(root, rest, state) {
   }
 
   // ── Add or change one ──────────────────────────────────────────────────────────────────────
-  // Only ever the calendars this person can change (theirs and Household), never someone else's.
+  // Only ever the calendars this person can change: theirs, the household's, and (Greg, 30 Nov) the own calendars of
+  // the other people in their household. The calendar service decides which; can_change says.
   function editor(e, onDay, opener) {
     if (!data || data.error) return;
-    const can = (data.can_change || []).filter((k) => CHANGEABLE_KEYS.includes(k));
+    const can = (data.can_change || []).filter((k) => k !== 'birthdays');   // birthdays: the agent's birthday tools
     if (!can.length) {                         // no agent of their own with their calendar: the words go to its chat
       if (!data.agent) { note.textContent = 'There is no agent to add it for you.'; return; }
       draftFor(data.agent, `Add an event on ${dayWords(parse(onDay || day))}: `);
@@ -730,7 +731,8 @@ export async function calendarView(root, rest, state) {
     const f = {
       title: h('input', { type: 'text', id: 'cal-f-title', maxlength: '200', required: true, value: e ? e.title : '', autocomplete: 'off' }),
       calendar: h('select', { id: 'cal-f-cal' },
-        can.map((k) => h('option', { value: k, selected: e ? e.calendar === k : k === 'personal' ? true : null }, ownerOf(k)))),
+        can.map((k) => h('option', { value: k, selected: e ? e.calendar === k : k === 'personal' ? true : null },
+          ownerOf(k, ((data.calendars || []).find((c) => c.key === k) || {}).name)))),
       allDay: h('input', { type: 'checkbox', id: 'cal-f-allday', checked: allDay0 ? true : null, disabled: e ? true : null }),
       date: h('input', { type: 'date', id: 'cal-f-date', required: true, value: startDay }),
       from: h('input', { type: 'time', id: 'cal-f-from', value: e && !e.all_day ? timeOf(e.start) : from0 }),

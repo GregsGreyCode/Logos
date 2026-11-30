@@ -2103,11 +2103,14 @@ async def handle_calendar(request: web.Request) -> web.Response:
     if key in cache and now - cache[key][0] < CALENDAR_CACHE_SECONDS:
         return web.json_response(cache[key][1])
     out = await asyncio.to_thread(home.calendar_range, runtime, name, agents[name]["definition"], user["username"], start, end)
-    # whose chat "Ask your agent" opens, and which calendars this screen may change (through that person's own agent)
-    # (only those this person has: Other is the household's alone)
+    # whose chat "Ask your agent" opens, and which calendars this screen may change: with the person's editor key,
+    # what the calendar service says (theirs, the household's and their household's people's: Greg, 30 Nov); else
+    # through that person's own agent (only those this person has: Other is the household's alone)
     have = {c.get("key") for c in out.get("calendars") or []}
-    out = {**out, "agent": name, "can_change": [k for k in home.CHANGEABLE if k in have]
-           if home.calendar_writer(agents, user["username"]) else []}
+    mine = await asyncio.to_thread(home.changeable, runtime, user["username"])
+    if mine is None:
+        mine = list(home.CHANGEABLE) if home.calendar_writer(agents, user["username"]) else []
+    out = {**out, "agent": name, "can_change": [k for k in mine if k in have]}
     if not out.get("error"):
         for k in [k for k, v in cache.items() if now - v[0] >= CALENDAR_CACHE_SECONDS]:
             cache.pop(k, None)
@@ -2116,8 +2119,9 @@ async def handle_calendar(request: web.Request) -> web.Response:
 
 
 async def handle_calendar_change(request: web.Request) -> web.Response:
-    """POST /api/v2/calendar/{action} (add, update, cancel) — a change made on the Calendar screen, through the
-    person's own agent, with exactly its rights (their calendar and Household; never a repeating event)."""
+    """POST /api/v2/calendar/{action} (add, update, cancel) — a change made on the Calendar screen with the person's
+    own editor key: their calendar, the household's and the own calendars of their household's people (Greg, 30 Nov);
+    never a repeating event. Without an editor key yet, through their own agent, with exactly its rights."""
     from gateway import home
     user = _user(request)
     action = request.match_info["action"]
@@ -2132,9 +2136,11 @@ async def handle_calendar_change(request: web.Request) -> web.Response:
     agents = await _visible_agents(request, user["username"])
     name = home.calendar_writer(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
-    if not name or runtime is None:
-        return web.json_response({"error": "no_calendar", "message": "Only your own agent can change your calendar, and you have none with one."}, status=403)
-    out = await asyncio.to_thread(home.calendar_change, runtime, name, action, args)
+    if runtime is None:
+        return web.json_response({"error": "no_calendar", "message": "The calendar could not be reached just now."}, status=503)
+    out = await asyncio.to_thread(home.calendar_change, runtime, name, action, args, None, user["username"])
+    if out.get("error") == "no_calendar":
+        return web.json_response({"error": "no_calendar", "message": "You have no calendar here to change."}, status=403)
     request.app.setdefault("calendar_cache", {}).clear()           # everyone's next look is fresh (Household is shared)
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 

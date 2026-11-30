@@ -19,7 +19,8 @@ Layout of the volume (mounted at /var/lib/radicale)::
 
 Each person sees their own calendars plus the shared Household calendar, which appears under
 their account through the symlink. Each person also sees the others' own calendars, read only,
-linked in as ``view-<name>``. No one can change another person's calendar. Agents get no
+linked in as ``view-<name>``. No one can change another person's calendar from a phone (on the
+dashboard's Calendar screen, people in one household may: see :func:`editor_calendars`). Agents get no
 account here: in story C3 they go through a Logos calendar service that checks what each one
 may see.
 
@@ -300,6 +301,7 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
 
 
 READER = "person:"          # a person's read-only key, for the dashboard's Home
+EDITOR = "edit:"            # a person's own key for changes they make themselves on the Calendar screen
 
 
 def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
@@ -326,9 +328,33 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
     return {"full": full, "read": {}, "busy": {}, "read_only": True}
 
 
+def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]],
+                     household: Optional[List[str]] = None) -> Dict[str, dict]:
+    """What a person may change themselves on the Calendar screen (Greg, 30 Nov): their own calendar, the
+    household's, and the own calendars of the other people in their household (Béré may write in Greg's).
+    Anyone outside their household stays read only. Their agent never gets this: an agent changes another
+    person's calendar only by asking that person's agent through the noticeboard, who asks its person."""
+    member = household is None or name in household
+    full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
+    if member:
+        full["household"] = {"path": "/household/calendar/", "label": "Household"}
+        full["other"] = {"path": OTHER_PATH, "label": "Other"}
+        full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
+    read = {}
+    for other in people:
+        if other == name:
+            continue
+        cal = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
+        if member and (household is None or other in household):
+            full[other] = cal
+        else:
+            read[other] = cal
+    return {"full": full, "read": read, "busy": {}}
+
+
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
                    password: str, readers: Optional[Mapping[str, str]] = None,
-                   household: Optional[List[str]] = None) -> dict:
+                   household: Optional[List[str]] = None, editors: Optional[Mapping[str, str]] = None) -> dict:
     if household is None:
         household = household_people(agents)
     out = {"radicale": f"http://{CONTAINER}:{PORT}", "user": SERVICE_USER, "password": password,
@@ -339,6 +365,10 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
         if name in people:
             out["agents"][READER + name] = {"token": token, "timezone": tz_of.get(name) or "UTC",
                                             **reader_calendars(name, people, agents, household)}
+    for name, token in sorted((editors or {}).items()):
+        if name in people:
+            out["agents"][EDITOR + name] = {"token": token, "timezone": tz_of.get(name) or "UTC",
+                                            **editor_calendars(name, people, agents, household)}
     return out
 
 
@@ -469,7 +499,8 @@ class CalendarHost:
         if not agents:
             return False
         config = json.dumps(service_config(agents, tokens, people, self._service_password,
-                                           self.reader_tokens(people), household), indent=1,
+                                           self.reader_tokens(people), household,
+                                           self.reader_tokens(people, EDITOR)), indent=1,
                             sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self._service_running() and self._service_label() == stamp:
@@ -494,17 +525,18 @@ class CalendarHost:
                 self.rt.runner.sleep(1)
         raise TimeoutError("the calendar service did not start; see: docker logs " + SERVICE)
 
-    def reader_tokens(self, people: List[str]) -> Dict[str, str]:
-        """Each person's read-only key (made on first use), kept in a 0600 file on this machine."""
+    def reader_tokens(self, people: List[str], kind: str = "") -> Dict[str, str]:
+        """Each person's read-only key (made on first use), kept in a 0600 file on this machine; with
+        ``kind=EDITOR`` their key for changes they make themselves (kept in the same file as "edit:<name>")."""
         path = readers_file(self.rt.env)
         try:
             tokens = json.loads(path.read_text())
         except (OSError, ValueError):
             tokens = {}
-        missing = [p for p in people if not tokens.get(p)]
+        missing = [p for p in people if not tokens.get(kind + p)]
         if missing:
             for p in missing:
-                tokens[p] = secrets.token_urlsafe(32)
+                tokens[kind + p] = secrets.token_urlsafe(32)
             path.parent.mkdir(parents=True, exist_ok=True)
             old = os.umask(0o077)
             try:
@@ -512,12 +544,13 @@ class CalendarHost:
             finally:
                 os.umask(old)
             path.chmod(0o600)
-        return {p: tokens[p] for p in people}
+        return {p: tokens[kind + p] for p in people}
 
-    def reader_token(self, name: str) -> str:
-        """The person's read-only key, if the calendar service knows them (Home reads with it)."""
+    def reader_token(self, name: str, kind: str = "") -> str:
+        """The person's read-only key, if the calendar service knows them (Home reads with it); with
+        ``kind=EDITOR`` their key for their own changes on the Calendar screen."""
         try:
-            return str(json.loads(readers_file(self.rt.env).read_text()).get(name) or "")
+            return str(json.loads(readers_file(self.rt.env).read_text()).get(kind + name) or "")
         except (OSError, ValueError):
             return ""
 
@@ -579,7 +612,7 @@ class CalendarHost:
             tokens = json.loads(path.read_text())
         except (OSError, ValueError):
             return
-        if tokens.pop(name, None) is not None:
+        if [tokens.pop(k, None) for k in (name, EDITOR + name)] != [None, None]:
             path.write_text(json.dumps(tokens, indent=1, sort_keys=True))
             path.chmod(0o600)
 

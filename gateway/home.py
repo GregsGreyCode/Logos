@@ -159,22 +159,40 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 
 
 # Adding, changing and cancelling from the Calendar screen (Greg, 27 Nov). The reader key changes nothing, so a
-# change goes through the person's own agent (one that is theirs alone and whose calendar is theirs): the same
-# rights their agent has when asked in chat, checked again by the calendar service (their own calendar and
-# Household only; never someone else's; never a repeating event).
+# change goes through the person's own editor key (Greg, 30 Nov): their calendar, the household's and the own
+# calendars of the other people in their household, checked again by the calendar service (never a repeating
+# event; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
 CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes"),
                  "update": ("id", "calendar", "title", "start", "end", "location", "notes"), "cancel": ("id",)}
+CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 
 def calendar_writer(agents: Mapping[str, Mapping[str, Any]], username: str) -> Optional[str]:
-    """The agent a person's calendar changes go through: theirs alone, with their own calendar; else None."""
+    """The agent a person's calendar changes go through when they have no editor key: theirs alone, with
+    their own calendar; else None."""
     for name, info in sorted(agents.items()):
         cal = (info.get("definition") or {}).get("calendar") or {}
         if (info.get("owners") or []) == [username] and cal.get("enabled") and cal.get("person") == username:
             return name
     return None
+
+
+def changeable(runtime: Any, username: str, post=None) -> Optional[List[str]]:
+    """The calendars this person may change on the Calendar screen, as the calendar service says; None when
+    they have no editor key (then: what their own agent may)."""
+    from gateway import calendar_host
+    host = calendar_host.CalendarHost(runtime)
+    token = host.reader_token(username, calendar_host.EDITOR) if username else ""
+    if not token:
+        return None
+    try:
+        cals = rpc_result((post or _post)(host.service_url(), _call("list_calendars", {}), token))
+    except Exception:
+        return []
+    return [str(c["name"]) for c in cals.get("calendars") or []
+            if c.get("access") == "read and change" and c.get("name") != "birthdays"]
 
 
 HIDDEN_FILE = "calendar-hidden.json"     # in the agent's home volume: /opt/data/calendar-hidden.json
@@ -195,22 +213,27 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, str]:
     if action not in CHANGE_TOOLS:
         raise ValueError("Unknown change.")
     args = {k: str(body[k]).strip()[:1000] for k in CHANGE_FIELDS[action] if body.get(k) is not None}
-    if action == "update" and args.get("calendar") and args["calendar"] not in CHANGEABLE:
-        raise ValueError("Events can be moved to your own calendar, Household or Other.")
-    if action == "add" and args.get("calendar") not in CHANGEABLE:
-        raise ValueError("Events can be added to your own calendar, Household or Other.")
+    # Which calendars are this person's to change is the calendar service's to say; here only the shape.
+    if action == "update" and args.get("calendar") and not CALENDAR_KEY.match(args["calendar"]):
+        raise ValueError("That is not a calendar.")
+    if action == "add" and not CALENDAR_KEY.match(args.get("calendar") or ""):
+        raise ValueError("Pick a calendar.")
     if action == "add" and not args.get("title"):
         raise ValueError("An event needs a title.")
-    if action != "add" and args.get("id", "").partition("/")[0] not in CHANGEABLE:
-        raise ValueError("Only events in your own calendar, Household or Other can be changed here.")
+    if action != "add" and not CALENDAR_KEY.match(args.get("id", "").partition("/")[0]):
+        raise ValueError("That is not an event.")
     return args
 
 
-def calendar_change(runtime: Any, agent: str, action: str, args: Mapping[str, Any], post=None) -> Dict[str, Any]:
-    """Do one change with the agent's key: what the service answered, or ``{"error", "message"}``."""
+def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mapping[str, Any], post=None,
+                    username: str = "") -> Dict[str, Any]:
+    """Do one change with the person's editor key (else their agent's): what the service answered, or
+    ``{"error", "message"}``."""
     from gateway import calendar_host
     host = calendar_host.CalendarHost(runtime)
-    token = host.token_for(agent)
+    token = host.reader_token(username, calendar_host.EDITOR) if username else ""
+    if not token and agent:
+        token = host.token_for(agent)
     if not token:
         return {"error": "no_calendar", "message": "Your agent has no calendar."}
     try:

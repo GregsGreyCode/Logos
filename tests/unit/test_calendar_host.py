@@ -139,6 +139,37 @@ def test_household_and_other_are_the_households_alone():
     assert "other" in ch.calendars_for(agents["sam"], people, agents, None)["full"]
 
 
+def test_people_may_change_their_households_calendars_themselves_but_their_agents_may_not():
+    # Greg, 30 Nov: Béré (one household with Greg) may write in Greg's calendar from the Calendar screen, with her
+    # own editor key. Sam, not in the household, may not, and no one may write in Sam's. The agents keep read only.
+    agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
+              "bere": {"display_name": "Béré's agent", "calendar": {"enabled": True, "person": "bere"}},
+              "household": {"role": "household", "owners": ["greg", "bere"], "calendar": {"enabled": True}}}
+    people = ["bere", "greg", "sam"]
+    cfg = ch.service_config(agents, {"greg": "tg", "bere": "tb", "household": "th"}, people, "pw",
+                            {"bere": "rb"}, None, {"bere": "eb", "sam": "es", "nobody": "x"})
+    bere = cfg["agents"]["edit:bere"]
+    assert bere["token"] == "eb" and "read_only" not in bere
+    assert set(bere["full"]) == {"personal", "household", "other", "birthdays", "greg"}
+    assert bere["full"]["greg"]["path"] == "/greg/personal/" and set(bere["read"]) == {"sam"}
+    sam = cfg["agents"]["edit:sam"]
+    assert set(sam["full"]) == {"personal"} and set(sam["read"]) == {"bere", "greg"}
+    assert "edit:nobody" not in cfg["agents"]
+    assert "greg" in cfg["agents"]["bere"]["read"] and "greg" not in cfg["agents"]["bere"]["full"]   # her agent: never
+    assert cfg["agents"]["person:bere"]["read_only"] is True
+
+
+def test_editor_keys_are_kept_beside_the_reader_keys_and_purged_with_them(tmp_path):
+    rt = FakeRuntime()
+    rt.env = {"XDG_CONFIG_HOME": str(tmp_path)}
+    host = ch.CalendarHost(rt)
+    readers, editors = host.reader_tokens(["bere"]), host.reader_tokens(["bere"], ch.EDITOR)
+    assert readers["bere"] != editors["bere"]
+    assert host.reader_token("bere") == readers["bere"] and host.reader_token("bere", ch.EDITOR) == editors["bere"]
+    assert host.reader_tokens(["bere"], ch.EDITOR) == editors                     # made once
+    assert oct(ch.readers_file(rt.env).stat().st_mode & 0o777) == "0o600"
+
+
 def test_birthdays_is_a_shared_pink_calendar_like_other():
     # F53: the household's Birthdays calendar, beside Household and Other
     greg = ch.calendars_for({"name": "greg", "calendar": {"enabled": True, "person": "greg"}}, ["greg"])

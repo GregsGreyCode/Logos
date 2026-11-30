@@ -481,7 +481,8 @@ class Service:
         full = self.agents[agent].get("full") or {}
         if key in (self.agents[agent].get("read") or {}):
             raise Refused(f"'{key}' is someone else's calendar: you can see it but never change it. "
-                          "Ask their agent through the noticeboard, or tell your person.")
+                          "It needs their OK first: send their agent a question through the noticeboard with "
+                          "the whole change; their agent asks them and makes it if they agree.")
         if key not in full:
             raise Refused(f"'{key}' is not a calendar you can change. Yours: {', '.join(full) or 'none'}.")
         return full[key]
