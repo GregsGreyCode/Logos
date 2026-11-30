@@ -128,7 +128,7 @@ export async function feed() {
   const between = (nb.log || []).filter((m) => (m.ts || 0) >= since && m.status !== 'open').map((m) => {
     const [label, tone] = outcome(m);
     return { id: `nb:${m.id}`, kind: 'agents', type: 'update', ts: m.ts, title: `${m.from_name} → ${m.to_name}`, text: m.text,
-      outcome: label.split(':')[0], tone, link: '#/noticeboard' };
+      outcome: label.split(':')[0], tone, link: '#/noticeboard/log' };      // its log (30 Nov)
   });
   const chats = await unreadFromAgents(agents).catch(() => []);
   const items = [...advisor, ...chats, ...brainByDay(outages(server.items || [])), ...between].sort((a, b) => b.ts - a.ts)

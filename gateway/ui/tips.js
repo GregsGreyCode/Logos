@@ -34,7 +34,7 @@ export const TIPS = {
 export function keyFor(name, rest = []) {
   if (name === 'home') return 'home';
   if (name === 'chat') return rest[0] ? 'chat' : 'agents';
-  if (name === 'noticeboard') return 'notifications';
+  if (name === 'noticeboard') return rest[0] ? null : 'notifications';      // not on its log (30 Nov)
   if (name === 'agents' && rest[0]) return 'routines';
   return null;
 }

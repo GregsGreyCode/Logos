@@ -1,5 +1,5 @@
 // Noticeboard screen: what the agents asked each other, and the requests waiting on you.
-import { h, icon, ICONS, api, getJSON, when, none, loading, reveal } from './util.js';
+import { h, icon, ICONS, api, getJSON, when, none, loading, reveal, subpage } from './util.js';
 import { peek, keep } from './cache.js';
 
 const KIND = { fyi: 'FYI', question: 'Question', shared_change: 'Shared change', reminder: 'Reminder' };
@@ -224,7 +224,7 @@ function feedRow(i, TYPES, onOpen) {
   const second = [i.outcome, source && source !== i.title ? source : '', detail].filter(Boolean).join(' · ');
   // A tap opens it in place (the whole text, and a way to go to it) and marks it read (Greg, 22 Nov).
   const go = i.link ? h('a', { href: i.link, class: 'btn small feed-go' }, i.kind === 'chat' ? 'Open the chat' : i.kind === 'brain' ? 'Open the page'
-    : i.kind === 'agents' ? 'Open the noticeboard' : i.kind === 'logos-update' ? 'Update' : 'Open') : null;
+    : i.kind === 'agents' ? 'Open the log' : i.kind === 'logos-update' ? 'Update' : 'Open') : null;
   const row = h('div', { class: `feed-item type-${type} kind-${i.kind}${i.fresh ? ' fresh' : ''}${i.kind === 'ai' ? (i.up ? ' up' : ' down') : ''}`,
     role: 'button', tabindex: '0', 'aria-expanded': 'false' },
     h('span', { class: 'feed-dot', 'aria-hidden': 'true' }),
@@ -244,7 +244,94 @@ function feedRow(i, TYPES, onOpen) {
   return row;
 }
 
+// The log between the agents (Greg, 30 Nov): everything your agents sent or received (/api/v2/noticeboard "log", answers
+// folded into the requests they answer), newest first, by day. Each row: who to whom, what kind, how it ended and the
+// answer; a long text is one line until clicked, as a request on Home. Chips show one agent's messages only.
+const dayLabel = (ts) => {
+  const d = new Date(ts * 1000), today = new Date();
+  const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
+  return days < 7 ? dayWord(ts) : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long' });
+};
+function logRow(m) {
+  const [label, tone] = outcome(m);
+  const status = label.split(':')[0];
+  const toggle = h('button', { type: 'button', class: 'req-toggle', 'aria-expanded': 'false', title: `Message ${m.id}` },
+    h('span', { class: `dot ${m.from}`, 'aria-hidden': 'true' }),
+    h('strong', { class: 'nb-who' }, m.from_name, h('span', { class: 'nb-arrow', 'aria-hidden': 'true' }, ' → '), h('span', { class: 'sr' }, ' to '),
+      h('span', { class: `dot ${m.to}`, 'aria-hidden': 'true' }), m.to_name),
+    h('span', { class: 'req-kind' }, KIND[m.kind] || m.kind),
+    h('span', { class: 'when' }, `${hhmm(m.ts)}${m.urgent ? ' · urgent' : ''}`),
+    h('span', { class: 'req-chev', 'aria-hidden': 'true' }, '›'));
+  const el = h('div', { class: 'card req nb-log-row' }, toggle,
+    h('div', { class: 'card-text' }, m.text),
+    h('div', { class: 'nb-outcome' }, h('span', { class: `nb-status ${tone}` }, status),
+      m.answer ? h('span', { class: 'nb-answer' }, m.answer) : null),
+    h('div', { class: 'req-body' }, h('span', { class: 'when' },
+      new Date(m.ts * 1000).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }),
+      m.status === 'open' && m.expires_at ? ` · expires ${when(m.expires_at).toLowerCase()}` : '')));
+  const setOpen = (v) => { el.classList.toggle('open', v); toggle.setAttribute('aria-expanded', String(v)); };
+  toggle.addEventListener('click', () => setOpen(!el.classList.contains('open')));
+  el.addEventListener('click', (e) => { if (!e.target.closest('button') && !el.classList.contains('open')) setOpen(true); });
+  return el;
+}
+
+async function logView(root, state) {
+  const head = subpage({ title: 'Between the agents', back: '#/noticeboard', backLabel: 'Notifications' });
+  let filter = null, log = null, shown = false;
+  const chips = h('div', { class: 'void-filters nb-filters', role: 'group', 'aria-label': 'Show one agent' });
+  const list = h('div', { class: 'feed-days' }, loading('rows', 6));
+  const error = h('div', { class: 'notice', hidden: true });
+  function draw() {
+    // An agent chip for each agent in the log, yours first
+    const agents = new Map();
+    for (const m of log) {
+      for (const [id, name, mine] of [[m.from, m.from_name, m.from_mine], [m.to, m.to_name, m.to_mine]]) {
+        if (!agents.has(id)) agents.set(id, { id, name, mine, n: 0 });
+        agents.get(id).n += 1;
+      }
+    }
+    if (filter && !agents.has(filter)) filter = null;
+    const pick = (id) => { filter = id; draw(); };
+    const chip = (id, label, n, dot) => h('button', { type: 'button', class: `chip${filter === id ? ' on' : ''}`, 'aria-pressed': String(filter === id), onclick: () => pick(id) },
+      dot ? h('span', { class: `dot ${id}`, 'aria-hidden': 'true' }) : null, label, h('span', { class: 'void-filter-n' }, String(n)));
+    const sorted = [...agents.values()].sort((a, b) => (b.mine - a.mine) || a.name.localeCompare(b.name));
+    chips.replaceChildren(...(sorted.length > 1 ? [chip(null, 'All', log.length, false), ...sorted.map((a) => chip(a.id, a.name, a.n, true))] : []));
+    const rows = filter ? log.filter((m) => m.from === filter || m.to === filter) : log;
+    const groups = [];
+    for (const m of rows) {
+      const d = dayLabel(m.ts);
+      if (!groups.length || groups[groups.length - 1][0] !== d) groups.push([d, []]);
+      groups[groups.length - 1][1].push(m);
+    }
+    if (!shown) { shown = true; reveal(list); }
+    list.replaceChildren(...(groups.length ? groups.map(([d, ms]) => h('section', { 'aria-label': d },
+      h('h2', { class: 'label' }, d), h('div', { class: 'cards' }, ...ms.map(logRow))))
+      : [none('Nothing between the agents yet.')]));
+  }
+  async function load() {
+    try {
+      const d = await getJSON('/api/v2/noticeboard');
+      if (!root.isConnected) return;
+      log = d.log || [];
+      keep('nb-log', log);
+      error.hidden = true;
+      draw();
+    } catch (e) {
+      error.hidden = false;
+      error.textContent = 'Could not load the log just now.';
+    }
+  }
+  root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head,
+    h('p', { class: 'when' }, 'Everything your agents sent each other or received, and how it ended.'), error, chips, list));
+  if (state) state.refresh = load;                    // pulling down (app.js)
+  const kept = peek('nb-log');
+  if (kept && Array.isArray(kept.v)) { log = kept.v; draw(); }
+  await load();
+  return null;
+}
+
 export async function noticeboardView(root, rest, state) {
+  if (rest[0] === 'log') return logView(root, state);
   const { feed, markRead, markAllRead, countNew, TYPES, urgent } = await import('./notify.js');
   const opened = new Set();                 // read during this visit (kept new-looking until the server agrees)
   const readOne = async (i) => { opened.add(i.id); await markRead(i); countNew().then(setBadge).catch(() => {}); };
@@ -309,7 +396,8 @@ export async function noticeboardView(root, rest, state) {
   root.replaceChildren(h('div', { class: 'page notifications' },
     // A title like every screen's on a desktop (Greg, 23 Nov), with Mark all read in it; the phone's top bar names it.
     h('header', { class: 'page-band' }, h('h1', {}, 'Notifications'), allRead),
-    error, h('div', { class: 'feed-head' }, caught), waitSec, days));
+    // The whole log between the agents, its own page (Greg, 30 Nov)
+    error, h('div', { class: 'feed-head' }, caught, h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Between the agents ›')), waitSec, days));
   if (state) state.refresh = load;                    // pulling down (app.js)
   const kept = peek('feed');
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);

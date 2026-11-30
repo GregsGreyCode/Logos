@@ -1863,6 +1863,27 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .notifications .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .notifications .feed-head:has(> [hidden]:only-child) { display: none; }
 .feed-allread { font-size: var(--t-sm); margin-left: auto; }
+/* The log between the agents (noticeboard.js logView, Greg 30 Nov): rows fold to one line, as a request on Home. */
+.nb-log-link { font-size: var(--t-sm); margin-left: auto; text-decoration: none; white-space: nowrap; }
+.nb-log { display: flex; flex-direction: column; gap: 12px; }
+.nb-log .cards { display: flex; flex-direction: column; gap: 8px; }
+.nb-log-row { gap: 6px; padding: 10px 14px; cursor: pointer; }
+.nb-log-row.open { cursor: default; }
+.nb-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nb-arrow { color: var(--muted); font-weight: 400; }
+.nb-log-row.open .req-toggle { flex-wrap: wrap; }
+.nb-log-row.open .nb-who { white-space: normal; flex-wrap: wrap; }
+.nb-outcome { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--t-sm); }
+.nb-status { flex: none; font-weight: 600; color: var(--muted); }
+.nb-status.good { color: var(--ok); } .nb-status.bad { color: var(--bad); } .nb-status.wait { color: var(--warn-ink); }
+.nb-answer { min-width: 0; color: var(--ink); }
+.nb-log-row:not(.open) .nb-answer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-log-row.open .card-text, .nb-log-row.open .nb-answer { overflow-wrap: anywhere; }
+.nb-filters .dot { width: 8px; height: 8px; }
+@media (max-width: 599px) {
+  .nb-log-row .req-kind { display: none; }          /* a phone: who and when on the line; the kind once it is opened */
+  .nb-log-row.open .req-kind { display: inline; }
+}
 /* Home drawn from the last visit: a little dim, with a light passing along its top, until fresh data is in. */
 .home-widgets { transition: opacity .45s ease; }
 .home-widgets.stale { opacity: .72; }
