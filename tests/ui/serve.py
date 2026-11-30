@@ -237,7 +237,28 @@ UPDATES = {
            'status': {'state': 'problems', 'before': '2222222bbbb', 'after': '3333333cccc', 'started': _iso(minutes=4), 'finished': _iso(minutes=2), 'steps': _STEPS},
            'plan': {'before': '3333333cccc', 'after': '3333333cccc', 'commits': [], 'changed': 0, 'plan': {}, 'steps': [], 'running': ['household']}},
 }
+# Going back (30 Nov): 1111111aaaa may be gone back to; 0000000cccc is before a bigger change (a migration).
+_BACK = {'1111111aaaa': {'ok': True},
+         '0000000cccc': {'ok': False, 'reason': "Can't go back past a bigger change: a database change in gateway/house_service.py",
+                         'reasons': ['a database change in gateway/house_service.py', 'a stored format changes (version in gateway/local_cost.py)']}}
+for _k in ('current', 'done', 'waiting'):
+    UPDATES[_k]['back'] = dict(_BACK)
+UPDATES['problems']['back'] = {**_BACK, '2222222bbbb': {'ok': True}}
+UPDATES['problems-major'] = {**UPDATES['problems'], 'back': {**_BACK, '2222222bbbb': {
+    'ok': False, 'reason': "Can't go back past a bigger change: Logos 1.x to 2.x", 'reasons': ['Logos 1.x to 2.x']}}}
+BACK_PLANS = {
+  '1111111aaaa': {'before': '2222222bbbb', 'after': '1111111aaaa', 'backwards': True, 'guard': [], 'changed': 3,
+                  'commits': [{'sha': 'b0b0b0b', 'subject': 'Undo: Lists board: drag a list', 'title': 'Lists board: drag a list', 'undo': True},
+                              {'sha': 'c1c1c1c', 'subject': 'Undo: fix: calendar colours', 'title': 'Calendar colours', 'undo': True}],
+                  'plan': {'package': False, 'image': False, 'units': False, 'dashboard': True, 'agents': ['household']},
+                  'steps': ['Restart the dashboard (a few seconds)'], 'running': ['household']},
+  '2222222bbbb': {'before': '3333333cccc', 'after': '2222222bbbb', 'backwards': True, 'guard': [], 'changed': 1,
+                  'commits': [{'sha': 'd2d2d2d', 'subject': 'Undo: Chat: reply to a photo', 'title': 'Chat: reply to a photo', 'undo': True}],
+                  'plan': {'package': False, 'image': False, 'units': False, 'dashboard': True, 'agents': []},
+                  'steps': ['Restart the dashboard (a few seconds)'], 'running': ['household']},
+}
 UPDATES_STATE = ['current']
+UPDATES_POSTS = []         # what the screen asked for: {} for Update now, {"to": ...} for Go back
 EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.path.join(HERE, 'extra.json')) else {}
 EXTRA.pop('/api/v2/updates', None)      # UPDATES above
 # The daily question's next run is always tomorrow at 10:00, whatever day the checks run (a fixed date
@@ -312,7 +333,12 @@ class H(http.server.BaseHTTPRequestHandler):
             global LISTS
             if 'reset=1' in self.path: LISTS = _lists_start()
             return self.send(200, json.dumps(LISTS).encode(), 'application/json')
-        if p.startswith('/__updates/'): UPDATES_STATE[0] = p.rsplit('/', 1)[1]; return self.send(200, b'{}', 'application/json')
+        if p == '/__updates_posts': return self.send(200, json.dumps(UPDATES_POSTS).encode(), 'application/json')
+        if p.startswith('/__updates/'): UPDATES_STATE[0] = p.rsplit('/', 1)[1]; UPDATES_POSTS.clear(); return self.send(200, b'{}', 'application/json')
+        if p == '/api/v2/updates/back':
+            to = (re.search(r'[?&]to=([0-9a-f]+)', self.path) or [None, ''])[1]
+            out = BACK_PLANS.get(to) or {'refused': (_BACK.get(to) or {}).get('reason') or 'That is not an earlier version of what is running.'}
+            return self.send(200, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/updates':
             d = dict(UPDATES[UPDATES_STATE[0]])
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
@@ -337,7 +363,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/auth/invite/check' and body.get('token') != 'GOODTOKEN': return self.send(410, json.dumps({'error': 'invite_unusable', 'message': 'This invitation link cannot be used.'}).encode(), 'application/json')
         if p.startswith('/api/v2/lists/'):
             code, out = lists_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
-        if p == '/api/v2/updates': UPDATES_STATE[0] = 'running'; return self.send(200, b'{"started": true}', 'application/json')
+        if p == '/api/v2/updates':
+            UPDATES_POSTS.append(body)
+            if body.get('to') and body['to'] not in BACK_PLANS:
+                return self.send(409, json.dumps({'error': "Can't go back past a bigger change: a database change"}).encode(), 'application/json')
+            UPDATES_STATE[0] = 'running'; return self.send(200, b'{"started": true}', 'application/json')
         if p in PEOPLE_POST: code, out = PEOPLE_POST[p]; return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.endswith('/settings/apply'):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Greg's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')

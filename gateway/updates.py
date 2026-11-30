@@ -6,6 +6,11 @@ progress the script writes to ``~/.logos/deploy-status.json`` and its output in
 ``~/.logos/deploy-output.txt``.
 
 Admins only: an update restarts agents and runs code from the repository.
+
+Going back (30 Nov): each recent update, and the version before a problem update, can be gone
+back to with ``logos-deploy --to <commit>``, but never past a bigger change (a migration, a new
+data format, a new major version: gateway/rollback_guard.py). The screen hides the button and
+says why; the POST refuses it too, and so does logos-deploy itself.
 """
 from __future__ import annotations
 
@@ -13,6 +18,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -102,35 +108,116 @@ def with_titles(plan: Dict[str, Any]) -> Dict[str, Any]:
     """Each commit also as a person would say it (``title``), for the Updates screen."""
     for c in plan.get("commits") or []:
         if isinstance(c, dict) and "title" not in c:
-            c["title"] = clean_title(c.get("subject"))
+            subject = str(c.get("subject") or "")
+            if subject.startswith("Undo: "):                # going back: the change being taken off
+                c["undo"] = True
+                subject = subject[len("Undo: "):]
+            c["title"] = clean_title(subject)
     return plan
 
 
-def check_plan() -> Dict[str, Any]:
-    """Run ``logos-deploy --plan-json`` (fetches origin, changes nothing)."""
+def check_plan(to: Optional[str] = None) -> Dict[str, Any]:
+    """Run ``logos-deploy --plan-json [--to <commit>]`` (fetches origin, changes nothing)."""
     try:
-        r = _run([sys.executable, str(SCRIPT), "--plan-json"], timeout=90)
+        r = _run([sys.executable, str(SCRIPT), "--plan-json", *(["--to", to] if to else [])], timeout=90)
         return with_titles(json.loads(r.stdout.strip().splitlines()[-1]))
     except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
         return {"refused": f"Could not check for updates: {e}"}
 
 
-def start_argv() -> List[str]:
+#: What "Go back" may name: a commit id, as the history lists them (7 to 40 hex characters).
+COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def _git_ok(*args: str) -> bool:
+    try:
+        return _run(["git", *args], timeout=20).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def running_commit() -> str:
+    try:
+        return _run(["git", "rev-parse", "HEAD"], timeout=10).stdout.strip()
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def back_option(target: str, running: str, cache: Optional[Dict[Any, Any]] = None) -> Optional[Dict[str, Any]]:
+    """Can this machine go back to ``target``? None when it is not an earlier version of the running one
+    (or not a commit here); else ``{"ok": True}`` or ``{"ok": False, "reason": "Can't go back past a
+    bigger change: ...", "reasons": [...]}``. Remembered per (running, target): git history does not change."""
+    if not target or not running or not COMMIT.match(target) or running.startswith(target):
+        return None
+    key = (running, target)
+    if cache is not None and key in cache:
+        return cache[key]
+    from gateway import rollback_guard
+    out: Optional[Dict[str, Any]] = None
+    if _git_ok("merge-base", "--is-ancestor", target, running):
+        try:
+            found = rollback_guard.reasons(REPO, target, running)
+        except RuntimeError as e:
+            found = [f"could not compare the versions ({e})"]
+        out = {"ok": not found, **({"reason": rollback_guard.summary(found), "reasons": found} if found else {})}
+    if cache is not None:
+        cache[key] = out
+    return out
+
+
+def back_options(history: List[Dict[str, Any]], status: Optional[Dict[str, Any]],
+                 cache: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
+    """{commit: back_option} for each version the screen offers: what each recent update installed,
+    and what the last update started from."""
+    running = running_commit()
+    out: Dict[str, Any] = {}
+    targets = [r.get("after") for r in history] + [(status or {}).get("before")]
+    for t in targets:
+        if isinstance(t, str) and t not in out:
+            opt = back_option(t, running, cache)
+            if opt is not None:
+                out[t] = opt
+    return out
+
+
+def start_argv(to: Optional[str] = None) -> List[str]:
     """The transient unit that runs the update, outliving a restart of this service."""
     return ["systemd-run", "--user", f"--unit={UNIT}", "--collect", "--quiet",
             f"--working-directory={REPO}",
             f"--setenv=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}",
             "--setenv=PYTHONUNBUFFERED=1",
             f"--property=StandardOutput=truncate:{OUTPUT}", "--property=StandardError=inherit",
-            sys.executable, str(SCRIPT), "--yes"]
+            sys.executable, str(SCRIPT), "--yes", *(["--to", to] if to else [])]
 
 
-def start() -> Optional[str]:
-    """Start the update. Returns an error message, or None when it started."""
+def back_plan(to: str) -> Dict[str, Any]:
+    """The plan for going back to ``to``, or ``{"refused": why}``: not a commit, not earlier than the
+    running version, or past a bigger change. The confirm sheet shows it; the POST checks it again."""
+    if not COMMIT.match(to or ""):
+        return {"refused": "That is not a version Logos knows."}
+    plan = check_plan(to)
+    if plan.get("refused"):
+        return plan
+    if not plan.get("backwards") or not plan.get("commits"):
+        return {"refused": "That is not an earlier version of what is running."}
+    if plan.get("guard"):
+        from gateway import rollback_guard
+        return {"refused": rollback_guard.summary(plan["guard"]), "guard": plan["guard"]}
+    return plan
+
+
+def start(to: Optional[str] = None) -> Optional[str]:
+    """Start the update (or, with ``to``, go back to that commit). Returns an error message, or None
+    when it started."""
     if unit_active():
         return "An update is already running."
+    if to:
+        plan = back_plan(to)
+        if plan.get("refused"):
+            return plan["refused"]
+        to = plan["after"]                               # the full commit id, as checked
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    r = _run(start_argv(), timeout=20)
+    r = _run(start_argv(to), timeout=20)
     if r.returncode != 0:
         return (r.stderr or r.stdout or "systemd-run failed").strip()
     return None
@@ -157,18 +244,42 @@ async def handle_get(request: web.Request) -> web.Response:
             cached = (loop.time(), await asyncio.to_thread(check_plan))
             request.app["updates_plan"] = cached
         out["plan"] = cached[1]
+        cache = request.app.setdefault("updates_back", {})
+        out["back"] = await asyncio.to_thread(back_options, out["history"], out["status"], cache)
     return web.json_response(out)
 
 
-async def handle_start(request: web.Request) -> web.Response:
-    """POST /api/v2/updates — start the update in the background."""
+async def handle_back(request: web.Request) -> web.Response:
+    """GET /api/v2/updates/back?to=<commit> — what going back there would undo and restart (the confirm
+    sheet), or why it cannot."""
     if not _admin(request):
         return web.json_response({"error": "forbidden"}, status=403)
-    error = await asyncio.to_thread(start)
+    if await asyncio.to_thread(unit_active):
+        return web.json_response({"refused": "An update is already running."})
+    plan = await asyncio.to_thread(back_plan, request.query.get("to", ""))
+    return web.json_response(with_titles(plan))
+
+
+async def handle_start(request: web.Request) -> web.Response:
+    """POST /api/v2/updates — start the update in the background; with ``{"to": "<commit>"}``, go back
+    to that earlier version (refused past a bigger change)."""
+    if not _admin(request):
+        return web.json_response({"error": "forbidden"}, status=403)
+    to = None
+    if request.can_read_body:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        to = body.get("to") if isinstance(body, dict) else None
+        if to is not None and not isinstance(to, str):
+            return web.json_response({"error": "That is not a version Logos knows."}, status=400)
+    error = await asyncio.to_thread(start, to or None)
     if error:
         return web.json_response({"error": error}, status=409)
     request.app.pop("updates_plan", None)
-    logger.info("updates: started by %s", (request.get("current_user") or {}).get("username"))
+    logger.info("updates: %s by %s", f"going back to {to}" if to else "started",
+                (request.get("current_user") or {}).get("username"))
     return web.json_response({"started": True})
 
 
@@ -211,4 +322,5 @@ def reminder(app: web.Application) -> Optional[Dict[str, Any]]:
 def register(app: web.Application) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/updates", handle_get)
+    app.router.add_get("/api/v2/updates/back", handle_back)
     app.router.add_post("/api/v2/updates", require_csrf(handle_start))

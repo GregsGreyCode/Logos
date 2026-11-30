@@ -85,6 +85,9 @@ Record a decision that is hard to reverse as an ADR in `docs/adr/`.
   ```
 
   Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`.
+- A change that alters stored data in a way older code cannot read (a migration, a new file
+  format, a one-way clean-up) gets `[no-rollback]` in its commit message, so the Updates screen
+  never offers to go back past it. Most are caught anyway; see [docs/updates.md](docs/updates.md).
 - In the description say what changed, why, and how you checked it. Call out anything that
   affects security (sandbox policy, auth, secrets, network exposure).
 

@@ -11,6 +11,10 @@ Usage:
                                     rollback (or a step forward). <ref> is a commit, a
                                     deploy-* tag, or "previous" (where the last deploy started)
   scripts/logos-deploy --history    list the recent deploys and their tags
+  scripts/logos-deploy --to <ref> --past-major
+                                    go back even past a bigger change (a migration, a new data
+                                    format, a new major version; see gateway/rollback_guard.py and
+                                    docs/updates.md). The dashboard never does this.
 
 The dashboard's "Update now" button runs `--yes` as its own systemd user unit
 (logos-deploy), so the deploy carries on while it restarts the dashboard. Progress is
@@ -42,6 +46,8 @@ Steps:
 Each deploy is logged to ~/.logos/deploy.log with the commit before and after, and the commit
 it deployed gets a local tag deploy-YYYYMMDD-HHMMSS (this machine only; the deploy key cannot
 push). To go back: `--to previous` or `--to <tag>`, which restarts what that step changes.
+Going back is refused across a bigger change (gateway/rollback_guard.py): the older code could not
+read data the newer one has already changed.
 The next plain deploy moves forward to the newest v2 again, so a lasting undo is still a
 revert PR into v2.
 """
@@ -197,6 +203,14 @@ def resolve_target(to):
     return sha
 
 
+def rollback_guard():
+    """gateway/rollback_guard.py, loaded by path like runtime()."""
+    spec = importlib.util.spec_from_file_location("logos_rollback_guard", REPO / "gateway" / "rollback_guard.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def prepare(rt, to=None):
     """Fetch and work out the plan. Raises Refused when this checkout cannot be deployed.
 
@@ -217,6 +231,8 @@ def prepare(rt, to=None):
         raise Refused(f"Local {BRANCH} has commits that origin/{BRANCH} does not; not updating.")
     backwards = before != after and subprocess.run(
         ["git", "merge-base", "--is-ancestor", after, before], cwd=REPO).returncode == 0
+    # Going back past a bigger change (a migration, a new data format): why not, [] when it is fine.
+    guard = rollback_guard().reasons(REPO, after, before) if backwards else []
     running = running_agents(rt)
     commits, changed = [], []
     if before != after:
@@ -231,7 +247,7 @@ def prepare(rt, to=None):
     p = plan(changed, running)
     return {"before": before, "after": after, "commits": commits, "changed": len(changed),
             "plan": p, "steps": describe(p) if commits else [], "running": running,
-            "keep": keep, "clear": clear}
+            "keep": keep, "clear": clear, "backwards": backwards, "guard": guard}
 
 
 def _is_definition(path: str) -> bool:
@@ -436,7 +452,7 @@ def deploy(info, progress=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    for flag in ("--dry-run", "--yes", "--check", "--plan-json", "--history"):
+    for flag in ("--dry-run", "--yes", "--check", "--plan-json", "--history", "--past-major"):
         ap.add_argument(flag, action="store_true")
     ap.add_argument("--to", metavar="REF", help='a commit of the branch, a deploy-* tag, or "previous"')
     args = ap.parse_args(argv)
@@ -482,6 +498,14 @@ def main(argv=None):
     for s in info["steps"]:
         print(f"  - {s}")
     print(f"  Agents running here: {', '.join(info['running']) or 'none'}", flush=True)
+    if info.get("guard") and not args.past_major:
+        msg = (f"Not going back to {info['after'][:7]}: that is before a bigger change:\n  "
+               + "\n  ".join(info["guard"]) + "\n(--past-major goes back anyway; read docs/updates.md first.)")
+        if args.dry_run:
+            print("\n" + msg); return 0
+        if args.yes:
+            write_status(state="failed", finished=now(), error=f"Not going back to {info['after'][:7]}: {info['guard'][0]}")
+        sys.exit("\n" + msg)
     if args.dry_run:
         return 0
     if not args.yes and input("\nDeploy? [y/N] ").strip().lower() not in ("y", "yes"):
