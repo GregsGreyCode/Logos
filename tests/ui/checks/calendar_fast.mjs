@@ -82,7 +82,9 @@ const box = (page, sel) => page.locator(sel).first().boundingBox();
     ok(!(await page.locator('.cal-side').innerText()).includes('Dentist'), '(the old copy, without the newest event)');
     await page.locator('.cal-side .cal-event').first().tap(); await page.waitForTimeout(100);
     ok(await page.locator('.cal-panel').isVisible(), 'an event opened while the fresh copy comes');
-    await page.waitForTimeout(2200);
+    // Until the fresh copy is drawn (the slow server answers one call at a time, so on a month's last day, with the step
+    // to the next month, that is two answers in a row), then the checks; at most 8 s.
+    await page.waitForFunction(() => (document.querySelector('.cal-side') || {}).innerText?.includes('Dentist'), null, { timeout: 8000 }).catch(() => {});
     ok(calls.length > before, 'the fresh copy was asked for');
     ok(await page.locator('.cal-panel').isVisible(), 'the open event stays open through the update');
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);

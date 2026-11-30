@@ -33,7 +33,7 @@ export const DATA = {
   energy: { state: 'ok', summary: 'Home Assistant', at: now, power_w: 412, energy_kwh: 6.8, cost: 1.71,
     ups: { battery: 100, status: 'Online', on_battery: false, minutes: 52 } },
   network: { state: 'ok', summary: 'Speedtest Tracker', at: now, down: 512, up: 96, ping: 9, tested: '2026-11-23 07:00:00' },
-  cameras: { state: 'ok', summary: '2 cameras', at: now, items: [{ name: 'front_door', label: 'person', at: now - 3600 }, { name: 'hallway', label: '', at: null }] },
+  cameras: { state: 'ok', summary: '2 cameras', at: now, items: [{ name: 'front_door', label: 'person', at: Math.max(now - 3600, new Date().setHours(0, 1, 0, 0) / 1000) }, { name: 'hallway', label: '', at: null }] },
   agents: { state: 'ok', summary: 'AI computer on', at: now, model_up: true, items: [
     { agent: 'greg', name: "Greg's agent", ready: true, messages: 6, last: now - 1800, total: 120 },
     { agent: 'household', name: 'Household agent', ready: true, messages: 0, last: now - 86400 * 2, total: 40 },
