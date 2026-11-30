@@ -181,7 +181,8 @@ def test_find_free_time_skips_everyones_busy_times(svc):
 def test_rpc(svc):
     tools = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert {t["name"] for t in tools} == {"list_calendars", "list_events", "add_event", "update_event",
-                                          "cancel_event", "find_free_time"}
+                                          "cancel_event", "find_free_time",
+                                          "add_birthday", "change_birthday", "remove_birthday"}
     bad = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                       "params": {"name": "add_event", "arguments": {"calendar": "work", "title": "x",
                                                                                      "start": "2026-11-21"}}})
@@ -373,3 +374,127 @@ def test_caldav_version_and_items():
     assert dav.version("/p/") == ""
     assert dav.items("/p/", NOW, NOW + dt.timedelta(days=1)) == [("a@b.ics", "BEGIN:VCALENDAR")]
     assert "expand" not in sent[-1][1] and "time-range" in sent[-1][1]
+
+
+# ── birthdays (F53): the only repeating events an agent may add or change, checked by their marker ──
+
+BDAY = {"path": "/household/birthdays/", "label": "Birthdays"}
+
+
+@pytest.fixture
+def bsvc():
+    dav = FakeDAV()
+    dav.cals["/household/birthdays/"] = {}
+    a = agents()
+    a["greg"]["full"]["birthdays"] = dict(BDAY)
+    a["household"]["full"]["birthdays"] = dict(BDAY)
+    a["sam"] = {"token": "ts", "timezone": "Europe/London", "busy": {},
+                "full": {"personal": {"path": "/greg/personal/", "label": "Sam's own"}}}     # not in the household
+    return cs.Service(dav, a, log=lambda m: None, clock=lambda: NOW)
+
+
+def test_a_birthday_is_a_yearly_all_day_event_with_the_marker(bsvc):
+    added = bsvc.add_birthday("greg", "Sam", "1990-12-03")["added"]
+    assert added["id"].startswith("birthdays/") and added["date"] == "1990-12-03" and added["name"] == "Sam"
+    ics = bsvc.dav.cals["/household/birthdays/"][added["id"].partition("/")[2].replace("@", "%40")][0]
+    assert "RRULE:FREQ=YEARLY" in ics and "X-LOGOS-BIRTHDAY:Sam" in ics and "TRANSP:TRANSPARENT" in ics
+    assert "DTSTART;VALUE=DATE:19901203" in ics
+    for year in ("2026", "2027"):
+        out = bsvc.list_events("greg", f"{year}-12-03")["events"]
+        assert [(e["title"], e["all_day"], e["repeats"], e.get("birthday")) for e in out] == [
+            ("Sam's birthday", True, True, "Sam")]
+    # The household agent sees it, and it never makes anyone busy
+    assert bsvc.list_events("household", "2026-12-03")["busy"] == []
+
+
+def test_without_a_year_and_on_29_february(bsvc):
+    assert bsvc.add_birthday("greg", "Alex", "06-02")["added"]["date"] == "06-02"
+    assert [e["title"] for e in bsvc.list_events("greg", "2027-06-02")["events"]] == ["Alex's birthday"]
+    bsvc.add_birthday("greg", "Robin", "--02-29")
+    assert [e["title"] for e in bsvc.list_events("greg", "2027-02-28")["events"]] == ["Robin's birthday"]
+    assert [e["title"] for e in bsvc.list_events("greg", "2028-02-29")["events"]] == ["Robin's birthday"]
+    assert bsvc.list_events("greg", "2028-02-28")["events"] == []
+
+
+def test_birthday_input_is_checked(bsvc):
+    for name, date in (("", "1990-12-03"), ("Sam", "3 December"), ("Sam", "1990-02-30"), ("Sam", "13-01"),
+                       ("Sam", "1800-01-01")):
+        with pytest.raises(cs.Refused):
+            bsvc.add_birthday("greg", name, date)
+    # A name cannot carry iCalendar of its own: it is one plain line
+    bsvc.add_birthday("greg", "Sam\r\nRRULE:FREQ=DAILY;X", "12-03")
+    ics = next(iter(bsvc.dav.cals["/household/birthdays/"].values()))[0]
+    assert [ln for ln in ics.split("\r\n") if ln.startswith("RRULE")] == ["RRULE:FREQ=YEARLY"]
+
+
+def test_one_birthday_per_person(bsvc):
+    bsvc.add_birthday("greg", "Sam", "12-03")
+    with pytest.raises(cs.Refused, match="already there"):
+        bsvc.add_birthday("household", "sam", "1990-12-04")
+
+
+def test_change_and_remove_a_birthday(bsvc):
+    bid = bsvc.add_birthday("greg", "Sam", "1990-12-03")["added"]["id"]
+    changed = bsvc.change_birthday("household", bid, date="12-04")["changed"]       # either agent of the household
+    assert changed == {"id": bid, "name": "Sam", "date": "12-04", "repeats": "every year"}
+    assert [e["title"] for e in bsvc.list_events("greg", "2026-12-04")["events"]] == ["Sam's birthday"]
+    assert bsvc.change_birthday("greg", bid, name="Samuel")["changed"]["date"] == "12-04"     # the date kept
+    assert [e["birthday"] for e in bsvc.list_events("greg", "2027-12-04")["events"]] == ["Samuel"]
+    assert bsvc.remove_birthday("greg", bid)["removed"] == {"id": bid, "name": "Samuel"}
+    assert bsvc.list_events("greg", "2026-12-04")["events"] == []
+
+
+def test_the_server_checks_the_marker_not_the_agent(bsvc):
+    # A yearly event made on a phone (no marker) is not a birthday these tools may change
+    bsvc.dav.put("/household/birthdays/phone.ics", vcal(
+        "UID:phone\r\nDTSTART;VALUE=DATE:20001020\r\nDTEND;VALUE=DATE:20001021\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Jo\r\n"))
+    for change in (lambda: bsvc.change_birthday("greg", "birthdays/phone.ics", date="10-21"),
+                   lambda: bsvc.remove_birthday("greg", "birthdays/phone.ics")):
+        with pytest.raises(cs.Refused, match="not a birthday"):
+            change()
+    # A weekly event carrying the marker is not one either
+    bsvc.dav.put("/household/birthdays/weekly.ics", vcal(
+        "UID:w\r\nDTSTART;VALUE=DATE:20261020\r\nDTEND;VALUE=DATE:20261021\r\nRRULE:FREQ=WEEKLY\r\n"
+        "X-LOGOS-BIRTHDAY:Jo\r\nSUMMARY:Jo\r\n"))
+    with pytest.raises(cs.Refused, match="not a birthday"):
+        bsvc.remove_birthday("greg", "birthdays/weekly.ics")
+    # The birthday tools only work in Birthdays, even on a marked event elsewhere
+    bsvc.dav.put("/greg/personal/marked.ics", vcal(
+        "UID:m\r\nDTSTART;VALUE=DATE:20261020\r\nDTEND;VALUE=DATE:20261021\r\nRRULE:FREQ=YEARLY\r\n"
+        "X-LOGOS-BIRTHDAY:Jo\r\nSUMMARY:Jo\r\n"))
+    with pytest.raises(cs.Refused):
+        bsvc.remove_birthday("greg", "personal/marked.ics")
+    # A title or notes cannot smuggle the marker in through add_event
+    ev = bsvc.add_event("greg", "personal", "Tea\r\nX-LOGOS-BIRTHDAY:Jo", "2026-11-21", notes="X-LOGOS-BIRTHDAY:Jo")["added"]
+    ics = bsvc.dav.cals["/greg/personal/"][ev["id"].partition("/")[2].replace("@", "%40")][0]
+    assert not any(ln.startswith("X-LOGOS-BIRTHDAY") for ln in ics.split("\r\n"))
+
+
+def test_birthdays_change_only_with_the_birthday_tools(bsvc):
+    with pytest.raises(cs.Refused, match="add_birthday"):
+        bsvc.add_event("greg", "birthdays", "Sam's birthday", "2026-12-03")
+    ev = bsvc.add_event("greg", "personal", "Sam's birthday", "2026-12-03")["added"]
+    with pytest.raises(cs.Refused, match="add_birthday"):
+        bsvc.update_event("greg", ev["id"], calendar="birthdays")
+    bid = bsvc.add_birthday("greg", "Sam", "12-03")["added"]["id"]
+    for change in (lambda: bsvc.update_event("greg", bid, title="x"), lambda: bsvc.cancel_event("greg", bid)):
+        with pytest.raises(cs.Refused, match="change_birthday or remove_birthday"):
+            change()
+    # Outside the household, and with a read-only key: no birthdays to change
+    with pytest.raises(cs.Refused):
+        bsvc.add_birthday("sam", "Alex", "06-02")
+    bsvc.agents["person:greg"] = {"token": "rg", "timezone": "Europe/London", "read_only": True, "busy": {},
+                                  "full": {"birthdays": dict(BDAY)}}
+    with pytest.raises(cs.Refused, match="read-only"):
+        bsvc.remove_birthday("person:greg", bid)
+
+
+def test_birthday_tools_over_rpc(bsvc):
+    call = lambda name, args: cs.handle_rpc(bsvc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",  # noqa: E731
+                                                           "params": {"name": name, "arguments": args}})["result"]
+    out = call("add_birthday", {"name": "Sam", "date": "12-03"})
+    assert not out["isError"]
+    bid = json.loads(out["content"][0]["text"])["added"]["id"]
+    assert not call("change_birthday", {"id": bid, "date": "12-05"})["isError"]
+    assert not call("remove_birthday", {"id": bid})["isError"]
+    assert call("remove_birthday", {"id": bid})["isError"]

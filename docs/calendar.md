@@ -41,6 +41,11 @@ agents, the household agent, their phones and their Calendar screen see and chan
 sees nothing of it, and someone who leaves the household loses it at the next `up`. With no
 household agent at all, everyone counts as the household.
 
+**Birthdays** (F53, 30 Nov) is a third shared calendar, pink, at `/household/birthdays/`, linked
+(as `birthdays`) into the household members' accounts the same way. Agents add, change and remove
+birthdays only with the birthday tools below; `add_event` and moving an event there are refused,
+and the Calendar screen does not change it.
+
 The Calendar screen can change an event's calendar (yours, Household or Other) in its Change form,
 and every event has **Share**: the phone's share sheet with the event's words and an `.ics` file,
 or, where there is no share sheet, the words copied and the `.ics` offered as a download.
@@ -56,8 +61,10 @@ sees what their phone sees: their calendar, Household and the other people's.
 | `update_event` | Move or rename. Moving keeps the length. `calendar` moves it to another calendar the agent may change |
 | `cancel_event` | Delete one event |
 | `find_free_time` | Free slots across everything the agent can see. Books nothing |
+| `add_birthday` | A yearly all-day event in `birthdays` (name, and `YYYY-MM-DD` or `MM-DD`), free time, with an `X-LOGOS-BIRTHDAY` marker. One per person |
+| `change_birthday`, `remove_birthday` | Change the name or date, or remove it; only an event the service finds its own marker on |
 
-**Repeating events are read-only for agents.** They are changed on the phone, so an agent can never move or delete a whole series by mistake.
+**Repeating events are read-only for agents.** They are changed on the phone, so an agent can never move or delete a whole series by mistake. Birthdays are the only exception: the service writes the marker itself and checks it (one yearly all-day event in `birthdays`) before any change, so a series made on a phone is never touched.
 
 **Morning briefing** (story C4): each person's agent sends the day's events and weather in
 Element X at 07:00 on weekdays and 09:00 at weekends. See `docs/briefing.md`.

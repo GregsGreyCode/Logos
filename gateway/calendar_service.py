@@ -10,7 +10,10 @@ decided here, from the agent definitions, not left to the agent:
     The household agent has this for each person, so it can plan without reading their diaries.
 
 Repeating events can be read but not changed here (they are changed on the phone), so an agent
-can never move or cancel a whole series by mistake.
+can never move or cancel a whole series by mistake. The one exception is birthdays (F53):
+add_birthday, change_birthday and remove_birthday write a yearly all-day event in the Birthdays
+calendar carrying an ``X-LOGOS-BIRTHDAY`` marker, and change or remove only an event this service
+finds that marker on. The agent's word is never taken for it.
 
 It runs in the Radicale image (which has vobject and time zone data), on a private Docker network
 with the Radicale container. Run:  python calendar_service.py  (config from $CALENDAR_CONFIG)
@@ -44,6 +47,8 @@ MAX_RANGE_DAYS = 92
 MAX_TEXT = 1000
 DAV, CALDAV = "DAV:", "urn:ietf:params:xml:ns:caldav"
 NAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,200}\.ics$")
+BIRTHDAYS = "birthdays"                 # the calendar key birthdays live in (F53)
+MAX_NAME = 80
 
 
 class Refused(Exception):
@@ -138,6 +143,49 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
 
 
+def birthday_name(text: str) -> str:
+    """A person's name for a birthday: one line, plain (it is also the marker's value), at most 80 characters."""
+    name = " ".join(re.sub(r"[\\;,:\x00-\x1f]", " ", str(text or "")).split())[:MAX_NAME].strip()
+    if not name:
+        raise Refused("Say whose birthday it is.")
+    return name
+
+
+def parse_birthday(text: str) -> Tuple[int, int, Optional[int]]:
+    """'1990-06-03' -> (6, 3, 1990); '06-03' or '--06-03' (no year known) -> (6, 3, None)."""
+    s = str(text or "").strip()
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", s) or re.fullmatch(r"(?:--)?()(\d{2})-(\d{2})", s)
+    if not m:
+        raise Refused(f"'{text}' is not a birthday. Use 'YYYY-MM-DD', or 'MM-DD' when the year is not known.")
+    year = int(m.group(1)) if m.group(1) else None
+    try:
+        dt.date(year or 2000, int(m.group(2)), int(m.group(3)))     # 2000: 29 February is a date
+    except ValueError:
+        raise Refused(f"'{text}' is not a date.")
+    if year is not None and not 1900 <= year <= 2100:
+        raise Refused("Give the year of birth as four digits, or leave it out.")
+    return int(m.group(2)), int(m.group(3)), year
+
+
+def build_birthday(uid: str, name: str, month: int, day: int, year: Optional[int], now: dt.datetime) -> str:
+    """A yearly all-day event, free (not busy), with the marker only this service writes. Without a year it starts
+    this year; 29 February falls on 28 February in other years."""
+    first = year or now.year
+    if (month, day) == (2, 29):
+        while first % 4 or (first % 100 == 0 and first % 400):
+            first -= 1                                  # the leap year before, so the start is a real date
+    start = dt.date(first, month, day)
+    rule = "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1" if (month, day) == (2, 29) else "FREQ=YEARLY"
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//calendar service//EN", "BEGIN:VEVENT",
+             f"UID:{uid}", f"DTSTAMP:{stamp(now)}", f"DTSTART;VALUE=DATE:{start:%Y%m%d}",
+             f"DTEND;VALUE=DATE:{start + dt.timedelta(days=1):%Y%m%d}", f"RRULE:{rule}",
+             f"SUMMARY:{esc(name + chr(39) + 's birthday')}", "TRANSP:TRANSPARENT", f"X-LOGOS-BIRTHDAY:{name}"]
+    if year:
+        lines.append(f"X-LOGOS-BIRTH-YEAR:{year}")
+    lines += ["END:VEVENT", "END:VCALENDAR"]
+    return "\r\n".join(fold(l) for l in lines) + "\r\n"
+
+
 def _fields(ev) -> Dict[str, Any]:
     def val(name, default=None):
         return ev.contents[name][0].value if name in ev.contents else default
@@ -151,7 +199,8 @@ def _fields(ev) -> Dict[str, Any]:
             "location": val("location", "") or "", "notes": val("description", "") or "",
             "repeats": "rrule" in ev.contents or "rdate" in ev.contents or "recurrence-id" in ev.contents,
             "transparent": str(val("transp", "")).upper() == "TRANSPARENT",
-            "cancelled": str(val("status", "")).upper() == "CANCELLED"}
+            "cancelled": str(val("status", "")).upper() == "CANCELLED",
+            "birthday": str(val("x-logos-birthday", "") or "")}
 
 
 def events_in(ics: str) -> List[Dict[str, Any]]:
@@ -473,6 +522,8 @@ class Service:
                         "notes": ev["notes"][:300], "repeats": ev["repeats"]}
                 if read_only:
                     item["read_only"] = True        # someone else's: never change it
+                if ev.get("birthday") and key == BIRTHDAYS:
+                    item["birthday"] = ev["birthday"]   # marked by this service: change it with the birthday tools
                 events.append(item)
         for key, cal in busy_only.items():
             for start_, end_ in self._busy([ev for p in cal["paths"] for ev in got[p]], a, b, tz):
@@ -496,9 +547,15 @@ class Service:
             spans.append((as_utc(ev["start"], dt.timezone.utc), as_utc(ev["end"], dt.timezone.utc)))
         return merge(spans)
 
+    @staticmethod
+    def _not_birthdays(calendar: str) -> None:
+        if calendar == BIRTHDAYS:
+            raise Refused("The Birthdays calendar holds only birthdays: use add_birthday.")
+
     def add_event(self, agent: str, calendar: str, title: str, start: str, end: str = "",
                   location: str = "", notes: str = "") -> Dict[str, Any]:
         cal = self._full(agent, calendar)
+        self._not_birthdays(calendar)
         title = str(title or "").strip()
         if not title:
             raise Refused("An event needs a title.")
@@ -529,6 +586,8 @@ class Service:
         ics, etag = self.dav.get(path)
         cal = vobject.readOne(ics)
         events = cal.contents.get("vevent", [])
+        if any("x-logos-birthday" in ev.contents for ev in events):
+            raise Refused("This is a birthday: use change_birthday or remove_birthday.")
         if len(events) != 1 or "rrule" in events[0].contents or "recurrence-id" in events[0].contents:
             raise Refused("This is a repeating event. Change or cancel it on the phone; tell your person so.")
         return cal, events[0], etag
@@ -540,6 +599,8 @@ class Service:
         # Moving it to another calendar (Greg, 29 Nov: from yours to Household without asking an agent) needs the
         # right to change both; it keeps its UID, is written in the new one first, then taken out of the old.
         dest = self._full(agent, calendar) if calendar and calendar != key else None
+        if dest is not None:
+            self._not_birthdays(calendar)
         cal, ev, etag = self._load_single(path)
         tz = self.tz(agent)
         old_s, old_e = ev.dtstart.value, (ev.dtend.value if "dtend" in ev.contents else None)
@@ -616,6 +677,84 @@ class Service:
             self._changed(path)
         self.log(f"{agent} cancel_event {event_id}")
         return {"cancelled": {"id": event_id, "title": title}}
+
+    # birthdays (F53): the only repeating events an agent may add or change
+
+    def _birthdays(self, agent: str) -> List[Tuple[str, Dict[str, Any]]]:
+        """(file name, event) of every marked birthday in the Birthdays calendar. A yearly event is in any year
+        from now, so one year's window finds them all."""
+        cal = self._full(agent, BIRTHDAYS)
+        now = self.clock()
+        out, seen = [], set()
+        for name, ics in self.dav.items(cal["path"], now - DAY, now + dt.timedelta(days=367)):
+            for ev in events_in(ics):
+                if ev["birthday"] and name not in seen:
+                    seen.add(name)
+                    out.append((name, ev))
+        return out
+
+    def _load_birthday(self, agent: str, event_id: str):
+        """The birthday an id names, checked here: in Birthdays, one yearly all-day event, with the marker."""
+        import vobject
+        key, path = self._target(agent, event_id)
+        if key != BIRTHDAYS:
+            raise Refused("Birthdays are in the 'birthdays' calendar; that id is not one. Use the id list_events gives.")
+        ics, etag = self.dav.get(path)
+        events = vobject.readOne(ics).contents.get("vevent", [])
+        ev = events[0] if len(events) == 1 else None
+        rule = str(ev.rrule.value).upper() if ev is not None and "rrule" in ev.contents else ""
+        if (ev is None or "x-logos-birthday" not in ev.contents or not rule.startswith("FREQ=YEARLY")
+                or isinstance(ev.dtstart.value, dt.datetime)):
+            raise Refused("That is not a birthday added by an agent: it can only be changed on the phone.")
+        return key, path, ev, etag
+
+    @staticmethod
+    def _birthday_out(event_id: str, name: str, month: int, day: int, year: Optional[int]) -> Dict[str, Any]:
+        return {"id": event_id, "name": name, "date": f"{year}-{month:02d}-{day:02d}" if year else f"{month:02d}-{day:02d}",
+                "repeats": "every year"}
+
+    def add_birthday(self, agent: str, name: str, date: str) -> Dict[str, Any]:
+        cal = self._full(agent, BIRTHDAYS)
+        name = birthday_name(name)
+        month, day, year = parse_birthday(date)
+        for file, ev in self._birthdays(agent):
+            if ev["birthday"].casefold() == name.casefold():
+                raise Refused(f"{name}'s birthday is already there (id '{BIRTHDAYS}/{file}'): use change_birthday.")
+        uid = f"{uuid.uuid4()}@logos"
+        file = f"{uid}.ics"
+        self._put(cal["path"] + urllib.parse.quote(file), build_birthday(uid, name, month, day, year, self.clock()))
+        self.log(f"{agent} add_birthday {BIRTHDAYS}/{file}")
+        return {"added": self._birthday_out(f"{BIRTHDAYS}/{file}", name, month, day, year)}
+
+    def change_birthday(self, agent: str, event_id: str, name: str = "", date: str = "") -> Dict[str, Any]:
+        _, path, ev, etag = self._load_birthday(agent, event_id)
+        old_name = str(ev.contents["x-logos-birthday"][0].value)
+        new_name = birthday_name(name) if str(name or "").strip() else old_name
+        if date:
+            month, day, year = parse_birthday(date)
+        else:
+            start = ev.dtstart.value
+            known = ev.contents.get("x-logos-birth-year")
+            month, day = start.month, start.day
+            if "bymonthday=-1" in str(ev.rrule.value).lower():
+                day = 29                                # written from 29 February
+            year = int(known[0].value) if known and str(known[0].value).isdigit() else None
+        if new_name.casefold() != old_name.casefold():
+            for file, other in self._birthdays(agent):
+                if other["birthday"].casefold() == new_name.casefold():
+                    raise Refused(f"{new_name}'s birthday is already there (id '{BIRTHDAYS}/{file}').")
+        self._put(path, build_birthday(str(ev.uid.value), new_name, month, day, year, self.clock()), etag)
+        self.log(f"{agent} change_birthday {event_id}")
+        return {"changed": self._birthday_out(event_id, new_name, month, day, year)}
+
+    def remove_birthday(self, agent: str, event_id: str) -> Dict[str, Any]:
+        _, path, ev, etag = self._load_birthday(agent, event_id)
+        try:
+            self.dav.delete(path, etag)
+        finally:
+            self._changed(path)
+        self.log(f"{agent} remove_birthday {event_id}")
+        return {"removed": {"id": event_id, "name": str(ev.contents["x-logos-birthday"][0].value)}}
 
     def find_free_time(self, agent: str, start: str, end: str, minutes: int = 60,
                        earliest: str = "08:00", latest: str = "21:00") -> Dict[str, Any]:
@@ -718,6 +857,22 @@ TOOLS = [
          "earliest": {"type": "string", "description": "HH:MM, default 08:00."},
          "latest": {"type": "string", "description": "HH:MM, default 21:00."}},
          "required": ["start", "end"]}},
+    {"name": "add_birthday",
+     "description": ("Add someone's birthday to the shared Birthdays calendar: an all-day event every year. "
+                     "The only way to add a repeating event. Check list_events first: one birthday per person."),
+     "inputSchema": {"type": "object", "properties": {
+         "name": {"type": "string", "description": "Whose birthday, e.g. 'Sam'."},
+         "date": {"type": "string", "description": "'YYYY-MM-DD' with the year of birth, or 'MM-DD' if not known."}},
+         "required": ["name", "date"]}},
+    {"name": "change_birthday",
+     "description": "Change the name or date of a birthday, by its id from list_events or add_birthday.",
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "string"}, "name": {"type": "string"},
+         "date": {"type": "string", "description": "'YYYY-MM-DD' or 'MM-DD'."}},
+         "required": ["id"]}},
+    {"name": "remove_birthday",
+     "description": "Remove a birthday from the Birthdays calendar, by its id.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
 ]
 
 
@@ -750,6 +905,10 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",
                                                          args.get("latest") or "21:00"),
+            "add_birthday": lambda: svc.add_birthday(agent, args.get("name"), args.get("date")),
+            "change_birthday": lambda: svc.change_birthday(agent, args.get("id"), args.get("name") or "",
+                                                           args.get("date") or ""),
+            "remove_birthday": lambda: svc.remove_birthday(agent, args.get("id")),
         }
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
