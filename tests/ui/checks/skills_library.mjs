@@ -1,0 +1,114 @@
+// Settings › Skills (30 Nov): what each agent taught itself, and the household's shared library. A Skills row in
+// Settings' Agents group with how many are shared; the page lists the library, then each agent's own skills (another
+// person's agent: names only, nothing to open); a skill opens on its own page (phone: back to Skills); Share runs the
+// check, a blocked one says which rule on which line and opens an editor, a passed one shows the exact text before the
+// last Share; a shared skill can be unshared after a question. Made-up skills. Honours $PORT.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const now = Math.floor(Date.now() / 1000);
+const PLANT = '---\nname: plant-care\ndescription: Water the plants on the right days.\n---\n# Plants\n\nText 07700 900123 when the fern looks dry.\nCheck the soil first.\n';
+const LIST = {
+  admin: true,
+  agents: [{ name: 'greg', display_name: "Greg's agent", yours: true, shared_agent: false },
+    { name: 'household', display_name: 'Household agent', yours: true, shared_agent: true },
+    { name: 'bere', display_name: "Béré's agent", yours: false, shared_agent: false }],
+  skills: [
+    { agent: 'greg', name: 'bin-day', description: 'Work out which bin goes out this week.', made: now - 9 * 86400, changed: now - 3 * 86400, used: now - 600, files: 0, readable: true, shared_id: 'bin-day-a1b2c3', library_id: '' },
+    { agent: 'greg', name: 'plant-care', description: 'Water the plants on the right days.', made: now - 2 * 86400, changed: now - 2 * 86400, used: 0, files: 1, readable: true, shared_id: '', library_id: '' },
+    { agent: 'bere', name: 'piano-practice', description: 'Plan a week of piano practice.', made: now - 5 * 86400, changed: now - 86400, used: now - 7200, files: 0, readable: false, shared_id: '', library_id: '' }],
+  unreadable: [],
+  library: [
+    { id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', from_agent: 'greg', skill: 'bin-day', shared_by: 'greg', shared_by_name: 'Greg', from_agent_name: "Greg's agent", shared_at: now - 3 * 86400, first_shared: now - 3 * 86400, version: 2, taken: ['bere'], may_unshare: true },
+    { id: 'meal-plan-d4e5f6', name: 'meal-plan', description: 'Plan the week’s dinners from what is in the fridge.', from_agent: 'bere', skill: 'meal-plan', shared_by: 'bere', shared_by_name: 'Béré', from_agent_name: "Béré's agent", shared_at: now - 86400, first_shared: now - 86400, version: 1, taken: [], may_unshare: true }],
+};
+
+for (const phone of [true, false]) {
+  const n = phone ? 'phone' : 'desktop';
+  const page = await browser.newPage(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
+  const tap = (l) => (phone ? l.tap() : l.click());
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  const sent = { check: [], share: [], unshare: 0 };
+  await page.route('**/api/v2/skills?brief=1', (r) => r.fulfill({ json: { library: 2 } }));
+  await page.route('**/api/v2/skills', (r) => r.fulfill({ json: LIST }));
+  await page.route('**/api/v2/skills/text?*', (r) => r.fulfill({ json: { agent: 'greg', name: 'plant-care', text: PLANT, files: ['references/ferns.md'] } }));
+  await page.route('**/api/v2/skills/check', (r) => {
+    const b = JSON.parse(r.request().postData()); sent.check.push(b);
+    const text = b.text ?? PLANT;
+    const problems = /07700/.test(text) ? [{ line: 7, rule: 'a phone number' }] : [];
+    return r.fulfill({ json: { ok: !problems.length, problems, text } });
+  });
+  await page.route('**/api/v2/skills/share', (r) => { sent.share.push(JSON.parse(r.request().postData())); return r.fulfill({ json: { ok: true, id: 'plant-care-0a0b0c', version: 1, unchanged: false } }); });
+  await page.route('**/api/v2/skills/library/meal-plan-d4e5f6', (r) => r.fulfill({ json: { id: 'meal-plan-d4e5f6', name: 'meal-plan', description: 'Plan the week’s dinners.', text: '---\nname: meal-plan\ndescription: Plan dinners.\n---\nLook in the fridge.\n', version: 1, shared_by: 'bere', shared_at: now - 86400, from_agent: 'bere', skill: 'meal-plan' } }));
+  await page.route('**/api/v2/skills/library/meal-plan-d4e5f6/unshare', (r) => { sent.unshare += 1; return r.fulfill({ json: { ok: true } }); });
+
+  await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
+  const row = page.locator('a.set-row[href="#/settings/skills"]');
+  ok(await row.count() === 1 && /Skills/.test(await row.textContent()), `${n}: a Skills row in Settings`);
+  ok(/2 shared/.test(await row.locator('.set-value').textContent()), `${n}: it says how many are shared`);
+  await tap(row); await page.waitForTimeout(1200);
+  ok(page.url().endsWith('#/settings/skills'), `${n}: the row opens the Skills page`);
+  ok(await page.locator('.skills-library .skill-row').count() === 2, `${n}: the household's library first, one row per shared skill`);
+  ok(/Shared by Greg from Greg's agent.*version 2.*taken by 1 agent/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"]').textContent()), `${n}: who shared it, from which agent, its version and who took it`);
+  const greg = page.locator('.skills-agent[data-agent="greg"]');
+  ok(await greg.locator('a.skill-row').count() === 2 && /Shared/.test(await greg.locator('[data-skill="greg~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
+  ok(/Made .*not used yet/.test(await greg.locator('[data-skill="greg~plant-care"]').textContent()), `${n}: when it was made and whether it was used`);
+  const bere = page.locator('.skills-agent[data-agent="bere"]');
+  ok(/names only/.test(await bere.locator('h2').textContent()) && await bere.locator('a').count() === 0 && await bere.locator('.skill-row.locked').count() === 1,
+    `${n}: another person's agent: the name and line only, nothing to open`);
+  ok(/No skills of its own yet/.test(await page.locator('.skills-agent[data-agent="household"]').textContent()), `${n}: an agent with none says so`);
+  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings"]').isVisible(), `${n}: a back arrow to Settings`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
+  await page.screenshot({ path: `${OUT}/skills-${n}.png`, fullPage: phone });
+
+  // One skill: its text and Share.
+  await tap(greg.locator('[data-skill="greg~plant-care"]')); await page.waitForTimeout(1000);
+  ok(page.url().endsWith('#/settings/skills/greg~plant-care') || page.url().endsWith('#/settings/skills/greg%7Eplant-care'), `${n}: a skill opens on its own page`);
+  ok(/Water the plants/.test(await page.locator('.skill-one').textContent()) && /# Plants/.test(await page.locator('.skill-text').textContent()), `${n}: its text`);
+  ok(/1 file \(references\/ferns\.md\): only the text above is shared/.test(await page.locator('.skill-one').textContent()), `${n}: its extra files are named, and not shared`);
+  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings/skills"]').isVisible() && /plant-care/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to Skills; the top bar names the skill`);
+  else ok(await page.locator('.skills-back').isVisible(), `${n}: a link back to all skills`);
+  if (phone) {
+    const b = await page.locator('.skill-share').boundingBox();
+    ok(b && b.height >= 44, `${n}: Share is a 44 px target`);
+  }
+  await tap(page.locator('.skill-share')); await page.waitForTimeout(500);
+  ok(sent.check.length === 1 && sent.check[0].text === undefined, `${n}: Share checks the skill as the agent has it`);
+  ok(/Not shared: it has something private in it/.test(await page.locator('.skill-blocked').textContent()) && /Line 7: a phone number/.test(await page.locator('.skill-problems').textContent()),
+    `${n}: blocked: which rule, on which line`);
+  const editor = page.locator('textarea.skill-edit');
+  ok(await editor.isVisible() && (await editor.inputValue()) === PLANT, `${n}: an editor with the text to fix`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll while editing`);
+  await page.screenshot({ path: `${OUT}/skills-blocked-${n}.png`, fullPage: phone });
+  const fixed = PLANT.replace('Text 07700 900123', 'Tell your person');
+  await editor.fill(fixed);
+  await tap(page.locator('button', { hasText: 'Check again' })); await page.waitForTimeout(500);
+  ok(sent.check.at(-1).text === fixed, `${n}: Check again sends the edit`);
+  ok(/This exact text goes into the household’s library/.test(await page.locator('.skill-passed').textContent())
+    && (await page.locator('.skill-final').textContent()) === fixed, `${n}: passed: the exact text before the last yes`);
+  await page.screenshot({ path: `${OUT}/skills-confirm-${n}.png`, fullPage: phone });
+  await tap(page.locator('.skill-confirm')); await page.waitForTimeout(500);
+  ok(sent.share.length === 1 && sent.share[0].text === fixed && sent.share[0].agent === 'greg' && sent.share[0].name === 'plant-care', `${n}: Share sends exactly that text`);
+  ok(/Shared\. Every agent here can find it now/.test(await page.locator('.skill-one [role="status"]').textContent())
+    && /Share again/.test(await page.locator('.skill-share').textContent()), `${n}: it says so, and the button becomes Share again`);
+  // Cancel leaves without sharing.
+  await tap(page.locator('.skill-share')); await page.waitForTimeout(400);
+  await tap(page.locator('.skill-flow button', { hasText: 'Cancel' })); await page.waitForTimeout(200);
+  ok(sent.share.length === 1 && await page.locator('.skill-text').first().isVisible(), `${n}: Cancel shares nothing`);
+
+  // A shared skill: its text, Unshare after a question.
+  await page.goto(`${BASE}/#/settings/skills/shared~meal-plan-d4e5f6`); await page.waitForTimeout(1200);
+  ok(/Look in the fridge/.test(await page.locator('.skill-text').textContent()) && /Shared by Béré from Béré's agent/.test(await page.locator('.skill-one').textContent()), `${n}: a shared skill opens with who shared it`);
+  await tap(page.locator('.skill-unshare')); await page.waitForTimeout(400);
+  ok(/Agents that already took a copy keep theirs/.test(await page.locator('.ask-panel').textContent()), `${n}: Unshare asks first, and says copies stay`);
+  await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(800);
+  ok(sent.unshare === 1 && page.url().endsWith('#/settings/skills'), `${n}: then takes it out and goes back to Skills`);
+  ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await page.close();
+}
+await browser.close();

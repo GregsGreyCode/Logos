@@ -52,7 +52,7 @@ TOOL_WORDS = {
     "clarify": "a question to you", "delegate_task": "a helper", "vision_analyze": "images", "video_analyze": "video",
     "image_generate": "image maker", "text_to_speech": "speech", "send_message": "messages", "react_to_message": "reactions",
     "vault_search": "vault search", "say_on_speaker": "speaker", "set_my_name": "its name", "my_morning": "briefing settings",
-    "voice_transcripts": "voice notes",
+    "voice_transcripts": "voice notes", "skills_library_search": "shared skills", "skills_library_take": "shared skills",
 }
 TOOL_PREFIXES = {
     "mcp_calendar_": "calendar", "mcp_mail_": "mail", "mcp_noticeboard_": "noticeboard", "mcp_house_": "home",

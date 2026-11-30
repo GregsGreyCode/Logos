@@ -13,6 +13,7 @@ import * as push from './push.js';
 import { createRecorder } from './voice.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
 import { householdsPage, householdsSummary } from './households.js';
+import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -34,6 +35,7 @@ const SECTIONS = [
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
+  { id: 'skills', name: 'Skills', icon: 'doc', group: null },          // what the agents taught themselves; the shared library (30 Nov)
 ];
 // Screens of their own, listed here too so a phone reaches them from Settings (admin only).
 const ELSEWHERE = [
@@ -1222,7 +1224,8 @@ function agentsGroup(agentsP, sitesP, id = null) {
       dot: h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))` }),
       value: MOODS[mood[a.name]] || (a.running === false ? MOODS.off : a.model_up === false ? MOODS.unplugged : MOODS.asleep), cls: ' set-agent' })),
     ...(own ? [row({ href: `#/brain/${encodeURIComponent(own.name)}/about-me.md`, name: 'About me', glyph: 'user', value: 'How your agent answers you', cls: ' set-about-me' })] : []),
-    ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []));
+    ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []),
+    ...(agents.length ? [row({ href: '#/settings/skills', name: 'Skills', glyph: 'doc', value: skillsSummary().catch(() => ''), cls: ' set-skills', current: id === 'skills' })] : []));
     filterIndex(sec.closest('.set-index'));
   }).catch(() => sec.remove());
   return sec;
@@ -1333,7 +1336,10 @@ export async function settingsView(root, [section, sub], state) {
   };
   if (!wide && id) {
     // One header (28 Nov, as Home Assistant's sub-pages): the back arrow and the page's name in the top bar.
-    page.append(subpage({ title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
+    // A skill's own page (Settings › Skills › one skill) goes back to Skills.
+    const deep = id === 'skills' && sub;
+    page.append(subpage(deep ? { title: skillTitle(sub), back: '#/settings/skills', backLabel: 'Skills' }
+      : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));
   } else {
@@ -1362,10 +1368,11 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
   else if (id === 'households') done = householdsPage(body);
+  else if (id === 'skills') done = skillsPage(body, sub || '', wide);
   else if (id === 'updates') done = await updatesView(body, [], state, true);
   // Turning a foldable or resizing across the line: the other layout.
   const mq = matchMedia(WIDE);
-  const flip = () => { if (root.contains(page)) settingsView(root, [section], state); };
+  const flip = () => { if (root.contains(page)) settingsView(root, [section, sub], state); };
   mq.addEventListener('change', flip);
   return () => { mq.removeEventListener('change', flip); if (done) done(); };
 }

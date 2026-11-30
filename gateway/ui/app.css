@@ -3262,6 +3262,28 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .hw-actions { display: flex; gap: 6px; flex: none; }
 .hw-form { padding: 12px 0; border-bottom: 1px solid var(--line); max-width: none; }
 .hw-add { align-self: flex-start; }
+/* Settings › Skills (30 Nov): one group per agent, the household's library first; a skill's own page with its text. */
+.skills-list { display: flex; flex-direction: column; gap: 24px; }
+.skills-list > section { display: flex; flex-direction: column; gap: 4px; break-inside: avoid; }
+.skill-row { color: inherit; text-decoration: none; min-height: 44px; overflow-wrap: anywhere; }
+a.skill-row:hover strong { text-decoration: underline; }
+.skill-row.locked { opacity: .85; }
+.skill-head, .skill-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.skill-name { margin: 0; font-size: 1.15rem; }
+.skill-one { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.skill-text { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  font: 13px/1.5 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
+.skill-edit { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink); font: 13px/1.5 var(--font-mono, ui-monospace, monospace); resize: vertical; }
+.skill-blocked { padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); }
+.skill-problems { margin: 6px 0 0; padding-left: 20px; }
+.skill-passed { display: flex; flex-direction: column; gap: 4px; }
+.skill-flow { display: flex; flex-direction: column; gap: 12px; }
+.skill-flow:empty { display: none; }
+.skill-one .row, .skill-flow .row { flex-wrap: wrap; gap: 8px; }
+.skill-one .btn { min-height: 44px; }
+.skill-wrap { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.skills-back { align-self: flex-start; margin-left: 0; }
 
 /* Big windows (Greg, 28 Nov). One column for the whole chat: the messages, "… is thinking", the queue and note lines and the
    message box (attach, ask chips, text, mic, Send) share the same left and right edges, centred, wider on a wide screen.

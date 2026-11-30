@@ -1,0 +1,14 @@
+name: logos-skills-library
+label: Logos agents look in the household's shared skills before writing their own
+kind: standalone
+version: 1.0.0
+description: >
+  The household's shared skills library (gateway/skills_library.py): skills a person chose to share from
+  their agent, after Logos's privacy check. skills_library_search finds them by words; skills_library_take
+  copies one into this agent's own skills, where it is the agent's like any it wrote. Local only: the library
+  is kept by Logos in the house, never an outside skill hub.
+author: Logos
+provides_tools:
+  - skills_library_search
+  - skills_library_take
+provides_hooks: []

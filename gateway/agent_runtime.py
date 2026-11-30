@@ -60,7 +60,7 @@ MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
-                 "logos-prefs", "logos-homelab")
+                 "logos-prefs", "logos-homelab", "logos-skills-library")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
@@ -892,6 +892,8 @@ class AgentRuntime:
         if _sibling("agent_prefs").uses_prefs(agent) and (self.repo / "souls/_shared/morning.md").exists():
             text += (self.repo / "souls/_shared/morning.md").read_text().rstrip() + "\n\n"     # when its person's morning starts
         text += (self.repo / "souls/_shared/brain.md").read_text()
+        if _sibling("skills_library").uses_library(agent) and (self.repo / "souls/_shared/skills.md").exists():
+            text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/skills.md").read_text()   # look in the library first
         judgement = self.repo / "souls/_shared/judgement.md"   # checking facts, verifying, learning from mistakes
         if judgement.exists():
             text = text.rstrip() + "\n\n" + judgement.read_text()
@@ -1005,6 +1007,9 @@ class AgentRuntime:
     def homelab_url(self) -> str:
         """Where the household agent reaches the homelab gate (gateway/homelab_gate.py): the dashboard, like the alerts."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("homelab_gate").PATH)
+    def skills_url(self) -> str:
+        """Where an agent searches and takes the household's shared skills (gateway/skills_library.py): the dashboard."""
+        return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("skills_library").AGENT_PATH)
 
     def speaker_say_url(self) -> str:
         """Where an agent asks Logos to say something on the house speaker: the dashboard, like the alerts."""
@@ -1084,6 +1089,15 @@ class AgentRuntime:
         else:
             cur.pop(hg.TOKEN_ENV, None)
             cur.pop(hg.URL_ENV, None)
+        sk = _sibling("skills_library")
+        if sk.uses_library(agent):
+            # The household's shared skills: search and take (gateway/skills_library.py).
+            cur[sk.TOKEN_ENV] = sk.token_for(agent["name"], key=at.key(self.env))
+            cur[sk.URL_ENV] = self.skills_url()
+            cur["LOGOS_AGENT_NAME"] = agent["name"]
+        else:
+            cur.pop(sk.TOKEN_ENV, None)
+            cur.pop(sk.URL_ENV, None)
         cur["TZ"] = cur["HERMES_TIMEZONE"] = agent.get("timezone", "UTC")
         cur.setdefault("API_SERVER_KEY", secrets.token_urlsafe(32))
         mg = _sibling("model_gateway")
@@ -1507,6 +1521,11 @@ class AgentRuntime:
             point("homelab_gate", self.homelab_url(), rest_rules=[("POST", hg.PATH)])
         else:
             rules.pop("homelab_gate", None)
+        sk = _sibling("skills_library")
+        if sk.uses_library(agent) and "skills_library" in rules:   # the household's shared skills: that one path only
+            point("skills_library", self.skills_url(), rest_rules=[("POST", sk.AGENT_PATH)])
+        else:
+            rules.pop("skills_library", None)
         if "models_catalogue" in rules:    # hermes's model catalogue, from Logos's copy: that one path only
             point("models_catalogue", self.models_catalogue_url(), rest_rules=[("GET", _sibling("models_catalogue").PATH)])
         vh = _sibling("voice_host")
