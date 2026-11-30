@@ -531,6 +531,45 @@ class AgentRuntime:
         except Exception as e:
             print(f"warning: could not check or load the model in LM Studio: {e}", file=sys.stderr)
 
+    def model_windows_file(self) -> Path:
+        return Path(self.env.get("LOGOS_HOME") or Path(self.env.get("HOME") or Path.home()) / ".logos") / "model-windows.json"
+
+    def context_for(self, name: str, agent: Mapping[str, Any], ask: bool = True) -> int:
+        """The context length the agent runs with: set from the window the model server has loaded its model
+        with (local_models.auto_context), so hermes compresses against the real room, not a fixed guess.
+        The last window seen is remembered (~/.logos/model-windows.json) for a deploy while the model PC is
+        off; with neither, the definition's ``context_length``. A size picked in Agents › Settings, or
+        ``model.context_auto: false`` in the definition, keeps the definition's number. ``ask=False``
+        (``--no-model-load``) uses only the remembered window and sends nothing to the model server."""
+        m = agent["model"]
+        fixed = int(m["context_length"])
+        lm = _sibling("local_models")
+        base = lm.server(m)
+        if not base or m.get("context_auto") is False:
+            return fixed
+        if (_sibling("agent_settings").overlay(self.env, name).get("model") or {}).get("context_length"):
+            return fixed
+        path, key = self.model_windows_file(), f"{base} {m['default']}"
+        try:
+            seen = json.loads(path.read_text())
+            seen = seen if isinstance(seen, dict) else {}
+        except (OSError, ValueError):
+            seen = {}
+        window = lm.served_window(self.runner.http, base, str(m["default"])) if ask else 0
+        if window and seen.get(key) != window:
+            seen[key] = window
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(seen, indent=1, sort_keys=True) + "\n")
+            except OSError:
+                pass
+        auto = lm.auto_context(window or int(seen.get(key) or 0))
+        if not auto:
+            return fixed
+        print(f"model: context {auto:,} for {name} ({window or seen.get(key):,}-token window"
+              + ("" if window else ", the last one seen") + ")")
+        return auto
+
     def config_text(self, name: str, agent: Mapping[str, Any], noticeboard_token: str = "",
                     voice_token: str = "", calendar_token: str = "", web_token: str = "",
                     changes_token: str = "", house_token: str = "", mail_token: str = "",
@@ -1450,6 +1489,7 @@ class AgentRuntime:
         mh = _sibling("mail_host")
         ah = _sibling("advisor_host")
         alh = _sibling("alerts_host")
+        agent["model"]["context_length"] = self.context_for(name, agent, ask=load_model)
         self.put(home, "config.yaml", self.config_text(
             name, agent, tok(nb.TOKEN_ENV), tok(vh.TOKEN_ENV), tok(ch.TOKEN_ENV), tok(wh.TOKEN_ENV),
             tok(wh.CHANGES_TOKEN_ENV), tok(hh.TOKEN_ENV), tok(mh.TOKEN_ENV), tok(ah.TOKEN_ENV),

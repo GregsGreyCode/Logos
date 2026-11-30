@@ -138,6 +138,29 @@ def load_window(model: Mapping[str, Any]) -> int:
     return max(int(model.get("context_length") or 0), int(model.get("load_context_length") or 0))
 
 
+#: An agent's own conversation gets this share of the window the model server has loaded; the rest is room
+#: for a second reply (and the house speaker) beside it, as the slots share one window (--kv-unified).
+AUTO_SHARE = 0.75
+AUTO_MIN = 16_384
+
+
+def auto_context(window: int) -> int:
+    """The context an agent should use on a model loaded with ``window`` tokens (0 when unknown):
+    :data:`AUTO_SHARE` of it, in whole 1,024s, never under :data:`AUTO_MIN` (nor over the window)."""
+    window = int(window or 0)
+    if window <= 0:
+        return 0
+    return min(window, max(AUTO_MIN, int(window * AUTO_SHARE) // 1024 * 1024))
+
+
+def served_window(http: Callable[..., bytes], base: str, model_id: str) -> int:
+    """The window ``model_id`` is loaded with on the server at ``base`` right now (0: not loaded or no answer)."""
+    try:
+        return int(loaded(http, base).get(model_id) or 0)
+    except Exception:
+        return 0
+
+
 def wanted(agents: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, int]]:
     """``{server: {model id: largest context any agent asks for}}`` over the agent definitions."""
     out: Dict[str, Dict[str, int]] = {}

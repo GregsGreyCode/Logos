@@ -1515,3 +1515,22 @@ class TestRevive:
         assert rt(repo, runner).revive(wait_s=60) == []
         assert runner.slept == 60 and runner.matching("openshell", "sandbox", "create") == []
         assert "did not answer" in capsys.readouterr().out
+
+
+def test_context_follows_the_model_servers_window_and_remembers_it(repo, tmp_path):
+    runner = FakeRunner()
+    runner.http_response = json.dumps({"data": [{"id": "some/model", "state": "loaded",
+                                                 "loaded_context_length": 135168}]}).encode()
+    r = rt(repo, runner, env={"HOME": str(tmp_path)})
+    agent = r.load("alpha")
+    assert r.context_for("alpha", agent) == 101376
+    runner.http_response = b"not json"                 # the model PC is off: the last window seen
+    assert r.context_for("alpha", agent) == 101376
+    agent["model"]["context_auto"] = False
+    assert r.context_for("alpha", agent) == int(agent["model"]["context_length"])
+
+
+def test_context_with_no_window_ever_seen_keeps_the_definition(repo, tmp_path):
+    r = rt(repo, FakeRunner(), env={"HOME": str(tmp_path)})
+    agent = r.load("alpha")
+    assert r.context_for("alpha", agent) == int(agent["model"]["context_length"])

@@ -141,3 +141,12 @@ def test_llama_swap_loads_with_its_own_settings_and_is_left_alone_when_loaded():
     assert lm.ensure(s.http, SWAP, "qwen/q", 96512) is False
     lm.unload(s.http, SWAP, "qwen/q")
     assert lm.loaded(s.http, SWAP) == {}
+
+
+def test_auto_context_is_three_quarters_of_the_loaded_window():
+    assert lm.auto_context(135168) == 101376          # llama-swap's -c 135168, 3 slots sharing it
+    assert lm.auto_context(96512) == 71680
+    assert lm.auto_context(16384) == 16384            # never under the floor, never over the window
+    assert lm.auto_context(0) == 0
+    assert lm.served_window(Swap().http, SWAP, "qwen/q") == 135168
+    assert lm.served_window(Swap(running=False).http, SWAP, "qwen/q") == 0

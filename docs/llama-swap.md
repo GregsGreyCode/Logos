@@ -59,6 +59,12 @@ which LM Studio's API cannot set.
   window and slots from its list and command line.
 - The Models page shows what is running (window, slots, KV cache, experts on the CPU) and
   "Restart the model" (with the config's settings) instead of LM Studio's app-only advice.
+- Each agent's context length (what hermes compresses against) follows the window the server has the
+  model loaded with: a deploy sets it to 3/4 of that window (`local_models.auto_context`; 101,376 of
+  135,168), leaving the rest for a second reply and the speaker, which share the window (`--kv-unified`).
+  The last window seen is kept in `~/.logos/model-windows.json` for a deploy while the PC is off; before
+  any, the definition's `context_length` is used. A size picked in Agents › Settings, or
+  `model.context_auto: false` in the definition, keeps that number instead.
 - Back to LM Studio: put port 1234 back in the agents' `base_url` and run `scripts/logos-deploy`.
 
 ## Numbers for Prometheus and Grafana (28 Nov)

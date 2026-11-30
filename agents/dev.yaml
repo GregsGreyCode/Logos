@@ -24,7 +24,7 @@ model:
   provider: lmstudio
   base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/dev.local.yaml
   default: qwen/qwen3.6-35b-a3b
-  context_length: 65536
+  context_length: 65536           # until the model server is seen; then 3/4 of its loaded window (local_models.auto_context)
   gateway: true
   # No paid fallbacks: the brain stays local (gateway/model_gateway.py BRAIN_STAYS_LOCAL).
 budget:
