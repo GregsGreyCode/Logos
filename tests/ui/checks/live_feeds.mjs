@@ -22,7 +22,7 @@ async function open(opts, hash) {
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const s = { log: start(), calls: 0 };
-  await page.route('**/api/v2/noticeboard', (r) => { s.calls += 1; r.fulfill({ json: { waiting: [], log: s.log } }); });
+  await page.route(/\/api\/v2\/noticeboard(\?.*)?$/, (r) => { s.calls += 1; r.fulfill({ json: { waiting: [], log: s.log } }); });
   await page.goto(`${base}/${hash}`); await page.waitForTimeout(2500);
   return { ctx, page, s, errs };
 }

@@ -23,9 +23,11 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
     ok(b.x + b.width <= bell.x + 1 && Math.abs((b.y + b.height / 2) - (bell.y + bell.height / 2)) < 4, `${tag}: just left of the bell, on its line`);
     ok(!(await page.locator('.notifications > .page-band').isVisible()), `${tag}: no band under the top bar`);
   } else {
-    const band = await page.locator('.notifications > .page-band').boundingBox();
-    const acct = await page.locator('#acct-btn-desk').boundingBox();
-    ok(b.y >= band.y && b.y + b.height <= band.y + band.height && b.x > w / 2 && b.x + b.width <= acct.x, `${tag}: at the end of the title band, left of your initial`);
+    // Just left of the first day's heading, "Today" (Greg, 30 Nov), not in the title band.
+    const today = await page.locator('.feed-days section').first().locator('h2.label').boundingBox();
+    ok(await page.locator('.notifications > .page-band .nb-more-btn').count() === 0, `${tag}: not in the title band`);
+    ok(b.x + b.width <= today.x + 1 && today.x - (b.x + b.width) < 16 && Math.abs((b.y + b.height / 2) - (today.y + today.height / 2)) < 6,
+      `${tag}: just left of "${await page.locator('.feed-days section').first().locator('h2.label').textContent()}", on its line`);
   }
   ok(!(await page.locator('.notifications > .page-band > .feed-allread').count()), `${tag}: no Mark all read in the band`);
   ok(await btn.getAttribute('aria-expanded') === 'false' && !(await page.locator('.nb-more-list').isVisible()), `${tag}: closed at first`);
@@ -44,9 +46,19 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
   await btn.click(); await page.waitForTimeout(150);
   const allRead = page.locator('.nb-more-list .feed-allread');
   ok(!(await allRead.isDisabled()), `${tag}: Mark all read can be used while something is new`);
-  await allRead.click(); await page.waitForTimeout(600);
+  // clicked where it shows, as a person would (nothing drawn over it)
+  const ab = await allRead.boundingBox();
+  ok(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.feed-allread'), [ab.x + ab.width / 2, ab.y + ab.height / 2]), `${tag}: nothing covers Mark all read`);
+  await page.mouse.click(ab.x + ab.width / 2, ab.y + ab.height / 2); await page.waitForTimeout(600);
   ok(posts.some((p) => p.includes('"all":true')), `${tag}: Mark all read marks all read`);
   ok(!(await page.locator('.nb-more-list').isVisible()), `${tag}: and the menu closes`);
+  // Notification settings opens its page (Greg, 30 Nov: on a desktop the column beside the list covered the menu).
+  await btn.click(); await page.waitForTimeout(200);
+  const link = page.locator('.nb-more-list a', { hasText: 'Notification settings' });
+  const lb = await link.boundingBox();
+  ok(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.nb-more-list a'), [lb.x + lb.width / 2, lb.y + lb.height / 2]), `${tag}: nothing covers Notification settings`);
+  await page.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2); await page.waitForTimeout(1200);
+  ok(await page.evaluate(() => location.hash) === '#/settings/notifications', `${tag}: a click on Notification settings opens it (${await page.evaluate(() => location.hash)})`);
   // Leaving Notifications takes ⋯ out of the top bar.
   await page.goto(`${base}/#/calendar`); await page.waitForTimeout(1200);
   ok(await page.locator('.nb-more-btn').count() === 0, `${tag}: gone on another screen`);

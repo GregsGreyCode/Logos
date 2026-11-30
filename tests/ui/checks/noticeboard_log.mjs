@@ -29,7 +29,7 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push((e.stack || e.message).split('\n').slice(0, 2).join(' < ')));
   let answered = false;
-  await page.route('**/api/v2/noticeboard', (r) => r.fulfill({ json: { waiting: answered ? [] : [log[1]], log } }));
+  await page.route(/\/api\/v2\/noticeboard(\?.*)?$/, (r) => r.fulfill({ json: { waiting: answered ? [] : [log[1]], log } }));
   await page.route('**/api/v2/noticeboard/*/answer', (r) => { answered = true; r.fulfill({ json: { ok: true, delegated: false,
     when_read: "Sam's agent checks for messages every 10 minutes, so it should see this within about 10 minutes." } }); });
   await page.goto(`${base}/#/noticeboard`); await page.waitForTimeout(2000);

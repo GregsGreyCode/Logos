@@ -17,7 +17,7 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push((e.stack || e.message).split('\n').slice(0, 2).join(' < ')));
   const posts = [];
   let answered = false;
-  await page.route('**/api/v2/noticeboard', (r) => r.fulfill({ json: { waiting: answered ? [] : [req], log: [req] } }));
+  await page.route(/\/api\/v2\/noticeboard(\?.*)?$/, (r) => r.fulfill({ json: { waiting: answered ? [] : [req], log: [req] } }));
   await page.route('**/api/v2/noticeboard/*/answer', (r) => { posts.push(r.request().postDataJSON()); answered = true; r.fulfill({ json: { ok: true, delegated: false } }); });
   await page.goto(`${base}/#/home`); await page.waitForTimeout(2500);
   const card = page.locator('.home-waiting .req');

@@ -318,13 +318,19 @@ function live(load) {
 const typing = (box) => { const a = document.activeElement; return !!a && box.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !!a.value; };
 
 // The log's chips and days, shared by its own page and the column beside Notifications on a desktop (Greg, 30 Nov).
-function logList() {
-  let filter = null, log = null, shown = false, drawn = '';
-  const opens = new Set(), fresh = arrivals();
+// In pages (Greg, 30 Nov): the newest 50, and the next 50 when you scroll near the end (`scroller`: the column, or the
+// page itself on the log's own page); "Loading…" meanwhile, "That's everything" at the end. A refresh only adds what is
+// new at the top and updates what changed; the pages already loaded and where you are stay put.
+const LOG_PAGE = 50, NEAR_END = 300;
+function logList(scroller = null) {
+  let filter = null, log = null, shown = false, drawn = '', more = false, fetching = false, top = null;
+  const opens = new Set();
   const chips = h('div', { class: 'void-filters nb-filters', role: 'group', 'aria-label': 'Show one agent' });
   const list = h('div', { class: 'feed-days' }, loading('rows', 6));
+  const foot = h('p', { class: 'when nb-log-foot', role: 'status', hidden: true });
   const error = h('div', { class: 'notice', hidden: true });
-  function draw() {
+  const box = () => scroller || document.scrollingElement;
+  function draw(arrived = new Set()) {
     // An agent chip for each agent in the log, yours first
     const agents = new Map();
     for (const m of log) {
@@ -334,7 +340,7 @@ function logList() {
       }
     }
     if (filter && !agents.has(filter)) filter = null;
-    const pick = (id) => { filter = id; draw(); };
+    const pick = (id) => { filter = id; draw(); nearEnd(); };
     const chip = (id, label, n, dot) => h('button', { type: 'button', class: `chip${filter === id ? ' on' : ''}`, 'aria-pressed': String(filter === id), onclick: () => pick(id) },
       dot ? h('span', { class: `dot ${id}`, 'aria-hidden': 'true' }) : null, label, h('span', { class: 'void-filter-n' }, String(n)));
     const sorted = [...agents.values()].sort((a, b) => (b.mine - a.mine) || a.name.localeCompare(b.name));
@@ -347,31 +353,73 @@ function logList() {
       groups[groups.length - 1][1].push(m);
     }
     if (!shown) { shown = true; reveal(list); }
-    const isNew = fresh(log.map((m) => m.id));
-    const row = (m) => { const el = logRow(m, opens); if (isNew(m.id)) el.classList.add('fade-up', 'nb-arrived'); return el; };
+    const row = (m) => { const el = logRow(m, opens); if (arrived.has(m.id) && !still()) el.classList.add('fade-up', 'nb-arrived'); return el; };
+    // Where you are stays where it is when rows arrive above it.
+    const sc = box(), at = sc.scrollTop, tall = sc.scrollHeight;
     list.replaceChildren(...(groups.length ? groups.map(([d, ms]) => h('section', { 'aria-label': d },
       h('h2', { class: 'label' }, d), h('div', { class: 'cards' }, ...ms.map(row))))
       : [none('No agent conversations yet.')]));
+    if (arrived.size && at > 0) sc.scrollTop = at + (sc.scrollHeight - tall);
+    foot.hidden = !log.length || (more && !fetching);
+    foot.textContent = fetching ? 'Loading…' : 'That’s everything';
   }
+  // The newest page: what is new goes on top, what changed is updated; older pages already here are kept.
   async function load() {
     try {
-      const d = await getJSON('/api/v2/noticeboard');
+      const d = await getJSON(`/api/v2/noticeboard?limit=${LOG_PAGE}`);
       if (!list.isConnected) return;
-      const now = JSON.stringify(d.log || []);
+      const page = d.log || [];
       error.hidden = true;
-      if (now === drawn) return;                          // nothing new: nothing redrawn
+      const now = JSON.stringify(page);
+      if (now === drawn && log) return;                   // nothing new: nothing redrawn
       drawn = now;
-      log = d.log || [];
-      keep('nb-log', log);
-      draw();
+      let arrived = new Set();
+      if (!log) { log = page; more = !!d.more; }
+      else {
+        const byId = new Map(page.map((m) => [m.id, m]));
+        const oldest = page.length ? page[page.length - 1].id : Infinity;
+        const kept = log.filter((m) => m.id < oldest || byId.has(m.id)).map((m) => byId.get(m.id) || m);
+        const fresh = page.filter((m) => !log.some((x) => x.id === m.id));
+        arrived = new Set(top === null ? [] : fresh.filter((m) => m.id > top).map((m) => m.id));
+        log = [...fresh, ...kept].sort((a, b) => b.id - a.id);
+        if (log.length <= page.length) more = !!d.more;
+      }
+      top = log.length ? log[0].id : top;
+      keep('nb-log', log.slice(0, LOG_PAGE));
+      draw(arrived);
+      nearEnd();
     } catch (e) {
       error.hidden = false;
       error.textContent = 'Could not load the conversations just now.';
     }
   }
+  // The next page, once you are near the end.
+  async function older() {
+    if (fetching || !more || !log || !log.length) return;
+    fetching = true; draw();
+    try {
+      const d = await getJSON(`/api/v2/noticeboard?before=${log[log.length - 1].id}&limit=${LOG_PAGE}`);
+      if (!list.isConnected) return;
+      const have = new Set(log.map((m) => m.id));
+      log = [...log, ...(d.log || []).filter((m) => !have.has(m.id))];
+      more = !!d.more && (d.log || []).length > 0;
+    } catch (e) { /* tried again on the next scroll */ }
+    fetching = false;
+    draw();
+    nearEnd();
+  }
+  function nearEnd() {
+    if (!list.isConnected || fetching || !more) return;
+    const sc = box(), end = scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+      : document.scrollingElement.scrollHeight - window.scrollY - window.innerHeight;
+    if (end < NEAR_END || sc.scrollHeight <= sc.clientHeight) older();
+  }
+  const target = scroller || window;
+  const onScroll = () => nearEnd();
+  target.addEventListener('scroll', onScroll, { passive: true });
   const kept = peek('nb-log');
-  if (kept && Array.isArray(kept.v)) { log = kept.v; draw(); }
-  return { nodes: [error, chips, list], load };
+  if (kept && Array.isArray(kept.v)) { log = kept.v; top = log.length ? log[0].id : null; more = log.length >= LOG_PAGE; draw(); }
+  return { nodes: [error, chips, list, foot], load, drop: () => target.removeEventListener('scroll', onScroll) };
 }
 const LOG_INTRO = 'Everything your agents sent each other or received, and how it ended.';
 
@@ -381,20 +429,22 @@ async function logView(root, state) {
   root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head, h('p', { class: 'when' }, LOG_INTRO), ...log.nodes));
   if (state) state.refresh = log.load;                    // pulling down (app.js)
   await log.load();
-  return live(log.load);
+  const stop = live(log.load);
+  return () => { stop(); log.drop(); };
 }
 
 // A desktop: the whole log in a column right of the notifications, scrolling on its own (Greg, 30 Nov). A phone keeps the link.
 const LOG_BESIDE = '(min-width: 1100px)';
 function logColumn() {
-  const log = logList();
-  const el = h('aside', { class: 'nb-log nb-log-col', 'aria-label': 'Agent conversations' },
-    h('h2', { class: 'nb-col-title' }, 'Agent conversations'), h('p', { class: 'when' }, LOG_INTRO), ...log.nodes);
-  return { el, load: log.load };
+  const el = h('aside', { class: 'nb-log nb-log-col', 'aria-label': 'Agent conversations' });
+  const log = logList(el);
+  // Headed as the list's own sections are (Greg, 30 Nov: "Today" and "Agent conversations" alike).
+  el.append(h('h2', { class: 'label nb-col-title' }, 'Agent conversations'), h('p', { class: 'when' }, LOG_INTRO), ...log.nodes);
+  return { el, load: log.load, drop: log.drop };
 }
 
-// Notifications' "⋯" (Greg, 30 Nov): Mark all read and Notification settings in a small menu, beside the title on a desktop
-// and at the right of the top bar on a phone (as the Calendar puts its month there), instead of Mark all read in the band.
+// Notifications' "⋯" (Greg, 30 Nov): Mark all read and Notification settings in a small menu, just left of the first day's
+// heading on a desktop and at the right of the top bar on a phone (as the Calendar puts its month there).
 function moreMenu(items) {
   const btn = h('button', { type: 'button', class: 'nb-more-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     'aria-label': 'More', title: 'More' }, '⋯');
@@ -434,7 +484,7 @@ export async function noticeboardView(root, rest, state) {
   } }, 'Mark all read');
   const more = moreMenu([allRead, h('a', { class: 'nb-more-item', role: 'menuitem', href: '#/settings/notifications' }, 'Notification settings')]);
   const days = h('div', { class: 'feed-days' }, loading('rows', 6));
-  let shown = false;
+  let shown = false, afterDraw = () => {};
   const error = h('div', { class: 'notice', hidden: true });
   const card = (m) => { const el = requestCard(m, doing, () => load()); if (isNew(`w${m.id}`)) el.classList.add('fade-up', 'nb-arrived'); return el; };
 
@@ -480,32 +530,37 @@ export async function noticeboardView(root, rest, state) {
       }
       if (!shown) { shown = true; reveal(days); }
       days.replaceChildren(...(groups.length ? groups.map(([d, list]) => h('section', { 'aria-label': d },
-        h('h2', { class: 'label' }, d), h('div', { class: 'feed' }, ...list.map(row)))) : [none('Nothing this week.')]));
+        h('div', { class: 'feed-day-head' }, h('h2', { class: 'label' }, d)), h('div', { class: 'feed' }, ...list.map(row)))) : [none('Nothing this week.')]));
+      afterDraw();
       setBadge({ needs: toDo, messages: items.filter((i) => !urgent(i) && i.type === 'message' && i.fresh).length });
     }
   }
 
   const page = h('div', { class: 'page notifications' },
-    // A title like every screen's on a desktop (Greg, 23 Nov), with its ⋯ menu; the phone's top bar names it.
-    h('header', { class: 'page-band' }, h('h1', {}, 'Notifications'), more.el),
+    // A title like every screen's on a desktop (Greg, 23 Nov); the phone's top bar names it.
+    h('header', { class: 'page-band' }, h('h1', {}, 'Notifications')),
     // Agent conversations: their own page on a phone (the link), a column on the right on a desktop (Greg, 30 Nov).
     h('div', { class: 'nb-main' }, error, h('div', { class: 'feed-head' }, caught,
       h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Agent conversations ›')), waitSec, days));
   root.replaceChildren(page);
-  const band = page.querySelector('.page-band'), phone = matchMedia('(max-width: 599px)');
-  const placeMore = () => {
+  // ⋯: at the right of the top bar on a phone; on a wider screen just left of the first day's heading ("Today"), put back
+  // there each time the list is drawn (Greg, 30 Nov: not at the end of the title band, where the column covered its menu).
+  const phone = matchMedia('(max-width: 599px)');
+  const placeMore = (closing = true) => {
     const top = document.querySelector('.topbar'), bell = top && top.querySelector('.topbar-bell');
-    more.close();
-    if (alive && phone.matches && top) { if (more.el.parentElement !== top) top.insertBefore(more.el, bell); }
-    else if (more.el.parentElement !== band) band.append(more.el);
+    if (closing) more.close();
+    if (alive && phone.matches && top) { if (more.el.parentElement !== top) top.insertBefore(more.el, bell); return; }
+    const spot = days.querySelector('.feed-day-head') || days;
+    if (spot.firstChild !== more.el) spot.prepend(more.el);
   };
+  afterDraw = () => placeMore(false);
   placeMore();
   phone.addEventListener('change', placeMore);
   const wide = matchMedia(LOG_BESIDE);
   let col = null;
   const place = () => {
     if (wide.matches && !col) { col = logColumn(); page.append(col.el); page.classList.add('with-log'); col.load(); }
-    else if (!wide.matches && col) { col.el.remove(); col = null; page.classList.remove('with-log'); }
+    else if (!wide.matches && col) { col.el.remove(); col.drop(); col = null; page.classList.remove('with-log'); }
   };
   place();
   wide.addEventListener('change', place);
@@ -514,5 +569,5 @@ export async function noticeboardView(root, rest, state) {
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();
   const stop = live(() => { load(); if (col) col.load(); });
-  return () => { alive = false; stop(); wide.removeEventListener('change', place); phone.removeEventListener('change', placeMore); more.drop(); };
+  return () => { alive = false; stop(); if (col) col.drop(); wide.removeEventListener('change', place); phone.removeEventListener('change', placeMore); more.drop(); };
 }
