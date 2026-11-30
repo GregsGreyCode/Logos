@@ -779,6 +779,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _agent_rename.register(app)
     from gateway import agent_prefs as _agent_prefs      # a person's own agent reads and sets their morning
     _agent_prefs.register(app)
+    from gateway import skills_library as _skills_library  # Settings › Skills; the agents' shared skills library
+    _skills_library.register(app)
     from gateway import household_words_api as _household_words  # Settings › Household words, for speech-to-text
     _household_words.register(app)
     from gateway import widgets as _widgets             # F42: homelab widgets on Home
