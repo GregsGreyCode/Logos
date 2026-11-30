@@ -112,6 +112,8 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
     reader's volume; it never enters a sandbox. Without the file the tool is not offered.
   - At most 20 requests per agent a day; a request that looks like it holds a key is refused.
     The agents' instructions are in `souls/_shared/requests.md`.
+  - Sessions change the backlog page (`DOCMOST_BACKLOG_PAGE`) only with `scripts/logos-backlog`
+    (one change per run, compare-and-swap, backups): see `docs/backlog.md`.
 
 - **Changelog (kept for good):** `POST /changelog` on the REST port, with the household agent's
   changes token only (sandbox rule `changes`), puts each day's "What changed today" post on the

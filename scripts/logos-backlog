@@ -1,0 +1,550 @@
+#!/usr/bin/env python3
+"""Change the Docmost "Logos backlog" page one thing at a time, without wiping anyone else's edits.
+
+Several Claude sessions keep that page up to date. Reading it, editing a local copy and putting the
+whole copy back loses whatever another session wrote in between. This script makes ONE change per
+run, on a fresh read, and checks the page did not move before it writes (compare-and-swap):
+
+  scripts/logos-backlog show [--open|--waiting|--done|--parked]
+  scripts/logos-backlog add --area Logos --item "Thing" --status "Not started" --left "All of it" --size M
+  scripts/logos-backlog status "<item words>" "In progress: tests left"
+  scripts/logos-backlog done "<item words>" [--note "deployed abc1234"]
+  scripts/logos-backlog park "<item words>" --why "revisit after X"
+  scripts/logos-backlog drop "<item words>" --why "not needed after Y"
+  scripts/logos-backlog wait-add "Decide whether ..."
+  scripts/logos-backlog wait-done "<words>" [--remove]
+  scripts/logos-backlog touch "sorted 5 requests (session abc)"
+
+Every change command takes --dry-run (print the change, write nothing).
+
+"<item words>" is any part of the Item cell (case does not matter); it must match exactly one open
+row (an exact whole-cell match wins over partial ones), else nothing is written. The page is the
+one in DOCMOST_BACKLOG_PAGE of ~/.config/logos/docmost (with DOCMOST_URL, DOCMOST_EMAIL,
+DOCMOST_PASSWORD). Before each write the page as it was is saved to ~/.logos/backlog-backups/
+(the last 50 are kept). See docs/backlog.md.
+"""
+from __future__ import annotations
+
+import argparse, datetime, difflib, hashlib, os, re, sys
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+REPO = Path(__file__).resolve().parent.parent
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+TRIES = 3
+KEEP_BACKUPS = 50
+OPEN, WAITING, PARKED, DONE = ("open work",), ("waiting",), ("parked", "dropped"), ("done",)
+
+
+class BacklogError(Exception):
+    """Something the person must fix (no match, two matches, missing section): nothing was written."""
+
+
+# ---------------------------------------------------------------- markdown: sections, tables, lists
+
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+CELL_SPLIT = re.compile(r"(?<!\\)\|")
+SEPARATOR = re.compile(r"^\s*:?-{3,}:?\s*$")
+BULLET = re.compile(r"^(\s*)([-*+]|\d+[.)])(\s+)(\[[ xX]\]\s+)?(.*)$")
+
+
+def plain(text: str) -> str:
+    """A cell or line as words: no markdown emphasis or code marks, no escapes, one space, lower case."""
+    text = re.sub(r"\\([\\|*_`])", r"\1", text)
+    return " ".join(re.sub(r"[*_`]", "", text).split()).lower()
+
+
+def is_row(line: str) -> bool:
+    return line.lstrip().startswith("|")
+
+
+def cells_of(line: str) -> List[str]:
+    """The raw cells of a table row, padding kept (`| a | b |` -> [" a ", " b "])."""
+    parts = CELL_SPLIT.split(line.strip())
+    if parts and parts[0] == "":
+        parts = parts[1:]
+    if parts and parts[-1].strip() == "":
+        parts = parts[:-1]
+    return parts
+
+
+def escape(value: str) -> str:
+    return " ".join(str(value).split()).replace("|", "\\|")
+
+
+def make_row(values: List[str]) -> str:
+    return "| " + " | ".join(escape(v) for v in values) + " |"
+
+
+def set_cell(line: str, index: int, value: str) -> str:
+    """The row with one cell changed; every other cell kept byte for byte, the padding kept when it fits."""
+    lead = line[: len(line) - len(line.lstrip())]
+    cells = cells_of(line)
+    while len(cells) <= index:
+        cells.append(" ")
+    old = cells[index]
+    new = " " + escape(value) + " "
+    if len(new) < len(old):
+        new = new.ljust(len(old))
+    cells[index] = new
+    return lead + "|" + "|".join(cells) + "|"
+
+
+def find_section(lines: List[str], keys: Tuple[str, ...]) -> Optional[Tuple[int, int]]:
+    """(heading line, end line) of the first heading containing one of the keys; it ends at the next
+    heading of the same or a higher level."""
+    for i, line in enumerate(lines):
+        m = HEADING.match(line)
+        if m and any(re.search(r"\b" + re.escape(k) + r"\b", plain(m.group(2))) for k in keys):
+            level = len(m.group(1))
+            for j in range(i + 1, len(lines)):
+                n = HEADING.match(lines[j])
+                if n and len(n.group(1)) <= level:
+                    return i, j
+            return i, len(lines)
+    return None
+
+
+def need_section(lines: List[str], keys: Tuple[str, ...], name: str) -> Tuple[int, int]:
+    found = find_section(lines, keys)
+    if not found:
+        raise BacklogError(f'the page has no "{name}" heading; nothing written.')
+    return found
+
+
+ROLES = [  # each header cell gets the first role whose words it contains
+    ("left", ("left",)),
+    ("why", ("why", "reason")),
+    ("note", ("note", "outcome", "result", "how", "detail", "comment")),
+    ("status", ("status", "state")),
+    ("size", ("size", "effort")),
+    ("date", ("date", "when", "day", "done on")),
+    ("area", ("area",)),
+    ("item", ("item", "what", "title", "work", "task")),
+]
+
+
+def role_of(name: str) -> str:
+    name = plain(name)
+    for role, words in ROLES:
+        if any(w in name for w in words):
+            return role
+    return ""
+
+
+class Table:
+    """The first table in lines[start:end]. Docmost writes an empty header row and then the real header
+    as the first body row; both shapes are understood."""
+
+    def __init__(self, lines: List[str], start: int, end: int, name: str):
+        i = start
+        while i < end and not is_row(lines[i]):
+            i += 1
+        if i >= end:
+            raise BacklogError(f'"{name}" has no table; nothing written.')
+        j = i
+        while j < end and is_row(lines[j]):
+            j += 1
+        self.first, self.end = i, j                       # table lines are [first, end)
+        rows = list(range(i, j))
+        header = rows[0]
+        rows = rows[1:]
+        if rows and all(SEPARATOR.match(c) for c in cells_of(lines[rows[0]])):
+            rows = rows[1:]
+        top = rows[0] if rows else j                      # where a row goes to be first under the header
+        if all(c.strip() == "" for c in cells_of(lines[header])) and rows:
+            header, rows = rows[0], rows[1:]              # Docmost: the real header is the first body row
+            top = header + 1
+        self.header_line, self.top = header, top
+        self.names = [plain(c) for c in cells_of(lines[header])]
+        self.roles = [role_of(n) for n in self.names]
+        self.rows = [r for r in rows if any(c.strip() for c in cells_of(lines[r]))]
+        self.lines, self.name = lines, name
+
+    def col(self, role: str) -> Optional[int]:
+        return self.roles.index(role) if role in self.roles else None
+
+    def cell(self, row: int, role: str) -> str:
+        c = self.col(role)
+        cells = cells_of(self.lines[row])
+        return cells[c].strip() if c is not None and c < len(cells) else ""
+
+    def values(self, row: int) -> Dict[str, str]:
+        return {role: self.cell(row, role) for role in self.roles if role}
+
+    def build(self, values: Dict[str, str], fallback: Tuple[str, ...] = ()) -> str:
+        """A new row for this table from role -> text. A value whose role has no column here goes into
+        the first fallback role that has one (e.g. a reason into Status when there is no Why)."""
+        out = [""] * len(self.names)
+        for c, role in enumerate(self.roles):
+            if role in values:
+                out[c] = values[role]
+        for role in ("why", "note"):
+            if values.get(role) and self.col(role) is None:
+                for other in fallback:
+                    c = self.col(other)
+                    if c is not None:
+                        out[c] = f"{out[c]}: {values[role]}" if out[c] else values[role]
+                        break
+        return make_row(out)
+
+    def find(self, words: str) -> int:
+        """The one row whose Item cell contains the words."""
+        c = self.col("item")
+        if c is None:
+            raise BacklogError(f'"{self.name}" has no Item column; nothing written.')
+        needle = plain(words)
+        if not needle:
+            raise BacklogError("say which item (some of its words).")
+        hits = [r for r in self.rows if needle in plain(self.cell(r, "item"))]
+        exact = [r for r in hits if plain(self.cell(r, "item")) == needle]
+        if len(exact) == 1:
+            return exact[0]
+        if len(hits) == 1:
+            return hits[0]
+        if not hits:
+            raise BacklogError(f'no row in "{self.name}" has "{words}" in its Item; nothing written.')
+        shown = "\n".join("  - " + self.cell(r, "item") for r in hits)
+        raise BacklogError(f'{len(hits)} rows in "{self.name}" match "{words}"; say more of it. Nothing written.\n{shown}')
+
+
+def today() -> str:
+    return datetime.date.today().isoformat()
+
+
+def insert_top(lines: List[str], keys: Tuple[str, ...], name: str, values: Dict[str, str],
+               fallback: Tuple[str, ...], list_line: str) -> None:
+    """Put an entry at the top of a section: a row right under its table's header, or a list item."""
+    start, end = need_section(lines, keys, name)
+    if any(is_row(l) for l in lines[start + 1:end]):
+        t = Table(lines, start + 1, end, name)
+        lines.insert(t.top, t.build(values, fallback))
+        return
+    for i in range(start + 1, end):
+        if BULLET.match(lines[i]):
+            lines.insert(i, list_line)
+            return
+    lines[start + 1:start + 1] = ["", list_line]
+
+
+def list_entry(*parts: str) -> str:
+    return "- " + " · ".join(p for p in parts if p)
+
+
+# ---------------------------------------------------------------- the edits (text -> text)
+
+Edit = Callable[[str], Tuple[str, str]]
+
+
+def join(lines: List[str]) -> str:
+    return "\n".join(lines)
+
+
+def open_table(lines: List[str]) -> Table:
+    start, end = need_section(lines, OPEN, "Open work")
+    return Table(lines, start + 1, end, "Open work")
+
+
+def edit_add(area: str, item: str, status: str, left: str, size: str) -> Edit:
+    def run(text: str) -> Tuple[str, str]:
+        lines = text.split("\n")
+        t = open_table(lines)
+        if t.col("item") is None:
+            raise BacklogError('"Open work" has no Item column; nothing written.')
+        if any(plain(t.cell(r, "item")) == plain(item) for r in t.rows):
+            raise BacklogError(f'"{item}" is already in Open work; nothing written.')
+        same = [r for r in t.rows if plain(t.cell(r, "area")) == plain(area)]
+        name = t.cell(same[-1], "area") if same else area      # the area as the page spells it
+        row = t.build({"area": name, "item": item, "status": status, "left": left, "size": size})
+        at = same[-1] + 1 if same else (t.rows[-1] + 1 if t.rows else t.top)
+        lines.insert(at, row)
+        where = f"under {name}" if same else f"as a new area {area} at the end"
+        return join(lines), f'added "{item}" {where}'
+    return run
+
+
+def edit_status(words: str, status: str) -> Edit:
+    def run(text: str) -> Tuple[str, str]:
+        lines = text.split("\n")
+        t = open_table(lines)
+        r = t.find(words)
+        c = t.col("status")
+        if c is None:
+            raise BacklogError('"Open work" has no Status column; nothing written.')
+        old = t.cell(r, "status")
+        lines[r] = set_cell(lines[r], c, status)
+        return join(lines), f'"{t.cell(r, "item")}": status "{old}" -> "{status}"'
+    return run
+
+
+def edit_done(words: str, note: str) -> Edit:
+    def run(text: str) -> Tuple[str, str]:
+        lines = text.split("\n")
+        t = open_table(lines)
+        r = t.find(words)
+        v = t.values(r)
+        del lines[r]
+        entry = {**v, "date": today(), "status": "Done", "note": note}
+        insert_top(lines, DONE, "Done recently", entry, ("left", "status", "item"),
+                   list_entry(today(), v.get("area", ""), v.get("item", ""), note))
+        return join(lines), f'"{v.get("item")}" moved to Done recently'
+    return run
+
+
+def edit_park(words: str, why: str, word: str) -> Edit:
+    def run(text: str) -> Tuple[str, str]:
+        lines = text.split("\n")
+        if find_section(lines, PARKED) is None:
+            raise BacklogError('the page has no "Parked or dropped" heading; nothing written.')
+        t = open_table(lines)
+        r = t.find(words)
+        v = t.values(r)
+        del lines[r]
+        entry = {**v, "date": today(), "status": word, "why": why}
+        insert_top(lines, PARKED, "Parked or dropped", entry, ("status", "left", "item"),
+                   list_entry(f"**{word}** {today()}", v.get("area", ""), v.get("item", ""), why))
+        return join(lines), f'"{v.get("item")}" moved to Parked or dropped ({word.lower()})'
+    return run
+
+
+def waiting_items(lines: List[str]) -> Tuple[int, int, List[int]]:
+    start, end = need_section(lines, WAITING, "Waiting on …")
+    items = [i for i in range(start + 1, end) if (m := BULLET.match(lines[i])) and m.group(1) == ""]
+    return start, end, items
+
+
+def edit_wait_add(text_: str) -> Edit:
+    def run(text: str) -> Tuple[str, str]:
+        lines = text.split("\n")
+        start, end, items = waiting_items(lines)
+        words = " ".join(text_.split())
+        if not words:
+            raise BacklogError("say what is waiting.")
+        if any(plain(BULLET.match(lines[i]).group(5)) == plain(words) for i in items):
+            raise BacklogError(f'"{words}" is already waiting; nothing written.')
+        if items:
+            m = BULLET.match(lines[items[-1]])
+            box = "[ ] " if m.group(4) else ""
+            lines.insert(items[-1] + 1, f"{m.group(2)}{m.group(3)}{box}{words}")
+        else:
+            lines[start + 1:start + 1] = ["", f"- [ ] {words}"]
+        return join(lines), f'waiting: added "{words}"'
+    return run
+
+
+def edit_wait_done(words: str, remove: bool) -> Edit:
+    def run(text: str) -> Tuple[str, str]:
+        lines = text.split("\n")
+        _, _, items = waiting_items(lines)
+        needle = plain(words)
+        open_ = [i for i in items if not (BULLET.match(lines[i]).group(4) or "").lower().startswith("[x")]
+        hits = [i for i in open_ if needle and needle in plain(BULLET.match(lines[i]).group(5))]
+        if len(hits) != 1:
+            if not hits:
+                raise BacklogError(f'nothing still waiting matches "{words}"; nothing written.')
+            shown = "\n".join("  - " + BULLET.match(lines[i]).group(5) for i in hits)
+            raise BacklogError(f'{len(hits)} waiting items match "{words}"; say more. Nothing written.\n{shown}')
+        i = hits[0]
+        m = BULLET.match(lines[i])
+        if remove or not m.group(4):
+            del lines[i]
+            return join(lines), f'waiting: removed "{m.group(5)}"'
+        lines[i] = lines[i].replace(m.group(4), "[x] ", 1)
+        return join(lines), f'waiting: ticked "{m.group(5)}"'
+    return run
+
+
+LAST_UPDATED = re.compile(r"^(\s*(?:[>*_]+\s*)?)(last updated)\s*:?\s*(.*?)(\s*[*_]*\s*)$", re.I)
+
+
+def edit_touch(note: str) -> Edit:
+    def run(text: str) -> Tuple[str, str]:
+        lines = text.split("\n")
+        note_ = " ".join(note.split())
+        if not note_:
+            raise BacklogError("say what the update was.")
+        stamp = note_ if re.match(r"\d", note_) else f"{today()}: {note_}"
+        for i, line in enumerate(lines):
+            m = LAST_UPDATED.match(line)
+            if m:
+                lead, label, _, tail = m.groups()
+                lines[i] = f"{lead}{label}: {stamp}{tail}"
+                return join(lines), f"last updated -> {stamp}"
+        at = 1 if lines and HEADING.match(lines[0]) and HEADING.match(lines[0]).group(1) == "#" else 0
+        lines[at:at] = [f"*Last updated: {stamp}*", ""]
+        return join(lines), f"last updated line added: {stamp}"
+    return run
+
+
+# ---------------------------------------------------------------- the page (compare-and-swap)
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def read_page(dm, page: str) -> str:
+    data = (dm.call("/api/pages/info", {"pageId": page, "format": "markdown"}) or {}).get("data") or {}
+    content = data.get("content")
+    if not isinstance(content, str):
+        raise BacklogError("Docmost did not give the page as markdown; nothing written.")
+    return content
+
+
+def write_page(dm, page: str, text: str) -> None:
+    dm.call("/api/pages/update", {"pageId": page, "content": text, "format": "markdown", "operation": "replace"})
+
+
+def backup(folder: Path, text: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    path = folder / f"backlog-{stamp}.md"
+    path.write_text(text)
+    os.chmod(path, 0o600)
+    for old in sorted(folder.glob("backlog-*.md"))[:-KEEP_BACKUPS]:
+        old.unlink()
+    return path
+
+
+def shape(text: str) -> List[str]:
+    """The page's meaning, line by line: table cells without padding, words without spacing; so a
+    re-render by Docmost compares equal but a lost row does not."""
+    out = []
+    for line in text.split("\n"):
+        if is_row(line):
+            cells = [plain(c) for c in cells_of(line)]
+            if all(c == "" or SEPARATOR.match(c) for c in cells):
+                continue
+            out.append("|".join(cells))
+        elif line.strip():
+            out.append(plain(line))
+    return out
+
+
+def apply(dm, page: str, edit: Edit, backups: Path, dry_run: bool = False,
+          log: Callable[[str], None] = print) -> str:
+    """Read, edit, re-read; write only if the page is still what was edited, else start again on the
+    new copy (up to TRIES times). Returns what was done."""
+    current = read_page(dm, page)
+    for attempt in range(1, TRIES + 1):
+        seen = digest(current)
+        new, what = edit(current)
+        if new == current:
+            return "no change: " + what
+        if len(new.strip()) < 0.5 * len(current.strip()):
+            raise BacklogError("that edit would remove more than half the page; nothing written.")
+        if dry_run:
+            log("\n".join(difflib.unified_diff(current.split("\n"), new.split("\n"), "page now", "after", lineterm="", n=1)))
+            return "dry run (nothing written): " + what
+        again = read_page(dm, page)
+        if digest(again) != seen:
+            log(f"the page changed while editing (another session); trying again on the new copy ({attempt}/{TRIES})")
+            current = again
+            continue
+        saved = backup(backups, again)
+        write_page(dm, page, new)
+        after = read_page(dm, page)
+        if shape(after) != shape(new):
+            log(f"WARNING: the page read back differs from what was written: another session may have written "
+                f"at the same moment. Check it with `show`; the page before this change is in {saved}")
+        return what
+    raise BacklogError(f"the page kept changing ({TRIES} tries); nothing written. Try again in a minute.")
+
+
+def section_text(text: str, keys: Tuple[str, ...], name: str) -> str:
+    lines = text.split("\n")
+    start, end = need_section(lines, keys, name)
+    return "\n".join(lines[start:end]).rstrip()
+
+
+# ---------------------------------------------------------------- command line
+
+def connect():
+    from gateway.web_host import config_dir, parse_env
+    from gateway.web_service import Docmost
+    path = config_dir(os.environ) / "docmost"
+    if not path.exists():
+        raise BacklogError(f"no {path}: it holds DOCMOST_URL, DOCMOST_EMAIL, DOCMOST_PASSWORD, DOCMOST_BACKLOG_PAGE.")
+    cfg = {k.strip(): v.strip() for k, v in parse_env(path.read_text()).items()}
+    missing = [k for k in ("DOCMOST_URL", "DOCMOST_EMAIL", "DOCMOST_PASSWORD", "DOCMOST_BACKLOG_PAGE") if not cfg.get(k)]
+    if missing:
+        raise BacklogError(f"{path} lacks {', '.join(missing)}.")
+    page = cfg["DOCMOST_BACKLOG_PAGE"]
+    return Docmost(cfg["DOCMOST_URL"], page, cfg["DOCMOST_EMAIL"], cfg["DOCMOST_PASSWORD"]), page
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="logos-backlog", description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("show", help="print the page or one section")
+    g = s.add_mutually_exclusive_group()
+    for flag in ("--open", "--waiting", "--done", "--parked"):
+        g.add_argument(flag, action="store_true")
+
+    def change(name: str, help_: str) -> argparse.ArgumentParser:
+        c = sub.add_parser(name, help=help_)
+        c.add_argument("--dry-run", action="store_true", help="print the change, write nothing")
+        return c
+
+    c = change("add", "add an Open work row (after the last row of its area)")
+    for flag in ("--area", "--item", "--status"):
+        c.add_argument(flag, required=True)
+    c.add_argument("--left", default="")
+    c.add_argument("--size", default="")
+    c = change("status", "change an open item's status")
+    c.add_argument("item"), c.add_argument("new_status")
+    c = change("done", "move an open item to the top of Done recently, dated")
+    c.add_argument("item"), c.add_argument("--note", default="")
+    for name in ("park", "drop"):
+        c = change(name, f"move an open item to Parked or dropped ({name})")
+        c.add_argument("item"), c.add_argument("--why", required=True)
+    c = change("wait-add", "add a line to the Waiting list")
+    c.add_argument("text")
+    c = change("wait-done", "tick (or with --remove, remove) line of the Waiting list")
+    c.add_argument("item"), c.add_argument("--remove", action="store_true")
+    c = change("touch", 'set the "Last updated" line')
+    c.add_argument("note")
+    return p
+
+
+def edit_for(a: argparse.Namespace) -> Edit:
+    return {
+        "add": lambda: edit_add(a.area, a.item, a.status, a.left, a.size),
+        "status": lambda: edit_status(a.item, a.new_status),
+        "done": lambda: edit_done(a.item, a.note),
+        "park": lambda: edit_park(a.item, a.why, "Parked"),
+        "drop": lambda: edit_park(a.item, a.why, "Dropped"),
+        "wait-add": lambda: edit_wait_add(a.text),
+        "wait-done": lambda: edit_wait_done(a.item, a.remove),
+        "touch": lambda: edit_touch(a.note),
+    }[a.cmd]()
+
+
+def main(argv: Optional[List[str]] = None, dm=None, page: str = "", backups: Optional[Path] = None) -> int:
+    a = parser().parse_args(argv)
+    try:
+        if dm is None:
+            dm, page = connect()
+        if a.cmd == "show":
+            text = read_page(dm, page)
+            for flag, keys, name in (("open", OPEN, "Open work"), ("waiting", WAITING, "Waiting on …"),
+                                     ("done", DONE, "Done recently"), ("parked", PARKED, "Parked or dropped")):
+                if getattr(a, flag):
+                    text = section_text(text, keys, name)
+            print(text)
+            return 0
+        print(apply(dm, page, edit_for(a), backups or Path.home() / ".logos" / "backlog-backups", a.dry_run))
+        return 0
+    except BacklogError as e:
+        print(f"logos-backlog: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:                        # Docmost unreachable, login refused, an HTTP error
+        print(f"logos-backlog: Docmost: {type(e).__name__}: {e}; if a write was under way, check with "
+              f"`show` (backups in ~/.logos/backlog-backups/).", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
