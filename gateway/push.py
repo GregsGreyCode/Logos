@@ -112,6 +112,11 @@ class Store:
                 cur = c.execute("DELETE FROM subs WHERE pushkey = ? AND username = ?", (pushkey, username))
         return cur.rowcount > 0
 
+    def usernames(self) -> list:
+        """Everyone with phone alerts on at least one device."""
+        with self._conn() as c:
+            return [r[0] for r in c.execute("SELECT DISTINCT username FROM subs ORDER BY username").fetchall()]
+
     def devices(self, username: str) -> list:
         with self._conn() as c:
             rows = c.execute("SELECT pushkey, device, created FROM subs WHERE username = ? ORDER BY created", (username,)).fetchall()

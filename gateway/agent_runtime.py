@@ -59,7 +59,8 @@ SOUL_MAX_CHARS = 60_000            # hermes context_file_max_chars (40,000 until
 MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
-                 "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words")
+                 "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
+                 "logos-prefs")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
@@ -880,6 +881,8 @@ class AgentRuntime:
             text += rn.name_section(agent) + "\n"
             if rn.uses_rename(agent):
                 text += (self.repo / "souls/_shared/name.md").read_text().rstrip() + "\n\n"
+        if _sibling("agent_prefs").uses_prefs(agent) and (self.repo / "souls/_shared/morning.md").exists():
+            text += (self.repo / "souls/_shared/morning.md").read_text().rstrip() + "\n\n"     # when its person's morning starts
         text += (self.repo / "souls/_shared/brain.md").read_text()
         judgement = self.repo / "souls/_shared/judgement.md"   # checking facts, verifying, learning from mistakes
         if judgement.exists():
@@ -985,6 +988,10 @@ class AgentRuntime:
         """Where an agent asks Logos for a new name (gateway/agent_rename.py): the dashboard, like the alerts."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_rename").PATH)
 
+    def prefs_url(self) -> str:
+        """Where a person's own agent reads and sets their morning (gateway/agent_prefs.py): the dashboard."""
+        return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_prefs").PATH)
+
     def speaker_say_url(self) -> str:
         """Where an agent asks Logos to say something on the house speaker: the dashboard, like the alerts."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("speaker_say").PATH)
@@ -1045,6 +1052,15 @@ class AgentRuntime:
         else:
             cur.pop(rn.TOKEN_ENV, None)
             cur.pop(rn.URL_ENV, None)
+        ap = _sibling("agent_prefs")
+        if ap.uses_prefs(agent):
+            # One person's own agent reads and sets when their morning starts (gateway/agent_prefs.py).
+            cur[ap.TOKEN_ENV] = ap.token_for(agent["name"], key=at.key(self.env))
+            cur[ap.URL_ENV] = self.prefs_url()
+            cur["LOGOS_AGENT_NAME"] = agent["name"]
+        else:
+            cur.pop(ap.TOKEN_ENV, None)
+            cur.pop(ap.URL_ENV, None)
         cur["TZ"] = cur["HERMES_TIMEZONE"] = agent.get("timezone", "UTC")
         cur.setdefault("API_SERVER_KEY", secrets.token_urlsafe(32))
         mg = _sibling("model_gateway")
@@ -1458,6 +1474,11 @@ class AgentRuntime:
             point("agent_rename", self.rename_url(), rest_rules=[("POST", rn.PATH)])
         else:
             rules.pop("agent_rename", None)
+        ap = _sibling("agent_prefs")
+        if ap.uses_prefs(agent) and "agent_prefs" in rules:      # its person's morning: that one path only
+            point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH)])
+        else:
+            rules.pop("agent_prefs", None)
         if "models_catalogue" in rules:    # hermes's model catalogue, from Logos's copy: that one path only
             point("models_catalogue", self.models_catalogue_url(), rest_rules=[("GET", _sibling("models_catalogue").PATH)])
         vh = _sibling("voice_host")

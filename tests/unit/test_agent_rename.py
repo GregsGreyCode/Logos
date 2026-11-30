@@ -500,3 +500,12 @@ def test_a_personal_agent_speaks_while_the_speakers_wake_words_are_on(monkeypatc
     assert api._speaks(mira) and not api._speaks({"name": "x"}) and not api._speaks({**mira, "sandbox": False})
     monkeypatch.setattr(wake_host, "settings", lambda env=None: None)
     assert not api._speaks(mira) and api._speaks({**mira, "speaker_name": "Mira"})
+
+
+def test_soul_tells_ones_own_agent_it_can_set_the_morning(setup, repo):
+    # gateway/agent_prefs.py (30 Nov): a person's own agent reads and sets when their morning starts
+    r, *_ = setup
+    (repo / "souls/_shared/morning.md").write_text((REPO / "souls/_shared/morning.md").read_text())
+    assert "my_morning" in r.soul_text(r.load("alpha")) and "my mornings start at 8" in r.soul_text(r.load("alpha"))
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [greg]", "owners: [greg, sam]"))
+    assert "my_morning" not in r.soul_text(r.load("alpha"))                     # a shared agent: no tool, no rule

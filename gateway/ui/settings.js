@@ -406,7 +406,7 @@ function matrix(state, redraw) {
 }
 
 // Phone notifications (F37): on or off for this device, a test, and your other devices that have them.
-function notifications(state) {
+function notifications(state, focus = '') {
   const box = h('div', { class: 'settings-body-inner' }, loading());
   const msg = h('p', { class: 'when', role: 'status' });
   async function show() {
@@ -452,7 +452,9 @@ function notifications(state) {
         h('input', { type: 'radio', name: 'alerts', value: v, checked: choice === v,
           onchange: () => { says.textContent = SAYS[v]; say(cNote, setPref('alerts', v)); } }), label))),
     says, cNote);
-  return [pauseSection(), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, ...kindSections()];
+  const settingsP = getJSON('/api/v2/notifications/settings');
+  settingsP.catch(() => {});
+  return [pauseSection(settingsP), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, ...kindSections(settingsP, focus)];
 }
 
 // Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications
@@ -475,18 +477,38 @@ function kindRow(k, name, picker) {
       ...(k.locked ? [h('span',{ class: 'when notify-locked' }, `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}`)] : [])),
     picker);
 }
-function kindSections() {
+function kindSections(settingsP, focus) {
   const kinds = h('div', { class: 'notify-kinds' }, loading('rows', 4));
   const convos = h('div', { class: 'notify-kinds' }, loading('rows', 2));
   const note = savedNote(), cNote = savedNote();
-  getJSON('/api/v2/notifications/settings').then((d) => {
-    const levels = Object.fromEntries((d.groups || []).map((g) => [g.id, g.level]));
-    kinds.replaceChildren(...(d.groups || []).map((g) => kindRow(g, g.name, levelPicker(`notify-${g.id}`, g.name, g.levels, g.level,
-      (v) => { levels[g.id] = v; say(note, setPref('notify_levels', { ...levels })); },
-      g.locked))));
+  settingsP.then((d) => {
+    const levels = {};
+    for (const g of d.groups || []) {
+      levels[g.id] = g.level;
+      for (const w of g.widgets || []) levels[w.id] = w.level;
+    }
+    const save = (key) => (v) => { levels[key] = v; say(note, setPref('notify_levels', { ...levels })); };
+    const rows = [];
+    for (const g of d.groups || []) {
+      const widgets = g.widgets || [];
+      // Homelab alerts (Greg, 30 Nov): one line per Home widget that can raise a problem, each its own choice.
+      if (widgets.length) {
+        rows.push(h('div', { class: 'notify-kind notify-head', 'data-kind': g.id },
+          h('div', { class: 'who' }, h('strong', {}, g.name), h('span', { class: 'when' }, g.text))));
+        for (const w of widgets) {
+          rows.push(h('div', { class: 'notify-kind notify-sub', 'data-kind': w.id, 'data-widget': w.widget },
+            h('div', { class: 'who' }, h('strong', {}, w.name)),
+            levelPicker(`notify-${w.widget}`, `${g.name}: ${w.name}`, w.levels, w.level, save(w.id), null)));
+        }
+      } else rows.push(kindRow(g, g.name, levelPicker(`notify-${g.id}`, g.name, g.levels, g.level, save(g.id), g.locked)));
+    }
+    kinds.replaceChildren(...rows);
     const off = new Set((d.conversations || []).filter((c) => c.level === 'off').map((c) => c.id));
     convos.replaceChildren(...(d.conversations || []).map((c) => kindRow(c, c.name, levelPicker(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
       (v) => { if (v === 'off') off.add(c.id); else off.delete(c.id); say(cNote, setPref('conversations_off', [...off])); }, null, CONVO_LEVEL))));
+    // From a widget's Alerts… link in Home › Edit: #/settings/notifications/<widget>, its line in view.
+    const target = focus && kinds.querySelector(`[data-widget="${CSS.escape(focus)}"]`);
+    if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus'); });
   }).catch(() => { kinds.replaceChildren(h('p', { class: 'none' }, 'These choices could not be loaded just now.')); convos.replaceChildren(); });
   return [
     h('section', { 'aria-label': 'Kinds of notification' }, heading('Kinds of notification'),
@@ -497,16 +519,24 @@ function kindSections() {
 }
 
 // Do not disturb: no phone alerts for an hour, or until tomorrow morning. Safety alerts, and an agent waiting on
-// you, still come through. Kept with your login (notify_mute_until), so every device is quiet.
-const MORNING_HOUR = 7;
-function morning(now = new Date()) {
-  const t = new Date(now); t.setHours(MORNING_HOUR, 0, 0, 0);
-  if (now.getHours() >= 5) t.setDate(t.getDate() + 1);
+// you, still come through. Kept with your login (notify_mute_until), so every device is quiet. When your morning
+// starts is yours to set (morning_time, Greg 30 Nov), here or by telling your own agent.
+const MORNING = '07:00';
+export function morning(at = MORNING, now = new Date()) {
+  const [hh, mm] = String(at || MORNING).split(':').map(Number);
+  const t = new Date(now); t.setHours(hh, mm, 0, 0);
+  if (t <= now) t.setDate(t.getDate() + 1);
   return t.getTime() / 1000;
 }
-function pauseSection() {
+function pauseSection(settingsP) {
   const box = h('div', { class: 'settings-body-inner' });
-  const note = savedNote();
+  const note = savedNote(), mNote = savedNote();
+  let at = getPref('morning_time', MORNING);
+  const timeBox = h('input', { type: 'time', class: 'notify-morning', value: at, step: 60, 'aria-label': 'Your morning starts at',
+    onchange: (e) => {
+      if (!/^\d\d:\d\d$/.test(e.target.value)) return;
+      at = e.target.value; say(mNote, setPref('morning_time', at));
+    } });
   const draw = (until) => {
     const on = until && until > Date.now() / 1000;
     if (on) {
@@ -519,12 +549,17 @@ function pauseSection() {
       box.replaceChildren(h('p', { class: 'when' }, 'No phone alerts for a while. Everything still shows in Notifications.'),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(Date.now() / 1000) + 3600) }, 'For 1 hour'),
-          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(morning())) }, 'Until tomorrow morning')));
+          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(morning(at))) }, 'Until tomorrow morning')));
     }
   };
   const set = (until) => { draw(until); say(note, setPref('notify_mute_until', until)); };
   draw(Number(getPref('notify_mute_until', 0)) || 0);
-  return h('section', { 'aria-label': 'Pause phone alerts' }, heading('Pause phone alerts'), box, note);
+  // Your own agent may have changed it since this page loaded (it can, when you tell it): the server's word wins.
+  settingsP.then((d) => { if (d.morning_time && document.activeElement !== timeBox) { at = d.morning_time; timeBox.value = at; } }).catch(() => {});
+  return h('section', { 'aria-label': 'Pause phone alerts' }, heading('Pause phone alerts'), box, note,
+    h('label', { class: 'notify-morning-row' }, h('span', {}, h('strong', {}, 'Your morning starts at'),
+      h('span', { class: 'when' }, 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change it when you tell it.')),
+    timeBox), mNote);
 }
 
 // F40 Email (Greg, 23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
@@ -1261,7 +1296,7 @@ function gather(state) {
   return { status, agentsP, sitesP, problems };
 }
 
-export async function settingsView(root, [section], state) {
+export async function settingsView(root, [section, sub], state) {
   const isAdmin = state.me.role === 'admin';
   const known = SECTIONS.filter((s) => !s.admin || isAdmin);
   const wide = matchMedia(WIDE).matches;
@@ -1298,7 +1333,7 @@ export async function settingsView(root, [section], state) {
   if (id === 'appearance') body.replaceChildren(...appearance(), ...chat());
   else if (id === 'account') body.replaceChildren(...account(state));
   else if (id === 'matrix') body.replaceChildren(...matrix(state));
-  else if (id === 'notifications') body.replaceChildren(...notifications(state));
+  else if (id === 'notifications') body.replaceChildren(...notifications(state, sub || ''));
   else if (id === 'tips') body.replaceChildren(...tips());
   else if (id === 'home') body.replaceChildren(...homePage(isAdmin));
   else if (id === 'metrics') body.replaceChildren(...metricsPage());
