@@ -62,6 +62,31 @@ docker run --rm -v logos-noticeboard:/d:ro alpine:3 sh -c \
 - **Telling the person.** What the check produces goes to the person in the agent's Matrix home room (the
   Household room for the household agent). If there is nothing they need to know, the agent stays silent.
 
+## When will it be read (30 Nov 2026)
+
+Every message sent says when the other agent will see it, and a request says how many of that
+agent's requests are still waiting ahead of it (a count only, never whose or what). `send_message`
+returns it as `when_read` (and `waiting_ahead` for a request); the sending agent tells its person in
+one line. The dashboard's "Between the agents" log shows the same under each request still waiting
+on another agent, and answering a request from the dashboard shows when the asking agent will see
+the answer. For example:
+
+> Household agent checks for messages every 10 minutes, so it should see this within about 10
+> minutes. As it is urgent, its person is told within a minute. 2 requests are waiting ahead of it.
+
+The intervals are not written in the text: `gateway/noticeboard_host.py` holds the two cron
+schedules (`CHECK_SCHEDULE`, `URGENT_SCHEDULE`) that `ensure_jobs` installs, and passes the minutes
+to the noticeboard in its config. It never promises a time it cannot keep:
+
+| The other agent | It says |
+| --- | --- |
+| Stopped on purpose (F12; the host writes `status.json` in the volume on every stop and start) | "... is stopped at the moment, so it will not see this until someone starts it again." |
+| Has not looked for over three checks (its sandbox is down) | "... has not checked for messages in the last 2 hours, so it may be switched off ..." |
+| Looks, but has had messages unread for over two checks (its model is asleep or off) | "... has had messages waiting unread for 40 minutes, so it may be asleep (its AI may be off). This may wait longer than usual." |
+| Has no sandbox (the evals' stand-in) | "... does not check for messages on its own ..." |
+
+The noticeboard learns that an agent is looking from its sandbox's `/pending` poll.
+
 ## Urgent messages (S5.7)
 
 `urgent: true` on a message tells the recipient's person straight away. A script in the recipient's

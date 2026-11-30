@@ -14,8 +14,11 @@ const msg = (id, ago, from, to, kind, text, status, answer = null, extra = {}) =
   from_name: { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' }[from],
   to_name: { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' }[to],
   kind, text, urgent: false, status, answer, to_mine: to === 'greg' || to === 'household', from_mine: from === 'greg' || from === 'household', ...extra });
+// Béré, 30 Nov: a request still waiting on another agent says when it will be seen and how many wait ahead.
+const WAIT = "Sam's agent checks for messages every 10 minutes, so it should see this within about 10 minutes. 2 requests are waiting ahead of it.";
 const log = [
-  msg(46, 300, 'bere', 'greg', 'question', 'Is Saturday dinner still on?', 'open', null, { expires_at: now + 80000 }),
+  msg(47, 120, 'greg', 'bere', 'question', 'Lunch on Sunday?', 'open', null, { expires_at: now + 86000, wait: { state: 'ok', ahead: 2, text: WAIT } }),
+  msg(46, 300, 'bere', 'greg', 'question', 'Is Saturday dinner still on?', 'open', null, { expires_at: now + 80000, wait: { state: 'ok', ahead: 0, text: 'not for you' } }),
   msg(45, 900, 'bere', 'greg', 'reminder', long, 'replied', 'That should be a feature request, not a reminder'),
   msg(44, 4000, 'greg', 'household', 'shared_change', 'Add the bin days to the household calendar', 'accepted', 'Done: every Monday from next week'),
   msg(43, 90000, 'household', 'bere', 'fyi', 'The boiler service is booked for Thursday morning', 'delivered'),
@@ -25,26 +28,38 @@ const log = [
 for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, false, 'desk']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push((e.stack || e.message).split('\n').slice(0, 2).join(' < ')));
-  await page.route('**/api/v2/noticeboard', (r) => r.fulfill({ json: { waiting: [log[0]], log } }));
+  let answered = false;
+  await page.route('**/api/v2/noticeboard', (r) => r.fulfill({ json: { waiting: answered ? [] : [log[1]], log } }));
+  await page.route('**/api/v2/noticeboard/*/answer', (r) => { answered = true; r.fulfill({ json: { ok: true, delegated: false,
+    when_read: "Sam's agent checks for messages every 10 minutes, so it should see this within about 10 minutes." } }); });
   await page.goto(`${base}/#/noticeboard`); await page.waitForTimeout(2000);
+  // Answering from the dashboard says when the asking agent will see it, for a moment.
+  const req = page.locator('.card.req').first();
+  await req.locator('input').fill('Yes, at seven');
+  await req.getByRole('button', { name: 'Send answer' }).click(); await page.waitForTimeout(600);
+  const said = await req.locator('.result').textContent();
+  ok(said.startsWith('Sent. Sam') && said.includes('within about 10 minutes'), `${tag}: answering says when it will be seen (${said})`);
   const link = page.locator('.nb-log-link');
   ok(await link.isVisible(), `${tag}: Notifications links to the log`);
   await link.click(); await page.waitForTimeout(1200);
   ok(await page.evaluate(() => location.hash) === '#/noticeboard/log', `${tag}: the log has its own address`);
   const rows = page.locator('.nb-log-row');
-  ok(await rows.count() === 5, `${tag}: every message (${await rows.count()})`);
+  ok(await rows.count() === 6, `${tag}: every message (${await rows.count()})`);
   const first = await rows.first().locator('.nb-who').textContent();
   ok(first.includes("Sam's agent") && first.includes("Alex's agent"), `${tag}: newest first, from and to (${first})`);
+  const waits = await page.locator('.nb-wait').allTextContents();
+  ok(waits.length === 1 && waits[0] === WAIT, `${tag}: only the request waiting on another agent says when it will be seen (${waits})`);
+  ok(!(await rows.nth(1).locator('.nb-wait').count()), `${tag}: not on the one waiting on you`);
   ok((await rows.first().locator('.dot').count()) === 2, `${tag}: both agents' dots`);
   const statuses = await page.locator('.nb-status').allTextContents();
-  ok(JSON.stringify(statuses) === JSON.stringify(['Waiting on you', 'Replied', 'Accepted', 'Noted', 'Expired, no answer']), `${tag}: how each ended (${statuses})`);
+  ok(JSON.stringify(statuses) === JSON.stringify(["Waiting on Sam's agent", 'Waiting on you', 'Replied', 'Accepted', 'Noted', 'Expired, no answer']), `${tag}: how each ended (${statuses})`);
   const kinds = await page.locator('.nb-log-row .req-kind').allTextContents();
-  ok(JSON.stringify(kinds) === JSON.stringify(['Question', 'Reminder', 'Shared change', 'FYI', 'Question']), `${tag}: the kinds (${kinds})`);
-  ok((await rows.nth(1).locator('.nb-answer').textContent()).includes('feature request'), `${tag}: the answer is shown`);
+  ok(JSON.stringify(kinds) === JSON.stringify(['Question', 'Question', 'Reminder', 'Shared change', 'FYI', 'Question']), `${tag}: the kinds (${kinds})`);
+  ok((await rows.nth(2).locator('.nb-answer').textContent()).includes('feature request'), `${tag}: the answer is shown`);
   const labels = await page.locator('.nb-log h2.label').allTextContents();
   ok(labels[0] === 'Today' && labels.length >= 2, `${tag}: by day (${labels})`);
   // the long one folds to one line and opens on a click
-  const longRow = rows.nth(1);
+  const longRow = rows.nth(2);
   const folded = await longRow.boundingBox();
   ok(folded.height < 140, `${tag}: a long text is folded (${Math.round(folded.height)} px)`);
   await page.screenshot({ path: `${process.argv[2]}/nb-log-${tag}.png`, fullPage: true });
@@ -62,7 +77,7 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   ok(await page.locator('.nb-filters .chip.on').count() === 1, `${tag}: its chip is on`);
   await page.screenshot({ path: `${process.argv[2]}/nb-log-filtered-${tag}.png` });
   await page.locator('.nb-filters .chip', { hasText: 'All' }).click(); await page.waitForTimeout(200);
-  ok(await rows.count() === 5, `${tag}: All shows everything again`);
+  ok(await rows.count() === 6, `${tag}: All shows everything again`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: no sideways scroll`);
   if (mobile) {
     await page.locator('.topbar-back').click(); await page.waitForTimeout(800);

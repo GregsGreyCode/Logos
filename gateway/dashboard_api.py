@@ -1294,11 +1294,12 @@ async def handle_noticeboard_answer(request: web.Request) -> web.Response:
                                       "message": f"Could not reach {m['to_name']} to do this."}, status=503)
         return web.json_response({"ok": True, "delegated": True})
     try:
-        await _board(request).answer(m["to"], m["from"], mid, decision,
-                                     text or f"{person} declined." if decision == "declined" else text)
+        sent = await _board(request).answer(m["to"], m["from"], mid, decision,
+                                            text or f"{person} declined." if decision == "declined" else text)
     except NoticeboardError as e:
         return web.json_response({"error": "refused", "message": str(e)}, status=409)
-    return web.json_response({"ok": True, "delegated": False})
+    # When the asking agent will see it (Béré, 30 Nov), shown on the card for a moment.
+    return web.json_response({"ok": True, "delegated": False, "when_read": (sent or {}).get("when_read", "")})
 
 
 # A voice note may be long (Greg, 23 Nov: "the maximum transcription time is quite low"): the page records up to

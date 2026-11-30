@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -88,4 +89,8 @@ class NoticeboardClient:
         text_out = result["content"][0]["text"]
         if result.get("isError"):
             raise NoticeboardError(text_out)
-        return {"ok": True}
+        try:
+            when_read = str(json.loads(text_out).get("when_read") or "")
+        except (ValueError, AttributeError):
+            when_read = ""
+        return {"ok": True, "when_read": when_read}    # when the asking agent will see it

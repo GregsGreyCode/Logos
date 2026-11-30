@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, Mapping
+from typing import Any, Dict, Mapping, Optional
 
 CONTAINER = "logos-noticeboard"
 VOLUME = "logos-noticeboard"
@@ -24,17 +24,41 @@ HELPER = "alpine:3"
 RUN_AS = "10000:10000"                  # `hermes` in the logos-agent image
 TOKEN_ENV = "LOGOS_NOTICEBOARD_TOKEN"   # the agent's own token, kept in its home volume .env
 SERVER_FILE = Path(__file__).with_name("noticeboard.py")
+# How often each agent looks (the sandbox cron jobs, gateway/agent_runtime.py ensure_jobs). The noticeboard is told
+# the same numbers, so it can say when a message will be read (Béré, 30 Nov: "when will my message be read?").
+CHECK_SCHEDULE = "*/10 * * * *"         # the check: the model runs only when something new waits
+URGENT_SCHEDULE = "* * * * *"           # urgent messages are shown to the person, no model
 
 
 def uses_noticeboard(agent: Mapping[str, Any]) -> bool:
     return bool(agent.get("noticeboard"))
 
 
+def every_minutes(cron: str) -> Optional[int]:
+    """How many minutes apart a simple cron schedule runs ("*/10 * * * *" -> 10, "* * * * *" -> 1,
+    "0 * * * *" -> 60), or None for anything less regular."""
+    parts = str(cron or "").split()
+    if len(parts) != 5 or parts[2:] != ["*", "*", "*"] or parts[1] != "*":
+        return None
+    minute = parts[0]
+    if minute == "*":
+        return 1
+    if minute.startswith("*/") and minute[2:].isdigit() and int(minute[2:]) > 0:
+        return int(minute[2:])
+    if minute.isdigit():
+        return 60
+    return None
+
+
 def build_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str]) -> dict:
     return {"agents": {
         name: {"token": tokens[name],
                "display_name": str(agent.get("display_name") or name),
-               "role": str(agent.get("role") or "person")}
+               "role": str(agent.get("role") or "person"),
+               # An agent with no sandbox (the evals' stand-in) never checks on its own.
+               "checks": agent.get("sandbox") is not False,
+               "check_minutes": every_minutes(CHECK_SCHEDULE),
+               "urgent_minutes": every_minutes(URGENT_SCHEDULE)}
         for name, agent in sorted(agents.items())}}
 
 
@@ -93,6 +117,7 @@ class NoticeboardHost:
         image = next(iter(agents.values()))["image"]
         stamp = hashlib.sha256((config + SERVER_FILE.read_text() + image).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
+            self.write_status()
             return False
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
             self.rt.run(["docker", "volume", "create", VOLUME])
@@ -107,6 +132,20 @@ class NoticeboardHost:
                      "-e", "NOTICEBOARD_CONFIG=/data/config.json", "-e", "NOTICEBOARD_DB=/data/noticeboard.db",
                      "-e", f"NOTICEBOARD_PORT={PORT}", "-e", f"NOTICEBOARD_POLL_PORT={POLL_PORT}", "--entrypoint", "python3", image, "/app/noticeboard.py"])
         self.wait()
+        self.write_status()
+        return True
+
+    def write_status(self) -> bool:
+        """Tell the running noticeboard which agents are stopped on purpose (F12), so a message sent to
+        one says so instead of promising a time. A file apart from the config, so a stop or a start
+        needs no restart. True when written."""
+        if not self.running():
+            return False
+        is_stopped = getattr(self.rt, "is_stopped", None)
+        names = sorted(n for n in self.agents() if callable(is_stopped) and is_stopped(n))
+        self.rt.run(["docker", "run", "--rm", "-i", "-v", f"{VOLUME}:/v", HELPER, "sh", "-c",
+                     f"cat > /v/status.json && chown {RUN_AS} /v/status.json"],
+                    input=json.dumps({"stopped": names}))
         return True
 
     def wait(self, tries: int = 30) -> None:
