@@ -15,6 +15,7 @@ Logos data is protected in two ways.
 - `calendar-etc.tar.gz`: Radicale's settings and people (bcrypt hashes). The calendar service's password is left out; it is recreated on the next `up`.
 - `brain-<agent>.bundle`: each agent's brain, a git bundle with its whole history.
 - `agent-<agent>.tar.gz`: each agent's memories and scheduled jobs (`cron/jobs.json`).
+- `vault-<agent>.tar`: the photos and documents people sent each agent (`vault/files` and `vault/meta` in its home; [vault.md](vault.md)). Not the graveyard (deleted or expired files), the search index or the thumbnails: the vault digest job makes those again. A plain tar: photos and PDFs are compressed already.
 - `state-<agent>.db.gz`: each agent's hermes database (conversations, reasoning, tool calls), a consistent SQLite copy taken while the agent runs.
 - `matrix.tar.gz`: the whole Matrix server (accounts, rooms, encrypted history, media). Matrix is stopped for the few seconds the copy takes, because its database is only consistent at rest; phones and agents reconnect by themselves.
 - `auth.db.gz`: the dashboard's accounts and sessions, a consistent SQLite copy.
@@ -33,6 +34,7 @@ Installed as a systemd user timer: `infra/systemd/logos-backup-export.{service,t
 git clone calendar.bundle collections            # then copy into the logos-calendar volume
 git clone brain-alex.bundle brain                # then into logos-brain-alex
 tar -xzf agent-alex.tar.gz                       # memories/ and cron/jobs.json into logos-home-alex
+tar -xf vault-alex.tar                           # vault/files and vault/meta into logos-home-alex, owned by uid 10000
 gunzip -c state-alex.db.gz > state.db            # agent stopped: replace /opt/data/state.db in logos-home-alex
 gunzip -c auth.db.gz > ~/.logos/auth.db          # gateway stopped
 # Matrix: stop logos-matrix, empty the logos-matrix volume, then

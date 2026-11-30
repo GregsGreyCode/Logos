@@ -755,6 +755,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _people_api.register(app)
     from gateway import households_api as _households_api  # F50: Settings › Households (admin)
     _households_api.register(app)
+    from gateway import vault_files as _vault_files        # F47 phase 3: an agent's Files (its vault), pin, delete, restore
+    _vault_files.register(app)
     from gateway import push as _push                   # F37: phone notifications; its /_matrix/push route goes first
     _push.register(app, _hermes_home)
     from gateway import activity as _activity           # what each agent did today (counts only)

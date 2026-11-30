@@ -16,7 +16,8 @@ The agent is told, in that turn, that the file was kept, so it knows to look in 
 asking for it again. Phase 2 adds a tool, ``vault_search``: the agent's own vault searched by words and by
 meaning (vault_index.py, beside this file), so "whose turn is it for the bins?" finds the rota photo.
 Voice notes and audio are not kept (voice notes are never stored); videos are not kept
-yet (large). Nothing is ever deleted here: retention comes with the Files screen (phase 3).
+yet (large). Retention (phase 3, vault_digest.py) moves a file to the graveyard after 90 days unless pinned; a
+file in the graveyard that is sent again is kept again.
 """
 from __future__ import annotations
 
@@ -73,6 +74,32 @@ def _write_json(path: str, data: dict) -> None:
     os.replace(tmp, path)
 
 
+GONE_STATES = ("deleted", "expired")
+_KEPT_PATH = re.compile(r"^files/\d{4}/\d{2}/[0-9a-f]{12}(?:\.[^/\\\x00]{0,9})?$")
+
+
+def _bring_back(meta: dict, path: str, base: str) -> bool:
+    """A file in the graveyard (deleted on the Files screen, or past its 90 days) sent again is kept again: the
+    person wants it. The new copy goes where the original was; the one in the graveyard goes."""
+    rel = str(meta.get("path") or "")
+    if not _KEPT_PATH.match(rel):
+        return False
+    dest = os.path.join(base, rel)
+    os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+    tmp = dest + ".tmp"
+    shutil.copyfile(path, tmp)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, dest)
+    try:
+        os.remove(os.path.join(base, "graveyard", os.path.basename(rel)))
+    except OSError:
+        pass
+    meta["state"] = meta.pop("state_before", None) or "new"
+    for k in ("deleted_at", "deleted_by", "expired_at"):
+        meta.pop(k, None)
+    return True
+
+
 def keep_file(path: str, *, mime: str, who: str, room: str, caption: str, message_id: str,
               now: float = 0.0, home: str = "") -> dict | None:
     """Copy one file into the vault; returns its meta, or None when it is not kept (missing, too big)."""
@@ -97,8 +124,13 @@ def keep_file(path: str, *, mime: str, who: str, room: str, caption: str, messag
         except (OSError, ValueError):
             meta = None
         if meta:
+            changed = False
             if not any(s.get("message_id") == message_id for s in meta.get("seen", [])):
                 meta["seen"] = (meta.get("seen", []) + [seen])[-SEEN_MAX:]
+                changed = True
+            if meta.get("state") in GONE_STATES:
+                changed = _bring_back(meta, path, base) or changed
+            if changed:
                 _write_json(meta_path, meta)
             meta["again"] = True
             return meta

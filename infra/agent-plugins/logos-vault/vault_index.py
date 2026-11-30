@@ -344,6 +344,33 @@ def _clip(text: str, n: int = SNIPPET) -> str:
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
 
 
+def rank(db, query: str, embedder: Optional[Embedder] = None) -> tuple:
+    """``([(id, snippet, "words"|"meaning"|"words and meaning"), …] best first, how it searched)``: by words and,
+    when the embedder answers, by meaning, joined by reciprocal rank fusion. Reads the index only (the Files
+    screen searches a read-only copy of it with this)."""
+    words = by_words(db, query)
+    meaning, how = [], "words only (meaning search is not set up)"
+    if embedder is not None:
+        got = embedder([query], "query")
+        if got:
+            model, (qvec,) = got
+            meaning = by_meaning(db, qvec, model)
+            how = "words and meaning"
+        else:
+            how = "words only (meaning search is unavailable right now)"
+    scores, snippets, matched = {}, {}, {}
+    for n, (fid, snip) in enumerate(words):
+        scores[fid] = scores.get(fid, 0.0) + 1.0 / (RRF_K + n + 1)
+        snippets.setdefault(fid, snip)
+        matched[fid] = "words"
+    for n, (fid, text, _sim) in enumerate(meaning):
+        scores[fid] = scores.get(fid, 0.0) + 1.0 / (RRF_K + n + 1)
+        if fid not in snippets or not snippets[fid]:
+            snippets[fid] = text.split("\n", 1)[-1]
+        matched[fid] = "words and meaning" if matched.get(fid) == "words" else "meaning"
+    return [(fid, snippets.get(fid) or "", matched[fid]) for fid in sorted(scores, key=lambda f: -scores[f])], how
+
+
 def search(query: str, limit: int = 5, home: str = "", embedder: Optional[Embedder] = None) -> dict:
     """The tool's answer: the best ``limit`` files for ``query``, by words and (when the embedder answers)
     by meaning, joined by reciprocal rank fusion."""
@@ -355,28 +382,9 @@ def search(query: str, limit: int = 5, home: str = "", embedder: Optional[Embedd
     db = connect(home)
     try:
         sync(home, None, db=db)                             # quick, by words: a file sent a minute ago is found
-        words = by_words(db, query)
-        meaning, how = [], "words only (meaning search is not set up)"
-        if embedder is not None:
-            got = embedder([query], "query")
-            if got:
-                model, (qvec,) = got
-                meaning = by_meaning(db, qvec, model)
-                how = "words and meaning"
-            else:
-                how = "words only (meaning search is unavailable right now)"
-        scores, snippets, matched = {}, {}, {}
-        for rank, (fid, snip) in enumerate(words):
-            scores[fid] = scores.get(fid, 0.0) + 1.0 / (RRF_K + rank + 1)
-            snippets.setdefault(fid, snip)
-            matched[fid] = "words"
-        for rank, (fid, text, _sim) in enumerate(meaning):
-            scores[fid] = scores.get(fid, 0.0) + 1.0 / (RRF_K + rank + 1)
-            if fid not in snippets or not snippets[fid]:
-                snippets[fid] = text.split("\n", 1)[-1]
-            matched[fid] = "words and meaning" if matched.get(fid) == "words" else "meaning"
+        ranked, how = rank(db, query, embedder)
         hits = []
-        for fid in sorted(scores, key=lambda f: -scores[f])[:limit]:
+        for fid, snippet, how_matched in ranked[:limit]:
             row = db.execute("SELECT name, title, kind, sent_by, kept_at, caption, note, original, body FROM items "
                              "WHERE id=?", (fid,)).fetchone()
             if not row:
@@ -384,7 +392,7 @@ def search(query: str, limit: int = 5, home: str = "", embedder: Optional[Embedd
             name, title, kind, sent_by, kept_at, caption, note, original, body = row
             hit = {"id": fid, "what": title or name, "kind": kind, "file": name,
                    "sent": time.strftime("%Y-%m-%d", time.localtime(kept_at)) if kept_at else "",
-                   "snippet": _clip(snippets.get(fid) or body or caption), "matched": matched[fid],
+                   "snippet": _clip(snippet or body or caption), "matched": how_matched,
                    "original": original}
             if sent_by:
                 hit["by"] = sent_by

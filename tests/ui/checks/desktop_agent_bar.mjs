@@ -13,7 +13,7 @@ const back = page.locator('.chat-head .agent-back');
 ok(await back.isVisible(), 'desktop: a back button in the chat header');
 await page.locator('.chat-head .agent-menu > summary').click();
 const items = await page.locator('.chat-head .agent-menu-list > .agent-tab').evaluateAll((els) => els.map((e) => e.firstChild.textContent));
-ok(items.map((t) => t.replace(/[↗\s]+$/, '')).join('|') === 'Chat|Brain|Routines|Activity|Settings', `desktop: the Chat pill opens to ${items.join(', ')}`);
+ok(items.map((t) => t.replace(/[↗\s]+$/, '')).join('|') === 'Chat|Brain|Files|Routines|Activity|Settings', `desktop: the Chat pill opens to ${items.join(', ')}`);
 ok((await page.locator('.chat-head .agent-menu-list a[href^="#/brain"]').count()) === 1, 'desktop: Brain opens the reader in Logos (no Obsidian app)');
 await page.locator('.chat-head .agent-menu > summary').click();
 // Chat and Chats are one control (Greg, 30 Nov): no ≡ of its own; Chat in the pill shows or hides the list.

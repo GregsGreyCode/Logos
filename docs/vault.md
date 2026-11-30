@@ -1,4 +1,4 @@
-# The vault: what people send an agent is kept (F47: phase 1, 23 Nov 2026; phase 2, search, 30 Nov)
+# The vault: what people send an agent is kept (F47: phase 1, 23 Nov 2026; phase 2, search, 30 Nov; phase 3, Files)
 
 "I shouldn't have to reshare." The household agent had been sent the bin rota as images and
 could not answer "whose turn is it?" until it was sent again. hermes downloads every photo and document into a
@@ -90,6 +90,46 @@ agent: vault_search("whose turn for the bins?")
 - **Off or broken embedder:** the search is by words only and says so; nothing fails. `vault_search: words` in
   `agents/<name>.yaml` keeps an agent to words (no embedder rule in its policy); `vault: false` turns the vault off.
 
+## Phase 3: the Files screen, pinning, 90 days and a graveyard, backups
+
+```
+agent's view pill: Chat · Brain · Files · Routines · Activity · Settings
+                                   │
+          gateway/vault_files.py ──┴─► helper container, the agent's home volume mounted read-only (list, open,
+                                       thumbnails, search) or read-write for one meta (Pin, Delete, Restore)
+every 10 minutes, in the agent: vault_digest.py ──► notes, then tidy (retention), thumbnails, the search index
+```
+
+- **The screen** (`#/agents/<agent>/files`, gateway/ui/files.js): each file with its picture (photos) or its kind,
+  what it is (the note's title, else its name), who sent it, when, its size and the words it came with. A row
+  opens the original (pictures, PDFs and plain text in the browser; anything else, HTML and SVG included, is
+  downloaded and never shown in Logos's own page); Download, **Pin** and **Delete** beside it. Kept, Pinned and
+  Deleted are its three lists. **Search** is the agent's own vault search (words and meaning, the same code as
+  `vault_search`, on a read-only copy of its index), then names, words and senders, so a file sent a minute ago
+  and the graveyard are found too.
+- **Who sees it:** the brain's rule exactly (`dashboard_api._agent_or_404`): an agent's own person; the household
+  agent's household. Whoever manages Logos gets no exception: someone else's agent's files are a 404.
+- **Kept 90 days after it was last sent.** Sending a file again (or restoring it) starts its 90 days again. The
+  last 14 days say "Expires in N days". **Pinned** files never expire.
+- **The graveyard:** a file past its 90 days, or deleted on the screen (with Undo), goes to `vault/graveyard/` for
+  30 days ("Deleted" lists them with Restore), then it is removed for good: the original, its note, its thumbnail
+  and its meta. While it is there its note is taken out of the brain (to `vault/graveyard/notes/`) and the search
+  index forgets it, so the agent no longer finds it; Restore puts both back within ten minutes. Sending a file
+  in the graveyard again keeps it again. The brain's git history still has the old note (as it has every
+  page's past); `brain-commit` does not rewrite history.
+- **Retention runs in the agent** (`vault_digest.py tidy`, every ten minutes, before the index): no model, no
+  network. It also makes a small thumbnail of each photo (`vault/thumbs/<id>.jpg`, 320 pixels) with the reading
+  helper, 20 a run.
+- **Safe paths:** the browser names a file by its id (12 hex characters) only. The id is looked up in the vault's
+  own meta; the path there must be `files/<yyyy>/<mm>/<id><ext>`, must resolve inside the vault and must not be a
+  link. Ids and paths reach the helper container as variables, never in its script. A change (Pin, Delete,
+  Restore) is refused when the meta changed since it was read (the digest or a new sending wrote to it), and the
+  digest in turn writes back only its own fields, so a Pin made while a photo was being read is kept. Every
+  change is in the audit log (`vault_file_pin`, `_unpin`, `_delete`, `_restore`).
+- **Backups:** the nightly export (`scripts/logos-backup-export`, docs/backups.md) now has `vault-<agent>.tar`:
+  `vault/files` and `vault/meta`. Not the graveyard, the index or the thumbnails (the digest makes those again).
+- **Nothing new in the sandbox:** the agent gets no new tool or address (policy.yaml and boundary.yaml unchanged).
+
 ## Kind to a computer that is sometimes off
 
 The job asks the model server one cheap question (`/models`, 5 seconds) before any real request, so a
@@ -105,8 +145,6 @@ oldest and newest file's time, per agent: see docs/metrics.md. Counts and sizes 
 
 ## What it does not do yet
 
-- **Nothing is deleted.** "At least 90 days" is met by keeping everything; retention (90 days, then a 30-day
-  graveyard like the brains') and pinning come with the Files screen (phase 3).
 - **No scans** (PDFs that are pictures of pages), no video, no audio.
 - Reading a big table photo takes the model a few minutes; the note appears when it is done.
 

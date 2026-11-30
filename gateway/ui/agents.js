@@ -46,6 +46,10 @@ export async function agentsView(root, [agentArg, sub]) {
     const { agentSettingsView } = await import('./agent-settings.js');
     return agentSettingsView(root, agentArg);
   }
+  if (agentArg && sub === 'files') {                // F47 phase 3: what people sent it, from its vault (files.js)
+    const { filesView } = await import('./files.js');
+    return filesView(root, agentArg);
+  }
   if (agentArg && sub === 'activity') {             // S6.6: its recent runs (activity.js)
     const { activityView } = await import('./activity.js');
     return activityView(root, agentArg);

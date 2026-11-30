@@ -309,6 +309,53 @@ def lists_change(action, b):
         if b['to'] == 'personal': out['note'] = 'The shared list is still in Home Assistant too: it can be removed in the Home Assistant app.'
         return 200, out
     return 400, {'error': 'refused', 'message': 'Unknown change.'}
+# F47 phase 3, Files (30 Nov): made-up files in the household agent's vault, shown through gateway/vault_files.row_of (stdlib
+# only), so the screen gets what the real endpoint sends. Pin, Delete and Restore change them (checks/files_screen.mjs).
+from gateway import vault_files as _vf
+import base64 as _b64
+_THUMB = _b64.b64encode(open(os.path.join(ASSETS, 'badge-96.png'), 'rb').read()).decode()
+def _vfile(fid, name, mime, days_ago, size, who, caption='', title='', **kw):
+    at = _NOW - int(days_ago * 86400)
+    ext = os.path.splitext(name)[1].lower()
+    return {'id': fid, 'name': name, 'mime': mime, 'size': size, 'kept_at': at, 'path': f'files/2026/11/{fid}{ext}', 'from': who,
+            'caption': caption, 'seen': [{'at': at, 'from': who}], 'state': 'done', 'title': title or name, **kw}
+def _vault_start():
+    return {m['id']: m for m in [
+        _vfile('a00000000001', 'IMG_2041.jpg', 'image/jpeg', 2, 2_400_000, 'Béré', 'the bin rota', 'Bin rota for December'),
+        _vfile('a00000000002', 'School trip letter.pdf', 'application/pdf', 20, 182_000, 'Greg', '', 'School trip to the museum'),
+        _vfile('a00000000003', 'Boiler service.pdf', 'application/pdf', 84, 96_000, 'Greg', 'receipt', 'Boiler service receipt'),
+        _vfile('a00000000004', 'Lease.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 120, 48_000, 'Greg', '', 'Flat lease', pinned=True),
+        _vfile('a00000000005', 'Screenshot.png', 'image/png', 100, 310_000, 'Béré', '', 'Parcel tracking', state='expired', expired_at=_NOW - 9 * 86400, state_before='done'),
+    ]}
+VAULT = _vault_start()
+def _vault_rows():
+    thumbs = {'a00000000001', 'a00000000005'}
+    return sorted((_vf.row_of(m, m['id'] in thumbs, _NOW) for m in VAULT.values()), key=lambda r: -r['sent_at'])
+def vault_get(path, query):
+    if path == '/api/v2/agents/household/files':
+        return {'files': _vault_rows(), 'keep_days': 90, 'grave_days': 30, 'warn_days': 14}
+    if path == '/api/v2/agents/household/files/thumbs':
+        return {'thumbs': {i: _THUMB for i in query.get('ids', '').split(',') if i in ('a00000000001', 'a00000000005')}}
+    if path == '/api/v2/agents/household/files/search':
+        q = query.get('q', '').lower()
+        hits = [m for m in VAULT.values() if any(q in str(m.get(k, '')).lower() for k in ('name', 'title', 'caption'))]
+        if 'bins' in q:
+            hits = [VAULT['a00000000001']]
+        return {'results': [{'id': m['id'], 'snippet': 'Flat 5 puts the bins out on Tuesday.' if m['id'] == 'a00000000001' else '', 'matched': 'words and meaning'} for m in hits],
+                'search': 'words and meaning'}
+    return None
+def vault_post(path):
+    m = re.match(r'^/api/v2/agents/household/files/([0-9a-f]{12})/(pin|unpin|delete|restore)$', path)
+    if not m or m.group(1) not in VAULT:
+        return None
+    try:
+        new, _ = _vf.changed_meta(VAULT[m.group(1)], m.group(2), 'greg', _NOW)
+    except _vf.VaultError as e:
+        return 400, {'error': 'files_unavailable', 'message': str(e)}
+    VAULT[m.group(1)] = new
+    return 200, {'ok': True, 'file': _vf.row_of(new, False, _NOW)}
+
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, code, body, ctype):
@@ -348,6 +395,14 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
             return self.send(200, json.dumps(d).encode(), 'application/json')
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')
+        if p.startswith('/api/v2/agents/household/files'):
+            import urllib.parse as _u
+            if p == '/api/v2/agents/household/files' and 'reset=1' in self.path:
+                global VAULT
+                VAULT = _vault_start()
+            got = vault_get(p, {k: v[0] for k, v in _u.parse_qs(self.path.partition('?')[2]).items()})
+            if got is not None: return self.send(200, json.dumps(got).encode(), 'application/json')
+            if p.endswith('/content'): return self.send(200, b'%PDF-1.4 fake', 'application/pdf')
         m = re.match(r'^/api/v2/agents/(\w+)/timeline$', p)
         if m and m.group(1) in TIMELINES:
             q = dict(x.split('=', 1) for x in (self.path.split('?', 1)[1].split('&') if '?' in self.path else []) if '=' in x)
@@ -367,6 +422,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/auth/invite/check' and body.get('token') != 'GOODTOKEN': return self.send(410, json.dumps({'error': 'invite_unusable', 'message': 'This invitation link cannot be used.'}).encode(), 'application/json')
         if p.startswith('/api/v2/lists/'):
             code, out = lists_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        got = vault_post(p)
+        if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
         if p == '/api/v2/updates':
             UPDATES_POSTS.append(body)
             if body.get('to') and body['to'] not in BACK_PLANS:
