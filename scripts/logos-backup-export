@@ -42,6 +42,7 @@ HELPER = "alpine/git:latest"          # the same helper image logos-agent uses f
 SQLITE_HELPER = "python:3.12-alpine"  # has Python's sqlite3, for consistent copies of live databases
 MATRIX = "logos-matrix"
 AUTH_DB = Path.home() / ".logos" / "auth.db"
+REPO = Path(__file__).resolve().parent.parent
 PEOPLE_AGENTS = Path(os.environ.get("LOGOS_PEOPLE_DIR") or Path.home() / ".logos" / "people") / "agents"
 
 # Copies a live SQLite database with SQLite's own backup API (safe while hermes writes to it),
@@ -133,6 +134,16 @@ def export(out: Path) -> dict:
         with tarfile.open(out / "people-agents.tar.gz", "w:gz") as t:
             t.add(people, arcname="agents")
         os.chmod(out / "people-agents.tar.gz", 0o600)
+    # The agent definitions kept on this machine only: agents/*.local.yaml, and a household's own
+    # agents that are not in the public repo (untracked agents/*.yaml).
+    local = [f for f in sorted((REPO / "agents").glob("*.yaml"))
+             if subprocess.run(["git", "ls-files", "--error-unmatch", str(f)], cwd=REPO,
+                               capture_output=True).returncode != 0]
+    if local:
+        import tarfile
+        with tarfile.open(out / "repo-agents.tar.gz", "w:gz") as t:
+            for f in local:
+                t.add(f, arcname=f"agents/{f.name}")
     # E7 (docs/secrets.md): the Matrix database holds every account's sessions and auth.db the
     # dashboard's: owner-only, like everything else here.
     for f in out.iterdir():

@@ -216,9 +216,41 @@ def prepare(rt, to=None):
             sha, _, subject = line.partition("\t")
             commits.append({"sha": sha, "subject": ("Undo: " if backwards else "") + subject})
         changed = git("diff", "--name-only", before, after).splitlines()
+    keep, clear = kept_definitions(before, after)
+    changed = [c for c in changed if c not in keep]
     p = plan(changed, running)
     return {"before": before, "after": after, "commits": commits, "changed": len(changed),
-            "plan": p, "steps": describe(p) if commits else [], "running": running}
+            "plan": p, "steps": describe(p) if commits else [], "running": running,
+            "keep": keep, "clear": clear}
+
+
+def _is_definition(path: str) -> bool:
+    return path.startswith("agents/") and path.count("/") == 1 and path.endswith(".yaml") \
+        and not path.endswith(".local.yaml")
+
+
+def kept_definitions(before: str, after: str):
+    """Agent definitions that move between git and this machine, so a deploy never loses one.
+
+    ``keep``: definitions tracked at ``before`` but not at ``after`` (a household's own agents taken
+    out of the public repo): their text, written back as untracked files after the move, and left
+    out of the plan (the agent is unchanged). ``clear``: untracked definitions here that ``after``
+    tracks again (going back past that commit): removed before the move when identical, so git can
+    put them back; a different one is refused rather than overwritten."""
+    keep, clear = {}, []
+    if before == after:
+        return keep, clear
+    for line in git("diff", "--name-status", before, after, "--", "agents/").splitlines():
+        status, _, path = line.partition("\t")
+        if not _is_definition(path):
+            continue
+        if status == "D" and (REPO / path).exists():
+            keep[path] = git("show", f"{before}:{path}") + "\n"
+        elif status == "A" and (REPO / path).exists():
+            if (REPO / path).read_text().strip() != git("show", f"{after}:{path}").strip():
+                raise Refused(f"{path} here differs from the one in {after[:7]}; move it aside first.")
+            clear.append(path)
+    return keep, clear
 
 
 def render_unit(src: Path, repo: Path = REPO) -> str:
@@ -330,7 +362,12 @@ def deploy(info):
     p, before, after = info["plan"], info["before"], info["after"]
     # --keep moves v2 to the commit (forwards or back) and leaves untracked files such as
     # agents/*.local.yaml alone; the checkout is clean, so nothing local can be lost.
+    for path in info.get("clear", []):
+        (REPO / path).unlink()
     git("reset", "--keep", "--quiet", after)
+    for path, text in info.get("keep", {}).items():
+        (REPO / path).write_text(text)
+        print(f"Kept {path} on this machine (no longer in git).", flush=True)
     tag = "deploy-" + _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     git("tag", "-f", tag, after, check=False)
     print(f"Now at {after[:7]} (tagged {tag}).", flush=True)

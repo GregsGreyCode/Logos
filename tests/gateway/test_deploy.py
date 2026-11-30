@@ -157,6 +157,31 @@ def test_follows_main_or_v2_and_refuses_any_other_branch(deploy, tmp_path, monke
         deploy.resolve_target(shas[2])
 
 
+def test_an_agent_definition_leaving_git_is_kept_on_this_machine(deploy, tmp_path, monkeypatch):
+    import subprocess
+    repo = tmp_path / "repo"
+    (repo / "agents").mkdir(parents=True)
+    run = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    run("init", "-q", "-b", "v2"); run("config", "user.email", "t@example.org"); run("config", "user.name", "t")
+    (repo / "agents" / "alex.yaml").write_text("name: alex\n")
+    (repo / "agents" / "household.yaml").write_text("name: household\n")
+    run("add", "."); run("commit", "-qm", "both")
+    before = run("rev-parse", "HEAD")
+    run("rm", "-q", "--cached", "agents/alex.yaml"); run("commit", "-qm", "alex leaves git")
+    after = run("rev-parse", "HEAD")
+    monkeypatch.setattr(deploy, "REPO", repo)
+    # Forwards: alex.yaml is kept, word for word, and not counted as a change to the agent.
+    keep, clear = deploy.kept_definitions(before, after)
+    assert keep == {"agents/alex.yaml": "name: alex\n"} and clear == []
+    # Back again: the identical untracked copy is cleared so git can restore it...
+    keep, clear = deploy.kept_definitions(after, before)
+    assert keep == {} and clear == ["agents/alex.yaml"]
+    # ...but a copy that was changed here is never overwritten.
+    (repo / "agents" / "alex.yaml").write_text("name: alex\nchanged: true\n")
+    with pytest.raises(deploy.Refused, match="differs"):
+        deploy.kept_definitions(after, before)
+
+
 def test_previous_is_where_the_last_deploy_started(deploy, tmp_path, monkeypatch):
     repo, shas, _ = _repo(tmp_path)
     monkeypatch.setattr(deploy, "REPO", repo)

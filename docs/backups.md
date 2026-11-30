@@ -20,6 +20,7 @@ Logos data is protected in two ways.
 - `auth.db.gz`: the dashboard's accounts and sessions, a consistent SQLite copy.
 - `lists.tar.gz`: each person's personal lists (the `logos-lists` volume, [house.md](house.md#personal-lists)). Restore into that volume, owned by uid 1000.
 - `people-agents.tar.gz`: the definitions of agents added from People › Add a person, kept outside the repo ([people.md](people.md)).
+- `repo-agents.tar.gz`: the agent definitions in `agents/` that are kept on this machine only: every `*.local.yaml`, and a household's own agents that are not in the repo.
 - `manifest.json`: when it ran, plus each file's size and sha256.
 
 It also writes `logos_backup_export.prom` next to `latest`, for the node_exporter textfile collector. The alert fires on `logos_backup_export_last_success_timestamp_seconds`.
