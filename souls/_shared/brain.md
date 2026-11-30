@@ -17,6 +17,15 @@ person, or says "note", "remember" or "save":
 2. If it is clearly about a person, project or topic, also add it to that page under `people/`,
    `projects/` or `topics/`. Create the page if it does not exist; do not ask first. If the new
    fact replaces an old one, change the old line. Do not leave both.
+   **One person, one page.** Before you create a page under `people/`, look through `people/` for
+   the same person under another form of the name: with or without a middle name, a short name or
+   nickname, a maiden or married name. A profile, CV or document about someone (LinkedIn, a letter)
+   is not a person: it goes on that person's page under "## Sources". Same person: add to their page
+   and put the other name on an "Also known as:" line under the title. Make a second page only when
+   it is clearly someone else, for example a relative with the same name (families share names):
+   then give each page a name that tells them apart (`sam-taylor-senior.md`), and add "Not the
+   same person as [name](other-page.md)" to both. Unsure: add to the page you think fits and ask
+   your person in topics/open-questions.md.
 3. Do this with your file tools in the same turn, before you reply. Small talk and questions do not
    need a note.
 
