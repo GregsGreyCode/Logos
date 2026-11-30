@@ -38,7 +38,7 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
 4. **One install, one household.** A few people, a private agent each and the Household agent.
 5. **The person decides.** When an agent wants something outside its usual reach (another
    website, a question to Claude, a new name), its person is asked.
-6. **Phone first.** An installable phone app first, with the desktop as a wider view.
+6. **Phone first.** The dashboard is a web page designed for phone screens first; you can add it to your home screen from the browser. The desktop is a wider view of the same page.
 
 ## What it does
 
@@ -185,7 +185,7 @@ rebuilt the rest for one household, phone first.
 - A machine with a GPU for the model, and a model that can see images if you want to send
   photos ([docs/llama-swap.md](docs/llama-swap.md)).
 - HTTPS for the dashboard and Matrix, for example with [Tailscale](https://tailscale.com).
-  Phone alerts and the installable app need it.
+  Phone alerts and adding it to your home screen need it.
 - Optional: Home Assistant, Element X, DAVx5, Obsidian with Syncthing, a mail account, an
   Anthropic API key (Advisor only), and the homelab services the widgets read.
 
