@@ -583,6 +583,20 @@ def test_the_phone_layout_and_its_own_list_are_validated_by_the_server():
         assert not d._pref_ok("widget_phone", bad), bad
 
 
+def test_the_phone_tabs_are_validated_by_the_server():
+    # F51: your own bottom bar on a phone, Home first, 2 to 5 screens (Greg, 30 Nov)
+    from gateway import dashboard_api as d
+    for ok in (["home", "chat"], ["home", "chat", "calendar", "lists"], ["home", "lists", "settings", "noticeboard", "brain"],
+               ["home", "people", "models"]):
+        assert d._pref_ok("phone_tabs", ok), ok
+    for bad in (["home"], [], ["home", "chat", "calendar", "lists", "brain", "agents"],    # too few, too many
+                ["chat", "home"],                                                            # Home not first
+                ["home", "chat", "chat"],                                                    # twice
+                ["home", "nonsense"], ["home", "updates"], ["home", 3], ["home", None],      # not a screen
+                ["home", ["chat"]], "home,chat", {"home": 1}, None):
+        assert not d._pref_ok("phone_tabs", bad), bad
+
+
 def test_calendar_colours_are_validated_by_the_server():
     from gateway import dashboard_api as d
     assert d._pref_ok("calendar_colours", {}) and d._pref_ok("calendar_colours", {"personal": "#ff00aa", "household": "#123456"})

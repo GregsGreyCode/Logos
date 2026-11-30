@@ -12,6 +12,7 @@ import { updatesView } from './updates.js';
 import { advisorView } from './advisor.js';
 import { settingsView } from './settings.js';
 import { adoptPrefs } from './prefs.js';
+import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS } from './phone-layout.js';
 import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
@@ -29,28 +30,44 @@ let cleanup = null;
 
 const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calendar', lists: 'Lists', noticeboard: 'Notifications', agents: 'Routines', models: 'Models',
   people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings' };
-// The screens in the account panel: your initial, last in the phone's tab bar (29 Nov), lights up on them.
-// The Calendar (27 Nov) and Lists (29 Nov) are phone tabs, not in the panel; Routines is in the panel but
-// lights the Agents tab, as it always has.
-const IN_ACCOUNT = ['advisor', 'models', 'people', 'settings'];
+// Your initial, last in the phone's tab bar (29 Nov), lights up on the screens in the account panel that no tab
+// lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
+// tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.
 
-// The phone's tab bar (29 Nov), in order: one list, so that each person could later choose and order their
-// own tabs (a Settings story to come). Each is a screen from NAMES with its icon; `also` are the screens
-// that light it up too. Your initial (the account panel) always comes last, after these; Notifications are
-// the bell in the top bar, not a tab. Anything not here stays reachable from the account panel or Home.
-const PHONE_TABS = ['home', 'chat', 'calendar', 'lists'];
-const TAB_ICON = { home: 'home', chat: 'agents', calendar: 'calendar', lists: 'listCard', brain: 'doc', agents: 'clock',
-  noticeboard: 'bell', settings: 'gear', people: 'people', models: 'chip', advisor: 'shield' };
+// The phone's tab bar (29 Nov), in order: since F51 (Greg, 30 Nov) each person's own, chosen in Settings › Home
+// (phone-layout.js phoneTabs: Home first, up to five; Home, Agents, Calendar, Lists until changed). Each is a screen
+// from NAMES with its icon; `also` are the screens that light it up too, unless they have a tab of their own. Your
+// initial (the account panel) always comes last, after these; Notifications are the bell in the top bar. A screen
+// taken off the bar gets a row in the account panel instead (Agents, Calendar, Lists; the others have one already).
 const TAB_ALSO = { chat: 'brain agents' };
-{
+const PANEL_EXTRA = ['chat', 'calendar', 'lists'];       // in the account panel only while off the bar
+let phoneTabList = DEFAULT_TABS;
+function drawTabs(admin) {
+  const tabs = phoneTabs(admin);
+  phoneTabList = tabs;
   const bar = document.querySelector('.tabbar');
   const acct = document.getElementById('acct-btn');
-  for (const name of PHONE_TABS) {
-    const a = h('a', { href: `#/${name}`, 'data-view': name, 'aria-label': NAMES[name], title: NAMES[name] }, icon(ICONS[TAB_ICON[name]]));
-    if (TAB_ALSO[name]) a.dataset.also = TAB_ALSO[name];
+  for (const a of bar.querySelectorAll('a')) a.remove();
+  for (const name of tabs) {
+    const a = h('a', { href: `#/${name}`, 'data-view': name, 'aria-label': NAMES[name], title: NAMES[name] }, icon(ICONS[TAB_SCREENS[name].icon]));
+    const also = (TAB_ALSO[name] || '').split(' ').filter((s) => s && !tabs.includes(s));
+    if (also.length) a.dataset.also = also.join(' ');
     bar.insertBefore(a, acct);
   }
+  // The account panel: a row for each screen off the bar; a screen on the bar has no second row there.
+  const sheet = document.getElementById('acct-sheet');
+  for (const r of sheet.querySelectorAll('.sheet-row.extra')) r.remove();
+  const before = sheet.querySelector('.sheet-row[data-view="agents"]');
+  for (const name of PANEL_EXTRA.filter((s) => !tabs.includes(s))) {
+    const row = h('a', { class: 'sheet-row extra', href: `#/${name}`, 'data-view': name }, icon(ICONS[TAB_SCREENS[name].icon]), NAMES[name]);
+    row.addEventListener('click', dropSheet);
+    sheet.insertBefore(row, before);
+  }
+  for (const r of sheet.querySelectorAll('.sheet-row[data-view]:not(.extra)')) {
+    r.hidden = tabs.includes(r.dataset.view) || (r.classList.contains('admin-only') && !admin);
+  }
 }
+drawTabs(false);
 
 function soon(name) {
   root.replaceChildren(h('div', { class: 'empty' },
@@ -151,6 +168,18 @@ const glow = (() => {
 })();
 window.addEventListener('resize', () => glow.place());
 
+// The menus light up the screen you are on.
+function lightTabs(name) {
+  for (const a of document.querySelectorAll('.nav-links a, .tabbar a, .sheet a, .topbar-bell')) {
+    const on = a.dataset.view === name || (a.closest('.tabbar') && (a.dataset.also || '').split(' ').includes(name));
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  const tabLit = [...document.querySelectorAll('.tabbar a')].some((a) => a.getAttribute('aria-current') === 'page');
+  const inPanel = [...document.querySelectorAll('#acct-sheet .sheet-row[data-view]')].some((r) => r.dataset.view === name && !r.hidden);
+  if (!tabLit && inPanel) acctBtn.setAttribute('aria-current', 'page'); else acctBtn.removeAttribute('aria-current');
+  glow.place();
+}
+
 async function route() {
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
@@ -162,12 +191,7 @@ async function route() {
   tips.hide();
   leaveSubpage();                        // a sub-page's back arrow leaves the top bar with it
   if (cleanup) { cleanup(); cleanup = null; }
-  for (const a of document.querySelectorAll('.nav-links a, .tabbar a, .sheet a, .topbar-bell')) {
-    const on = a.dataset.view === name || (a.closest('.tabbar') && (a.dataset.also || '').split(' ').includes(name));
-    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-  }
-  if (IN_ACCOUNT.includes(name)) acctBtn.setAttribute('aria-current', 'page'); else acctBtn.removeAttribute('aria-current');
-  glow.place();
+  lightTabs(name);
   // The top bar names the screen only when the tab bar does not: Home, Chat, Brain and Notices are
   // already lit up at the bottom; the screens under More are not (Greg, 21 Nov).
   const tabbed = ['home', 'chat', 'brain', 'agents', 'noticeboard', 'calendar'].includes(name);
@@ -224,7 +248,7 @@ new MutationObserver(() => labelTables(root)).observe(root, { childList: true, s
 
 for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('click', async () => {
   clearCache();                                   // nothing of yours stays on a shared computer (Greg, 23 Nov)
-  try { localStorage.removeItem('logos-home-last'); } catch (e) { /* fine */ }
+  try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); } catch (e) { /* fine */ }
   await mx.forget().catch(() => {});
   await api('/auth/logout', { method: 'POST' }).catch(() => {});
   location.href = '/login';
@@ -272,6 +296,10 @@ adopt(state.me);
 adoptPrefs(state.me);
 const shown = state.me.display_name || state.me.username;
 if (state.me.role === 'admin') for (const el of document.querySelectorAll('.admin-only')) el.hidden = false;
+// F51: your own bottom bar, now that your choice (and whether you manage Logos) is known; again when Settings changes it.
+drawTabs(state.me.role === 'admin');
+rememberTabs(state.me.role === 'admin');
+window.addEventListener('logos:phone-tabs', () => { drawTabs(state.me.role === 'admin'); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
 for (const el of document.querySelectorAll('.nav-foot .who')) { el.textContent = shown; el.title = `Signed in as ${shown}`; }
 for (const el of document.querySelectorAll('.sheet-who .who')) el.textContent = shown;
 for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = state.me.role === 'admin' ? 'Manages Logos' : 'Member';
@@ -310,7 +338,8 @@ document.addEventListener('click', (e) => {
   if (last && last.startsWith(`#/${a.dataset.view}/`) && last !== a.getAttribute('href')) { e.preventDefault(); location.hash = last; }
 });
 
-// Phone (Greg, 21 Nov; 22 Nov: smoother): swipe between Home and Agents, the first two tabs. Notifications
+// Phone (Greg, 21 Nov; 22 Nov: smoother): swipe between Home and Agents, the first two tabs (only while Agents is the
+// second tab: F51 lets each person choose, 30 Nov). Notifications
 // were the third until they moved to the bell, top right (29 Nov). (Not on to the Calendar or Lists: there
 // a swipe moves a month or a week, or across the board.)
 // The screen follows the finger one to one (and only stretches a little past the first and last tab);
@@ -321,12 +350,13 @@ document.addEventListener('click', (e) => {
 const SWIPE_TABS = ['#/home', '#/chat'];
 function swipeTabs(el) {
   let s = null, leaving = false;
-  const here = () => {
+  const where = () => {
     const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
     if (name === 'home') return 0;
     if (name === 'chat' && !rest[0]) return 1;
     return -1;
   };
+  const here = () => (phoneTabList[1] === 'chat' ? where() : -1);
   const phone = () => window.matchMedia('(max-width: 599px)').matches;
   // Settings › Animations (Greg, 22 Nov: kept apart from the agents' movement), or the phone's reduced motion.
   const motion = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off' ? 'still' : 'full');

@@ -40,3 +40,40 @@ export function setPhoneMode(mode) {
   const set = setPref('phone_layout', mode === 'own' ? 'own' : 'same');
   return Promise.all([copy, set]).then((r) => r.every(Boolean));
 }
+
+// F51 (Greg, 29-30 Nov): the phone's bottom bar, each person's own choice in Settings › Home ("phone_tabs": screen ids in
+// order). Home always comes first; up to five tabs, then your initial (the account panel). A screen not on the bar is
+// reachable from the account panel (app.js). People, Models and Claude Advisor only for whoever manages Logos.
+export const DEFAULT_TABS = ['home', 'chat', 'calendar', 'lists'];
+export const MAX_TABS = 5;
+export const TAB_SCREENS = {
+  home: { name: 'Home', icon: 'home' }, chat: { name: 'Agents', icon: 'agents' }, calendar: { name: 'Calendar', icon: 'calendar' },
+  lists: { name: 'Lists', icon: 'listCard' }, brain: { name: 'Brain', icon: 'doc' }, agents: { name: 'Routines', icon: 'clock' },
+  noticeboard: { name: 'Notifications', icon: 'bell' }, settings: { name: 'Settings', icon: 'gear' },
+  people: { name: 'People', icon: 'people', admin: true }, models: { name: 'Models', icon: 'chip', admin: true },
+  advisor: { name: 'Claude Advisor', icon: 'shield', admin: true },
+};
+const TABS_COPY = 'logos-phone-tabs';           // this browser's copy, so the bar is right before sign-in has answered
+
+// The bar's screens, tidied: Home first, each once, only screens this person can open, at most five.
+export function phoneTabs(admin = true) {
+  let list = getPref('phone_tabs', null);
+  if (!Array.isArray(list)) { try { list = JSON.parse(localStorage.getItem(TABS_COPY) || 'null'); } catch (e) { list = null; } }
+  if (!Array.isArray(list)) list = DEFAULT_TABS;
+  const ok = list.filter((t, i) => TAB_SCREENS[t] && t !== 'home' && list.indexOf(t) === i && (admin || !TAB_SCREENS[t].admin));
+  const tabs = ['home', ...ok].slice(0, MAX_TABS);
+  return tabs.length >= 2 ? tabs : DEFAULT_TABS;
+}
+
+// Keep a new bar (Home put first): in use at once (app.js draws it again); resolves to whether it was kept.
+export function setPhoneTabs(list) {
+  const tabs = ['home', ...list.filter((t) => t !== 'home')].slice(0, MAX_TABS);
+  try { localStorage.setItem(TABS_COPY, JSON.stringify(tabs)); } catch (e) { /* private window */ }
+  const saved = setPref('phone_tabs', tabs);
+  window.dispatchEvent(new CustomEvent('logos:phone-tabs'));
+  return saved;
+}
+// After sign-in: this browser's copy follows the login's choice.
+export function rememberTabs(admin) {
+  try { localStorage.setItem(TABS_COPY, JSON.stringify(phoneTabs(admin))); } catch (e) { /* private window */ }
+}

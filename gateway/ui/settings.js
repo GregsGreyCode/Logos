@@ -6,7 +6,7 @@ import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref } from './prefs.js';
-import { phoneMode, setPhoneMode } from './phone-layout.js';
+import { phoneMode, setPhoneMode, phoneTabs, setPhoneTabs, DEFAULT_TABS, MAX_TABS, TAB_SCREENS } from './phone-layout.js';
 import { reset as resetTips } from './tips.js';
 import { updatesView } from './updates.js';
 import * as push from './push.js';
@@ -130,7 +130,7 @@ function appearance() {
 
 // Home on a phone (Greg, 28 Nov): the desktop's layout, or one of its own. The same switch as in Home's Edit (phone-layout.js).
 const HOME_SAYS = { same: 'Same on phone', own: 'Phone: its own' };
-function homePage() {
+function homePage(admin) {
   const note = savedNote();
   const now = phoneMode();
   const choice = (value, label, help) => h('label', { class: 'appearance-mode choice' },
@@ -144,7 +144,40 @@ function homePage() {
     h('div', { class: 'settings-choices', role: 'radiogroup', 'aria-label': 'Phone layout' },
       choice('same', 'Same as desktop', "The phone shows the desktop's widgets, at the same sizes, in its order (down, then across)."),
       choice('own', 'Its own', 'The phone keeps its own widgets, order and sizes. Change them with Edit on Home, on the phone. The desktop stays as it is.')),
-    note)];
+    note), bottomBar(admin)];
+}
+
+// F51 (Greg, 29-30 Nov): choose your phone's bottom bar. Tick the screens, move them up or down; Home is always first,
+// then up to four more, then your initial. A screen off the bar is in the account panel (your initial). Kept with your login.
+function bottomBar(admin) {
+  const note = savedNote();
+  const list = h('ol', { class: 'tab-picks', 'aria-label': 'Bottom bar' });
+  const screens = Object.keys(TAB_SCREENS).filter((s) => admin || !TAB_SCREENS[s].admin);
+  const draw = () => {
+    const tabs = phoneTabs(admin);
+    const full = tabs.length >= MAX_TABS;
+    const change = (next) => { say(note, setPhoneTabs(next)); draw(); };
+    const move = (i, by) => { const l = [...tabs]; const [x] = l.splice(i, 1); l.splice(i + by, 0, x); change(l); };
+    const row = (id) => {
+      const i = tabs.indexOf(id), on = i >= 0, { name, icon: ic } = TAB_SCREENS[id];
+      // Home stays; the last screen beside it stays (a bar of one is no bar); a full bar takes nothing more.
+      const fixed = id === 'home' || (on && tabs.length <= 2) || (!on && full);
+      return h('li', { class: `tab-pick${on ? ' on' : ''}` },
+        h('label', { class: 'tab-pick-name', title: id === 'home' ? 'Home is always first' : !on && full ? `Up to ${MAX_TABS} on the bar` : '' },
+          h('input', { type: 'checkbox', checked: on, disabled: fixed, onchange: () => change(on ? tabs.filter((t) => t !== id) : [...tabs, id]) }),
+          icon(ICONS[ic]), h('span', {}, name)),
+        ...(on && id !== 'home' ? [
+          h('button', { type: 'button', class: 'place-btn', 'aria-label': `Move ${name} up`, title: 'Up', disabled: i <= 1, onclick: () => move(i, -1) }, '↑'),
+          h('button', { type: 'button', class: 'place-btn', 'aria-label': `Move ${name} down`, title: 'Down', disabled: i === tabs.length - 1, onclick: () => move(i, 1) }, '↓')] : []));
+    };
+    list.replaceChildren(...tabs.map(row), ...screens.filter((s) => !tabs.includes(s)).map(row));
+  };
+  draw();
+  return h('section', { 'aria-label': 'Bottom bar' }, heading('Bottom bar'),
+    h('p', { class: 'when' }, `The screens along the bottom of your phone, in this order: Home first, then up to ${MAX_TABS - 1} more, then your initial. Those not ticked are under your initial.`),
+    list,
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => { say(note, setPhoneTabs(DEFAULT_TABS)); draw(); } }, 'Reset')),
+    note);
 }
 
 function tips() {
@@ -1192,7 +1225,7 @@ export async function settingsView(root, [section], state) {
   else if (id === 'matrix') body.replaceChildren(...matrix(state));
   else if (id === 'notifications') body.replaceChildren(...notifications(state));
   else if (id === 'tips') body.replaceChildren(...tips());
-  else if (id === 'home') body.replaceChildren(...homePage());
+  else if (id === 'home') body.replaceChildren(...homePage(isAdmin));
   else if (id === 'metrics') body.replaceChildren(...metricsPage());
   else if (id === 'email') done = email(body);
   else if (id === 'speaker') done = speaker(body);

@@ -158,6 +158,9 @@ MAX_WEATHER_PLACES = 8
 MAX_LISTS_ORDER = 200
 # F41: the screens whose first-visit tips someone has seen (gateway/ui/tips.js)
 TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")
+# F51: the screens a phone's bottom bar can hold (gateway/ui/app.js TAB_ICON): Home always first, 2 to 5 of them
+# before your initial (Greg, 30 Nov)
+PHONE_TAB_SCREENS = ("home", "chat", "calendar", "lists", "brain", "agents", "noticeboard", "settings", "people", "models", "advisor")
 
 
 def _place_ok(value: Any) -> bool:
@@ -178,6 +181,9 @@ def _pref_ok(key: str, value: Any) -> bool:
         return isinstance(value, list) and len(value) == len(set(value)) and all(w in WIDGETS or w in KINDS for w in value)
     if key == "tips_seen":
         return isinstance(value, list) and len(value) == len(set(value)) and all(t in TIP_SCREENS for t in value)
+    if key == "phone_tabs":
+        return (isinstance(value, list) and 2 <= len(value) <= 5 and all(isinstance(t, str) and t in PHONE_TAB_SCREENS for t in value)
+                and len(value) == len(set(value)) and value[0] == "home")
     if key == "weather_place":
         return _place_ok(value)
     if key == "weather_places":
