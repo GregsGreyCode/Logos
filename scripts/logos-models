@@ -77,7 +77,9 @@ def use(rt, art, lm, model_id):
                   "the model loads when it is back (scripts/logos-models local load)")
     phases = rt.phases()
     for name in sorted(agents):
-        if phases.get(name, art.MISSING) != art.MISSING:
+        if rt.is_stopped(name):     # F12: stopped on purpose; `up` after starting it switches its model
+            print(f"{name}: stopped on purpose, left stopped (start it, then scripts/logos-agent up {name})")
+        elif phases.get(name, art.MISSING) != art.MISSING:
             rt.up(name)
     if server_up:
         print(lm.report(http, agents))

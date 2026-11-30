@@ -301,6 +301,35 @@ def save_routines(env: Mapping[str, str], name: str, choice: Mapping[str, Any]) 
     return mine
 
 
+# F12 (Greg, 30 Nov): an agent can be stopped without deleting it. OpenShell keeps the stopped sandbox,
+# and Logos keeps a note that it was stopped on purpose (beside the routines, outside git), so revive at
+# boot, a deploy or a model switch never brings it back: only `start` does.
+def stopped_file(env: Mapping[str, str]) -> Path:
+    return routines_file(env).with_name("stopped-agents.json")
+
+
+def stopped_agents(env: Mapping[str, str]) -> dict:
+    """``{name: {"by", "at"}}`` for the agents stopped on purpose."""
+    try:
+        data = json.loads(stopped_file(env).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_stopped(env: Mapping[str, str], name: str, stopped: bool, by: str = "") -> None:
+    data = stopped_agents(env)
+    if stopped:
+        data[name] = {"by": by, "at": int(time.time())}
+    elif data.pop(name, None) is None:
+        return
+    path = stopped_file(env)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+    os.replace(tmp, path)
+
+
 # F38: agents added from the dashboard (People › Add a person) are defined outside the repo, because
 # their definitions name a person and the repo is public. The runtime reads them beside agents/.
 def people_dir(env: Mapping[str, str]) -> Path:
@@ -1145,6 +1174,9 @@ class AgentRuntime:
         for name in self.defined():
             if self.load(name).get("sandbox") is False or phases.get(name) != "Error":
                 continue
+            if self.is_stopped(name):       # F12: stopped on purpose, so it stays stopped
+                print(f"revive: {name} was stopped on purpose; leaving it stopped", flush=True)
+                continue
             print(f"revive: {name} was in Error after a restart; recreating it", flush=True)
             try:
                 if self.up(name) == 0:
@@ -1152,6 +1184,53 @@ class AgentRuntime:
             except AgentRuntimeError as e:
                 print(f"revive: {name}: {e}", flush=True)
         return revived
+
+    def is_stopped(self, name: str) -> bool:
+        """True when agent ``name`` was stopped on purpose (F12) and not started since."""
+        return name in stopped_agents(self.env)
+
+    def wait_phase(self, name: str, phases: Sequence[str], tries: int = 60, every: float = 2) -> str:
+        """Wait until the sandbox reaches one of ``phases`` (or the time runs out); its last phase."""
+        ph = self.phase(name)
+        for _ in range(tries):
+            if ph in phases:
+                break
+            self.runner.sleep(every)
+            ph = self.phase(name)
+        return ph
+
+    def stop(self, name: str, by: str = "") -> str:
+        """F12: stop the sandbox and keep it (``openshell sandbox stop``), unlike ``down``. The agent
+        stays stopped, through restarts and deploys, until :meth:`start`. Returns its phase."""
+        ph = self.phase(name)
+        if ph == MISSING:
+            raise AgentRuntimeError(f"{name} has no sandbox to stop (scripts/logos-agent up {name} creates one)")
+        # The note first: a revive running meanwhile must already see that it was stopped on purpose.
+        set_stopped(self.env, name, True, by)
+        if ph != "Stopped":
+            self.run(["openshell", "sandbox", "stop", name])
+            ph = self.wait_phase(name, ("Stopped", "Error", MISSING), tries=30)
+        print(f"{name}: {ph}")
+        return ph
+
+    def start(self, name: str) -> int:
+        """F12: start an agent again. A stopped sandbox is started as it was (``openshell sandbox
+        start``); with no sandbox, or one that will not start, it is recreated with :meth:`up`.
+        0 when it reaches Ready."""
+        set_stopped(self.env, name, False)
+        ph = self.phase(name)
+        if ph == "Ready":
+            print(f"{name}: Ready (already running)")
+            return 0
+        if ph == "Stopped":
+            p = self.runner.run(["openshell", "sandbox", "start", name])
+            if p.returncode == 0:
+                ph = self.wait_phase(name, ("Ready", "Error"))
+                print(f"{name}: {ph}")
+                if ph == "Ready":
+                    return 0
+            print(f"{name}: did not start as it was ({ph}); recreating it", flush=True)
+        return self.up(name)
 
     def policy_path(self, name: str, agent: Mapping[str, Any]) -> Path:
         """The policy file to create the sandbox with.
@@ -1443,7 +1522,9 @@ class AgentRuntime:
         return dropped
 
     def down(self, name: str) -> None:
-        """Delete the sandbox (volumes are kept) and wait for it to go."""
+        """Delete the sandbox (volumes are kept) and wait for it to go. A note that the agent was
+        stopped on purpose (F12) goes with it: an agent with no sandbox stays down anyway."""
+        set_stopped(self.env, name, False)
         if self.phase(name) != MISSING:
             self.run(["openshell", "sandbox", "delete", name])
             for _ in range(30):
@@ -1455,6 +1536,10 @@ class AgentRuntime:
         """Create or recreate the sandbox from its definition. 0 when it reaches Ready.
         ``load_model=False`` (``--no-model-load``) leaves LM Studio alone: the model guard loads the
         model at its window when the agent next asks for it."""
+        if self.is_stopped(name):
+            # F12: deploys, model switches, settings and secret changes never restart a stopped agent.
+            raise AgentRuntimeError(f"{name} was stopped on purpose; start it first "
+                                    f"(scripts/logos-agent start {name}, or Start on its card)")
         agent = self.load(name)
         try:
             _sibling("model_gateway").require_local_only(name, agent)

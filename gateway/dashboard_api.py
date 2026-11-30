@@ -417,6 +417,13 @@ async def handle_model(request: web.Request) -> web.Response:
     return web.json_response({"model_up": up, "off_since": model_off_since(request, definition)})
 
 
+def _stopped(runtime: Any) -> set:
+    """F12: the agents stopped on purpose."""
+    from gateway import agent_runtime as ar
+    env = getattr(runtime, "env", None)
+    return set(ar.stopped_agents(env)) if isinstance(env, Mapping) else set()
+
+
 async def handle_agents(request: web.Request) -> web.Response:
     """GET /api/v2/agents — the agents this user can talk to."""
     user = _user(request)
@@ -426,6 +433,9 @@ async def handle_agents(request: web.Request) -> web.Response:
         states = {st.name: st for st in await asyncio.to_thread(backend.list)} if backend else {}
     except Exception:
         states = {}
+    runtime = agent_chat.runtime_of(backend)
+    from gateway.agent_settings_api import may_power
+    stopped = await asyncio.to_thread(_stopped, runtime)
     out: List[dict] = []
     for name, info in sorted(agents.items()):
         row = auth_db.get_agent_by_name(name) or {}
@@ -436,6 +446,8 @@ async def handle_agents(request: web.Request) -> web.Response:
             "name": name, "id": row.get("id"),
             "display_name": str(definition.get("display_name") or name),
             "running": bool(st and st.running), "state": st.state if st else "missing",
+            # F12: stopped on purpose (it stays stopped), and whether this person may stop or start it
+            "stopped": name in stopped, "can_power": may_power(owners, user),
             "shared": owners is None or len(owners) > 1,
             "model": str((definition.get("model") or {}).get("default") or ""),
             "voice": bool(definition.get("voice")),
@@ -451,7 +463,6 @@ async def handle_agents(request: web.Request) -> web.Response:
         })
     # Agents this person cannot use are shown by name and up/down only.
     others = []
-    runtime = agent_chat.runtime_of(backend)
     if runtime is not None:
         shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
         for name in sorted(set(shown) - set(agents)):
@@ -1913,8 +1924,11 @@ async def handle_notifications(request: web.Request) -> web.Response:
         states = {st.name: st for st in await asyncio.to_thread(backend.list)} if backend else {}
     except Exception:
         states = {}
+    stopped = await asyncio.to_thread(_stopped, runtime)
     for name, a in agents.items():
         st = states.get(name)
+        if name in stopped:
+            continue                    # F12: stopped on purpose, not a problem
         if states and not (st and st.running) and a["definition"].get("role") != "test":   # as the agent list says
             items.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
                           "title": f"{a['definition'].get('display_name') or name} is not running",

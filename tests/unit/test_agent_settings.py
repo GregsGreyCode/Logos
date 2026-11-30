@@ -352,3 +352,44 @@ def test_deploy_never_touches_the_overlay_folder():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[2] / "scripts" / "logos-deploy").read_text()
     assert ".config/logos/agents" not in text and "git clean" not in text
+
+
+# ── F12: stop and start ──────────────────────────────────────────────────────────────────────
+
+async def _settle():
+    await asyncio.sleep(0.3)
+
+
+def test_stop_and_start_from_the_dashboard_keep_the_sandbox(client):
+    make, r, who, owners, audits, busy, ups, runner = client
+    runner.listing = "NAME  CREATED  PHASE\nalpha  openshell  now  Ready\n"
+    out = call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle, ("GET", "/api/v2/agents/alpha/power"))
+    assert out[0][0] == 202
+    assert out[1][1]["state"] == "done" and out[1][1]["stopped"] is True and out[1][1]["can_power"] is True
+    assert r.is_stopped("alpha") and runner.matching("openshell", "sandbox", "delete") == []
+    assert audits[-1][0][1] == "agent_stop"
+    # Settings cannot recreate a stopped agent.
+    (s, o), = call(make, ("POST", "/api/v2/agents/alpha/settings/apply"))
+    assert s == 409 and o["error"] == "stopped" and ups == []
+    out = call(make, ("POST", "/api/v2/agents/alpha/start"), _settle, ("GET", "/api/v2/agents/alpha/power"))
+    assert out[1][1]["state"] == "done" and out[1][1]["stopped"] is False and r.phase("alpha") == "Ready"
+    assert audits[-1][0][1] == "agent_start"
+
+
+def test_only_admins_or_the_agents_own_person_may_stop_it(client):
+    """Greg, 30 Nov: admins any agent; each person only their own (never one shared with everyone)."""
+    make, r, who, owners, audits, busy, ups, runner = client
+    runner.listing = "NAME  CREATED  PHASE\nalpha  openshell  now  Ready\n"
+    owners["alpha"] = None                                  # shared with everyone: usable, not theirs
+    (s, o), = call(make, ("POST", "/api/v2/agents/alpha/stop"))
+    assert s == 403 and not r.is_stopped("alpha")
+    owners["alpha"] = ["greg", "robin"]
+    who["username"] = "robin"
+    assert call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle)[0][0] == 202
+    r.start("alpha")
+    who["username"], owners["alpha"] = "mallory", ["greg"]
+    assert call(make, ("POST", "/api/v2/agents/alpha/stop"))[0][0] == 404
+    who["role"] = "admin"
+    assert call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle)[0][0] == 202
+    assert api.may_power(None, {"username": "x", "role": "admin"})
+    assert not api.may_power(None, {"username": "x", "role": "user"})

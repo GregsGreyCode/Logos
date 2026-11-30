@@ -7,6 +7,8 @@ changed by the people it belongs to (and by whoever manages Logos), then "Save a
     GET  /api/v2/agents/{name}/settings/soul/{version}     one earlier version of the personality
     POST /api/v2/agents/{name}/settings/apply              recreate the sandbox (scripts/logos-agent up)
     GET  /api/v2/agents/{name}/settings/apply              how that is going
+    POST /api/v2/agents/{name}/stop | /start               F12: stop the agent and keep it, or start it
+    GET  /api/v2/agents/{name}/power                       how that is going, and whether it is stopped
 
 Everything is checked here, whatever the page allowed; the choices are kept outside the repo by
 :mod:`gateway.agent_settings`. "Apply" runs ``scripts/logos-agent up <name> --no-model-load``, the
@@ -499,15 +501,78 @@ async def handle_apply(request: web.Request) -> web.Response:
     jobs = request.app.setdefault("agent_settings_jobs", {})
     if request.method == "GET":
         return web.json_response(job_view(jobs.get(name)))
-    busy = next((n for n, j in jobs.items() if j.get("state") in RUNNING), None)
+    busy = next((n for d in (jobs, request.app.get("agent_power_jobs") or {}) for n, j in d.items()
+                 if j.get("state") in RUNNING), None)
     if busy:
         # `up` also refreshes the shared services (gateway, guard, wake words): one at a time.
         return _err(409, "busy", "An agent is restarting already. Try again when it is back.", agent=busy)
+    if await asyncio.to_thread(runtime.is_stopped, name):
+        # F12: a stopped agent stays stopped; `up` would refuse anyway.
+        return _err(409, "stopped", "This agent is stopped. Your settings are saved: start it, then apply them.")
     job = {"state": "waiting", "message": "Starting…", "started": time.time(), "finished": None,
            "lines": [], "by": user["username"]}
     jobs[name] = job
     tasks = request.app.setdefault("agent_settings_tasks", set())
     task = asyncio.create_task(_apply(request.app, runtime, name, job, user, request.remote))
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+    return web.json_response(job_view(job), status=202)
+
+
+# ── F12: stop and start ──────────────────────────────────────────────────────────────────────
+
+def may_power(owners: Optional[List[str]], user: Mapping[str, str]) -> bool:
+    """Who may stop or start an agent (Greg, 30 Nov): an admin, any agent; anyone else only their own
+    (one whose owners name them, so never an agent shared with everyone, such as the household's)."""
+    return user.get("role") == "admin" or (
+        owners is not None and str(user.get("username") or "").strip().lower() in owners)
+
+
+async def _power(app: web.Application, runtime: Any, name: str, action: str, job: dict,
+                 user: Mapping[str, str], ip: Any) -> None:
+    shown = str((await asyncio.to_thread(runtime.load, name)).get("display_name") or name)
+    try:
+        if action == "stop":
+            ph = await asyncio.to_thread(runtime.stop, name, user["username"])
+            ok = ph == "Stopped"
+            job.update(state="done" if ok else "failed",
+                       message=f"{shown} is stopped. It stays stopped until someone starts it." if ok
+                       else f"{shown} did not stop cleanly (it is {ph}).")
+        else:
+            rc = await asyncio.to_thread(runtime.start, name)
+            job.update(state="done" if rc == 0 else "failed",
+                       message=f"{shown} is running again." if rc == 0 else f"{shown} did not start cleanly.")
+        for key in ("models_overview", "activity_cache"):
+            app.pop(key, None)
+    except Exception as e:
+        logger.exception("agent %s: %s failed", name, action)
+        job.update(state="failed", message=redact_sensitive_text(str(e))[:300] or f"It did not work ({type(e).__name__}).")
+    finally:
+        job["finished"] = time.time()
+        auth_db.write_audit_log(user["id"], f"agent_{action}", target_type="agent", target_id=name,
+                                metadata={"result": job["state"], "seconds": int(job["finished"] - job["started"])},
+                                ip_address=ip)
+
+
+async def handle_power(request: web.Request) -> web.Response:
+    name, owners, user, runtime = await _agent(request)
+    jobs = request.app.setdefault("agent_power_jobs", {})
+    if request.method == "GET":
+        return web.json_response({**job_view(jobs.get(name)), "stopped": await asyncio.to_thread(runtime.is_stopped, name),
+                                  "can_power": may_power(owners, user)})
+    if not may_power(owners, user):        # checked here, whatever the page showed
+        return _err(403, "forbidden", "Only the Household Admin, or the agent's own person, can stop or start it.")
+    action = request.path.rsplit("/", 1)[-1]
+    # Starting may recreate the agent, which refreshes the shared services: one change at a time.
+    busy = next((n for d in (jobs, request.app.get("agent_settings_jobs") or {}) for n, j in d.items()
+                 if j.get("state") in RUNNING), None)
+    if busy:
+        return _err(409, "busy", "An agent is stopping, starting or restarting already. Try again in a minute.", agent=busy)
+    job = {"state": "restarting", "message": "Stopping…" if action == "stop" else "Starting…", "started": time.time(),
+           "finished": None, "lines": [], "by": user["username"], "action": action}
+    jobs[name] = job
+    tasks = request.app.setdefault("agent_settings_tasks", set())
+    task = asyncio.create_task(_power(request.app, runtime, name, action, job, user, request.remote))
     tasks.add(task)
     task.add_done_callback(tasks.discard)
     return web.json_response(job_view(job), status=202)
@@ -520,3 +585,6 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/agents/{name}/settings/soul/{version}", handle_soul_version)
     app.router.add_get("/api/v2/agents/{name}/settings/apply", handle_apply)
     app.router.add_post("/api/v2/agents/{name}/settings/apply", require_csrf(handle_apply))
+    app.router.add_get("/api/v2/agents/{name}/power", handle_power)
+    app.router.add_post("/api/v2/agents/{name}/stop", require_csrf(handle_power))
+    app.router.add_post("/api/v2/agents/{name}/start", require_csrf(handle_power))

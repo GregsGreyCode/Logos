@@ -56,6 +56,7 @@ class FakeRunner:
         self.http_response = b'{"data": []}'
         self.slept = 0.0
         self.after_create = "Ready"
+        self.after_start = "Ready"            # F12: the phase `openshell sandbox start` leaves
         self.fail: dict[tuple, Completed] = {}
         self.providers: dict[str, str] = {}   # E7: provider name -> profile id
         self.profiles: set[str] = set()
@@ -88,6 +89,11 @@ class FakeRunner:
             return Completed(0, self.listing, "")
         if argv[:3] == ["openshell", "sandbox", "delete"]:
             self.listing = "".join(l for l in self.listing.splitlines(True) if l.split()[0] != argv[3])
+            return Completed(0, "", "")
+        if argv[:3] in (["openshell", "sandbox", "stop"], ["openshell", "sandbox", "start"]):   # F12
+            to = "Stopped" if argv[2] == "stop" else self.after_start
+            self.listing = "".join(f"{l.split()[0]}  openshell  now  {to}\n" if l.split() and l.split()[0] == argv[3] else l
+                                   for l in self.listing.splitlines(True))
             return Completed(0, "", "")
         if argv[:3] == ["openshell", "sandbox", "create"]:
             name = argv[argv.index("--name") + 1]
@@ -1336,19 +1342,31 @@ class TestOpenShellBackend:
         assert backend.start("greg").state == "running"
         assert backend.runtime.runner.matching("openshell", "sandbox", "create") == []
 
-    def test_start_recreates_a_stopped_sandbox(self, backend, capsys):
+    def test_start_starts_a_stopped_sandbox_as_it_was(self, backend, capsys):
         assert backend.start("bere").state == "running"
         runner = backend.runtime.runner
-        assert len(runner.matching("openshell", "sandbox", "delete")) == 1
-        assert len(runner.matching("openshell", "sandbox", "create")) == 1
+        assert runner.matching("openshell", "sandbox", "start") == [["openshell", "sandbox", "start", "bere"]]
+        assert runner.matching("openshell", "sandbox", "delete") == []
+        assert runner.matching("openshell", "sandbox", "create") == []
 
-    def test_stop_deletes_sandbox_and_keeps_volumes(self, backend):
-        st = backend.stop("greg")
-        assert st.state == "stopped" and "volumes kept" in st.detail
+    def test_start_recreates_an_agent_with_no_sandbox(self, backend, capsys):
+        assert backend.start("ghost").state == "running"
+        assert len(backend.runtime.runner.matching("openshell", "sandbox", "create")) == 1
+
+    def test_stop_keeps_the_sandbox_and_the_volumes(self, backend, capsys):
+        """F12 (30 Nov): stop no longer deletes the sandbox."""
+        st = backend.stop("greg", by="greg")
+        assert st.state == "stopped"
         runner = backend.runtime.runner
-        assert runner.matching("openshell", "sandbox", "delete") == [["openshell", "sandbox", "delete", "greg"]]
+        assert runner.matching("openshell", "sandbox", "stop") == [["openshell", "sandbox", "stop", "greg"]]
+        assert runner.matching("openshell", "sandbox", "delete") == []
         assert runner.matching("docker") == []
-        assert backend.status("greg").state == "missing"
+        assert backend.runtime.is_stopped("greg")
+
+    def test_stop_of_an_agent_with_no_sandbox_is_an_error_status(self, backend):
+        st = backend.stop("ghost")
+        assert st.state == "error" and "no sandbox" in st.detail
+        assert not backend.runtime.is_stopped("ghost")
 
     def test_delete(self, backend):
         assert backend.delete("greg") is None
@@ -1493,6 +1511,51 @@ def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
     assert not any("brain-commit" in s or "noticeboard" in s for s in created)
 
 
+class TestStopStart:
+    """F12 (Greg, 30 Nov): stop an agent without deleting it; it stays stopped until started."""
+
+    def test_stop_then_start_keeps_the_sandbox(self, repo, capsys):
+        runner = FakeRunner(LISTING)
+        r = rt(repo, runner)
+        assert r.stop("greg", by="admin") == "Stopped" and r.is_stopped("greg")
+        assert art.stopped_agents(r.env)["greg"]["by"] == "admin"
+        assert r.start("greg") == 0 and not r.is_stopped("greg") and r.phase("greg") == "Ready"
+        assert runner.matching("openshell", "sandbox", "delete") == []
+        assert runner.matching("openshell", "sandbox", "create") == []
+
+    def test_a_stopped_agent_is_never_recreated_by_up(self, repo, capsys):
+        runner = FakeRunner(LISTING.replace("greg ", "alpha"), volumes=["logos-home-alpha", "logos-brain-alpha"])
+        r = rt(repo, runner)
+        r.stop("alpha")
+        with pytest.raises(AgentRuntimeError, match="stopped on purpose"):
+            r.up("alpha")
+        assert runner.matching("openshell", "sandbox", "create") == []
+
+    def test_start_recreates_when_the_sandbox_will_not_start(self, repo, capsys):
+        runner = FakeRunner("NAME  CREATED  PHASE\nalpha  openshell  then  Stopped\n",
+                            volumes=["logos-home-alpha", "logos-brain-alpha"])
+        runner.after_start = "Error"
+        r = rt(repo, runner)
+        assert r.start("alpha") == 0
+        assert "recreating it" in capsys.readouterr().out
+        kinds = [c[2] for c in runner.calls if c[:2] == ["openshell", "sandbox"] and c[2] in ("start", "delete", "create")]
+        assert kinds == ["start", "delete", "create"]
+
+    def test_down_forgets_the_stop(self, repo, capsys):
+        r = rt(repo, FakeRunner(LISTING))
+        r.stop("greg")
+        r.down("greg")
+        assert not r.is_stopped("greg")
+
+    def test_cli_stop_and_start(self, cli, capsys):
+        assert cli.main(["logos-agent", "stop", "greg"]) == 0
+        assert cli.runner.matching("openshell", "sandbox", "stop") == [["openshell", "sandbox", "stop", "greg"]]
+        assert cli.main(["logos-agent", "status", "greg"]) == 0
+        assert "greg: Stopped (stopped on purpose)" in capsys.readouterr().out
+        assert cli.main(["logos-agent", "start", "greg"]) == 0
+        assert cli.runner.matching("openshell", "sandbox", "start") == [["openshell", "sandbox", "start", "greg"]]
+
+
 class TestRevive:
     """After a restart OpenShell leaves sandboxes in Error; revive recreates those only (23 Nov)."""
 
@@ -1509,6 +1572,16 @@ class TestRevive:
             runner = FakeRunner(listing)
             assert rt(repo, runner).revive() == []
             assert runner.matching("openshell", "sandbox", "create") == []
+
+    def test_an_agent_stopped_on_purpose_stays_stopped(self, repo, capsys):
+        """F12: after a restart a stopped agent may come back in Error; it was stopped on purpose."""
+        runner = FakeRunner("NAME  CREATED  PHASE\nalpha  openshell  then  \x1b[31mError\x1b[0m\n",
+                            volumes=["logos-home-alpha", "logos-brain-alpha"])
+        r = rt(repo, runner)
+        art.set_stopped(r.env, "alpha", True, "greg")
+        assert r.revive() == []
+        assert runner.matching("openshell", "sandbox", "create") == []
+        assert "stopped on purpose" in capsys.readouterr().out
 
     def test_waits_for_openshell_then_gives_up_without_touching_anything(self, repo, capsys):
         runner = FakeRunner("Error: could not connect to the gateway\n")

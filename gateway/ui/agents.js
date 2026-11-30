@@ -55,12 +55,47 @@ export async function agentsView(root, [agentArg, sub]) {
 
   // Which agent (a wide screen): your agents as cards. On a phone the agent's own bar is the header.
   // Its state in the Agents screen's words (Asleep, Awake, Unplugged, Not running), not the sandbox's "Running" (UI review, 28 Nov).
-  const moodLine = (a) => { const m = baseMood(a); return h('span', { class: `status mood-${m}${m === 'awake' ? ' up' : m === 'off' ? ' down' : ''}` }, MOODS[m]); };
+  const moodLine = (a) => {
+    if (a.stopped) return h('span', { class: 'status mood-off down' }, 'Stopped');     // F12: on purpose, until started
+    const m = baseMood(a); return h('span', { class: `status mood-${m}${m === 'awake' ? ' up' : m === 'off' ? ' down' : ''}` }, MOODS[m]);
+  };
+
+  // F12 (Greg, 30 Nov): Stop and Start. Stopping keeps the agent (nothing is deleted) and it stays stopped,
+  // through restarts and updates, until someone starts it. Admins for any agent, each person for their own;
+  // the server checks this too (can_power says what it will allow).
+  const powerButton = (a) => {
+    const stopped = a.stopped || a.state === 'stopped';
+    if (!a.can_power || !(stopped || a.running)) return null;
+    const btn = h('button', { type: 'button', class: 'btn quiet small' }, stopped ? 'Start' : 'Stop');
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const action = stopped ? 'start' : 'stop';
+      if (action === 'stop' && !await ask({ title: `Stop ${a.display_name}?`, yes: 'Stop', danger: true,
+        text: `${a.display_name} will not answer or run its routines until it is started again. Nothing is deleted.` })) return;
+      btn.disabled = true; btn.textContent = action === 'stop' ? 'Stopping…' : 'Starting…';
+      const r = await api(`/api/v2/agents/${a.name}/${action}`, { method: 'POST' }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (!r || !r.ok) { say(d.message || 'That did not work just now.'); btn.disabled = false; btn.textContent = stopped ? 'Start' : 'Stop'; return; }
+      let job = d;
+      for (let i = 0; i < 150 && alive && job.state === 'restarting'; i++) {     // up to five minutes
+        await new Promise((ok) => setTimeout(ok, 2000));
+        job = await getJSON(`/api/v2/agents/${a.name}/power`).catch(() => job);
+      }
+      if (!alive) return;
+      alive = false;
+      await agentsView(root, [agentArg, sub]);
+      const shown = root.querySelector('.agents-page p[role="status"]');
+      if (shown && job.message) shown.textContent = job.message;
+    });
+    return btn;
+  };
   const cards = h('div', { class: 'cards agent-cards wide-only' },
-    data.agents.map((a) => h('a', { href: `#/agents/${a.name}`, class: `card agent-card ${agent && a.name === agent.name ? 'picked' : ''}` },
-      h('div', { class: 'card-head' }, h('span', { class: `dot ${a.name}`, 'aria-hidden': 'true' }), h('strong', {}, a.display_name)),
-      moodLine(a),
-      a.shared ? h('span', { class: 'when' }, 'Shared with the household') : null)));
+    data.agents.map((a) => h('div', { class: `card agent-card ${agent && a.name === agent.name ? 'picked' : ''}` },
+      h('a', { href: `#/agents/${a.name}`, class: 'agent-card-link' },
+        h('div', { class: 'card-head' }, h('span', { class: `dot ${a.name}`, 'aria-hidden': 'true' }), h('strong', {}, a.display_name)),
+        moodLine(a),
+        a.shared ? h('span', { class: 'when' }, 'Shared with the household') : null),
+      powerButton(a))));
 
   const note = h('p', { class: 'when', role: 'status' });
   const say = (t) => { note.textContent = t; };
@@ -226,7 +261,9 @@ export async function agentsView(root, [agentArg, sub]) {
       h('div', { class: 'routines-top' },
         h('p', { class: 'routines-intro' }, `What ${agent.display_name} does on its own.`),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => newRoutine(yours.length) }, '+ New routine'),
-          h('a', { class: 'btn quiet', href: `#/agents/${agent.name}/settings` }, 'Settings'))),
+          h('a', { class: 'btn quiet', href: `#/agents/${agent.name}/settings` }, 'Settings'),
+          // On a phone the cards are hidden: Stop or Start sits here instead.
+          (() => { const b = powerButton(agent); if (b) b.classList.add('phone-only'); return b; })())),
       st.jobs == null ? h('div', { class: 'notice' }, `${agent.display_name} did not answer, so the ones you asked for could not be listed.`) : null,
       cards.length ? h('div', { class: 'routine-cards' }, ...cards)
         : none(`Nothing yet. Tap + New routine, or ask ${agent.display_name} to remind you of something.`),

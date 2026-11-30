@@ -208,6 +208,8 @@ tr:last-child td { border-bottom: 0; }
 .card h2 { margin: 0; font-size: 16px; font-weight: 600; font-family: inherit; }
 .card p { margin: 0; }
 a.agent-card { text-decoration: none; color: var(--ink); gap: 6px; }
+.agent-card-link { text-decoration: none; color: var(--ink); display: flex; flex-direction: column; gap: 6px; }
+.agent-card > .btn { align-self: flex-start; }
 .agent-card { gap: 6px; }
 .agent-card.picked { border: 2px solid var(--accent); padding: 17px; }
 .agent-card.other { background: transparent; border-style: dashed; }
@@ -405,7 +407,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .agent-cards { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
   .agent-cards .agent-card { flex: 1 0 auto; min-width: 0; padding: 10px 12px; gap: 2px; }
   .agent-cards .agent-card.picked { padding: 9px 11px; }
-  .agent-cards .agent-card > .when { display: none; }
+  .agent-cards .agent-card .when { display: none; }
   /* Brain until S6.10: the page first, the list below; search on its own line; changes visible */
   .brain .chat-head { flex-wrap: wrap; }
   .brain .chat-head input[type="search"] { flex: 1 1 100%; }

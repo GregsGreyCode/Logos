@@ -107,10 +107,11 @@ class OpenShellBackend:
     """Agents as OpenShell 0.1 sandboxes, driven by :mod:`gateway.agent_runtime`.
 
     A sandbox is named after its agent and is disposable: everything that
-    must survive lives on the agent's two Docker volumes. So ``stop`` deletes
-    the sandbox and keeps the volumes, ``start`` recreates it from
-    ``agents/<name>.yaml`` (unless it is already running), and ``delete`` is
-    the same operation as ``stop``: volumes are never removed here.
+    must survive lives on the agent's two Docker volumes. ``stop`` stops the
+    sandbox and keeps it (F12, 30 Nov; until then it deleted it), and the agent
+    stays stopped until ``start``, which starts it again, or recreates it from
+    ``agents/<name>.yaml`` when it has no sandbox. ``delete`` deletes the
+    sandbox and keeps the volumes: volumes are never removed here.
 
     Calls block (``create``/``start`` for minutes); run them off the event loop.
     """
@@ -142,15 +143,24 @@ class OpenShellBackend:
         return self._up(str(agent.get("name") or ""))
 
     def start(self, name: str) -> SandboxStatus:
-        st = self.status(name)
-        return st if st.running else self._up(name)
+        from gateway.agent_runtime import AgentRuntimeError
+        if not _valid_name(name):
+            return SandboxStatus(name=name, state="error", detail=f"invalid agent name: {name!r}")
+        try:
+            self.runtime.start(name)
+        except AgentRuntimeError as e:
+            return SandboxStatus(name=name, state="error", detail=str(e))
+        return self.status(name)
 
-    def stop(self, name: str) -> SandboxStatus:
-        self.delete(name)
-        st = self.status(name)
-        if st.state == "missing":
-            return SandboxStatus(name=name, state="stopped", detail="sandbox deleted; volumes kept")
-        return st
+    def stop(self, name: str, by: str = "") -> SandboxStatus:
+        from gateway.agent_runtime import AgentRuntimeError
+        if not _valid_name(name):
+            raise ValueError(f"invalid agent name: {name!r}")
+        try:
+            self.runtime.stop(name, by=by)
+        except AgentRuntimeError as e:
+            return SandboxStatus(name=name, state="error", detail=str(e))
+        return self.status(name)
 
     def delete(self, name: str) -> None:
         if not _valid_name(name):

@@ -7,6 +7,9 @@ Usage:
                                       the dashboard's settings for it, docs/agent-settings.md);
                                       --no-model-load leaves LM Studio alone
   scripts/logos-agent down <name>     delete the sandbox (volumes are kept)
+  scripts/logos-agent stop <name>     stop the sandbox and keep it; it stays stopped (boot, deploys)
+                                      until started again
+  scripts/logos-agent start <name>    start a stopped agent (recreated if it has no sandbox)
   scripts/logos-agent status [name]   show sandbox phase
   scripts/logos-agent exec <name> -- <cmd...>   run a command inside the sandbox
   scripts/logos-agent policy <name>   print the path of the policy the sandbox is created with
@@ -51,11 +54,15 @@ def main(argv):
             return rt.up(name, load_model="--no-model-load" not in extra)
         if cmd == "down" and name:
             rt.down(name); print(f"{name}: deleted (volumes kept)"); return 0
+        if cmd == "stop" and name:
+            return 0 if rt.stop(name, by="logos-agent") == "Stopped" else 1
+        if cmd == "start" and name:
+            return rt.start(name)
         if cmd == "status":
             for n in ([name] if name else rt.defined()):
                 if not name and rt.load(n).get("sandbox") is False:
                     continue        # an identity only (see agents/bench-peer.yaml)
-                print(f"{n}: {rt.phase(n)}")
+                print(f"{n}: {rt.phase(n)}" + (" (stopped on purpose)" if rt.is_stopped(n) else ""))
             return 0
         if cmd == "revive":
             done = rt.revive()
