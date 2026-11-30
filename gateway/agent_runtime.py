@@ -434,6 +434,82 @@ def mounts_config(name: str) -> dict:
         {"type": "volume", "source": brain, "target": BRAIN_TARGET, "read_only": False}]}}
 
 
+# F13: the boundary every agent's policy is proven against before its sandbox is created.
+BOUNDARY = "infra/agent-image/boundary.yaml"
+PLACEHOLDER_HOST = "192.0.2.1"          # the Logos machine on the Docker bridge, in policy.yaml and boundary.yaml
+
+
+def _endpoints(rules: Mapping[str, Any]):
+    for rule, body in rules.items():
+        for e in (body or {}).get("endpoints") or []:
+            yield rule, e
+
+
+def _mcp_allowed(e: Mapping[str, Any]) -> tuple:
+    """(methods, tools) an MCP endpoint lets through."""
+    methods, tools = set(), set()
+    for r in e.get("rules") or []:
+        allow = (r or {}).get("allow") or {}
+        methods.add(allow.get("method"))
+        named = ((allow.get("tool") or {}).get("any")) or []
+        if allow.get("method") == "tools/call" and not named:
+            named = ["* (any tool)"]
+        tools |= set(named)
+    return methods, tools
+
+
+#: How much each REST preset lets through, least first.
+ACCESS_RANK = {"read-only": 0, "read-write": 1, "full": 2}
+
+
+def unmodelled(e: Mapping[str, Any]) -> bool:
+    """True for an endpoint openshell-prover 0.1.8 cannot reason about ("unsupported"): MCP, and REST
+    with ``allow_encoded_slash`` (the Matrix rule)."""
+    return e.get("protocol") == "mcp" or bool(e.get("allow_encoded_slash"))
+
+
+def unmodelled_problems(policy: Mapping[str, Any], boundary: Mapping[str, Any]) -> list:
+    """What in ``policy``'s rules goes beyond the rules of ``boundary`` the prover cannot model: a
+    service the boundary has that way must be reached the same way and no further (MCP: only the
+    methods, tools and versions listed; REST: no more than the boundary's preset). Empty when nothing
+    does. Anything else to the same host and port counts too, since the prover sees those rules only
+    as host:port."""
+    known = {(e.get("host"), e.get("port")): e for _, e in _endpoints(boundary) if unmodelled(e)}
+    problems = []
+    for rule, e in _endpoints(policy):
+        where = f"{e.get('host')}:{e.get('port')}"
+        b = known.get((e.get("host"), e.get("port")))
+        if b is None:
+            if unmodelled(e):
+                problems.append(f"{rule}: {where} as {e.get('protocol') or 'tcp'}, which the boundary does not have")
+            continue
+        if e.get("protocol") != b.get("protocol"):
+            problems.append(f"{rule}: {where} may only be reached over {b.get('protocol')}")
+        elif b.get("protocol") == "mcp":
+            methods, tools = _mcp_allowed(e)
+            b_methods, b_tools = _mcp_allowed(b)
+            versions = set((e.get("mcp") or {}).get("versions") or []) - set((b.get("mcp") or {}).get("versions") or [])
+            extra = sorted(str(x) for x in (methods - b_methods) | (tools - b_tools) | versions)
+            if not e.get("rules"):
+                extra.append("every method (no rules)")
+            if extra:
+                problems.append(f"{rule}: {', '.join(extra)} beyond the boundary")
+        elif e.get("rules") or ACCESS_RANK.get(e.get("access"), 9) > ACCESS_RANK.get(b.get("access"), -1):
+            problems.append(f"{rule}: {where} only with access {b.get('access')} and no further rules, as the boundary has it")
+    return problems
+
+
+def as_l4(policy: Mapping[str, Any]) -> dict:
+    """A copy of ``policy`` with every endpoint the prover cannot model as plain host:port. That only
+    widens the policy, so a proof that the copy is within a boundary holds for the policy too."""
+    out = json.loads(json.dumps(policy))
+    for _, e in _endpoints(out.get("network_policies") or {}):
+        if unmodelled(e):
+            for key in ("protocol", "mcp", "rules", "enforcement", "access", "allow_encoded_slash"):
+                e.pop(key, None)
+    return out
+
+
 class AgentRuntime:
     """Operations on agents, with the repo root and all side effects injected."""
 
@@ -1396,6 +1472,92 @@ class AgentRuntime:
                        + yaml.safe_dump(policy, sort_keys=False))
         return out
 
+    # ── F13: prove the policy stays inside the boundary (infra/agent-image/boundary.yaml) ──
+
+    def boundary_path(self, name: str, agent: Mapping[str, Any]) -> Path:
+        """The boundary with its placeholder addresses filled in as :meth:`policy_path` fills the
+        policy's: the Docker bridge for Logos's own services, and the model server from
+        ``model.base_url`` (that rule is left out for an agent that does not talk to it directly)."""
+        boundary = yaml.safe_load((self.repo / BOUNDARY).read_text()) or {}
+        rules = boundary.get("network_policies") or {}
+        bridge = _sibling("matrix_host").MatrixHost(self).bind_address()
+        dashboard = int(urllib.parse.urlsplit(self.alert_url()).port or 8091)
+        model = agent.get("model") or {}
+        direct = model.get("provider") == "lmstudio" and not _sibling("model_gateway").uses_gateway(agent)
+        if not direct:
+            rules.pop("lm_studio", None)
+        for rule, body in rules.items():
+            for e in (body or {}).get("endpoints") or []:
+                if rule == "lm_studio":
+                    url = urllib.parse.urlsplit(model["base_url"])
+                    e["host"], e["port"] = url.hostname, url.port or (443 if url.scheme == "https" else 80)
+                elif e.get("host") == PLACEHOLDER_HOST:
+                    e["host"] = bridge
+                    if e.get("port") == 8091:
+                        e["port"] = dashboard
+                else:
+                    continue
+                try:
+                    e["allowed_ips"] = [f"{ipaddress.ip_address(e['host'])}/32"]
+                except ValueError:
+                    e.pop("allowed_ips", None)
+        out = self.repo / ".rendered" / f"{name}.boundary.yaml"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(f"# Rendered from {BOUNDARY} for agent {name}. Do not edit or commit.\n"
+                       + yaml.safe_dump(boundary, sort_keys=False))
+        return out
+
+    def prove(self, name: str, agent: Mapping[str, Any]) -> str:
+        """F13 (30 Nov): prove the agent's rendered policy stays inside the boundary, with
+        ``openshell-prover``. Returns its result, ``within_boundary``; anything else raises, so
+        ``up`` stops before the running sandbox is touched.
+
+        openshell-prover 0.1.8 cannot model MCP rules or ``allow_encoded_slash`` ("unsupported"),
+        nor "any public site". So the proof runs on copies where those endpoints are plain
+        host:port, which only widens the policy (a proof of the wider one holds for the real one),
+        and :func:`unmodelled_problems` checks what that leaves out: such a service is reached only
+        as the boundary has it, with only the methods and tools it lists. The always-allowed sites
+        (``logos_net_*``) were checked by name when they were read (network_approvals.rules_for)
+        and are left out of the proof."""
+        src = Path(self.policy_path(name, agent))
+        if not src.exists():
+            return "no policy"              # nothing to prove; `openshell sandbox create` refuses it anyway
+        if not (self.repo / BOUNDARY).exists():
+            raise AgentRuntimeError(f"{name}: no {BOUNDARY} to prove the sandbox policy against; nothing was changed")
+        policy = yaml.safe_load(src.read_text()) or {}
+        boundary = yaml.safe_load(self.boundary_path(name, agent).read_text()) or {}
+        net = _sibling("network_approvals")
+        rules = {k: v for k, v in (policy.get("network_policies") or {}).items() if not k.startswith(net.RULE_PREFIX)}
+        policy["network_policies"] = rules
+        problems = unmodelled_problems(rules, boundary.get("network_policies") or {})
+        if problems:
+            raise AgentRuntimeError(f"{name}: the sandbox policy goes beyond {BOUNDARY}, so it was not created: "
+                                    + "; ".join(problems))
+        folder = self.repo / ".rendered"
+        files = []
+        for label, doc in (("policy", policy), ("boundary", boundary)):
+            path = folder / f"{name}.prover-{label}.yaml"
+            path.write_text(f"# For openshell-prover only (MCP as plain host:port). Do not use or commit.\n"
+                            + yaml.safe_dump(as_l4(doc), sort_keys=False))
+            files.append(path)
+        try:
+            p = self.runner.run(["openshell-prover", "check", "-o", "json", "--boundary", str(files[1]), str(files[0])])
+        except FileNotFoundError:
+            raise AgentRuntimeError(f"{name}: openshell-prover is not installed (it comes with OpenShell), so the "
+                                    "sandbox policy cannot be checked against the boundary; nothing was changed")
+        try:
+            found = json.loads(_text(p.stdout))
+        except ValueError:
+            found = {}
+        result = str(found.get("result") or "")
+        if result != "within_boundary":
+            why = found.get("reason") or (json.dumps(found["counterexample"]) if found.get("counterexample") else "") \
+                or ANSI.sub("", _text(p.stderr) or _text(p.stdout))[-300:]
+            raise AgentRuntimeError(f"{name}: the sandbox policy is not proven within {BOUNDARY} "
+                                    f"({result or 'no result'}: {why}), so it was not created. "
+                                    f"Policy: {files[0]}, boundary: {files[1]}")
+        return result
+
     def create_argv(self, name: str, agent: Mapping[str, Any], placeholders: Sequence[str] = ()) -> list[str]:
         """The full ``openshell sandbox create`` command for ``agent``. ``placeholders``: the secrets
         (gateway/agent_secrets.py) whose provider is attached, so the sandbox sees a placeholder."""
@@ -1548,6 +1710,8 @@ class AgentRuntime:
         if (agent.get("telegram") or {}).get("enabled"):
             raise AgentRuntimeError(f"{name}: Telegram is no longer supported; people talk to agents "
                                     "on Matrix. Remove the telegram section from the definition.")
+        # F13: the policy must be proven inside the boundary before anything is changed.
+        print(f"policy: {self.prove(name, agent)} ({BOUNDARY})")
         home, brain = volumes(name)
         for v in (home, brain):
             self.ensure_volume(v)

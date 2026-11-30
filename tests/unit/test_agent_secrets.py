@@ -28,6 +28,7 @@ def _with_services(repo, extra=""):
     """alpha with the noticeboard and voice, and the real sandbox policy (so its rules exist)."""
     (repo / "infra" / "agent-image").mkdir(parents=True, exist_ok=True)
     shutil.copy(REAL_POLICY, repo / "infra" / "agent-image" / "policy.yaml")
+    shutil.copy(REAL_POLICY.with_name("boundary.yaml"), repo / "infra" / "agent-image" / "boundary.yaml")   # F13
     path = repo / "agents" / "alpha.yaml"
     path.write_text(path.read_text().replace("providers: [github]", "providers: []")
                     + "noticeboard: true\nvoice: true\n" + extra)

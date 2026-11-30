@@ -133,8 +133,8 @@ definition (it then neither asks nor gets the rule).
 ## Notes
 
 - An agent's always-allowed sites take its policy beyond `infra/agent-image/boundary.yaml`; that is
-  the point. `openshell-prover check --boundary …` on a rendered policy reports `exceeds_boundary`
-  for them; the tracked policy stays within.
+  the point. No fixed boundary can list "any public site", so the proof `logos-agent up` runs (F13)
+  leaves the `logos_net_*` rules out: they are held by the checks above instead.
 - OpenShell 0.1.8 also has `agent_policy_proposals_enabled` / `proposal_approval_mode` sandbox
   settings (agent-written proposals); they are unset and not used.
 - Recreating a sandbox gives it a fresh draft inbox; the `always` list is what carries over.

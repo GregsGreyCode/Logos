@@ -57,6 +57,8 @@ class FakeRunner:
         self.slept = 0.0
         self.after_create = "Ready"
         self.after_start = "Ready"            # F12: the phase `openshell sandbox start` leaves
+        self.prover_result = "within_boundary"
+        self.proved: list[list[str]] = []
         self.fail: dict[tuple, Completed] = {}
         self.providers: dict[str, str] = {}   # E7: provider name -> profile id
         self.profiles: set[str] = set()
@@ -108,6 +110,9 @@ class FakeRunner:
             return Completed(0, "", "")
         if argv[:3] == ["docker", "network", "inspect"]:
             return Completed(0, "172.17.0.1\n", "")
+        if argv[0] == "openshell-prover":      # F13: tests/unit/test_boundary.py runs the real one
+            self.proved.append(argv)
+            return Completed(0, json.dumps({"result": self.prover_result}), "")
         if argv[:3] == ["openshell", "provider", "list"]:
             rows = "".join(f"{n}  {t}  1  0\n" for n, t in self.providers.items())
             return Completed(0, "NAME  TYPE  CREDENTIAL_KEYS  CONFIG_KEYS\n" + rows, "")

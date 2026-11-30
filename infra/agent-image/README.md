@@ -68,10 +68,18 @@ connect, and only to:
 rule into an untracked copy under `.rendered/` and creates the sandbox with that. Print the path
 with `scripts/logos-agent policy <name>`.
 
-`boundary.yaml` is the most any agent may ever be granted. Check a policy against it before use:
+`boundary.yaml` is the most any agent may ever be granted: every destination, each with its reason.
+`scripts/logos-agent up` proves each agent's rendered policy against it (F13, 30 Nov) before it
+touches the sandbox, and stops with the prover's reason for anything but `within_boundary`.
+
+openshell-prover 0.1.8 reports `unsupported` for MCP rules and `allow_encoded_slash`, so running it
+on the two files by hand no longer works. `up` proves copies in which those endpoints are plain
+host:port (only wider), and checks itself that each asks for no more than its rule in the boundary
+(`gateway/agent_runtime.py`, `prove()`). The copies stay in `.rendered/<name>.prover-*.yaml`, so a
+failed proof can be rerun:
 
 ```shell
-openshell-prover check --boundary infra/agent-image/boundary.yaml infra/agent-image/policy.yaml
+openshell-prover check --boundary .rendered/<name>.prover-boundary.yaml .rendered/<name>.prover-policy.yaml
 # result: within_boundary
 ```
 
