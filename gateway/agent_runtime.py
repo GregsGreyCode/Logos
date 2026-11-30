@@ -60,7 +60,7 @@ MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
-                 "logos-prefs")
+                 "logos-prefs", "logos-homelab")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
@@ -911,6 +911,8 @@ class AgentRuntime:
                 text = text.rstrip() + "\n\n### About this home's lights\n\n" + notes.read_text().strip() + "\n"
         if _sibling("alerts_host").uses_alerts(agent) and (self.repo / "souls/_shared/alerts.md").exists():
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/alerts.md").read_text()
+        if _sibling("homelab_gate").uses_gate(agent) and (self.repo / "souls/_shared/homelab.md").exists():
+            text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/homelab.md").read_text()   # F27: the gate only
         if _sibling("advisor_host").uses_advisor(agent) and (self.repo / "souls/_shared/advisor.md").exists():
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/advisor.md").read_text()
         if _sibling("mail_host").uses_mail(agent) and (self.repo / "souls/_shared/mail.md").exists():
@@ -992,6 +994,10 @@ class AgentRuntime:
         """Where a person's own agent reads and sets their morning (gateway/agent_prefs.py): the dashboard."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_prefs").PATH)
 
+    def homelab_url(self) -> str:
+        """Where the household agent reaches the homelab gate (gateway/homelab_gate.py): the dashboard, like the alerts."""
+        return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("homelab_gate").PATH)
+
     def speaker_say_url(self) -> str:
         """Where an agent asks Logos to say something on the house speaker: the dashboard, like the alerts."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("speaker_say").PATH)
@@ -1061,6 +1067,15 @@ class AgentRuntime:
         else:
             cur.pop(ap.TOKEN_ENV, None)
             cur.pop(ap.URL_ENV, None)
+        hg = _sibling("homelab_gate")
+        if hg.uses_gate(agent):
+            # F27: its only way to the homelab, a fixed menu behind Logos's gate (gateway/homelab_gate.py).
+            cur[hg.TOKEN_ENV] = hg.token_for(agent["name"], key=at.key(self.env))
+            cur[hg.URL_ENV] = self.homelab_url()
+            cur["LOGOS_AGENT_NAME"] = agent["name"]
+        else:
+            cur.pop(hg.TOKEN_ENV, None)
+            cur.pop(hg.URL_ENV, None)
         cur["TZ"] = cur["HERMES_TIMEZONE"] = agent.get("timezone", "UTC")
         cur.setdefault("API_SERVER_KEY", secrets.token_urlsafe(32))
         mg = _sibling("model_gateway")
@@ -1479,6 +1494,11 @@ class AgentRuntime:
             point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH)])
         else:
             rules.pop("agent_prefs", None)
+        hg = _sibling("homelab_gate")
+        if hg.uses_gate(agent) and "homelab_gate" in rules:      # F27: the homelab gate, that one path only
+            point("homelab_gate", self.homelab_url(), rest_rules=[("POST", hg.PATH)])
+        else:
+            rules.pop("homelab_gate", None)
         if "models_catalogue" in rules:    # hermes's model catalogue, from Logos's copy: that one path only
             point("models_catalogue", self.models_catalogue_url(), rest_rules=[("GET", _sibling("models_catalogue").PATH)])
         vh = _sibling("voice_host")

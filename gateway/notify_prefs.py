@@ -78,6 +78,7 @@ GROUP = {g["id"]: g for g in GROUPS}
 FEED_KIND = {
     "chat": "agent_messages",
     "rename": "requests", "rename_done": "requests", "advisor": "requests", "budget": "requests",
+    "homelab": "requests", "homelab_done": "requests",          # F27: a homelab change waiting for an admin
     "network": "network", "network_done": "network",
     "speaker_claim": "speaker",
     "voiceprint": "voice",

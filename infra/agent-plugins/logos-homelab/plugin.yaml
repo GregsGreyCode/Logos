@@ -1,0 +1,12 @@
+name: logos-homelab
+label: Logos homelab gate
+kind: standalone
+version: 1.0.0
+description: >
+  The household agent's only way to the homelab (F27): a fixed menu of actions the Household Admin
+  wrote. Reads run at once; a change is never done on the agent's word: Logos asks the Household Admin
+  to approve it in Logos first. The agent never sees an address or a secret.
+author: Logos
+provides_tools:
+  - homelab_actions
+  - homelab_run

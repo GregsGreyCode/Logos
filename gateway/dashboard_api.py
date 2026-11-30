@@ -2120,6 +2120,11 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
         items.extend(await asyncio.to_thread(agent_rename.notifications_for, request.app, user["username"],
                                              {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()},
                                              now, since))
+        # F27: a homelab change an agent asked for, waiting for an admin's Approve (gateway/homelab_gate.py).
+        from gateway import homelab_gate
+        items.extend(await asyncio.to_thread(homelab_gate.notifications_for, request.app, user,
+                                             {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()},
+                                             now, since))
         # Someone at the house speaker who said they were you, with a voice that was not yours (impostor.py).
         from gateway import impostor
         items.extend(await asyncio.to_thread(impostor.notifications_for, user["username"], now))

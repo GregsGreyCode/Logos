@@ -25,6 +25,9 @@ house:                          # the lights and their scenes, through the house
   exclude: []                   # entity ids it must leave alone, e.g. light.balcony_balcony
 homelab_alerts:                 # the homelab's alerts and the patcher's notices, read only (docs/alerts.md)
   enabled: true
+homelab:                        # F27: the homelab gate, a fixed menu the Household Admin writes on the machine
+  enabled: false                # (docs/homelab-safety.md). Off until the menu is written and checked
+  changes: false                # read only; true lets it ASK for changes, each approved by an admin in Logos
 # No `web:` here on purpose: the household agent never searches the web or reads web pages
 # (19 and 30 Nov). The web reader and its sandbox rule refuse it even if one is added.
 
