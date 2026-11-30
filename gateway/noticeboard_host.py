@@ -50,9 +50,27 @@ def every_minutes(cron: str) -> Optional[int]:
     return None
 
 
-def build_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str]) -> dict:
+def agent_households(agents: Mapping[str, Mapping[str, Any]], homes: Optional[Mapping[str, str]]) -> Optional[Dict[str, str]]:
+    """F50: each agent's household ("" for none): a household agent's own, a person's agent its person's. None when
+    there are no households to keep apart (no households file): then every agent may write to every other, as before."""
+    if homes is None:
+        return None
+    out = {}
+    for name, agent in agents.items():
+        if agent.get("role") == "household":
+            out[name] = str(agent.get("household_id") or "household")
+            continue
+        owners = [str(o).lower() for o in agent.get("owners") or []] if isinstance(agent.get("owners"), list) else []
+        found = {homes.get(o, "") for o in owners}
+        out[name] = found.pop() if len(found) == 1 else ""
+    return out
+
+
+def build_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
+                 households: Optional[Mapping[str, str]] = None) -> dict:
     return {"agents": {
         name: {"token": tokens[name],
+               **({"household": households.get(name, "")} if households is not None else {}),
                "display_name": str(agent.get("display_name") or name),
                "role": str(agent.get("role") or "person"),
                # An agent with no sandbox (the evals' stand-in) never checks on its own.
@@ -104,6 +122,21 @@ class NoticeboardHost:
         return self.rt.run(["docker", "inspect", CONTAINER, "-f",
                             '{{index .Config.Labels "logos.noticeboard.stamp"}}'], check=False).strip()
 
+    def households(self, agents: Mapping[str, Mapping[str, Any]]) -> Optional[Dict[str, str]]:
+        """Which household each agent is in (F50); None without a households file (nothing kept apart)."""
+        import importlib.util, sys
+        mod = sys.modules.get("logos_households")
+        if mod is None:
+            spec = importlib.util.spec_from_file_location("logos_households", Path(__file__).with_name("households.py"))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["logos_households"] = mod
+            spec.loader.exec_module(mod)
+        env = getattr(self.rt, "env", None)
+        if env is None or mod.read(env) is None:
+            return None
+        every = {n: self.rt.load(n) for n in self.rt.defined()}
+        return agent_households(agents, mod.homes(env, every))
+
     def up(self) -> bool:
         """Write the config and (re)start the container if the agents or the server code changed.
         Returns True when it was started or restarted."""
@@ -113,7 +146,7 @@ class NoticeboardHost:
         agents = {n: a for n, a in agents.items() if tokens[n]}
         if not agents:
             raise ValueError("no agent on the noticeboard has a token yet (run scripts/logos-agent up <name> once)")
-        config = json.dumps(build_config(agents, tokens), indent=1, sort_keys=True)
+        config = json.dumps(build_config(agents, tokens, self.households(agents)), indent=1, sort_keys=True)
         image = next(iter(agents.values()))["image"]
         stamp = hashlib.sha256((config + SERVER_FILE.read_text() + image).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:

@@ -106,7 +106,30 @@ export function householdsPage(body) {
         } }, 'Delete') : null);
     const people = x.members.length ? h('div', { class: 'rows' }, ...x.members.map((p) => person(p, x.id)))
       : h('p', { class: 'none' }, 'No one yet.');
-    return h('section', { class: 'card hh-card', 'data-household': x.id, 'aria-label': x.name }, title, ...agentLine(x), people);
+    return h('section', { class: 'card hh-card', 'data-household': x.id, 'aria-label': x.name }, title, ...agentLine(x), people, addons(x));
+  }
+
+  // Phase 4: the household's add-ons, each a switch. Home Assistant and the speaker are the first household's alone.
+  const LISTS = { live: 'Lists are in Home Assistant.', prepared: 'Lists are kept by Logos until Home Assistant is on.', off: '' };
+  function addons(x) {
+    const rows = (data.addons || []).map((a) => {
+      const blocked = !x.first && a.first_only;
+      const sw = h('input', { type: 'checkbox', id: `hh-${x.id}-${a.id}`, checked: x.addons[a.id] ? '' : null, disabled: blocked ? '' : null,
+        'aria-label': `${a.label} for ${x.name}`, onchange: async (e) => {
+          e.target.disabled = true;
+          if (!await send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { addons: { [a.id]: e.target.checked } },
+            `${a.label}: ${e.target.checked ? 'on' : 'off'} for ${x.name}. Its agents restart to take it in.`)) {
+            e.target.checked = !e.target.checked; e.target.disabled = false;
+          }
+        } });
+      return h('div', { class: `hh-addon${blocked ? ' off' : ''}`, 'data-addon': a.id },
+        h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
+        h('span', {}, h('strong', {}, a.label), blocked ? h('span', { class: 'when block' }, a.first_only) : ''));
+    });
+    if (!rows.length) return '';
+    return h('div', { class: 'hh-addons', role: 'group', 'aria-label': `Add-ons for ${x.name}` },
+      h('h3', { class: 'field-label' }, 'Add-ons'), ...rows,
+      LISTS[x.lists_mode] ? h('p', { class: 'when hh-lists-mode' }, LISTS[x.lists_mode]) : '');
   }
 
   function draw() {

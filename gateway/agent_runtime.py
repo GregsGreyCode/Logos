@@ -609,6 +609,19 @@ class AgentRuntime:
                 out.append(other)
         return out
 
+    def _first_household_owners(self) -> list:
+        """The first household agent's owners as written (its definition, its .local.yaml, the people who joined it
+        from the dashboard), read without loading it, so loading any agent never loads another."""
+        owners: list = []
+        for path in (self.definition_path("household"), self.repo / "agents" / "household.local.yaml"):
+            try:
+                found = (yaml.safe_load(path.read_text()) or {}).get("owners") if path.exists() else None
+            except (OSError, yaml.YAMLError):
+                found = None
+            if isinstance(found, list):
+                owners = [str(o).lower() for o in found]
+        return owners + [m["username"] for m in household_members(self.env)]
+
     def load(self, name: str, settings: bool = True) -> dict:
         path = self.definition_path(name)
         if not path.exists():
@@ -635,6 +648,8 @@ class AgentRuntime:
             if str(agent.get("household_id") or "household") == "household":
                 join_household(agent, household_members(self.env))
             _sibling("households").fit_owners(agent, self.env)
+        # F50 phase 4: what its household's add-ons leave out (nothing without a households file).
+        _sibling("households").apply_addons(agent, self.env, self._first_household_owners)
         # Last, what people chose for the routines in the dashboard (Agents › Routines).
         merge(agent, {k: v for k, v in (load_routines(self.env).get(name) or {}).items() if k in ROUTINE_KEYS})
         return agent

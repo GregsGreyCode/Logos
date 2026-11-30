@@ -890,13 +890,24 @@ def _kind_for(request: web.Request, admin_only: bool = False) -> Kind:
     return kind
 
 
+async def _household_has_widgets(request: web.Request) -> bool:
+    """F50: the homelab widgets are a household add-on; a household without it sees only its own (per person) ones."""
+    from gateway import agent_chat, households_api
+    rt = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    try:
+        return await asyncio.to_thread(households_api.person_addon, rt, _who(request)["username"], "widgets")
+    except Exception:
+        return True
+
+
 async def handle_list(request: web.Request) -> web.Response:
     """GET /api/v2/widgets — the widget kinds you may put on Home, and whether each is set up."""
     is_admin = _who(request)["role"] == "admin"
     saved = load_all(request.app["widgets"].path)
+    allowed = await _household_has_widgets(request)
     out = []
     for k in KINDS.values():
-        if k.who == "admin" and not is_admin:
+        if (k.who == "admin" and not is_admin) or (not allowed and not k.extra.get("per_user")):
             continue
         item = {"id": k.id, "name": k.name, "who": k.who, "refresh": k.refresh, "about": k.about,
                 "set_up": bool(saved.get(k.conf_id)) or needs_no_setup(k), "can_set_up": is_admin,
@@ -912,6 +923,8 @@ async def handle_get(request: web.Request) -> web.Response:
     kind = _kind_for(request)
     if kind.extra.get("per_user"):
         return web.json_response(await agents_today(request))
+    if not await _household_has_widgets(request):
+        raise web.HTTPNotFound()
     return web.json_response(await request.app["widgets"].get(kind, force=bool(request.query.get("fresh"))))
 
 

@@ -302,7 +302,13 @@ def test_another_household_gets_its_own_agent(api):
     cal_agents = {n: a for n, a in agents.items() if (a.get("calendar") or {}).get("enabled")}
     cfg = ch.service_config(cal_agents, {n: "t" for n in cal_agents}, ["bere", "greg", "kim"], "pw", None, homes)["agents"]
     assert set(cfg["household-rivers"]["busy"]) == {"kim"} and "kim" not in cfg["household"]["busy"]
-    assert "household" not in cfg["household-rivers"]["full"]               # not the first household's calendars
+    # Its own Household, Other, Birthdays and Anniversaries (phase 3), never the first household's; Kim's the same.
+    for key in ("household-rivers", "kim"):
+        assert {c["path"] for c in cfg[key]["full"].values()} >= {
+            "/household-rivers/calendar/", "/household-rivers/other/", "/household-rivers/birthdays/",
+            "/household-rivers/anniversaries/"}, key
+        assert not any(c["path"].startswith("/household/") for c in cfg[key]["full"].values()), key
+    assert cfg["household"]["full"]["birthdays"]["path"] == "/household/birthdays/"
     # Again: nothing is made twice.
     steps = ha.set_up(rt, env, "rivers", auth_db, matrix=mx, calendar=cal)
     assert {s["id"]: s["detail"] for s in steps}["definition"] == "Kept from before" and len(mx.rooms) == 1
@@ -321,6 +327,185 @@ def test_the_first_households_agent_is_never_made_here(api):
         ha.set_up(api["rt"], api["env"], "household", auth_db)
     assert api["call"]("POST", "/api/v2/households/household/agent", {})[0] == 400
     assert api["call"]("POST", "/api/v2/households/nowhere/agent", {})[0] == 404
+
+
+# ── phase 3: every part follows households ────────────────────────────────────────────────────
+
+def test_each_household_gets_its_own_shared_calendars_on_phones(tmp_path):
+    import subprocess
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "service-password").write_text("pw\n")
+    (etc / "users").write_text("logos-service:$2b$04$x\nalex:$2b$12$a\nsam:$2b$12$s\nkim:$2b$12$k\n")
+    coll = tmp_path / "collections" / "collection-root"
+    for p in ("alex", "sam", "kim"):
+        (coll / p / "personal").mkdir(parents=True)
+    props = {"shared_props": ch.calendar_props("Household", "#2e7d32"), "other_props": ch.calendar_props("Other", "#eab308"),
+             "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
+             "anniversaries_props": ch.calendar_props("Anniversaries", ch.ANNIVERSARIES_COLOUR)}
+    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service", "add": None, **props}
+
+    def run(homes):
+        host = type("H", (), {"homes": lambda self: homes})()
+        r = {**req, **ch.CalendarHost.walls_request(host)}
+        out = subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(r), capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr
+    link = lambda p, l: str((coll / p / l).readlink()) if (coll / p / l).is_symlink() else None
+    run({"alex": "household", "sam": "household"})              # as before: one household, Kim in none
+    assert link("sam", "household") == "../household/calendar" and link("kim", "household") is None
+    assert not (coll / "household-rivers").exists()
+    run({"alex": "household", "sam": "rivers", "kim": "rivers"})
+    props_of = lambda sub: json.loads((coll / "household-rivers" / sub / ".Radicale.props").read_text())["D:displayname"]
+    assert [props_of(s) for s in ("calendar", "other", "birthdays", "anniversaries")] == ["Household", "Other", "Birthdays", "Anniversaries"]
+    assert link("sam", "household") == "../household-rivers/calendar" and link("kim", "birthdays") == "../household-rivers/birthdays"
+    assert link("alex", "household") == "../household/calendar"
+    assert sorted(x.name for x in (coll / "sam").iterdir() if x.name.startswith("view-")) == ["view-kim"]
+    run({"alex": "household"})                                   # out of all households: nothing shared is left
+    assert link("sam", "household") is None and link("kim", "anniversaries") is None
+    assert (coll / "household-rivers" / "calendar").is_dir()     # the calendars themselves are kept
+
+
+def test_agents_of_different_households_do_not_write_to_each_other(tmp_path):
+    nb_spec = importlib.util.spec_from_file_location("logos_noticeboard_hh", REPO / "gateway" / "noticeboard.py")
+    nb = importlib.util.module_from_spec(nb_spec)
+    nb_spec.loader.exec_module(nb)
+    host_spec = importlib.util.spec_from_file_location("logos_noticeboard_host_hh", REPO / "gateway" / "noticeboard_host.py")
+    host = importlib.util.module_from_spec(host_spec)
+    host_spec.loader.exec_module(host)
+    agents = {"alex": {"owners": ["alex"]}, "kim": {"owners": ["kim"]}, "household": {"role": "household", "owners": ["alex"]},
+              "household-rivers": {"role": "household", "household_id": "rivers", "owners": ["kim"]}}
+    tokens = {n: "t" + n for n in agents}
+    # No households file: exactly the configuration there was, nobody kept apart.
+    assert host.agent_households(agents, None) is None
+    plain = host.build_config(agents, tokens)
+    assert all("household" not in a for a in plain["agents"].values())
+    cfg = host.build_config(agents, tokens, host.agent_households(agents, {"alex": "household", "kim": "rivers"}))
+    assert {n: a["household"] for n, a in cfg["agents"].items()} == {
+        "alex": "household", "kim": "rivers", "household": "household", "household-rivers": "rivers"}
+    board = nb.Board(str(tmp_path / "nb.db"), cfg["agents"], clock=lambda: 1_800_000_000.0)
+    assert [a["name"] for a in board.directory("kim")] == ["household-rivers"]
+    with pytest.raises(nb.Rejected):
+        board.send("kim", "household", "shared_change", "Add milk to the list")      # not its household's agent
+    with pytest.raises(nb.Rejected):
+        board.send("kim", "alex", "question", "Free on Sunday?")
+    assert board.send("kim", "household-rivers", "shared_change", "Add milk to the list")["status"] == "sent"
+    assert board.send("alex", "household", "shared_change", "Add bread to the list")["status"] == "sent"
+    old = nb.Board(str(tmp_path / "nb2.db"), plain["agents"], clock=lambda: 1_800_000_000.0)
+    assert old.send("kim", "alex", "question", "Free on Sunday?")["status"] == "sent"      # as before without households
+
+
+def test_home_and_lists_follow_the_household_agents_owners(api):
+    from gateway import agent_chat, home
+    rt = api["rt"]
+    add_kim(api)
+    shown = lambda who: {n: {"owners": a.get("owners"), "definition": a} for n in rt.defined()
+                         for a in [rt.load(n)] if agent_chat.may_use(a.get("owners"), who)}
+    house = {"enabled": True, "domains": ["light", "scene", "todo"]}
+    import yaml
+    path = api["rt"].repo / "agents" / "household.yaml"
+    path.write_text(yaml.safe_dump({**yaml.safe_load(path.read_text()), "house": house}))
+    assert "household" in shown("kim") and home.lists_agent(shown("kim"), "kim") == ("household", False)
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+    assert "household" not in shown("kim")                    # no Home, Lists, chats or notifications of theirs
+    assert home.lists_agent(shown("kim"), "kim") == (None, False)
+    assert home.house_agent(shown("kim"), "kim") is None
+    assert "household" in shown("bere")
+
+
+from tests.unit.test_people import world  # noqa: E402,F401  (the People fixture)
+
+
+def test_add_a_person_straight_into_another_household(world):
+    import gateway.auth.db as auth_db
+    from gateway import agent_runtime as ar
+    rt, env, mgr = world["rt"], world["env"], world["mgr"]
+    assert "households" not in mgr.offers()                  # one household: the form is as before
+    data = hh.materialise(env, {n: rt.load(n) for n in rt.defined()})
+    hh.create(data, "The Rivers")
+    hh.write(env, data)
+    assert [x["id"] for x in mgr.offers()["households"]] == ["household", "rivers"]
+    user = auth_db.create_user("ann@example.org", "ann", "x", display_name="Ann", status="pending")
+    auth_db.update_user(user["id"], status="active")
+    opts = {"chat": True, "calendar": True, "household": True, "household_id": "rivers", "email": True}
+    mgr.accept_accounts("ann", "Ann", "a long password", opts)
+    world["rt"].phases_["household"] = "Ready"
+    steps = mgr.set_up_agent("ann", "Ann", opts)
+    by = {s["id"]: s for s in steps}
+    assert by["household"]["state"] == "skipped" and "no household agent yet" in by["household"]["detail"]
+    definition = yaml_load(ar.private_agents_dir(env) / "ann.yaml")
+    assert definition["person"]["household"] is False                # not the first household's agent
+    assert "ann" not in rt.load("household")["owners"] and "household" not in rt.ups
+    agents = {n: rt.load(n) for n in rt.defined()}
+    assert hh.homes(env, agents)["ann"] == "rivers"
+
+
+def yaml_load(path):
+    import yaml
+    return yaml.safe_load(path.read_text())
+
+
+# ── phase 4: add-ons ─────────────────────────────────────────────────────────────────────────
+
+def test_add_ons_change_nothing_without_the_file_and_switch_parts_off_with_it(api):
+    import yaml
+    rt, env = api["rt"], api["env"]
+    repo = rt.repo / "agents"
+    house = {"enabled": True, "domains": ["light", "scene", "todo"]}
+    hfile = repo / "household.yaml"
+    hfile.write_text(yaml.safe_dump({**yaml.safe_load(hfile.read_text()), "house": house, "speaker_name": "Home",
+                                     "speaker_wake": ["Hey Home"]}))
+    gfile = repo / "greg.yaml"
+    gfile.write_text(yaml.safe_dump({**yaml.safe_load(gfile.read_text()), "house": house, "speaker_name": "Finn",
+                                     "mail": {"enabled": True, "person": "greg", "calendar": True}}))
+    before = {n: rt.load(n) for n in ("household", "greg")}
+    assert before["household"]["house"]["enabled"] and before["greg"]["mail"]["enabled"]
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})    # the file now exists, nothing switched off
+    assert {n: rt.load(n) for n in ("household", "greg")} == before
+    # Switched off for the first household: its agents' definitions follow, so every part that reads them does.
+    code, d = api["call"]("PATCH", "/api/v2/households/household", {"addons": {"lists": False, "voice": False, "drafts": False}})
+    assert code == 200 and d["households"][0]["lists_mode"] == "off"
+    hh_agent, greg = rt.load("household"), rt.load("greg")
+    assert hh_agent["house"]["enabled"] and hh_agent["house"]["domains"] == ["light", "scene"]
+    assert "speaker_name" not in hh_agent and "speaker_wake" not in hh_agent and "speaker_name" not in greg
+    assert greg["mail"]["enabled"] and greg["mail"]["calendar"] is False
+    api["call"]("PATCH", "/api/v2/households/household", {"addons": {"house": False, "email": False, "lists": True}})
+    assert rt.load("household")["house"]["enabled"] is False and rt.load("greg")["mail"]["enabled"] is False
+    d = api["call"]("GET", "/api/v2/households")[1]
+    assert d["households"][0]["lists_mode"] == "prepared"
+    # Another household cannot have Home Assistant or the speaker yet.
+    code, out = api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"house": True}})
+    assert code == 400 and "Home Assistant" in out["message"]
+    assert api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"nope": True}})[0] == 400
+
+
+def test_prepared_lists_are_kept_by_logos(api):
+    from gateway import prepared_lists as pl
+    from gateway import households_api
+    rt, env = api["rt"], api["env"]
+    assert pl.get(rt, "kim") is None and pl.apply(rt, "kim", "add", {"list": "x", "items": ["y"]}) is None   # no file
+    assert households_api.person_addon(rt, "kim", "widgets") is True
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+    assert pl.get(rt, "greg") is None                         # the first household's lists are Home Assistant's
+    assert pl.get(rt, "kim") == {"lists": [], "note": pl.NOTE, "prepared": True}
+    assert pl.apply(rt, "kim", "create", {"name": "Shopping", "shared": True})["ok"]
+    assert pl.apply(rt, "kim", "add", {"list": "shopping", "items": ["Milk"]})["ok"]
+    assert pl.apply(rt, "kim", "add", {"list": "Shopping", "items": ["Bread"]})["ok"]
+    assert pl.apply(rt, "kim", "tick", {"list": "Shopping", "items": ["milk"]})["ok"]
+    assert pl.apply(rt, "kim", "change", {"list": "Shopping", "item": "Bread", "new_title": "Rye bread", "due": "2026-12-01"})["ok"]
+    got = pl.get(rt, "kim")["lists"][0]
+    assert got["name"] == "Shopping" and [(i["text"], i["done"]) for i in got["items"]] == [("Milk", True), ("Rye bread", False)]
+    assert [i["text"] for i in pl.get(rt, "kim", done=False)["lists"][0]["items"]] == ["Rye bread"]   # Home's card
+    assert pl.apply(rt, "kim", "tick", {"list": "Shopping", "items": ["Eggs"]})["error"] == "refused"
+    assert pl.apply(rt, "kim", "move", {"name": "Shopping", "to": "personal"})["error"] == "refused"
+    assert pl.apply(rt, "kim", "create", {"name": "shopping"})["error"] == "refused"
+    assert oct(pl.path(env, "rivers").stat().st_mode & 0o777) == "0o600"
+    assert pl.apply(rt, "kim", "delete", {"name": "Shopping"})["ok"] and pl.get(rt, "kim")["lists"] == []
+    # Lists switched off: none at all; widgets off: only each person's own.
+    api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"lists": False, "widgets": False}})
+    assert pl.get(rt, "kim") is None
+    assert households_api.person_addon(rt, "kim", "widgets") is False and households_api.person_addon(rt, "greg", "widgets")
 
 
 def test_household_usernames_are_kept_for_household_agents(api):

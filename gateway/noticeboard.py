@@ -112,10 +112,17 @@ class Board:
     def _is_test(self, name: str) -> bool:
         return self.agents.get(name, {}).get("role") == "test"
 
+    def _apart(self, a: str, b: str) -> bool:
+        """Agents of different households (F50) never write to each other; test agents and real ones neither."""
+        if self._is_test(a) != self._is_test(b):
+            return True
+        ha, hb = self.agents.get(a, {}).get("household"), self.agents.get(b, {}).get("household")
+        return (ha is not None or hb is not None) and ha != hb
+
     def directory(self, me: str) -> List[Dict[str, str]]:
         """Who ``me`` can write to. Test agents (the evals) and real agents never see each other."""
         return [{"name": n, "display_name": self.display(n), "role": str(a.get("role") or "person")}
-                for n, a in sorted(self.agents.items()) if n != me and self._is_test(n) == self._is_test(me)]
+                for n, a in sorted(self.agents.items()) if n != me and not self._apart(n, me)]
 
     # ── log ──────────────────────────────────────────────────────────────
 
@@ -144,7 +151,7 @@ class Board:
         text = _norm(str(text or ""))
         if kind not in KINDS:
             raise Rejected("unknown_kind", f"'{kind}' is not a kind of message. Use one of: {', '.join(KINDS)}.")
-        if to not in self.agents or (to != sender and self._is_test(to) != self._is_test(sender)):
+        if to not in self.agents or (to != sender and self._apart(to, sender)):
             others = ", ".join(a["name"] for a in self.directory(sender)) or "nobody else yet"
             raise Rejected("unknown_recipient", f"There is no agent called '{to}'. You can write to: {others}.")
         if to == sender:

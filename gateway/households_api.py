@@ -89,7 +89,17 @@ def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
     outside = [{"username": u, "display_name": d} for u, d in sorted(names.items(), key=lambda x: x[1].lower())
                if u not in homes]
     return {"households": out, "outside": outside, "walls": data is not None, "saved": hh.read(env) is not None,
-            "addons": [{"id": k, "label": v} for k, v in hh.ADDONS.items()]}
+            "addons": [{"id": k, "label": v, "first_only": hh.FIRST_ONLY.get(k, "")} for k, v in hh.ADDONS.items()]}
+
+
+def person_addon(rt: Any, username: str, addon: str) -> bool:
+    """Blocking: whether this person's household has an add-on. Always True with no households file (as before)."""
+    env = getattr(rt, "env", None) or os.environ
+    if hh.read(env) is None:
+        return True
+    agents = agents_of(rt)
+    data = hh.current(env, agents)
+    return hh.addon_on(env, agents, (hh.homes_of(data, agents) or {}).get(username), addon)
 
 
 def _refuse(message: str, status: int = 400) -> web.Response:
@@ -147,6 +157,38 @@ def _after_change(app: web.Application) -> None:
     app["households_task"] = asyncio.ensure_future(run())
 
 
+def apply_addons(rt: Any, hid: str) -> List[str]:
+    """Blocking: restart the household's running agents so they take in its add-ons (each `up` also brings the
+    shared services it uses up to date: lights, email, speaker). Returns the agents restarted."""
+    if rt is None:
+        return []
+    agents = agents_of(rt)
+    env = rt.env
+    homes = hh.homes(env, agents) or {}
+    done = []
+    for name, a in sorted(agents.items()):
+        owners = [str(o).lower() for o in a.get("owners") or []] if isinstance(a.get("owners"), list) else []
+        mine = hh.agent_home(a) == hid or (hh.agent_home(a) is None and len(owners) == 1 and homes.get(owners[0]) == hid)
+        if not mine:
+            continue
+        try:
+            if rt.phase(name) == "Ready" and rt.up(name, load_model=False) == 0:
+                done.append(name)
+        except Exception as e:
+            logger.warning("households: %s did not restart: %s", name, e)
+    return done
+
+
+def _after_addons(app: web.Application, hid: str) -> None:
+    rt = _runtime(app)
+
+    async def run() -> None:
+        async with _lock(app):
+            done = await asyncio.to_thread(apply_addons, rt, hid)
+            logger.info("households: add-ons of %s applied (%s)", hid, ", ".join(done) or "no agent running")
+    app["households_task"] = asyncio.ensure_future(run())
+
+
 async def _change(request: web.Request, fn) -> Tuple[Optional[web.Response], Any]:
     """Run ``fn(data, agents, people)`` on the file and save it; a HouseholdError is the admin's message."""
     rt = _runtime(request.app)
@@ -195,6 +237,8 @@ async def handle_patch(request: web.Request) -> web.Response:
     if bad:
         return bad
     _audit(request, "household_changed", household=hid, name=b.get("name"), addons=b.get("addons"))
+    if isinstance(b.get("addons"), dict):
+        _after_addons(request.app, hid)
     return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
 
 

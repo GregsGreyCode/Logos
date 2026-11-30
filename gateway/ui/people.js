@@ -123,6 +123,9 @@ export async function peopleView(root, [who], state) {
     const add = (id, label, on, hint) => { const [row, box] = tick(id, label, on, hint); picks.push([id, box]); return row; };
     const days = h('select', { id: 'np-days', 'aria-label': 'The link works for' },
       [1, 3, 7, 14].map((n) => h('option', { value: String(n), selected: n === 7 ? true : null }, `${n} day${n > 1 ? 's' : ''}`)));
+    const homePick = (o.households || []).length > 1 ? h('select', { id: 'np-household_id' },
+      ...o.households.map((x, i) => h('option', { value: x.id, selected: i === 0 ? true : null }, x.name)),
+      h('option', { value: '' }, 'No household')) : null;
     const note = h('div', { class: 'result when', role: 'status' });
     const out = h('div');
     return h('form', { class: 'card form', 'aria-label': 'Add a person', onsubmit: async (e) => {
@@ -131,6 +134,7 @@ export async function peopleView(root, [who], state) {
       if (!name.value.trim() || !user.value) { note.textContent = 'Give their name and a username.'; return; }
       const body = { display_name: name.value.trim(), username: user.value.trim(), email: email.value.trim(), days: Number(days.value) };
       for (const [id, box] of picks) body[id.replace('np-', '')] = box.checked;
+      if (homePick) { body.household_id = homePick.value; body.household = !!homePick.value; }
       note.textContent = 'Adding…';
       const r = await api('/api/v2/people', { method: 'POST', body });
       const res = await r.json().catch(() => ({}));
@@ -145,8 +149,10 @@ export async function peopleView(root, [who], state) {
     h('div', { class: 'ticks', role: 'group', 'aria-label': 'Also set up' }, h('span', { class: 'field-label' }, 'Also set up'),
       o.chat ? add('np-chat', 'Chat in Element X', true, `@${user.value || 'name'}:${o.matrix_server || ''}, with the same password`) : null,
       o.calendar ? add('np-calendar', 'Their own calendar', true, 'Also Household; the others see it read only') : null,
-      o.household ? add('np-household', 'Join the household agent', true, 'It answers them and sees their busy times') : null,
+      o.household && !homePick ? add('np-household', 'Join the household agent', true, 'It answers them and sees their busy times') : null,
       add('np-email_read', 'Their agent may read their email', true, 'Once they connect it in Settings › Email; read only')),
+    // F50: more than one household: which one they join (its agent answers them; they see its calendars and lists).
+    homePick ? h('label', { for: 'np-household_id', class: 'field-label' }, 'Household') : '', homePick || '',
     h('label', { for: 'np-days', class: 'field-label' }, 'The link works for'), days,
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Invite')), note, out);
   }
