@@ -98,8 +98,8 @@ function appearance() {
   return [
     h('section', { 'aria-label': 'Look' }, looksBox),
     h('section', { 'aria-label': 'Light or dark' }, heading('Light or dark'), modeBox, note),
-    // Colours are set once: folded away behind one line (Greg, 21 Nov).
-    h('details', { class: 'colours-more' }, h('summary', {}, h('span', {}, 'Colours'), h('span', { class: 'when' }, 'Yours and the agents\'')),
+    // Colours are set once: folded away behind one line on a phone (Greg, 21 Nov); open already on a desktop (30 Nov).
+    h('details', { class: 'colours-more', ...(matchMedia(WIDE).matches ? { open: '' } : {}) }, h('summary', {}, h('span', {}, 'Colours'), h('span', { class: 'when' }, 'Yours and the agents\'')),
     h('section', { 'aria-label': 'Your colours' }, heading('Your colours'),
       colourRow('Primary and glow', 'Buttons, links, the glow', SWATCHES.primary, mine.primary, pickMine('primary'), true),
       colourRow('Attention', 'Anything waiting on you, and its badge', SWATCHES.attention, mine.attention, pickMine('attention'), true),

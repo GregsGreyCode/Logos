@@ -76,3 +76,11 @@
 @media (min-width: 1100px) {
   [data-look="pop"] .nav-links a .nav-label { font-size: 14px; font-weight: 700; }
 }
+/* Search boxes (Greg, 30 Nov: "looks wrong in Sorbet pop"). Settings' search is a pill holding a bare input: the pill gets the
+   thick outline, the input inside none (it drew a box inside the box). The Brain's search takes the same outline and fill as
+   every other text box here, not the chip fill it has in the other looks. */
+[data-look="pop"] .set-search { border: 2px solid var(--ink); background: var(--surface); }
+[data-look="pop"][data-theme="dark"] .set-search { border-color: var(--line); }
+[data-look="pop"] .set-search input { border: 0; border-radius: 0; background: none; box-shadow: none; }
+[data-look="pop"] .tree-top input[type="search"], [data-look="pop"] .brain .chat-head input[type="search"] { border: 2px solid var(--ink); background: var(--surface); }
+[data-look="pop"][data-theme="dark"] .tree-top input[type="search"], [data-look="pop"][data-theme="dark"] .brain .chat-head input[type="search"] { border-color: var(--line); }
