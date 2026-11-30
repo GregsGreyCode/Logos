@@ -602,3 +602,11 @@ def test_calendar_colours_are_validated_by_the_server():
     assert d._pref_ok("calendar_colours", {}) and d._pref_ok("calendar_colours", {"personal": "#ff00aa", "household": "#123456"})
     for bad in ([], {"personal": "red"}, {"Personal!": "#ffffff"}, {"personal": "#fff"}, {f"k{i}": "#000000" for i in range(41)}):
         assert not d._pref_ok("calendar_colours", bad), bad
+
+
+def test_calendar_switches_are_kept_with_the_login_and_validated():
+    # F53: the Calendar screen's on/off switches, a list of calendar keys switched off
+    from gateway import dashboard_api as d
+    assert d._pref_ok("calendar_hidden", []) and d._pref_ok("calendar_hidden", ["bere", "household", "birthdays"])
+    for bad in ({}, "bere", ["bere", "bere"], ["Béré"], [1], [""], [f"k{i}" for i in range(41)], None):
+        assert not d._pref_ok("calendar_hidden", bad), bad

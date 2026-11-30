@@ -14,7 +14,7 @@ import { getPref, setPref } from './prefs.js';
 const MIN = 60000;
 const VIEWS = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['list', 'List']];
 const LIST_DAYS = 28;                     // the list: four weeks from the day shown
-const HIDDEN_KEY = 'logos-cal-hidden';    // calendars switched off, on this device
+const HIDDEN_KEY = 'logos-cal-hidden';    // calendars switched off, on this device (before F53: moved to your login)
 const VIEW_KEY = 'logos-cal-view';
 const FALLBACK = ['#8b5cf6', '#0891b2', '#e11d48', '#ca8a04', '#64748b'];
 
@@ -131,10 +131,22 @@ function byDay(d, hidden) {
   return map;
 }
 
+// The calendars switched off are kept with your login (F53: "calendar_hidden"), so they follow you between devices and
+// the morning briefing skips them too. What this browser kept before is moved there once, then forgotten here.
+const HIDDEN = 'calendar_hidden';
+const keyOk = (k) => typeof k === 'string' && /^[a-z0-9_-]{1,40}$/.test(k);
 function loadHidden() {
-  try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]')); } catch (e) { return new Set(); }
+  const saved = getPref(HIDDEN, null);
+  if (Array.isArray(saved)) return new Set(saved.filter(keyOk));
+  let old = [];
+  try { old = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]'); } catch (e) { /* none */ }
+  old = Array.isArray(old) ? [...new Set(old.filter(keyOk))].slice(0, 40) : [];
+  if (old.length) {
+    setPref(HIDDEN, old).then((ok) => { if (ok) { try { localStorage.removeItem(HIDDEN_KEY); } catch (e) { /* private window */ } } });
+  }
+  return new Set(old);
 }
-function saveHidden(set) { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...set])); } catch (e) { /* this visit only */ } }
+function saveHidden(set) { setPref(HIDDEN, [...set].filter(keyOk).slice(0, 40)); }
 
 // "10:30–11:30", "All day", or for a timed event over several days "from 22:00".
 function whenShort(e, day) {

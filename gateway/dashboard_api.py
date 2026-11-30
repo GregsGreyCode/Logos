@@ -220,6 +220,10 @@ def _pref_ok(key: str, value: Any) -> bool:
         return (isinstance(value, dict) and len(value) <= 40
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) and isinstance(v, str) and bool(_HEX.match(v))
                         for k, v in value.items()))
+    if key == "calendar_hidden":
+        # The Calendar screen's switches, kept with your login (F53): the calendar keys you switched off, each once
+        return (isinstance(value, list) and len(value) <= 40 and len(set(value)) == len(value)
+                and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) for k in value))
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
     return key in PREFS and value in PREFS[key]
