@@ -3222,7 +3222,9 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 /* ── Lists screen (28 Nov): your personal lists and the shared ones (gateway/ui/lists.js). ─────────────── */
 .lists-page > .lists-top, .lists-page > .lists-body { width: 100%; max-width: 760px; }
 .lists-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.lists-top .lists-msg:empty { visibility: hidden; }
+.lists-top:has(> .lists-msg:empty) { display: none; }      /* only when there is something to say */
+.lists-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.lists-sec-head > .label { margin: 0; }
 .lists-new { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .lists-new .icon { width: 16px; height: 16px; }
 .lists-body { display: flex; flex-direction: column; gap: 26px; }

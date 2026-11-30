@@ -38,6 +38,16 @@ for (const phone of [true, false]) {
   }
   await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/lists'), `${n}: it opens the Lists screen`);
+  // New list on the Yours heading's row, at its right, with no row of its own above (Greg, 30 Nov).
+  {
+    const head = await sec('Yours').locator('h2.label').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
+    const mid = (b) => b.y + b.height / 2;
+    ok(nb && Math.abs(mid(nb) - mid(head)) <= 4 && nb.x > head.x + head.width, `${n}: New list on the Yours row, to its right (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
+    ok(!(await page.locator('.lists-top').isVisible()), `${n}: no row above the lists while there is nothing to say`);
+    const top = await page.locator(phone ? '.topbar' : '.lists-page > .page-band').boundingBox();
+    ok(nb.y - (top.y + top.height) < 48, `${n}: no gap above it (${Math.round(nb.y - (top.y + top.height))} px under the ${phone ? 'top bar' : 'title band'})`);
+    await page.screenshot({ path: `${OUT}/lists-new-row-${n}.png` });
+  }
   if (phone) ok((await page.locator('#screen-name').textContent()) === 'Lists', `${n}: the top bar says Lists`);
   else ok(await page.locator('.lists-page .page-band h1').textContent() === 'Lists', `${n}: the page is titled Lists`);
 

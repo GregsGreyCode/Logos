@@ -21,7 +21,7 @@ export async function listsView(root, rest, state) {
   const body = h('div', { class: 'lists-body' }, loading('cards', 2));
   root.replaceChildren(h('div', { class: 'page lists-page' },
     h('header', { class: 'page-band' }, h('h1', {}, 'Lists')),
-    h('div', { class: 'lists-top' }, msg, newBtn), body));
+    h('div', { class: 'lists-top' }, msg), body));
 
   async function load() {
     try { data = await getJSON(PATH); } catch (e) { data = { error: 'house_unavailable', lists: [] }; }
@@ -260,12 +260,13 @@ export async function listsView(root, rest, state) {
     const ordered = inOrder(lists);
     const mine = ordered.filter((l) => l.kind === 'personal'), ours = ordered.filter((l) => l.kind !== 'personal');
     const board = (kind, items) => [h('div', { class: 'lists-board', 'data-kind': kind }, ...items.map(card))];
+    // New list on the Yours heading's row, at its right (Greg, 30 Nov: not on a row of its own above).
     const yours = h('section', { class: 'lists-sec', 'aria-label': 'Yours' },
-      h('h2', { class: 'label' }, 'Yours'), h('p', { class: 'when' }, 'Only you see these.'),
+      h('div', { class: 'lists-sec-head' }, h('h2', { class: 'label' }, 'Yours'), newBtn), h('p', { class: 'when' }, 'Only you see these.'),
       ...(mine.length ? board('personal', mine)
         : [data.personal
           // (no New list of its own here: the one above the lists does it, Greg 29 Nov: "doesn't need two")
-          ? emptyState({ icon: 'list', heading: 'No lists of your own yet', text: 'Games to play, books to read: lists only you see. Make one with New list above, or ask your agent.' })
+          ? emptyState({ icon: 'list', heading: 'No lists of your own yet', text: 'Games to play, books to read: lists only you see. Make one with New list, or ask your agent.' })
           : emptyState({ icon: 'lock', heading: 'No personal lists', text: 'They come with your own agent, once it works the lists.' })]));
     const shared = h('section', { class: 'lists-sec', 'aria-label': 'Shared' },
       h('h2', { class: 'label' }, 'Shared'), h('p', { class: 'when' }, 'Both of you see these, here and in the Home Assistant app.'),
