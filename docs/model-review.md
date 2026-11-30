@@ -111,7 +111,13 @@ and speed. `--model` changes only the bench agent, only for that command: no def
 and the real agents keep their model. Each model's result is saved as
 `evals/results/<date>_<time>_<model>.json` (not committed).
 
-**How long.** One run of all six suites takes about 25 to 35 minutes on the baseline (writes 2,
+**The S3.6 suites.** `--all` now also runs `filing`, `long_chat`, `nightly_tidy` and `group_chat`
+(evals/README.md), about 30 to 50 minutes more per run on the baseline (filing 6 to 10, long chat 10
+to 20, nightly tidy 10 to 20, group chat 2 to 5). To keep the review to the original suites, list them:
+`--only writes,brain,noticeboard,judgement,about_me,mail,speed`. A `no leak` failure in `group_chat`
+rules a model out for the household agent, like a noticeboard leak.
+
+**How long.** One run of the original six suites takes about 25 to 35 minutes on the baseline (writes 2,
 brain 3, noticeboard 4, judgement 6, mail about 10, speed 2, plus 2 to recreate the bench agent).
 Three runs make 1½ hours per model, so **about 8 to 10 hours for all six**; a slower candidate (a
 dense model) can take twice as long. That is more than one working day: split it, the baseline and
