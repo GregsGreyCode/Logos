@@ -360,6 +360,8 @@ async def _handle_chat_cancel(request: web.Request) -> web.Response:
         await client.stop_run(task_id)
     except (_AgentLinkError, _HermesError) as exc:
         return web.json_response({"error": "stop_failed", "message": str(exc)}, status=502)
+    if request.app.get("activity") is not None:
+        request.app["activity"].stopped(agent_name)      # S6.6: the timeline says "Stopped", not "Failed"
     return web.json_response({"ok": True, "task_id": task_id})
 
 

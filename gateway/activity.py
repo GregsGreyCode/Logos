@@ -4,6 +4,9 @@ Every time an agent sends a text message, its logos-alert-text plugin tells Logo
 Logos already counts that: per agent and day, how many messages, and when the last one went, plus a total
 that only ever grows (so a Prometheus counter behaves). Kept in ``activity.json`` beside ``push.db``;
 days older than 40 are dropped. No text, no person, no room: only the agent's name and numbers.
+
+S6.6 (the activity timeline): when someone pressed Stop on an agent's reply in the app, the time alone, so the
+timeline says "Stopped" rather than "Failed" (gateway/run_timeline.py). The last week is kept.
 """
 from __future__ import annotations
 
@@ -16,6 +19,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 KEEP_DAYS = 40
+KEEP_STOPS = 50              # Stop presses kept per agent...
+STOPS_FOR = 7 * 86400        # ...for a week
 FILE = "activity.json"
 
 
@@ -29,11 +34,12 @@ class Activity:
         self.clock = clock
         self.lock = threading.Lock()
         self.seen = deque(maxlen=500)             # event ids counted, so a repeated note counts once
-        self.data: Dict[str, Any] = {"days": {}, "totals": {}}
+        self.data: Dict[str, Any] = {"days": {}, "totals": {}, "stops": {}}
         try:
             loaded = json.loads(self.path.read_text())
             if isinstance(loaded, dict):
-                self.data = {"days": dict(loaded.get("days") or {}), "totals": dict(loaded.get("totals") or {})}
+                self.data = {"days": dict(loaded.get("days") or {}), "totals": dict(loaded.get("totals") or {}),
+                             "stops": dict(loaded.get("stops") or {})}
         except (OSError, ValueError):
             pass
 
@@ -53,6 +59,17 @@ class Activity:
             for d in sorted(self.data["days"])[:-KEEP_DAYS]:
                 del self.data["days"][d]
             self._save()
+
+    def stopped(self, agent: str) -> None:
+        """Someone stopped one of ``agent``'s replies just now."""
+        with self.lock:
+            now = self.clock()
+            kept = [t for t in self.data["stops"].get(agent, []) if now - t < STOPS_FOR]
+            self.data["stops"][agent] = (kept + [int(now)])[-KEEP_STOPS:]
+            self._save()
+
+    def stops(self, agent: str) -> list:
+        return [int(t) for t in self.data["stops"].get(agent, [])]
 
     def _save(self) -> None:
         try:

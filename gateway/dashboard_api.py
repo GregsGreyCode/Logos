@@ -803,6 +803,58 @@ JOB_LABELS = {
 MANAGED = set(JOB_LABELS) | {"changes-homelab", "changes-logos", "changes-homelab-week", "changes-logos-week"}
 
 
+def job_words(name: str) -> str:
+    """A job's name as people read it: Logos's own in words, one someone asked for from its name."""
+    return JOB_LABELS.get(name) or (name.replace("-", " ").replace("_", " ").strip().capitalize() or "Scheduled job")
+
+
+# ── S6.6: the activity timeline (times, kinds and outcomes; never content) ─────
+
+async def handle_timeline(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/timeline?days=1..7 — the agent's recent runs (gateway/run_timeline.py).
+
+    Its people see it (on a shared agent: their own conversations, and its jobs); whoever manages Logos sees every
+    agent's, as times, kinds and outcomes only (Greg, 30 Nov). ``agents`` lists whose timelines this person may open."""
+    from gateway import run_timeline
+    user = _user(request)
+    admin = user["role"] == "admin"
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    name = request.match_info["name"]
+    shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
+    viewable = {n: o for n, o in shown.items() if admin or agent_chat.may_use(o, user["username"])}
+    if name not in viewable:
+        raise web.HTTPNotFound(text='{"error":"not_found"}', content_type="application/json")
+    owners = viewable[name]
+    may_use = agent_chat.may_use(owners, user["username"])
+    names = []
+    for n, o in sorted(viewable.items()):
+        d = await asyncio.to_thread(runtime.load, n)
+        names.append({"name": n, "display_name": str(d.get("display_name") or n), "yours": agent_chat.may_use(o, user["username"])})
+    try:
+        days = max(1, min(run_timeline.MAX_DAYS, int(request.query.get("days") or 3)))
+    except ValueError:
+        days = 3
+    activity = request.app.get("activity")
+    today = activity.today(name) if activity else {"messages": 0, "last": 0}
+    out: Dict[str, Any] = {"agent": name, "display_name": next(a["display_name"] for a in names if a["name"] == name),
+                           "agents": names, "days": days, "admin_view": not may_use, "today": {"messages": today["messages"]}}
+    raw = await asyncio.to_thread(run_timeline.read, runtime, name, days)
+    if raw is None:
+        out.update(runs=[], checks={}, error="unreadable")
+        return web.json_response(out)
+    built = run_timeline.build(raw, time.time(), stops=activity.stops(name) if activity else [], web_prefix=WEB_PREFIX)
+    sole_owner = owners is not None and len(owners) == 1
+    prefix = conversation_prefix(user["id"])
+    out.update(run_timeline.view(
+        built, agent=name, jobs=raw.get("jobs") or {}, may_use=may_use, admin=admin,
+        visible=lambda s: visible_conversation(s, user["id"], sole_owner, user["username"]),
+        chat_id=lambda sid: sid[len(prefix):] if sid.startswith(prefix) else None,
+        job_label=job_words, managed=lambda n: n in MANAGED))
+    return web.json_response(out)
+
+
 def parse_jobs(listing: str) -> List[dict]:
     """Jobs from ``hermes cron list`` output. Jobs Logos installs are ``managed``; anything else
     (a reminder the agent set) can be cancelled by its person."""
@@ -2344,6 +2396,7 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/cancel", require_csrf(handle_job_cancel))
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/{action}", require_csrf(handle_job_action))
     app.router.add_get("/api/v2/agents/{name}/routines", handle_routines)
+    app.router.add_get("/api/v2/agents/{name}/timeline", handle_timeline)
     app.router.add_put("/api/v2/agents/{name}/routines", require_csrf(handle_routines))
     app.router.add_get("/api/v2/activity", handle_activity)
     app.router.add_get("/api/v2/home", handle_home)

@@ -156,6 +156,28 @@ FAKE['/api/v2/agents/household/settings'] = {**FAKE['/api/v2/agents/greg/setting
 FAKE['/api/v2/agents/greg/settings/soul/20261127T101500Z-ab12'] = {'text': SOUL + "\nKeep it short.\n"}
 FAKE['/api/v2/agents/greg/settings/apply'] = {'state': 'done', 'message': "Greg's agent is back, with the new settings.", 'seconds': 58, 'started': 1, 'finished': 59,
   'by': 'greg', 'lines': ['model: not checked or loaded (--no-model-load)', 'greg: Ready']}
+# S6.6 Activity (30 Nov): made-up runs, as gateway/run_timeline.view answers: times, kinds and outcomes only.
+def _timeline(agent, display, admin_view=False):
+    now = int(datetime.datetime.now().timestamp()); mid = int(datetime.datetime.combine(today, datetime.time()).timestamp())
+    at = lambda h, m=0: min(now - 60, mid + h * 3600 + m * 60)
+    R = lambda start, seconds, kind, label, outcome, tools=0, why='', open=None: {'start': start, 'seconds': seconds, 'kind': kind, 'label': label,
+        'outcome': outcome, 'why': why, 'tools': tools, 'open': None if admin_view else open}
+    runs = [R(now - 40, None, 'chat', 'Chat reply', 'working', 1, open=f'#/chat/{agent}'),
+            R(at(9, 30), 14, 'chat', 'Chat reply', 'done', 3, open=f'#/chat/{agent}/abc'),
+            R(at(8, 5), 2, 'chat', 'Chat reply', 'queued', why='ai_off', open=f'#/chat/{agent}'),
+            R(at(7), 95, 'job', 'Morning briefing (weekdays)', 'done', 6),
+            R(at(6, 40), 0, 'voice', 'House speaker', 'stopped'),
+            R(at(3), 312, 'job', 'Tidy the brain (nightly)' if not admin_view else 'A routine someone asked for', 'failed', 12, why='ai_off'),
+            R(at(0, 30), 41, 'noticeboard', 'Check messages from the other agents', 'done', 2),
+            R(mid - 3 * 3600, 0, 'job', 'Daily question', 'missed'),
+            R(mid - 5 * 3600, 63, 'chat', 'Chat reply', 'failed', 1, why='no_reply', open=f'#/chat/{agent}')]
+    return {'agent': agent, 'display_name': display, 'days': 2, 'admin_view': admin_view, 'today': {'messages': 7},
+            'agents': [{'name': 'bere', 'display_name': "Béré's agent", 'yours': False}, {'name': 'greg', 'display_name': "Greg's agent", 'yours': True},
+                       {'name': 'household', 'display_name': 'Household agent', 'yours': True}],
+            'runs': runs, 'checks': {today.isoformat(): 212, (today - datetime.timedelta(days=1)).isoformat(): 288}}
+FAKE['/api/v2/agents/greg/timeline'] = _timeline('greg', "Greg's agent")
+FAKE['/api/v2/agents/household/timeline'] = _timeline('household', 'Household agent')
+FAKE['/api/v2/agents/bere/timeline'] = _timeline('bere', "Béré's agent", admin_view=True)
 EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.path.join(HERE, 'extra.json')) else {}
 # The daily question's next run is always tomorrow at 10:00, whatever day the checks run (a fixed date
 # turned into "next Monday" once it had passed, and the routines check failed).
