@@ -412,6 +412,14 @@ class People:
         except Exception:
             pass
         out["household"] = "household" in self.rt.defined()
+        # F50: with more than one household, which one they join (Settings › Households).
+        try:
+            from gateway import households as hh
+            data = hh.read(self.rt.env)
+            if data and len(data.get("households") or []) > 1:
+                out["households"] = [{"id": x["id"], "name": x.get("name") or x["id"]} for x in data["households"]]
+        except Exception:
+            pass
         return out
 
     # ── 2. the person accepts: accounts that need their password ─────────────────────────────
@@ -459,9 +467,14 @@ class People:
                 step(steps, "definition", "ok", "Kept from before")
             else:
                 mxid = self.matrix().user_id(username) if chat_ok else ""
+                # F50: in another household they do not join the first household's agent, but their own household's.
+                first = not options.get("household_id") or options.get("household_id") == "household"
                 agent = template(self.rt, username, display_name,
-                                 {**options, "calendar": bool(options.get("calendar")) and cal_ok}, mxid)
+                                 {**options, "calendar": bool(options.get("calendar")) and cal_ok,
+                                  "household": bool(options.get("household")) and first}, mxid)
                 write_definition(self.rt, agent)
+                if not first:
+                    self._join_other_household(username, str(options["household_id"]))
                 step(steps, "definition", "ok", "Written outside the repo")
         except Exception as e:
             step(steps, "definition", "failed", _plain(e))
@@ -495,9 +508,17 @@ class People:
         except Exception as e:
             step(steps, "agent", "failed", _plain(e))
         self.save(username, steps)
-        self._household(steps, joining=bool(options.get("household")))
+        self._household(steps, joining=bool(options.get("household")), hid=str(options.get("household_id") or "household"))
         self.save(username, steps)
         return steps
+
+    def _join_other_household(self, username: str, hid: str) -> None:
+        """F50: put them in another household (Settings › Households); its agent takes them as one of its people."""
+        from gateway import households as hh
+        agents = {n: self.rt.load(n) for n in self.rt.defined()}
+        data = hh.materialise(self.rt.env, agents)
+        hh.move(data, username, hid)
+        hh.write(self.rt.env, data)
 
     def _agent_room(self, username: str, person_mxid: str) -> str:
         """Give the agent its chat account before its first start (so the room can be its home room from
@@ -524,19 +545,21 @@ class People:
             self.rt.put(home, ".env", "".join(f"{k}={v}\n" for k, v in sorted(cur.items())), mode="0600")
         return login
 
-    def _household(self, steps: Steps, joining: bool) -> None:
-        if "household" not in self.rt.defined():
-            step(steps, "household", "skipped", "There is no household agent")
+    def _household(self, steps: Steps, joining: bool, hid: str = "household") -> None:
+        agent = "household" if hid == "household" else f"household-{hid}"     # F50: their household's agent
+        if agent not in self.rt.defined():
+            step(steps, "household", "skipped", "There is no household agent" if hid == "household"
+                 else "Their household has no household agent yet")
             return
         if not joining:
             step(steps, "household", "skipped", "Not asked for")
             return
-        if self.rt.phase("household") != "Ready":
+        if self.rt.phase(agent) != "Ready":
             step(steps, "household", "ok", "Joined; it is not running on this machine, so it knows them from its next start")
             return
         step(steps, "household", "running", "Restarting it so it knows them (a minute)")
         try:
-            code = self.rt.up("household", load_model=False)
+            code = self.rt.up(agent, load_model=False)
             step(steps, "household", "ok" if code == 0 else "failed",
                  "Joined: it answers them and sees their busy times" if code == 0 else "It did not come back; see Agents")
         except Exception as e:

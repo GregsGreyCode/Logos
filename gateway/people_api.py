@@ -197,6 +197,13 @@ async def handle_invite(request: web.Request) -> web.Response:
                "calendar": bool(b.get("calendar", True)) and offers["calendar"],
                "household": bool(b.get("household", True)) and offers["household"],
                "email": bool(b.get("email_read", True))}
+    # F50: with more than one household, which one they join ("" for none of them).
+    if offers.get("households") and "household_id" in b:
+        hid = str(b.get("household_id") or "")
+        if hid and hid not in {x["id"] for x in offers["households"]}:
+            return _refuse("There is no such household.")
+        options["household_id"] = hid
+        options["household"] = bool(hid)
     why = await asyncio.to_thread(pp.check_new_person, username, display, email, mgr.rt, auth_db, mgr.graveyard)
     if not why and options["chat"]:
         try:

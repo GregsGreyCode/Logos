@@ -119,6 +119,29 @@ out of a household stops being one of its agent's owners (and its chat stops ans
 known); someone moved in becomes one. People added from the dashboard with "join the household agent" join the
 **first** household's agent only.
 
+## Every part follows households (phase 3)
+
+- **Calendars.** Each household has its own Household, Other, Birthdays and Anniversaries: the first under
+  `/household/...` as always, another under `/household-<id>/...` (made by the calendar setup when the household has
+  someone in it). A person's phone, their Calendar screen and their agent get their own household's four, linked into
+  their account under the same names; the household agent gets its own household's. Moved, the links follow; out of
+  every household, they have none. The calendars themselves are never deleted.
+- **Noticeboard.** With a households file, the noticeboard knows each agent's household (a household agent's own, a
+  person's agent its person's) and agents of different households neither see nor write to each other; a shared change
+  goes only to one's own household agent. Without the file its configuration is exactly as before.
+- **Home, Lists, chats, notifications, activity, widgets.** These show the agents a person may use, which is decided by
+  the agents' owners; household agents' owners follow the households (phase 2), so someone moved to another household
+  no longer sees the first household's agent, its lists, lights, chats, scheduled jobs or alerts.
+- **Brain.** The household brain is its household agent's own brain volume: one per household, nothing shared.
+- **Voice.** The house speaker is the first household's (it talks to Home Assistant, which is the first household's).
+  Another household's agent has no speaker name or wake word (see Add-ons).
+- **People admin.** With more than one household, People › Add a person asks which household (or none) instead of
+  "Join the household agent"; joining another household restarts that household's agent if it runs here.
+
+Known limits: someone set up by hand (in `agents/`) and moved out of the first household still has their chat id in
+`agents/household.local.yaml`'s `allowed_users` (Logos cannot tell which id is theirs); take it out by hand. A removed
+person stays in the households file, so a restore puts them back where they were.
+
 ## Deploying
 
 No migration step: the file appears on the first admin change. A move applies to the calendars at once (the calendar

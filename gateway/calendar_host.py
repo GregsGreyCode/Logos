@@ -155,7 +155,7 @@ def calendar_props(display_name: str, color: str) -> str:
 #:    "add": {"name", "hash", "props"} | null}
 #: Prints JSON: {"people": [names]}.
 SETUP = r"""
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 root = sys.argv[1]
 req = json.load(sys.stdin)
 etc, coll = f"{root}/etc", f"{root}/collections"
@@ -215,6 +215,14 @@ anniversaries_cal = f"{top}/household/anniversaries"    # Anniversaries (Greg, 3
 if req.get("anniversaries_props") and not os.path.isdir(anniversaries_cal):
     os.makedirs(anniversaries_cal)
     write(f"{anniversaries_cal}/.Radicale.props", req["anniversaries_props"], 0o644)
+for folder in req.get("shared_dirs") or []:      # F50: the other households' own, the same four
+    if not re.fullmatch(r"household-[a-z][a-z0-9-]{1,20}", folder):
+        continue
+    for sub, key in (("calendar", "shared_props"), ("other", "other_props"), ("birthdays", "birthdays_props"),
+                     ("anniversaries", "anniversaries_props")):
+        if req.get(key) and not os.path.isdir(f"{top}/{folder}/{sub}"):
+            os.makedirs(f"{top}/{folder}/{sub}")
+            write(f"{top}/{folder}/{sub}/.Radicale.props", req[key], 0o644)
 for name in people:
     if name == req["service"]:
         continue
@@ -224,15 +232,22 @@ for name in people:
         os.makedirs(f"{home}/personal")
         write(f"{home}/personal/.Radicale.props", add["props"], 0o644)
     # Household, Other, Birthdays (F53) and Anniversaries are the household's own (Greg, 29 Nov): linked only into its members' accounts,
-    # taken away from anyone else (None: no household agent, so everyone).
-    members = req.get("members")
-    for link, target in (("household", "../household/calendar"), ("other", "../household/other"),
-                         ("birthdays", "../household/birthdays"), ("anniversaries", "../household/anniversaries")):
-        if os.path.isdir(f"{top}/{target[3:]}") and (members is None or name in members):
-            if not os.path.lexists(f"{home}/{link}"):
-                os.symlink(target, f"{home}/{link}")
-        elif os.path.islink(f"{home}/{link}"):
-            os.remove(f"{home}/{link}")
+    # taken away from anyone else (None: no household agent, so everyone). F50: each household its own, under its own folder.
+    members, homes = req.get("members"), req.get("homes")
+    if homes is not None:
+        hid = homes.get(name)
+        mine = None if not hid else ("household" if hid == "household" else "household-" + hid)
+    else:
+        mine = "household" if members is None or name in members else None
+    for link, sub in (("household", "calendar"), ("other", "other"), ("birthdays", "birthdays"), ("anniversaries", "anniversaries")):
+        here, target = f"{home}/{link}", (f"../{mine}/{sub}" if mine else None)
+        if target and os.path.isdir(f"{top}/{mine}/{sub}"):
+            if os.path.islink(here) and os.readlink(here) != target:
+                os.remove(here)                       # moved to another household
+            if not os.path.lexists(here):
+                os.symlink(target, here)
+        elif os.path.islink(here):
+            os.remove(here)
     # The household's people see and change each other's own calendars (view-*: read and change in the rights file).
     # Anyone outside the household sees none of theirs, and none of theirs is shown to them (Greg, 30 Nov).
     for other in people:
@@ -303,15 +318,43 @@ def may_see(viewer: Optional[str], owner: str, household: Any, viewer_home: Opti
     return bool(home) and homes.get(owner) == home
 
 
-def in_household(agent: Mapping[str, Any], household: Any) -> bool:
-    """Household, Other, Birthdays and Anniversaries are the household's: its members' agents and the household agent, no one else."""
+def shared_root(hid: Optional[str]) -> str:
+    """The folder of a household's shared calendars: ``household`` for the first, ``household-<id>`` for the others (F50)."""
+    return FIRST_HOUSEHOLD if not hid or hid == FIRST_HOUSEHOLD else f"household-{hid}"
+
+
+def agent_home(agent: Mapping[str, Any], household: Any) -> Optional[str]:
+    """The household whose shared calendars an agent has: a household agent's own, a person's agent its person's;
+    with no households at all, the one there is."""
     homes = homes_map(household)
     if homes is None:
-        return True
+        return FIRST_HOUSEHOLD
     if agent.get("role") == "household":
-        return str(agent.get("household_id") or FIRST_HOUSEHOLD) == FIRST_HOUSEHOLD
+        return str(agent.get("household_id") or FIRST_HOUSEHOLD)
     person = (agent.get("calendar") or {}).get("person")
-    return bool(person) and homes.get(person) == FIRST_HOUSEHOLD
+    return homes.get(person) if person else None
+
+
+def in_household(agent: Mapping[str, Any], household: Any) -> bool:
+    """Household, Other, Birthdays and Anniversaries of the first household: its members' agents and its agent, no one else."""
+    return agent_home(agent, household) == FIRST_HOUSEHOLD
+
+
+def shared_calendars(hid: Optional[str], labels: Mapping[str, str]) -> Dict[str, dict]:
+    root = shared_root(hid)
+    return {key: {"path": f"/{root}/{sub}/", "label": labels[key]}
+            for key, sub in (("household", "calendar"), ("other", "other"), ("birthdays", "birthdays"),
+                             ("anniversaries", "anniversaries"))}
+
+
+SHORT_LABELS = {"household": "Household", "other": "Other", "birthdays": "Birthdays", "anniversaries": "Anniversaries"}
+AGENT_LABELS = {
+    "household": "Household (shared by the household)",
+    "other": "Other (the household's, for anything not one person's and not Household)",
+    "birthdays": "Birthdays (the household's; changed only with add_birthday, change_birthday, remove_birthday)",
+    "anniversaries": "Anniversaries (the household's: weddings and other yearly days that are not birthdays; changed only "
+                     "with add_anniversary, change_anniversary, remove_anniversary)",
+}
 
 
 def calendars_for(agent: Mapping[str, Any], people: List[str],
@@ -321,15 +364,9 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
     in full but never changed: so it can tell when they are free) and ``busy`` ones (times only)."""
     cal = agent.get("calendar") or {}
     full = {}
-    if in_household(agent, household):
-        full["household"] = {"path": "/household/calendar/", "label": "Household (shared by the household)"}
-        full["other"] = {"path": OTHER_PATH, "label": "Other (the household's, for anything not one person's "
-                                                       "and not Household)"}
-        full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays (the household's; changed only with "
-                                                               "add_birthday, change_birthday, remove_birthday)"}
-        full["anniversaries"] = {"path": ANNIVERSARIES_PATH, "label": "Anniversaries (the household's: weddings and "
-                                 "other yearly days that are not birthdays; changed only with add_anniversary, "
-                                 "change_anniversary, remove_anniversary)"}
+    home = agent_home(agent, household)
+    if home:
+        full.update(shared_calendars(home, AGENT_LABELS))
     busy = {}
     person = cal.get("person")
     if person:
@@ -376,11 +413,9 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
     """What a person sees on their phone: their own calendar, Household and everyone else's, all read-only."""
     full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
     homes = homes_map(household)
-    if homes is None or homes.get(name) == FIRST_HOUSEHOLD:
-        full["household"] = {"path": "/household/calendar/", "label": "Household"}
-        full["other"] = {"path": OTHER_PATH, "label": "Other"}
-        full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
-        full["anniversaries"] = {"path": ANNIVERSARIES_PATH, "label": "Anniversaries"}
+    home = FIRST_HOUSEHOLD if homes is None else homes.get(name)
+    if home:
+        full.update(shared_calendars(home, SHORT_LABELS))
     for other in people:
         if other != name and may_see(name, other, household):
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
@@ -394,13 +429,10 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
     Someone outside the household gets their own calendar only. Their agent never gets this: an agent changes another
     person's calendar only by asking that person's agent through the noticeboard, who asks its person."""
     homes = homes_map(household)
-    member = homes is None or homes.get(name) == FIRST_HOUSEHOLD
+    home = FIRST_HOUSEHOLD if homes is None else homes.get(name)
     full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
-    if member:
-        full["household"] = {"path": "/household/calendar/", "label": "Household"}
-        full["other"] = {"path": OTHER_PATH, "label": "Other"}
-        full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
-        full["anniversaries"] = {"path": ANNIVERSARIES_PATH, "label": "Anniversaries"}
+    if home:
+        full.update(shared_calendars(home, SHORT_LABELS))
     for other in people:
         if other != name and may_see(name, other, household):    # outside the household: nothing of anyone's
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
@@ -543,7 +575,8 @@ class CalendarHost:
         homes = self.homes()
         if homes is None:
             return {"members": None, "homes": None}
-        return {"members": sorted(p for p, h in homes.items() if h == FIRST_HOUSEHOLD), "homes": homes}
+        return {"members": sorted(p for p, h in homes.items() if h == FIRST_HOUSEHOLD), "homes": homes,
+                "shared_dirs": sorted({shared_root(h) for h in homes.values()} - {FIRST_HOUSEHOLD})}
 
     def token_for(self, name: str) -> str:
         if hasattr(self.rt, "secret"):           # E7: the host store first (gateway/agent_secrets.py)
