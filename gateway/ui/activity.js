@@ -265,10 +265,12 @@ function tiles(d, now, then, keys, prevKeys, period) {
   const slowest = now.n ? `slowest ${took(now.slow) || '0 s'}` : '';
   return h('div', { class: 'act-tiles' },
     tile('Runs', now.n.toLocaleString(), null, trend(now.n, then.n, { period })),
-    tile('Failed', now.failed.toLocaleString(), now.n ? `${now.rate}% of runs` : null, trend(now.failed, then.failed, { good: -1, period }), now.failed ? 'bad' : ''),
-    tile('Typical time', took(now.typ) || '—', slowest, now.n && then.n ? trend(now.typ, then.typ, { good: -1, fmt: (n) => took(n), period }) : null),
-    tile('Tool calls', now.tools.toLocaleString(), null, trend(now.tools, then.tools, { period })),
-    tile('Messages sent', msgs(keys).toLocaleString(), 'all kinds', trend(msgs(keys), msgs(prevKeys), { period })),
+    // The tiles that say how the agent is doing (Greg, 30 Nov: the failure rate up front; tool calls and messages sent said
+    // little, so they went: tool counts stay on each run, messages on Agents today).
+    tile('Failure rate', now.n ? `${now.rate}%` : '—', now.n ? `${now.failed.toLocaleString()} of ${now.n.toLocaleString()} runs failed or missed` : null,
+      now.n && then.n ? trend(now.rate, then.rate, { good: -1, fmt: (n) => `${n}%`, period }) : null, now.rate >= 10 ? 'bad' : ''),
+    tile('Typical time', took(now.typ) || '—', 'half the runs take less', now.n && then.n ? trend(now.typ, then.typ, { good: -1, fmt: (n) => took(n), period }) : null),
+    tile('Slowest run', now.n ? took(now.slow) || '0 s' : '—', null, now.n && then.n ? trend(now.slow, then.slow, { good: -1, fmt: (n) => took(n), period }) : null),
     tile('Waiting for the AI', known(keys) ? (wait(keys) ? `${took(wait(keys))}` : 'No wait') : '—',
       known(keys) ? `${longest ? `longest ${took(Math.round(longest))} · ` : ''}all agents` : 'not measured yet',
       known(keys) && known(prevKeys) ? trend(wait(keys), wait(prevKeys), { good: -1, fmt: (n) => took(n) || '0 s', period }) : null),
@@ -292,8 +294,13 @@ function filterBar(s, jobs, change) {
     h('select', { onchange: (e) => { s.job = e.target.value; change(); } },
       h('option', { value: '' }, 'Every job and chat'),
       [...new Set([...jobs, ...(s.job ? [s.job] : [])])].sort().map((j) => h('option', { value: j, selected: s.job === j }, j)))) : null;
-  return h('div', { class: 'act-filters' },
-    h('div', { class: 'act-filter-row' }, range, job),
+  // On a phone the kind and outcome chips fold behind one Filters button (Greg, 30 Nov: five rows above the tiles);
+  // a desktop always shows them. The fold stays as it was across redraws.
+  const on = s.kinds.size + s.outcomes.size + (s.problems ? 1 : 0);
+  const fold = h('button', { type: 'button', class: 'chip-pill act-fold', 'aria-expanded': String(filtersOpen),
+    onclick: () => { filtersOpen = !filtersOpen; more.classList.toggle('open', filtersOpen); fold.setAttribute('aria-expanded', String(filtersOpen)); } },
+    on ? `Filters · ${on}` : 'Filters');
+  const more = h('div', { class: `act-filter-more${filtersOpen ? ' open' : ''}` },
     h('div', { class: 'act-filter-row', role: 'group', 'aria-label': 'Kinds of run' },
       KINDS.map((k) => chip(k.word, s.kinds.has(k.key), toggle(s.kinds, k.key), k.cls))),
     h('div', { class: 'act-filter-row', role: 'group', 'aria-label': 'How runs ended' },
@@ -302,7 +309,9 @@ function filterBar(s, jobs, change) {
       filtered(s) ? h('button', { type: 'button', class: 'linkish act-clear', onclick: () => {
         s.kinds.clear(); s.outcomes.clear(); s.job = ''; s.problems = false; change();
       } }, 'Clear filters') : null));
+  return h('div', { class: 'act-filters' }, h('div', { class: 'act-filter-row' }, range, job, fold), more);
 }
+let filtersOpen = false;
 
 function dashboard(d, s) {
   const pass = keep(s);
@@ -361,7 +370,10 @@ export async function activityView(root, name) {
   const s = readState();
   const got = new Map();                      // range -> its answer, for switching back and forth
   const page = h('div', { class: 'page activity-page' });
-  root.replaceChildren(page);
+  // The agent bar sits above the page, edge to edge, as on the agent's Chat and Brain (Greg, 30 Nov: it was inset and
+  // looked different from the other agent pages).
+  const view = h('div', { class: 'activity-view' }, page);
+  root.replaceChildren(view);
   page.append(h('h1', {}, 'Activity'), loading('rows', 6));
   const yours = getJSON('/api/v2/agents').then((d) => d.agents || []).catch(() => []);
 
@@ -416,8 +428,8 @@ export async function activityView(root, name) {
       `${plural(d.today?.messages || 0, 'message')} sent`].filter(Boolean).join(' · ');
     const side = s.all && admin ? await allAgents(d.agents, s) : null;
     if (!alive) return;
+    view.replaceChildren(...[head, page].filter(Boolean));
     page.replaceChildren(...[
-      head,
       h('h1', { class: `agents-title${head ? ' visually-hidden' : ''}` }, `${d.display_name}: activity`),
       picker,
       h('div', { class: 'activity-top' },

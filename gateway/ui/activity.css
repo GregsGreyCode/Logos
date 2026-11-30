@@ -13,7 +13,8 @@
   --act-h1: #b6d5f8; --act-h2: #84b9f3; --act-h3: #519ced; --act-h4: #257de0; --act-h5: #1b64be;
   --act-up-good: #006c10; --act-up-bad: #991b1b;
 }
-.activity-page { max-width: 1100px; }
+.activity-view { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; }
+.activity-page { max-width: none; }   /* the whole width, like Home (Greg, 30 Nov: "Grafana does") */
 .activity-page .chart .mark.k1, .swatch.k1 { fill: var(--act-k1); background: var(--act-k1); }
 .activity-page .chart .mark.k2, .swatch.k2 { fill: var(--act-k2); background: var(--act-k2); }
 .activity-page .chart .mark.k3, .swatch.k3 { fill: var(--act-k3); background: var(--act-k3); }
@@ -81,4 +82,13 @@
   .act-job, .act-job select { width: 100%; }
   .act-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .act-bar-row { grid-template-columns: minmax(0, 8em) minmax(0, 1fr); }
+}
+
+/* Phone: kinds and outcomes fold behind Filters (30 Nov); a wider screen always shows them, without the button. */
+.act-fold { display: none; }
+.act-filter-more { display: contents; }
+@media (max-width: 599px) {
+  .act-fold { display: inline-flex; min-height: 44px; }
+  .act-filter-more { display: none; }
+  .act-filter-more.open { display: flex; flex-direction: column; gap: 8px; }
 }

@@ -194,7 +194,8 @@ async function route() {
   tips.hide();
   leaveSubpage();                        // a sub-page's back arrow leaves the top bar with it
   if (cleanup) { cleanup(); cleanup = null; }
-  lightTabs(name);
+  // One agent's Activity or Settings is part of that agent, like its Chat: Agents is lit, not Routines (30 Nov).
+  lightTabs(name === 'agents' && ['activity', 'settings'].includes(rest[1]) ? 'chat' : name);
   // The top bar names the screen only when the tab bar does not: Home, Chat, Brain and Notices are
   // already lit up at the bottom; the screens under More are not (Greg, 21 Nov).
   const tabbed = ['home', 'chat', 'brain', 'agents', 'noticeboard', 'calendar'].includes(name);

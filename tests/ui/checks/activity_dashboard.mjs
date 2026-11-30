@@ -13,7 +13,7 @@ const hash = (page) => decodeURIComponent(page.url().split('#')[1] || '');
 const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
 await desk.goto(`${base}/#/agents/greg/activity`); await desk.waitForTimeout(1800);
 const labels = await desk.locator('.act-tile-label').allInnerTexts();
-ok(['Runs', 'Failed', 'Typical time', 'Tool calls', 'Messages sent', 'Waiting for the AI', 'AI computer off'].every((l) => labels.includes(l)),
+ok(['Runs', 'Failure rate', 'Typical time', 'Slowest run', 'Waiting for the AI', 'AI computer off'].every((l) => labels.includes(l)),
   `tiles: ${labels.join(', ')}`);
 ok(await desk.locator('.act-tile .act-trend').count() >= 5 && /vs the 7 days before/.test(await desk.locator('.act-tiles').innerText()), 'tiles: each compared with the 7 days before');
 const runs7 = Number((await tileValue(desk, 'Runs')).replace(/,/g, ''));
@@ -83,7 +83,11 @@ const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, dev
 await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2000);
 const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 ok(wide <= 0, `phone: nothing runs off the side (${wide}px)`);
-const small = await phone.$$eval('.act-chip, .act-seg, .act-job select', (els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
+// Kinds and outcomes fold behind Filters on a phone (Greg, 30 Nov): hidden at first, shown by one tap.
+ok(await phone.locator('.act-filter-more').isHidden() && await phone.locator('.act-fold').isVisible(), 'phone: kinds and outcomes fold behind Filters');
+await phone.locator('.act-fold').tap(); await phone.waitForTimeout(300);
+ok(await phone.locator('.act-filter-more').isVisible() && await phone.locator('.act-fold').getAttribute('aria-expanded') === 'true', 'phone: Filters opens them');
+const small = await phone.$$eval('.act-chip, .act-seg, .act-job select, .act-fold', (els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
 ok(small === 0, `phone: every filter is big enough to tap (${small} too small)`);
 const cols = await phone.$eval('.act-tiles', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);
 ok(cols === 2, `phone: tiles two by two (${cols})`);
