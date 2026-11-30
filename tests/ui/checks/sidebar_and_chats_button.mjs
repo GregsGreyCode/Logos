@@ -7,8 +7,9 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   const page = await browser.newPage({ viewport: { width: w, height: hgt } });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(2000);
   await page.mouse.wheel(0, 3000); await page.waitForTimeout(400);
-  const so = await page.locator('.nav .logout-btn').boundingBox();
-  ok(so && so.y + so.height <= hgt && so.y > hgt - 80, `${w}: Sign out snug at the bottom after scrolling (y=${so && Math.round(so.y)})`);
+  // (Sign out moved to the account menu at the top right, 30 Nov; the menu still stays put.)
+  const nb = await page.locator('.nav').boundingBox();
+  ok(nb && nb.y === 0 && Math.round(nb.height) === hgt, `${w}: the side menu as tall as the window after scrolling (y=${nb && Math.round(nb.y)})`);
   ok((await page.locator('.nav .logo').boundingBox()).y >= 0, `${w}: the menu did not scroll away`);
   await page.close();
 }

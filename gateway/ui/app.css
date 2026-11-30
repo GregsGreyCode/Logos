@@ -57,8 +57,6 @@ button:disabled { cursor: default; opacity: 0.55; }
 .nav-links a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .nav-links a.soon { color: var(--muted); }
 .nav-links a.soon::after { content: "soon"; font-size: 11px; }
-.nav-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 0 10px;
-  color: var(--muted); font-size: 13px; }
 .linkish { background: none; border: 0; padding: 0; min-height: 32px; text-align: left; color: var(--accent-text); }
 .main { flex: 999 1 560px; min-width: 0; display: flex; flex-wrap: wrap; }
 .view-box { display: contents; }
@@ -711,7 +709,6 @@ dialog.appearance .label { margin: 16px 0 8px; }
   .brand-row .logo-link { margin-left: 0; }
   .nav-links { gap: 4px; }
   .nav-links a { min-height: 42px; padding: 0 12px; }
-  .nav-foot { padding: 12px 12px 0; border-top: 1px solid var(--line); gap: 6px; }
   .page { padding: 32px 40px 48px; gap: 32px; }
   .chat-head, .brain .chat-head { min-height: 68px; padding-top: 0; padding-bottom: 0; }
 }
@@ -1298,7 +1295,6 @@ a.btn.mx-new { justify-content: center; }
 @media (min-width: 600px) {
   /* Side menu only as wide as its words (Greg, 21 Nov): was 220 px for ~110 px of text. */
   .nav { flex: 0 0 172px; }
-  .nav-foot .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* Settings: a look with one mode has no Light-or-dark section; colours fold behind one line. */
@@ -1405,9 +1401,6 @@ form.recording > :not(.rec-bar) { display: none !important; }
   .nav-links a .nav-label { font-size: 11px; line-height: 1.2; }
   .nav-links a .icon { width: 22px; height: 22px; }
   .nav-links a .badge { position: absolute; top: 4px; right: 10px; margin: 0; font-size: 0; min-width: 10px; height: 10px; padding: 0; }
-  .nav-foot { padding: 10px 0 0 !important; align-items: center; }
-  .nav-foot .who { display: none; }
-  .nav-foot .logout-btn { font-size: 11px; }
 }
 /* With Calendar in the menu (27 Nov) the narrow menu is a little taller: on a short window its items close up, so
    the whole menu still fits without scrolling. */
@@ -3366,3 +3359,31 @@ button.run-row { cursor: pointer; }
 .run-checks { margin: 6px 0 0; }
 @media (max-width: 599px) { .run-what { flex-direction: column; } }
 .activity-page > .btn { align-self: flex-start; }
+
+/* A desktop (Greg, 30 Nov): your initial at the top right of every screen, in line with the title band, opening the
+   account menu (the phone's panel, as a small menu under it); your name and Sign out left the side menu's foot. */
+.acct-corner { display: none; }
+@media (min-width: 600px) {
+  .acct-corner { display: flex; position: fixed; top: 12px; right: max(20px, env(safe-area-inset-right)); z-index: 47; width: 44px; height: 44px;
+    align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+  .acct-corner .avatar { width: 34px; height: 34px; font-size: 14px; }
+  .acct-corner[aria-expanded="true"] .avatar, .acct-corner:hover .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-text); }
+  .acct-corner:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  /* room for it at the end of each title band */
+  .page > header.page-band, .page > header.subpage-head, .page.home > .home-head { padding-right: 76px; }
+  .chat-head, .agent-bar.one-bar { padding-right: 76px; }
+  /* above a chat's header (z-index 35) */
+  .scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 45; background: transparent; }
+  #acct-sheet:not([hidden]) { display: flex; flex-direction: column; position: fixed; top: 62px; right: max(16px, env(safe-area-inset-right)); z-index: 46;
+    width: 260px; max-height: calc(100dvh - 80px); overflow-y: auto; padding: 6px 12px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+  #acct-sheet .sheet-grip, #acct-sheet .sheet-row.extra { display: none; }     /* the side menu has those screens */
+  #acct-sheet .sheet-who { display: flex; align-items: center; gap: 12px; padding: 10px 4px 12px; border-bottom: 1px solid var(--line); }
+  #acct-sheet .sheet-row { display: flex; align-items: center; min-height: 42px; padding: 0 4px; border: 0; border-bottom: 1px solid var(--line);
+    background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+  #acct-sheet .sheet-row[hidden] { display: none; }
+  #acct-sheet .sheet-row:last-child { border-bottom: 0; }
+  #acct-sheet .sheet-row:hover { color: var(--accent-text); }
+  #acct-sheet .sheet-row[aria-current="page"] { color: var(--accent-text); font-weight: 600; }
+  #acct-sheet .sheet-row .icon { width: 18px; height: 18px; margin-right: 12px; }
+}

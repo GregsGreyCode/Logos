@@ -50,7 +50,10 @@ for (const [w, hgt, mob, name] of [[390, 844, true, 'phone'], [412, 915, true, '
   const b = await btn.boundingBox();
   const firstWidget = await page.$$eval('.home-widgets > .home-widget', (els) => Math.min(...els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().top)));
   const right = await page.$$eval('.home-widgets > .home-widget', (els) => Math.max(...els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().right)));
-  ok(b && b.y >= 0 && b.y + b.height <= firstWidget + 2 && Math.abs(b.x + b.width - right) <= 4, `${name}: at the top right of Home, above the widgets, lined up with their right edge (${Math.round(b.x + b.width)} / ${Math.round(right)})`);
+  // From 30 Nov your initial sits at the very top right of a desktop; Edit is just left of it.
+  const acct = await page.locator('#acct-btn-desk').boundingBox();
+  const end = acct ? acct.x : right;
+  ok(b && b.y >= 0 && b.y + b.height <= firstWidget + 2 && b.x + b.width <= end && b.x + b.width >= end - 96, `${name}: at the top right of Home, above the widgets, just left of your initial (${Math.round(b.x + b.width)} / ${Math.round(end)})`);
   if (!mob) ok(b.y < 60, `${name}: in the title band`);
   else {
     const date = await page.locator('.home-head .home-date').boundingBox();
