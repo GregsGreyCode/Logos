@@ -43,10 +43,12 @@ function services(d, expand, compact, redraw) {
   const row = (i) => h('a', { class: `w-row${i.up ? (i.slow ? ' slow' : '') : ' down'}`, href: i.url, target: '_blank', rel: 'noopener' },
     h('span', { class: 'w-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'w-name' }, i.name),
-    compact && i.up ? null : h('span', { class: 'w-meta' }, !i.up ? `${i.detail || 'down'}${i.since ? ` · ${ago(i.since)}` : ''}`
+    compact && i.up ? null : h('span', { class: 'w-meta', ...(i.up && typeof i.last_ms === 'number'
+      ? { title: `Average over the last 30 minutes (${i.samples || 1} checks). Latest: ${ms(i.last_ms)}` } : {}) },
+      !i.up ? `${i.detail || 'down'}${i.since ? ` · ${ago(i.since)}` : ''}`
       : i.slow ? `slow · ${ms(i.ms)}` : ms(i.ms)));
   const down = items.filter((i) => !i.up).length;
-  const sum = down ? `${down} of ${items.length} down · ` : `All ${items.length} up · `;
+  const sum = `${down ? `${down} of ${items.length} down` : `All ${items.length} up`}${compact ? '' : ' · times: 30-min average'} · `;
   if (!compact || items.length <= SHOWN) {
     return [h('div', { class: 'w-rows' }, ...items.map(row)), h('p', { class: 'when' }, sum, pick)];
   }

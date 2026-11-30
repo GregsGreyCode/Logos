@@ -610,3 +610,18 @@ def test_calendar_switches_are_kept_with_the_login_and_validated():
     assert d._pref_ok("calendar_hidden", []) and d._pref_ok("calendar_hidden", ["bere", "household", "birthdays"])
     for bad in ({}, "bere", ["bere", "bere"], ["Béré"], [1], [""], [f"k{i}" for i in range(41)], None):
         assert not d._pref_ok("calendar_hidden", bad), bad
+
+
+def test_services_times_are_averaged_over_the_last_half_hour(monkeypatch):
+    import asyncio
+    from gateway import widgets as w
+    answers = iter([100, 300, 2600])
+
+    async def probe(session, url):
+        m = next(answers)
+        return {"up": True, "ms": m, "slow": m > w.SLOW_MS}
+    monkeypatch.setattr(w, "_probe", probe)
+    memo, conf = {}, {"services": "Box, http://box"}
+    got = [asyncio.run(w.fetch_services(conf, None, memo))["items"][0] for _ in range(3)]
+    assert [g["ms"] for g in got] == [100, 200, 1000] and got[-1]["last_ms"] == 2600
+    assert got[-1]["slow"] is False and got[-1]["samples"] == 3        # one slow answer does not flag it

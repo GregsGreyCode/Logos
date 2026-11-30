@@ -36,6 +36,8 @@ from aiohttp import web
 CONFIG_FILE = "widgets.json"
 TIMEOUT = aiohttp.ClientTimeout(total=8)
 SLOW_MS = 1500
+AVG_WINDOW_S = 30 * 60      # Services: response times averaged over the last half hour
+AVG_MAX_SAMPLES = 120
 
 
 class Problem(Exception):
@@ -113,14 +115,25 @@ async def fetch_services(conf: Mapping[str, Any], session: aiohttp.ClientSession
     results = await asyncio.gather(*(_probe(session, s["url"]) for s in services))
     now = time.time()
     since = memo.setdefault("down_since", {})
+    times = memo.setdefault("times", {})            # url -> [(when, ms), ...] over the last AVG_WINDOW_S
     items = []
     for s, res in zip(services, results):
         if res["up"]:
             since.pop(s["url"], None)
+            # The time shown is the average over the last half hour (Greg, 30 Nov), so one slow answer
+            # neither flags a service nor reshuffles a list sorted by speed; the latest is kept too.
+            kept = [t for t in times.get(s["url"], []) if now - t[0] <= AVG_WINDOW_S] + [(now, res["ms"])]
+            times[s["url"]] = kept[-AVG_MAX_SAMPLES:]
+            res["last_ms"] = res["ms"]
+            res["ms"] = int(round(sum(m for _, m in times[s["url"]]) / len(times[s["url"]])))
+            res["samples"] = len(times[s["url"]])
+            res["slow"] = res["ms"] > SLOW_MS
         else:
             since.setdefault(s["url"], now)
             res["since"] = since[s["url"]]
         items.append({"name": s["name"], "url": s["url"], **res})
+    for gone in set(times) - {s["url"] for s in services}:
+        times.pop(gone, None)
     # Problems first, then slow, then the rest in the order given.
     items.sort(key=lambda i: (i["up"], not i.get("slow")))
     down = sum(1 for i in items if not i["up"])
