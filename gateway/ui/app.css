@@ -11,7 +11,7 @@
      sets its own values. Controls are 44 px (36 small); spacing runs 4, 8, 12, 16, 24, 32. */
   --font-body: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Space Grotesk", Inter, system-ui, sans-serif;
-  --font-mono: var(--font-mono);
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;   /* was var(--font-mono) itself: no monospace anywhere (30 Nov) */
   --r-small: 8px; --r-ctl: 10px; --r-card: 12px; --r-sheet: 20px; --r-pill: 22px; --r-bubble: 14px;
   --ctl: 44px; --ctl-sm: 36px;
   --t-xs: 12px; --t-sm: 13px; --t-md: 14px; --t-lg: 16px; --t-xl: 24px;
@@ -260,9 +260,58 @@ table.plain td { vertical-align: top; }
   padding: 8px 10px; border-radius: var(--r-small); background: var(--raised); border: 1px solid var(--line);
   font-size: 13px; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
 
-/* Updates screen */
-.log-output { max-height: 360px; overflow: auto; padding: 12px; border-radius: var(--r-small); background: var(--ground);
-  font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Updates screen (Settings › Updates, 30 Nov): Settings' rows and small headings, one status line on top. */
+.upd { display: flex; flex-direction: column; gap: 28px; max-width: 720px; min-width: 0; column-span: all; }
+.upd [hidden] { display: none !important; }
+.upd-top { display: flex; flex-direction: column; gap: 10px; }
+.upd-status { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 8px 12px; border-radius: var(--r-ctl);
+  background: var(--chip); }
+.upd-status > .upd-dot, .upd-status > .upd-spin { width: 12px; height: 12px; margin: 0 6px; }
+.upd-status-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.upd-status-text strong { font: 600 var(--t-lg) var(--font-body); color: var(--ink); }
+.upd-status .btn { flex: none; }
+@media (max-width: 520px) {
+  /* a phone: the main button on its own line under the words, the full width */
+  .upd-status { flex-wrap: wrap; }
+  .upd-status .btn:not(.quiet) { flex: 1 0 100%; }
+}
+.upd-note:empty { display: none; }
+.upd-note { margin: 0; padding: 0 12px; }
+.upd-refused, .upd-error { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.upd-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.upd-dot.ok { background: var(--ok); }
+.upd-dot.bad { background: var(--bad); }
+.upd-dot.wait { background: var(--accent); }
+.upd-dot.new { width: 6px; height: 6px; background: var(--accent-text); }
+.upd-ring { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); box-sizing: border-box; }
+.upd-spin { flex: none; display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box;
+  border: 2px solid var(--line); border-top-color: var(--accent-text); animation: upd-spin 0.9s linear infinite; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .upd-spin { animation: none; border-color: var(--accent-text); } }
+.upd-tick { display: grid; place-items: center; color: var(--ok); }
+.upd .upd-row { cursor: default; }
+.upd .upd-row:hover { background: none; }
+.upd .upd-row .set-name { white-space: normal; line-height: 1.35; padding: 6px 0; }
+.upd .upd-row .set-value { max-width: 50%; white-space: normal; text-align: right; line-height: 1.35; }
+.upd .upd-change, .upd .upd-step, .upd .upd-more { min-height: 40px; }
+.upd .upd-change .set-name { font-weight: 400; }
+.upd .upd-change .set-value, .upd .upd-span .set-value, .upd .upd-past .set-value { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; }
+.upd .upd-more .set-name { color: var(--muted); font-weight: 400; }
+.upd .upd-step.todo .set-name { color: var(--muted); font-weight: 400; }
+.upd .upd-step.done .set-name { font-weight: 400; }
+.upd .upd-step.now { background: var(--accent-soft); }
+.upd .upd-step.now .set-name { font-weight: 600; }
+.upd-foot { margin: 6px 0 0; padding: 0 12px; }
+.upd .upd-log-toggle { color: var(--accent-text); }
+.upd .upd-log-toggle .set-chevron { display: grid; place-items: center; transition: transform .15s ease; }
+.upd .upd-log-toggle[aria-expanded="true"] .set-chevron { transform: rotate(90deg); }
+.upd .upd-log-toggle:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.upd-log { margin: 4px 0 0; border: 1px solid var(--line); border-radius: var(--r-small); background: var(--ground); overflow: hidden; }
+.upd-log-text { margin: 0; padding: 12px; max-height: 320px; overflow: auto; font: 12px/1.5 var(--font-mono); color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.upd-log-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 6px 8px; border-top: 1px solid var(--line); }
+.upd-log-bar .btn.small { margin-left: 0; }
+[data-look="hud"] .upd-status { background: transparent; border: 1px solid var(--line); }
 ul.plain { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
 ul.plain code { color: var(--muted); }
 

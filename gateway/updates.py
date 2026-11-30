@@ -29,6 +29,9 @@ UNIT = "logos-deploy"
 STATE_DIR = Path.home() / ".logos"
 STATUS = STATE_DIR / "deploy-status.json"
 OUTPUT = STATE_DIR / "deploy-output.txt"
+HISTORY = STATE_DIR / "deploy-history.jsonl"     # written by logos-deploy since 30 Nov
+DEPLOY_LOG = STATE_DIR / "deploy.log"            # older deploys: when and which commits, no result
+HISTORY_SHOWN = 5
 PLAN_CACHE_S = 60
 OUTPUT_LINES = 200
 
@@ -55,11 +58,59 @@ def read_output() -> List[str]:
         return []
 
 
+def read_history(limit: int = HISTORY_SHOWN) -> List[Dict[str, Any]]:
+    """The last few deploys, newest first: {finished, before, after, state}. ``state`` is None for
+    deploys from before deploy-history.jsonl (only deploy.log has them, without the result)."""
+    out: List[Dict[str, Any]] = []
+    try:
+        for line in HISTORY.read_text(errors="replace").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                out.append({k: row.get(k) for k in ("state", "started", "finished", "before", "after")})
+    except OSError:
+        pass
+    if not out:
+        try:
+            for line in DEPLOY_LOG.read_text(errors="replace").splitlines():
+                parts = line.split()
+                if len(parts) >= 4 and parts[2] == "->":
+                    out.append({"state": None, "started": None, "finished": parts[0], "before": parts[1], "after": parts[3]})
+        except OSError:
+            pass
+    return out[::-1][:limit]
+
+
+def _clean_title():
+    """changes_facts.clean_title (the daily changelog's plain titles), or the subject as it is."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("changes_facts", REPO / "infra" / "agent-jobs" / "changes_facts.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.clean_title
+    except Exception:                                    # pragma: no cover - the file is in the repo
+        return lambda t: str(t or "")
+
+
+clean_title = _clean_title()
+
+
+def with_titles(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Each commit also as a person would say it (``title``), for the Updates screen."""
+    for c in plan.get("commits") or []:
+        if isinstance(c, dict) and "title" not in c:
+            c["title"] = clean_title(c.get("subject"))
+    return plan
+
+
 def check_plan() -> Dict[str, Any]:
     """Run ``logos-deploy --plan-json`` (fetches origin, changes nothing)."""
     try:
         r = _run([sys.executable, str(SCRIPT), "--plan-json"], timeout=90)
-        return json.loads(r.stdout.strip().splitlines()[-1])
+        return with_titles(json.loads(r.stdout.strip().splitlines()[-1]))
     except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
         return {"refused": f"Could not check for updates: {e}"}
 
@@ -97,7 +148,8 @@ async def handle_get(request: web.Request) -> web.Response:
         return web.json_response({"error": "forbidden"}, status=403)
     running = await asyncio.to_thread(unit_active)
     out: Dict[str, Any] = {"running": running, "status": await asyncio.to_thread(read_status),
-                           "output": await asyncio.to_thread(read_output)}
+                           "output": await asyncio.to_thread(read_output),
+                           "history": await asyncio.to_thread(read_history)}
     if request.query.get("check") and not running:
         loop = asyncio.get_running_loop()
         cached = request.app.get("updates_plan")

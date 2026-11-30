@@ -1,16 +1,69 @@
 // Updates screen (admins): what is new on v2 for this machine, and "Update now".
 // The update runs as its own job on the server (scripts/logos-deploy), so it carries on
 // while it restarts this dashboard; this screen keeps asking how it is going.
-import { h, api, getJSON } from './util.js';
+// Laid out like the rest of Settings (F45; Greg, 30 Nov: "the update section looks awful"): one status line
+// with one button, then small lists — what is new, what will restart, the steps, the last update, recent ones.
+import { h, api, getJSON, icon, ICONS } from './util.js';
 
-const STATE_TEXT = {
-  running: ['Updating…', ''],
-  done: ['Last update finished', 'up'],
-  problems: ['Last update finished with problems', 'down'],
-  failed: ['Last update failed', 'down'],
+// A time from the server, whatever its shape: epoch seconds, epoch milliseconds or ISO text (the test
+// fixture had seconds, read as milliseconds: "21 Jan 1970").
+export function toDate(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v))) {
+    const n = Number(v);
+    return new Date(n < 1e11 ? n * 1000 : n);
+  }
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+// "30 Nov 21:35" (with the year when it is not this one)
+export function absolute(v) {
+  const d = toDate(v);
+  if (!d) return '';
+  const opts = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return d.toLocaleString([], opts);
+}
+
+// "5 minutes ago", "yesterday", "3 days ago"; older than a week: the date.
+export function relative(v) {
+  const d = toDate(v);
+  if (!d) return '';
+  const s = (Date.now() - d.getTime()) / 1000;
+  if (s < 0 || s > 7 * 86400) return absolute(v);
+  const rtf = new Intl.RelativeTimeFormat([], { numeric: 'auto' });
+  if (s < 60) return 'just now';
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), 'minute');
+  if (s < 86400) return rtf.format(-Math.floor(s / 3600), 'hour');
+  return rtf.format(-Math.floor(s / 86400), 'day');
+}
+
+const short = (sha) => String(sha || '').slice(0, 7);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const SHOWN = 10;
+
+const RESULT = {
+  done: ['Finished', 'ok'],
+  problems: ['Had problems', 'bad'],
+  failed: ['Failed', 'bad'],
 };
 
-const time = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+// One row of a list (as Settings' rows, not a link): an icon, words, a quiet value on the right.
+function line({ glyph = null, mark = null, name, value = '', title = null, cls = '' }) {
+  return h('div', { class: `set-row no-link upd-row${cls ? ` ${cls}` : ''}` },
+    h('span', { class: 'set-icon' }, mark || (glyph ? icon(ICONS[glyph]) : '')),
+    h('span', { class: 'set-name' }, name),
+    value ? h('span', { class: 'set-value', title }, value) : '');
+}
+const group = (title, rows, extra = []) => [h('h2', { class: 'set-group-title' }, title), ...rows, ...extra];
+const dot = (kind) => h('span', { class: `upd-dot ${kind}`, 'aria-hidden': 'true' });
+
+// "Rebuild the agent image (several minutes)" -> ["Rebuild the agent image", "several minutes"]
+function splitStep(s) {
+  const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(String(s || ''));
+  return m ? [m[1], m[2]] : [String(s || ''), ''];
+}
 
 export async function updatesView(root, _args, state, embedded = false) {
   if (state.me.role !== 'admin') {
@@ -21,88 +74,208 @@ export async function updatesView(root, _args, state, embedded = false) {
   let alive = true;
   let timer = null;
   let wasRunning = false;
-  const planBox = h('section', { class: 'card', 'aria-label': 'Available update' });
-  const lastBox = h('section', { class: 'card', 'aria-label': 'Last update' });
-  const note = h('div', { class: 'result when', role: 'status' });
+  let busy = false;              // a button was pressed and its answer is not back yet
+  let last = null;               // the last answer, to draw again after a button
+  let names = {};                // agent name -> display name
+  getJSON('/api/v2/agents').then((d) => {
+    for (const a of [...(d.agents || []), ...(d.others || [])]) names[a.name] = a.display_name || a.name;
+    if (last && alive) render(last);
+  }).catch(() => {});
 
-  function renderPlan(d) {
+  const top = h('section', { class: 'upd-top', 'aria-label': 'Update status' });
+  const note = h('p', { class: 'when upd-note', role: 'status' });
+  const newBox = h('section', { class: 'set-group upd-new', 'aria-label': "What's new" });
+  const restartBox = h('section', { class: 'set-group upd-restart', 'aria-label': 'What will restart' });
+  const stepsBox = h('section', { class: 'set-group upd-steps', 'aria-label': 'Steps' });
+  const lastBox = h('section', { class: 'set-group upd-last', 'aria-label': 'Last update' });
+  const histBox = h('section', { class: 'set-group upd-history', 'aria-label': 'Recent updates' });
+
+  // The log: one box kept across refreshes, so it stays open and keeps its scroll while an update runs.
+  let logOpen = false;
+  const pre = h('pre', { class: 'upd-log-text', tabindex: '0', 'aria-label': 'Update log' });
+  const copied = h('span', { class: 'when', role: 'status' });
+  const copyBtn = h('button', { type: 'button', class: 'btn quiet small upd-copy', onclick: async () => {
+    try { await navigator.clipboard.writeText(pre.textContent); copied.textContent = 'Copied.'; } catch (e) { copied.textContent = 'Could not copy: select the text instead.'; }
+    setTimeout(() => { copied.textContent = ''; }, 2500);
+  } }, 'Copy');
+  const logBox = h('div', { class: 'upd-log', id: 'upd-log', hidden: true }, pre, h('div', { class: 'upd-log-bar' }, copied, copyBtn));
+  const chev = h('span', { class: 'set-chevron' }, icon(ICONS.chevron));
+  const toggle = h('button', { type: 'button', class: 'set-row upd-log-toggle', 'aria-expanded': 'false', 'aria-controls': 'upd-log',
+    onclick: () => { logOpen = !logOpen; showLog(); } },
+  h('span', { class: 'set-icon' }, icon(ICONS.doc)), h('span', { class: 'set-name' }, 'Show the log'), chev);
+  function showLog() {
+    toggle.setAttribute('aria-expanded', String(logOpen));
+    toggle.querySelector('.set-name').textContent = logOpen ? 'Hide the log' : 'Show the log';
+    logBox.hidden = !logOpen;
+  }
+  function setLog(text) {
+    if (pre.textContent === text) return;
+    const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+    pre.textContent = text;
+    if (atEnd) pre.scrollTop = pre.scrollHeight;     // follow a running update, unless scrolled back to read
+  }
+
+  function button(label, primary, onclick) {
+    return h('button', { type: 'button', class: primary ? 'btn' : 'btn quiet', disabled: busy || null, onclick }, label);
+  }
+  const checkAgain = () => button('Check again', false, async () => {
+    busy = true; note.textContent = 'Checking…'; if (last) render(last);
+    await refresh(true, true); note.textContent = '';
+  });
+  const updateNow = () => button('Update now', true, async () => {
+    busy = true; note.textContent = 'Starting…'; if (last) render(last);
+    const r = await api('/api/v2/updates', { method: 'POST' }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    note.textContent = r && r.ok ? '' : (out.error || 'Could not start the update.');
+    busy = false;
+    refresh(false);
+  });
+
+  function version(d) {
+    const v = state.me.version || {};
+    const commit = v.commit || short((d.plan || {}).before || (d.status || {}).after);
+    if (!commit) return '';
+    const day = v.date ? absolute(v.date) : '';
+    return `Logos ${short(commit)}${day ? ` · ${day}` : ''}`;
+  }
+
+  function renderTop(d) {
     const p = d.plan;
+    const s = d.status || {};
+    const commits = (p && p.commits) || [];
+    let kind = 'ok'; let title = ''; let sub = ''; let btn = null;
     if (d.running) {
-      planBox.replaceChildren(h('h2', {}, 'Updating now'),
-        h('p', { class: 'when' }, 'You can leave this screen open. The dashboard restarts during the update, so it may go quiet for a few seconds.'));
-      return;
+      const steps = s.steps || [];
+      const at = typeof s.step === 'number' ? Math.min(s.step, steps.length) : null;
+      kind = 'busy';
+      title = at === null || !steps.length ? 'Updating…' : `Updating… step ${at + 1} of ${steps.length + 1}`;
+      sub = 'You can leave this screen. The dashboard may go quiet for a few seconds.';
+    } else if (!p) {
+      kind = 'busy'; title = 'Checking for updates…'; sub = version(d);
+    } else if (p.refused) {
+      kind = 'bad'; title = 'Cannot update this machine'; sub = version(d); btn = checkAgain();
+    } else if (commits.length) {
+      kind = 'wait'; title = `${plural(commits.length, 'change')} waiting`; sub = `Now running ${version(d)}`; btn = updateNow();
+    } else if (s.state === 'problems' || s.state === 'failed') {
+      kind = 'bad'; title = s.state === 'failed' ? 'Last update failed' : 'Last update had problems';
+      sub = `${version(d)} · the log below says what went wrong`; btn = checkAgain();
+    } else {
+      title = 'Up to date'; sub = version(d); btn = checkAgain();
     }
-    if (!p) { planBox.replaceChildren(h('h2', {}, 'Checking for updates…')); return; }
-    const recheck = h('button', { type: 'button', class: 'btn quiet', onclick: () => refresh(true, true) }, 'Check again');
-    if (p.refused) {
-      planBox.replaceChildren(h('h2', {}, 'Cannot update this machine'),
-        h('p', { class: 'notice', style: 'white-space: pre-wrap' }, p.refused), h('div', { class: 'row' }, recheck));
-      return;
-    }
-    if (!p.commits.length) {
-      planBox.replaceChildren(h('h2', {}, 'Up to date'),
-        h('p', { class: 'when' }, 'Logos is running the latest version.'), h('div', { class: 'row' }, recheck));
-      return;
-    }
-    const go = h('button', { type: 'button', class: 'btn', onclick: async () => {
-      go.disabled = true; note.textContent = 'Starting…';
-      const r = await api('/api/v2/updates', { method: 'POST' });
-      const out = await r.json().catch(() => ({}));
-      note.textContent = r.ok ? '' : (out.error || 'Could not start the update.');
-      if (!r.ok) go.disabled = false;
-      refresh(false);
-    } }, 'Update now');
-    planBox.replaceChildren(
-      h('h2', {}, `${p.commits.length} change${p.commits.length === 1 ? '' : 's'} to install`),
-      h('ul', { class: 'plain' }, p.commits.map((c) => h('li', {}, h('code', {}, c.sha), ' ', c.subject))),
-      h('h3', {}, 'What will happen'),
-      h('ul', {}, p.steps.map((s) => h('li', {}, s))),
-      h('p', { class: 'when' }, `Agents running here: ${p.running.join(', ') || 'none'}. Brains, memory and Matrix logins are kept.`),
-      h('div', { class: 'row' }, go, recheck), note);
+    top.className = `upd-top ${kind}`;
+    top.replaceChildren(
+      h('div', { class: 'upd-status' },
+        kind === 'busy' ? h('span', { class: 'upd-spin', 'aria-hidden': 'true' }) : dot(kind),
+        h('div', { class: 'upd-status-text' }, h('strong', {}, title), sub ? h('span', { class: 'when' }, sub) : ''),
+        btn || ''),
+      p && p.refused && !d.running ? h('p', { class: 'notice upd-refused' }, p.refused) : '',
+      note);
+  }
+
+  function renderNew(d) {
+    const commits = (!d.running && d.plan && d.plan.commits) || [];
+    newBox.hidden = !commits.length;
+    restartBox.hidden = !commits.length;
+    if (!commits.length) { newBox.replaceChildren(); restartBox.replaceChildren(); return; }
+    const rows = commits.slice(0, SHOWN).map((c) => line({ mark: dot('new'), name: c.title || c.subject || '', value: short(c.sha), cls: 'upd-change' }));
+    if (commits.length > SHOWN) rows.push(line({ name: `and ${commits.length - SHOWN} more`, cls: 'upd-more' }));
+    newBox.replaceChildren(...group("What's new", rows));
+
+    const p = d.plan.plan || {};
+    const r = [];
+    if (p.dashboard) r.push(line({ glyph: 'globe', name: 'The dashboard', value: 'a few seconds' }));
+    if (p.image) r.push(line({ glyph: 'chip', name: 'The agent image is rebuilt', value: 'several minutes' }));
+    if (p.package) r.push(line({ glyph: 'file', name: 'Logos itself is reinstalled', value: 'a minute or so' }));
+    for (const a of p.agents || []) r.push(line({ glyph: 'agents', name: names[a] || a, value: 'about a minute without replies' }));
+    r.push(line({ glyph: 'gear', name: 'Background services', value: 'only those that changed' }));
+    restartBox.replaceChildren(...group('What will restart', r,
+      [h('p', { class: 'when upd-foot' }, 'Brains, memory and Matrix logins are kept.')]));
+  }
+
+  function renderSteps(d) {
+    const s = d.status || {};
+    const steps = d.running ? (s.steps || []) : [];
+    stepsBox.hidden = !steps.length;
+    if (!steps.length) { stepsBox.replaceChildren(); return; }
+    const at = typeof s.step === 'number' ? s.step : -1;
+    const all = [...steps, 'Check that everything answers'];
+    stepsBox.replaceChildren(...group('Steps', all.map((text, i) => {
+      const st = i < at ? 'done' : i === at ? 'now' : 'todo';
+      const [name, value] = splitStep(text);
+      const mark = st === 'done' ? h('span', { class: 'upd-tick' }, icon(ICONS.check)) : st === 'now' ? h('span', { class: 'upd-spin', 'aria-hidden': 'true' }) : h('span', { class: 'upd-ring', 'aria-hidden': 'true' });
+      const row = line({ mark, name, value, cls: `upd-step ${st}` });
+      if (st === 'now') row.setAttribute('aria-current', 'step');
+      return row;
+    })));
   }
 
   function renderLast(d) {
     const s = d.status;
-    if (!s && !d.output.length) { lastBox.hidden = true; return; }
+    const hasLog = d.output && d.output.length;
+    if (!s && !hasLog) { lastBox.hidden = true; return; }
     lastBox.hidden = false;
-    const [label, cls] = STATE_TEXT[d.running ? 'running' : s?.state] || ['Last update', ''];
-    // replaceChildren() prints a null as the word "null", so the parts left out are filtered away.
-    lastBox.replaceChildren(...[
-      h('div', { class: 'card-head' }, h('h2', {}, label), cls ? h('span', { class: `status ${cls}` }, '') : null),
-      // Plain words (Greg, 22 Nov); the version numbers are in Output for whoever needs them.
-      s ? h('p', { class: 'when' },
-        [s.finished ? `finished ${time(s.finished)}` : s.started ? `started ${time(s.started)}` : '',
-          s.before && s.after && s.before === s.after ? 'nothing new to install' : '']
-          .filter(Boolean).join(' · ')) : null,
-      s?.error ? h('p', { class: 'notice', style: 'white-space: pre-wrap' }, s.error) : null,
-      d.output.length ? h('details', { open: d.running || (s && s.state !== 'done') },
-        h('summary', {}, 'Output'), h('pre', { class: 'log-output' },
-          [s && s.before && s.after ? `Version ${s.before.slice(0, 7)} → ${s.after.slice(0, 7)}` : '', ...d.output].filter(Boolean).join('\n'))) : null,
-    ].filter(Boolean));
+    const rows = [];
+    if (s && !d.running) {
+      const [label, kind] = RESULT[s.state] || ['Finished', 'ok'];
+      const at = s.finished || s.started;
+      rows.push(line({ mark: dot(kind), name: s.message === 'Already up to date.' ? 'Checked: nothing new' : label,
+        value: relative(at), title: absolute(at), cls: `upd-result ${kind}` }));
+      if (s.before && s.after) {
+        rows.push(line({ glyph: 'update', name: 'Changed',
+          value: s.before === s.after ? 'nothing new' : `${short(s.before)} → ${short(s.after)}`, cls: 'upd-span' }));
+      }
+    }
+    const err = s && s.error && !d.running ? h('p', { class: 'notice upd-error' }, s.error) : '';
+    setLog([s && s.before && s.after && s.before !== s.after ? `Version ${short(s.before)} → ${short(s.after)}` : '', ...(d.output || [])].filter(Boolean).join('\n'));
+    if (hasLog) rows.push(toggle);
+    lastBox.replaceChildren(...group(d.running ? 'This update' : 'Last update', rows, [err, hasLog ? logBox : ''].filter(Boolean)));
+  }
+
+  function renderHistory(d) {
+    const rows = (d.history || []).filter((x) => x && (x.finished || x.started));
+    // Only worth a list when there is more than the last update above.
+    histBox.hidden = rows.length < 2;
+    if (histBox.hidden) { histBox.replaceChildren(); return; }
+    histBox.replaceChildren(...group('Recent updates', rows.map((x) => {
+      const [, kind] = RESULT[x.state] || ['', 'unknown'];
+      const at = x.finished || x.started;
+      return line({ mark: dot(kind), name: absolute(at), value: `${short(x.before)} → ${short(x.after)}`,
+        title: x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded', cls: 'upd-past' });
+    })));
+  }
+
+  function render(d) {
+    last = d;
+    renderTop(d); renderNew(d); renderSteps(d); renderLast(d); renderHistory(d);
   }
 
   async function refresh(check = true, fresh = false) {
     clearTimeout(timer);
     let d;
     try {
-      d = await getJSON(`/api/v2/updates${check ? '?check=1' : ''}${fresh ? '&fresh=1' : ''}`);
+      d = await getJSON(`/api/v2/updates${check ? '?check=1' : ''}${check && fresh ? '&fresh=1' : ''}`);
     } catch (e) {
       // The dashboard restarting mid-update: try again shortly.
       if (alive) timer = setTimeout(() => refresh(false), 2000);
       return;
     }
     if (!alive) return;
-    renderPlan(d);
-    renderLast(d);
+    busy = false;
+    // A progress poll does not check; keep what the last check said so the page does not jump.
+    if (!check && !d.plan && last && last.plan && !d.running) d.plan = last.plan;
+    render(d);
     if (d.running) { wasRunning = true; timer = setTimeout(() => refresh(false), 2000); }
     else if (wasRunning) { wasRunning = false; refresh(true, true); }   // finished: show what is left
   }
 
-  const lead = h('p', { class: 'when lead' }, 'Install the newest Logos on this machine. Only the parts that changed restart.');
+  const parts = [top, newBox, restartBox, stepsBox, lastBox, histBox];
+  for (const b of parts.slice(1)) b.hidden = true;
+  showLog();
+  renderTop({ status: null, plan: null, running: false });
+  const box = h('div', { class: 'upd' }, ...parts);
   // Inside Settings (ST1) it is a section, not a screen of its own.
-  if (embedded) root.replaceChildren(lead, planBox, lastBox);
-  else root.replaceChildren(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Updates'), lead), planBox, lastBox));
-  lastBox.hidden = true;
+  if (embedded) root.replaceChildren(box);
+  else root.replaceChildren(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Updates')), box));
   await refresh(true);
   return () => { alive = false; clearTimeout(timer); };
 }
