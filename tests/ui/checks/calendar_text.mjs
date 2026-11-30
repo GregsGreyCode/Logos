@@ -11,7 +11,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const now = new Date(), tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 const LONG = 'the spring trip to the science museum';
-const WHERE = 'use the side gate on Orchard Lane after 6 pm';
+const WHERE = 'use the side gate on Sample Lane after 6 pm';
 const NOTE = 'Parking is full by 6:15, so walk if it is dry.';
 
 // Every piece of event text, and whether any is cut: wider than its box, an ellipsis, or a box shorter than its words.
