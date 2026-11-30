@@ -107,7 +107,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   if (!agents) agents = (await fresh) || [];
   if (!agents.length) {
     root.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'No agents yet'),
-      h('p', {}, 'No agent is set up for your account yet. Ask Greg to set one up.')));
+      h('p', {}, 'No agent is set up for your account yet. Ask the Household Admin to set one up.')));
     return () => {};
   }
   // M4: with this browser connected, Chat opens on the floating agents; pick one to talk to it.
@@ -646,7 +646,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     h('h2', { class: 'label' }, 'Earlier chats'), convs);
 
   emptyState();
-  if (!agent.running) log.replaceChildren(h('div', { class: 'notice' }, `${agent.display_name} is not running right now, so it can't answer. Greg can start it again.`));
+  if (!agent.running) log.replaceChildren(h('div', { class: 'notice' }, `${agent.display_name} is not running right now, so it can't answer. The Household Admin can start it again.`));
   setBusy(false);
   const conversations = await loadConversations();
   if (chatArg && conversations) await openConversation(conversations);

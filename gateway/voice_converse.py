@@ -76,8 +76,8 @@ FRENCH = {
 
 INSTRUCTIONS = (
     "This message was spoken aloud to the house speaker and your reply will be read out by a "
-    "text-to-speech voice. Whoever is speaking has not been identified: it may be Greg, Béré "
-    "or a guest. Reply in plain spoken words, in the language they spoke (English or French), in one "
+    "text-to-speech voice. Whoever is speaking has not been identified: it may be someone who "
+    "lives here or a guest. Reply in plain spoken words, in the language they spoke (English or French), in one "
     "to three short sentences. Use no "
     "Markdown, lists, tables, emoji, links or code. Say numbers and times the way a person "
     "would. If the request needs long work or a long answer, do it, say in one sentence that "

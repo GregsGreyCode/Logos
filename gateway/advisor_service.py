@@ -241,7 +241,7 @@ class Service:
         b = self.budget(person)
         if worst_case(model, question, kind) > b["left_usd"]:
             raise Refused(f"this could cost more than the ${b['left_usd']:.2f} left this month. Tell your person; "
-                          "they can ask Greg for more.")
+                          "they can ask the Household Admin for more.")
         rid = secrets.token_hex(4)
         self.ledger.run("INSERT INTO requests (id, agent, person, kind, model, question, hash, status, created, month) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
@@ -634,7 +634,7 @@ TOOLS = [
      "description": "What your person has spent on the advisor this month, their limit, and what is left.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "request_more_budget",
-     "description": ("Ask Greg (the admin) for more advisor budget this month, when your person wants it. "
+     "description": ("Ask the Household Admin for more advisor budget this month, when your person wants it. "
                      "Only after your person agreed; say in a few words what it is for."),
      "inputSchema": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}},
 ]

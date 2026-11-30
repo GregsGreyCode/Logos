@@ -1907,7 +1907,7 @@ async def handle_notifications(request: web.Request) -> web.Response:
         if states and not (st and st.running) and a["definition"].get("role") != "test":   # as the agent list says
             items.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
                           "title": f"{a['definition'].get('display_name') or name} is not running",
-                          "text": "It cannot answer or run its jobs. Greg can start it again.", "link": f"#/agents/{name}"})
+                          "text": "It cannot answer or run its jobs. The Household Admin can start it again.", "link": f"#/agents/{name}"})
     # Phones that have fallen behind on a brain (Syncthing asleep on Android): a problem (Greg, 21 Nov).
     if runtime is not None:
         cache = request.app.setdefault("sync_behind", {})

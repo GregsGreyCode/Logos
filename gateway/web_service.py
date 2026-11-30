@@ -226,7 +226,7 @@ TOOLS = [{
                     "Use it when your person mentions someone (or a pet, school, employer, street or town) "
                     "that should stay private and is not already a page in your brain's people/ folder. "
                     "One name per call, as it is written (\"Aunt Clara\", \"St Mary's School\"). Names can only be "
-                    "added; Greg can remove them on the server."),
+                    "added; the Household Admin can remove them on the server."),
     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["name"], "properties": {
         "name": {"type": "string", "description": "The name, 2 to 60 characters."}}},
 }]
@@ -252,7 +252,7 @@ FILE_REQUEST = {
     "name": "file_request",
     "description": ("Note a feature request, idea, bug or problem for Logos (the agents, their chat and the "
                     "dashboard) or the homelab (the servers and apps at home), on the Requests from agents page "
-                    "in Docmost, where Greg's Claude picks it up. Use it only when your person asks you to note, "
+                    "in Docmost, where the Household Admin's Claude picks it up. Use it only when your person asks you to note, "
                     "save, log or report one. One request per call. Write it as your person said it, without "
                     "adding your own ideas, and never include passwords or keys."),
     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["kind", "area", "title", "details"],
@@ -387,7 +387,7 @@ class Service:
         if self.filter.knows(name):
             return {"already_private": name}
         if self.added >= MAX_ADDED_NAMES:
-            raise Refused("the list of names added by agents is full; ask Greg to add it on the server.")
+            raise Refused("the list of names added by agents is full; ask the Household Admin to add it on the server.")
         if not self.added_file:
             raise Refused("names cannot be added on this machine.")
         import datetime as _dt
@@ -796,7 +796,7 @@ class Requests:
         with self._lock:
             key = (agent, t.strftime("%Y-%m-%d"))
             if self._count.get(key, 0) >= MAX_REQUESTS_A_DAY:
-                raise Refused(f"{MAX_REQUESTS_A_DAY} requests today already; ask Greg to add more by hand.")
+                raise Refused(f"{MAX_REQUESTS_A_DAY} requests today already; ask the Household Admin to add more by hand.")
             entry = request_entry(kind, area, title, details, self.people.get(agent, agent),
                                   f"via the {agent} agent", t.strftime("%Y-%m-%d %H:%M"))
             try:
@@ -808,7 +808,7 @@ class Requests:
             self._count[key] = self._count.get(key, 0) + 1
         self.log(f"{agent} file_request: {kind} for {area}")
         return {"filed": title, "where": "the Requests from agents page in Docmost (HomeLab, then Logos)",
-                "note": "Tell your person it is noted there; Greg's Claude will pick it up."}
+                "note": "Tell your person it is noted there; the Household Admin's Claude will pick it up."}
 
 
 # ── reading the homelab docs in Docmost (story DM1) ───────────────────────

@@ -217,7 +217,7 @@ def says(who: Optional[Who]) -> str:
     if who.state == vp.OTHER:
         return ("The voice was not recognised as anyone who lives here: treat them as a guest, and do not "
                 "share anyone's private details.")
-    return ("Who is speaking could not be told for sure: it may be Greg, Béré or a guest. If the answer "
+    return ("Who is speaking could not be told for sure: it may be someone who lives here or a guest. If the answer "
             "depends on who is asking, ask their name.")
 
 

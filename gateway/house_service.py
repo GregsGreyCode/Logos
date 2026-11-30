@@ -92,8 +92,8 @@ PERSONAL_LISTS_MAX = 50         # personal lists one person may have
 PERSONAL_ITEMS_MAX = 500        # items on one personal list
 NOT_PERSONAL = ("Personal lists belong to one person and their own agent; you work on the shared lists only "
                 "(leave shared out).")
-NO_ADMIN = ("Creating lists needs Home Assistant admin access: Greg can turn it on (docs/house.md, "
-            "'Creating lists'). Until then, Greg can add one in Home Assistant: Settings > Devices & "
+NO_ADMIN = ("Creating lists needs Home Assistant admin access: the Household Admin can turn it on (docs/house.md, "
+            "'Creating lists'). Until then, the Household Admin can add one in Home Assistant: Settings > Devices & "
             "services > Add integration > Local To-do.")
 
 
@@ -564,7 +564,7 @@ class House:
     def resolve_list(self, name: str) -> str:
         """'shopping' -> todo.shopping_list. With one list, an empty name means that one."""
         if not self.lists:
-            raise Refused("There are no shared lists in Home Assistant yet. Greg can add one "
+            raise Refused("There are no shared lists in Home Assistant yet. The Household Admin can add one "
                           "(Settings > Devices & services > Add integration > Local To-do).")
         want = list_norm(name)
         if not want:
@@ -965,7 +965,7 @@ class Service:
             self.log(f"house: {agent} created list {name} but the house service cannot see it")
             return {"list": name, "kind": "shared", "created": True,
                     "note": ("Home Assistant made the list, but it is not showing up for the house service "
-                             "yet. Say so; it may need a moment, or Greg may need to check it.")}
+                             "yet. Say so; it may need a moment, or the Household Admin may need to check it.")}
         self.log(f"house: {agent} list {name} is {found}")
         return {"list": h.name(h.lists[found]), "kind": "shared", "id": found, "created": True}
 
@@ -1303,7 +1303,7 @@ TOOLS = [
          "room": {"type": "string", "description": "e.g. 'Living Room'. Needed when several rooms have the scene."}},
          "required": ["scene"]}},
     {"name": "list_items",
-     "description": ("What is on the shared lists in Home Assistant (shopping, to-do), the ones Greg and Béré see "
+     "description": ("What is on the shared lists in Home Assistant (shopping, to-do), the ones everyone in the household sees "
                      "in the Home Assistant app. Without a list name: every list."),
      "inputSchema": {"type": "object", "properties": {
          "list": {"type": "string", "description": "e.g. 'shopping'. Default: every list."},
@@ -1358,8 +1358,8 @@ LIST_TOOLS = {"list_items", "add_items", "change_item", "tick_items", "remove_it
 # A person's own agent sees the same list tools, told about their personal lists too (Greg, 28 Nov),
 # with a `shared` choice for when a name is both kinds, and two more tools.
 PERSONAL_DESCRIPTIONS = {
-    "list_items": ("What is on the lists: the shared ones in Home Assistant (shopping, to-do), which Greg and "
-                   "Béré both see, and your person's personal lists, which only they see. Each list says "
+    "list_items": ("What is on the lists: the shared ones in Home Assistant (shopping, to-do), which everyone "
+                   "in the household sees, and your person's personal lists, which only they see. Each list says "
                    "kind: 'shared' or 'personal'. Without a list name: every list."),
     "add_items": ("Put items on a list, shared or personal, found by its name. Items already on it are not "
                   "added twice; a ticked-off item goes back on."),

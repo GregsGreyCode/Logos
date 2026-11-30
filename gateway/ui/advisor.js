@@ -38,15 +38,15 @@ function budgetBox(d, refresh) {
   const out = [];
   const msg = h('p', { class: 'when', role: 'status' });
   if ((d.budget_requests || []).length) {
-    out.push(h('p', { class: 'when' }, `You asked Greg for more: "${d.budget_requests[0].reason}". Waiting for his answer.`));
+    out.push(h('p', { class: 'when' }, `You asked the Household Admin for more: "${d.budget_requests[0].reason}". Waiting for their answer.`));
   } else if (d.person !== d.admin) {
     const reason = h('input', { type: 'text', maxlength: 300, placeholder: 'What is it for?', 'aria-label': 'Reason' });
     out.push(h('form', { class: 'gpu-form', onsubmit: async (ev) => {
       ev.preventDefault();
       const r = await post('/api/v2/advisor-budget/ask', { reason: reason.value });
-      msg.textContent = r.ok ? 'Greg has been asked.' : (r.body.error || 'Could not ask.');
+      msg.textContent = r.ok ? 'The Household Admin has been asked.' : (r.body.error || 'Could not ask.');
       setTimeout(refresh, 1200);
-    } }, reason, h('button', { type: 'submit', class: 'btn ghost' }, 'Ask Greg for more'), msg));
+    } }, reason, h('button', { type: 'submit', class: 'btn ghost' }, 'Ask the Household Admin for more'), msg));
   }
   if (d.everyone) {
     out.push(h('h2', { class: 'label' }, 'Everyone\'s budget'));

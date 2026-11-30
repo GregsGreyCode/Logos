@@ -171,7 +171,7 @@ class Store:
                 "notices": [{"source": s, "title": t, "message": m, "priority": p, "at": iso(a)}
                             for s, t, m, p, a in notices],
                 "note": ("Alerts come from the homelab's monitoring (Alertmanager); notices from homelab jobs "
-                         "such as the weekly patcher. Greg also gets each of them on his phone.")}
+                         "such as the weekly patcher. The Household Admin also gets each of them on their phone.")}
 
     def history(self, days: float) -> Dict[str, Any]:
         days = max(1.0, min(float(days or 7), float(KEEP_DAYS)))

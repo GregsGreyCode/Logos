@@ -117,7 +117,7 @@ BRIEFING_SPOKEN = """
 
 Also, after writing the briefing, call `say_on_speaker` once with a spoken version for the house speaker:
 at most two short sentences, starting with your person's name: the weather and their first event
-("Good morning Greg. Rain until noon; the dentist is at half past four."). Set `private: true` and
+("Good morning Alex. Rain until noon; the dentist is at half past four."). Set `private: true` and
 `person: {person}`. If it is not said, carry on: the written briefing above is what matters.
 """
 
