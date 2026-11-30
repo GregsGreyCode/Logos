@@ -1231,7 +1231,7 @@ async def _noticeboard(request: web.Request) -> tuple[List[dict], List[dict], Di
     for m in log:
         m["to_mine"], m["from_mine"] = m["to"] in mine, m["from"] in mine
         m["from_own"] = m["from"] in own          # sent by the agent that is this person's alone
-    # Never one this person's own agent sent (Béré, 30 Nov: asked to answer her own question, sent by her agent to
+    # Never one this person's own agent sent (a household request, 30 Nov: asked to answer her own question, sent by her agent to
     # the household agent she shares): it waits on the other people of that agent, or on the agent itself.
     waiting = [m for m in log if m["kind"] in REQUEST_KINDS and m["status"] == "open" and m["to_mine"]
                and not m["from_own"]]
@@ -1294,11 +1294,12 @@ async def handle_noticeboard_answer(request: web.Request) -> web.Response:
                                       "message": f"Could not reach {m['to_name']} to do this."}, status=503)
         return web.json_response({"ok": True, "delegated": True})
     try:
-        await _board(request).answer(m["to"], m["from"], mid, decision,
-                                     text or f"{person} declined." if decision == "declined" else text)
+        sent = await _board(request).answer(m["to"], m["from"], mid, decision,
+                                            text or f"{person} declined." if decision == "declined" else text)
     except NoticeboardError as e:
         return web.json_response({"error": "refused", "message": str(e)}, status=409)
-    return web.json_response({"ok": True, "delegated": False})
+    # When the asking agent will see it (household request, 30 Nov), shown on the card for a moment.
+    return web.json_response({"ok": True, "delegated": False, "when_read": (sent or {}).get("when_read", "")})
 
 
 # A voice note may be long (Greg, 23 Nov: "the maximum transcription time is quite low"): the page records up to

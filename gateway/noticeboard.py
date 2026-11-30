@@ -72,9 +72,12 @@ def _norm(text: str) -> str:
 class Board:
     """Storage and rules. ``agents`` maps name -> {"token", "display_name", "role"}."""
 
-    def __init__(self, db_path: str, agents: Dict[str, Dict[str, Any]], clock=time.time):
+    def __init__(self, db_path: str, agents: Dict[str, Dict[str, Any]], clock=time.time,
+                 status_path: Optional[str] = None):
         self.agents = agents
         self.clock = clock
+        # Which agents are stopped on purpose (F12), written by the host on a stop or a start.
+        self.status_path = status_path or os.path.join(os.path.dirname(os.path.abspath(db_path)), "status.json")
         self._lock = threading.Lock()
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -85,6 +88,7 @@ class Board:
                 urgent INTEGER NOT NULL DEFAULT 0, reply_to INTEGER, decision TEXT,
                 digest TEXT NOT NULL, read_at REAL);
             CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, read_at);
+            CREATE TABLE IF NOT EXISTS checks (agent TEXT PRIMARY KEY, ts REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, agent TEXT, event TEXT NOT NULL,
                 detail TEXT NOT NULL);
@@ -181,14 +185,14 @@ class Board:
             "INSERT INTO messages (ts, sender, recipient, kind, text, urgent, digest) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (now, sender, to, kind, text, 1 if urgent else 0, digest))
         self._event(sender, "sent", id=cur.lastrowid, to=to, kind=kind, urgent=bool(urgent))
+        wait = self._wait(to, now, before_id=cur.lastrowid if kind in REQUEST_KINDS else None, urgent=bool(urgent))
         note = ("It expires if not answered within 24 hours. The answer will show up in read_messages."
                 if kind in REQUEST_KINDS else "No answer is expected.")
-        if urgent:
-            note += " Their person is being told now."
         if downgraded:
             note += (f" It was sent as a normal message: you have already sent {self.display(to)} "
                      f"{URGENT_DAILY_LIMIT} urgent messages in the last day.")
-        return {"id": cur.lastrowid, "status": "sent", "urgent": bool(urgent), "note": note}
+        return {"id": cur.lastrowid, "status": "sent", "urgent": bool(urgent), "note": note,
+                "when_read": wait["text"], **({"waiting_ahead": wait["ahead"]} if "ahead" in wait else {})}
 
     def _answer(self, sender, to, text, reply_to, decision, now) -> Dict[str, Any]:
         if decision not in ANSWER_DECISIONS:
@@ -209,7 +213,64 @@ class Board:
             "INSERT INTO messages (ts, sender, recipient, kind, text, reply_to, decision, digest) "
             "VALUES (?, ?, ?, 'answer', ?, ?, ?, ?)", (now, sender, to, text, reply_to, decision, digest))
         self._event(sender, "answered", id=cur.lastrowid, to=to, reply_to=reply_to, decision=decision)
-        return {"id": cur.lastrowid, "status": "sent", "note": "Your answer was passed on."}
+        return {"id": cur.lastrowid, "status": "sent", "note": "Your answer was passed on.",
+                "when_read": self._wait(to, now)["text"]}
+
+    # ── when will it be read ─────────────────────────────────────────────
+
+    def _stopped(self) -> set:
+        try:
+            with open(self.status_path) as f:
+                return set(json.load(f).get("stopped") or [])
+        except (OSError, ValueError, AttributeError):
+            return set()
+
+    def _wait(self, to: str, now: float, *, before_id: Optional[int] = None, urgent: bool = False) -> Dict[str, Any]:
+        """When ``to`` will see a message, in plain words for the sender and its person (a household request, 30 Nov:
+        "when will my message be read?"). With ``before_id`` (a request), also how many of ``to``'s
+        requests are still waiting ahead of it: a count only, never whose or what.
+
+        ``state``: ``ok``; ``stopped`` (stopped on purpose); ``not_checking`` (has not looked for a
+        while: off, or its sandbox is down); ``slow`` (looks, but its messages sit unread: its model is
+        asleep or off); ``manual`` (never checks on its own); ``unknown`` (how often is not known)."""
+        a = self.agents.get(to, {})
+        who = self.display(to)
+        every, urgent_every = a.get("check_minutes"), a.get("urgent_minutes")
+        last = self.db.execute("SELECT ts FROM checks WHERE agent = ?", (to,)).fetchone()
+        oldest = self.db.execute("SELECT MIN(ts) FROM messages WHERE recipient = ? AND read_at IS NULL",
+                                 (to,)).fetchone()[0]
+        if to in self._stopped():
+            state, text = "stopped", (f"{who} is stopped at the moment, so it will not see this until someone "
+                                      "starts it again.")
+        elif a.get("checks") is False:
+            state, text = "manual", (f"{who} does not check for messages on its own, so there is no telling "
+                                     "when it will see this.")
+        elif not every:
+            state, text = "unknown", f"{who} will see this the next time it checks for messages."
+        elif last and now - last["ts"] > (3 * every + 5) * 60:
+            state, text = "not_checking", (f"{who} has not checked for messages in the last {_ago(now - last['ts'])}, "
+                                           "so it may be switched off, and there is no telling when it will see this.")
+        elif oldest and now - oldest > (2 * every + 5) * 60:
+            state, text = "slow", (f"{who} has had messages waiting unread for {_ago(now - oldest)}, so it may be "
+                                   "asleep (its AI may be off). This may wait longer than usual.")
+        else:
+            state, text = "ok", (f"{who} checks for messages {_every(every)}, so it should see this within "
+                                 f"about {_minutes(every)}.")
+        if urgent and urgent_every and state in ("ok", "slow"):
+            # Shown to the person by a script with no model, so even an asleep model does not hold it up.
+            text += f" As it is urgent, its person is told within {_minutes(urgent_every)}."
+        out: Dict[str, Any] = {"state": state, "check_minutes": every, "text": text}
+        if before_id is not None:
+            ahead = sum(1 for r in self.db.execute(
+                "SELECT * FROM messages WHERE recipient = ? AND kind IN ('question','shared_change','reminder') "
+                "AND id < ? AND ts > ?", (to, before_id, now - DAY)).fetchall()
+                if self.status_of(r, now) == "open")
+            out["ahead"] = ahead
+            out["text"] += (" Nothing else is waiting ahead of it." if not ahead else
+                            " 1 request is waiting ahead of it." if ahead == 1 else
+                            f" {ahead} requests are waiting ahead of it.")
+        out["text"] = out["text"][:1].upper() + out["text"][1:]   # a lowercase display name still starts a sentence
+        return out
 
     # ── read ─────────────────────────────────────────────────────────────
 
@@ -287,6 +348,9 @@ class Board:
         marks nothing as read."""
         with self._lock:
             now = self.clock()
+            # The agent's sandbox is looking: what "when will it be read" goes by.
+            self.db.execute("INSERT OR REPLACE INTO checks (agent, ts) VALUES (?, ?)", (me, now))
+            self.db.commit()
             latest = self.db.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE recipient = ?",
                                      (me,)).fetchone()[0]
             unread = self.db.execute("SELECT COUNT(*) FROM messages WHERE recipient = ? AND read_at IS NULL",
@@ -345,6 +409,10 @@ class Board:
                     ans = self.db.execute("SELECT text FROM messages WHERE kind = 'answer' AND reply_to = ?",
                                           (r["id"],)).fetchone()
                     item["answer"] = ans["text"] if ans else None
+                if item["status"] in ("open", "waiting"):
+                    # When the other agent will see it (and, for a request, how many wait ahead: a count only).
+                    item["wait"] = self._wait(r["recipient"], now, urgent=bool(r["urgent"]),
+                                              before_id=r["id"] if r["kind"] in REQUEST_KINDS else None)
                 out.append(item)
             return out
 
@@ -353,6 +421,24 @@ class Board:
         now = self.clock()
         return [{**dict(r), "status": self.status_of(r, now)} for r in
                 self.db.execute("SELECT * FROM messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
+
+
+def _minutes(n: int) -> str:
+    return "a minute" if n == 1 else f"{n} minutes" if n < 60 else "an hour" if n == 60 else f"{n // 60} hours"
+
+
+def _every(n: int) -> str:
+    return ("every minute" if n == 1 else f"every {n} minutes" if n < 60 else "every hour" if n == 60
+            else f"every {n // 60} hours")
+
+
+def _ago(seconds: float) -> str:
+    m = int(seconds // 60)
+    if m < 90:
+        return f"{m} minutes"
+    if m < 36 * 60:
+        return f"{round(m / 60)} hours"
+    return f"{round(m / 1440)} days"
 
 
 def _consteq(a: str, b: str) -> bool:
@@ -369,7 +455,8 @@ TOOLS = [
             "Send a message to another person's agent through the household noticeboard. The other agent "
             "decides what to do with it; you cannot make it act. Kinds: 'fyi' (they may want to know), "
             "'question', 'shared_change' (only to the household agent), 'reminder' (ask them to remind their "
-            "person), 'answer' (your reply to a request you received: set reply_to and decision)."),
+            "person), 'answer' (your reply to a request you received: set reply_to and decision). The result's "
+            "when_read says when they will see it."),
         "inputSchema": {
             "type": "object",
             "properties": {

@@ -221,7 +221,7 @@ class Board:
 
     async def answer(self, agent, to, reply_to, decision, text):
         self.answers.append((agent, to, reply_to, decision, text))
-        return {"ok": True}
+        return {"ok": True, "when_read": f"{to} checks for messages every 10 minutes."}
 
 
 class RunClient:
@@ -276,7 +276,7 @@ def test_noticeboard_lists_what_waits_on_each_person(nb):
 
 
 def test_your_own_agents_request_never_waits_on_you(nb, monkeypatch):
-    # Béré, 30 Nov: her agent asked the household agent (which she shares) a question, and the dashboard put it to
+    # Household request, 30 Nov: her agent asked the household agent (which she shares) a question, and the dashboard put it to
     # her as "waiting on you". A request sent by the agent that is yours alone waits on the others, never on you.
     monkeypatch.setitem(DEFS, "bere", {"display_name": "Béré's agent", "owners": ["bere"], "model": {"default": "m"}})
     go, board, _runs = nb
@@ -292,7 +292,7 @@ def test_answering_a_question_and_declining_go_straight_to_the_noticeboard(nb):
     go, board, runs = nb
     assert go("u-greg", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": ""})[0] == 400
     assert go("u-greg", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": "Yes,  after 2"})[1] == {
-        "ok": True, "delegated": False}
+        "ok": True, "delegated": False, "when_read": "bere checks for messages every 10 minutes."}
     assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "declined"})[1]["delegated"] is False
     assert board.answers == [("greg", "bere", 5, "accepted", "Yes, after 2"),
                              ("greg", "household", 4, "declined", "Greg declined.")]
@@ -315,7 +315,8 @@ def test_replying_to_a_reminder_passes_the_words_on_and_starts_nothing(nb):
     go, board, runs = nb
     assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "replied", "text": "  "})[0] == 400
     assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer",
-              {"decision": "replied", "text": "Make it a  feature request instead"})[1] == {"ok": True, "delegated": False}
+              {"decision": "replied", "text": "Make it a  feature request instead"})[1] == {"ok": True, "delegated": False,
+              "when_read": "household checks for messages every 10 minutes."}
     assert board.answers == [("greg", "household", 4, "replied", "Make it a feature request instead")]
     assert runs.runs == []
 

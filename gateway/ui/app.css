@@ -1880,7 +1880,8 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .nb-status { flex: none; font-weight: 600; color: var(--muted); }
 .nb-status.good { color: var(--ok); } .nb-status.bad { color: var(--bad); } .nb-status.wait { color: var(--warn-ink); }
 .nb-answer { min-width: 0; color: var(--ink); }
-.nb-log-row:not(.open) .nb-answer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-wait { min-width: 0; color: var(--muted); }
+.nb-log-row:not(.open) .nb-answer, .nb-log-row:not(.open) .nb-wait { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nb-log-row.open .card-text, .nb-log-row.open .nb-answer { overflow-wrap: anywhere; }
 .nb-filters .dot { width: 8px; height: 8px; }
 @media (max-width: 599px) {

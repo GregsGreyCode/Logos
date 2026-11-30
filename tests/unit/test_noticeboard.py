@@ -24,10 +24,11 @@ def _load(name):
 nb = _load("noticeboard")
 host = _load("noticeboard_host")
 
+EVERY = {"check_minutes": 10, "urgent_minutes": 1}       # what noticeboard_host tells it (its schedules)
 AGENTS = {
-    "greg": {"token": "tok-greg", "display_name": "Greg's agent", "role": "person"},
-    "bere": {"token": "tok-bere", "display_name": "Béré's agent", "role": "person"},
-    "household": {"token": "tok-house", "display_name": "Household agent", "role": "household"},
+    "greg": {"token": "tok-greg", "display_name": "Greg's agent", "role": "person", **EVERY},
+    "bere": {"token": "tok-bere", "display_name": "Béré's agent", "role": "person", **EVERY},
+    "household": {"token": "tok-house", "display_name": "Household agent", "role": "household", **EVERY},
 }
 
 
@@ -143,7 +144,7 @@ class TestRules:
     def test_urgent_is_announced_once_and_limited(self, board):
         board.send("greg", "bere", "fyi", "not urgent")
         q = board.send("greg", "bere", "question", "Locked out, do you have keys?", urgent=True)
-        assert q["urgent"] is True and "being told now" in q["note"]
+        assert q["urgent"] is True and "its person is told within a minute" in q["when_read"]
         lines = board.urgent("bere")
         assert lines == ["**Urgent, from Greg's agent:** Locked out, do you have keys? Reply here with your answer."]
         assert str(q["id"]) not in lines[0]                                    # no request ids for people
@@ -186,6 +187,110 @@ class TestRules:
         code(lambda: board.send("greg", "bere", "order", "do it"))
         events = [r["event"] for r in board.db.execute("SELECT event FROM events ORDER BY id")]
         assert events == ["sent", "rejected"]
+
+
+class TestWhenRead:
+    """Household request, 30 Nov: when will my message be read, and how many are waiting ahead of it."""
+
+    def test_says_how_often_from_the_config_and_the_urgent_line(self, tmp_path):
+        agents = {**AGENTS, "bere": {**AGENTS["bere"], "check_minutes": 5, "urgent_minutes": 2}}
+        b = nb.Board(str(tmp_path / "w.db"), agents, clock=Clock())
+        sent = b.send("greg", "bere", "question", "Free on Saturday?")
+        assert sent["when_read"].startswith("Béré's agent checks for messages every 5 minutes, so it should see this "
+                                            "within about 5 minutes.")
+        assert "urgent" not in sent["when_read"]
+        urgent = b.send("greg", "bere", "question", "Locked out, keys?", urgent=True)
+        assert "As it is urgent, its person is told within 2 minutes." in urgent["when_read"]
+        house = b.send("greg", "household", "fyi", "Bins out")
+        assert "every 10 minutes" in house["when_read"] and "about 10 minutes" in house["when_read"]
+        assert "waiting_ahead" not in house and "ahead" not in house["when_read"]       # an FYI is not queued
+        agents["household"] = {**AGENTS["household"], "check_minutes": 60}
+        assert "every hour" in b.send("greg", "household", "fyi", "Later")["when_read"]
+        agents["household"] = {k: v for k, v in AGENTS["household"].items() if k != "check_minutes"}
+        assert b.send("greg", "household", "fyi", "Unknown")["when_read"] == (
+            "Household agent will see this the next time it checks for messages.")
+
+    def test_a_stopped_agent_is_said_to_be_stopped(self, board, tmp_path):
+        Path(board.status_path).write_text(json.dumps({"stopped": ["household"]}))
+        sent = board.send("greg", "household", "question", "Bin day?", urgent=True)
+        assert sent["when_read"].startswith("Household agent is stopped at the moment, so it will not see this until "
+                                            "someone starts it again.")
+        assert "every" not in sent["when_read"] and "told within" not in sent["when_read"]   # no promise
+        assert "every 10 minutes" in board.send("greg", "bere", "fyi", "Hi")["when_read"]    # only that one
+        Path(board.status_path).write_text(json.dumps({"stopped": []}))
+        assert "every 10 minutes" in board.send("greg", "household", "fyi", "Started again")["when_read"]
+        Path(board.status_path).write_text("not json")
+        assert "every 10 minutes" in board.send("greg", "household", "fyi", "Broken file")["when_read"]
+
+    def test_an_agent_that_stopped_looking_or_reading(self, board):
+        clock = board.clock_obj
+        board.pending("household")                         # its sandbox looked just now
+        assert board.send("greg", "household", "fyi", "One")["when_read"].startswith("Household agent checks")
+        clock.t += 20 * 60                                 # looks, but the FYI sits unread: the model is asleep
+        board.pending("household")
+        early = board.send("greg", "household", "question", "Two?", urgent=True)["when_read"]
+        assert early.startswith("Household agent checks")      # 20 minutes is still within two checks
+        clock.t += 10 * 60
+        board.pending("household")
+        slow = board.send("greg", "household", "question", "Three?", urgent=True)["when_read"]
+        assert slow.startswith("Household agent has had messages waiting unread for 30 minutes, so it may be asleep")
+        assert "its person is told within a minute" in slow                # a script with no model tells them
+        board.read("household")
+        assert board.send("greg", "household", "fyi", "Read now")["when_read"].startswith("Household agent checks")
+        clock.t += 2 * 3600                                # nothing has looked for two hours: off, or down
+        off = board.send("greg", "household", "question", "Four?", urgent=True)["when_read"]
+        assert off.startswith("Household agent has not checked for messages in the last 2 hours, so it may be "
+                              "switched off")
+        assert "told within" not in off
+        agents = {**AGENTS, "peer": {"token": "t-p", "display_name": "Stand-in", "checks": False, **EVERY}}
+        b = nb.Board(str(board.status_path) + ".db", agents, clock=Clock())
+        assert b.send("greg", "peer", "fyi", "Hi")["when_read"].startswith("Stand-in does not check for messages on its own")
+
+    def test_queue_counts_only_open_requests_for_that_agent(self, board):
+        clock = board.clock_obj
+        board.send("bere", "household", "reminder", "Expired one")
+        clock.t += nb.DAY + 60                             # a day old: lapsed, no longer waiting
+        board.send("bere", "household", "fyi", "An FYI is not a request")
+        board.send("bere", "greg", "question", "For someone else")
+        board.send("bere", "household", "question", "Open one")
+        board.send("greg", "household", "shared_change", "Open two")
+        a = board.send("bere", "household", "question", "Will be answered")["id"]
+        board.send("household", "bere", "answer", "Done", reply_to=a, decision="accepted")
+        mine = board.send("greg", "household", "question", "Mine")
+        assert mine["waiting_ahead"] == 2 and mine["when_read"].endswith(" 2 requests are waiting ahead of it.")
+        later = board.send("bere", "household", "question", "Sent after mine")
+        assert later["waiting_ahead"] == 3                 # mine is ahead of it now
+        assert board.send("greg", "bere", "question", "To Béré")["waiting_ahead"] == 0
+        nothing = board.send("bere", "greg", "question", "Greg's queue")
+        assert nothing["waiting_ahead"] == 1               # the one Béré sent Greg earlier
+
+    def test_no_content_or_sender_of_others_leaks(self, board):
+        board.send("bere", "household", "question", "SECRET plumber question")
+        mine = board.send("greg", "household", "question", "Mine")
+        assert mine["waiting_ahead"] == 1 and mine["when_read"].endswith(" 1 request is waiting ahead of it.")
+        dumped = json.dumps(mine, ensure_ascii=False)
+        assert "SECRET" not in dumped and "Béré" not in dumped and "bere" not in dumped
+        hist = board.history("greg")
+        item = next(m for m in hist if m["id"] == mine["id"])
+        assert item["wait"]["ahead"] == 1 and item["wait"]["state"] == "ok"
+        assert "SECRET" not in json.dumps(hist) and all(m["from"] == "greg" or m["to"] == "greg" for m in hist)
+
+    def test_history_says_it_only_while_waiting(self, board):
+        q = board.send("greg", "bere", "question", "Saturday?")["id"]
+        f = board.send("greg", "bere", "fyi", "Hello")["id"]
+        hist = {m["id"]: m for m in board.history("greg")}
+        assert hist[q]["wait"]["ahead"] == 0 and hist[q]["wait"]["text"].endswith("Nothing else is waiting ahead of it.")
+        assert "ahead" not in hist[f]["wait"] and "every 10 minutes" in hist[f]["wait"]["text"]
+        board.read("bere")
+        board.send("bere", "greg", "answer", "Yes", reply_to=q, decision="accepted")
+        hist = {m["id"]: m for m in board.history("greg")}
+        assert "wait" not in hist[q] and "wait" not in hist[f]
+
+    def test_an_answer_says_when_the_asker_sees_it(self, board):
+        q = board.send("greg", "bere", "question", "Saturday?")["id"]
+        ans = board.send("bere", "greg", "answer", "Yes", reply_to=q, decision="accepted")
+        assert ans["when_read"].startswith("Greg's agent checks for messages every 10 minutes")
+        assert "ahead" not in ans["when_read"]
 
 
 class TestRpc:
@@ -266,6 +371,7 @@ class Done:
 class FakeRuntime:
     def __init__(self, defs, tokens):
         self.defs, self.tokens, self.calls, self.container, self.label, self.config = defs, tokens, [], False, "", None
+        self.status, self.stopped = None, set()
         self.runner = self
 
     def run(self, cmd, *, input=None, check=True, text=True):
@@ -281,6 +387,8 @@ class FakeRuntime:
             return self.label
         if "cat > /v/config.json" in a:
             self.config = input
+        if "cat > /v/status.json" in a:
+            self.status = json.loads(input)
         if a.startswith("docker run -d"):
             self.container = True
             self.label = next(c for c in cmd if c.startswith("logos.noticeboard.stamp=")).split("=", 1)[1]
@@ -298,6 +406,9 @@ class FakeRuntime:
     def load(self, name):
         return self.defs[name]
 
+    def is_stopped(self, name):
+        return name in self.stopped
+
     def get(self, vol, rel):
         t = self.tokens.get(vol.removeprefix("logos-home-"))
         return f"LOGOS_NOTICEBOARD_TOKEN={t}\n" if t else ""
@@ -313,8 +424,10 @@ class TestHost:
         h = host.NoticeboardHost(rt)
         assert h.up() is True
         cfg = json.loads(rt.config)["agents"]
-        assert cfg == {"greg": {"token": "t1", "display_name": "Greg's agent", "role": "person"},
-                       "household": {"token": "t2", "display_name": "household", "role": "household"}}
+        every = {"checks": True, "check_minutes": 10, "urgent_minutes": 1}        # from the cron schedules
+        assert cfg == {"greg": {"token": "t1", "display_name": "Greg's agent", "role": "person", **every},
+                       "household": {"token": "t2", "display_name": "household", "role": "household", **every}}
+        assert rt.status == {"stopped": []}
         start = next(c for c in rt.calls if c[:3] == ["docker", "run", "-d"])
         assert "172.17.0.1:8090:8090" in start and "172.17.0.1:8092:8092" in start and start[-3:] == ["python3", "img:1", "/app/noticeboard.py"]
         assert any(c.endswith("noticeboard.py:/app/noticeboard.py:ro") for c in start)
@@ -323,6 +436,19 @@ class TestHost:
         assert h.up() is True                                               # a new agent joined
         assert h.url() == "http://172.17.0.1:8090/mcp"
         assert "agents: bere, greg, household" in h.status()
+        rt.stopped = {"household", "bench"}                                 # F12: stopped; bench is not on it
+        calls = len(rt.calls)
+        assert h.write_status() is True and rt.status == {"stopped": ["household"]}
+        assert not any(c[:3] == ["docker", "run", "-d"] for c in rt.calls[calls:])   # no restart for a stop
+        rt.container = False
+        assert h.write_status() is False                                    # not running: nothing to tell
+
+    def test_schedules(self):
+        assert host.every_minutes(host.CHECK_SCHEDULE) == 10 and host.every_minutes(host.URGENT_SCHEDULE) == 1
+        assert host.every_minutes("*/5 * * * *") == 5 and host.every_minutes("0 * * * *") == 60
+        assert host.every_minutes("0 3 * * *") is None and host.every_minutes("junk") is None
+        cfg = host.build_config({"peer": {"sandbox": False}}, {"peer": "t"})["agents"]["peer"]
+        assert cfg["checks"] is False                                       # no sandbox: never looks itself
 
     def test_nobody_yet(self):
         with pytest.raises(ValueError, match="has a token yet"):

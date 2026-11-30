@@ -221,7 +221,7 @@ def mail_calendar(agent: Mapping[str, Any]) -> bool:
 def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_agents: Sequence[str] = ()) -> str:
     """The noticeboard check's instructions. The household agent's report goes to the group chat, so a question
     one of its own people asked through their own agent is answered back to that agent instead, never posted in
-    the group and never put to that person as a request to decide (Béré, 30 Nov: "it replied to me in the group
+    the group and never put to that person as a request to decide (a household request, 30 Nov: "it replied to me in the group
     chat, when there was no reason to"; and she was asked to answer her own question)."""
     text = logos_job(Path(jobs_dir) / "noticeboard_check.md")
     if agent.get("role") == "household" and member_agents:
@@ -1242,18 +1242,20 @@ class AgentRuntime:
                            f'"{con.get("schedule", "0 3 * * *")}" "$(cat)"',
                      input=logos_job(self.jobs_dir / "consolidate.md"))
         self.install_digest(name, agent, tz)
-        if _sibling("noticeboard_host").uses_noticeboard(agent):
+        nbh = _sibling("noticeboard_host")
+        if nbh.uses_noticeboard(agent):
             # Every ten minutes a script asks the noticeboard whether anything new is waiting. The
             # model runs only when it is, and what it reports goes to the person (or stays silent).
+            # The schedules live in noticeboard_host, which also tells the noticeboard (when will it be read).
             deliver = delivery(agent)
             self.sbx(name, f'{HERMES} cron create --name noticeboard-check '
                            f'--monitor-script noticeboard_state.py --timezone {tz} '
-                           f'--deliver {deliver} --failure-deliver local "*/10 * * * *" "$(cat)"',
+                           f'--deliver {deliver} --failure-deliver local "{nbh.CHECK_SCHEDULE}" "$(cat)"',
                      input=noticeboard_check_prompt(self.jobs_dir, agent, self.member_agents(name, agent)))
             # Every minute, no model: an urgent message is shown to the person at once.
             self.sbx(name, f'{HERMES} cron create --name noticeboard-urgent --no-agent '
                            f'--script noticeboard_urgent.py --timezone {tz} --deliver {deliver} '
-                           f'--failure-deliver local "* * * * *"')
+                           f'--failure-deliver local "{nbh.URGENT_SCHEDULE}"')
         self.install_briefing(name, agent, tz)
         if mail_calendar(agent):
             # C6 (issue #93): every quarter of an hour a script asks the mail service whether new emails wait to be
@@ -1331,6 +1333,16 @@ class AgentRuntime:
             ph = self.phase(name)
         return ph
 
+    def tell_noticeboard(self, name: str) -> None:
+        """After a stop or a start: the noticeboard learns who is stopped, so a message sent to a stopped
+        agent says so rather than promising when it will be read. Best effort: never fails the stop."""
+        try:
+            nbh = _sibling("noticeboard_host")
+            if nbh.uses_noticeboard(self.load(name)):
+                nbh.NoticeboardHost(self).write_status()
+        except Exception as e:                      # noqa: BLE001 - a stop must still stop
+            print(f"noticeboard: could not note that {name} stopped or started ({e})", file=sys.stderr)
+
     def stop(self, name: str, by: str = "") -> str:
         """F12: stop the sandbox and keep it (``openshell sandbox stop``), unlike ``down``. The agent
         stays stopped, through restarts and deploys, until :meth:`start`. Returns its phase."""
@@ -1339,6 +1351,7 @@ class AgentRuntime:
             raise AgentRuntimeError(f"{name} has no sandbox to stop (scripts/logos-agent up {name} creates one)")
         # The note first: a revive running meanwhile must already see that it was stopped on purpose.
         set_stopped(self.env, name, True, by)
+        self.tell_noticeboard(name)
         if ph != "Stopped":
             self.run(["openshell", "sandbox", "stop", name])
             ph = self.wait_phase(name, ("Stopped", "Error", MISSING), tries=30)
@@ -1350,6 +1363,7 @@ class AgentRuntime:
         start``); with no sandbox, or one that will not start, it is recreated with :meth:`up`.
         0 when it reaches Ready."""
         set_stopped(self.env, name, False)
+        self.tell_noticeboard(name)
         ph = self.phase(name)
         if ph == "Ready":
             print(f"{name}: Ready (already running)")
