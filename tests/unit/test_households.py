@@ -232,3 +232,98 @@ def test_an_admin_makes_a_household_and_moves_people(api):
     code, d = call("DELETE", "/api/v2/households/rivers")
     assert code == 200 and [h["id"] for h in d["households"]] == ["household"]
     assert call("DELETE", "/api/v2/households/household")[0] == 400
+
+
+# ── phase 2: a household agent for another household ─────────────────────────────────────────
+
+from tests.unit.test_people import Matrix as _Matrix  # noqa: E402
+
+
+class FakeMatrix(_Matrix):
+    def household_room(self, token, name, invitees):
+        self.rooms.append((token, name, tuple(invitees)))
+        return "!rivers:home.test"
+
+
+class FakeCalendar:
+    def __init__(self):
+        self.ups = 0
+
+    def running(self):
+        return True
+
+    def up(self):
+        self.ups += 1
+        return True
+
+
+def add_kim(api):
+    """Kim was added from the dashboard: a chat account, a calendar, joined the first household's agent."""
+    import yaml
+    from gateway import agent_runtime as ar
+    folder = ar.private_agents_dir(api["env"])
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "kim.yaml").write_text(yaml.safe_dump({
+        "name": "kim", "owners": ["kim"], "calendar": {"enabled": True, "person": "kim"},
+        "person": {"username": "kim", "display_name": "Kim", "household": True, "matrix_id": "@kim:home.test"}}))
+    return folder
+
+
+def test_another_household_gets_its_own_agent(api):
+    import gateway.auth.db as auth_db
+    from gateway import household_agents as ha
+    rt, env = api["rt"], api["env"]
+    folder = add_kim(api)
+    assert "kim" in rt.load("household")["owners"]                         # as before F50
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+    assert "kim" not in rt.load("household")["owners"]                     # moved: the first household's agent lets go
+    assert "@kim:home.test" not in rt.load("household")["matrix"]["allowed_users"]
+    mx, cal = FakeMatrix(), FakeCalendar()
+    mx.taken |= {"kim"}
+    steps = ha.set_up(rt, env, "rivers", auth_db, matrix=mx, calendar=cal)
+    assert [s["state"] for s in steps] == ["ok"] * 4, steps
+    path = folder / "household-rivers.yaml"
+    assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
+    assert path.read_text().startswith("# Written by Logos (Settings › Households)")
+    agent = rt.load("household-rivers")
+    assert agent["role"] == "household" and agent["household_id"] == "rivers" and agent["owners"] == ["kim"]
+    assert agent["display_name"] == "The Rivers household agent" and agent["soul"] == "souls/household/soul.md"
+    assert agent["matrix"]["allowed_users"] == ["@kim:home.test"] and agent["matrix"]["home_room"] == "!rivers:home.test"
+    for never in ("web", "house", "speaker_name", "homelab_alerts", "changes", "advisor"):
+        assert never not in agent, never
+    assert agent["calendar"]["free_busy"] == {"kim": "Kim"} and agent["providers"] == []
+    assert "household-rivers" in rt.ups and cal.ups == 1
+    assert hh.read(env)["households"][1]["agent"] == "household-rivers"
+    # The agents' calendars: each household's agent sees its own people's busy times only.
+    agents = {n: rt.load(n) for n in rt.defined()}
+    homes = hh.homes(env, agents)
+    assert homes == {"greg": "household", "bere": "household", "kim": "rivers"}
+    cal_agents = {n: a for n, a in agents.items() if (a.get("calendar") or {}).get("enabled")}
+    cfg = ch.service_config(cal_agents, {n: "t" for n in cal_agents}, ["bere", "greg", "kim"], "pw", None, homes)["agents"]
+    assert set(cfg["household-rivers"]["busy"]) == {"kim"} and "kim" not in cfg["household"]["busy"]
+    assert "household" not in cfg["household-rivers"]["full"]               # not the first household's calendars
+    # Again: nothing is made twice.
+    steps = ha.set_up(rt, env, "rivers", auth_db, matrix=mx, calendar=cal)
+    assert {s["id"]: s["detail"] for s in steps}["definition"] == "Kept from before" and len(mx.rooms) == 1
+    # Someone moved in later becomes one of its owners; the page shows its agent.
+    api["call"]("PUT", "/api/v2/households/people/greg", {"household": "rivers"})
+    assert rt.load("household-rivers")["owners"] == ["kim", "greg"]
+    assert "greg" not in rt.load("household")["owners"]
+    rivers = next(h for h in api["call"]("GET", "/api/v2/households")[1]["households"] if h["id"] == "rivers")
+    assert rivers["agent"] == "household-rivers" and rivers["agent_state"] == "running"
+
+
+def test_the_first_households_agent_is_never_made_here(api):
+    import gateway.auth.db as auth_db
+    from gateway import household_agents as ha
+    with pytest.raises(hh.HouseholdError):
+        ha.set_up(api["rt"], api["env"], "household", auth_db)
+    assert api["call"]("POST", "/api/v2/households/household/agent", {})[0] == 400
+    assert api["call"]("POST", "/api/v2/households/nowhere/agent", {})[0] == 404
+
+
+def test_household_usernames_are_kept_for_household_agents(api):
+    import gateway.auth.db as auth_db
+    from gateway import people as pp
+    assert "kept for Logos" in pp.check_new_person("household-rivers", "X", "", api["rt"], auth_db)

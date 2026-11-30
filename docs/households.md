@@ -95,6 +95,30 @@ every add-on is on, so nothing changes for an existing install.
    owners, Home and notifications, people admin.
 4. **Add-ons.** The switches, and each part checking them; Lists "prepared" without Home Assistant.
 
+## A household agent for another household (phase 2)
+
+On a household without one, **Set up this household's agent** (Settings › Households) runs in the background and shows
+its steps on the household's card (`gateway/household_agents.py`):
+
+1. **Its definition**, `~/.logos/people/agents/household-<id>.yaml` (0600): like `agents/household.yaml` (the household
+   soul, `role: household`, `household_id: <id>`, the noticeboard, voice notes, the nightly tidy-up and weekly digest,
+   the local model only, copied from the first household's agent), owned by the household's people, chatting only with
+   them, and their busy times. Left out: the web, Home Assistant, the house speaker, the homelab's alerts, the daily
+   changes post.
+2. **The household's group chat**: the agent's chat account (`household-<id>-agent`) and an encrypted room named after
+   the household, its people invited (they accept in Element X). It is the agent's home room.
+3. **The household agent** is started (`up`, without loading the model). Starting gives it its keys for the
+   noticeboard, the voice service and the calendar service, as for any agent.
+4. **Its calendars**: the calendar server and service are brought up to date.
+
+Run again, it keeps what is done (the definition, the room). An admin can change the definition by hand and apply it
+with `scripts/logos-agent up household-<id>`.
+
+The household agents' owners follow the households (`households.fit_owners`, when a definition is loaded): someone moved
+out of a household stops being one of its agent's owners (and its chat stops answering them, where their chat id is
+known); someone moved in becomes one. People added from the dashboard with "join the household agent" join the
+**first** household's agent only.
+
 ## Deploying
 
 No migration step: the file appears on the first admin change. A move applies to the calendars at once (the calendar

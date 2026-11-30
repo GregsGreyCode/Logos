@@ -52,9 +52,41 @@ export function householdsPage(body) {
       h('span', { class: 'row-main' }, h('strong', {}, p.display_name), h('span', { class: 'when block' }, `@${p.username}`)), pick);
   }
 
+  async function setUp(x, btn) {
+    btn.disabled = true;
+    msg.textContent = 'Setting it up…';
+    const r = await api(`${PATH}/${encodeURIComponent(x.id)}/agent`, { method: 'POST', body: {} }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) { msg.textContent = out.message || 'That did not start just now.'; btn.disabled = false; return; }
+    msg.textContent = 'Setting up its agent: a minute or two.';
+    refresh();
+  }
+
+  const STEP = { ok: 'Done', failed: 'Failed', skipped: 'Skipped', running: 'Working…', waiting: 'Waiting' };
   function agentLine(x) {
-    if (!x.agent) return h('p', { class: 'when hh-agent' }, 'No household agent yet');
-    return h('p', { class: 'when hh-agent' }, [x.agent_name, AGENT_STATE[x.agent_state]].filter(Boolean).join(' · '));
+    const parts = [];
+    if (!x.agent && x.agent_state !== 'setting_up') parts.push(h('p', { class: 'when hh-agent' }, 'No household agent yet'));
+    else if (x.agent) parts.push(h('p', { class: 'when hh-agent' }, [x.agent_name, AGENT_STATE[x.agent_state]].filter(Boolean).join(' · ')));
+    if ((x.setup || []).length) {
+      parts.push(h('ul', { class: 'hh-steps', 'aria-label': 'Setting up its agent' }, ...x.setup.map((s) =>
+        h('li', { class: `hh-step ${s.state}` }, h('span', {}, s.label), h('span', { class: 'when' }, [STEP[s.state] || s.state, s.detail].filter(Boolean).join(': '))))));
+    }
+    if (!x.first && (!x.agent || x.agent_state === 'needs_attention') && x.agent_state !== 'setting_up') {
+      const btn = h('button', { type: 'button', class: 'btn quiet hh-setup', onclick: (ev) => setUp(x, ev.currentTarget) },
+        x.agent ? 'Try again' : 'Set up this household’s agent');
+      parts.push(btn);
+    }
+    return parts;
+  }
+
+  let timer = null;
+  function refresh() {
+    clearTimeout(timer);
+    getJSON(PATH).then((d) => {
+      if (!alive) return;
+      data = d; draw();
+      if (d.households.some((x) => x.agent_state === 'setting_up')) timer = setTimeout(refresh, 3000);
+    }).catch(() => {});
   }
 
   function card(x) {
@@ -74,7 +106,7 @@ export function householdsPage(body) {
         } }, 'Delete') : null);
     const people = x.members.length ? h('div', { class: 'rows' }, ...x.members.map((p) => person(p, x.id)))
       : h('p', { class: 'none' }, 'No one yet.');
-    return h('section', { class: 'card hh-card', 'data-household': x.id, 'aria-label': x.name }, title, agentLine(x), people);
+    return h('section', { class: 'card hh-card', 'data-household': x.id, 'aria-label': x.name }, title, ...agentLine(x), people);
   }
 
   function draw() {
@@ -91,9 +123,9 @@ export function householdsPage(body) {
     list.replaceChildren(...data.households.map(card), outside);
   }
 
-  getJSON(PATH).then((d) => { data = d; draw(); })
+  getJSON(PATH).then((d) => { data = d; draw(); if (d.households.some((x) => x.agent_state === 'setting_up')) refresh(); })
     .catch(() => list.replaceChildren(h('p', { class: 'none' }, 'The households could not be loaded just now.')));
-  return () => { alive = false; };
+  return () => { alive = false; clearTimeout(timer); };
 }
 
 // "2 households": the row's value in Settings.

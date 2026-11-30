@@ -502,6 +502,12 @@ class People:
     def _agent_room(self, username: str, person_mxid: str) -> str:
         """Give the agent its chat account before its first start (so the room can be its home room from
         the first start), then make a direct chat with the person, from the agent's side."""
+        login = self.agent_login(username)
+        return self.matrix().direct_room(login["LOGOS_MATRIX_ACCESS_TOKEN"], login["LOGOS_MATRIX_USER_ID"], person_mxid)
+
+    def agent_login(self, username: str) -> Dict[str, str]:
+        """The agent's chat login (``LOGOS_MATRIX_*``): the one it has, else a new account, kept as every agent's
+        is (the secrets on the host, the rest in its home's .env). Household agents use it too (F50)."""
         from gateway.agent_runtime import volumes
         mx = self.matrix()
         home, _brain = volumes(username)
@@ -516,7 +522,7 @@ class People:
             sec.update(self.rt.env, username, {k: v for k, v in fresh.items() if k in sec.HOST_ONLY})
             cur.update({k: v for k, v in fresh.items() if k not in sec.HOST_ONLY})
             self.rt.put(home, ".env", "".join(f"{k}={v}\n" for k, v in sorted(cur.items())), mode="0600")
-        return mx.direct_room(login["LOGOS_MATRIX_ACCESS_TOKEN"], login["LOGOS_MATRIX_USER_ID"], person_mxid)
+        return login
 
     def _household(self, steps: Steps, joining: bool) -> None:
         if "household" not in self.rt.defined():

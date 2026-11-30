@@ -22,6 +22,13 @@ function fakeServer() {
     const req = r.request(); const m = req.method(); const url = new URL(req.url());
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     s.calls.push([m, url.pathname, body]);
+    if (m === 'POST' && url.pathname.endsWith('/agent')) {
+      const x = s.households.find((y) => url.pathname.includes(`/${y.id}/`));
+      Object.assign(x, { agent_state: 'setting_up', setup: [{ id: 'definition', label: 'Its definition', state: 'ok', detail: 'Written outside the repo' },
+        { id: 'room', label: 'The household’s group chat', state: 'running', detail: '' }, { id: 'agent', label: 'The household agent', state: 'waiting', detail: '' }] });
+      s.agentCalls = (s.agentCalls || 0) + 1;
+      return r.fulfill({ status: 202, json: { ok: true, agent: `household-${x.id}` } });
+    }
     if (m === 'POST') {
       if (s.households.some((x) => x.name.toLowerCase() === body.name.toLowerCase())) return r.fulfill({ status: 400, json: { message: `There is already a household called ${body.name}.` } });
       s.households.push({ id: 'rivers', name: body.name, first: false, agent: null, agent_name: '', agent_state: 'none', addons: {}, lists_mode: 'prepared', members: [] });
@@ -83,7 +90,19 @@ for (const phone of [true, false]) {
   ok(await rivers.locator('.hh-person').count() === 2 && await first.locator('.hh-person').count() === 1, `${n}: and the page shows them in their new household`);
   ok(/Sam moved to The Rivers/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: it says what happened`);
   ok(await page.locator('.hh-outside').count() === 0, `${n}: no "Not in a household" when everyone is in one`);
+  ok(await first.locator('.hh-setup').count() === 0, `${n}: the first household's agent is not set up from here`);
   await page.screenshot({ path: `${OUT}/households-moved-${n}.png`, fullPage: phone });
+
+  // Phase 2: set up the new household's agent; the steps show while it works.
+  const setupBtn = rivers.locator('.hh-setup');
+  ok(/Set up this household’s agent/.test(await setupBtn.textContent()), `${n}: a new household offers to set up its agent`);
+  ok((await setupBtn.boundingBox()).height >= 44, `${n}: a 44 px target`);
+  await tap(setupBtn); await page.waitForTimeout(900);
+  ok(s.agentCalls === 1, `${n}: it asks for the agent once`);
+  ok(await rivers.locator('.hh-step').count() === 3 && /Working…/.test(await rivers.locator('.hh-steps').textContent()), `${n}: the steps show while it is set up`);
+  ok(await rivers.locator('.hh-setup').count() === 0 && !/No household agent yet/.test(await rivers.textContent()), `${n}: no second button while it works`);
+  await page.screenshot({ path: `${OUT}/households-agent-${n}.png`, fullPage: phone });
+  Object.assign(s.households[1], { agent_state: 'none', setup: [] });   // as if it never happened, for the rest
 
   // Delete: only an empty household without an agent.
   ok(await first.locator('button', { hasText: 'Delete' }).count() === 0 && await rivers.locator('button', { hasText: 'Delete' }).count() === 0, `${n}: no Delete on a household with people`);

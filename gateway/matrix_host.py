@@ -34,7 +34,7 @@ import secrets
 import urllib.error
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 CONTAINER = "logos-matrix"
 VOLUME = "logos-matrix"
@@ -358,6 +358,18 @@ class MatrixHost:
         direct = {k: v for k, v in direct.items() if isinstance(v, list)} if not direct.get("errcode") else {}
         direct[invitee] = sorted(set(direct.get(invitee, [])) | {rid})
         self._call(path, direct, token=token, method="PUT")
+        return str(rid)
+
+    def household_room(self, token: str, name: str, invitees: List[str]) -> str:
+        """An encrypted group chat for a household (F50), made by its household agent (with its own token),
+        with the household's people invited. Returns the room id."""
+        room = self._call("/_matrix/client/v3/createRoom", {
+            "preset": "private_chat", "name": name, "invite": sorted(set(invitees)),
+            "initial_state": [{"type": "m.room.encryption", "state_key": "",
+                               "content": {"algorithm": "m.megolm.v1.aes-sha2"}}]}, token=token)
+        rid = room.get("room_id")
+        if not rid:
+            raise MatrixError(f"could not make the chat: {room.get('error') or room}")
         return str(rid)
 
     def deactivate(self, localpart: str, sleep=time.sleep) -> str:

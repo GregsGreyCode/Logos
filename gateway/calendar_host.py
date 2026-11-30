@@ -346,6 +346,8 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
                 read[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents or {})}
     for who, label in (cal.get("free_busy") or {}).items():
         if who not in people:
+            if agent.get("role") == "household":      # F50: a household's people join it; some have no calendar
+                continue
             raise CalendarError(f"agent {agent.get('name')}: free_busy {who!r} has no calendar account")
         if who != person and who not in read and may_see(viewer, who, household, viewer_home):
             busy[who] = {"paths": [f"/{who}/personal/"], "label": str(label)}

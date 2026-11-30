@@ -78,7 +78,11 @@ def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
                     running[agent] = False
             state = "running" if running[agent] else "stopped"
         addons = hh.addons_of(data, hid)
-        out.append({"id": hid, "name": h.get("name") or hid, "first": hid == hh.FIRST,
+        setup = [] if hid == hh.FIRST else (auth_db.get_people_setup(hh.agent_name(hid)) or [])
+        if any(s.get("state") in ("running", "waiting", "failed") for s in setup):
+            state = "setting_up" if any(s.get("state") in ("running", "waiting") for s in setup) else (
+                "needs_attention" if state != "running" else state)
+        out.append({"setup": setup if state in ("setting_up", "needs_attention") else [],"id": hid, "name": h.get("name") or hid, "first": hid == hh.FIRST,
                     "agent": agent, "agent_name": str(agents[agent].get("display_name") or agent) if agent else "",
                     "agent_state": state, "addons": addons, "lists_mode": hh.lists_mode(addons),
                     "members": [{"username": p, "display_name": names.get(p, p)} for p in hh.members(homes, hid)]})
@@ -220,11 +224,52 @@ async def handle_move(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
 
 
+async def handle_agent(request: web.Request) -> web.Response:
+    """POST /api/v2/households/{id}/agent — set up (or finish setting up) this household's agent, in the
+    background; the page shows the steps."""
+    hid = request.match_info["hid"]
+    rt = _runtime(request.app)
+    if rt is None:
+        return _refuse("Agents are not available on this Logos.", 409)
+    env = _env(request.app)
+    data = await asyncio.to_thread(hh.current, env, agents_of(rt))
+    try:
+        hh.find(data or {}, hid)
+    except hh.HouseholdError as e:
+        return _refuse(str(e), 404)
+    if hid == hh.FIRST:
+        return _refuse("The first household's agent is set up by hand (agents/household.yaml).")
+    job = request.app.get("households_agent_job")
+    if job and not job.done():
+        return _refuse("A household agent is being set up already; wait for it to finish.", 409)
+    name = hh.agent_name(hid)
+    from gateway import household_agents as ha
+    factory = request.app.get("households_agent_factory")      # tests: fake chat server and calendar
+
+    def work():
+        kw = factory() if factory else {}
+        return ha.set_up(rt, env, hid, auth_db, save=lambda steps: auth_db.set_people_setup(name, steps), **kw)
+
+    async def run():
+        async with _lock(request.app):
+            try:
+                await asyncio.to_thread(work)
+            except Exception as e:
+                logger.warning("households: the agent for %s was not set up: %s", hid, e)
+                auth_db.set_people_setup(name, [{"id": "definition", "label": "Its definition", "state": "failed",
+                                                 "detail": str(e)[:300]}])
+    auth_db.set_people_setup(name, [{"id": s, "label": ha.LABELS[s], "state": "waiting", "detail": ""} for s in ha.STEPS])
+    request.app["households_agent_job"] = asyncio.ensure_future(run())
+    _audit(request, "household_agent_set_up", household=hid, agent=name)
+    return web.json_response({"ok": True, "agent": name}, status=202)
+
+
 def register(app: web.Application) -> None:
     from gateway.auth.middleware import require_csrf, require_permission
     admin = lambda h: require_permission("manage_users")(require_csrf(h))        # noqa: E731
     app.router.add_get(PATH, require_permission("manage_users")(handle_list))
     app.router.add_post(PATH, admin(handle_create))
     app.router.add_put(PATH + "/people/{username}", admin(handle_move))
+    app.router.add_post(PATH + "/{hid}/agent", admin(handle_agent))
     app.router.add_patch(PATH + "/{hid}", admin(handle_patch))
     app.router.add_delete(PATH + "/{hid}", admin(handle_delete))
