@@ -80,7 +80,7 @@
   overflow: hidden; background: var(--card-bg); }
 .cal-dow { padding: 10px 10px 8px; font: 600 var(--t-xs)/16px var(--font-body); color: var(--muted); text-transform: uppercase; letter-spacing: .04em;
   border-bottom: 1px solid var(--line); }
-.cal-day { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; min-height: 104px; padding: 6px;
+.cal-day { --cal-pad: 6px; position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; min-height: 104px; padding: var(--cal-pad);
   border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: transparent; color: var(--ink);
   text-align: left; cursor: pointer; font: inherit; }
 .cal-day:nth-child(7n) { border-right: 0; }
@@ -99,7 +99,7 @@
   .cal-pill:hover { background: color-mix(in srgb, var(--cal) 30%, transparent); }
 }
 .cal-day.other { color: var(--muted); }
-.cal-day.other .cal-chips { opacity: .6; }
+.cal-day.other .cal-pill:not(.span), .cal-pill.span.dim { opacity: .6; }
 .cal-day.picked { box-shadow: inset 0 0 0 2px var(--accent); }
 .cal-num { display: inline-flex; align-items: center; justify-content: center; align-self: flex-start; min-width: 28px; height: 28px; padding: 0 4px;
   border-radius: 14px; font-weight: 600; font-size: var(--t-md); }
@@ -109,16 +109,19 @@
   padding: 0 6px; border-radius: 5px; border-left: 3px solid var(--cal); background: color-mix(in srgb, var(--cal) 12%, transparent); }
 .cal-pill.all-day { background: color-mix(in srgb, var(--cal) 26%, transparent); }
 .cal-pill .cal-ev-time { color: var(--muted); }
-/* An event over several days: one bar across its days (it runs to the cell edges, rounded only where it starts and
-   ends), its title written once a week where it starts and running across the bar. A gap keeps a bar's row. */
-.cal-pill.span { display: block; box-sizing: border-box; white-space: nowrap; overflow: visible; position: relative; height: 18px; padding-block: 1px;
-  margin-inline: -6px; border-radius: 0; border-left: 0; background: color-mix(in srgb, var(--cal) 26%, transparent); }
-.cal-pill.span.starts { margin-left: 0; border-radius: 5px 0 0 5px; border-left: 3px solid var(--cal); }
-.cal-pill.span.ends { margin-right: 0; border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
-.cal-day:nth-child(7n + 1) .cal-pill.span:not(.starts) { margin-left: 0; }
-.cal-day:nth-child(7n) .cal-pill.span:not(.ends) { margin-right: 0; }
-.cal-span-text { display: block; position: relative; z-index: 1; width: calc(var(--ahead, 1) * 100% + (var(--ahead, 1) - 1) * 1px);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An event over several days: one bar per week row, in the day it starts that week and as wide as its --n days there
+   (each day is its content, its padding either side and a 1 px line), over the days after it, which keep its lane
+   free with a gap. Rounded only where it really starts and ends; its title once, cut short with "…". */
+.cal-pill.span { display: block; position: relative; z-index: 1; align-self: flex-start; height: 18px; padding-block: 1px;
+  width: calc(var(--n, 1) * (100% + 2 * var(--cal-pad) + 1px) - 2 * var(--cal-pad) - 1px);
+  white-space: nowrap; overflow: hidden; border-radius: 0; border-left: 0; background: color-mix(in srgb, var(--cal) 26%, transparent); }
+.cal-pill.span.starts { border-top-left-radius: 5px; border-bottom-left-radius: 5px; border-left: 3px solid var(--cal); }
+.cal-pill.span.ends { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+.cal-span-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* On a phone a tap on a bar is a tap on the day under it (that day's pop-up), as for any other event. */
+@media not all and (pointer: fine) and (min-width: 600px) { .cal-pill.span { pointer-events: none; } }
+/* A day's own event beside a bar's lane: one line, as tall as the bar. */
+.cal-pill.lane { -webkit-line-clamp: 1; height: 18px; padding-block: 1px; }
 .cal-pill.gap { box-sizing: border-box; height: 18px; background: none; border: 0; padding: 0; }
 .cal-pill .cal-ev-time:empty { display: none; }
 .cal-more { font-size: 12px; color: var(--muted); padding-left: 6px; }
@@ -249,15 +252,14 @@
   /* A phone's month shows the events by name too (Béré, 28 Nov: dots alone did not say what was on): up to three,
      then "+2". Each title runs over two lines before the "…" (Béré, 30 Nov: "Anniv…" said nothing), breaking between
      words where it can. */
-  .cal-day { min-height: 58px; align-items: stretch; padding: 3px 2px; gap: 2px; }
+  .cal-day { --cal-pad: 2px; min-height: 58px; align-items: stretch; padding: 3px var(--cal-pad); gap: 2px; }
   .cal-num { font-size: 13px; line-height: 20px; }
   .cal-num { align-self: center; }
   .cal-pill { -webkit-line-clamp: 2; font-size: 10px; line-height: 13px; padding: 0 3px; border-radius: 3px; border-left-width: 2px; overflow-wrap: break-word; hyphens: auto; }
   .cal-pill .cal-ev-time { display: none; }
-  .cal-pill.span, .cal-pill.gap { height: 14px; padding-block: 0; }
-  .cal-pill.span { margin-inline: -2px; }
-  .cal-pill.span.starts { margin-left: 0; border-radius: 3px 0 0 3px; }
-  .cal-pill.span.ends { margin-right: 0; border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
+  .cal-pill.span, .cal-pill.gap, .cal-pill.lane { height: 14px; padding-block: 0; }
+  .cal-pill.span.starts { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
+  .cal-pill.span.ends { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
   .cal-more { font-size: 10px; padding-left: 2px; line-height: 12px; }
   .cal-dow { padding: 4px 0; text-align: center; font-size: 11px; }
   .cal-week { grid-template-columns: minmax(0, 1fr); }

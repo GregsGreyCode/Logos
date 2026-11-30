@@ -235,6 +235,11 @@ function placeOf(loc, plain = false) {
   if (plain) return h('span', {}, rest || word);
   return h('span', {}, rest ? `${rest} · ` : '', h('a', { href: url[0], target: '_blank', rel: 'noopener' }, word));
 }
+// Where Directions take you: the place's words, without a web address in them (a map link has its own "Map").
+// None when the location is only a web address.
+export function directionsTo(loc) {
+  return String(loc || '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,·-]+|[\s,·-]+$/g, '').trim();
+}
 
 // Each range asked for once at a time: what the screen shows and what it fetches ahead share one call.
 const inflight = new Map();
@@ -522,18 +527,26 @@ export async function calendarView(root, rest, state) {
       lanesOf.set(iso(w), lanes);
     }
     const SHOWN = 3;
-    const pillOf = (e, i, key, weekStart, col) => {
-      const days = daysOf(e), span = days.length > 1;
-      const first = key === days[0], last = key === days[days.length - 1];
-      const lead = first || key === weekStart;            // the title is written where the bar starts in a week
-      // How many days of this bar are in this week from here: its title may run across them.
-      const ahead = span ? Math.min(7 - col, days.filter((k) => k >= key).length) : 1;
-      const text = [e.all_day || span || !(timeOf(e.start) && String(e.start).slice(0, 10) === key) ? '' : [h('span', { class: 'cal-ev-time' }, timeOf(e.start)), ' '],
+    // An event over several days is one bar per week row (B\u00e9r\u00e9, 30 Nov: no breaks at each day's edge): drawn in the
+    // day where it starts that week, as wide as its days there; the days after keep its lane free under it. Rounded
+    // only where it really starts and ends, flat where it goes on into the next week; its title once per row.
+    const barOf = (e, i, key, col) => {
+      const days = daysOf(e), here = days.filter((k) => k >= key).slice(0, 7 - col);
+      const words = e.busy ? 'Busy' : e.title || '(no title)';
+      const dim = here.every((k) => parse(k).getMonth() !== month);
+      return h('span', { class: `cal-pill span${e.all_day ? ' all-day' : ''}${key === days[0] ? ' starts' : ''}${here[here.length - 1] === days[days.length - 1] ? ' ends' : ''}${dim ? ' dim' : ''}`,
+        'data-i': String(i), 'data-days': String(here.length), title: words,
+        style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'};--n:${here.length}` },
+      h('span', { class: 'cal-span-text' }, words));
+    };
+    // A day's own event; above a bar's lane it keeps to one line, so the bars stay in line across the days.
+    const pillOf = (e, i, key, oneLine) => {
+      const text = [e.all_day || !(timeOf(e.start) && String(e.start).slice(0, 10) === key) ? '' : [h('span', { class: 'cal-ev-time' }, timeOf(e.start)), ' '],
         e.busy ? 'Busy' : e.title];
-      return h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}${span ? ' span' : ''}${span && first ? ' starts' : ''}${span && last ? ' ends' : ''}`,
-        'data-i': String(i), title: e.busy ? 'Busy' : e.title, style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'};--ahead:${ahead}` },
+      return h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}${oneLine ? ' lane' : ''}`,
+        'data-i': String(i), title: e.busy ? 'Busy' : e.title, style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` },
         // (a space after the time, so a long title can go to the next line instead of out of the cell)
-        ...(span ? [h('span', { class: 'cal-span-text' }, lead ? (e.busy ? 'Busy' : e.title) : '\u00a0')] : text.flat()));
+        ...text.flat());
     };
     const chipsOf = (evs, key, weekStart, col) => {
       const lanes = lanesOf.get(weekStart) || new Map();
@@ -546,7 +559,13 @@ export async function calendarView(root, rest, state) {
       const shown = out.slice(0, SHOWN);
       while (shown.length && shown[shown.length - 1] === null) shown.pop();
       const hiddenCount = evs.length - shown.filter(Boolean).length;
-      return [h('span', { class: 'cal-chips', 'aria-hidden': 'true' }, shown.map((e) => e ? pillOf(e, evs.indexOf(e), key, weekStart, col) : h('span', { class: 'cal-pill gap' }))),
+      let lastBar = -1;
+      shown.forEach((e, l) => { if (e && lanes.has(e)) lastBar = l; });
+      return [h('span', { class: 'cal-chips', 'aria-hidden': 'true' }, shown.map((e, l) => {
+        if (!e) return h('span', { class: 'cal-pill gap' });
+        if (!lanes.has(e)) return pillOf(e, evs.indexOf(e), key, l < lastBar);
+        return key === daysOf(e)[0] || col === 0 ? barOf(e, evs.indexOf(e), key, col) : h('span', { class: 'cal-pill gap' });
+      })),
         hiddenCount > 0 ? h('span', { class: 'cal-more' }, `+${hiddenCount} more`) : null];
     };
     let n = 0;
@@ -810,6 +829,13 @@ export async function calendarView(root, rest, state) {
         if (!r.ok) { msg.textContent = r.message; return; }
         close(); changed(bd ? `${bd.said(nm)} is removed.` : `“${e.title}” is cancelled.`);
       } }, bd ? `Remove ${bd.one}` : 'Cancel event'));
+    }
+    // Directions (an agent's request, 30 Nov): Google Maps to the place, in a new tab (on a phone, the Maps app). Only a
+    // link the person taps; nothing goes to Google from here.
+    const dest = directionsTo(e.location);
+    if (dest && !e.busy) {
+      btns.push(h('a', { class: 'btn quiet cal-directions', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`,
+        target: '_blank', rel: 'noopener' }, 'Directions'));
     }
     if (!e.busy) btns.push(h('button', { type: 'button', class: 'btn quiet', onclick: (ev) => shareEvent(e, msg, ev.currentTarget.parentNode) }, 'Share'));
     if (!canChange(e) && !e.busy && data.agent && !(data.can_change || []).length) {
