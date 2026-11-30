@@ -8,7 +8,9 @@ Personal and household calendars live on our own server, not with Google (decide
 - **Who sees what:**
   - Each person sees their own `personal` calendar.
   - The shared **Household** calendar shows up in both people's accounts, linked in by a symlink.
-  - Nobody can open another person's calendar.
+  - The household's people see each other's own calendars on their phones, read only (`view-<name>`).
+  - Someone outside the household (30 Nov) sees none of the household's calendars, and no one sees theirs: no
+    `view-` links either way, no Household, Other or Birthdays, not even busy times through an agent.
 - **History:** every change is committed to git inside the volume (`collections/.git`), with who made it. This is the backup and the undo.
 - **Passwords:** stored as bcrypt hashes in the volume. A new password is written once to `~/.config/logos/calendar-<name>-password` (mode 0600). Type it into DAVx5, then delete the file.
 
@@ -28,10 +30,12 @@ calendar: {enabled: true, person: alex}                  # Alex's own calendar +
 calendar: {enabled: true, free_busy: {alex: Alex, robin: Robin}}   # Household in full; each person's busy times only
 ```
 
-A person's agent sees the other people's own calendars in full but read only (decided 19 Nov),
-so it can tell when someone is free. Any change to them is refused ("someone else's
-calendar"); to get something into someone else's calendar it uses Household or asks their
-agent through the noticeboard. The household agent still sees only busy times.
+A person's agent sees the other household people's own calendars in full but read only (decided
+19 Nov), so it can tell when someone is free. Any change to them is refused ("someone else's
+calendar"), even when its own person asks: the change needs that person's OK every time (30 Nov),
+so it sends their agent a `question` through the noticeboard with the whole change, and their
+agent makes it only on a yes. The household agent still sees only busy times. Outside the
+household nothing is seen either way, whatever `free_busy` says (`may_see` in `calendar_host.py`).
 
 **Other** (29 Nov) is a second shared calendar, yellow, beside Household, for anything that is
 not one person's and not Household. Like Household (since 29 Nov), it is the household's alone: it lives at `/household/other/`
@@ -51,7 +55,10 @@ and every event has **Share**: the phone's share sheet with the event's words an
 or, where there is no share sheet, the words copied and the `.ics` offered as a download.
 
 The dashboard's Home reads with each person's own read-only key (`person:<name>`), which
-sees what their phone sees: their calendar, Household and the other people's.
+sees what their phone sees: their calendar, Household and the other household people's. The
+Calendar screen changes with each person's editor key (`edit:<name>`, 30 Nov): their calendar,
+Household, Other and the other household people's own calendars. Both keys are kept in
+`~/.config/logos/calendar-readers.json` (mode 0600).
 
 | Tool | What it does |
 | --- | --- |
@@ -109,13 +116,12 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 - **Fast:** the calendar is always fetched a whole month at a time (as the month view shows it, so a week or a day is inside it): switching Month, Week, Day and List never waits. This month and the ones either side are fetched quietly when the app opens; two months either side of the one shown are fetched ahead. What the device kept (five minutes) draws at once; a fresh copy replaces it in place only if something changed, keeping the picked day and an open event. A first visit shows a placeholder. `tests/ui/checks/calendar_speed.mjs` times every switch with the calendar answering in 1.6 s.
 - **Calendars:** each has its colour and a switch: yours, Household, then everyone else's. The key with the switches sits under the calendar (under the month grid, above the day's list). The switches are remembered on that device.
 - **An event:** tap it to see all of it (when, calendar, where, notes, whether it repeats).
-- **Whose it is** is said the same way everywhere (the day's list, Day, an event, Home): "Your calendar", "Household", "Robin's calendar". Someone else's event has no Change or Cancel, and the Add form only offers your calendar and Household. The key keeps the plain names.
-- **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other people's. Someone without a calendar account sees what their agent sees: busy times show as "Busy".
-- **Adding, changing, cancelling:** these go through your own agent. That is an agent that is yours alone and has `calendar: {person: <you>}`. It has the same rights as when you ask it in chat:
-  - only your calendar and Household
-  - never someone else's (their events say so)
-  - never a repeating event (change those on the phone)
-  - The calendar service checks all of this again. Changes show in Radicale's history as the service's.
+- **Whose it is** is said the same way everywhere (the day's list, Day, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them (30 Nov). The key keeps the plain names.
+- **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
+- **Adding, changing, cancelling:** these use your own editor key (30 Nov): your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
+  - never a repeating event (change those on the phone); Birthdays only through the agents' birthday tools
+  - The calendar service checks all of this. Changes show in Radicale's history as the service's.
+  - Without an editor key yet, changes go through your own agent (yours alone, with `calendar: {person: <you>}`), with its rights.
   - With no such agent, **Add** opens your agent's chat with "Add an event on …:" typed in, ready to finish.
 - **Home:**
   - The **Month** widget (Edit → + Month) shows this month small, with today's events under it (Full), or just the month and its dots (Compact).

@@ -151,12 +151,54 @@ def test_people_may_change_their_households_calendars_themselves_but_their_agent
     bere = cfg["agents"]["edit:bere"]
     assert bere["token"] == "eb" and "read_only" not in bere
     assert set(bere["full"]) == {"personal", "household", "other", "birthdays", "greg"}
-    assert bere["full"]["greg"]["path"] == "/greg/personal/" and set(bere["read"]) == {"sam"}
+    assert bere["full"]["greg"]["path"] == "/greg/personal/" and bere["read"] == {}      # Sam's: not even seen
     sam = cfg["agents"]["edit:sam"]
-    assert set(sam["full"]) == {"personal"} and set(sam["read"]) == {"bere", "greg"}
+    assert set(sam["full"]) == {"personal"} and sam["read"] == {}                          # nothing of ours
     assert "edit:nobody" not in cfg["agents"]
     assert "greg" in cfg["agents"]["bere"]["read"] and "greg" not in cfg["agents"]["bere"]["full"]   # her agent: never
     assert cfg["agents"]["person:bere"]["read_only"] is True
+
+
+def test_no_one_outside_the_household_sees_any_of_its_calendars_nor_is_seen():
+    # Greg, 30 Nov: someone outside the household (Sam, added from the dashboard) sees none of the household's
+    # calendars, not even busy times, through the dashboard, their agent or their phone; the household's don't see Sam's.
+    agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
+              "bere": {"calendar": {"enabled": True, "person": "bere"}},
+              "sam": {"calendar": {"enabled": True, "person": "sam", "free_busy": {"greg": "Greg"}}},
+              "household": {"role": "household", "owners": ["greg", "bere"],
+                            "calendar": {"enabled": True, "free_busy": {"greg": "Greg", "sam": "Sam"}}},
+              "helper": {"owners": ["greg", "sam"], "calendar": {"enabled": True, "free_busy": {"bere": "Béré"}}}}
+    people, hh = ["bere", "greg", "sam"], ["bere", "greg"]
+    cfg = ch.service_config(agents, {n: "t" + n for n in agents}, people, "pw",
+                            {p: "r" + p for p in people}, hh, {p: "e" + p for p in people})
+    a = cfg["agents"]
+    paths = lambda v: {c["path"] for k in ("full", "read") for c in v[k].values()} | {p for c in v["busy"].values() for p in c["paths"]}
+    for key in ("sam", "person:sam", "edit:sam", "helper"):
+        assert not {"/greg/personal/", "/bere/personal/"} & paths(a[key]), key
+        assert not {"/household/calendar/", "/household/other/", "/household/birthdays/"} & paths(a[key]), key
+    for key in ("greg", "bere", "household", "person:greg", "edit:bere"):
+        assert "/sam/personal/" not in paths(a[key]), key
+    assert set(a["greg"]["read"]) == {"bere"} and set(a["person:bere"]["full"]) >= {"greg"}
+    assert set(a["household"]["busy"]) == {"greg"}
+
+
+def test_phones_outside_the_household_get_no_view_links(tmp_path):
+    import json, subprocess, sys
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "service-password").write_text("pw\n")
+    (etc / "users").write_text("logos-service:$2b$04$x\ngreg:$2b$12$g\nbere:$2b$12$b\nsam:$2b$12$s\n")
+    coll = tmp_path / "collections" / "collection-root"
+    for p in ("greg", "bere", "sam"):
+        (coll / p / "personal").mkdir(parents=True)
+    (coll / "sam" / "view-greg").symlink_to("../greg/personal")          # made before the rule: taken away
+    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service", "shared_props": ch.calendar_props("Household", "#2e7d32"),
+           "other_props": ch.calendar_props("Other", "#eab308"), "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
+           "add": None, "members": ["bere", "greg"]}
+    out = subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req), capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    links = lambda p: sorted(x.name for x in (coll / p).iterdir() if x.name.startswith("view-"))
+    assert links("greg") == ["view-bere"] and links("bere") == ["view-greg"] and links("sam") == []
 
 
 def test_editor_keys_are_kept_beside_the_reader_keys_and_purged_with_them(tmp_path):

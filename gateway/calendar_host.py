@@ -18,8 +18,9 @@ Layout of the volume (mounted at /var/lib/radicale)::
       collection-root/household/birthdays  Birthdays (pink), linked in as "birthdays"
 
 Each person sees their own calendars plus the shared Household calendar, which appears under
-their account through the symlink. Each person also sees the others' own calendars, read only,
-linked in as ``view-<name>``. No one can change another person's calendar from a phone (on the
+their account through the symlink. The household's people also see each other's own calendars,
+read only, linked in as ``view-<name>``; someone outside the household sees no one else's, and
+no one sees theirs. No one can change another person's calendar from a phone (on the
 dashboard's Calendar screen, people in one household may: see :func:`editor_calendars`). Agents get no
 account here: in story C3 they go through a Logos calendar service that checks what each one
 may see.
@@ -222,13 +223,18 @@ for name in people:
                 os.symlink(target, f"{home}/{link}")
         elif os.path.islink(f"{home}/{link}"):
             os.remove(f"{home}/{link}")
-    # Everyone sees everyone else's own calendar, read only (the rights file makes view-* read only).
+    # The household's people see each other's own calendars, read only (the rights file makes view-* read only).
+    # Anyone outside the household sees none of theirs, and none of theirs is shown to them (Greg, 30 Nov).
     for other in people:
-        if other in (name, req["service"]) or not os.path.isdir(f"{top}/{other}/personal"):
+        if other in (name, req["service"]):
             continue
         view = f"{home}/view-{other}"
-        if not os.path.lexists(view):
-            os.symlink(f"../{other}/personal", view)
+        both = members is None or (name in members and other in members)
+        if both and os.path.isdir(f"{top}/{other}/personal"):
+            if not os.path.lexists(view):
+                os.symlink(f"../{other}/personal", view)
+        elif os.path.islink(view):
+            os.remove(view)
 git("add", "-A")
 if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=coll).returncode:
     git("-c", "user.name=Logos", "-c", "user.email=logos@logos.invalid", "commit", "-q", "-m", "Logos: calendar setup")
@@ -257,6 +263,14 @@ def household_people(agents: Mapping[str, Mapping[str, Any]]) -> Optional[List[s
     if not found:
         return None
     return sorted({str(o).lower() for a in found for o in a["owners"]})
+
+
+def may_see(viewer: Optional[str], owner: str, household: Optional[List[str]]) -> bool:
+    """Whether one person (or their agent) may see another's own calendar at all, even busy times (Greg, 30 Nov):
+    only when both are in the household. ``viewer`` None is the household agent. No household agent: everyone."""
+    if household is None:
+        return True
+    return owner in household and (viewer is None or viewer in household)
 
 
 def in_household(agent: Mapping[str, Any], household: Optional[List[str]]) -> bool:
@@ -288,14 +302,15 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
         full = {"personal": {"path": f"/{person}/personal/", "label": f"{person.capitalize()}'s own calendar"},
                 **full}
     read = {}
-    if person:                                   # a person's agent sees the other people's calendars
+    viewer = person or (None if agent.get("role") == "household" else "")
+    if person:                                   # a person's agent sees the other household people's calendars
         for other in people:
-            if other != person:
+            if other != person and may_see(person, other, household):
                 read[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents or {})}
     for who, label in (cal.get("free_busy") or {}).items():
         if who not in people:
             raise CalendarError(f"agent {agent.get('name')}: free_busy {who!r} has no calendar account")
-        if who != person and who not in read:
+        if who != person and who not in read and may_see(viewer, who, household):
             busy[who] = {"paths": [f"/{who}/personal/"], "label": str(label)}
     return {"full": full, "read": read, "busy": busy}
 
@@ -323,7 +338,7 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
         full["other"] = {"path": OTHER_PATH, "label": "Other"}
         full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
     for other in people:
-        if other != name:
+        if other != name and may_see(name, other, household):
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
     return {"full": full, "read": {}, "busy": {}, "read_only": True}
 
@@ -332,7 +347,7 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
                      household: Optional[List[str]] = None) -> Dict[str, dict]:
     """What a person may change themselves on the Calendar screen (Greg, 30 Nov): their own calendar, the
     household's, and the own calendars of the other people in their household (Béré may write in Greg's).
-    Anyone outside their household stays read only. Their agent never gets this: an agent changes another
+    Someone outside the household gets their own calendar only. Their agent never gets this: an agent changes another
     person's calendar only by asking that person's agent through the noticeboard, who asks its person."""
     member = household is None or name in household
     full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
@@ -340,16 +355,10 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
         full["household"] = {"path": "/household/calendar/", "label": "Household"}
         full["other"] = {"path": OTHER_PATH, "label": "Other"}
         full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
-    read = {}
     for other in people:
-        if other == name:
-            continue
-        cal = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
-        if member and (household is None or other in household):
-            full[other] = cal
-        else:
-            read[other] = cal
-    return {"full": full, "read": read, "busy": {}}
+        if other != name and may_see(name, other, household):    # outside the household: nothing of anyone's
+            full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
+    return {"full": full, "read": {}, "busy": {}}
 
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
