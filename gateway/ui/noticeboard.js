@@ -217,7 +217,7 @@ const dayWord = (ts) => {
 const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', agents: 'Agent conversations', advisor: 'Claude Advisor',
   budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', sync: 'Sync' };
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-function feedRow(i, TYPES, onOpen) {
+function feedRow(i, TYPES, onOpen, opens = null) {
   // A message's title already says who wrote it, so its second line is just the words.
   const source = i.source || (i.kind === 'brain' ? `${i.who}'s brain` : i.kind === 'chat' ? '' : KIND_LABEL[i.kind] || '');
   const type = i.type || 'update';
@@ -239,10 +239,12 @@ function feedRow(i, TYPES, onOpen) {
       second ? h('span', { class: 'feed-text' }, second) : null,
       h('span', { class: 'feed-more' }, i.dayOnly || !i.ts ? null : h('span', { class: 'when' }, when(i.ts)), go)),
     i.fresh ? h('span', { class: 'visually-hidden feed-new' }, ' (new)') : null);
+  if (opens && opens.has(i.id)) { row.classList.add('open'); row.setAttribute('aria-expanded', 'true'); }     // still open after a refresh
   const toggle = (e) => {
     if (e.target.closest('a')) return;                    // the Open button goes on its own
     const open = row.classList.toggle('open');
     row.setAttribute('aria-expanded', String(open));
+    if (opens) { if (open) opens.add(i.id); else opens.delete(i.id); }
     if (row.classList.contains('fresh')) { row.classList.remove('fresh'); row.querySelector('.feed-new')?.remove(); onOpen(i); }
   };
   row.addEventListener('click', toggle);
@@ -258,7 +260,7 @@ const dayLabel = (ts) => {
   const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
   return days < 7 ? dayWord(ts) : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long' });
 };
-function logRow(m) {
+function logRow(m, opens = null) {
   const [label, tone] = outcome(m);
   const status = label.split(':')[0];
   const toggle = h('button', { type: 'button', class: 'req-toggle', 'aria-expanded': 'false', title: `Message ${m.id}` },
@@ -277,15 +279,48 @@ function logRow(m) {
     h('div', { class: 'req-body' }, h('span', { class: 'when' },
       new Date(m.ts * 1000).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }),
       m.status === 'open' && m.expires_at ? ` · expires ${when(m.expires_at).toLowerCase()}` : '')));
-  const setOpen = (v) => { el.classList.toggle('open', v); toggle.setAttribute('aria-expanded', String(v)); };
+  const setOpen = (v) => {
+    el.classList.toggle('open', v); toggle.setAttribute('aria-expanded', String(v));
+    if (opens) { if (v) opens.add(m.id); else opens.delete(m.id); }
+  };
+  if (opens && opens.has(m.id)) setOpen(true);                 // still open after a refresh
   toggle.addEventListener('click', () => setOpen(!el.classList.contains('open')));
   el.addEventListener('click', (e) => { if (!e.target.closest('button') && !el.classList.contains('open')) setOpen(true); });
   return el;
 }
 
+// Live feeds (Greg, 30 Nov): Notifications and Agent conversations refresh on their own, every 10 s while the page is
+// seen (paused while the tab is hidden, at once when it is back, and when a push arrives); what arrived since the last
+// look fades in, only that, and rows stay open or folded as they were. Nothing moves with reduced motion.
+const LIVE_MS = 10000;
+const still = () => document.documentElement.dataset.anim === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+function arrivals() {
+  let seen = null;                          // every id shown so far (none before the first drawing: it fades as a whole)
+  return (ids) => {
+    const before = seen;
+    seen = new Set([...(seen || []), ...ids]);
+    return (id) => !!before && !before.has(id) && !still();
+  };
+}
+function live(load) {
+  let timer = null;
+  const start = () => { if (!timer) timer = setInterval(load, LIVE_MS); };
+  const stop = () => { clearInterval(timer); timer = null; };
+  const onVis = () => { if (document.visibilityState === 'visible') { load(); start(); } else stop(); };
+  const onPush = (e) => { if (e.data && e.data.type === 'logos-push' && document.visibilityState === 'visible') load(); };
+  const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+  document.addEventListener('visibilitychange', onVis);
+  if (sw) sw.addEventListener('message', onPush);
+  if (document.visibilityState === 'visible') start();
+  return () => { stop(); document.removeEventListener('visibilitychange', onVis); if (sw) sw.removeEventListener('message', onPush); };
+}
+// An answer being typed is not wiped by a refresh: that one waits for the next.
+const typing = (box) => { const a = document.activeElement; return !!a && box.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !!a.value; };
+
 // The log's chips and days, shared by its own page and the column beside Notifications on a desktop (Greg, 30 Nov).
 function logList() {
-  let filter = null, log = null, shown = false;
+  let filter = null, log = null, shown = false, drawn = '';
+  const opens = new Set(), fresh = arrivals();
   const chips = h('div', { class: 'void-filters nb-filters', role: 'group', 'aria-label': 'Show one agent' });
   const list = h('div', { class: 'feed-days' }, loading('rows', 6));
   const error = h('div', { class: 'notice', hidden: true });
@@ -312,17 +347,22 @@ function logList() {
       groups[groups.length - 1][1].push(m);
     }
     if (!shown) { shown = true; reveal(list); }
+    const isNew = fresh(log.map((m) => m.id));
+    const row = (m) => { const el = logRow(m, opens); if (isNew(m.id)) el.classList.add('fade-up', 'nb-arrived'); return el; };
     list.replaceChildren(...(groups.length ? groups.map(([d, ms]) => h('section', { 'aria-label': d },
-      h('h2', { class: 'label' }, d), h('div', { class: 'cards' }, ...ms.map(logRow))))
+      h('h2', { class: 'label' }, d), h('div', { class: 'cards' }, ...ms.map(row))))
       : [none('No agent conversations yet.')]));
   }
   async function load() {
     try {
       const d = await getJSON('/api/v2/noticeboard');
       if (!list.isConnected) return;
+      const now = JSON.stringify(d.log || []);
+      error.hidden = true;
+      if (now === drawn) return;                          // nothing new: nothing redrawn
+      drawn = now;
       log = d.log || [];
       keep('nb-log', log);
-      error.hidden = true;
       draw();
     } catch (e) {
       error.hidden = false;
@@ -341,7 +381,7 @@ async function logView(root, state) {
   root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head, h('p', { class: 'when' }, LOG_INTRO), ...log.nodes));
   if (state) state.refresh = log.load;                    // pulling down (app.js)
   await log.load();
-  return null;
+  return live(log.load);
 }
 
 // A desktop: the whole log in a column right of the notifications, scrolling on its own (Greg, 30 Nov). A phone keeps the link.
@@ -358,8 +398,14 @@ export async function noticeboardView(root, rest, state) {
   const { feed, markRead, markAllRead, countNew, TYPES, urgent } = await import('./notify.js');
   const opened = new Set();                 // read during this visit (kept new-looking until the server agrees)
   const readOne = async (i) => { opened.add(i.id); await markRead(i); countNew().then(setBadge).catch(() => {}); };
-  const row = (i) => feedRow(opened.has(i.id) ? { ...i, fresh: false } : i, TYPES, readOne);
-  let alive = true, timer = null;
+  const opens = new Set(), fresh = arrivals();
+  let isNew = () => false, drawn = '';
+  const row = (i) => {
+    const el = feedRow(opened.has(i.id) ? { ...i, fresh: false } : i, TYPES, readOne, opens);
+    if (isNew(i.id)) el.classList.add('fade-up', 'nb-arrived');
+    return el;
+  };
+  let alive = true;
   const doing = {};             // request id -> message shown while the agent acts on an acceptance
   const waitingBox = h('div', { class: 'cards' });
   const needsBox = h('div', { class: 'feed needs' });
@@ -372,13 +418,17 @@ export async function noticeboardView(root, rest, state) {
   const days = h('div', { class: 'feed-days' }, loading('rows', 6));
   let shown = false;
   const error = h('div', { class: 'notice', hidden: true });
-  const card = (m) => requestCard(m, doing, () => load());
+  const card = (m) => { const el = requestCard(m, doing, () => load()); if (isNew(`w${m.id}`)) el.classList.add('fade-up', 'nb-arrived'); return el; };
 
-  // The last list seen is drawn at once, then the fresh one (Greg, 23 Nov); every 15 s after that.
+  // The last list seen is drawn at once, then the fresh one (Greg, 23 Nov); live after that (LIVE_MS).
   async function load() {
     try {
       const f = await feed();
       if (!alive) return;
+      const now = JSON.stringify([f.items, f.waiting]);
+      error.hidden = true;
+      if (now === drawn || typing(waitSec)) return;      // nothing new, or an answer is being typed: the next one
+      drawn = now;
       keep('feed', { items: f.items, waiting: f.waiting });
       draw(f);
     } catch (e) {
@@ -394,6 +444,7 @@ export async function noticeboardView(root, rest, state) {
       error.hidden = true;
       for (const id of Object.keys(doing)) if (!waiting.some((w) => String(w.id) === id)) delete doing[id];
       const needs = items.filter(urgent), rest = items.filter((i) => !urgent(i)).slice(0, 40);
+      isNew = fresh([...waiting.map((w) => `w${w.id}`), ...needs.map((i) => i.id), ...rest.map((i) => i.id)]);
       const toDo = waiting.length + needs.length;
       waitSec.hidden = !toDo;
       needsLabel.textContent = toDo ? `Needs you · ${toDo}` : 'Needs you';
@@ -435,6 +486,6 @@ export async function noticeboardView(root, rest, state) {
   const kept = peek('feed');
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();
-  timer = setInterval(() => { load(); if (col) col.load(); }, 15000);
-  return () => { alive = false; clearInterval(timer); wide.removeEventListener('change', place); };
+  const stop = live(() => { load(); if (col) col.load(); });
+  return () => { alive = false; stop(); wide.removeEventListener('change', place); };
 }
