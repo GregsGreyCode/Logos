@@ -312,6 +312,32 @@ table.plain td { vertical-align: top; }
 .upd-log-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 6px 8px; border-top: 1px solid var(--line); }
 .upd-log-bar .btn.small { margin-left: 0; }
 [data-look="hud"] .upd-status { background: transparent; border: 1px solid var(--line); }
+/* going back (30 Nov): "Go back" on an earlier version, or "Can't go back" with the reason under the row */
+.upd .upd-past.upd-backable .set-value { max-width: none; }
+.upd .upd-back, .upd .upd-noback { flex: none; margin-left: 8px; }
+.upd .upd-noback { color: var(--muted); gap: 6px; display: inline-flex; align-items: center; }
+.upd-lock { display: inline-grid; place-items: center; }
+.upd .upd-lock .icon { display: block; width: 15px; height: 15px; }
+.upd-why { margin: 0 0 6px; padding: 0 12px 0 48px; overflow-wrap: anywhere; }
+.upd-why-more { display: block; }
+.upd-prev { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px; }
+.upd-prev > .when { flex: 1; min-width: 0; }
+.upd-prev .upd-back, .upd-prev .upd-noback { margin-left: 0; }
+.upd-prev .upd-why { flex: 1 0 100%; padding: 0; }
+.upd-back-panel ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.upd-sheet { display: flex; flex-direction: column; gap: 10px; }
+.upd-sheet-head { font-weight: 600; }
+.upd-back-panel ul.upd-sheet-restarts { list-style: none; padding: 0; }
+.upd-sheet-restarts li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.upd-sheet-msg:empty { display: none; }
+/* on a phone the row keeps one line: the version it installed only, and "Can't go back" as its lock */
+@media (max-width: 560px) {
+  .upd .upd-backable .upd-from { display: none; }
+  .upd .upd-backable .set-name { white-space: nowrap; }
+  .upd .upd-past .upd-noback-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .upd .upd-past .upd-noback { min-width: var(--ctl-sm); padding: 0; justify-content: center; }
+  .upd-why { padding-left: 12px; }
+}
 ul.plain { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
 ul.plain code { color: var(--muted); }
 

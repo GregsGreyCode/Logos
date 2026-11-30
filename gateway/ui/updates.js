@@ -3,7 +3,7 @@
 // while it restarts this dashboard; this screen keeps asking how it is going.
 // Laid out like the rest of Settings (F45; Greg, 30 Nov: "the update section looks awful"): one status line
 // with one button, then small lists — what is new, what will restart, the steps, the last update, recent ones.
-import { h, api, getJSON, icon, ICONS } from './util.js';
+import { h, api, getJSON, icon, ICONS, dialog } from './util.js';
 
 // A time from the server, whatever its shape: epoch seconds, epoch milliseconds or ISO text (the test
 // fixture had seconds, read as milliseconds: "21 Jan 1970").
@@ -131,6 +131,66 @@ export async function updatesView(root, _args, state, embedded = false) {
     refresh(false);
   });
 
+  // Going back (Greg, 30 Nov): "Go back" on an earlier version; never past a bigger change (a migration, a new
+  // data format: gateway/rollback_guard.py). Then, in its place, "Can't go back" with the reason on hover, and
+  // on a tap under the row. Returns [control, reason line] (either may be '').
+  function backControl(opt, sha, label) {
+    if (!opt) return ['', ''];
+    if (opt.ok) {
+      return [h('button', { type: 'button', class: 'btn quiet small upd-back', disabled: busy || null,
+        title: `Go back to version ${short(sha)}`, 'aria-label': `${label} (${short(sha)})`,
+        onclick: () => confirmBack(sha) }, label), ''];
+    }
+    const why = opt.reason || "Can't go back past a bigger change.";
+    const more = (opt.reasons || []).slice(1);
+    const whyLine = h('p', { class: 'when upd-why', hidden: true }, why, ...more.map((m) => h('span', { class: 'upd-why-more' }, m)));
+    const btn = h('button', { type: 'button', class: 'btn quiet small upd-noback', title: [why, ...more].join('\n'),
+      'aria-expanded': 'false', onclick: () => {
+        whyLine.hidden = !whyLine.hidden; btn.setAttribute('aria-expanded', String(!whyLine.hidden));
+      } }, h('span', { class: 'upd-lock', 'aria-hidden': 'true' }, icon(ICONS.lock)), h('span', { class: 'upd-noback-text' }, "Can't go back"));
+    return [btn, whyLine];
+  }
+
+  // The confirm sheet: what going back undoes and exactly what restarts, from logos-deploy's own plan.
+  function confirmBack(sha) {
+    const body = h('div', { class: 'upd-sheet' }, h('p', { class: 'when' }, 'Checking what would change…'));
+    const msg = h('p', { class: 'when upd-sheet-msg', role: 'status' });
+    const go = h('button', { type: 'submit', class: 'btn', disabled: true }, 'Go back');
+    let plan = null;
+    const d = dialog({ label: `Go back to ${short(sha)}`, form: true, cls: 'upd-back-panel', onsubmit: async (e) => {
+      e.preventDefault();
+      if (!plan) return;
+      go.disabled = true; msg.textContent = 'Starting…';
+      const r = await api('/api/v2/updates', { method: 'POST', body: { to: plan.after } }).catch(() => null);
+      const out = r ? await r.json().catch(() => ({})) : {};
+      if (!r || !r.ok) { msg.textContent = out.error || 'Could not go back.'; go.disabled = false; return; }
+      d.close();
+      refresh(false);
+    } },
+    h('h2', {}, `Go back to version ${short(sha)}?`), body, msg,
+    h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => d.close() }, 'Cancel')));
+    getJSON(`/api/v2/updates/back?to=${encodeURIComponent(sha)}`).then((p) => {
+      if (p.refused) { body.replaceChildren(h('p', { class: 'notice upd-refused' }, p.refused)); go.hidden = true; return; }
+      plan = p;
+      const commits = p.commits || [];
+      const undo = commits.slice(0, 5).map((c) => h('li', {}, c.title || c.subject || ''));
+      if (commits.length > 5) undo.push(h('li', { class: 'when' }, `and ${commits.length - 5} more`));
+      const pp = p.plan || {};
+      const restarts = [];
+      if (pp.dashboard) restarts.push(['The dashboard', 'a few seconds']);
+      if (pp.image) restarts.push(['The agent image is rebuilt', 'several minutes']);
+      if (pp.package) restarts.push(['Logos itself is reinstalled', 'a minute or so']);
+      for (const a of pp.agents || []) restarts.push([names[a] || a, 'about a minute without replies']);
+      body.replaceChildren(
+        h('p', {}, `This takes off ${plural(commits.length, 'change')}, newest first:`),
+        h('ul', { class: 'upd-undo' }, ...undo),
+        h('p', { class: 'upd-sheet-head' }, restarts.length ? 'What restarts:' : 'Nothing restarts; only background services that changed are updated.'),
+        restarts.length ? h('ul', { class: 'upd-sheet-restarts' }, ...restarts.map(([n, v]) => h('li', {}, h('span', {}, n), h('span', { class: 'when' }, v)))) : '',
+        h('p', { class: 'when' }, 'Brains, memory and Matrix logins are kept. The next "Update now" brings these changes back.'));
+      go.disabled = false;
+    }).catch(() => { body.replaceChildren(h('p', { class: 'notice' }, 'Could not check that version. Try again in a moment.')); go.hidden = true; });
+  }
+
   function version(d) {
     const v = state.me.version || {};
     const commit = v.commit || short((d.plan || {}).before || (d.status || {}).after);
@@ -162,12 +222,19 @@ export async function updatesView(root, _args, state, embedded = false) {
     } else {
       title = 'Up to date'; sub = version(d); btn = checkAgain();
     }
+    // After an update with problems: back to what ran before it (when that is allowed), under the status line.
+    let backRow = '';
+    if (!d.running && (s.state === 'problems' || s.state === 'failed') && s.before && (d.back || {})[s.before]) {
+      const [ctrl, why] = backControl(d.back[s.before], s.before, 'Go back to the previous version');
+      backRow = h('div', { class: 'upd-prev' }, h('span', { class: 'when' }, `Before it: ${short(s.before)}`), ctrl, why);
+    }
     top.className = `upd-top ${kind}`;
     top.replaceChildren(
       h('div', { class: 'upd-status' },
         kind === 'busy' ? h('span', { class: 'upd-spin', 'aria-hidden': 'true' }) : dot(kind),
         h('div', { class: 'upd-status-text' }, h('strong', {}, title), sub ? h('span', { class: 'when' }, sub) : ''),
         btn || ''),
+      backRow,
       p && p.refused && !d.running ? h('p', { class: 'notice upd-refused' }, p.refused) : '',
       note);
   }
@@ -236,11 +303,15 @@ export async function updatesView(root, _args, state, embedded = false) {
     // Only worth a list when there is more than the last update above.
     histBox.hidden = rows.length < 2;
     if (histBox.hidden) { histBox.replaceChildren(); return; }
-    histBox.replaceChildren(...group('Recent updates', rows.map((x) => {
+    const back = d.running ? {} : (d.back || {});
+    histBox.replaceChildren(...group('Recent updates', rows.flatMap((x) => {
       const [, kind] = RESULT[x.state] || ['', 'unknown'];
       const at = x.finished || x.started;
-      return line({ mark: dot(kind), name: absolute(at), value: `${short(x.before)} → ${short(x.after)}`,
+      const row = line({ mark: dot(kind), name: absolute(at), value: [h('span', { class: 'upd-from' }, `${short(x.before)} → `), short(x.after)],
         title: x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded', cls: 'upd-past' });
+      const [ctrl, why] = backControl(back[x.after], x.after, 'Go back');
+      if (ctrl) { row.classList.add('upd-backable'); row.append(ctrl); }
+      return why ? [row, why] : [row];
     })));
   }
 
@@ -263,6 +334,7 @@ export async function updatesView(root, _args, state, embedded = false) {
     busy = false;
     // A progress poll does not check; keep what the last check said so the page does not jump.
     if (!check && !d.plan && last && last.plan && !d.running) d.plan = last.plan;
+    if (!check && !d.back && last && last.back && !d.running) d.back = last.back;
     render(d);
     if (d.running) { wasRunning = true; timer = setTimeout(() => refresh(false), 2000); }
     else if (wasRunning) { wasRunning = false; refresh(true, true); }   // finished: show what is left
