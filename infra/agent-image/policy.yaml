@@ -198,7 +198,8 @@ network_policies:
 
   changes:                         # the daily changes (story DC1): recent merged PRs and commits of
                                    # Logos and homelab-infra, from the web reader (which asks GitHub).
-                                   # Only GET /changes/<repo>/<days>; no search. Removed for agents
+                                   # Only GET /changes/<repo>/<days>, and POST /changelog (the day's
+                                   # post, kept in Docmost by the reader); no search. Removed for agents
                                    # without `changes: {enabled: true}`.
     endpoints:
       - host: 192.0.2.1
@@ -208,6 +209,7 @@ network_policies:
         allowed_ips: [192.0.2.1/32]
         rules:
           - allow: {method: GET, path: "/changes/**"}
+          - allow: {method: POST, path: /changelog}
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

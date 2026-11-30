@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""The changelog kept for good (docs/daily-changes.md, "Kept for good"): fill it from GitHub history.
+
+Usage:
+  scripts/logos-changelog backfill                  the whole history of Logos and the homelab
+  scripts/logos-changelog backfill --days 60        only the last 60 days
+  scripts/logos-changelog backfill --dry-run        print the days, write nothing
+  scripts/logos-changelog backfill --only brain     (or --only docmost) write one of the two
+  scripts/logos-changelog backfill --replace        also replace days the daily post already kept
+  scripts/logos-changelog backfill --fresh          ask GitHub again (not the pages of a stopped run)
+
+Writes the household agent's brain (changelog/YYYY-MM.md) and the Docmost "Changelog" page. Safe to
+run again: each day replaces its own section. See gateway/changelog_backfill.py.
+"""
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("logos_changelog_backfill", REPO / "gateway" / "changelog_backfill.py")
+mod = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = mod
+spec.loader.exec_module(mod)
+sys.exit(mod.main())

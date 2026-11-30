@@ -192,6 +192,7 @@ network_policies:
         allowed_ips: [192.0.2.1/32]
         rules:
           - allow: {method: GET, path: "/changes/**"}
+          - allow: {method: POST, path: /changelog}
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

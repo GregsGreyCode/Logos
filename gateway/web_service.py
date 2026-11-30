@@ -50,6 +50,12 @@ never a paid model). When the model server is off it says so; search still works
 agents that search get it; the household agent never does (decided 30 Nov), refused here as well
 as in its sandbox rule. The address passes the privacy filter first, like a search.
 
+And the changelog kept for good: ``POST /changelog`` on the REST port, with a changes token only,
+takes the household agent's daily posts (``{"days": [{"date", "text"}]}``) and puts each day on the
+"Changelog" page in Docmost (``changelog_book.py``, mounted next to this file), replacing that day's
+section if it is there. The page id comes from ``DOCMOST_CHANGELOG_PAGE``, or is found or made next
+to the backlog page and remembered in ``WEB_CHANGELOG_STATE``. The Docmost login stays here.
+
 Stdlib only. Config (JSON, from ``WEB_CONFIG``):
 ``{"searxng": url, "agents": {name: {"token"}}, "names": [...], "capital_only": [...],
 "weather": {"lat": 51.5, "lon": -0.1}, "country": "GB", "changes": {"agents": {name: {"token"}}, "repos": {...}}}``
@@ -96,6 +102,7 @@ GITHUB_API = "https://api.github.com"
 CHANGES_TTL = 600                     # ask GitHub at most every ten minutes per repo and period
 MAX_DAYS = 14
 MAX_PAGES = 5                         # 100 items a page
+MAX_CHANGELOG_BODY = 200_000          # POST /changelog: at most 14 days of posts
 # WMO weather codes (what Open-Meteo returns) in plain words.
 WEATHER_WORDS = {0: "clear sky", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "freezing fog",
                  51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 56: "freezing drizzle", 57: "freezing drizzle",
@@ -386,6 +393,8 @@ class Service:
         self.changes_agents: Dict[str, Dict[str, Any]] = {}
         self.requests: Optional[Requests] = None            # set from the config's "requests" and WEB_DOCMOST
         self.docs: Optional[Docs] = None                    # set from the config's "docs" and WEB_DOCMOST
+        self.changelog: Any = None                          # changelog_book.DocmostBook, from the config's "changelog"
+        self._changelog_lock = threading.Lock()
         self.pages: Optional[Pages] = None                  # set from the config's "pages" (story W2)
         self.never_pages: set = set()                       # agents that never read pages: the household agent
         # Names the agents added: one per line, "name<TAB>agent<TAB>when", kept in the reader's own volume.
@@ -548,6 +557,37 @@ class Service:
         if "commits" in out:
             brief["commits"] = [{k: c[k] for k in ("title", "date", "author", "live") if k in c} for c in out["commits"]]
         return brief
+
+    def read_changelog_too(self) -> None:
+        """The Changelog page (and its month pages) among the docs the agents can search and read."""
+        page = getattr(self.changelog, "page", "") if self.changelog else ""
+        if self.docs is not None and page and page not in self.docs.roots:
+            self.docs.roots.append(page)
+            self.docs._pages = (0.0, {})
+
+    def keep_changelog(self, agent: str, body: Any, today: Any = None) -> Dict[str, Any]:
+        """``POST /changelog``: put the household agent's daily posts on the Docmost "Changelog" page."""
+        import datetime as _dt
+        book = changelog_book()
+        days = body.get("days") if isinstance(body, dict) else None
+        if not isinstance(days, list) or not 1 <= len(days) <= MAX_DAYS:
+            raise Refused(f"days is a list of 1 to {MAX_DAYS} days.")
+        put = {}
+        for d in days:
+            try:
+                day = _dt.date.fromisoformat(str((d or {}).get("date")))
+            except (TypeError, ValueError, AttributeError):
+                raise Refused("each day has a date, YYYY-MM-DD.")
+            text = book.clean_post((d or {}).get("text"))
+            if text:
+                put[day] = text
+        if not put:
+            return {"saved": [], "pages": []}
+        with self._changelog_lock:
+            written = self.changelog.put(put, today)
+        self.read_changelog_too()
+        self.log(f"{agent} changelog: {len(put)} days, {', '.join(written) or 'nothing new'}")
+        return {"saved": sorted(d.isoformat() for d in put), "pages": written}
 
     def read_page(self, agent: str, url: Any, question: Any) -> Dict[str, Any]:
         """Story W2: the local model answers a question from one page. Only agents that search (a web token),
@@ -749,6 +789,42 @@ class Changes:
         self.log(f"{agent} changes {name}/{days}: {len(out['prs'])} PRs"
                  + (f", {len(out['commits'])} commits" if "commits" in out else ""))
         return out
+
+
+def changelog_book() -> Any:
+    """``changelog_book.py``: next to this file in the reader's container, in infra/agent-jobs in the repo."""
+    try:
+        import changelog_book as book                   # type: ignore
+        return book
+    except ImportError:
+        import importlib.util
+        import sys
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "infra", "agent-jobs", "changelog_book.py")
+        spec = importlib.util.spec_from_file_location("changelog_book", path)
+        book = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(book)                   # type: ignore
+        sys.modules["changelog_book"] = book
+        return book
+
+
+def changelog_page_store(path: Optional[str]) -> Tuple[str, Callable[[str], None]]:
+    """(the remembered Changelog page id, a function that remembers a new one) in the reader's own volume."""
+    page = ""
+    if path:
+        try:
+            page = str(json.load(open(path)).get("page") or "")
+        except Exception:
+            page = ""
+
+    def remember(pid: str) -> None:
+        if not path:
+            return
+        try:
+            with open(path, "w") as f:
+                json.dump({"page": pid}, f)
+        except OSError:
+            pass
+    return page, remember
 
 
 # ── feature requests into Docmost (story FR1) ──────────────────────────────
@@ -1773,6 +1849,31 @@ def make_weather_handler(svc: Service):
                 return self._send(503, {"error": "no forecast available"})
             return self._send(200, {"today": line})
 
+        def do_POST(self):
+            auth = self.headers.get("Authorization", "")
+            token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            if self.path != "/changelog":
+                return self._send(404, {"error": "not found"})
+            agent = svc.agent_for_token(token, svc.changes_agents)
+            if agent is None:
+                return self._send(401, {"error": "unknown or missing token"})
+            if svc.changelog is None:
+                return self._send(503, {"error": "no Docmost changelog on this machine"})
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = 0
+            if not 0 < size <= MAX_CHANGELOG_BODY:
+                return self._send(413, {"error": "too big"})
+            try:
+                body = json.loads(self.rfile.read(size) or b"{}")
+                return self._send(200, svc.keep_changelog(agent, body))
+            except Refused as e:
+                return self._send(400, {"error": str(e)})
+            except Exception as e:                       # never leak a traceback
+                svc.log(f"{agent} changelog FAILED: {type(e).__name__}")
+                return self._send(502, {"error": "Docmost did not take it just now"})
+
     return WeatherHandler
 
 
@@ -1794,7 +1895,8 @@ def main() -> None:
     requests = config.get("requests") or {}
     docs = config.get("docs") or {}
     docmost_file = os.environ.get("WEB_DOCMOST")
-    if (requests or docs) and docmost_file and os.path.exists(docmost_file):
+    changelog = config.get("changelog") or {}
+    if (requests or docs or changelog) and docmost_file and os.path.exists(docmost_file):
         login = dict(l.strip().split("=", 1) for l in open(docmost_file) if "=" in l and not l.startswith("#"))
         if login.get("DOCMOST_EMAIL") and login.get("DOCMOST_PASSWORD"):
             if requests:
@@ -1803,6 +1905,13 @@ def main() -> None:
             if docs.get("roots"):
                 svc.docs = Docs(Docmost(docs["url"], "", login["DOCMOST_EMAIL"], login["DOCMOST_PASSWORD"]),
                                 list(docs["roots"]), log=svc.log)
+            if changelog.get("url") and (changelog.get("page") or changelog.get("beside")):
+                remembered, remember = changelog_page_store(os.environ.get("WEB_CHANGELOG_STATE"))
+                svc.changelog = changelog_book().DocmostBook(
+                    Docmost(changelog["url"], "", login["DOCMOST_EMAIL"], login["DOCMOST_PASSWORD"]),
+                    page=str(changelog.get("page") or remembered), beside=str(changelog.get("beside") or ""),
+                    keep_days=int(changelog.get("keep_days") or 120), remember=remember, log=svc.log)
+                svc.read_changelog_too()
     pages = config.get("pages")
     if isinstance(pages, dict):
         svc.pages = Pages(str(pages.get("model_url") or ""), str(pages.get("model") or ""), log=svc.log)
@@ -1817,6 +1926,7 @@ def main() -> None:
           f"({svc.added} added by agents), MCP on :{port}, weather {'on' if svc.place else 'off'}, "
           f"changes {'on for ' + ', '.join(sorted(svc.changes_agents)) if svc.changes else 'off'}, "
           f"requests {'on' if svc.requests else 'off'}, docs {'on' if svc.docs else 'off'}, "
+          f"changelog {'on' if svc.changelog else 'off'}, "
           f"pages {'off' if not svc.pages else 'on, summaries ' + ('on' if svc.pages.model else 'off')}", flush=True)
     server.serve_forever()
 

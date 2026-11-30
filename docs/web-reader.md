@@ -113,6 +113,13 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   - At most 20 requests per agent a day; a request that looks like it holds a key is refused.
     The agents' instructions are in `souls/_shared/requests.md`.
 
+- **Changelog (kept for good):** `POST /changelog` on the REST port, with the household agent's
+  changes token only (sandbox rule `changes`), puts each day's "What changed today" post on the
+  Docmost page "Changelog" (older months on child pages), with the same `Logos` login. Optional
+  `DOCMOST_CHANGELOG_PAGE` in `~/.config/logos/docmost`; without it the page is found or made next
+  to `DOCMOST_BACKLOG_PAGE` (else the requests page) and its id is kept in the reader's names
+  volume. The page is also added to the readable docs. See `docs/daily-changes.md`.
+
 - **Homelab docs (story DM1):** `search_docs` (key words), `read_doc` (page id or exact title,
   long pages in parts of about 6,000 characters, part 1 with the headings) and `list_docs` read
   the Docmost pages under `DOCMOST_READ_ROOTS` (page ids in `~/.config/logos/docmost`,

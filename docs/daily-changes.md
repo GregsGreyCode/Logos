@@ -31,3 +31,45 @@ answers in that chat from the same list (1 to 14 days; titles, live marks and sh
 descriptions). The household agent gets it next to `file_request`, still with no search.
 Instructions in `souls/_shared/changes.md`.
 
+
+## Kept for good
+
+The daily post is also kept, so "when did we add vault search?" still has an answer after the
+14 days `recent_changes` covers. One section a day (`## Monday 30 November 2026`), newest first,
+with the post's text (the Logos and Homelab bullets). Only the daily post: the model's when it went
+out, else the plain list `changes-check` sent instead, never both. Weekly roll-ups are not kept
+(they repeat the days). Writing a day again replaces its section; it is never added twice.
+
+- **The household brain:** `changelog/YYYY-MM.md`, one file a month, and `topics/changelog.md`
+  pointing to them (so the brain index lists it). Any agent that searches the household brain
+  finds the day. Written in the sandbox by `changes_check.py` at 16:20.
+- **Docmost:** the page "Changelog" (the last 120 days) and, under it, one page a month for older
+  days ("Changelog 2026-07"), listed at the bottom of the main page. Written by the web reader,
+  which holds the Docmost login: `changes-check` hands it the day with `POST /changelog` (its
+  changes token; the sandbox never has the Docmost login). Set `DOCMOST_CHANGELOG_PAGE` in
+  `~/.config/logos/docmost` to choose the page; without it the reader finds or makes "Changelog"
+  next to `DOCMOST_BACKLOG_PAGE` (else next to the requests page) and remembers its id in its own
+  volume. The reader also adds the page to the docs the agents can read (`search_docs`,
+  `read_doc`), so every agent, not only the household one, can look a change up there.
+- **A day missed** (the machine was off at 16:20): the next run fills in any day of the last week
+  that is not kept yet, from that day's model post if there was one, else the plain list. A day
+  the reader could not take is handed to it again the next day.
+- Code: `infra/agent-jobs/changelog_book.py` (the sections, the month files, the Docmost pages).
+
+### Filling it from history (once)
+
+```
+scripts/logos-changelog backfill --dry-run     # look first
+scripts/logos-changelog backfill               # the whole history of both repositories
+scripts/logos-changelog backfill --days 60     # or only the last 60 days
+```
+
+Run on the Logos machine, after `up` (so the reader and the household agent have the new code).
+It walks Logos `v2` (its first-parent history, back to the first commit) and homelab-infra `main`
+with the read-only GitHub token, one line per change in the plain wording (`clean_title`), a
+merged pull request as one line, other merge commits left out, a day's app updates as one line
+("App updates: Jellyfin 10.10.4, Immich 2.3.1"), "(not live yet)" only where the machine can tell.
+Days are cut in the household agent's time zone. Days the daily post already kept are left alone
+(`--replace` to overwrite). It prints its progress, waits out GitHub's rate limit, and keeps the
+GitHub pages it read in `~/.cache/logos/changelog-backfill/<today>/`, so a run that stopped starts
+again cheaply. Re-running is safe.
