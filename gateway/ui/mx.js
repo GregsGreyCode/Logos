@@ -6,7 +6,7 @@
 // The session is kept per dashboard account: a browser only ever uses the Matrix session of whoever
 // is signed in to the dashboard (owner, from /api/v2/me), never one a previous person left behind.
 import * as reach from './reach.js';
-import { wouldLose } from './util.js';
+import { wouldLose, reloadFor } from './util.js';
 
 const LEGACY = 'logos-mx-session';
 let owner = null;
@@ -99,25 +99,30 @@ export async function get() {
 // A sync that stopped by itself (23 Nov: after a dashboard restart the library caught up once, then
 // never asked again, so Greg's message stayed "sending…" and the reply never showed). While the app
 // is on screen, a working sync finishes at least every 30 s. Stalled for 75 s: ask the library to
-// retry now. Still stalled 75 s later: reload the page (a restart of the client itself would stop its
-// encryption), unless something is being typed, or the server is out of reach (reach.js says so).
+// retry now, and again every 75 s. Still stalled three times that after the first ask (about five minutes in
+// all; Greg, 30 Nov: it reloaded too often at two and a half): reload the page (a restart of the client itself
+// would stop its encryption), unless something is being typed, or the server is out of reach (reach.js says so).
 export const SYNC_STALL_MS = 75000;
+export const STALL_RELOAD_AFTER = 3;        // asks (75 s apart) before the page starts over
 export const PUSH_WAIT_MS = 20000;
 let news = Date.now();                      // when the chat last received anything at all
 let watched = null;                         // the client being watched, for pushed()
 export function watch(c, m) {
-  let lastSync = Date.now(), visibleSince = Date.now(), nudged = 0;
+  let lastSync = Date.now(), visibleSince = Date.now(), nudged = 0, asked = 0;
   watched = c;
   const OK = new Set(['PREPARED', 'SYNCING', 'CATCHUP']);
-  c.on(m.ClientEvent.Sync, (state) => { if (OK.has(String(state))) { lastSync = Date.now(); nudged = 0; } });
+  c.on(m.ClientEvent.Sync, (state) => { if (OK.has(String(state))) { lastSync = Date.now(); nudged = 0; asked = 0; } });
   if (m.RoomEvent && m.RoomEvent.Timeline) c.on(m.RoomEvent.Timeline, () => { news = Date.now(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') visibleSince = Date.now(); });
   setInterval(() => {
     if (document.visibilityState !== 'visible' || reach.isDown() || (client && client !== c)) return;
     const stalled = Date.now() - Math.max(lastSync, visibleSince);
     if (stalled < SYNC_STALL_MS) return;
-    if (!nudged) { nudged = Date.now(); dropSyncs(); try { c.retryImmediately(); } catch (e) { /* reloaded below if it stays stuck */ } return; }
-    if (Date.now() - nudged >= SYNC_STALL_MS && !wouldLose()) location.reload();
+    const ask = () => { asked += 1; dropSyncs(); try { c.retryImmediately(); } catch (e) { /* reloaded below if it stays stuck */ } };
+    if (!nudged) { nudged = Date.now(); ask(); return; }
+    const since = Date.now() - nudged;
+    if (since >= STALL_RELOAD_AFTER * SYNC_STALL_MS) { if (!wouldLose()) reloadFor('chat-stall'); return; }
+    if (since >= asked * SYNC_STALL_MS) ask();
   }, 15000);
 }
 
@@ -131,7 +136,7 @@ export function pushed(wait = PUSH_WAIT_MS) {
     if (news >= at || !watched || document.visibilityState !== 'visible') return;
     dropSyncs();                                // a poll still waiting is probably on a dead connection
     try { watched.retryImmediately(); } catch (e) { /* the reload below covers it */ }
-    setTimeout(() => { if (news < at && !wouldLose() && document.visibilityState === 'visible') location.reload(); }, wait);
+    setTimeout(() => { if (news < at && !wouldLose() && document.visibilityState === 'visible') reloadFor('chat-push'); }, wait);
   }, wait);
 }
 

@@ -16,7 +16,7 @@ import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS } from './phone-layo
 import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
-import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, leaveSubpage } from './util.js';
+import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, leaveSubpage, reloadFor, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -263,7 +263,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) push.worker().catch(
 // Out of reach on opening (reach.js shows why): wait, and start over once the server answers.
 state.me = await getJSON('/api/v2/me').catch((e) => {
   if (e.status) throw e;
-  reach.onBack(() => location.reload());
+  reach.onBack(() => reloadFor('back-online'));
   return new Promise(() => {});
 });
 // Back after being out of reach: draw the screen again with fresh data (a chat keeps itself current,
@@ -278,16 +278,33 @@ mx.bind(state.me.matrix_id);
 // a phone still had the old chat, without the fixes made since). So when the app comes back to the screen,
 // and every ten minutes, it asks which Logos the server runs; if that is not the one it loaded, it starts
 // over, unless something would be lost (typing, a photo waiting, a message not sent): then it waits.
+// Greg, 30 Nov ("a refresh every so often"): a page you are looking at is not started over under you. Coming back to
+// Logos after a minute or more away, it starts over quietly; while you are on it, a small bar offers Reload instead.
 const loadedCommit = (state.me.version || {}).commit || '';
-let updating = false;
-const upToDate = async () => {
+const AWAY_MS = 60000;
+let updating = false, hiddenAt = 0, updateBar = null;
+const showUpdateBar = () => {
+  if (updateBar) return;
+  updateBar = h('div', { class: 'reach-bar update-bar', role: 'status' },
+    h('span', {}, h('strong', {}, 'Logos has been updated.'), ' Reload to get the new version.'),
+    h('button', { type: 'button', class: 'reach-again', onclick: () => { updating = true; reloadFor('update-tap'); } }, 'Reload'),
+    h('button', { type: 'button', class: 'reach-again quiet', 'aria-label': 'Later', title: 'Later', onclick: () => { updateBar.hidden = true; } }, '✕'));
+  document.body.append(updateBar);
+};
+const upToDate = async (returning = false) => {
   if (updating || !loadedCommit || document.visibilityState !== 'visible') return;
   let now = '';
   try { now = ((await getJSON('/api/v2/me')).version || {}).commit || ''; } catch (e) { return; }
-  if (now && now !== loadedCommit && !wouldLose()) { updating = true; location.reload(); }
+  if (!now || now === loadedCommit) return;
+  if (returning && !wouldLose()) { updating = true; reloadFor('update'); } else showUpdateBar();
 };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') upToDate(); });
-setInterval(upToDate, 10 * 60000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  upToDate(!!hiddenAt && Date.now() - hiddenAt >= AWAY_MS);
+});
+setInterval(() => upToDate(false), 10 * 60000);
+// After a reload the page made by itself, say why once, so the request log shows which kind it was.
+{ const why = reloadedBecause(); if (why) fetch(`/api/v2/me?reloaded=${why}`, { credentials: 'same-origin' }).catch(() => {}); }
 // Phone alerts that Chrome quietly swapped out are signed up again (push.js heal).
 const healPush = () => push.heal().catch(() => {});
 setTimeout(healPush, 3000);

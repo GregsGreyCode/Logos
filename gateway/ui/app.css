@@ -2387,6 +2387,11 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 .reach-again:disabled { opacity: .6; cursor: default; }
 @keyframes reach-in { from { opacity: 0; transform: translate(-50%, -6px); } }
 @media (prefers-reduced-motion: reduce) { .reach-bar { animation: none; } }
+/* A newer Logos while you are on the page (app.js upToDate): a calm note with Reload, not a warning. */
+.update-bar { background: linear-gradient(var(--surface), var(--surface)), var(--ground); color: var(--ink);
+  border-color: var(--line); }
+.update-bar .reach-again { border-color: var(--line); color: var(--ink); }
+.update-bar .reach-again.quiet { border: 0; padding: 0 8px; color: var(--muted); }
 
 /* Settings as a list (F45, Greg 23 Nov: like Element X). Grouped rows with an icon and what each is
    set to; a phone opens a row as its own page with a back arrow, a wider screen keeps the list on

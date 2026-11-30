@@ -39,14 +39,17 @@ await page.close();
 
 page = await setup();
 let loads = 0; page.on('load', () => { loads += 1; });
-await page.clock.runFor(75000 * 2 + 45000);
+await page.clock.runFor(75000 * 3 + 45000);
+await page.waitForTimeout(500);
+ok(loads === 0 && (await w(page)).retries === 3, 'still stuck: asked again every 75 s, no reload yet (Greg, 30 Nov: fewer reloads)');
+await page.clock.runFor(75000 + 30000);
 await page.waitForTimeout(1500);
-ok(loads >= 1, 'still stuck after the retry: the page reloads, and syncs from scratch');
+ok(loads >= 1, 'stuck about five minutes: the page reloads, and syncs from scratch');
 await page.close();
 
 page = await setup('half a message');
-await page.clock.runFor(75000 * 2 + 45000);
-ok((await w(page)).retries === 1 && page.url().includes('#/home'), 'still stuck while typing: no reload that would lose it');
+await page.clock.runFor(75000 * 5 + 45000);
+ok((await w(page)).retries === 3 && page.url().includes('#/home'), 'still stuck while typing: no reload that would lose it');
 await page.close();
 // An alert arrives for a message the chat does not show (Béré, 23 Nov): ask again after 20 s, start over 20 s later.
 page = await setup();

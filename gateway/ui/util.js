@@ -156,6 +156,22 @@ function csrf() {
 
 // Whether the page may reload itself now without losing anything: nothing typed, no photo waiting, no
 // message that has not gone (the Matrix library does not keep those across a reload).
+// Every reload the page makes by itself goes through here (Greg, 30 Nov: "logos in prod has a refresh every so often"):
+// the reason is kept for a moment, and the next page tells the server once (reloadedBecause), so the dashboard's
+// request log says which kind it was: update, chat-stall, chat-push or back-online.
+const RELOAD_KEY = 'logos-reloaded';
+export function reloadFor(reason) {
+  try { localStorage.setItem(RELOAD_KEY, JSON.stringify({ reason, at: Date.now() })); } catch (e) { /* private mode */ }
+  location.reload();
+}
+export function reloadedBecause() {
+  try {
+    const r = JSON.parse(localStorage.getItem(RELOAD_KEY) || 'null');
+    localStorage.removeItem(RELOAD_KEY);
+    return r && Date.now() - r.at < 120000 ? String(r.reason).replace(/[^a-z-]/g, '') : '';
+  } catch (e) { return ''; }
+}
+
 export function wouldLose() {
   const typed = [...document.querySelectorAll('textarea, input[type="text"], input[type="search"]')].some((el) => el.value && el.value.trim());
   return typed || !!document.querySelector('.mx-pending-item, .msg.failed, .ask-layer, .w-setup');
