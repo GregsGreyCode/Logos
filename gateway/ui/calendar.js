@@ -300,11 +300,66 @@ export async function calendarView(root, rest, state) {
   const todayBtn = h('button', { type: 'button', class: 'btn quiet small cal-today' }, 'Today');
   let slide = 0;                        // the week just stepped to slides in from this side (-1 left, 1 right)
   const wheel = { dx: 0, idle: 0, rest: 0 };   // a trackpad's sideways swipe over the week
-  const goTo = h('input', { type: 'date', class: 'cal-goto', 'aria-label': 'Go to a date', tabindex: '-1', value: day });
-  const titleBtn = h('button', { type: 'button', class: 'cal-title-btn', title: 'Go to a date', 'aria-haspopup': 'dialog' }, titleText,
-    icon(['M6 9l6 6 6-6']));
-  titleBtn.addEventListener('click', () => { try { goTo.showPicker(); } catch (e) { goTo.focus(); goTo.click(); } });
-  const title = h('h2', { class: 'cal-title' }, titleBtn, goTo);
+  // Go to a date: Logos's own picker, centred under the month's name and kept on the screen (Greg, 30 Nov: the
+  // browser's own one opened off to the left). The month view picks a month (a year at a time); the others a day.
+  const titleBtn = h('button', { type: 'button', class: 'cal-title-btn', title: 'Go to a date', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
+    titleText, icon(['M6 9l6 6 6-6']));
+  const jump = h('div', { class: 'cal-jump card', role: 'dialog', 'aria-label': 'Go to a date', hidden: true });
+  const title = h('h2', { class: 'cal-title' }, titleBtn);   // (the picker goes on the body while open: the top bar
+                                                              // it sits in on a phone would carry it along)
+  let jumpAt = null;                    // { y, m, mode: 'months' | 'days' } while open
+  const closeJump = (focusBack = false) => {
+    if (!jumpAt) return;
+    jumpAt = null; jump.hidden = true; jump.remove(); titleBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', placeJump);
+    if (focusBack) titleBtn.focus({ preventScroll: true });
+  };
+  function outside(ev) { if (!jump.contains(ev.target) && !titleBtn.contains(ev.target)) closeJump(); }
+  function placeJump() {
+    if (!jumpAt) return;
+    const r = titleBtn.getBoundingClientRect(), w = jump.offsetWidth, vw = document.documentElement.clientWidth;
+    const left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2));
+    jump.style.left = `${Math.round(left)}px`; jump.style.top = `${Math.round(r.bottom + 6)}px`;
+  }
+  const goDay = (key) => { closeJump(true); if (validDay(key)) { day = key; selected = key; load(); } };
+  function drawJump() {
+    const { y, m, mode } = jumpAt, cur = parse(day);
+    const step = (n) => h('button', { type: 'button', class: 'btn quiet small cal-step', 'aria-label': n < 0 ? (mode === 'months' ? 'Previous year' : 'Previous month') : (mode === 'months' ? 'Next year' : 'Next month'),
+      onclick: () => { if (mode === 'months') jumpAt.y += n; else { const d = new Date(jumpAt.y, jumpAt.m + n, 1); jumpAt.y = d.getFullYear(); jumpAt.m = d.getMonth(); } drawJump(); } },
+      icon(n < 0 ? ['M15 6l-6 6 6 6'] : ICONS.chevron));
+    const head = mode === 'months' ? h('strong', { class: 'cal-jump-head' }, String(y))
+      : h('button', { type: 'button', class: 'linkish cal-jump-head', title: 'Pick a month', onclick: () => { jumpAt.mode = 'months'; drawJump(); } },
+        new Date(y, m, 1).toLocaleDateString([], { month: 'long', year: 'numeric' }));
+    let body;
+    if (mode === 'months') {
+      body = h('div', { class: 'cal-jump-months' }, Array.from({ length: 12 }, (_, i) => h('button', { type: 'button',
+        class: `cal-jump-cell${y === cur.getFullYear() && i === cur.getMonth() ? ' on' : ''}${y === new Date().getFullYear() && i === new Date().getMonth() ? ' now' : ''}`,
+        onclick: () => {
+          if (view === 'month') goDay(iso(new Date(y, i, Math.min(cur.getDate(), new Date(y, i + 1, 0).getDate()))));
+          else { jumpAt.m = i; jumpAt.mode = 'days'; drawJump(); }
+        } }, new Date(y, i, 1).toLocaleDateString([], { month: 'short' }))));
+    } else {
+      const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate();
+      const heads = Array.from({ length: 7 }, (_, i) => h('span', { class: 'cal-dow', 'aria-hidden': 'true' }, add(add(first, -lead), i).toLocaleDateString([], { weekday: 'narrow' })));
+      body = h('div', { class: 'cal-jump-days' }, heads, Array.from({ length: lead }, () => h('span')),
+        Array.from({ length: n }, (_, i) => { const k = iso(new Date(y, m, i + 1));
+          return h('button', { type: 'button', class: `cal-jump-cell${k === day ? ' on' : ''}${k === today ? ' now' : ''}`, 'aria-label': dayWords(parse(k)), onclick: () => goDay(k) }, String(i + 1)); }));
+    }
+    jump.replaceChildren(h('div', { class: 'cal-jump-bar' }, step(-1), head, step(1)), body,
+      h('div', { class: 'cal-jump-foot' }, h('button', { type: 'button', class: 'btn quiet small', onclick: () => goDay(today) }, 'Today')));
+    placeJump();
+  }
+  titleBtn.addEventListener('click', () => {
+    if (jumpAt) { closeJump(); return; }
+    const cur = parse(day);
+    jumpAt = { y: cur.getFullYear(), m: cur.getMonth(), mode: view === 'month' ? 'months' : 'days' };
+    document.body.append(jump); jump.hidden = false; titleBtn.setAttribute('aria-expanded', 'true');
+    drawJump();
+    document.addEventListener('pointerdown', outside, true); window.addEventListener('resize', placeJump);
+    const on = jump.querySelector('.cal-jump-cell.on') || jump.querySelector('.cal-jump-cell');
+    if (on) on.focus({ preventScroll: true });
+  });
+  jump.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeJump(true); } });
   const tabs = h('div', { class: 'tabs cal-views', role: 'tablist', 'aria-label': 'Show' },
     VIEWS.map(([k, label]) => h('button', { type: 'button', role: 'tab', 'data-view': k, 'aria-selected': String(k === view) }, label)));
   const addBtn = h('button', { type: 'button', class: 'btn small cal-add', 'aria-label': 'Add an event' }, icon(ICONS.plus), 'Add');
@@ -351,7 +406,6 @@ export async function calendarView(root, rest, state) {
       : view === 'day' ? dayWords(d, { weekday: 'long', day: 'numeric', month: 'short', ...yr(d) }) : span();
     for (const [btn, word] of [[prev, 'Previous'], [next, 'Next']]) { btn.setAttribute('aria-label', `${word} ${unit()}`); btn.title = `${word} ${unit()}`; }
     for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.view === view));
-    goTo.value = day;
     todayBtn.disabled = iso(range()[0]) <= today && today <= iso(range()[1]) && (view !== 'day' || day === today);
     todayBtn.title = todayBtn.disabled ? `This ${view === 'list' ? 'list' : view} has today in it` : 'Go to today';
   }
@@ -686,7 +740,8 @@ export async function calendarView(root, rest, state) {
   prev.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
   todayBtn.addEventListener('click', () => { slide = view === 'week' ? Math.sign(parse(today) - parse(day)) : 0; day = today; selected = today; load(); });
-  goTo.addEventListener('change', () => { if (validDay(goTo.value)) { day = goTo.value; selected = day; load(); } });
+  const scrolled = () => closeJump();
+  window.addEventListener('scroll', scrolled, { passive: true });
   for (const t of tabs.children) t.addEventListener('click', () => {
     view = t.dataset.view;
     if (view !== 'month') day = selected || day;
@@ -937,7 +992,7 @@ export async function calendarView(root, rest, state) {
   state.refresh = () => { loadDrafts(); return load(true); };
   loadDrafts();
   await load();
-  return () => { alive = false; phone.removeEventListener('change', placeNav); placeNav(); document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
+  return () => { alive = false; closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', placeNav); placeNav(); document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
 }
 
 // ── Home's Month widget (Greg, 27 Nov): this month small; a tap opens the Calendar. Full: today's events under it;

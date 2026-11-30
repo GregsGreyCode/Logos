@@ -26,7 +26,22 @@
 }
 /* Today shows only once you have stepped away from today: greyed out it read as broken (Greg, 29 Nov). Its place is kept so the arrows stay put. */
 .cal-today:disabled { visibility: hidden; }
-.cal-goto { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+/* Go to a date (Greg, 30 Nov): under the month's name, centred on it, on the screen. */
+.cal-jump.card { position: fixed; z-index: 40; width: 280px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 10px;
+  display: flex; flex-direction: column; gap: 8px; margin: 0; background: var(--raised); border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgb(0 0 0 / .4); backdrop-filter: none; font: 400 var(--t-md)/1.3 var(--font-body); }
+.cal-jump.card[hidden] { display: none; }
+.cal-jump-bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.cal-jump-head { font-weight: 600; text-decoration: none; min-height: 0; }
+.cal-jump-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.cal-jump-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal-jump-days .cal-dow { font-size: 11px; color: var(--muted); padding: 2px 0; }
+.cal-jump-cell { min-height: 36px; border: 0; border-radius: var(--r-ctl); background: none; color: inherit; font: inherit; cursor: pointer; }
+.cal-jump-cell:hover { background: var(--chip); }
+.cal-jump-cell.now { color: var(--accent-text); font-weight: 600; }
+.cal-jump-cell.on { background: var(--accent); color: var(--accent-ink); }
+.cal-jump-foot { display: flex; justify-content: center; align-self: stretch; }
+.cal-jump-foot .btn { margin: 0; }
 .cal-views button { min-height: 30px; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The key sits under the calendar (Greg, 27 Nov): under the month grid, else under the days. */

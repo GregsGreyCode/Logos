@@ -39,6 +39,43 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   await ctx.close();
 }
 
+// Go to a date (Greg, 30 Nov): the picker opens centred under the month's name, inside the screen, on a phone and on a
+// desktop; a month picked goes there; in Week a day is picked; Escape and a click outside close it.
+for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['narrow phone', { width: 340, height: 720 }, true],
+  ['desktop', { width: 1440, height: 900 }, false], ['desktop 1280', { width: 1280, height: 800 }, false]]) {
+  const ctx = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await page.goto(`${BASE}/#/calendar/month/2026-11-30`); await page.waitForTimeout(1200);
+  const btn = page.locator('.cal-title-btn');
+  await btn.click(); await page.waitForTimeout(250);
+  const [b, j] = [await btn.boundingBox(), await page.locator('.cal-jump').boundingBox()];
+  const centred = b && j && Math.abs((j.x + j.width / 2) - (b.x + b.width / 2)) < 2;
+  const inside = j && j.x >= 7 && j.x + j.width <= vp.width - 7 && j.y >= b.y + b.height;
+  ok(inside && (centred || j.x <= 9 || j.x + j.width >= vp.width - 9), `${n}: the picker opens under the month's name, centred on it, on the screen (${JSON.stringify(b)} ${JSON.stringify(j)})`);
+  if (n === 'desktop' || n === 'phone') await page.screenshot({ path: `${OUT}/calendar-jump-${n}.png` });
+  ok((await page.locator('.cal-jump .cal-jump-head').innerText()).trim() === '2026' && await page.locator('.cal-jump .cal-jump-cell.on').innerText() === 'Nov',
+    `${n}: in Month it offers this year's months, November marked`);
+  await page.locator('.cal-jump .cal-jump-cell', { hasText: /^Feb/ }).click(); await page.waitForTimeout(600);
+  ok(/February 2026/.test(await page.locator('.cal-title').textContent()) && await page.locator('.cal-jump').count() === 0, `${n}: a month picked goes there and the picker closes`);
+  await btn.click(); await page.waitForTimeout(200);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  ok(await page.locator('.cal-jump').count() === 0 && await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('cal-title-btn')),
+    `${n}: Escape closes it, back on the month's name`);
+  await btn.click(); await page.waitForTimeout(200);
+  await page.mouse.click(vp.width / 2, vp.height - 120); await page.waitForTimeout(200);
+  ok(await page.locator('.cal-jump').count() === 0 && /February 2026/.test(await page.locator('.cal-title').textContent()), `${n}: a click outside closes it, nothing changed`);
+  await page.goto(`${BASE}/#/calendar/week/2026-11-30`); await page.waitForTimeout(1000);
+  await page.locator('.cal-title-btn').click(); await page.waitForTimeout(200);
+  ok(/November 2026/.test(await page.locator('.cal-jump .cal-jump-head').innerText()) && await page.locator('.cal-jump .cal-jump-days').count() === 1, `${n}: in Week it offers the days`);
+  await page.locator('.cal-jump [aria-label="Next month"]').click();
+  await page.locator('.cal-jump .cal-jump-cell', { hasText: /^17$/ }).click(); await page.waitForTimeout(600);
+  ok(/#\/calendar\/week\/2026-12-17/.test(page.url()), `${n}: a day picked goes to its week (${page.url()})`);
+  ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
+  await ctx.close();
+}
+
 // Desktop: the arrows stay put.
 for (const [w, hgt] of [[1280, 800], [1440, 900]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt } });
