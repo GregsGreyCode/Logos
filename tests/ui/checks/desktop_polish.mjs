@@ -12,7 +12,7 @@ await p1.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/noticeboard`); awa
 const days = await p1.locator('.feed-days > section').evaluateAll((els) => els.map((e) => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width) }; }));
 ok(days.length >= 2 && new Set(days.map((d) => d.x)).size === 1, `1920×1080: the days are in one column (${days.map((d) => d.x + ',' + d.y).join(' · ')})`);
 ok(days.every((d, i) => i === 0 || d.y > days[i - 1].y), 'each day sits under the one before');
-const need = await p1.locator('.notifications > section[aria-label="Needs you"]').boundingBox();
+const need = await p1.locator('.notifications section[aria-label="Needs you"]').boundingBox();
 ok(Math.abs(need.width - days[0].w) < 4, `Needs you and the days share one width (${Math.round(need.width)} and ${days[0].w}px)`);
 ok(days[0].w <= 1000 && days[0].w >= 700, `a comfortable width, not the whole screen (${days[0].w}px)`);
 await p1.close();

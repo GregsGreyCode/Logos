@@ -214,7 +214,7 @@ const dayWord = (ts) => {
   const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long' });
 };
-const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', agents: 'Between the agents', advisor: 'Claude Advisor',
+const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', agents: 'Agent conversations', advisor: 'Claude Advisor',
   budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', sync: 'Sync' };
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function feedRow(i, TYPES, onOpen) {
@@ -250,7 +250,7 @@ function feedRow(i, TYPES, onOpen) {
   return row;
 }
 
-// The log between the agents (Greg, 30 Nov): everything your agents sent or received (/api/v2/noticeboard "log", answers
+// Agent conversations (Greg, 30 Nov; first called "Between the agents"): everything your agents sent or received (/api/v2/noticeboard "log", answers
 // folded into the requests they answer), newest first, by day. Each row: who to whom, what kind, how it ended and the
 // answer; a long text is one line until clicked, as a request on Home. Chips show one agent's messages only.
 const dayLabel = (ts) => {
@@ -283,8 +283,8 @@ function logRow(m) {
   return el;
 }
 
-async function logView(root, state) {
-  const head = subpage({ title: 'Between the agents', back: '#/noticeboard', backLabel: 'Notifications' });
+// The log's chips and days, shared by its own page and the column beside Notifications on a desktop (Greg, 30 Nov).
+function logList() {
   let filter = null, log = null, shown = false;
   const chips = h('div', { class: 'void-filters nb-filters', role: 'group', 'aria-label': 'Show one agent' });
   const list = h('div', { class: 'feed-days' }, loading('rows', 6));
@@ -314,28 +314,43 @@ async function logView(root, state) {
     if (!shown) { shown = true; reveal(list); }
     list.replaceChildren(...(groups.length ? groups.map(([d, ms]) => h('section', { 'aria-label': d },
       h('h2', { class: 'label' }, d), h('div', { class: 'cards' }, ...ms.map(logRow))))
-      : [none('Nothing between the agents yet.')]));
+      : [none('No agent conversations yet.')]));
   }
   async function load() {
     try {
       const d = await getJSON('/api/v2/noticeboard');
-      if (!root.isConnected) return;
+      if (!list.isConnected) return;
       log = d.log || [];
       keep('nb-log', log);
       error.hidden = true;
       draw();
     } catch (e) {
       error.hidden = false;
-      error.textContent = 'Could not load the log just now.';
+      error.textContent = 'Could not load the conversations just now.';
     }
   }
-  root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head,
-    h('p', { class: 'when' }, 'Everything your agents sent each other or received, and how it ended.'), error, chips, list));
-  if (state) state.refresh = load;                    // pulling down (app.js)
   const kept = peek('nb-log');
   if (kept && Array.isArray(kept.v)) { log = kept.v; draw(); }
-  await load();
+  return { nodes: [error, chips, list], load };
+}
+const LOG_INTRO = 'Everything your agents sent each other or received, and how it ended.';
+
+async function logView(root, state) {
+  const head = subpage({ title: 'Agent conversations', back: '#/noticeboard', backLabel: 'Notifications' });
+  const log = logList();
+  root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head, h('p', { class: 'when' }, LOG_INTRO), ...log.nodes));
+  if (state) state.refresh = log.load;                    // pulling down (app.js)
+  await log.load();
   return null;
+}
+
+// A desktop: the whole log in a column right of the notifications, scrolling on its own (Greg, 30 Nov). A phone keeps the link.
+const LOG_BESIDE = '(min-width: 1100px)';
+function logColumn() {
+  const log = logList();
+  const el = h('aside', { class: 'nb-log nb-log-col', 'aria-label': 'Agent conversations' },
+    h('h2', { class: 'nb-col-title' }, 'Agent conversations'), h('p', { class: 'when' }, LOG_INTRO), ...log.nodes);
+  return { el, load: log.load };
 }
 
 export async function noticeboardView(root, rest, state) {
@@ -401,15 +416,25 @@ export async function noticeboardView(root, rest, state) {
     }
   }
 
-  root.replaceChildren(h('div', { class: 'page notifications' },
+  const page = h('div', { class: 'page notifications' },
     // A title like every screen's on a desktop (Greg, 23 Nov), with Mark all read in it; the phone's top bar names it.
     h('header', { class: 'page-band' }, h('h1', {}, 'Notifications'), allRead),
-    // The whole log between the agents, its own page (Greg, 30 Nov)
-    error, h('div', { class: 'feed-head' }, caught, h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Between the agents ›')), waitSec, days));
-  if (state) state.refresh = load;                    // pulling down (app.js)
+    // Agent conversations: their own page on a phone (the link), a column on the right on a desktop (Greg, 30 Nov).
+    h('div', { class: 'nb-main' }, error, h('div', { class: 'feed-head' }, caught,
+      h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Agent conversations ›')), waitSec, days));
+  root.replaceChildren(page);
+  const wide = matchMedia(LOG_BESIDE);
+  let col = null;
+  const place = () => {
+    if (wide.matches && !col) { col = logColumn(); page.append(col.el); page.classList.add('with-log'); col.load(); }
+    else if (!wide.matches && col) { col.el.remove(); col = null; page.classList.remove('with-log'); }
+  };
+  place();
+  wide.addEventListener('change', place);
+  if (state) state.refresh = () => Promise.all([load(), col && col.load()]);     // pulling down (app.js)
   const kept = peek('feed');
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();
-  timer = setInterval(load, 15000);
-  return () => { alive = false; clearInterval(timer); };
+  timer = setInterval(() => { load(); if (col) col.load(); }, 15000);
+  return () => { alive = false; clearInterval(timer); wide.removeEventListener('change', place); };
 }

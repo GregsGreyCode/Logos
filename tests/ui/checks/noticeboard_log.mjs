@@ -1,4 +1,4 @@
-// The log between the agents (Greg, 30 Nov): from Notifications, a page with everything your agents sent or received,
+// Agent conversations (Greg, 30 Nov; was "Between the agents"): from Notifications, a page with everything your agents sent or received,
 // newest first: who to whom, the kind, how it ended (Replied too) and the answer. A long text is one line until clicked;
 // chips show one agent's messages only.
 import { createRequire } from 'module';
@@ -40,8 +40,35 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   const said = await req.locator('.result').textContent();
   ok(said.startsWith('Sent. Sam') && said.includes('within about 10 minutes'), `${tag}: answering says when it will be seen (${said})`);
   const link = page.locator('.nb-log-link');
-  ok(await link.isVisible(), `${tag}: Notifications links to the log`);
-  await link.click(); await page.waitForTimeout(1200);
+  if (mobile) {
+    // A phone: a link to its own page, named Agent conversations; no column.
+    ok(await link.isVisible() && (await link.textContent()).trim() === 'Agent conversations ›', `${tag}: Notifications links to Agent conversations`);
+    ok(!(await page.locator('.nb-log-col').count()), `${tag}: no column beside the list`);
+    await page.screenshot({ path: `${process.argv[2]}/nb-notifications-${tag}.png` });
+    await link.click(); await page.waitForTimeout(1200);
+  } else {
+    // A desktop: the whole log in a column right of the notifications, both seen at once; the link is not needed.
+    const col = page.locator('.nb-log-col');
+    ok(await col.isVisible(), `${tag}: Agent conversations in a column beside the notifications`);
+    ok(!(await link.isVisible()), `${tag}: no link to it then`);
+    ok((await col.locator('.nb-col-title').textContent()) === 'Agent conversations', `${tag}: the column is headed Agent conversations`);
+    const main = await page.locator('.nb-main').boundingBox(), side = await col.boundingBox();
+    ok(side.x >= main.x + main.width + 16 && Math.abs(side.y - main.y) < 40 && side.y < hgt / 2, `${tag}: side by side, at the top (${Math.round(main.x)}+${Math.round(main.width)} | ${Math.round(side.x)}, y ${Math.round(main.y)}/${Math.round(side.y)})`);
+    ok(await col.locator('.nb-log-row').count() === 6, `${tag}: every message in the column`);
+    const colWaits = await col.locator('.nb-wait').allTextContents();
+    ok(colWaits.length === 1 && colWaits[0] === WAIT, `${tag}: the column says when a request will be seen too`);
+    ok(await col.evaluate((e) => getComputedStyle(e).overflowY === 'auto' && e.getBoundingClientRect().bottom <= innerHeight + 1), `${tag}: the column scrolls on its own`);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: no sideways scroll with the column`);
+    await page.screenshot({ path: `${process.argv[2]}/nb-notifications-${tag}.png` });
+    // a narrower desktop (the slim menu): the link again, no column
+    await page.setViewportSize({ width: 1000, height: hgt }); await page.waitForTimeout(400);
+    ok(!(await col.count()) && await link.isVisible(), `${tag}: at 1000 px the link, not the column`);
+    await page.setViewportSize({ width: w, height: hgt }); await page.waitForTimeout(600);
+    ok(await page.locator('.nb-log-col').isVisible(), `${tag}: the column comes back when wide again`);
+    // its own page still opens directly
+    await page.goto(`${base}/#/noticeboard/log`); await page.waitForTimeout(1500);
+    ok((await page.locator('.subpage-head h1').textContent()) === 'Agent conversations', `${tag}: its own page is called Agent conversations`);
+  }
   ok(await page.evaluate(() => location.hash) === '#/noticeboard/log', `${tag}: the log has its own address`);
   const rows = page.locator('.nb-log-row');
   ok(await rows.count() === 6, `${tag}: every message (${await rows.count()})`);
