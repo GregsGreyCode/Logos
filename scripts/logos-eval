@@ -19,8 +19,16 @@ It recreates `bench` with empty volumes (unless --keep), then runs five suites:
                called directly, no sandbox)
   speed        (only with --only speed or --all) reading and writing tokens/second on three fixed prompts
                (evals/speed/run.py; the bench model called directly)
+  filing       (only with --only or --all) the filing rules of souls/_shared/brain.md, one message at a
+               time, on a fixture brain (the bench brain is set aside and put back)
+  long_chat    (only with --only or --all) a conversation padded to ~70% of the agent's context length:
+               does it still answer from the first message, and still file a new fact correctly
+  nightly_tidy (only with --only or --all) the nightly consolidation (infra/agent-jobs/consolidate.md) on a
+               fixture brain: facts on the right pages, duplicates merged, a same-named relative not
+  group_chat   (only with --only or --all) the household agent's group-chat rules: quiet unless addressed,
+               who said what, no sides, no leaks (evals/group_chat/run.py; the bench model called directly)
 
---all runs all seven. --runs N repeats them N times (a fresh bench agent each time, unless --keep) and
+--all runs all eleven. --runs N repeats them N times (a fresh bench agent each time, unless --keep) and
 reports the pass rate of each check and suite and the median seconds per reply. --model ID runs the
 bench agent on that model instead of the one in agents/bench.yaml (nothing is written to the
 definitions). --compare puts saved results side by side against the first one (or --baseline N) and
@@ -107,9 +115,9 @@ def fresh_bench(rt):
     sys.exit("the bench agent's API did not come up")
 
 
-def suite_script(folder):
+def suite_script(folder, stdin=None, timeout=1800):
     upload(REPO / "evals" / folder / "run_in_sandbox.py", f"/tmp/{folder}")
-    out = sandbox(run_file(f"/tmp/{folder}", "run_in_sandbox.py"))
+    out = sandbox(run_file(f"/tmp/{folder}", "run_in_sandbox.py"), timeout=timeout, stdin=stdin)
     data = json.loads(out.strip().splitlines()[-1])
     rows = data["results"] if isinstance(data, dict) else data
     return {"checks": [{"check": r["task"], "ok": bool(r["ok"]),
@@ -225,15 +233,32 @@ def suite_mail(rt):
             "task_secs": [r["secs"] for r in results if r.get("secs") is not None]}
 
 
+def suite_group_chat(rt):
+    """S3.6 group chat: the household agent's rules, the bench model called directly (evals/group_chat/run.py)."""
+    run = load("run", "evals/group_chat")
+    m = rt.load(BENCH)["model"]
+    results = run.run_all(run.openai_chat(m["base_url"], m["default"]))
+    return {"checks": [{"check": c["check"], "ok": c["ok"], "detail": c["detail"][:110]}
+                       for r in results for c in r["checks"]],
+            "task_secs": [r["secs"] for r in results if r.get("secs") is not None]}
+
+
+def suite_nightly_tidy():
+    """S3.6 nightly tidy: the consolidate job exactly as Logos installs it, on a fixture brain."""
+    job = load("agent_runtime").logos_job(REPO / "infra" / "agent-jobs" / "consolidate.md")
+    return suite_script("nightly_tidy", stdin=job, timeout=3900)
+
+
 def suite_speed(rt):
     """S3.6 speed: tokens/second reading and writing, straight from the model server (evals/speed/run.py)."""
     m = rt.load(BENCH)["model"]
     return load("run", "evals/speed").run(m["base_url"], m["default"], say=lambda s: print(s, flush=True))
 
 
-SUITES = ["writes", "brain", "noticeboard", "judgement", "about_me", "mail", "speed"]
-DEFAULT = ["writes", "brain", "noticeboard", "judgement", "about_me"]   # mail and speed: with --only or --all
-UNSANDBOXED = {"mail", "speed"}                              # they call the model directly
+SUITES = ["writes", "brain", "noticeboard", "judgement", "about_me", "mail", "speed",
+          "filing", "long_chat", "nightly_tidy", "group_chat"]
+DEFAULT = ["writes", "brain", "noticeboard", "judgement", "about_me"]   # the rest: with --only or --all
+UNSANDBOXED = {"mail", "speed", "group_chat"}               # they call the model directly
 
 
 def one_run(rt, names, keep):
@@ -245,7 +270,9 @@ def one_run(rt, names, keep):
         upload(REPO / "evals" / "lib" / "ask.py", "/tmp/ask")
     fns = {"writes": lambda: suite_script("agent_writes"), "brain": lambda: suite_script("brain_checks"),
            "noticeboard": lambda: suite_noticeboard(rt), "judgement": lambda: suite_script("judgement_checks"),
-           "about_me": lambda: suite_script("about_me"), "mail": lambda: suite_mail(rt)}
+           "about_me": lambda: suite_script("about_me"), "mail": lambda: suite_mail(rt),
+           "filing": lambda: suite_script("filing"), "long_chat": lambda: suite_script("long_chat", timeout=3900),
+           "nightly_tidy": suite_nightly_tidy, "group_chat": lambda: suite_group_chat(rt)}
     results, speed = {}, None
     for name in names:
         print(f"running {name} ...", flush=True)
