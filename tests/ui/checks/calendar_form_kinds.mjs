@@ -25,7 +25,9 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     d.events = [...(d.events || []),
       { id: 'personal/trip.ics', calendar: 'personal', title: 'Trip day', start: d.today, end: next(d.today), all_day: true },
       { id: 'birthdays/jo.ics', calendar: 'birthdays', title: "Jo's birthday", start: d.today, end: next(d.today), all_day: true,
-        repeats: true, birthday: 'Jo', born: 1990 }];
+        repeats: true, birthday: 'Jo', born: 1990 },
+      { id: 'birthdays/kim.ics', calendar: 'birthdays', title: "Kim's birthday", start: d.today, end: next(d.today), all_day: true,
+        repeats: true, birthday: 'Kim' }];
     r.fulfill({ json: d });
   });
   for (const a of ['add', 'update', 'cancel']) {
@@ -72,6 +74,10 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   const dlg = page.locator('.cal-panel');
   ok(await dlg.locator('button', { hasText: /^Change$/ }).count() === 1 && await dlg.locator('button', { hasText: 'Remove birthday' }).count() === 1
     && !/change it on your phone/i.test(await dlg.innerText()), `${n}: a birthday has Change and Remove birthday`);
+  // Béré, 30 Nov: a birthday with its year shows the date of birth in full and the age that day.
+  const facts = await dlg.locator('.cal-facts').innerText();
+  const born = new Date(1990, Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10))).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  ok(facts.includes(born) && facts.includes(`${Number(today.slice(0, 4)) - 1990} that day`), `${n}: it says when Jo was born and how old that day (${facts.replace(/\n/g, ' | ')})`);
   await dlg.locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
   ok((await page.inputValue('#cal-f-title')) === 'Jo' && (await page.inputValue('#cal-f-date')) === `1990-${today.slice(5)}` && await page.isDisabled('#cal-f-cal')
     && !(await page.isChecked('#cal-f-noyear')), `${n}: its form has the name, the date of birth and Birthdays only`);
@@ -84,6 +90,11 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   const yes = page.locator('button', { hasText: /^Remove birthday$/ }).last();
   await yes.click(); await page.waitForTimeout(400);
   ok((sent.at(-1) || [])[0] === 'cancel' && sent.at(-1)[1].id === 'birthdays/jo.ics', `${n}: and removed`);
+
+  await tap(page.locator('.cal-side .cal-event', { hasText: "Kim's birthday" }).first()); await page.waitForTimeout(300);
+  const kim = await page.locator('.cal-panel .cal-facts').innerText();
+  ok(!/Born|Age|that day/.test(kim) && /Every year/.test(kim), `${n}: without a year, no date of birth or age (${kim.replace(/\n/g, ' | ')})`);
+  await close();
 
   // An ordinary event is never offered Birthdays when changed.
   await tap(page.locator('.cal-side .cal-event', { hasText: 'Trip day' }).first()); await page.waitForTimeout(300);

@@ -45,10 +45,13 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(calls.length === 5, `then two months either side, fetched ahead (${calls.length})`);
   const chips = await page.$$eval('.cal-legend .cal-chip:not(.cal-colours)', (els) => els.map((e) => e.textContent.trim()));
   ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Other', 'Béré']), `a switch per calendar, yours first: ${chips}`);
-  // A phone's month names the events (Béré, 28 Nov: dots did not say what was on), one line each, inside the cell.
+  // A phone's month names the events (Béré, 28 Nov: dots did not say what was on), at most two lines each (Béré,
+  // 30 Nov: "Anniv…" said nothing), inside the cell.
   ok(await page.locator('.cal-day.today .cal-pill[data-i]').count() >= 2, 'a phone month shows the day\'s events by name');
-  const cut = await page.$$eval('.cal-day.today .cal-pill[data-i]:not(.span)', (els) => els.every((e) => e.getBoundingClientRect().height <= 15 && e.getBoundingClientRect().right <= e.closest('.cal-day').getBoundingClientRect().right + 1));
-  ok(cut, 'each on one line, inside its day');
+  const cut = await page.$$eval('.cal-day.today .cal-pill[data-i]:not(.span)', (els) => els.every((e) => e.getBoundingClientRect().height <= 27 && e.getBoundingClientRect().right <= e.closest('.cal-day').getBoundingClientRect().right + 1));
+  ok(cut, 'each on at most two lines, inside its day');
+  const lines = await page.$$eval('.cal-day.today .cal-pill[data-i]:not(.span)', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height / 13)));
+  ok(lines.some((n) => n === 2), `a longer title goes on to a second line (${lines})`);
   ok(!(await page.locator('.cal-month').innerText()).includes('[object'), 'every event shows its own words');
   // An event over several days is one bar: its title once where it starts in a week, the bar unbroken across the days.
   const barOf = () => page.$$eval('.cal-pill.span', (els) => els.filter((e) => e.title === 'Jo staying').map((e) => {

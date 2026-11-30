@@ -163,6 +163,15 @@ function whenLong(e) {
   if (days.length > 1) return `${dayWords(s)} ${timeOf(e.start)} to ${dayWords(parse(e.end))} ${timeOf(e.end)}`;
   return `${dayWords(s)}, ${whenShort(e)}`;
 }
+// A birthday's year of birth ("born" from the calendar service): "6 December 1986" and "40 that day".
+function bornOf(e) {
+  const y = Number(e && e.birthday && e.born);
+  if (!y) return null;
+  const s = parse(e.start), age = s.getFullYear() - y;
+  if (age < 0) return null;
+  return { date: new Date(y, s.getMonth(), s.getDate()).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }),
+           age: age === 0 ? 'Born that day' : `${age} that day` };
+}
 // Sharing an event (Greg, 29 Nov): words anyone can read, and the same event as an .ics file a calendar app adds.
 // The times are the reader's own local times, written "floating" so the event lands at that hour on the other phone.
 function shareText(e) {
@@ -710,7 +719,10 @@ export async function calendarView(root, rest, state) {
         h('dt', {}, 'When'), h('dd', {}, whenLong(e)),
         h('dt', {}, 'Calendar'), h('dd', { class: 'cal-owner' }, p.owner),
         e.location ? [h('dt', {}, 'Where'), h('dd', {}, placeOf(e.location))] : null,
-        e.repeats ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Yes')] : null,
+        // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; without a year, neither.
+        bornOf(e) ? [h('dt', {}, 'Born'), h('dd', {}, bornOf(e).date), h('dt', {}, 'Age'), h('dd', {}, bornOf(e).age)] : null,
+        e.repeats && !e.birthday ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Yes')] : null,
+        e.birthday && !bornOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Every year')] : null,
         e.notes ? [h('dt', {}, 'Notes'), h('dd', { class: 'cal-notes' }, e.notes)] : null),
       why ? h('p', { class: 'when' }, why) : null, msg,
       btns.length ? h('div', { class: 'row' }, btns) : null].filter(Boolean));

@@ -221,12 +221,13 @@
   .cal-legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
   .cal-views button { min-width: 0; }
   .cal-chip { flex: none; min-height: 32px; }
-  /* A phone's month shows the events by name too (Béré, 28 Nov: dots alone did not say what was on): one short line
-     each, up to three, then "+2". */
+  /* A phone's month shows the events by name too (Béré, 28 Nov: dots alone did not say what was on): up to three,
+     then "+2". Each title runs over two lines before the "…" (Béré, 30 Nov: "Anniv…" said nothing), breaking between
+     words where it can. */
   .cal-day { min-height: 58px; align-items: stretch; padding: 3px 2px; gap: 2px; }
   .cal-num { font-size: 13px; line-height: 20px; }
   .cal-num { align-self: center; }
-  .cal-pill { -webkit-line-clamp: 1; font-size: 10px; line-height: 14px; padding: 0 3px; border-radius: 3px; border-left-width: 2px; overflow-wrap: anywhere; }
+  .cal-pill { -webkit-line-clamp: 2; font-size: 10px; line-height: 13px; padding: 0 3px; border-radius: 3px; border-left-width: 2px; overflow-wrap: break-word; hyphens: auto; }
   .cal-pill .cal-ev-time { display: none; }
   .cal-pill.span, .cal-pill.gap { height: 14px; padding-block: 0; }
   .cal-pill.span { margin-inline: -2px; }
