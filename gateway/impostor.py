@@ -150,16 +150,9 @@ async def alert(app: Any, username: str, agent: str, shown_agent: str) -> None:
     logger.info("speaker claim: someone claimed to be %s at %s; their voice did not match", username, agent)
     try:
         from gateway import push
-        store, session = app.get("push_store"), app.get("push_session")
-        if store is None or session is None:
-            return
         message = {"title": "Someone at the house speaker said they were you",
                    "body": f"Their voice was not yours, so {shown_agent} treated them as a guest.",
                    "link": "#/notifications", "room": "speaker-claim"}
-        key = store.vapid_key()
-        for d in store.devices(username):
-            sub = store.get(d["pushkey"])
-            if sub:
-                await push.send(session, sub, message, key)
+        await push.send_to(app, username, "speaker", message)        # never Off; Quiet is the person's choice
     except Exception as e:  # an alert must never break the speaker
         logger.warning("speaker claim: phone alert failed: %s", type(e).__name__)

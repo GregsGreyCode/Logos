@@ -472,17 +472,8 @@ async def alert(app: Any, req: Mapping[str, Any]) -> int:
     sent = 0
     try:
         from gateway import push
-        store, session = app.get("push_store"), app.get("push_session")
-        if store is None or session is None:
-            return 0
-        key = store.vapid_key()
         for username in req.get("approvers") or []:
-            message = push_message(req, push.alerts_private(username))
-            for d in store.devices(username):
-                sub = store.get(d["pushkey"])
-                if sub:
-                    await push.send(session, sub, message, key)
-                    sent += 1
+            sent += await push.send_to(app, username, "requests", push_message(req, push.alerts_private(username)))
     except Exception as e:
         logger.warning("rename: phone alert failed: %s", type(e).__name__)
     return sent

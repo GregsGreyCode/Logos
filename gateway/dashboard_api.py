@@ -226,6 +226,10 @@ def _pref_ok(key: str, value: Any) -> bool:
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) for k in value))
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
+    from gateway import notify_prefs                # muting by kind (Greg, 30 Nov)
+    muting = notify_prefs.valid(key, value)
+    if muting is not None:
+        return muting
     return key in PREFS and value in PREFS[key]
 
 
@@ -1239,9 +1243,12 @@ async def _noticeboard(request: web.Request) -> tuple[List[dict], List[dict], Di
 
 
 async def handle_noticeboard(request: web.Request) -> web.Response:
-    """GET /api/v2/noticeboard"""
-    waiting, log, _user_ = await _noticeboard(request)
-    return web.json_response({"waiting": waiting, "log": log})
+    """GET /api/v2/noticeboard — without the kinds of conversation the person switched off in Settings ›
+    Notifications (notify_prefs.py); a request waiting on them always stays."""
+    from gateway import notify_prefs
+    waiting, log, user = await _noticeboard(request)
+    prefs = await asyncio.to_thread(prefs_of, user["id"])
+    return web.json_response({"waiting": waiting, "log": notify_prefs.filter_log(log, waiting, prefs)})
 
 
 def delegation_prompt(m: Mapping[str, Any], person: str) -> str:
@@ -2020,7 +2027,23 @@ async def handle_notifications(request: web.Request) -> web.Response:
         if ready:
             items.append(ready)
             items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
-    return web.json_response({"items": items[:60], "seen_until": seen, "read_ids": read})
+    # Muting by kind (Greg, 30 Nov): the kinds switched off in Settings › Notifications are left out; the page
+    # leaves out its own (your agents' unread messages, Advisor questions) by ``hidden``.
+    from gateway import notify_prefs
+    prefs = await asyncio.to_thread(prefs_of, user["id"])
+    items = notify_prefs.filter_items(items, prefs)
+    return web.json_response({"items": items[:60], "seen_until": seen, "read_ids": read,
+                              "hidden": notify_prefs.hidden_groups(prefs)})
+
+
+async def handle_notification_settings(request: web.Request) -> web.Response:
+    """GET /api/v2/notifications/settings — Settings › Notifications: each kind, its choices and the one chosen,
+    the Agent conversations switches, and a do-not-disturb's end. Changed with PUT /api/v2/me/prefs
+    (notify_levels, conversations_off, notify_mute_until)."""
+    from gateway import notify_prefs
+    user = _user(request)
+    prefs = await asyncio.to_thread(prefs_of, user["id"])
+    return web.json_response(notify_prefs.settings_for(prefs, user.get("role") == "admin"))
 
 
 async def handle_notifications_seen(request: web.Request) -> web.Response:
@@ -2337,6 +2360,7 @@ async def handle_weather_places(request: web.Request) -> web.Response:
 def register(app: web.Application) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/notifications", handle_notifications)
+    app.router.add_get("/api/v2/notifications/settings", handle_notification_settings)
     app.router.add_post("/api/v2/notifications/seen", require_csrf(handle_notifications_seen))
     app.router.add_post("/api/v2/notifications/read", require_csrf(handle_notifications_read))
     app.on_startup.append(_watch_ai)

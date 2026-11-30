@@ -797,6 +797,22 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .colour-row { display: grid; grid-template-columns: minmax(130px, 180px) minmax(0, 1fr); gap: 8px 16px; align-items: center; }
 .colour-row .who { display: flex; flex-direction: column; gap: 2px; }
 .colour-row .who strong { font-weight: 600; }
+/* Settings › Notifications: each kind, what it is, and its Alert / Quiet / Off (30 Nov) */
+.notify-kinds { display: flex; flex-direction: column; }
+.notify-kind { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 12px 0;
+  border-top: 1px solid var(--line); }
+.notify-kind:first-child { border-top: 0; }
+.notify-kind .who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.notify-kind .who strong { font-weight: 600; }
+.notify-kind .appearance-modes { flex-wrap: nowrap; }
+.notify-kind .appearance-mode { min-height: 36px; padding: 0 12px; }
+.notify-kind .appearance-mode.off input { cursor: default; }
+.notify-locked { font-style: italic; }
+.notify-paused { color: var(--accent-text); }
+@media (max-width: 599px) {
+  .notify-kind { grid-template-columns: minmax(0, 1fr); }
+  .notify-kind .appearance-modes.notify-levels { grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); }
+}
 .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .swatch-btn { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
   box-shadow: inset 0 0 0 2px var(--surface); }

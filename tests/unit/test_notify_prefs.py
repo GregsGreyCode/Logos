@@ -1,0 +1,211 @@
+"""Muting notifications by kind (Greg, 30 Nov): gateway/notify_prefs.py, and where it is applied."""
+import asyncio
+import json
+import time
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from gateway import dashboard_api as d
+from gateway import notify_prefs as np
+from gateway import push
+
+
+class Db:
+    """user_settings.ui_prefs, per login, as gateway/auth/db.py keeps it."""
+
+    def __init__(self):
+        self.rows = {}
+        self.users = {"alex": {"id": "u1"}, "sam": {"id": "u2"}}
+
+    def get_user_settings(self, uid):
+        return self.rows.get(uid)
+
+    def update_user_settings(self, uid, **fields):
+        self.rows.setdefault(uid, {}).update(fields)
+
+    def get_user_by_username(self, name):
+        return self.users.get(name)
+
+
+@pytest.fixture
+def db(monkeypatch):
+    fake = Db()
+    monkeypatch.setattr(d, "auth_db", fake)
+    import gateway.auth.db as real
+    monkeypatch.setattr(real, "get_user_by_username", fake.get_user_by_username)
+    return fake
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    def set_user(uid, name, role="user"):
+        monkeypatch.setattr(d, "_user", lambda r: {"id": uid, "username": name, "display_name": name, "role": role})
+    return set_user
+
+
+def put(body):
+    async def run():
+        app = web.Application()
+        app.router.add_put("/api/v2/me/prefs", d.handle_set_prefs)
+        async with TestClient(TestServer(app)) as c:
+            return (await c.put("/api/v2/me/prefs", json=body)).status
+    return asyncio.run(run())
+
+
+# ── the choices ──────────────────────────────────────────────────────────────────────────────
+
+def test_choices_are_kept_per_person(db, as_user):
+    as_user("u1", "alex")
+    assert put({"notify_levels": {"brain": "off", "agent_messages": "quiet"}}) == 200
+    as_user("u2", "sam")
+    assert put({"notify_levels": {"agent_messages": "off"}, "conversations_off": ["fyi"]}) == 200
+    alex, sam = d.prefs_of("u1"), d.prefs_of("u2")
+    assert alex["notify_levels"] == {"brain": "off", "agent_messages": "quiet"} and "conversations_off" not in alex
+    assert sam["notify_levels"] == {"agent_messages": "off"} and sam["conversations_off"] == ["fyi"]
+    assert np.level(alex, "agent_messages") == "quiet" and np.level(sam, "agent_messages") == "off"
+    assert np.level(sam, "brain") == "show"                              # not chosen: the default
+
+
+def test_what_cannot_be_switched_off_is_refused(db, as_user):
+    as_user("u1", "alex")
+    for group in ("speaker", "network", "requests", "people_messages"):
+        assert put({"notify_levels": {group: "off"}}) == 400, group
+        assert put({"notify_levels": {group: "quiet"}}) == 200, group
+    assert put({"notify_levels": {"brain": "alert"}}) == 400               # never reaches a phone: Show or Off only
+    assert put({"notify_levels": {"nonsense": "off"}}) == 400
+    assert put({"conversations_off": ["answer"]}) == 400                   # answers follow their request
+    assert put({"notify_mute_until": time.time() + 30 * 86400}) == 400     # a pause ends within two days
+    assert d.prefs_of("u1")["notify_levels"] == {"people_messages": "quiet"}      # the last good one; bad ones changed nothing
+
+
+def test_unknown_kinds_default_to_alert():
+    assert np.level({}, "something-new") == "alert"
+    assert np.level({"notify_levels": {"brain": "off"}}, None) == "alert"
+    assert np.should_push({"notify_levels": {g["id"]: g["levels"][-1] for g in np.GROUPS}}, "something-new")
+    items = [{"id": "x", "kind": "something-new"}, {"id": "b", "kind": "brain"}]
+    assert [i["id"] for i in np.filter_items(items, {"notify_levels": {"brain": "off"}})] == ["x"]
+
+
+def test_a_stored_choice_that_is_no_longer_allowed_reads_as_the_default(db):
+    db.rows["u1"] = {"ui_prefs": json.dumps({"notify_levels": {"speaker": "off"}, "motion": "calm"})}
+    prefs = d.prefs_of("u1")
+    assert "notify_levels" not in prefs and np.level(prefs, "speaker") == "alert"
+
+
+def test_settings_list_says_which_cannot_be_switched_off():
+    out = np.settings_for({"notify_levels": {"voice": "quiet"}}, is_admin=False)
+    by = {g["id"]: g for g in out["groups"]}
+    assert "updates" not in by                                           # only whoever manages Logos installs them
+    assert by["voice"]["level"] == "quiet" and by["voice"]["locked"] is None
+    for g in ("speaker", "network", "requests"):
+        assert "off" not in by[g]["levels"] and by[g]["locked"]
+    assert [c["id"] for c in out["conversations"]] == ["fyi", "question", "reminder", "shared_change"]
+    assert out["mute_until"] is None
+    assert "updates" in {g["id"] for g in np.settings_for({}, is_admin=True)["groups"]}
+
+
+# ── phone alerts ─────────────────────────────────────────────────────────────────────────────
+
+def test_push_only_at_alert_and_not_while_paused():
+    assert np.should_push({}, "agent_messages")
+    assert not np.should_push({"notify_levels": {"agent_messages": "quiet"}}, "agent_messages")
+    assert not np.should_push({"notify_levels": {"agent_messages": "off"}}, "agent_messages")
+    assert not np.should_push({}, "brain")                               # Show: never on a phone
+    paused = {"notify_mute_until": time.time() + 3600}
+    assert not np.should_push(paused, "agent_messages") and not np.should_push(paused, "voice")
+    assert np.should_push(paused, "speaker") and np.should_push(paused, "network")      # safety, a blocked agent
+    assert not np.should_push({**paused, "notify_levels": {"speaker": "quiet"}}, "speaker")
+    assert np.should_push({"notify_mute_until": time.time() - 1}, "agent_messages")     # over
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    sent = []
+
+    async def fake_send(session, sub, message, key):
+        sent.append((sub["username"], message))
+        return 201
+    monkeypatch.setattr(push, "send", fake_send)
+    monkeypatch.setattr(push, "alerts_private", lambda who: False)
+    a = web.Application()
+    push.register(a, tmp_path)
+    a["sent"] = sent
+    return a
+
+
+def notify(app, steps):
+    """Post Matrix notifications in turn: ``steps`` is [(before, sender, pushkeys)]; returns who got each."""
+    async def run():
+        got = []
+        async with TestClient(TestServer(app)) as client:
+            for before, sender, keys in steps:
+                before()
+                app["sent"].clear()
+                r = await client.post(push.NOTIFY_PATH, json={"notification": {
+                    "event_id": "$e", "room_id": "!r", "sender": sender, "sender_display_name": "Someone", "counts": {"unread": 1},
+                    "devices": [{"app_id": "logos.web", "pushkey": k} for k in keys]}})
+                assert (await r.json()) == {"rejected": []}               # held back is not rejected
+                got.append(sorted(w for w, _ in app["sent"]))
+        return got
+    return asyncio.run(run())
+
+
+def test_matrix_alerts_follow_each_persons_choice(app, db):
+    store = app["push_store"]
+    a, s = store.add("alex", "https://push.example/1", "p", "a", "Phone"), store.add("sam", "https://push.example/2", "p", "a", "Phone")
+    quiet = lambda: db.rows.__setitem__("u1", {"ui_prefs": json.dumps({"notify_levels": {"agent_messages": "quiet"}})})
+    paused = lambda: db.rows.__setitem__("u2", {"ui_prefs": json.dumps({"notify_mute_until": time.time() + 600})})
+    got = notify(app, [(quiet, "@house-agent:example.org", [a, s]),        # alex: agents' messages quiet
+                       (lambda: None, "@sam:example.org", [a, s]),          # a person's message: its own kind
+                       (paused, "@sam:example.org", [a, s])])               # sam paused
+    assert got == [["sam"], ["alex", "sam"], ["alex"]]
+
+
+def test_direct_alerts_skip_quiet_and_off(app, db):
+    store = app["push_store"]
+    store.add("alex", "https://push.example/1", "p", "a", "Phone")
+    db.rows["u1"] = {"ui_prefs": json.dumps({"notify_levels": {"voice": "off", "speaker": "quiet"}})}
+
+    async def run():
+        async with TestClient(TestServer(app)):
+            return [await push.send_to(app, "alex", g, {"title": "t"}) for g in ("voice", "speaker", "network")]
+    assert asyncio.run(run()) == [0, 0, 1]
+
+
+# ── the feeds ────────────────────────────────────────────────────────────────────────────────
+
+def test_notifications_leave_out_what_is_off():
+    items = [{"id": "1", "kind": "brain"}, {"id": "2", "kind": "conflict"}, {"id": "3", "kind": "widget"},
+             {"id": "4", "kind": "speaker_claim"}, {"id": "5", "kind": "agent_down"}]
+    prefs = {"notify_levels": {"brain": "off", "homelab": "show"}}
+    assert [i["id"] for i in np.filter_items(items, prefs)] == ["3", "4", "5"]
+    assert np.hidden_groups(prefs) == ["brain"]
+    assert np.filter_items(items, {}) == items
+
+
+def test_agent_conversations_leave_out_what_is_off_but_never_a_request_waiting_on_you():
+    log = [{"id": 1, "kind": "fyi"}, {"id": 2, "kind": "question"}, {"id": 3, "kind": "question"}, {"id": 4, "kind": "reminder"}]
+    waiting = [{"id": 3, "kind": "question"}]
+    kept = np.filter_log(log, waiting, {"conversations_off": ["fyi", "question"]})
+    assert [m["id"] for m in kept] == [3, 4]
+    assert np.filter_log(log, waiting, {}) == log
+
+
+def test_the_noticeboard_api_filters_for_the_person(db, as_user, monkeypatch):
+    as_user("u1", "alex")
+    db.rows["u1"] = {"ui_prefs": json.dumps({"conversations_off": ["question", "fyi"]})}
+    log = [{"id": 1, "kind": "fyi"}, {"id": 2, "kind": "question"}, {"id": 3, "kind": "question"}]
+
+    async def board(request):
+        return [log[2]], log, {"id": "u1", "username": "alex"}
+    monkeypatch.setattr(d, "_noticeboard", board)
+
+    async def run():
+        app = web.Application()
+        app.router.add_get("/api/v2/noticeboard", d.handle_noticeboard)
+        async with TestClient(TestServer(app)) as c:
+            return await (await c.get("/api/v2/noticeboard")).json()
+    out = asyncio.run(run())
+    assert [m["id"] for m in out["log"]] == [3] and [m["id"] for m in out["waiting"]] == [3]

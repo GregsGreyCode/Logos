@@ -514,17 +514,11 @@ async def _tell(app: Any, username: str, state: str) -> None:
         logger.warning("voice id: could not keep the notification: %s", e)
     try:
         from gateway import push
-        store = app.get("push_store") if hasattr(app, "get") else None
-        session = app.get("push_session") if hasattr(app, "get") else None
-        if store is None or session is None:
+        if not hasattr(app, "get"):
             return
         title, text = TOLD[state]
         message = {"title": title, "body": text, "link": "#/settings/voice", "room": "voiceprint"}
-        key = store.vapid_key()
-        for d in store.devices(username):
-            sub = store.get(d["pushkey"])
-            if sub:
-                await push.send(session, sub, message, key)
+        await push.send_to(app, username, "voice", message)
     except Exception as e:
         logger.warning("voice id: phone alert failed: %s", type(e).__name__)
 

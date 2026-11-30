@@ -97,16 +97,8 @@ async def alert(app: Any, req: Mapping[str, Any], shown: str, count: int = 1,
     """A phone alert to each of the agent's people (or only ``people``). Never raises."""
     try:
         from gateway import push
-        store, session = app.get("push_store"), app.get("push_session")
-        if store is None or session is None:
-            return
-        key = store.vapid_key()
         for username in (req.get("approvers") or []) if people is None else people:
-            message = na.push_message(req, shown, push.alerts_private(username), count)
-            for d in store.devices(username):
-                sub = store.get(d["pushkey"])
-                if sub:
-                    await push.send(session, sub, message, key)
+            await push.send_to(app, username, "network", na.push_message(req, shown, push.alerts_private(username), count))
     except Exception as e:  # an alert must never stop the polling
         logger.warning("network: phone alert failed: %s", type(e).__name__)
 
