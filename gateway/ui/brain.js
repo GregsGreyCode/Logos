@@ -102,7 +102,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     // A short brain lists every page anyway: "Recent" only earns its place once the list is long.
     const recentGroup = latest.length && pages.length > 8 ? [h('div', { class: 'wide-only tree-recent' }, h('h2', { class: 'label' }, 'Recent'),
       ...latest.map((c) => item({ path: c.path, title: c.title })))] : [];
-    tree.replaceChildren(h('div', { class: 'tree-top' }, search), opener, form, ...recentGroup, ...groups,
+    tree.replaceChildren(h('div', { class: 'tree-top' }, searchBox(search)), opener, form, ...recentGroup, ...groups,
       ...(other.length ? [h('h2', { class: 'label' }, 'Other'), ...other.map(item)] : []));
   }
 
@@ -279,15 +279,29 @@ export async function brainView(root, [agentArg, ...pathParts]) {
 
   // ── search ─────────────────────────────────────────────────────────────
   let timer = null;
+  const clears = [];
   // The desktop's search is at the top of the page list; a phone's page list is below the page, so it has its own in the band.
   const phoneSearch = h('input', { type: 'search', class: 'phone-only brain-phone-search', placeholder: 'Search the brain', 'aria-label': 'Search the brain' });
   for (const [a, b] of [[search, phoneSearch], [phoneSearch, search]]) a.addEventListener('input', () => { b.value = a.value; });
+  // Back to no search: the results column goes and "Changed this week" comes back.
+  function endSearch() {
+    changes.hidden = false; results.hidden = true; side.classList.remove('searching'); search.closest('.brain')?.classList.remove('is-searching');
+  }
+  // An ✕ at the right of the search box (Greg, 30 Nov) clears the words and the results together.
+  function searchBox(input) {
+    const clear = h('button', { type: 'button', class: 'search-clear', 'aria-label': 'Clear the search', title: 'Clear', hidden: true,
+      onclick: () => { clearTimeout(timer); search.value = ''; phoneSearch.value = ''; endSearch(); syncClears(); input.focus(); } }, '✕');
+    clears.push(clear);
+    input.addEventListener('input', syncClears);
+    return h('span', { class: 'search-box' }, input, clear);
+  }
+  function syncClears() { for (const c of clears) c.hidden = !search.value; }
   for (const el of [search, phoneSearch]) el.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const q = search.value.trim();
       const wrap = search.closest('.brain');
-      if (q.length < 2) { changes.hidden = false; results.hidden = true; side.classList.remove('searching'); wrap?.classList.remove('is-searching'); return; }
+      if (q.length < 2) { endSearch(); return; }
       try {
         const { hits } = await getJSON(`${base}/search?q=${encodeURIComponent(q)}`);
         if (!alive) return;
@@ -312,7 +326,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   // is for screen readers.
   root.replaceChildren(h('div', { class: 'brain' }, agentBar(agent, 'brain', agents),
     h('h1', { class: 'visually-hidden' }, `${agent.display_name}: brain`),
-    h('header', { class: 'chat-head brain-head' }, phoneSearch),
+    h('header', { class: 'chat-head brain-head' }, searchBox(phoneSearch)),
     conflictsBox,
     h('div', { class: 'brain-body' }, tree, article, side)));
 

@@ -934,7 +934,19 @@ dialog.appearance .label { margin: 16px 0 8px; }
 @media (min-width: 600px) {
   .brain .brain-side { display: none; }
   .brain .brain-side.searching { display: flex; }
+  /* While searching, the results sit between the page list and the page (Greg, 30 Nov). */
+  .brain .brain-body > .tree { order: 0; }
+  .brain .brain-side.searching { order: 1; }
+  .brain .brain-body > .doc { order: 2; }
 }
+/* The search box's ✕ (Greg, 30 Nov): clears the words and the results; the browser's own clear is hidden. */
+.search-box { position: relative; display: flex; align-items: center; width: 100%; }
+.search-box > input { width: 100%; padding-right: 34px; }
+.search-box > input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.search-clear { position: absolute; right: 6px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 13px;
+  background: transparent; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
+.search-clear:hover { color: var(--ink); background: var(--chip); }
+.search-clear[hidden] { display: none; }
 /* Models: one card holds the model, where it runs, and its checks */
 .card-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
 .card-title .status { margin-left: auto; }
