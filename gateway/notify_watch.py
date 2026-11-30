@@ -106,7 +106,7 @@ def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], us
         items.append({"id": key, "kind": "calendar_draft", "type": "needs", "ts": seen(key) or now,
                       "title": f"Calendar suggestion: {x.get('title') or 'an event'}",
                       "text": f"{_when(str(x.get('start') or ''))}{source}. Add or Discard it on the Calendar.",
-                      "link": "#/calendar"})
+                      "link": "#/calendar/drafts"})   # opens the drafts panel (calendar session, 30 Nov)
     name = home.own_agent(agents, username)
     if not name:
         return items
