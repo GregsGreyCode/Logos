@@ -19,7 +19,7 @@ FAKE = {
   '/api/v2/agents': {'agents': [AG('household', 'Household agent', '@household-agent:test'), AG('greg', "Greg's agent", '@greg-agent:test')], 'others': [AG('bere', "Béré's agent", '@bere-agent:test')]},
   '/api/v2/activity': {'working': [], 'model_up': True},
   '/api/v2/notifications': {'items': [], 'seen_until': 0},
-  '/api/v2/agents/household/brain/page': {'text': '## Shopping list\n- [ ] pasta\n- [ ] lemon\n- [ ] something sweet\n## To-do\n- [ ] Drop off giveaway bag at charity shop\n- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n## Wedding\n- [ ] Select violin songs & reply to email\n- [ ] x\n- [ ] y\n- [ ] z\n- [ ] w\n- [ ] v\n'},
+  '/api/v2/agents/household/brain/page': {'text': '## Shopping list\n- [ ] pasta\n- [ ] lemon\n- [ ] something sweet\n## To-do\n- [ ] Return library books\n- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n## Holiday\n- [ ] Book the ferry\n- [ ] x\n- [ ] y\n- [ ] z\n- [ ] w\n- [ ] v\n'},
 }
 # Models (28 Nov): the agents' model on llama-swap, with the PC's live numbers (gateway/model_server_metrics.live).
 _SWAP_MODEL = 'qwen/qwen3.6-35b-a3b'
