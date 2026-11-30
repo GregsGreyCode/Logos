@@ -424,3 +424,14 @@ def test_backfill_days_and_dry_run(tmp_path):
     out = "\n".join(said)
     assert "## Wednesday 25 November 2026" in out and "September" not in out and rt.files == {}
     assert any("since=2026-11-24" in u for u in gh.urls)
+
+
+def test_a_named_merge_is_one_line_and_gits_own_merge_wording_is_not():
+    from gateway import changelog_backfill as cb
+    def c(sha, title, parents):
+        return {"sha": sha, "parents": [{"sha": p} for p in parents],
+                "commit": {"message": title, "committer": {"date": "2026-11-30T19:00:00Z"}, "author": {"name": "x"}}}
+    got = cb.changes_of([c("a", "Merge W2: read a web page (read_page)\n\nbody", ["d", "q"]),
+                         c("d", "Fix a thing", ["b"]),
+                         c("b", "Merge branch 'main' into v2", ["z", "q"])], [])
+    assert [x["title"] for x in got["commits"]] == ["W2: read a web page (read_page)", "Fix a thing"]

@@ -7,7 +7,8 @@
 It walks each repository's tracked branch (Logos: ``v2``, following its first-parent history back
 to the first commit, so the time before ``v2`` split from ``main`` is in it too; the homelab:
 ``main``), with the read-only GitHub token in ``~/.config/logos/github-changes-token``. A merged
-pull request is one line (its title); other merge commits are left out, as ``/changes`` does.
+pull request is one line (its title); a named merge ("Merge W2: ...") is one line too; git's own merge
+wording ("Merge branch 'x'") is left out.
 Lines are cleaned up as the plain daily list (``clean_title``); app updates (Renovate) of one day
 become one line. Live marks only where this machine can tell (a Logos change it does not run yet
 says "not live yet"). Days are cut in the household agent's time zone.
@@ -159,7 +160,14 @@ def changes_of(commits: List[Dict[str, Any]], pulls: List[Dict[str, Any]],
                         "author": ((p.get("user") or {}).get("login") or "")[:40], "live": live})
             continue
         if title.startswith("Merge ") and len(c.get("parents") or []) > 1:
-            continue
+            # A named merge ("Merge W2: read a web page") stands for a whole branch of work (since 23 Nov most work
+            # lands this way, not as a PR): kept as one line. Git's own wording ("Merge branch 'x' into v2",
+            # "Merge remote-tracking branch ...") says nothing and is left out.
+            named = re.match(r"^Merge (?!branch\b|remote-tracking\b|pull request\b|tag\b|commit\b)(.+)$", title)
+            if not named:
+                continue
+            title = named.group(1).strip()
+            title = title[:1].upper() + title[1:]
         direct.append({"title": title[:200], "date": ((c.get("commit") or {}).get("committer") or {}).get("date"),
                        "author": ((c.get("author") or {}).get("login")
                                   or ((c.get("commit") or {}).get("author") or {}).get("name") or "")[:40],
