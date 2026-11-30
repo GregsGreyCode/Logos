@@ -288,6 +288,25 @@ def test_your_own_agents_request_never_waits_on_you(nb, monkeypatch):
     assert 6 in [m["id"] for m in his["waiting"]] and 4 in [m["id"] for m in his["waiting"]]   # the household's to him
 
 
+def test_a_persons_private_question_to_the_household_agent_is_not_shown_to_the_others(nb, monkeypatch):
+    # f2110ca7: the household agent answers it back to the asker's own agent. It was still listed as "waiting on you"
+    # for the other person, who could read it and answer it from the dashboard.
+    monkeypatch.setitem(DEFS, "bere", {"display_name": "Béré's agent", "owners": ["bere"], "model": {"default": "m"}})
+    monkeypatch.setitem(DEFS, "household", {**DEFS["household"], "role": "household"})
+    go, board, _runs = nb
+    ask ={"id": 7, "ts": 70, "from": "bere", "to": "household", "from_name": "Béré's agent",
+           "to_name": "Household agent", "kind": "question", "text": "When is my dentist?", "status": "open",
+           "urgent": False, "answer": None}
+    board.items["household"].append(ask)
+    board.items["bere"] = [ask]
+    his = go("u-greg", "GET", "/api/v2/noticeboard")[1]
+    assert 7 not in [m["id"] for m in his["waiting"] + his["log"]]
+    assert 6 in [m["id"] for m in his["waiting"]]                       # her shared change still waits on him
+    assert go("u-greg", "POST", "/api/v2/noticeboard/7/answer", {"decision": "accepted", "text": "x"})[0] == 404
+    hers = go("u-bere", "GET", "/api/v2/noticeboard")[1]
+    assert 7 in [m["id"] for m in hers["log"]] and 7 not in [m["id"] for m in hers["waiting"]]
+
+
 def test_answering_a_question_and_declining_go_straight_to_the_noticeboard(nb):
     go, board, runs = nb
     assert go("u-greg", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": ""})[0] == 400
