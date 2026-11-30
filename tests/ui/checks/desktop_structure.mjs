@@ -19,7 +19,11 @@ const labels = await page.$$eval('.nav-links a:not([hidden]) .nav-label, .nav-gr
 ok(JSON.stringify(labels) === JSON.stringify(['Home', 'Agents', 'Notifications', 'Calendar', 'Lists', 'Brain', 'Routines', 'Settings', 'Manage', 'People', 'Models', 'Claude Advisor']), `menu: ${labels}`);
 const ph = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 await ph.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/noticeboard`); await ph.waitForTimeout(1800);
-ok(await ph.locator('.feed-allread').isVisible(), 'phone: Mark all read still there');
+// Mark all read is under ⋯ at the right of the top bar, beside the bell (30 Nov).
+ok(await ph.locator('.topbar .nb-more-btn').isVisible(), 'phone: ⋯ in the top bar');
+await ph.locator('.topbar .nb-more-btn').tap(); await ph.waitForTimeout(200);
+ok(await ph.locator('.feed-allread').isVisible(), 'phone: Mark all read still there, under ⋯');
+await ph.locator('.topbar .nb-more-btn').tap(); await ph.waitForTimeout(200);
 ok(!(await ph.locator('.page-band h1').isVisible()), 'phone: no second title under the top bar');
 await ph.screenshot({ path: `${process.argv[2]}/desk/b1-phone-nb.png` });
 ok(errs.filter((e) => !/month|model_server/.test(e)).length === 0, `no new page errors ${errs.join('|')}`);

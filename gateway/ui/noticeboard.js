@@ -393,6 +393,23 @@ function logColumn() {
   return { el, load: log.load };
 }
 
+// Notifications' "⋯" (Greg, 30 Nov): Mark all read and Notification settings in a small menu, beside the title on a desktop
+// and at the right of the top bar on a phone (as the Calendar puts its month there), instead of Mark all read in the band.
+function moreMenu(items) {
+  const btn = h('button', { type: 'button', class: 'nb-more-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    'aria-label': 'More', title: 'More' }, '⋯');
+  const list = h('div', { class: 'nb-more-list', role: 'menu', hidden: true }, ...items);
+  const el = h('div', { class: 'nb-more' }, btn, list);
+  const set = (v) => { list.hidden = !v; btn.setAttribute('aria-expanded', String(v)); };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); set(list.hidden); if (!list.hidden) list.querySelector('[role=menuitem]:not([disabled])')?.focus(); });
+  list.addEventListener('click', (e) => { if (e.target.closest('[role=menuitem]')) set(false); });
+  const away = (e) => { if (!el.contains(e.target)) set(false); };
+  const esc = (e) => { if (e.key === 'Escape' && !list.hidden) { set(false); btn.focus(); } };
+  document.addEventListener('click', away);
+  document.addEventListener('keydown', esc);
+  return { el, close: () => set(false), drop: () => { document.removeEventListener('click', away); document.removeEventListener('keydown', esc); el.remove(); } };
+}
+
 export async function noticeboardView(root, rest, state) {
   if (rest[0] === 'log') return logView(root, state);
   const { feed, markRead, markAllRead, countNew, TYPES, urgent } = await import('./notify.js');
@@ -412,9 +429,10 @@ export async function noticeboardView(root, rest, state) {
   const needsLabel = h('h2', { class: 'label' }, 'Needs you');
   const waitSec = h('section', { 'aria-label': 'Needs you', hidden: true }, needsLabel, waitingBox, needsBox);
   const caught = h('p', { class: 'feed-caught', hidden: true }, '✓ All caught up');
-  const allRead = h('button', { type: 'button', class: 'linkish feed-allread', hidden: true, onclick: async () => {
-    allRead.disabled = true; await markAllRead(); allRead.disabled = false; load();
+  const allRead = h('button', { type: 'button', class: 'nb-more-item feed-allread', role: 'menuitem', disabled: true, onclick: async () => {
+    allRead.disabled = true; await markAllRead(); load();
   } }, 'Mark all read');
+  const more = moreMenu([allRead, h('a', { class: 'nb-more-item', role: 'menuitem', href: '#/settings/notifications' }, 'Notification settings')]);
   const days = h('div', { class: 'feed-days' }, loading('rows', 6));
   let shown = false;
   const error = h('div', { class: 'notice', hidden: true });
@@ -452,7 +470,7 @@ export async function noticeboardView(root, rest, state) {
       waitingBox.replaceChildren(...waiting.map(card), ...needs.filter(asks).map((i) => (i.kind === 'rename' ? renameCard : networkCard)(i, load)));
       needsBox.replaceChildren(...needs.filter((i) => !asks(i)).map(row));
       caught.hidden = !!toDo || rest.some((i) => i.fresh);
-      allRead.hidden = !items.some((i) => i.fresh);
+      allRead.disabled = !items.some((i) => i.fresh);        // nothing new: nothing to mark
       // By day, newest first.
       const groups = [];
       for (const i of rest) {
@@ -468,12 +486,21 @@ export async function noticeboardView(root, rest, state) {
   }
 
   const page = h('div', { class: 'page notifications' },
-    // A title like every screen's on a desktop (Greg, 23 Nov), with Mark all read in it; the phone's top bar names it.
-    h('header', { class: 'page-band' }, h('h1', {}, 'Notifications'), allRead),
+    // A title like every screen's on a desktop (Greg, 23 Nov), with its ⋯ menu; the phone's top bar names it.
+    h('header', { class: 'page-band' }, h('h1', {}, 'Notifications'), more.el),
     // Agent conversations: their own page on a phone (the link), a column on the right on a desktop (Greg, 30 Nov).
     h('div', { class: 'nb-main' }, error, h('div', { class: 'feed-head' }, caught,
       h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Agent conversations ›')), waitSec, days));
   root.replaceChildren(page);
+  const band = page.querySelector('.page-band'), phone = matchMedia('(max-width: 599px)');
+  const placeMore = () => {
+    const top = document.querySelector('.topbar'), bell = top && top.querySelector('.topbar-bell');
+    more.close();
+    if (alive && phone.matches && top) { if (more.el.parentElement !== top) top.insertBefore(more.el, bell); }
+    else if (more.el.parentElement !== band) band.append(more.el);
+  };
+  placeMore();
+  phone.addEventListener('change', placeMore);
   const wide = matchMedia(LOG_BESIDE);
   let col = null;
   const place = () => {
@@ -487,5 +514,5 @@ export async function noticeboardView(root, rest, state) {
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();
   const stop = live(() => { load(); if (col) col.load(); });
-  return () => { alive = false; stop(); wide.removeEventListener('change', place); };
+  return () => { alive = false; stop(); wide.removeEventListener('change', place); phone.removeEventListener('change', placeMore); more.drop(); };
 }
