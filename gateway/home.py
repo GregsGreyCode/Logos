@@ -191,8 +191,8 @@ def changeable(runtime: Any, username: str, post=None) -> Optional[List[str]]:
         cals = rpc_result((post or _post)(host.service_url(), _call("list_calendars", {}), token))
     except Exception:
         return []
-    return [str(c["name"]) for c in cals.get("calendars") or []
-            if c.get("access") == "read and change" and c.get("name") != "birthdays"]
+    return sorted((str(c["name"]) for c in cals.get("calendars") or []
+                   if c.get("access") == "read and change" and c.get("name") != "birthdays"), key=calendar_order)
 
 
 HIDDEN_FILE = "calendar-hidden.json"     # in the agent's home volume: /opt/data/calendar-hidden.json

@@ -452,15 +452,15 @@ def test_your_own_changes_use_your_editor_key_even_in_someone_elses_calendar(mon
         req = json.loads(body)
         seen.append((token, req["params"]["name"]))
         if req["params"]["name"] == "list_calendars":
-            return tool({"calendars": [{"name": "personal", "access": "read and change"},
+            return tool({"calendars": [{"name": "greg", "access": "read and change"},
                                        {"name": "birthdays", "access": "read and change"},
-                                       {"name": "greg", "access": "read and change"},
+                                       {"name": "personal", "access": "read and change"},
                                        {"name": "sam", "access": "read only (see, never change)"}]})
         return tool({"added": {"id": "greg/n.ics"}})
     out = home.calendar_change(object(), "bere", "add", {"calendar": "greg", "title": "Dinner", "start": "2026-12-01 19:00"},
                                post=post, username="bere")
     assert out == {"added": {"id": "greg/n.ics"}} and seen[-1] == ("tok-edit-bere", "add_event")
-    assert home.changeable(object(), "bere", post=post) == ["personal", "greg"]     # birthdays: the birthday tools
+    assert home.changeable(object(), "bere", post=post) == ["personal", "greg"]     # yours first; birthdays: the birthday tools
     assert home.changeable(object(), "greg", post=post) is None                     # no editor key yet: as before
 
 
