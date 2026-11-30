@@ -358,3 +358,20 @@ def test_a_home_name_is_still_never_asked(setup):
     setup.shell.rules["finn"] = PENDING.replace("example.org", "nas.local")
     setup.shell.rules["household"] = PENDING.replace("example.org", "nas.local")
     assert setup.net.poll(["finn", "household"]) == [] and setup.net.pending() == []
+
+
+def test_always_allow_is_for_web_ports_only(setup):
+    # Greg, 30 Nov (boundary review): a site on another port can be allowed once, never always
+    setup.shell.rules["finn"] = PENDING.replace("example.org:443", "example.org:8443").replace("_443", "_8443")
+    [req] = setup.net.poll(["finn"])
+    assert int(req["port"]) == 8443
+    code, body = setup.net.decide(req["id"], "always", "greg", "u-greg")
+    assert code == 400 and "once" in body["message"]
+    assert not setup.shell.did("openshell", "policy", "update")
+    code, _ = setup.net.decide(req["id"], "once", "greg", "u-greg")
+    assert code == 200
+    # an old always-allowed entry on another port is left out of the policy
+    data = na.load(setup.env)
+    na._agent(data, "finn")["always"] = [{"host": "example.org", "port": 8443, "binaries": []}]
+    na.save(setup.env, data)
+    assert na.rules_for(setup.env, "finn") == {}

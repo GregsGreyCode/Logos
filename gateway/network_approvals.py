@@ -54,6 +54,9 @@ GROUP_S = 600                                 # the same site asked by several a
 RULE_PREFIX = "logos_net_"
 HERMES_PYTHON = "/opt/hermes/tools/python-*/bin/python3*"     # as in infra/agent-image/policy.yaml
 DECISIONS = ("once", "always", "deny")
+# "Always allow" is for web sites only (Greg, 30 Nov: the boundary review found always-allowed sites could be any
+# port): 443 and 80. Another port may still be allowed once, for an hour.
+ALWAYS_PORTS = (443, 80)
 _LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 # Names that only mean something inside a home or a tailnet.
 PRIVATE_SUFFIXES = ("localhost", "local", "lan", "home", "internal", "intranet", "corp", "localdomain",
@@ -276,7 +279,7 @@ def rules_for(env: Mapping[str, str], name: str) -> Dict[str, Any]:
     rules: Dict[str, Any] = {}
     for e in a.get("always") or []:
         host, port = normalise(e.get("host")), e.get("port")
-        if check_host(host, port, resolve=None):
+        if check_host(host, port, resolve=None) or int(port) not in ALWAYS_PORTS:
             continue
         rules[rule_name(host, int(port))] = {
             "endpoints": [{"host": host, "port": int(port)}],
@@ -501,6 +504,9 @@ class Approvals:
         if (username or "").lower() not in approvers(agent):
             return 403, {"error": "forbidden", "message": "Only the agent's own people can decide this."}
         host, port = req["host"], int(req["port"])
+        if decision == "always" and port not in ALWAYS_PORTS:
+            return 400, {"error": "refused", "message": f"Only web sites (ports 443 and 80) can be always allowed; "
+                                                        f"{host}:{port} can be allowed once, for an hour."}
         if decision != "deny":
             reason = check_host(host, port, never_hosts(agent, self.env), self.resolve)
             if reason:

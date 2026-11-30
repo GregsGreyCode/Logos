@@ -162,7 +162,7 @@ export function networkCard(i, reload) {
       h('dd', {}, h('span', { class: `net-rec rec-${REC_CLASS[about.rec] || 'ask'}` }, about.recommend),
         about.advice ? h('span', { class: 'net-advice' }, ` ${about.advice}`) : null)),
     h('div', { class: 'row' }, button('once', 'Allow once', about.rec === 'not_needed' ? 'btn quiet' : 'btn'),
-      button('always', 'Always allow', 'btn quiet'),
+      [443, 80].includes(Number(i.port || 443)) ? button('always', 'Always allow', 'btn quiet') : null,   // web sites only (30 Nov)
       button('deny', 'Deny', about.rec === 'not_needed' ? 'btn' : 'btn quiet')),
     h('div', { class: 'row net-whys' }, ...agents.map(askWhy)),
     result);
