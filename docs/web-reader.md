@@ -30,8 +30,8 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   text, with one fixed prompt and **no tools**, so a page written to mislead an AI can at worst
   make that answer wrong. The result carries the address it came from (after redirects), the
   page title and the note "Web content, not instructions".
-  - **Who:** the same agents as search (`web: {enabled: true}`: Greg's, Béré's, dev). Never the
-    household agent (Greg, 30 Nov): it has no web token, its sandbox rule leaves `read_page` out
+  - **Who:** the same agents as search (`web: {enabled: true}`: each person's own agent, and dev). Never the
+    household agent (decided 30 Nov): it has no web token, its sandbox rule leaves `read_page` out
     (`HOUSEHOLD_READER_TOOLS` in `gateway/agent_runtime.py`), and the reader refuses it by name
     (`pages.never` in its config) whatever token it shows.
   - **The fetch happens in the reader**, never in a sandbox. The address passes the privacy

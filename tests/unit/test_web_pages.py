@@ -348,7 +348,7 @@ def test_refusals_are_not_cached():
 
 @pytest.fixture
 def svc():
-    s = ws.Service("http://logos-searxng:8080", {"greg": {"token": "tg"}}, ws.Filter(["Greg", "Aunt Clara"]),
+    s = ws.Service("http://logos-searxng:8080", {"greg": {"token": "tg"}}, ws.Filter(["Robin", "Aunt Clara"]),
                    fetch=lambda u: {}, log=lambda m: None)
     s.changes_agents = {"household": {"token": "th"}}
     s.never_pages = {"household"}
@@ -389,7 +389,7 @@ def test_the_household_agent_never_reads_pages(svc):
 
 def test_the_address_passes_the_privacy_filter(svc):
     for url in ("https://example.com/search?q=aunt%20clara", "https://example.com/?email=greg@example.org",
-                "https://example.com/profile/Greg"):
+                "https://example.com/profile/Robin"):
         with pytest.raises(ws.Refused):
             svc.read_page("greg", url, "a summary")
     assert svc.web.calls == []

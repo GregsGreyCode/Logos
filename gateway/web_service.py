@@ -47,7 +47,7 @@ PDF (http(s), ports 80 and 443, every address checked, redirects too; over 2 MB 
 dropped), keeps its readable text for an hour, and has the local model answer the question from it
 in at most 300 words, with one fixed prompt and no tools (``pages.model_url``: the model guard,
 never a paid model). When the model server is off it says so; search still works. Only the
-agents that search get it; the household agent never does (Greg, 30 Nov), refused here as well
+agents that search get it; the household agent never does (decided 30 Nov), refused here as well
 as in its sandbox rule. The address passes the privacy filter first, like a search.
 
 Stdlib only. Config (JSON, from ``WEB_CONFIG``):
