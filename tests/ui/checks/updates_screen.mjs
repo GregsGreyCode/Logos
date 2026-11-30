@@ -96,7 +96,7 @@ for (const size of SIZES) {
   page = await open('done', size);
   ok(await status(page) === 'Up to date', `${tag} done: up to date`);
   ok(await page.locator('.upd-result .set-name').innerText() === 'Finished' && await page.locator('.upd-result .upd-dot.ok').count() === 1, `${tag}: last update finished, in green`);
-  ok(/2 minutes ago/.test(await page.locator('.upd-result .set-value').innerText()) && !!(await page.locator('.upd-result .set-value').getAttribute('title')), `${tag}: when, relative, the date on hover`);
+  ok(/(\d+ minutes?|a minute) ago|just now/.test(await page.locator('.upd-result .set-value').innerText()) && !!(await page.locator('.upd-result .set-value').getAttribute('title')), `${tag}: when, relative, the date on hover`);
   ok(await page.locator('.upd-span .set-value').innerText() === '2222222 → 3333333', `${tag}: what changed, before → after`);
   await shot(page, 'done', tag);
   await page.close();

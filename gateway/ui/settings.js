@@ -1154,7 +1154,7 @@ function statusOf(id, state) {
   if (id === 'words') return householdWordsSummary().then((t) => v(t));
   if (id === 'updates') return getJSON('/api/v2/updates?check=1').then((d) => {
     const n = ((d.plan || {}).commits || []).length;
-    return n ? v(`${n} to install`, `${n} update${n === 1 ? '' : 's'} waiting to install`) : v('Up to date');
+    return n ? v(`${n} waiting`, `${n} update${n === 1 ? '' : 's'} waiting`) : v('Up to date');
   });
   return v('');
 }
@@ -1164,7 +1164,7 @@ function row({ href, name, glyph, value, current, cls = '', dot = null }) {
   Promise.resolve(value).then((s) => {
     const text = typeof s === 'string' ? s : (s || {}).value || '';
     val.textContent = text;
-    if (/to install|Not connected|Off|Blocked|Not working|Not refreshing|Not running|Unplugged/.test(text)) val.classList.add('attention');
+    if (/\d+ waiting|to install|Not connected|Off|Blocked|Not working|Not refreshing|Not running|Unplugged/.test(text)) val.classList.add('attention');
   }).catch(() => {});
   return h('a', { href, class: `set-row${cls}`, 'aria-current': current ? 'page' : null },
     h('span', { class: 'set-icon' }, dot || icon(ICONS[glyph])), h('span', { class: 'set-name' }, name), val,
