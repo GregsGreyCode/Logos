@@ -244,7 +244,7 @@ Not done yet:
 
 - A one-step installer for a new household.
 - Sending email (the agent drafts, you send).
-- Searching the vault by meaning, and reading scanned PDFs.
+- Reading scanned PDFs (the vault is searched by words and by meaning since 30 Nov).
 - Phone alerts on iPhone.
 - Paid model providers are switched off and untested.
 
