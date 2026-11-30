@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bring this machine up to date with the v2 branch, restarting only what changed.
+"""Bring this machine up to date with its branch (main or v2), restarting only what changed.
 
 Usage:
   scripts/logos-deploy              show the plan, ask, then deploy
@@ -7,7 +7,7 @@ Usage:
   scripts/logos-deploy --yes        deploy without asking
   scripts/logos-deploy --check      only run the health checks
   scripts/logos-deploy --plan-json  print the plan as JSON (the dashboard's Updates screen)
-  scripts/logos-deploy --to <ref>   deploy that commit of v2 instead of the newest one: a
+  scripts/logos-deploy --to <ref>   deploy that commit of the branch instead of the newest one: a
                                     rollback (or a step forward). <ref> is a commit, a
                                     deploy-* tag, or "previous" (where the last deploy started)
   scripts/logos-deploy --history    list the recent deploys and their tags
@@ -17,9 +17,9 @@ The dashboard's "Update now" button runs `--yes` as its own systemd user unit
 written to ~/.logos/deploy-status.json and the output to ~/.logos/deploy-output.txt.
 
 Steps:
-  1. Refuse unless this is a clean checkout of branch v2 (untracked files such as
+  1. Refuse unless this is a clean checkout of branch main or v2 (untracked files such as
      agents/*.local.yaml are fine; they are never touched).
-  2. Fetch origin and fast-forward to origin/v2. Nothing is ever merged or forced.
+  2. Fetch origin and fast-forward to the branch on origin. Nothing is ever merged or forced.
   3. Work out from the changed files what needs doing:
        pyproject.toml                      reinstall the Python package into venv/
        infra/agent-image/                  rebuild the agent image
@@ -59,7 +59,8 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BRANCH = "v2"
+BRANCHES = ("main", "v2")   # releases are merged into main; v2 is where they are made
+BRANCH = "v2"               # the branch this checkout follows: set from the checkout by prepare()
 SERVICE = "logos-gateway"
 STATE_DIR = Path.home() / ".logos"
 LOG = STATE_DIR / "deploy.log"
@@ -176,7 +177,7 @@ def last_deploy_start(log=None):
 
 
 def resolve_target(to):
-    """The full commit id for --to: a commit, a tag, or "previous". It must be on origin/v2."""
+    """The full commit id for --to: a commit, a tag, or "previous". It must be on the branch on origin."""
     ref = last_deploy_start() if to == "previous" else to
     sha = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
     if not sha:
@@ -189,10 +190,12 @@ def resolve_target(to):
 def prepare(rt, to=None):
     """Fetch and work out the plan. Raises Refused when this checkout cannot be deployed.
 
-    ``to``: deploy that commit of v2 instead of origin/v2 (backwards or forwards)."""
+    ``to``: deploy that commit of the branch instead of its newest one (backwards or forwards)."""
+    global BRANCH
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
-    if branch != BRANCH:
-        raise Refused(f"This checkout is on {branch!r}; updates run from {BRANCH!r} (git switch {BRANCH}).")
+    if branch not in BRANCHES:
+        raise Refused(f"This checkout is on {branch!r}; updates run from main or v2 (git switch main).")
+    BRANCH = branch
     dirty = git("status", "--porcelain", "--untracked-files=no")
     if dirty:
         raise Refused("Tracked files have local changes; commit or discard them first:\n" + dirty)
@@ -371,7 +374,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     for flag in ("--dry-run", "--yes", "--check", "--plan-json", "--history"):
         ap.add_argument(flag, action="store_true")
-    ap.add_argument("--to", metavar="REF", help='a commit of v2, a deploy-* tag, or "previous"')
+    ap.add_argument("--to", metavar="REF", help='a commit of the branch, a deploy-* tag, or "previous"')
     args = ap.parse_args(argv)
 
     if args.history:

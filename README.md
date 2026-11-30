@@ -193,11 +193,10 @@ rebuilt the rest for one household, phone first.
 
 There is no one-step installer yet. These are the steps the reference install uses:
 
-1. Clone the repository and switch to the `v2` branch, which updates follow:
+1. Clone the repository (the `main` branch holds the releases):
 
    ```shell
    git clone https://github.com/GregsGreyCode/Logos.git && cd Logos
-   git switch v2
    ```
 
 2. Install OpenShell 0.1.8: [infra/openshell/README.md](infra/openshell/README.md).
@@ -233,7 +232,7 @@ There is no one-step installer yet. These are the steps the reference install us
 9. Add people from **People › Add a person** ([docs/people.md](docs/people.md)).
 
 To update, run `scripts/logos-deploy` or use the **Updates** screen: it moves to the newest
-commit on `v2`, restarts only what changed and can roll back. For backups, see
+commit on `main`, restarts only what changed and can roll back. For backups, see
 [docs/backups.md](docs/backups.md).
 
 ## Status and limits

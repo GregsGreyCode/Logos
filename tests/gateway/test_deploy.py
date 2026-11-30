@@ -142,6 +142,21 @@ def test_resolve_target_accepts_only_commits_of_v2(deploy, tmp_path, monkeypatch
         deploy.resolve_target("nonsense")
 
 
+def test_follows_main_or_v2_and_refuses_any_other_branch(deploy, tmp_path, monkeypatch):
+    import subprocess
+    repo, shas, _stray = _repo(tmp_path)
+    monkeypatch.setattr(deploy, "REPO", repo)
+    subprocess.run(["git", "checkout", "-q", "other"], cwd=repo, check=True)
+    with pytest.raises(deploy.Refused, match="updates run from main or v2"):
+        deploy.prepare(None)
+    # A checkout of main: --to is checked against origin/main.
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", shas[1]], cwd=repo, check=True)
+    monkeypatch.setattr(deploy, "BRANCH", "main")
+    assert deploy.resolve_target(shas[0][:7]) == shas[0]
+    with pytest.raises(deploy.Refused, match="not part of origin/main"):
+        deploy.resolve_target(shas[2])
+
+
 def test_previous_is_where_the_last_deploy_started(deploy, tmp_path, monkeypatch):
     repo, shas, _ = _repo(tmp_path)
     monkeypatch.setattr(deploy, "REPO", repo)
