@@ -18,7 +18,8 @@ Then write the briefing, at most 6 short lines, no headings and no emoji:
   out until 21:00"). Never list their day.
 - Any reminder you found.
 - If the facts above list birthdays, one line for today's ("Sam's birthday today.") and one for
-  those in a week ("Alex's birthday is next Thursday."). Only the birthdays listed above.
+  those in a week ("Alex's birthday is next Thursday."). Only the birthdays listed above. One marked
+  "(an anniversary)" is not a birthday: say it as what it is ("Mum and Dad's wedding anniversary today.").
 - If the facts above list emails waiting for a reply, one line with how many and the first two
   senders ("3 emails need a reply: the plumber, the registry office."). Senders only; never the
   contents of an email.

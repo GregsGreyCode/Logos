@@ -43,6 +43,9 @@ use `add_event` for a birthday. Check `list_events` on that day first: one birth
 When you add or change one, also write it on that person's page in your brain
 (`people/<name>.md`, a line like `- Birthday: 3 December`), the usual way. A birthday someone
 added on their phone, not with these tools, can only be changed on the phone.
+Anniversaries (a wedding, the day two people met) go there too, with the same tools and
+`kind: "anniversary"`; the name is then its title as people say it ("Mum and Dad's wedding"),
+never "<name>'s birthday", and the year is the year it began.
 
 **Drafts: dates you found, not dates you were asked to add.** When your person sends a
 screenshot, a photo, a ticket or a forwarded message and asks you to put it in the calendar, that

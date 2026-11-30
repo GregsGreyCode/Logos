@@ -27,7 +27,9 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
       { id: 'birthdays/jo.ics', calendar: 'birthdays', title: "Jo's birthday", start: d.today, end: next(d.today), all_day: true,
         repeats: true, birthday: 'Jo', born: 1990 },
       { id: 'birthdays/kim.ics', calendar: 'birthdays', title: "Kim's birthday", start: d.today, end: next(d.today), all_day: true,
-        repeats: true, birthday: 'Kim' }];
+        repeats: true, birthday: 'Kim' },
+      { id: 'birthdays/wed.ics', calendar: 'birthdays', title: "Parents' wedding", start: d.today, end: next(d.today), all_day: true,
+        repeats: true, birthday: "Parents' wedding", born: 1986, kind: 'anniversary' }];
     r.fulfill({ json: d });
   });
   for (const a of ['add', 'update', 'cancel']) {
@@ -95,6 +97,27 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   const kim = await page.locator('.cal-panel .cal-facts').innerText();
   ok(!/Born|Age|that day/.test(kim) && /Every year/.test(kim), `${n}: without a year, no date of birth or age (${kim.replace(/\n/g, ' | ')})`);
   await close();
+
+  // 5. Anniversaries kept in Birthdays (Greg, 30 Nov): "Since" and "years", never "Born"; added with Kind.
+  await tap(page.locator('.cal-side .cal-event', { hasText: "Parents' wedding" }).first()); await page.waitForTimeout(300);
+  const wed = await page.locator('.cal-panel .cal-facts').innerText();
+  const years = Number(today.slice(0, 4)) - 1986;
+  ok(/Since/.test(wed) && wed.includes('1986') && wed.includes(`${years} years that day`) && !/Born|Age/.test(wed)
+    && await page.locator('.cal-panel button', { hasText: 'Remove anniversary' }).count() === 1, `${n}: an anniversary says since when and how many years (${wed.replace(/\n/g, ' | ')})`);
+  await page.locator('.cal-panel button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  ok((await page.inputValue('#cal-f-kind')) === 'anniversary' && (await page.locator('label[for=cal-f-title]').innerText()).startsWith('What anniversary'),
+    `${n}: its form says Anniversary`);
+  await close();
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  ok(!(await page.isVisible('#cal-f-kind')), `${n}: Kind only shows for Birthdays`);
+  await page.selectOption('#cal-f-cal', 'birthdays'); await page.selectOption('#cal-f-kind', 'anniversary'); await page.waitForTimeout(100);
+  ok((await page.locator('label[for=cal-f-noyear]').innerText()).includes('Year not known'), `${n}: no "year of birth" for an anniversary`);
+  await page.fill('#cal-f-title', 'Our wedding'); await page.fill('#cal-f-date', '2019-07-06');
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [a5, p5] = sent.at(-1) || [];
+  ok(a5 === 'add' && p5.calendar === 'birthdays' && p5.kind === 'anniversary' && p5.title === 'Our wedding' && p5.start === '2019-07-06',
+    `${n}: sent as an anniversary (${JSON.stringify(p5)})`);
+  ok(/“Our wedding” is in Birthdays/.test(await page.locator('.cal-note').innerText()), `${n}: and said so, without "'s birthday"`);
 
   // An ordinary event is never offered Birthdays when changed.
   await tap(page.locator('.cal-side .cal-event', { hasText: 'Trip day' }).first()); await page.waitForTimeout(300);

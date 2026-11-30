@@ -50,6 +50,10 @@ household agent at all, everyone counts as the household.
 birthdays only with the birthday tools below; `add_event` and moving an event there are refused,
 and on the Calendar screen (30 Nov) choosing Birthdays in Add asks whose birthday, the date and whether the
 year of birth is known, then uses the same tools; a birthday there has Change and Remove birthday.
+Its details show the date of birth in full and the age that day when the year is known.
+Anniversaries (a wedding, the day two people met) are kept in Birthdays too: the same tools with
+`kind: "anniversary"`, titled by their name as given (no "'s birthday"), marked `X-LOGOS-KIND:anniversary`,
+shown as "Since <date>" and "<n> years that day"; the form has a Kind choice (Birthday / Anniversary).
 
 The Calendar screen can change an event's calendar (yours, Household or Other) in its Change form,
 and every event has **Share**: the phone's share sheet with the event's words and an `.ics` file,
@@ -69,8 +73,8 @@ Household, Other and the other household people's own calendars. Both keys are k
 | `update_event` | Move or rename. Moving keeps the length. `calendar` moves it to another calendar the agent may change |
 | `cancel_event` | Delete one event |
 | `find_free_time` | Free slots across everything the agent can see. Books nothing |
-| `add_birthday` | A yearly all-day event in `birthdays` (name, and `YYYY-MM-DD` or `MM-DD`), free time, with an `X-LOGOS-BIRTHDAY` marker. One per person |
-| `change_birthday`, `remove_birthday` | Change the name or date, or remove it; only an event the service finds its own marker on |
+| `add_birthday` | A yearly all-day event in `birthdays` (name, and `YYYY-MM-DD` or `MM-DD`; `kind` birthday or anniversary), free time, with an `X-LOGOS-BIRTHDAY` marker. One per person |
+| `change_birthday`, `remove_birthday` | Change the name, date or kind, or remove it; only an event the service finds its own marker on |
 
 **Repeating events are read-only for agents.** They are changed on the phone, so an agent can never move or delete a whole series by mistake. Birthdays are the only exception: the service writes the marker itself and checks it (one yearly all-day event in `birthdays`) before any change, so a series made on a phone is never touched.
 

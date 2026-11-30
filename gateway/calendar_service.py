@@ -10,7 +10,7 @@ decided here, from the agent definitions, not left to the agent:
     The household agent has this for each person, so it can plan without reading their diaries.
 
 Repeating events can be read but not changed here (they are changed on the phone), so an agent
-can never move or cancel a whole series by mistake. The one exception is birthdays (F53):
+can never move or cancel a whole series by mistake. The one exception is birthdays (F53), and anniversaries kept with them:
 add_birthday, change_birthday and remove_birthday write a yearly all-day event in the Birthdays
 calendar carrying an ``X-LOGOS-BIRTHDAY`` marker, and change or remove only an event this service
 finds that marker on. The agent's word is never taken for it.
@@ -49,6 +49,8 @@ MAX_TEXT = 1000
 DAV, CALDAV = "DAV:", "urn:ietf:params:xml:ns:caldav"
 NAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,200}\.ics$")
 BIRTHDAYS = "birthdays"                 # the calendar key birthdays live in (F53)
+ANNIVERSARY = "anniversary"             # the other kind of yearly date there (Greg, 30 Nov): a wedding, the day they met
+KINDS = ("birthday", ANNIVERSARY)
 MAX_NAME = 80
 TRUST_AFTER = 3                         # Yes taps from one sender before its events go straight in (issue #93)
 DRAFT_DAYS = 30                         # an open draft nobody answered is put away after this
@@ -148,12 +150,21 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
 
 
-def birthday_name(text: str) -> str:
-    """A person's name for a birthday: one line, plain (it is also the marker's value), at most 80 characters."""
+def birthday_name(text: str, kind: str = "birthday") -> str:
+    """A person's name for a birthday, or what an anniversary is of: one line, plain (it is also the marker's value),
+    at most 80 characters."""
     name = " ".join(re.sub(r"[\\;,:\x00-\x1f]", " ", str(text or "")).split())[:MAX_NAME].strip()
     if not name:
-        raise Refused("Say whose birthday it is.")
+        raise Refused("Say what the anniversary is." if kind == ANNIVERSARY else "Say whose birthday it is.")
     return name
+
+
+def birthday_kind(text: str) -> str:
+    """'birthday' (also when not given) or 'anniversary'."""
+    kind = str(text or "birthday").strip().lower()
+    if kind not in KINDS:
+        raise Refused("The kind is 'birthday' or 'anniversary'.")
+    return kind
 
 
 def parse_birthday(text: str) -> Tuple[int, int, Optional[int]]:
@@ -168,13 +179,15 @@ def parse_birthday(text: str) -> Tuple[int, int, Optional[int]]:
     except ValueError:
         raise Refused(f"'{text}' is not a date.")
     if year is not None and not 1900 <= year <= 2100:
-        raise Refused("Give the year of birth as four digits, or leave it out.")
+        raise Refused("Give the year as four digits, or leave it out.")
     return int(m.group(2)), int(m.group(3)), year
 
 
-def build_birthday(uid: str, name: str, month: int, day: int, year: Optional[int], now: dt.datetime) -> str:
+def build_birthday(uid: str, name: str, month: int, day: int, year: Optional[int], now: dt.datetime,
+                   kind: str = "birthday") -> str:
     """A yearly all-day event, free (not busy), with the marker only this service writes. Without a year it starts
-    this year; 29 February falls on 28 February in other years."""
+    this year; 29 February falls on 28 February in other years. An anniversary is titled with its name as given
+    ("Parents' wedding") and marked as one."""
     first = year or now.year
     if (month, day) == (2, 29):
         while first % 4 or (first % 100 == 0 and first % 400):
@@ -184,7 +197,10 @@ def build_birthday(uid: str, name: str, month: int, day: int, year: Optional[int
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//calendar service//EN", "BEGIN:VEVENT",
              f"UID:{uid}", f"DTSTAMP:{stamp(now)}", f"DTSTART;VALUE=DATE:{start:%Y%m%d}",
              f"DTEND;VALUE=DATE:{start + dt.timedelta(days=1):%Y%m%d}", f"RRULE:{rule}",
-             f"SUMMARY:{esc(name + chr(39) + 's birthday')}", "TRANSP:TRANSPARENT", f"X-LOGOS-BIRTHDAY:{name}"]
+             f"SUMMARY:{esc(name if kind == ANNIVERSARY else name + chr(39) + 's birthday')}", "TRANSP:TRANSPARENT",
+             f"X-LOGOS-BIRTHDAY:{name}"]
+    if kind == ANNIVERSARY:
+        lines.append(f"X-LOGOS-KIND:{ANNIVERSARY}")
     if year:
         lines.append(f"X-LOGOS-BIRTH-YEAR:{year}")
     lines += ["END:VEVENT", "END:VCALENDAR"]
@@ -206,7 +222,8 @@ def _fields(ev) -> Dict[str, Any]:
             "transparent": str(val("transp", "")).upper() == "TRANSPARENT",
             "cancelled": str(val("status", "")).upper() == "CANCELLED",
             "birthday": str(val("x-logos-birthday", "") or ""),
-            "born": str(val("x-logos-birth-year", "") or "")}
+            "born": str(val("x-logos-birth-year", "") or ""),
+            "kind": ANNIVERSARY if str(val("x-logos-kind", "")).strip().lower() == ANNIVERSARY else "birthday"}
 
 
 def events_in(ics: str) -> List[Dict[str, Any]]:
@@ -596,7 +613,9 @@ class Service:
                 if ev.get("birthday") and key == BIRTHDAYS:
                     item["birthday"] = ev["birthday"]   # marked by this service: change it with the birthday tools
                     if ev.get("born", "").isdigit():
-                        item["born"] = int(ev["born"])  # the year of birth, when known
+                        item["born"] = int(ev["born"])  # the year of birth (or of the wedding), when known
+                    if ev.get("kind") == ANNIVERSARY:
+                        item["kind"] = ANNIVERSARY
                 events.append(item)
         for key, cal in busy_only.items():
             for start_, end_ in self._busy([ev for p in cal["paths"] for ev in got[p]], a, b, tz):
@@ -791,27 +810,37 @@ class Service:
         return key, path, ev, etag
 
     @staticmethod
-    def _birthday_out(event_id: str, name: str, month: int, day: int, year: Optional[int]) -> Dict[str, Any]:
-        return {"id": event_id, "name": name, "date": f"{year}-{month:02d}-{day:02d}" if year else f"{month:02d}-{day:02d}",
-                "repeats": "every year"}
+    def _birthday_out(event_id: str, name: str, month: int, day: int, year: Optional[int],
+                      kind: str = "birthday") -> Dict[str, Any]:
+        return {"id": event_id, "kind": kind, "name": name,
+                "date": f"{year}-{month:02d}-{day:02d}" if year else f"{month:02d}-{day:02d}", "repeats": "every year"}
 
-    def add_birthday(self, agent: str, name: str, date: str) -> Dict[str, Any]:
+    @staticmethod
+    def _already(name: str, kind: str, file: str) -> str:
+        what = f"'{name}'" if kind == ANNIVERSARY else f"{name}'s birthday"
+        return f"{what} is already there (id '{BIRTHDAYS}/{file}')"
+
+    def add_birthday(self, agent: str, name: str, date: str, kind: str = "") -> Dict[str, Any]:
         cal = self._full(agent, BIRTHDAYS)
-        name = birthday_name(name)
+        kind = birthday_kind(kind)
+        name = birthday_name(name, kind)
         month, day, year = parse_birthday(date)
         for file, ev in self._birthdays(agent):
-            if ev["birthday"].casefold() == name.casefold():
-                raise Refused(f"{name}'s birthday is already there (id '{BIRTHDAYS}/{file}'): use change_birthday.")
+            if ev["birthday"].casefold() == name.casefold() and ev["kind"] == kind:
+                raise Refused(self._already(name, kind, file) + ": use change_birthday.")
         uid = f"{uuid.uuid4()}@logos"
         file = f"{uid}.ics"
-        self._put(cal["path"] + urllib.parse.quote(file), build_birthday(uid, name, month, day, year, self.clock()))
+        self._put(cal["path"] + urllib.parse.quote(file), build_birthday(uid, name, month, day, year, self.clock(), kind))
         self.log(f"{agent} add_birthday {BIRTHDAYS}/{file}")
-        return {"added": self._birthday_out(f"{BIRTHDAYS}/{file}", name, month, day, year)}
+        return {"added": self._birthday_out(f"{BIRTHDAYS}/{file}", name, month, day, year, kind)}
 
-    def change_birthday(self, agent: str, event_id: str, name: str = "", date: str = "") -> Dict[str, Any]:
+    def change_birthday(self, agent: str, event_id: str, name: str = "", date: str = "", kind: str = "") -> Dict[str, Any]:
         _, path, ev, etag = self._load_birthday(agent, event_id)
         old_name = str(ev.contents["x-logos-birthday"][0].value)
-        new_name = birthday_name(name) if str(name or "").strip() else old_name
+        marked = ev.contents.get("x-logos-kind")
+        old_kind = ANNIVERSARY if marked and str(marked[0].value).strip().lower() == ANNIVERSARY else "birthday"
+        kind = birthday_kind(kind) if str(kind or "").strip() else old_kind
+        new_name = birthday_name(name, kind) if str(name or "").strip() else old_name
         if date:
             month, day, year = parse_birthday(date)
         else:
@@ -821,13 +850,13 @@ class Service:
             if "bymonthday=-1" in str(ev.rrule.value).lower():
                 day = 29                                # written from 29 February
             year = int(known[0].value) if known and str(known[0].value).isdigit() else None
-        if new_name.casefold() != old_name.casefold():
+        if (new_name.casefold(), kind) != (old_name.casefold(), old_kind):
             for file, other in self._birthdays(agent):
-                if other["birthday"].casefold() == new_name.casefold():
-                    raise Refused(f"{new_name}'s birthday is already there (id '{BIRTHDAYS}/{file}').")
-        self._put(path, build_birthday(str(ev.uid.value), new_name, month, day, year, self.clock()), etag)
+                if other["birthday"].casefold() == new_name.casefold() and other["kind"] == kind:
+                    raise Refused(self._already(new_name, kind, file) + ".")
+        self._put(path, build_birthday(str(ev.uid.value), new_name, month, day, year, self.clock(), kind), etag)
         self.log(f"{agent} change_birthday {event_id}")
-        return {"changed": self._birthday_out(event_id, new_name, month, day, year)}
+        return {"changed": self._birthday_out(event_id, new_name, month, day, year, kind)}
 
     def remove_birthday(self, agent: str, event_id: str) -> Dict[str, Any]:
         _, path, ev, etag = self._load_birthday(agent, event_id)
@@ -1082,17 +1111,23 @@ TOOLS = [
          "latest": {"type": "string", "description": "HH:MM, default 21:00."}},
          "required": ["start", "end"]}},
     {"name": "add_birthday",
-     "description": ("Add someone's birthday to the shared Birthdays calendar: an all-day event every year. "
-                     "The only way to add a repeating event. Check list_events first: one birthday per person."),
+     "description": ("Add someone's birthday, or an anniversary (kind 'anniversary': a wedding, the day two people "
+                     "met), to the shared Birthdays calendar: an all-day event every year. The only way to add a "
+                     "repeating event. Check list_events first: one birthday per person."),
      "inputSchema": {"type": "object", "properties": {
-         "name": {"type": "string", "description": "Whose birthday, e.g. 'Sam'."},
-         "date": {"type": "string", "description": "'YYYY-MM-DD' with the year of birth, or 'MM-DD' if not known."}},
+         "name": {"type": "string", "description": "Whose birthday, e.g. 'Sam'; for an anniversary, what it is of, "
+                                                   "as its title, e.g. \"Mum and Dad's wedding\"."},
+         "date": {"type": "string", "description": "'YYYY-MM-DD' with the year (of birth, of the wedding), or 'MM-DD' "
+                                                   "if not known."},
+         "kind": {"type": "string", "enum": ["birthday", "anniversary"], "description": "Default 'birthday'."}},
          "required": ["name", "date"]}},
     {"name": "change_birthday",
-     "description": "Change the name or date of a birthday, by its id from list_events or add_birthday.",
+     "description": ("Change the name, date or kind of a birthday or anniversary, by its id from list_events or "
+                     "add_birthday."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string"}, "name": {"type": "string"},
-         "date": {"type": "string", "description": "'YYYY-MM-DD' or 'MM-DD'."}},
+         "date": {"type": "string", "description": "'YYYY-MM-DD' or 'MM-DD'."},
+         "kind": {"type": "string", "enum": ["birthday", "anniversary"]}},
          "required": ["id"]}},
     {"name": "remove_birthday",
      "description": "Remove a birthday from the Birthdays calendar, by its id.",
@@ -1157,9 +1192,9 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",
                                                          args.get("latest") or "21:00"),
-            "add_birthday": lambda: svc.add_birthday(agent, args.get("name"), args.get("date")),
+            "add_birthday": lambda: svc.add_birthday(agent, args.get("name"), args.get("date"), args.get("kind") or ""),
             "change_birthday": lambda: svc.change_birthday(agent, args.get("id"), args.get("name") or "",
-                                                           args.get("date") or ""),
+                                                           args.get("date") or "", args.get("kind") or ""),
             "remove_birthday": lambda: svc.remove_birthday(agent, args.get("id")),
             "propose_event": lambda: svc.propose_event(agent, args.get("calendar"), args.get("title"), args.get("start"),
                                                        args.get("end") or "", args.get("location") or "",

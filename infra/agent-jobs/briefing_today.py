@@ -62,9 +62,10 @@ def hidden():
 
 
 def birthdays(evs, off):
-    """Whose birthday it is, from the birthday tools' marked events, leaving out calendars switched off."""
-    return [" ".join(str(ev["birthday"]).split())[:80] for ev in evs or []
-            if ev.get("birthday") and ev.get("calendar") not in off]
+    """Whose birthday it is, from the birthday tools' marked events, leaving out calendars switched off. An
+    anniversary kept with them says so: "Mum and Dad's wedding (an anniversary)"."""
+    return [" ".join(str(ev["birthday"]).split())[:80] + (" (an anniversary)" if ev.get("kind") == "anniversary" else "")
+            for ev in evs or [] if ev.get("birthday") and ev.get("calendar") not in off]
 
 
 def mail(e):

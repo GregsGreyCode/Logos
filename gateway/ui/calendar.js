@@ -163,14 +163,17 @@ function whenLong(e) {
   if (days.length > 1) return `${dayWords(s)} ${timeOf(e.start)} to ${dayWords(parse(e.end))} ${timeOf(e.end)}`;
   return `${dayWords(s)}, ${whenShort(e)}`;
 }
-// A birthday's year of birth ("born" from the calendar service): "6 December 1986" and "40 that day".
+// A birthday's year of birth ("born" from the calendar service): "6 December 1986" and "40 that day". An
+// anniversary's year (Greg, 30 Nov: a wedding is not a birth): "Since 6 December 1986", "40 years that day".
+const isAnniv = (e) => !!(e && e.birthday && e.kind === 'anniversary');
 function bornOf(e) {
   const y = Number(e && e.birthday && e.born);
   if (!y) return null;
-  const s = parse(e.start), age = s.getFullYear() - y;
+  const s = parse(e.start), age = s.getFullYear() - y, ann = isAnniv(e);
   if (age < 0) return null;
-  return { date: new Date(y, s.getMonth(), s.getDate()).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }),
-           age: age === 0 ? 'Born that day' : `${age} that day` };
+  return { label: ann ? 'Since' : 'Born', ageLabel: ann ? 'Years' : 'Age',
+           date: new Date(y, s.getMonth(), s.getDate()).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }),
+           age: age === 0 ? (ann ? 'The first day' : 'Born that day') : ann ? `${age} year${age === 1 ? '' : 's'} that day` : `${age} that day` };
 }
 // Sharing an event (Greg, 29 Nov): words anyone can read, and the same event as an .ics file a calendar app adds.
 // The times are the reader's own local times, written "floating" so the event lands at that hour on the other phone.
@@ -703,12 +706,13 @@ export async function calendarView(root, rest, state) {
       btns.push(h('button', { type: 'button', class: 'btn', onclick: () => { close(); editor(e, null, opener); } }, 'Change'));
       const bd = !!e.birthday;
       btns.push(h('button', { type: 'button', class: 'btn danger', onclick: async () => {
-        if (!(await ask(bd ? { title: 'Remove this birthday?', text: `${e.birthday}'s birthday comes off Birthdays for everyone, every year.`, yes: 'Remove birthday', danger: true }
+        const an = isAnniv(e), what = an ? 'anniversary' : 'birthday';
+        if (!(await ask(bd ? { title: `Remove this ${what}?`, text: `${an ? `“${e.birthday}”` : `${e.birthday}'s birthday`} comes off Birthdays for everyone, every year.`, yes: `Remove ${what}`, danger: true }
           : { title: 'Cancel this event?', text: `“${e.title}” comes off ${e.calendar === 'personal' ? 'your calendar' : p.owner} for everyone.`, yes: 'Cancel event', danger: true }))) return;
         const r = await send('cancel', { id: e.id });
         if (!r.ok) { msg.textContent = r.message; return; }
-        close(); changed(bd ? `${e.birthday}'s birthday is removed.` : `“${e.title}” is cancelled.`);
-      } }, bd ? 'Remove birthday' : 'Cancel event'));
+        close(); changed(bd ? (an ? `“${e.birthday}” is removed.` : `${e.birthday}'s birthday is removed.`) : `“${e.title}” is cancelled.`);
+      } }, bd ? (isAnniv(e) ? 'Remove anniversary' : 'Remove birthday') : 'Cancel event'));
     }
     if (!e.busy) btns.push(h('button', { type: 'button', class: 'btn quiet', onclick: (ev) => shareEvent(e, msg, ev.currentTarget.parentNode) }, 'Share'));
     if (!canChange(e) && !e.busy && data.agent && !(data.can_change || []).length) {
@@ -720,7 +724,7 @@ export async function calendarView(root, rest, state) {
         h('dt', {}, 'Calendar'), h('dd', { class: 'cal-owner' }, p.owner),
         e.location ? [h('dt', {}, 'Where'), h('dd', {}, placeOf(e.location))] : null,
         // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; without a year, neither.
-        bornOf(e) ? [h('dt', {}, 'Born'), h('dd', {}, bornOf(e).date), h('dt', {}, 'Age'), h('dd', {}, bornOf(e).age)] : null,
+        bornOf(e) ? [h('dt', {}, bornOf(e).label), h('dd', {}, bornOf(e).date), h('dt', {}, bornOf(e).ageLabel), h('dd', {}, bornOf(e).age)] : null,
         e.repeats && !e.birthday ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Yes')] : null,
         e.birthday && !bornOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Every year')] : null,
         e.notes ? [h('dt', {}, 'Notes'), h('dd', { class: 'cal-notes' }, e.notes)] : null),
@@ -745,8 +749,8 @@ export async function calendarView(root, rest, state) {
     const bday0 = !!(e && e.birthday);
     const can = e ? all_.filter((k) => (k === 'birthdays') === bday0) : all_;
     const title0 = bday0 ? e.birthday : e ? e.title : '';
-    const { panel, close } = layer(bday0 ? 'Change birthday' : e ? 'Change event' : 'Add an event', opener || addBtn,
-      h('h2', {}, bday0 ? 'Change birthday' : e ? 'Change event' : 'Add an event'));
+    const head0 = bday0 ? (isAnniv(e) ? 'Change anniversary' : 'Change birthday') : e ? 'Change event' : 'Add an event';
+    const { panel, close } = layer(head0, opener || addBtn, h('h2', {}, head0));
     const allDay0 = e ? !!e.all_day : false;
     const md0 = e ? String(e.start).slice(5, 10) : '';
     const startDay = bday0 ? (e.born ? `${e.born}-${md0}` : String(e.start).slice(0, 10)) : e ? String(e.start).slice(0, 10) : onDay || day;
@@ -759,6 +763,10 @@ export async function calendarView(root, rest, state) {
           ownerOf(k, ((data.calendars || []).find((c) => c.key === k) || {}).name)))),
       allDay: h('input', { type: 'checkbox', id: 'cal-f-allday', checked: allDay0 ? true : null }),
       noYear: h('input', { type: 'checkbox', id: 'cal-f-noyear', checked: bday0 && !e.born ? true : null }),
+      // In Birthdays: a birthday, or an anniversary (Greg, 30 Nov), kept with them.
+      kind: h('select', { id: 'cal-f-kind' },
+        h('option', { value: 'birthday', selected: isAnniv(e) ? null : true }, 'Birthday'),
+        h('option', { value: 'anniversary', selected: isAnniv(e) ? true : null }, 'Anniversary')),
       date: h('input', { type: 'date', id: 'cal-f-date', required: true, value: startDay }),
       from: h('input', { type: 'time', id: 'cal-f-from', value: e && !e.all_day ? timeOf(e.start) : from0 }),
       to: h('input', { type: 'time', id: 'cal-f-to', value: e && !e.all_day ? timeOf(e.end) : to0 }),
@@ -774,16 +782,22 @@ export async function calendarView(root, rest, state) {
     const endWord = h('span', {}, 'Last day');
     const ends = h('label', { class: 'field-label', for: 'cal-f-enddate' }, endWord, f.endDate);
     const allDayRow = h('label', { class: 'cal-check', for: 'cal-f-allday' }, f.allDay, 'All day');
-    const noYearRow = h('label', { class: 'cal-check', for: 'cal-f-noyear' }, f.noYear, 'Year of birth not known');
+    const noYearWord = h('span', {}, 'Year of birth not known');
+    const noYearRow = h('label', { class: 'cal-check', for: 'cal-f-noyear' }, f.noYear, noYearWord);
+    const kindRow = h('label', { class: 'field-label', for: 'cal-f-kind' }, 'Kind', f.kind);
     const where = h('label', { class: 'field-label', for: 'cal-f-where' }, 'Where (optional)', f.location);
     const notes = h('label', { class: 'field-label', for: 'cal-f-notes' }, 'Notes (optional)', f.notes);
     const isBday = () => f.calendar.value === 'birthdays';
+    const isAnn = () => isBday() && f.kind.value === 'anniversary';
     const sync = () => {
-      const b = isBday();
-      titleLabel.firstChild.textContent = b ? 'Whose birthday' : 'What';
-      dayLabel.firstChild.textContent = b ? 'Birthday' : 'Day';
+      const b = isBday(), an = isAnn();
+      titleLabel.firstChild.textContent = an ? 'What anniversary' : b ? 'Whose birthday' : 'What';
+      f.title.placeholder = an ? "e.g. Mum and Dad's wedding" : '';
+      dayLabel.firstChild.textContent = an ? 'Date' : b ? 'Birthday' : 'Day';
+      noYearWord.textContent = an ? 'Year not known' : 'Year of birth not known';
       for (const el of [allDayRow, where, notes]) el.hidden = b;
       noYearRow.hidden = !b;
+      kindRow.hidden = !b;
       times.hidden = b || f.allDay.checked;
       ends.hidden = b;
       endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
@@ -791,6 +805,7 @@ export async function calendarView(root, rest, state) {
     // Switching kind: a timed event starts and ends on its first day unless another end day is picked.
     f.allDay.addEventListener('change', () => { if (!f.allDay.checked) f.endDate.value = f.date.value; sync(); });
     f.calendar.addEventListener('change', sync);
+    f.kind.addEventListener('change', sync);
     f.date.addEventListener('change', () => { if (!validDay(f.endDate.value) || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
     sync();
     const msg = h('p', { class: 'when', role: 'status' });
@@ -798,11 +813,12 @@ export async function calendarView(root, rest, state) {
     const form = h('form', { class: 'cal-form', onsubmit: async (ev) => {
       ev.preventDefault();
       const all = f.allDay.checked, b = isBday();
-      if (!f.title.value.trim()) { msg.textContent = b ? 'Say whose birthday it is.' : 'Give it a title.'; return; }
+      const an = isAnn();
+      if (!f.title.value.trim()) { msg.textContent = an ? 'Say what the anniversary is.' : b ? 'Say whose birthday it is.' : 'Give it a title.'; return; }
       if (!validDay(f.date.value)) { msg.textContent = 'Pick a day.'; return; }
       let payload;
       if (b) {
-        payload = { title: f.title.value.trim(), start: f.noYear.checked ? f.date.value.slice(5) : f.date.value };
+        payload = { title: f.title.value.trim(), start: f.noYear.checked ? f.date.value.slice(5) : f.date.value, kind: f.kind.value };
       } else {
         const last = validDay(f.endDate.value) && f.endDate.value > f.date.value ? f.endDate.value : f.date.value;
         // Timed: a "To" at or before "From" on the same day is the next morning (a late evening out).
@@ -819,14 +835,14 @@ export async function calendarView(root, rest, state) {
       if (!r.ok) { msg.textContent = r.message; return; }
       close();
       if (!b) { day = f.date.value; selected = day; }
-      changed(b ? `${payload.title}'s birthday is in Birthdays.`
+      changed(b ? (an ? `“${payload.title}” is in Birthdays, every year.` : `${payload.title}'s birthday is in Birthdays.`)
         : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`);
     } },
     titleLabel,
     h('div', { class: 'cal-form-row' },
       h('label', { class: 'field-label', for: 'cal-f-cal' }, 'Calendar', f.calendar),
       dayLabel),
-    allDayRow, noYearRow,
+    kindRow, allDayRow, noYearRow,
     times, ends, where, notes,
     msg, h('div', { class: 'row' }, save));
     panel.append(form);

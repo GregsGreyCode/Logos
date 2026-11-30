@@ -164,8 +164,9 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # event; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
-CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes"),
-                 "update": ("id", "calendar", "title", "start", "end", "location", "notes"), "cancel": ("id",)}
+CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "kind"),
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "kind"), "cancel": ("id",)}
+BIRTHDAY_KINDS = ("birthday", "anniversary")     # what Birthdays holds (Greg, 30 Nov: anniversaries too)
 CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 
@@ -264,6 +265,8 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, str]:
         raise ValueError("Pick a calendar.")
     if action == "add" and not args.get("title"):
         raise ValueError("An event needs a title.")
+    if args.get("kind") and args["kind"] not in BIRTHDAY_KINDS:
+        raise ValueError("A date in Birthdays is a birthday or an anniversary.")
     if action != "add" and not CALENDAR_KEY.match(args.get("id", "").partition("/")[0]):
         raise ValueError("That is not an event.")
     return args
@@ -275,13 +278,18 @@ def birthday_call(action: str, args: Mapping[str, Any]) -> Optional[Tuple[str, D
     key = args.get("calendar") if action == "add" else str(args.get("id", "")).partition("/")[0]
     target = args.get("calendar") or key
     if key != "birthdays" and target != "birthdays":
-        return None
+        return None                                # ("kind" means nothing to an ordinary event: dropped by the caller)
     if key != target:
         raise ValueError("A birthday stays in Birthdays, and an event cannot become one: add the birthday instead.")
     if action == "add":
-        return "add_birthday", {"name": args.get("title", ""), "date": args.get("start", "")}
+        out = {"name": args.get("title", ""), "date": args.get("start", "")}
+        if args.get("kind"):
+            out["kind"] = args["kind"]
+        return "add_birthday", out
     if action == "update":
         out = {"id": args["id"]}
+        if args.get("kind"):
+            out["kind"] = args["kind"]
         if args.get("title"):
             out["name"] = args["title"]
         if args.get("start"):
@@ -294,7 +302,8 @@ def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mappi
                     username: str = "") -> Dict[str, Any]:
     """Do one change with the person's editor key (else their agent's): what the service answered, or
     ``{"error", "message"}``. A change in Birthdays goes through the birthday tools (Béré, 30 Nov): the title is
-    whose birthday it is, the start its date ('YYYY-MM-DD', or 'MM-DD' when the year is not known)."""
+    whose birthday it is (or what an anniversary is of, with kind 'anniversary'), the start its date ('YYYY-MM-DD',
+    or 'MM-DD' when the year is not known)."""
     from gateway import calendar_host
     host = calendar_host.CalendarHost(runtime)
     token = host.reader_token(username, calendar_host.EDITOR) if username else ""
@@ -303,7 +312,7 @@ def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mappi
     if not token:
         return {"error": "no_calendar", "message": "Your agent has no calendar."}
     try:
-        tool, args = birthday_call(action, args) or (CHANGE_TOOLS[action], args)
+        tool, args = birthday_call(action, args) or (CHANGE_TOOLS[action], {k: v for k, v in args.items() if k != "kind"})
         return rpc_result((post or _post)(host.service_url(), _call(tool, args), token))
     except ValueError as e:                        # the service said no: its words, without "Not done: "
         return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}
