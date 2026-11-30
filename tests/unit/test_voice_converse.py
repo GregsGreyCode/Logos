@@ -257,6 +257,11 @@ def test_a_spoken_answer_loses_its_offer_of_more_help():
 
 def test_a_closed_conversation_stays_closed_even_if_the_goodbye_asks():
     from gateway import voice_converse as vc
-    for heard in ("no", "nope", "no, that's all", "I'm good", "that'll do", "thanks"):
+    for heard in ("no", "nope", "no, that's all", "I'm good", "that'll do", "thanks", "stop", "okay stop", "stop there"):
         assert vc.keep_listening(heard, "Bye! Anything else?") is False, heard
     assert vc.keep_listening("what's on tomorrow?", "Nothing is on tomorrow.") is True
+
+
+def test_an_offer_of_more_help_is_spotted():
+    from gateway import voice_converse as vc
+    assert vc.has_offer("Done. Anything else?") and not vc.has_offer("Which list?")

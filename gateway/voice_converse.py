@@ -82,10 +82,9 @@ INSTRUCTIONS = (
     "Markdown, lists, tables, emoji, links or code. Say numbers and times the way a person "
     "would. If the request needs long work or a long answer, do it, say in one sentence that "
     "the details are in the chat, and keep the spoken part short. If you need something from "
-    "the person to go on, end with one short question. Never end with an offer such as \"anything else?\", "
-    "\"can I help with anything else?\" or \"let me know if...\": the speaker already listens for a moment "
-    "after every answer. When they say they are done (no, that's all, thanks), say a short goodbye with no "
-    "question. Answer promptly; don't deliberate at length. "
+    "the person to go on, end with one short question. Offer more help (\"anything else?\") at most once in a "
+    "conversation, never again after that. When they say they are done (no, that's all, thanks, stop), say "
+    "a short goodbye with no question. Answer promptly; don't deliberate at length. "
     "Your reply is the whole answer: nothing is said after it, so never say you will look something up, "
     "check or come back later; look it up now, with your tools, and say what you found, or say plainly "
     "that you cannot. Speech-to-text mishears names and places: if a word looks wrong (a place that does "
@@ -215,6 +214,7 @@ def expects_reply(text: str) -> bool:
 CLOSINGS = re.compile(r"^\W*(no,? )?(thanks|thank you|cheers|that'?s (all|it|everything|fine|great)|"
                       r"no thanks|nothing( else)?|never ?mind|stop|cancel|goodbye|bye|good ?night|ok(ay)?,? thanks|"
                       r"no|nope|no,? (that'?s|i'?m) (all|it|good|fine|done)|(i'?m|all) (good|done|fine)|that'?ll do|"
+                      r"(ok(ay)?,? )?stop( (it|there|now|talking|please))?|arr[eê]te|stop merci|"
                       r"merci|non merci|c'est tout|rien|au revoir|bonne nuit|laisse tomber)\b[\W]*$", re.I)
 
 
@@ -225,8 +225,17 @@ OFFERS = re.compile(r"\s*(is there )?(anything|something) else( (i can|you'?d li
                     r"\s*(autre chose|y a-t-il autre chose|je peux faire autre chose)[^.?!]*\?\s*$", re.I)
 
 
+#: Turns closer together than this are one conversation: an offer of more help is made once in it.
+OFFER_GAP_S = 180.0
+
+
+def has_offer(said: str) -> bool:
+    return bool(OFFERS.search(str(said or "")))
+
+
 def drop_offers(said: str) -> str:
-    """Take a trailing "anything else?" off a spoken answer (Greg, 30 Nov: it asked that too often)."""
+    """Take a trailing "anything else?" off a spoken answer (Greg, 30 Nov: once is fine, again is
+    annoying, so the second offer in a conversation is dropped)."""
     out = str(said or "")
     for _ in range(2):
         cut = OFFERS.sub("", out).rstrip()
@@ -361,7 +370,13 @@ async def handle_converse(request: "Any") -> "Any":
     lang = speaker_voice.answer_language(agent, heard)       # a language switched off: the agent's main one
 
     def answer(outcome: str, words: str) -> "web.Response":
-        said = drop_offers(spoken(presence.spoken_part(words))) or FAILED
+        said = spoken(presence.spoken_part(words)) or FAILED
+        offered = request.app["voice_offered"]                     # session -> when it last offered more help
+        if has_offer(said):
+            if time.monotonic() - offered.get(session_id, -OFFER_GAP_S * 2) < OFFER_GAP_S:
+                said = drop_offers(said)                            # offered already in this conversation
+            else:
+                offered[session_id] = time.monotonic()
         if lang == "fr":
             said = FRENCH.get(said, said)
         # Read out in this agent's voice (V1.2), marked for Home Assistant's phrase cache (V3.3).
@@ -505,6 +520,7 @@ async def _stop_probe(app: "Any") -> None:
 def register(app: "Any") -> None:
     token()  # made now, so it can be copied into Home Assistant before the first request
     app["voice_stats"] = Stats()
+    app["voice_offered"] = {}
     app.router.add_post(PATH, handle_converse)
     app.on_startup.append(_start_probe)
     app.on_cleanup.append(_stop_probe)
