@@ -14,6 +14,8 @@ Layout of the volume (mounted at /var/lib/radicale)::
       collection-root/greg/personal     Greg's own calendar
       collection-root/greg/household -> ../household/calendar   the shared one, by symlink
       collection-root/household/calendar
+      collection-root/household/other      Other (yellow), linked in as "other"
+      collection-root/household/birthdays  Birthdays (pink), linked in as "birthdays"
 
 Each person sees their own calendars plus the shared Household calendar, which appears under
 their account through the symlink. Each person also sees the others' own calendars, read only,
@@ -59,6 +61,8 @@ PYTHON = "/app/bin/python"          # the image's own Python (has bcrypt)
 MEMORY = "256m"
 SHARED = "household"                # the shared calendar's owner directory; not a login
 OTHER_PATH = "/household/other/"    # the shared Other calendar (yellow), beside Household
+BIRTHDAYS_PATH = "/household/birthdays/"    # the shared Birthdays calendar (pink, F53): only birthday tools change it
+BIRTHDAYS_COLOUR = "#ec4899"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 GITIGNORE = ".Radicale.cache\n.Radicale.lock\n.Radicale.tmp-*\n"
@@ -195,6 +199,10 @@ other_cal = f"{top}/household/other"            # Other (Greg, 29 Nov): shared t
 if req.get("other_props") and not os.path.isdir(other_cal):
     os.makedirs(other_cal)
     write(f"{other_cal}/.Radicale.props", req["other_props"], 0o644)
+birthdays_cal = f"{top}/household/birthdays"    # Birthdays (F53): shared the same way, pink
+if req.get("birthdays_props") and not os.path.isdir(birthdays_cal):
+    os.makedirs(birthdays_cal)
+    write(f"{birthdays_cal}/.Radicale.props", req["birthdays_props"], 0o644)
 for name in people:
     if name == req["service"]:
         continue
@@ -203,10 +211,11 @@ for name in people:
     if add and add["name"] == name and not os.path.isdir(f"{home}/personal"):
         os.makedirs(f"{home}/personal")
         write(f"{home}/personal/.Radicale.props", add["props"], 0o644)
-    # Household and Other are the household's own (Greg, 29 Nov): linked only into its members' accounts,
+    # Household, Other and Birthdays (F53) are the household's own (Greg, 29 Nov): linked only into its members' accounts,
     # taken away from anyone else (None: no household agent, so everyone).
     members = req.get("members")
-    for link, target in (("household", "../household/calendar"), ("other", "../household/other")):
+    for link, target in (("household", "../household/calendar"), ("other", "../household/other"),
+                         ("birthdays", "../household/birthdays")):
         if os.path.isdir(f"{top}/{target[3:]}") and (members is None or name in members):
             if not os.path.lexists(f"{home}/{link}"):
                 os.symlink(target, f"{home}/{link}")
@@ -250,7 +259,7 @@ def household_people(agents: Mapping[str, Mapping[str, Any]]) -> Optional[List[s
 
 
 def in_household(agent: Mapping[str, Any], household: Optional[List[str]]) -> bool:
-    """Household and Other are the household's: its members' agents and the household agent, no one else."""
+    """Household, Other and Birthdays are the household's: its members' agents and the household agent, no one else."""
     if household is None or agent.get("role") == "household":
         return True
     person = (agent.get("calendar") or {}).get("person")
@@ -268,6 +277,8 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
         full["household"] = {"path": "/household/calendar/", "label": "Household (shared by the household)"}
         full["other"] = {"path": OTHER_PATH, "label": "Other (the household's, for anything not one person's "
                                                        "and not Household)"}
+        full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays (the household's; changed only with "
+                                                               "add_birthday, change_birthday, remove_birthday)"}
     busy = {}
     person = cal.get("person")
     if person:
@@ -308,6 +319,7 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
     if household is None or name in household:
         full["household"] = {"path": "/household/calendar/", "label": "Household"}
         full["other"] = {"path": OTHER_PATH, "label": "Other"}
+        full["birthdays"] = {"path": BIRTHDAYS_PATH, "label": "Birthdays"}
     for other in people:
         if other != name:
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
@@ -372,7 +384,8 @@ class CalendarHost:
             self.rt.run(["docker", "volume", "create", VOLUME])
         req = {"config": radicale_config(), "rights": RIGHTS, "gitignore": GITIGNORE,
                "shared_props": calendar_props("Household", "#2e7d32"),
-               "other_props": calendar_props("Other", "#eab308"), "add": add, "service": SERVICE_USER,
+               "other_props": calendar_props("Other", "#eab308"),
+               "birthdays_props": calendar_props("Birthdays", BIRTHDAYS_COLOUR), "add": add, "service": SERVICE_USER,
                "members": household_people(self.agents()), **extra}
         out = self._in_image(SETUP, json.dumps(req), ROOT)
         found = json.loads(out.strip().splitlines()[-1])

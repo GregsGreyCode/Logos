@@ -118,8 +118,8 @@ def parse_range(start: str, end: str) -> Optional[tuple]:
 
 
 def calendar_order(key: str) -> tuple:
-    """Your own first, then Household, then everyone else's by name."""
-    return ({"personal": 0, "household": 1, "other": 2}.get(key, 3), key)
+    """Your own first, then Household, Other and Birthdays, then everyone else's by name."""
+    return ({"personal": 0, "household": 1, "other": 2, "birthdays": 3}.get(key, 4), key)
 
 
 def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], username: str, start: str, end: str,

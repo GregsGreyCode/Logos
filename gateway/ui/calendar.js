@@ -84,6 +84,7 @@ export function ownerOf(key, name) {
   if (key === 'personal') return 'Your calendar';
   if (key === 'household') return 'Household';
   if (key === 'other') return 'Other';
+  if (key === 'birthdays') return 'Birthdays';
   const n = String(name || key || '').replace(/\s*\(.*\)\s*$/, '');
   return n ? `${n}'s calendar` : 'Calendar';
 }
