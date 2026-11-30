@@ -12,6 +12,7 @@ import { updatesView } from './updates.js';
 import * as push from './push.js';
 import { createRecorder } from './voice.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
+import { householdsPage, householdsSummary } from './households.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -28,6 +29,7 @@ const SECTIONS = [
   { id: 'tips', name: 'Tips', icon: 'bulb', group: 'You' },
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'This device' },
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: true },
+  { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: true },   // F50: who is in which household
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: true },
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
@@ -1152,6 +1154,7 @@ function statusOf(id, state) {
   });
   if (id === 'voice') return getJSON('/api/v2/voiceprint').then((d) => v(!d.enrolled ? 'Not set up' : (d.summary || {}).state === 'active' ? 'Recognising' : 'Learning'));
   if (id === 'words') return householdWordsSummary().then((t) => v(t));
+  if (id === 'households') return householdsSummary().then((t) => v(t));
   if (id === 'updates') return getJSON('/api/v2/updates?check=1').then((d) => {
     const n = ((d.plan || {}).commits || []).length;
     return n ? v(`${n} waiting`, `${n} update${n === 1 ? '' : 's'} waiting`) : v('Up to date');
@@ -1358,6 +1361,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
+  else if (id === 'households') done = householdsPage(body);
   else if (id === 'updates') done = await updatesView(body, [], state, true);
   // Turning a foldable or resizing across the line: the other layout.
   const mq = matchMedia(WIDE);

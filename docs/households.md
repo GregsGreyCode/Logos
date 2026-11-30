@@ -1,0 +1,101 @@
+# Households (F50: households with add-ons)
+
+More households are joining this same Logos, each as a household of its own, rather than each running a separate
+install (decision D7; F39 is parked). A **household** is a group of people with:
+
+- its own **household agent** (the agent with `role: household`, its own brain, chat room and speaker name);
+- its own **shared calendars**: Household, Other, Birthdays, Anniversaries;
+- its own **shared lists**;
+- **walls**: someone outside a household sees none of its calendars, lists or household agent, and none of theirs is
+  shown to it;
+- **add-ons**: optional features switched on per household (Home Assistant, Lists, the house speaker and voice, email,
+  calendar drafts, Home widgets).
+
+Settings › Households (admins only) lists the households, who is in each, and their agent.
+
+Code: `gateway/households.py` (the data model), `gateway/households_api.py` (the endpoints),
+`gateway/ui/households.js` (the page). Tests: `tests/unit/test_households.py`, `tests/ui/checks/households.mjs`.
+
+## The data model
+
+One file, `~/.logos/people/households.json` (0600, beside the people added from the dashboard; `LOGOS_PEOPLE_DIR` moves
+it with them). It names people, so it is never in the repo.
+
+```json
+{"version": 1,
+ "households": [{"id": "household", "name": "Household", "agent": "household", "addons": {"house": true, "lists": true}},
+                {"id": "rivers", "name": "The Rivers", "agent": null, "addons": {"lists": true, "house": false}}],
+ "people": {"sam": "rivers", "kim": ""}}
+```
+
+- **id**: short and fixed. The first household's is always `household`: it keeps the agent called `household` and the
+  calendars where they always were (`/household/...` in the calendar server). Another household's agent is called
+  `household-<id>` and its calendars live under `/household-<id>/...`. Usernames starting `household-` are refused for
+  people, so these never clash.
+- **people**: only what an admin chose (`""` is "in no household"). Everyone else is placed by the rule that was there
+  before households: **the owners of a household agent belong to that agent's household** (`owners` in
+  `agents/household.yaml`, plus the people who joined it from People › Add a person). A choice in the file wins.
+- **agent**: the household agent's name, or null ("No household agent yet").
+- **addons**: see below. A key that is missing means the default (everything on for the first household; for a new one
+  Lists, email, drafts and widgets on, Home Assistant and the speaker off).
+
+A household agent says which household it serves with `household_id: <id>` in its definition (none means the first).
+
+### Migration: an existing install
+
+Nothing to run. With no file, the install is **one household**, the first, made of the household agent's owners: exactly
+who saw the household's calendars before. Reading never writes the file; the first change an admin makes in Settings ›
+Households writes it from what is in force at that moment. Running that again changes nothing. A file that cannot be read
+is ignored (as if there were none) rather than locking anyone out.
+
+With no file and no household agent at all there are no walls (everyone sees everyone), as before. If an admin makes a
+household on such an install, everyone who can sign in at that moment is put in the first household, so nobody loses
+anything.
+
+## What each part must respect
+
+| Part | Rule | Phase |
+|---|---|---|
+| Calendars | People see each other's own calendars (and busy times) only inside one household; a household's agent sees only its people's. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household. | 1 (walls), 3 (per-household shared calendars) |
+| Household agent | One per household, made by "Set up this household's agent". Its owners are the household's people; it answers only them in chat. | 2 |
+| Noticeboard | A person's agent may send a shared change only to its own household's agent; agents of different households do not exchange messages. | 3 |
+| Brain | The household brain is the household agent's own brain volume, so each household has its own. Lists mirror into that household's brain. | 2, 3 |
+| Lists | Each household's lists are its own: through Home Assistant when the household has it, else kept by Logos ("prepared"). | 3, 4 |
+| Voice | The house speaker belongs to the first household (it wakes to its agent's name). Another household gets a speaker only with the Voice add-on and its own hardware. | 3, 4 |
+| Home, widgets, notifications, activity | A person sees the household agent and lists of their own household only; widgets are the household's add-on. | 3, 4 |
+| People admin | People › Add a person asks which household; "join the household agent" means that household's agent. | 3 |
+
+The rule is always the same function: `households.homes()` gives `{person: household id}`; two people may see each
+other's things only when theirs are equal. A person in no household sees only their own.
+
+## Add-ons (phase 4)
+
+Switches on each household's card in Settings › Households:
+
+| Add-on | What it switches |
+|---|---|
+| Home Assistant (`house`) | The lights and scenes through the house service, and lists in Home Assistant. |
+| Lists (`lists`) | The shared lists. Without Home Assistant they are **prepared**: kept by Logos itself, ready to move into Home Assistant when it is switched on. |
+| Speaker and voice (`voice`) | The house speaker and its wake word for this household's agent. |
+| Email (`email`) | Its people's agents may read the email they connect. |
+| Calendar drafts (`drafts`) | Draft events proposed from email. |
+| Home widgets (`widgets`) | The homelab widgets on Home. |
+
+Each part checks `households.addon_on(env, agents, household, name)` before doing anything for a household. With no file
+every add-on is on, so nothing changes for an existing install.
+
+## Phases
+
+1. **Data model, walls, Settings › Households.** The file and its migration; the page (list, new household, rename,
+   delete an empty one, move a person); calendar walls follow household membership (agents, phones, Calendar screen).
+2. **A household agent per household.** "Set up this household's agent" on a household without one: a definition like
+   `agents/household.yaml` written outside the repo (`household-<id>`, `household_id: <id>`), its chat account and room,
+   the noticeboard, `up`.
+3. **Every part follows households.** Per-household shared calendars, lists, noticeboard routing, the household agent's
+   owners, Home and notifications, people admin.
+4. **Add-ons.** The switches, and each part checking them; Lists "prepared" without Home Assistant.
+
+## Deploying
+
+No migration step: the file appears on the first admin change. A move applies to the calendars at once (the calendar
+server's links and the calendar service's walls are rewritten in the background; nothing else restarts).

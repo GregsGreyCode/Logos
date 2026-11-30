@@ -11,6 +11,8 @@ Personal and household calendars live on our own server, not with Google (decide
   - The household's people see and change each other's own calendars on their phones (`view-<name>`, read and change since 30 Nov).
   - Someone outside the household (30 Nov) sees none of the household's calendars, and no one sees theirs: no
     `view-` links either way, no Household, Other or Birthdays, not even busy times through an agent.
+  - Who is in which household is Settings › Households (F50, [households.md](households.md)); with no choice made there,
+    the household agent's owners are the household, as before.
 - **History:** every change is committed to git inside the volume (`collections/.git`), with who made it. This is the backup and the undo.
 - **Passwords:** stored as bcrypt hashes in the volume. A new password is written once to `~/.config/logos/calendar-<name>-password` (mode 0600). Type it into DAVx5, then delete the file.
 

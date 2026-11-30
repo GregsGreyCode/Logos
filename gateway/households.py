@@ -1,0 +1,294 @@
+"""Households (F50, decision D7): who belongs to which household on this Logos.
+
+A household is a group of people with its own household agent, its own shared calendars and lists,
+and walls: nobody outside a household sees its calendars (docs/households.md). One Logos can hold
+several. This module is the data model; it reads and writes one small file and never touches Docker.
+
+The file is ``<people dir>/households.json`` (0600, beside the people the dashboard added)::
+
+    {"version": 1,
+     "households": [{"id": "household", "name": "Household", "agent": "household", "addons": {}},
+                    {"id": "rivers", "name": "The Rivers", "agent": null, "addons": {}}],
+     "people": {"sam": "rivers", "alex": ""}}
+
+``people`` holds only what an admin chose: ``"" `` is "in no household". Everyone else is placed by
+the rule that was there before households existed: the owners of a household agent belong to that
+agent's household. So an install that never had the file (every install before F50) is exactly one
+household, the first, made of the household agent's owners, and nothing changes for it until an admin
+acts. With no file and no household agent at all there are no walls (``homes`` is None: everyone).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+#: The first household's id. It owns the calendars that were there before (``/household/...``) and the
+#: agent called ``household``; its id never changes, so the paths stay as they are.
+FIRST = "household"
+FIRST_NAME = "Household"
+ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,20}$")
+MAX_NAME = 40
+MAX_HOUSEHOLDS = 20
+
+#: Add-ons (phase 4): optional features, switched on or off for each household. What each one means
+#: is in docs/households.md. A household made before add-ons existed has them all as they were.
+ADDONS = {
+    "house": "Home Assistant: lights and scenes",
+    "lists": "Shared lists",
+    "voice": "House speaker and voice",
+    "email": "Email for its people's agents",
+    "drafts": "Calendar drafts from email",
+    "widgets": "Home widgets",
+}
+#: What the first household has with no choice made: everything it had before.
+FIRST_ADDONS = {k: True for k in ADDONS}
+#: What a new household starts with: Lists (prepared until Home Assistant is on), email and drafts, widgets.
+NEW_ADDONS = {"house": False, "lists": True, "voice": False, "email": True, "drafts": True, "widgets": True}
+
+
+class HouseholdError(Exception):
+    """Something an admin asked for that cannot be done; the message is for them."""
+
+
+# ── the file ─────────────────────────────────────────────────────────────────────────────────
+
+def path(env: Mapping[str, str]) -> Path:
+    from gateway.agent_runtime import people_dir
+    return people_dir(env) / "households.json"
+
+
+def read(env: Mapping[str, str]) -> Optional[dict]:
+    """The file as saved, or None when there is none (or it cannot be read: then as before F50)."""
+    try:
+        data = json.loads(path(env).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("households"), list):
+        return None
+    data.setdefault("people", {})
+    return data
+
+
+def write(env: Mapping[str, str], data: Mapping[str, Any]) -> None:
+    p = path(env)
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = p.with_suffix(".tmp")
+    old = os.umask(0o077)
+    try:
+        tmp.write_text(json.dumps({"version": 1, **data}, indent=1, sort_keys=True, ensure_ascii=False))
+    finally:
+        os.umask(old)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+
+
+# ── who is where ─────────────────────────────────────────────────────────────────────────────
+
+def agent_home(agent: Mapping[str, Any]) -> Optional[str]:
+    """The household a household agent serves: ``household_id`` in its definition, else the first."""
+    if agent.get("role") != "household":
+        return None
+    return str(agent.get("household_id") or FIRST)
+
+
+def _owners(agent: Mapping[str, Any]) -> List[str]:
+    owners = agent.get("owners")
+    return [str(o).lower() for o in owners] if isinstance(owners, list) else []
+
+
+def household_agents(agents: Mapping[str, Mapping[str, Any]]) -> Dict[str, str]:
+    """``{household id: agent name}`` for the household agents defined here (the first one of each)."""
+    out: Dict[str, str] = {}
+    for name in sorted(agents, key=lambda n: (n != FIRST, n)):
+        hid = agent_home(agents[name])
+        if hid and hid not in out:
+            out[hid] = name
+    return out
+
+
+def implicit(agents: Mapping[str, Mapping[str, Any]]) -> Optional[dict]:
+    """What an install without the file is: one household around the household agent, or None (no agent)."""
+    by = household_agents(agents)
+    if FIRST not in by:
+        return None
+    return {"households": [{"id": FIRST, "name": FIRST_NAME, "agent": by[FIRST], "addons": dict(FIRST_ADDONS)}],
+            "people": {}}
+
+
+def current(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]]) -> Optional[dict]:
+    """The households in force: the file, else the implicit one, else None (no walls)."""
+    return read(env) or implicit(agents)
+
+
+def homes_of(data: Optional[Mapping[str, Any]], agents: Mapping[str, Mapping[str, Any]]) -> Optional[Dict[str, str]]:
+    """``{person: household id}``: what an admin chose, else the owners of a household agent go with it.
+    People in no household are left out. None: no households at all (everyone sees everyone, as before)."""
+    if data is None:
+        return None
+    ids = {h["id"] for h in data.get("households") or [] if isinstance(h, dict) and h.get("id")}
+    out: Dict[str, str] = {}
+    for name in sorted(agents, key=lambda n: (n != FIRST, n)):     # the first household's agent first
+        hid = agent_home(agents[name])
+        if hid in ids:
+            for o in _owners(agents[name]):
+                out.setdefault(o, hid)
+    for person, hid in (data.get("people") or {}).items():
+        person = str(person).lower()
+        if hid in ids:
+            out[person] = hid
+        else:                                        # "" (no household), or one that was deleted
+            out.pop(person, None)
+    return out
+
+
+def homes(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]]) -> Optional[Dict[str, str]]:
+    return homes_of(current(env, agents), agents)
+
+
+def members(homes_map: Optional[Mapping[str, str]], hid: str) -> List[str]:
+    return sorted(p for p, h in (homes_map or {}).items() if h == hid)
+
+
+def addons_of(data: Optional[Mapping[str, Any]], hid: str) -> Dict[str, bool]:
+    """The add-ons a household has; with no households at all, everything (as before F50)."""
+    if data is None:
+        return dict(FIRST_ADDONS)
+    for h in data.get("households") or []:
+        if h.get("id") == hid:
+            base = FIRST_ADDONS if hid == FIRST else NEW_ADDONS
+            return {k: bool((h.get("addons") or {}).get(k, base[k])) for k in ADDONS}
+    return {k: False for k in ADDONS}
+
+
+def addon_on(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], hid: Optional[str], addon: str) -> bool:
+    """Whether a household has an add-on. A person in no household (``hid`` None) has none of the shared
+    ones, except where no households exist at all."""
+    data = current(env, agents)
+    if data is None:
+        return True
+    if not hid:
+        return False
+    return addons_of(data, hid).get(addon, False)
+
+
+def lists_mode(addons: Mapping[str, bool]) -> str:
+    """Lists without Home Assistant are kept "prepared" (Greg's default): Logos keeps them itself until
+    Home Assistant is switched on for the household. ``off``, ``prepared`` or ``live``."""
+    if not addons.get("lists"):
+        return "off"
+    return "live" if addons.get("house") else "prepared"
+
+
+# ── changes an admin makes ───────────────────────────────────────────────────────────────────
+
+def materialise(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]],
+                people: Iterable[str] = ()) -> dict:
+    """The file's content, made from what is in force when there is no file yet. With no household agent
+    either, everyone becomes a member of the first household, so the first change keeps what they saw."""
+    data = read(env)
+    if data is not None:
+        return data
+    data = implicit(agents)
+    if data is None:
+        data = {"households": [{"id": FIRST, "name": FIRST_NAME, "agent": None, "addons": dict(FIRST_ADDONS)}],
+                "people": {str(p).lower(): FIRST for p in people}}
+    return data
+
+
+def _slug(name: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("’", "").replace("'", "")).strip("-")
+    s = re.sub(r"^(the-)", "", s)
+    if not s or not s[0].isalpha():
+        s = "h-" + s
+    return s[:20].strip("-")
+
+
+def clean_name(name: Any) -> str:
+    name = " ".join(str(name or "").split())
+    if not name or len(name) > MAX_NAME or any(c in name for c in "<>"):
+        raise HouseholdError(f"Give it a name (up to {MAX_NAME} characters).")
+    return name
+
+
+def create(data: dict, name: Any, taken: Iterable[str] = ()) -> str:
+    """Add an empty household called ``name``; returns its id. ``taken``: names already used by people or
+    agents (a household's agent is later called ``household-<id>``)."""
+    name = clean_name(name)
+    hs = data.setdefault("households", [])
+    if len(hs) >= MAX_HOUSEHOLDS:
+        raise HouseholdError(f"{MAX_HOUSEHOLDS} households at most.")
+    if any(h.get("name", "").casefold() == name.casefold() for h in hs):
+        raise HouseholdError(f"There is already a household called {name}.")
+    base = _slug(name)
+    if len(base) < 2:
+        base = "home"
+    used = {h.get("id") for h in hs} | {str(t) for t in taken}
+    hid, n = base, 2
+    while hid in used or hid == FIRST or f"household-{hid}" in used:
+        hid = f"{base[:17]}-{n}"
+        n += 1
+    if not ID_RE.match(hid):
+        raise HouseholdError("That name cannot be used; try another.")
+    hs.append({"id": hid, "name": name, "agent": None, "addons": dict(NEW_ADDONS), "created_at": int(time.time())})
+    return hid
+
+
+def find(data: Mapping[str, Any], hid: str) -> dict:
+    for h in data.get("households") or []:
+        if h.get("id") == hid:
+            return h
+    raise HouseholdError("There is no such household.")
+
+
+def rename(data: dict, hid: str, name: Any) -> None:
+    name = clean_name(name)
+    if any(h.get("name", "").casefold() == name.casefold() and h.get("id") != hid for h in data.get("households") or []):
+        raise HouseholdError(f"There is already a household called {name}.")
+    find(data, hid)["name"] = name
+
+
+def move(data: dict, username: str, hid: str) -> None:
+    """Put a person in a household (``hid`` "" for none). It is recorded even when the household agent's
+    owners would place them there anyway, so it holds if that agent changes."""
+    if hid:
+        find(data, hid)
+    data.setdefault("people", {})[str(username).lower()] = hid
+
+
+def set_addons(data: dict, hid: str, changes: Mapping[str, Any]) -> Dict[str, bool]:
+    h = find(data, hid)
+    unknown = set(changes) - set(ADDONS)
+    if unknown:
+        raise HouseholdError("Unknown add-on: " + ", ".join(sorted(unknown)))
+    now = addons_of(data, hid)
+    now.update({k: bool(v) for k, v in changes.items()})
+    h["addons"] = now
+    return now
+
+
+def remove(data: dict, hid: str, homes_map: Optional[Mapping[str, str]]) -> None:
+    """Delete an empty household without an agent. The first one stays."""
+    h = find(data, hid)
+    if hid == FIRST:
+        raise HouseholdError("The first household stays.")
+    if h.get("agent"):
+        raise HouseholdError("It has a household agent; remove the agent first.")
+    if members(homes_map, hid):
+        raise HouseholdError("Move its people to another household first.")
+    data["households"] = [x for x in data["households"] if x.get("id") != hid]
+    data["people"] = {p: v for p, v in (data.get("people") or {}).items() if v != hid}
+
+
+def agent_name(hid: str) -> str:
+    """The household agent of a household: ``household`` for the first, ``household-<id>`` for the others."""
+    return FIRST if hid == FIRST else f"household-{hid}"
+
+
+def shared_dir(hid: Optional[str]) -> str:
+    """Where a household's shared calendars live in the calendar server: ``household`` for the first
+    (where they always were), ``household-<id>`` for the others."""
+    return FIRST if not hid or hid == FIRST else f"household-{hid}"

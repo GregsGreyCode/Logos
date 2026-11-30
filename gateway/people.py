@@ -109,7 +109,8 @@ def check_new_person(username: str, display_name: str, email: str, runtime: Any,
         return "Give their name (up to 60 characters)."
     if not NAME_RE.match(username or ""):
         return "A username is 2 to 31 lowercase letters, digits or dashes, starting with a letter."
-    if username in RESERVED or username.endswith("-agent") or username.startswith("logos"):
+    # household-*: the agents of the other households (F50, gateway/households.py agent_name).
+    if username in RESERVED or username.endswith("-agent") or username.startswith(("logos", "household-")):
         return f"“{username}” is kept for Logos itself. Choose another username."
     if email and (len(email) > 254 or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email)):
         return "That email address does not look right."

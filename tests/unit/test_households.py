@@ -1,0 +1,234 @@
+"""gateway/households.py (F50): households on one Logos, and the calendar walls that follow them."""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from gateway import households as hh
+
+REPO = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("logos_calendar_host_hh", REPO / "gateway" / "calendar_host.py")
+ch = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = ch
+spec.loader.exec_module(ch)
+
+# Made-up people: Alex and Sam share the household agent; Kim was added from the dashboard, in no household.
+AGENTS = {
+    "alex": {"calendar": {"enabled": True, "person": "alex"}},
+    "sam": {"display_name": "Sam's agent", "calendar": {"enabled": True, "person": "sam"}},
+    "kim": {"calendar": {"enabled": True, "person": "kim", "free_busy": {"alex": "Alex"}}},
+    "household": {"role": "household", "owners": ["alex", "sam"],
+                  "calendar": {"enabled": True, "free_busy": {"alex": "Alex", "kim": "Kim"}}},
+}
+PEOPLE = ["alex", "kim", "sam"]
+
+
+@pytest.fixture
+def env(tmp_path):
+    return {"LOGOS_PEOPLE_DIR": str(tmp_path / "people")}
+
+
+def config(household):
+    return ch.service_config(AGENTS, {n: "t" + n for n in AGENTS}, PEOPLE, "pw",
+                             {p: "r" + p for p in PEOPLE}, household, {p: "e" + p for p in PEOPLE})
+
+
+def test_an_install_without_the_file_is_one_household_and_nothing_changes(env):
+    assert hh.read(env) is None
+    homes = hh.homes(env, AGENTS)
+    assert homes == {"alex": "household", "sam": "household"}
+    # The calendar service's whole configuration is the same as with the old rule (the household agent's owners).
+    assert config(homes) == config(ch.household_people(AGENTS)) == config(None)
+    # No household agent and no file: no walls, as before.
+    assert hh.homes(env, {"alex": AGENTS["alex"]}) is None
+    assert not hh.path(env).exists()                      # reading never writes
+
+
+def test_the_first_change_writes_the_file_with_the_household_as_it_was(env):
+    data = hh.materialise(env, AGENTS)
+    assert data["households"][0]["id"] == "household" and data["households"][0]["agent"] == "household"
+    hid = hh.create(data, "The Rivers", taken=PEOPLE)
+    assert hid == "rivers"
+    hh.write(env, data)
+    assert oct(hh.path(env).stat().st_mode & 0o777) == "0o600"
+    assert hh.homes(env, AGENTS) == {"alex": "household", "sam": "household"}    # an empty household changes nothing
+    assert hh.materialise(env, AGENTS) == hh.read(env)                            # safe to run again
+
+
+def test_moving_someone_moves_their_calendar_wall(env):
+    data = hh.materialise(env, AGENTS)
+    rivers = hh.create(data, "Rivers")
+    hh.move(data, "kim", rivers)
+    hh.move(data, "sam", rivers)                         # Sam still owns the household agent: the choice wins
+    hh.write(env, data)
+    homes = hh.homes(env, AGENTS)
+    assert homes == {"alex": "household", "sam": "rivers", "kim": "rivers"}
+    a = config(homes)["agents"]
+    paths = lambda v: {c["path"] for k in ("full", "read") for c in v[k].values()} | {p for c in v["busy"].values() for p in c["paths"]}
+    # Sam and Kim now see each other, and nothing of Alex's or of the first household's shared calendars.
+    assert "/kim/personal/" in paths(a["sam"]) and "/sam/personal/" in paths(a["edit:kim"])
+    for key in ("sam", "kim", "person:sam", "edit:kim"):
+        assert not {"/alex/personal/", "/household/calendar/", "/household/birthdays/"} & paths(a[key]), key
+    # Alex and the first household's agent see neither of them any more.
+    for key in ("alex", "household", "person:alex", "edit:alex"):
+        assert not {"/sam/personal/", "/kim/personal/"} & paths(a[key]), key
+    assert set(a["household"]["busy"]) == {"alex"}
+    # Moved back: as at the start.
+    hh.move(data, "sam", "household")
+    hh.move(data, "kim", "")
+    hh.write(env, data)
+    assert config(hh.homes(env, AGENTS)) == config(None)
+
+
+def test_may_see_by_household():
+    homes = {"alex": "household", "sam": "household", "kim": "rivers", "jo": "rivers"}
+    assert ch.may_see("alex", "sam", homes) and not ch.may_see("alex", "kim", homes)
+    assert ch.may_see("kim", "jo", homes) and not ch.may_see("kim", "alex", homes)
+    assert not ch.may_see("nobody", "alex", homes) and not ch.may_see("", "alex", homes)
+    assert ch.may_see(None, "alex", homes) and not ch.may_see(None, "kim", homes)        # the first household's agent
+    assert ch.may_see(None, "kim", homes, "rivers") and not ch.may_see(None, "alex", homes, "rivers")
+    assert ch.may_see("kim", "alex", None)                                                # no households: everyone
+    # The old form (one household's list) means the same as the first household.
+    assert all(ch.may_see(v, o, ["alex", "sam"]) == ch.may_see(v, o, {"alex": "household", "sam": "household"})
+               for v in ("alex", "sam", "kim", None) for o in PEOPLE)
+
+
+def test_phones_get_view_links_only_inside_their_household(tmp_path):
+    import subprocess
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "service-password").write_text("pw\n")
+    (etc / "users").write_text("logos-service:$2b$04$x\nalex:$2b$12$a\nsam:$2b$12$s\nkim:$2b$12$k\njo:$2b$12$j\n")
+    coll = tmp_path / "collections" / "collection-root"
+    for p in ("alex", "sam", "kim", "jo"):
+        (coll / p / "personal").mkdir(parents=True)
+    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service",
+           "shared_props": ch.calendar_props("Household", "#2e7d32"), "add": None,
+           "members": ["alex", "sam"], "homes": {"alex": "household", "sam": "household", "kim": "rivers", "jo": "rivers"}}
+    out = subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req), capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    links = lambda p: sorted(x.name for x in (coll / p).iterdir() if x.name.startswith("view-"))
+    assert links("alex") == ["view-sam"] and links("kim") == ["view-jo"] and links("jo") == ["view-kim"]
+    assert (coll / "alex" / "household").is_symlink() and not (coll / "kim" / "household").exists()
+
+
+def test_names_ids_and_limits(env):
+    data = hh.materialise(env, AGENTS)
+    assert hh.create(data, "Household 2") == "household-2"
+    assert hh.create(data, "  Grand’s   house ") == "grands-house"
+    with pytest.raises(hh.HouseholdError):
+        hh.create(data, "grand’s house")                 # the same name
+    with pytest.raises(hh.HouseholdError):
+        hh.create(data, "")
+    assert hh.create(data, "Kim", taken=["kim"]) == "kim-2"          # never a person's or an agent's name
+    with pytest.raises(hh.HouseholdError):
+        hh.move(data, "kim", "nowhere")
+    hh.rename(data, "kim-2", "Kim’s")
+    assert hh.find(data, "kim-2")["name"] == "Kim’s"
+    with pytest.raises(hh.HouseholdError):
+        hh.remove(data, "household", {})
+    hh.move(data, "jo", "kim-2")
+    with pytest.raises(hh.HouseholdError):
+        hh.remove(data, "kim-2", hh.homes_of(data, AGENTS))           # not while someone is in it
+    hh.move(data, "jo", "")
+    hh.remove(data, "kim-2", hh.homes_of(data, AGENTS))
+    assert "jo" not in hh.homes_of(data, AGENTS)
+    assert hh.agent_name("household") == "household" and hh.agent_name("rivers") == "household-rivers"
+
+
+def test_a_broken_file_is_ignored_not_fatal(env):
+    hh.path(env).parent.mkdir(parents=True)
+    hh.path(env).write_text("{not json")
+    assert hh.homes(env, AGENTS) == {"alex": "household", "sam": "household"}
+
+
+# ── the endpoints (admin only) ────────────────────────────────────────────────────────────────
+
+from tests.unit.test_people import GREG, HOUSEHOLD, Runtime  # noqa: E402
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    import asyncio
+    import yaml
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import gateway.auth.db as auth_db
+    from gateway import households_api
+    from gateway.auth.middleware import auth_middleware
+    from gateway.auth.tokens import issue_access_token
+    monkeypatch.setenv("LOGOS_JWT_SECRET", "test-secret-" + "x" * 32)
+    repo = tmp_path / "repo"
+    (repo / "agents").mkdir(parents=True)
+    (repo / "agents" / "household.yaml").write_text(yaml.safe_dump({**HOUSEHOLD, "owners": ["greg", "bere"]}))
+    (repo / "agents" / "greg.yaml").write_text(yaml.safe_dump(GREG))
+    env = {"HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
+    rt = Runtime(repo, env)
+    monkeypatch.setattr(auth_db, "_DB_PATH", None)
+    auth_db.init_db(tmp_path / "db")
+    admin = auth_db.create_user("g@example.org", "greg", "x", role="admin", display_name="Alex")
+    member = auth_db.create_user("b@example.org", "bere", "x", display_name="Sam")
+    auth_db.create_user("k@example.org", "kim", "x", display_name="Kim")
+    applied = []
+    monkeypatch.setattr(households_api, "apply_walls", lambda r: applied.append(1) or "ok")
+
+    class Backend:
+        runtime = rt
+
+    def call(method, path, body=None, who=admin):
+        async def flow():
+            app = web.Application(middlewares=[auth_middleware])
+            app["sandbox_backend"] = Backend()
+            households_api.register(app)
+            async with TestClient(TestServer(app)) as client:
+                client.session.cookie_jar.update_cookies({"csrf_token": "c", "access_token":
+                                                          issue_access_token(who["id"], who["email"], who["role"])})
+                r = await client.request(method, path, headers={"X-CSRF-Token": "c"},
+                                         **({"json": body} if body is not None else {}))
+                data = await r.json(content_type=None)
+                if app.get("households_task"):
+                    await app["households_task"]
+                return r.status, data
+        return asyncio.run(flow())
+    return {"call": call, "member": member, "env": env, "rt": rt, "applied": applied}
+
+
+def test_the_page_lists_the_one_household_and_an_admin_only_sees_it(api):
+    code, d = api["call"]("GET", "/api/v2/households")
+    assert code == 200 and d["walls"] and not d["saved"]
+    [first] = d["households"]
+    assert first["id"] == "household" and first["agent"] == "household" and first["agent_name"] == "Household agent"
+    assert [m["username"] for m in first["members"]] == ["bere", "greg"]
+    assert [p["username"] for p in d["outside"]] == ["kim"]
+    assert api["call"]("GET", "/api/v2/households", who=api["member"])[0] == 403
+    assert api["call"]("POST", "/api/v2/households", {"name": "X"}, who=api["member"])[0] == 403
+    assert api["call"]("PUT", "/api/v2/households/people/kim", {"household": "household"}, who=api["member"])[0] == 403
+    assert not hh.path(api["env"]).exists()                 # looking changes nothing
+
+
+def test_an_admin_makes_a_household_and_moves_people(api):
+    call = api["call"]
+    code, d = call("POST", "/api/v2/households", {"name": "The Rivers"})
+    assert code == 201 and d["id"] == "rivers"
+    rivers = next(h for h in d["households"] if h["id"] == "rivers")
+    assert rivers["agent"] is None and rivers["agent_state"] == "none" and rivers["members"] == []
+    assert call("POST", "/api/v2/households", {"name": "the rivers"})[0] == 400
+    code, d = call("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+    assert code == 200 and api["applied"]                    # the calendars follow at once
+    assert [m["username"] for m in next(h for h in d["households"] if h["id"] == "rivers")["members"]] == ["kim"]
+    assert d["outside"] == []
+    code, d = call("PUT", "/api/v2/households/people/bere", {"household": "rivers"})
+    assert [m["username"] for m in d["households"][0]["members"]] == ["greg"]
+    assert hh.homes(api["env"], {"household": {**HOUSEHOLD, "owners": ["greg", "bere"]}}) == \
+        {"greg": "household", "bere": "rivers", "kim": "rivers"}
+    assert call("PUT", "/api/v2/households/people/nobody", {"household": "rivers"})[0] == 400
+    assert call("PUT", "/api/v2/households/people/kim", {"household": "nowhere"})[0] == 400
+    assert call("DELETE", "/api/v2/households/rivers")[0] == 400           # not while people are in it
+    assert call("PATCH", "/api/v2/households/rivers", {"name": "Rivers"})[1]["households"][1]["name"] == "Rivers"
+    call("PUT", "/api/v2/households/people/kim", {"household": ""})
+    call("PUT", "/api/v2/households/people/bere", {"household": "household"})
+    code, d = call("DELETE", "/api/v2/households/rivers")
+    assert code == 200 and [h["id"] for h in d["households"]] == ["household"]
+    assert call("DELETE", "/api/v2/households/household")[0] == 400

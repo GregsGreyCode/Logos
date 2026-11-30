@@ -1,0 +1,105 @@
+// Settings › Households (F50): an admin-only row; its page lists each household with its agent and people;
+// Add household makes an empty one ("No household agent yet"); a person is moved with the picker on their row;
+// an empty household without an agent can be deleted; someone who does not manage Logos sees no row.
+// Made-up names. Honours $PORT.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+
+function fakeServer() {
+  const s = {
+    households: [{ id: 'household', name: 'Household', first: true, agent: 'household', agent_name: 'Household agent', agent_state: 'running',
+      addons: {}, lists_mode: 'live', members: [{ username: 'alex', display_name: 'Alex' }, { username: 'sam', display_name: 'Sam' }] }],
+    outside: [{ username: 'kim', display_name: 'Kim' }], calls: [],
+  };
+  const out = () => ({ walls: true, saved: true, addons: [], households: s.households, outside: s.outside });
+  const everyone = () => [...s.households.flatMap((x) => x.members), ...s.outside];
+  s.handle = (r) => {
+    const req = r.request(); const m = req.method(); const url = new URL(req.url());
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    s.calls.push([m, url.pathname, body]);
+    if (m === 'POST') {
+      if (s.households.some((x) => x.name.toLowerCase() === body.name.toLowerCase())) return r.fulfill({ status: 400, json: { message: `There is already a household called ${body.name}.` } });
+      s.households.push({ id: 'rivers', name: body.name, first: false, agent: null, agent_name: '', agent_state: 'none', addons: {}, lists_mode: 'prepared', members: [] });
+      return r.fulfill({ status: 201, json: { id: 'rivers', ...out() } });
+    }
+    const move = url.pathname.match(/\/people\/(.+)$/);
+    if (m === 'PUT' && move) {
+      const p = everyone().find((x) => x.username === move[1]);
+      for (const x of s.households) x.members = x.members.filter((y) => y.username !== p.username);
+      s.outside = s.outside.filter((y) => y.username !== p.username);
+      if (body.household) s.households.find((x) => x.id === body.household).members.push(p); else s.outside.push(p);
+      return r.fulfill({ json: out() });
+    }
+    if (m === 'DELETE') { s.households = s.households.filter((x) => !url.pathname.endsWith(`/${x.id}`)); return r.fulfill({ json: out() }); }
+    return r.fulfill({ json: out() });
+  };
+  return s;
+}
+
+for (const phone of [true, false]) {
+  const n = phone ? 'phone' : 'desktop';
+  const page = await browser.newPage(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
+  const tap = (l) => (phone ? l.tap() : l.click());
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  const s = fakeServer();
+  await page.route('**/api/v2/households**', s.handle);
+
+  await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
+  const row = page.locator('a.set-row[href="#/settings/households"]');
+  ok(await row.count() === 1 && /Households/.test(await row.textContent()), `${n}: a Households row in Settings, under Logos`);
+  ok(/1 household/.test(await row.locator('.set-value').textContent()), `${n}: it says how many`);
+  await tap(row); await page.waitForTimeout(1200);
+  ok(page.url().endsWith('#/settings/households'), `${n}: the row opens its page`);
+  const first = page.locator('.hh-card[data-household="household"]');
+  ok(/Household agent · Running/.test(await first.locator('.hh-agent').textContent()), `${n}: the household's agent and whether it runs`);
+  ok(await first.locator('.hh-person').count() === 2, `${n}: its people listed`);
+  ok(/Not in a household/.test(await page.locator('.hh-outside').textContent()) && /Kim/.test(await page.locator('.hh-outside').textContent()), `${n}: who is in none`);
+  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings"]').isVisible(), `${n}: a back arrow to Settings`);
+  const box = await page.locator('.hh-move').first().boundingBox();
+  ok(box && box.height >= 44, `${n}: the move picker is a 44 px target`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
+  await page.screenshot({ path: `${OUT}/households-${n}.png`, fullPage: phone });
+
+  // A new household.
+  await page.locator('#hh-new-name').fill('The Rivers');
+  await tap(page.locator('form.hh-new button[type="submit"]')); await page.waitForTimeout(500);
+  const rivers = page.locator('.hh-card[data-household="rivers"]');
+  ok(await rivers.count() === 1 && /No household agent yet/.test(await rivers.textContent()), `${n}: Add household makes an empty one with no agent yet`);
+  ok(/No one yet/.test(await rivers.textContent()), `${n}: and says no one is in it`);
+  await page.locator('#hh-new-name').fill('the rivers');
+  await tap(page.locator('form.hh-new button[type="submit"]')); await page.waitForTimeout(400);
+  ok(/already a household called/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: the same name twice is refused, with why`);
+
+  // Move people.
+  await page.locator('.hh-person[data-user="kim"] select').selectOption('rivers'); await page.waitForTimeout(500);
+  await page.locator('.hh-person[data-user="sam"] select').selectOption('rivers'); await page.waitForTimeout(500);
+  ok(s.calls.some(([m, p, b]) => m === 'PUT' && p.endsWith('/people/sam') && b.household === 'rivers'), `${n}: the picker moves them`);
+  ok(await rivers.locator('.hh-person').count() === 2 && await first.locator('.hh-person').count() === 1, `${n}: and the page shows them in their new household`);
+  ok(/Sam moved to The Rivers/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: it says what happened`);
+  ok(await page.locator('.hh-outside').count() === 0, `${n}: no "Not in a household" when everyone is in one`);
+  await page.screenshot({ path: `${OUT}/households-moved-${n}.png`, fullPage: phone });
+
+  // Delete: only an empty household without an agent.
+  ok(await first.locator('button', { hasText: 'Delete' }).count() === 0 && await rivers.locator('button', { hasText: 'Delete' }).count() === 0, `${n}: no Delete on a household with people`);
+  await page.locator('.hh-person[data-user="kim"] select').selectOption(''); await page.waitForTimeout(400);
+  await page.locator('.hh-person[data-user="sam"] select').selectOption('household'); await page.waitForTimeout(400);
+  await tap(rivers.locator('button', { hasText: 'Delete' })); await page.waitForTimeout(300);
+  await tap(page.locator('.ask-panel button[type="submit"]')); await page.waitForTimeout(500);
+  ok(await page.locator('.hh-card[data-household="rivers"]').count() === 0, `${n}: an empty one can be deleted`);
+  ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await page.close();
+}
+
+// Someone who does not manage Logos: no row, and the page is not theirs.
+const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'sam', display_name: 'Sam', role: 'user', admins: ['Alex'], prefs: {}, version: {} } }));
+await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1500);
+ok(await page.locator('a.set-row[href="#/settings/households"]').count() === 0, 'member: no Households row');
+await page.close();
+await browser.close();

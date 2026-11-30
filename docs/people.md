@@ -2,7 +2,8 @@
 
 People › Add a person (backlog F38) does in one flow what used to be done by hand for each new person:
 a dashboard account, an agent definition, `scripts/logos-agent up`, a Matrix account, `scripts/logos-calendar add-person`,
-and joining the household agent. Each household runs its own Logos (decision D2), so this is used inside that household's own install.
+and joining the household agent. Several households can share one Logos (decision D7): which household someone is in is
+set in Settings › Households ([households.md](households.md)).
 
 Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `gateway/html/invite.html` (the page the person
 opens), `gateway/ui/people.js` (the screens). Tests: `tests/unit/test_people.py`, `tests/ui/checks/people_admin.mjs`.
