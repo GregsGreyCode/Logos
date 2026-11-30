@@ -10,6 +10,8 @@ offsite, so losing the site costs at most a day of them:
                              calendar service's password (it is recreated on the next `up`)
   brain-<agent>.bundle       each agent's brain, a git bundle with its whole history
   agent-<agent>.tar.gz       each agent's memories and scheduled jobs (cron/jobs.json)
+  vault-<agent>.tar          the photos and documents people sent each agent (vault/files and vault/meta;
+                             not the graveyard, the search index or the thumbnails: docs/vault.md)
   state-<agent>.db.gz        each agent's hermes database: its conversations, reasoning and
                              tool calls (a consistent SQLite copy, taken while it runs)
   matrix.tar.gz              the Matrix server (accounts, rooms, encrypted history, media).
@@ -120,6 +122,11 @@ def export(out: Path) -> dict:
             mounts += ["-v", f"logos-home-{a}:/home-{a}:ro"]
             script.append(f"tar -czf /out/agent-{a}.tar.gz -C /home-{a} "
                           f"$(cd /home-{a} && ls -d memories cron/jobs.json 2>/dev/null)")
+            # F47: the photos and documents people sent it (originals and their details). Not the graveyard (deleted or
+            # expired files), not the search index or the thumbnails (both are made again by the vault digest job).
+            # A plain tar: photos and PDFs are compressed already.
+            script.append(f"if [ -d /home-{a}/vault/meta ]; then tar -cf /out/vault-{a}.tar -C /home-{a} "
+                          f"$(cd /home-{a} && ls -d vault/files vault/meta 2>/dev/null); fi")
     script.append(f"chown -R {os.getuid()}:{os.getgid()} /out")
     sh(["docker", "run", "--rm", "--network", "none", "--entrypoint", "sh", *mounts,
         "-v", f"{out}:/out", HELPER, "-c", " && ".join(script)])

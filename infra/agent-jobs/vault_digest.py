@@ -11,6 +11,9 @@ The logos-vault plugin keeps every photo and document sent to the agent in /opt/
 - anything else, or a scan with no text layer: just who sent it, when and what it is (a scan is read in a later
   phase, when it can be rendered to an image).
 
+Then the retention (phase 3): files are kept 90 days after they were last sent unless pinned on the Files screen,
+then 30 days in the graveyard, then removed for good; and a small thumbnail of each photo for the Files screen.
+
 Two files per run at most (a big image takes minutes at the model's speed). A file that fails three times gets a
 note saying so. If the model server is off, nothing is counted and the next run tries again. The original is
 never touched. Prints nothing unless something is wrong. Standard library; python-docx and pypdf are used when
@@ -127,6 +130,7 @@ VENV_PYTHON = os.environ.get("LOGOS_VAULT_HELPER_PYTHON", "/opt/hermes/.venv/bin
 HELPER = r'''
 import base64, io, json, sys
 kind, path, side = sys.argv[1], sys.argv[2], int(sys.argv[3])
+quality = 70 if side <= 400 else 88               # a thumbnail for the Files screen, or a photo for the model
 if kind == "pdf":
     from pypdf import PdfReader
     pages = []
@@ -153,17 +157,17 @@ elif kind == "image":
     if im.mode not in ("RGB", "L"):
         im = im.convert("RGB")
     buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=88)
+    im.save(buf, "JPEG", quality=quality)
     print(json.dumps({"jpeg": base64.b64encode(buf.getvalue()).decode()}))
 '''
 
 
-def helper(kind, path):
+def helper(kind, path, side=IMAGE_SIDE):
     """What the reading helper makes of a file; ImportError when it is not there (that kind is then not read)."""
     import subprocess
     if not os.path.exists(VENV_PYTHON):
         raise ImportError("no helper python")
-    r = subprocess.run([VENV_PYTHON, "-c", HELPER, kind, str(path), str(IMAGE_SIDE)], capture_output=True, text=True, timeout=180)
+    r = subprocess.run([VENV_PYTHON, "-c", HELPER, kind, str(path), str(side)], capture_output=True, text=True, timeout=180)
     if r.returncode != 0:
         raise ImportError((r.stderr or "helper failed")[-200:])
     return json.loads(r.stdout)
@@ -304,6 +308,30 @@ def save_meta(meta):
     os.replace(tmp, path)
 
 
+# What the digest itself changes in a meta. Everything else (pinned, deleted, restored: the Files screen; a new
+# sending: the plugin) may have changed on disk while a photo was being read, so only these are written back.
+OWN = ("state", "tries", "last_error", "note", "title", "digested_at")
+
+
+def save_progress(meta, keys=OWN):
+    """Write the digest's own fields into the meta as it is on disk now, so a Pin or a Delete made from the Files
+    screen while a file was being read is kept. A file deleted meanwhile stays deleted (it comes back read)."""
+    path = META / f"{meta['id']}.json"
+    try:
+        disk = json.loads(path.read_text())
+    except FileNotFoundError:
+        return                                       # removed for good meanwhile: nothing to write back
+    except (OSError, ValueError):
+        disk = {}
+    merged = {**meta, **disk} if disk else dict(meta)
+    for k in keys:
+        if k in meta:
+            merged[k] = meta[k]
+    if disk.get("state") in GONE:
+        merged["state"], merged["state_before"] = disk["state"], meta.get("state")
+    save_meta(merged)
+
+
 def pending():
     out = []
     for p in sorted(META.glob("*.json")) if META.is_dir() else []:
@@ -339,10 +367,141 @@ def run(conf=None, limit=MAX_PER_RUN):
                                   f"({meta['last_error']}). It is kept; ask an agent to look at the original.")
                 meta.update(state="failed", note=os.path.relpath(note, HOME))
             print(f"vault: {meta['name']}: {meta['last_error']}", file=sys.stderr)
-        save_meta(meta)
+        save_progress(meta)
         if meta.get("state") == "done":
             done.append(meta["id"])
     return done
+
+
+# ── phase 3: 90 days, then 30 in the graveyard; pinned files stay; thumbnails ─────────────────
+# Files are kept for 90 days after they were last sent, unless someone pinned them on the Files screen. Then they
+# go to the graveyard (vault/graveyard/, left out of the backups) for 30 days, where the Files screen can bring
+# them back, and then they are removed for good: the original, its note, its thumbnail and its meta. A file
+# deleted on the Files screen goes to the same graveyard. While a file is in the graveyard its note is out of the
+# brain (in vault/graveyard/notes/), so the agent no longer finds it; restored, the note goes back.
+KEEP_DAYS = 90
+GRAVE_DAYS = 30
+DAY = 86400
+GONE = ("deleted", "expired")
+GRAVE = VAULT / "graveyard"
+THUMBS = VAULT / "thumbs"
+THUMB_SIDE = 320
+THUMBS_PER_RUN = 20
+
+
+def last_sent(meta):
+    """When the file was last sent (or brought back from the graveyard): its 90 days count from then."""
+    return max([int(meta.get("kept_at") or 0), int(meta.get("restored_at") or 0)] + [int(s.get("at") or 0) for s in meta.get("seen") or []])
+
+
+def _note_path(meta):
+    rel = str(meta.get("note") or "")
+    if not rel.startswith("brain/files/") or "/" in rel[len("brain/files/"):] or not rel.endswith(".md"):
+        return None
+    return HOME / rel
+
+
+def _original_name(meta):
+    name = os.path.basename(str(meta.get("path") or ""))
+    return name if name and name.startswith(str(meta.get("id") or "-")) else ""
+
+
+def _mkdir(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+def park_note(meta):
+    note = _note_path(meta)
+    if note and note.is_file():
+        _mkdir(GRAVE / "notes")
+        os.replace(note, GRAVE / "notes" / note.name)
+
+
+def unpark_note(meta):
+    note = _note_path(meta)
+    parked = GRAVE / "notes" / note.name if note else None
+    if parked and parked.is_file() and not note.exists():
+        _mkdir(note.parent)
+        os.replace(parked, note)
+
+
+def purge(meta):
+    """Removed for good: the original in the graveyard, its parked note, its thumbnail and its meta."""
+    name = _original_name(meta)
+    note = _note_path(meta)
+    for p in ([GRAVE / name] if name else []) + ([GRAVE / "notes" / note.name] if note else []) + [
+            THUMBS / f"{meta['id']}.jpg", META / f"{meta['id']}.json"]:
+        try:
+            p.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def tidy(now=None):
+    """Retention, once a run: expire what is over 90 days old and not pinned, remove for good what has been in
+    the graveyard 30 days, and keep each note where its file is (in the brain, or parked)."""
+    now = int(now or time.time())
+    counts = {"expired": 0, "removed": 0}
+    for p in sorted(META.glob("*.json")) if META.is_dir() else []:
+        try:
+            meta = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if meta.get("id") != p.stem:
+            continue
+        if meta.get("state") in GONE:
+            since = int(meta.get("deleted_at") or meta.get("expired_at") or now)
+            if now - since >= GRAVE_DAYS * DAY:
+                purge(meta)
+                counts["removed"] += 1
+            else:
+                park_note(meta)
+            continue
+        if not meta.get("pinned") and now - last_sent(meta) >= KEEP_DAYS * DAY:
+            name = _original_name(meta)
+            if name and (VAULT / meta["path"]).is_file():
+                _mkdir(GRAVE)
+                os.replace(VAULT / meta["path"], GRAVE / name)
+            meta.update(state_before=meta.get("state"), state="expired", expired_at=now)
+            save_meta(meta)
+            park_note(meta)
+            counts["expired"] += 1
+        else:
+            unpark_note(meta)
+    return counts
+
+
+def thumbs(limit=THUMBS_PER_RUN):
+    """A small picture of each photo for the Files screen (vault/thumbs/<id>.jpg); no model needed."""
+    made = 0
+    for p in sorted(META.glob("*.json")) if META.is_dir() else []:
+        if made >= limit:
+            break
+        try:
+            meta = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        path = VAULT / str(meta.get("path") or "-")
+        if (meta.get("state") in GONE or meta.get("thumb") == "failed" or meta.get("id") != p.stem
+                or not (path.suffix.lower() in IMAGE_EXT or str(meta.get("mime", "")).startswith("image/"))
+                or (THUMBS / f"{meta['id']}.jpg").exists() or not path.is_file()):
+            continue
+        try:
+            data = base64.b64decode(helper("image", path, THUMB_SIDE)["jpeg"])
+        except ImportError as e:
+            if "no helper" in str(e):
+                return made                          # no reading helper here: no thumbnails, the screen shows an icon
+            meta["thumb"] = "failed"                 # a picture it cannot open: not tried again every run
+            save_progress(meta, ("thumb",))
+            continue
+        _mkdir(THUMBS)
+        out = THUMBS / f"{meta['id']}.jpg"
+        fd = os.open(str(out) + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(str(out) + ".tmp", out)
+        made += 1
+    return made
 
 
 # ── phase 2: the search index ────────────────────────────────────────────────────────────────
@@ -372,6 +531,11 @@ if __name__ == "__main__":
         run()
     except Exception as e:                           # a job that never breaks the agent
         print(f"vault: {type(e).__name__}: {e}", file=sys.stderr)
+    for step in (tidy, thumbs):                      # phase 3: retention first, so the index then forgets
+        try:
+            step()
+        except Exception as e:
+            print(f"vault {step.__name__}: {type(e).__name__}: {e}", file=sys.stderr)
     try:
         index()
     except Exception as e:
