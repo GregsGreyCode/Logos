@@ -17,11 +17,14 @@ answers with (see the next section):
 | # | Model id on llama-swap | Why it is in the review |
 | --- | --- | --- |
 | 1 | `qwen/qwen3.6-35b-a3b` | the baseline: what the agents run today |
-| 2 | `<candidate 2>` | |
-| 3 | `<candidate 3>` | |
-| 4 | `<candidate 4>` | |
-| 5 | `<candidate 5>` | |
-| 6 | `<candidate 6>` | |
+| 2 | `qwen/qwen3.6-35b-a3b-nothink` | the baseline with thinking off (same GGUF, `--reasoning-budget 0`): the cheapest speed-up if it keeps its tool calling |
+| 3 | `qwen/qwen3.5-9b` | small and dense: fits the 16 GB card whole, so likely the fastest; does it still call tools well? |
+| 4 | `qwen/qwen3-coder-30b` | a mixture of experts like the baseline, trained hard on tool calling |
+| 5 | `qwen/qwen3.8-27b` | newer and dense: probably slower on 16 GB (part of it on the CPU), in for quality |
+| 6 | `<optional>` | a sixth only if one is worth it; five are enough for a first review |
+
+Qwen only (Greg, 30 Nov: Qwen models have been the most reliable at tool calling). These four have been
+on the model PC before; check their GGUFs are still in the LM Studio models folder.
 
 A candidate worth its place is one that could plausibly be faster: a smaller model, a mixture of
 experts with fewer active parameters, or a lighter quantisation of the baseline. Each has to call
@@ -97,7 +100,7 @@ If llama-swap is not running after `/End`, start it by hand:
 **Run.** On the Logos machine, in `tmux` or `screen` (it takes hours), baseline first:
 
 ```shell
-for m in qwen/qwen3.6-35b-a3b "<candidate 2>" "<candidate 3>" "<candidate 4>" "<candidate 5>" "<candidate 6>"; do
+for m in qwen/qwen3.6-35b-a3b qwen/qwen3.6-35b-a3b-nothink qwen/qwen3.5-9b qwen/qwen3-coder-30b qwen/qwen3.8-27b; do
   scripts/logos-eval --all --runs 3 --model "$m"
 done
 ```
