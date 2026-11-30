@@ -1377,7 +1377,8 @@ def delegation_prompt(m: Mapping[str, Any], person: str) -> str:
     """What the agent is told when its person accepts a request that needs the agent to act."""
     what = ("Create the reminder as your own scheduled job, delivered to your person where they talk to "
             "you, and check that it exists." if m["kind"] == "reminder" else
-            "Make the change in the shared brain.")
+            "Make the change it asks for, where it belongs: the household calendar with the calendar tools, a "
+            "shared list with the list tools (list_items and the rest), otherwise the shared brain.")
     return (f"{person} has just accepted noticeboard request {m['id']} from {m['from_name']} using the "
             f"dashboard. The request says: \"{m['text']}\"\n\n{what} Then send exactly one answer on the "
             f"noticeboard (kind \"answer\", reply_to {m['id']}, decision \"accepted\") saying what you did. "

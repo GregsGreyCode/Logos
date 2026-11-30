@@ -326,7 +326,7 @@ def test_accepting_a_reminder_or_shared_change_asks_the_agent_to_act(nb):
     assert board.answers == []
     (p1, s1), (p2, s2) = runs.runs
     assert "request 4" in p1 and "Bins Thursday 19:00" in p1 and "scheduled job" in p1 and "Greg has just accepted" in p1
-    assert "request 6" in p2 and "shared brain" in p2 and s2 == "web-u-bere-noticeboard-6"
+    assert "request 6" in p2 and "shared brain" in p2 and "household calendar" in p2 and s2 == "web-u-bere-noticeboard-6"
 
 
 def test_replying_to_a_reminder_passes_the_words_on_and_starts_nothing(nb):
