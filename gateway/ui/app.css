@@ -3410,3 +3410,8 @@ button.run-row { cursor: pointer; }
   #acct-sheet .sheet-row[aria-current="page"] { color: var(--accent-text); font-weight: 600; }
   #acct-sheet .sheet-row .icon { width: 18px; height: 18px; margin-right: 12px; }
 }
+/* An agent's chat (Greg, 30 Nov): Chat in the view pill shows or hides the Chats list; it says which, with a small ▾. */
+.agent-menu-list .agent-tab-chats { align-items: center; gap: 10px; width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.agent-tab-hint { margin-left: auto; font-size: var(--t-sm); font-weight: 400; color: var(--muted); white-space: nowrap; }
+.agent-tab-caret { font-size: 11px; opacity: .8; transition: transform .15s; }
+.agent-tab-chats[aria-expanded="true"] .agent-tab-caret { transform: rotate(180deg); }

@@ -12,11 +12,12 @@ await page.evaluate((h) => { location.hash = h; }, href); await page.waitForTime
 const back = page.locator('.chat-head .agent-back');
 ok(await back.isVisible(), 'desktop: a back button in the chat header');
 await page.locator('.chat-head .agent-menu > summary').click();
-const items = await page.locator('.chat-head .agent-menu-list a').allInnerTexts();
+const items = await page.locator('.chat-head .agent-menu-list > .agent-tab').evaluateAll((els) => els.map((e) => e.firstChild.textContent));
 ok(items.map((t) => t.replace(/[↗\s]+$/, '')).join('|') === 'Chat|Brain|Routines|Activity|Settings', `desktop: the Chat pill opens to ${items.join(', ')}`);
 ok((await page.locator('.chat-head .agent-menu-list a[href^="#/brain"]').count()) === 1, 'desktop: Brain opens the reader in Logos (no Obsidian app)');
 await page.locator('.chat-head .agent-menu > summary').click();
-ok(!(await page.locator('.chat-head .side-reopen').innerText()).includes('Chats'), 'desktop: no "Chats" word button: a small icon');
+// Chat and Chats are one control (Greg, 30 Nov): no ≡ of its own; Chat in the pill shows or hides the list.
+ok(await page.locator('.chat-head .side-reopen, .chat-head .conv-btn').count() === 0, 'desktop: no separate Chats button');
 await page.locator('.chat-head .switch-btn').click(); await page.waitForTimeout(500);
 const pop = await page.locator('.switch-pop:not([hidden])').boundingBox();
 const covered = await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest('.switch-pop'), [pop.x + pop.width - 12, pop.y + pop.height - 12]);

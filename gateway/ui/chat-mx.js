@@ -279,11 +279,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const groupWho = h('span', { class: 'when group-who' });
   const mxAgents = agents.filter((a) => a.matrix_id);
   // The chat's own buttons (≡: the chats panel) sit in the bar, just before the view pill (UI review, 28 Nov).
-  const tools = [sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
+  // An agent's chat (not a group): Chat in the view pill shows or hides the Chats list, so no ≡ of its own (Greg, 30 Nov).
+  const pillChats = !group && !threadId && sideBits.chats ? sideBits.chats : null;
+  const tools = pillChats ? [sideBits.viewMenu, ...(sideBits.extraTools || [])]
+    : [sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
   const beside = sideBits.openBeside || null;
   const headBar = threadId ? null : group
     ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside })
-    : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, beside });
+    : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, beside, chats: pillChats });
   const pageTitle = h('h1', { class: 'visually-hidden' }, agent.display_name);
   // While the agent works, its mark in the header and the one in the thinking row pulse together (Greg, 28 Nov): one
   // class on the chat starts both, and both animations are given the same start time so they stay in step.
@@ -671,7 +674,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const chip = (href, label, on, extra, title = label) => h('a', { href, class: `mx-chip${on ? ' on' : ''}${extra || ''}`, role: 'tab', 'aria-selected': String(!!on), title }, h('span', { class: 'chip-text' }, label));
     // On a phone the conversations panel (☰) opens from the end of this row; the header has the agent bar. + and ☰ say what
     // they are (UI review, 28 Nov: "+, Main and ≡ without labels: a lot to decode").
-    const panel = sideBits.convBtn ? h('button', { type: 'button', class: 'mx-chip panel', 'aria-label': 'All conversations', title: 'All conversations',
+    const panel = sideBits.convBtn && !pillChats ? h('button', { type: 'button', class: 'mx-chip panel', 'aria-label': 'All conversations', title: 'All conversations',
       onclick: () => sideBits.convBtn.click() }, h('span', { 'aria-hidden': 'true' }, '☰'), ' Chats') : null;
     // + New, then the conversations in a strip of their own that scrolls sideways between it and Chats (Greg, 29 Nov: the
     // topics ran under Chats), fading at whichever edge has more; the one you are in is scrolled into view.

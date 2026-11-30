@@ -16,15 +16,17 @@ for (const w of [320, 390]) {
   const geo = () => page.evaluate(() => {
     const b = (s) => document.querySelector(s).getBoundingClientRect();
     const t = document.querySelector('.mx-topics'), on = t.querySelector('.mx-chip.on').getBoundingClientRect(), tr = t.getBoundingClientRect();
-    return { add: b('.mx-chips .mx-chip.add'), panel: b('.mx-chips .mx-chip.panel'), strip: tr, n: t.querySelectorAll('.mx-chip').length,
+    const p = document.querySelector('.mx-chips .mx-chip.panel');
+    return { add: b('.mx-chips .mx-chip.add'), panel: p ? p.getBoundingClientRect() : null, strip: tr, n: t.querySelectorAll('.mx-chip').length,
       scrolls: t.scrollWidth > t.clientWidth, onIn: on.left >= tr.left - 1 && on.right <= tr.right + 1, cls: t.className, wide: document.documentElement.scrollWidth > innerWidth + 1 };
   });
   let g = await geo();
-  ok(g.n === 5 && g.strip.left >= g.add.right && g.strip.right <= g.panel.left && g.panel.right <= w, `${w}: + New, the topics, then Chats, side by side, nothing under Chats`);
+  // The main chat: no Chats chip (30 Nov: Chat in the view pill opens the list), the strip runs to the edge.
+  ok(g.n === 5 && g.strip.left >= g.add.right && !g.panel && g.strip.right <= w, `${w}: + New, then the topics to the edge, no Chats chip`);
   ok(g.scrolls && /more-right/.test(g.cls) && !/more-left/.test(g.cls) && !g.wide, `${w}: the topics scroll on their own, faded at the right (${g.cls})`);
   await page.locator('.mx-topics .mx-chip').last().click(); await page.waitForTimeout(1500);
   g = await geo();
-  ok(g.onIn && /more-left/.test(g.cls) && g.strip.right <= g.panel.left, `${w}: the conversation you are in is in view, the strip faded at the left (${JSON.stringify({ on: g.onIn, cls: g.cls, s: g.strip })})`);
+  ok(g.onIn && /more-left/.test(g.cls) && g.strip.right <= (g.panel ? g.panel.left : w), `${w}: the conversation you are in is in view, the strip faded at the left (${JSON.stringify({ on: g.onIn, cls: g.cls, s: g.strip })})`);
   ok(errs.length === 0, `${w}: no page errors ${errs.join('|')}`);
   await page.screenshot({ path: `${process.argv[2]}/chat-topics-${w}.png`, clip: { x: 0, y: 0, width: w, height: 160 } });
   await page.close();

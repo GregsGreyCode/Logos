@@ -450,7 +450,9 @@ const phone = () => window.matchMedia('(max-width: 599px)').matches;
 // No logo beside the name (Greg, 28 Nov); the group keeps its picture.
 // `beside(href)`: on a very wide screen a button opens the same list to pick a chat to open beside this one (Greg, 28 Nov).
 // With two chats on screen Ctrl+K goes to the one you are in (hotkeyHere).
-export function agentBar(agent, active, agents = [], { group = null, tools = [], hotkey = false, beside = null } = {}) {
+// `chats` (an agent's chat): { open(), toggle() } for its Chats list. Chat in the view pill is then the one control for it
+// (Greg, 30 Nov: "Chat and Chats should be one button"): from the pill, Chat shows or hides the list; no ≡ beside it.
+export function agentBar(agent, active, agents = [], { group = null, tools = [], hotkey = false, beside = null, chats = null } = {}) {
   const here = group ? group.link : null;
   const go = PLACE[active] || PLACE.chat;
   const list = h('div', { class: 'switch-list', role: 'listbox', 'aria-label': 'Switch agent or group' });
@@ -542,11 +544,28 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
     const item = (k, href, extra = {}) => h('a', { href, class: `agent-tab${k === active ? ' on' : ''}`, role: 'menuitem',
       'aria-current': k === active ? 'page' : null, ...extra }, LABELS[k],
       k === 'brain' && phone() ? h('span', { class: 'agent-tab-out', 'aria-hidden': 'true' }, ' ↗') : null);
-    menu = h('details', { class: 'agent-menu' },
-      h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Routines, Activity or Settings` },
-        LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾')),
+    // In the chat itself, Chat shows or hides your Chats list (and says which it will do).
+    const summary = h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Routines, Activity or Settings` },
+      LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾'));
+    const hint = h('span', { class: 'agent-tab-hint' });
+    const chatItem = active === 'chat' && chats
+      ? h('button', { type: 'button', class: 'agent-tab on agent-tab-chats', role: 'menuitem', 'aria-current': 'page', 'aria-controls': 'chat-side' },
+        'Chat', hint, h('span', { class: 'agent-tab-caret', 'aria-hidden': 'true' }, '▾'))
+      : item('chat', `#/chat/${agent.name}`);
+    const syncChats = () => {
+      if (!(active === 'chat' && chats)) return;
+      const open = !!chats.open();
+      chatItem.setAttribute('aria-expanded', String(open));
+      chatItem.setAttribute('aria-label', open ? 'Chat: hide your chats' : 'Chat: show your chats');
+      hint.textContent = open ? 'Hide chats' : 'Show chats';
+    };
+    if (active === 'chat' && chats) {
+      chatItem.addEventListener('click', () => { menu.open = false; chats.toggle(); summary.focus(); setTimeout(syncChats, 520); syncChats(); });
+    }
+    syncChats();
+    menu = h('details', { class: 'agent-menu' }, summary,
       h('div', { class: 'agent-menu-list', role: 'menu' },
-        item('chat', `#/chat/${agent.name}`),
+        chatItem,
         // On a phone Brain opens the agent's vault straight in Obsidian (Greg, 21 Nov); a desktop has no Obsidian, so
         // there it is the reader in Logos.
         phone() ? item('brain', `obsidian://open?vault=${encodeURIComponent(agent.obsidian_vault || `brain-${agent.name}`)}&file=README.md`,
@@ -555,6 +574,7 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
         item('activity', `#/agents/${agent.name}/activity`),
         item('settings', `#/agents/${agent.name}/settings`)));
     menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
+    menu.addEventListener('toggle', syncChats);
     const shut = (e) => {
       if (!menu.isConnected) { document.removeEventListener('pointerdown', shut, true); return; }
       if (menu.open && !menu.contains(e.target)) menu.open = false;

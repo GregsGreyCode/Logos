@@ -7,14 +7,19 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(3000);
 ok(await page.locator('.chat-head summary', { hasText: 'View' }).count() === 0, 'no View button');
-const chats = page.locator('.chat-head .side-reopen');
-ok(await chats.isVisible(), 'Chats is in the header');
-const pressed1 = await chats.getAttribute('aria-pressed');
-await chats.click(); await page.waitForTimeout(600);
-const pressed2 = await chats.getAttribute('aria-pressed');
-ok(await chats.isVisible() && pressed1 !== pressed2, `Chats stays put and toggles (${pressed1} → ${pressed2})`);
-await chats.click(); await page.waitForTimeout(600);
-ok(await chats.isVisible() && (await chats.getAttribute('aria-pressed')) === pressed1, 'and toggles back');
+// Chats: Chat in the view pill shows or hides the list (Greg, 30 Nov: one button, not Chat and a ≡ beside it).
+const pill = page.locator('.chat-head .agent-menu > summary'), chats = page.locator('.chat-head .agent-tab-chats');
+ok(await page.locator('.chat-head .side-reopen').count() === 0, 'no separate Chats button');
+await pill.click(); await page.waitForTimeout(200);
+const pressed1 = await chats.getAttribute('aria-expanded');
+await chats.click(); await page.waitForTimeout(700);
+await pill.click(); await page.waitForTimeout(200);
+const pressed2 = await chats.getAttribute('aria-expanded');
+ok(pressed1 !== pressed2 && (pressed2 === 'true') === await page.locator('#chat-side').isVisible(), `Chat in the pill toggles the list (${pressed1} → ${pressed2})`);
+await chats.click(); await page.waitForTimeout(700);
+await pill.click(); await page.waitForTimeout(200);
+ok((await chats.getAttribute('aria-expanded')) === pressed1, 'and toggles back');
+await pill.click(); await page.waitForTimeout(200);
 await page.screenshot({ path: process.argv[2] + '/switch-head.png', clip: { x: 0, y: 0, width: 1440, height: 120 } });
 // switcher
 await page.locator('.switch-btn').click(); await page.waitForTimeout(300);
