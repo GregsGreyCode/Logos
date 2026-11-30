@@ -65,7 +65,8 @@ GUARD_PORT = 8094                        # gateway/model_gateway.py: the model g
 DOCMOST_FILE = "docmost"                     # in ~/.config/logos: the reader's own Docmost login and page
 GITHUB_TOKEN_FILE = "github-changes-token"   # in ~/.config/logos; read-only, Logos + homelab-infra only
 # What /changes can report. live_git: the checkout this machine runs, to mark PRs live or not.
-REPOS = {"logos": {"repo": "GregsGreyCode/Logos", "branch": "v2", "live_git": "/repo-git"},
+# Logos lists its direct commits too (30 Nov: changes go straight onto v2 without a PR since 23 Nov).
+REPOS = {"logos": {"repo": "GregsGreyCode/Logos", "branch": "v2", "live_git": "/repo-git", "commits": True},
          "homelab": {"repo": "GregsGreyCode/homelab-infra", "branch": "main", "commits": True}}
 LOCATION_FILE = "location"               # ~/.config/logos/location: "51.5, -0.1" (rounded to 0.1 when used),
                                          # and optionally "country GB" (the weather tool's preferred country)

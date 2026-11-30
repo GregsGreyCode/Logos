@@ -5,7 +5,7 @@ group chat (stories DC1 and DC2; designed in the spec doc's "Daily changes" tab)
 
 | Job (household agent) | When | What |
 | --- | --- | --- |
-| `changes-daily` | 16:00 daily | one post: Logos PRs merged into `v2` (each marked live or not yet) and homelab-infra commits + merged (Renovate) PRs, last 24 hours |
+| `changes-daily` | 16:00 daily | one post: Logos commits and PRs merged into `v2` (each marked live or not yet; direct commits included since 30 Nov) and homelab-infra commits + merged (Renovate) PRs, last 24 hours |
 | `changes-week` | 16:10 Sunday | the week's roll-up of both, as one post |
 | `changes-check` | 16:20 daily | no model: the plain list for any post above that did not go out |
 

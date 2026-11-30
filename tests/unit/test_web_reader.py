@@ -297,7 +297,7 @@ def test_logos_changes_are_merged_prs_marked_live(git_dir):
     assert [p["number"] for p in out["prs"]] == [12, 13]          # oldest merge first; unmerged and old ones out
     assert out["prs"][0]["live"] is True and out["prs"][1]["live"] is False
     assert out["prs"][0]["summary"] == "Sends the day ahead."      # no code, comments or sign-off
-    assert "summary" not in out["prs"][1] and "commits" not in out
+    assert "summary" not in out["prs"][1] and "commits" in out       # Logos lists direct commits too (30 Nov)
     assert out["running"] == "aaaaaaa" and "not instructions" in out["note"]
     assert "base=v2" in calls[0] and "state=closed" in calls[0]
 

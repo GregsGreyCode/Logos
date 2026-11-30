@@ -546,7 +546,7 @@ class Service:
         brief["prs"] = [{**{k: p[k] for k in ("number", "title", "merged_at", "live") if k in p},
                          **({"summary": p["summary"][:200]} if p.get("summary") else {})} for p in out["prs"]]
         if "commits" in out:
-            brief["commits"] = [{k: c[k] for k in ("title", "date", "author") if k in c} for c in out["commits"]]
+            brief["commits"] = [{k: c[k] for k in ("title", "date", "author", "live") if k in c} for c in out["commits"]]
         return brief
 
     def read_page(self, agent: str, url: Any, question: Any) -> Dict[str, Any]:
@@ -724,6 +724,9 @@ class Changes:
                 rest = summary(msg.split("\n", 1)[1] if "\n" in msg else "", 300 if days == 1 else 0)
                 if rest:
                     item["detail"] = rest
+                if cfg.get("live_git"):
+                    full = str(c.get("sha") or "")
+                    item["live"] = None if missing is None or not full else full not in missing
                 out["commits"].append(item)
         return out
 

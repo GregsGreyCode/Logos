@@ -119,3 +119,17 @@ def test_check_sends_the_plain_list_only_for_posts_that_did_not_go_out():
     cc.report([job("changes-daily")], THURSDAY, {}, fetch, marks={"changes-daily": THURSDAY.isoformat()})
     assert asked == [("logos", 1), ("homelab", 1)]                   # its skip was the reader being down
     assert cc.report([], THURSDAY, {}, lambda e, r, d: None) == ""
+
+
+def test_logos_direct_commits_are_listed_with_live_marks():
+    import importlib.util, pathlib
+    spec = importlib.util.spec_from_file_location("cf", pathlib.Path("infra/agent-jobs/changes_facts.py"))
+    cf = importlib.util.module_from_spec(spec); spec.loader.exec_module(cf)
+    lines = cf.facts_one({"repo": "logos", "prs": [], "commits": [
+        {"sha": "abc1234", "title": "Speaker: offer more help once", "live": True},
+        {"sha": "def5678", "title": "Services widget: averages", "live": False, "detail": "Over half an hour."}]})
+    assert "2 changes (1 live, 1 not yet on the Logos server)." in lines
+    assert "- Speaker: offer more help once [live]" in lines and "- Services widget: averages [NOT live yet]" in lines
+    assert "    Over half an hour." in lines
+    assert "- Services widget: averages (not live yet)" in cf.plain([{"repo": "logos", "commits": [
+        {"title": "Services widget: averages", "live": False}]}], 1)

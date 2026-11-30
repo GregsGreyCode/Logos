@@ -84,13 +84,19 @@ def facts_one(data):
     prs, commits = data.get("prs") or [], data.get("commits") or []
     lines = [f"## {LABEL[repo]} ({'the agents' if repo == 'logos' else 'the home servers'})"]
     if repo == "logos":
-        note = live_note(prs)
-        lines.append(f"{len(prs)} merged pull requests" + (f" ({note} on the Logos server)." if note else "."))
+        note = live_note(prs + commits)
+        counts = " and ".join(x for x in (f"{len(commits)} changes" if commits else "", f"{len(prs)} merged pull requests" if prs else "") if x)
+        lines.append((counts or "Nothing") + (f" ({note} on the Logos server)." if note else "."))
         for p in prs:
             mark = {True: "live", False: "NOT live yet", None: "live: unknown"}[p.get("live")]
             lines.append(f"- #{p['number']} {p['title']} [{mark}]")
             if p.get("summary"):
                 lines += ["    " + l for l in p["summary"].splitlines()]
+        for c in commits:                                     # direct commits onto v2 (most changes since 23 Nov)
+            mark = {True: "live", False: "NOT live yet", None: "live: unknown"}[c.get("live")]
+            lines.append(f"- {c['title']} [{mark}]")
+            if c.get("detail"):
+                lines += ["    " + l for l in c["detail"].splitlines()]
     else:
         lines.append(f"{len(commits)} commits and {len(prs)} merged pull requests.")
         for p in prs:
@@ -121,7 +127,7 @@ def plain(parts, days):
         prs, commits = d.get("prs") or [], d.get("commits") or []
         lines += ["", LABEL[d["repo"]]]
         lines += [f"- {clean_title(p['title'])}" + (" (not live yet)" if p.get("live") is False else "") for p in prs]
-        lines += [f"- {clean_title(c['title'])}" for c in commits]
+        lines += [f"- {clean_title(c['title'])}" + (" (not live yet)" if c.get("live") is False else "") for c in commits]
     return "\n".join(lines)
 
 
