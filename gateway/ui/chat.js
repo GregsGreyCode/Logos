@@ -587,6 +587,11 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   });
   sideScrim.addEventListener('click', () => closeSide());
   const onKey = (e) => { if (e.key === 'Escape') closeSide(); };
+  // The Chats list for the view pill's Chat (agents-void.js agentBar): tucked or not on a desktop, the panel on a phone.
+  const chatsList = {
+    open: () => (wide() ? !side.classList.contains('tucked') : side.classList.contains('open')),
+    toggle: () => { if (wide()) tuck(!side.classList.contains('tucked')); else convBtn.click(); },
+  };
   document.addEventListener('keydown', onKey);
 
   const thinkingBox = h('input', { type: 'checkbox', id: 'show-thinking', checked: showThinking,
@@ -622,7 +627,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     // No View menu (Greg, 23 Nov: it made no sense here): whether the panel stays open is in Settings › Look,
     // and Chats in the header shows or hides it.
     const sideTop = h('div', { class: 'side-top' });
-    const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [] };
+    const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList };
     const done = await twoPanes(root, agent, agents, state, bits, threadId, groupId);
     return () => { alive = false; done(); bigQuery.removeEventListener('change', onBig); document.removeEventListener('keydown', onKey); };
   }

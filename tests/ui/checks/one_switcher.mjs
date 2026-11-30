@@ -82,10 +82,10 @@ for (const [tag, opts] of [
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   }
   if (tag === 'phone') {
-    // The phone chat's + and ☰ say what they are.
+    // The phone chat's + says what it is; the Chats list is Chat in the view pill (30 Nov), not a ☰ Chats chip.
     await page.evaluate(() => { location.hash = '#/chat/greg'; }); await page.waitForTimeout(2000);
     const chips = await page.locator('.mx-chips').innerText();
-    ok(/New/.test(chips) && /Main/.test(chips) && /Chats/.test(chips), `phone chat: + New, Main and ☰ Chats have words (${chips.replace(/\s+/g, ' ')})`);
+    ok(/New/.test(chips) && /Main/.test(chips) && !/Chats/.test(chips), `phone chat: + New and Main have words, no ☰ Chats chip (${chips.replace(/\s+/g, ' ')})`);
   }
   ok(errs.length === 0, `${tag}: no page errors ${errs.slice(0, 2).join('|')}`);
   await ctx.close();

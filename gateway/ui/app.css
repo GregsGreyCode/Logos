@@ -57,8 +57,6 @@ button:disabled { cursor: default; opacity: 0.55; }
 .nav-links a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .nav-links a.soon { color: var(--muted); }
 .nav-links a.soon::after { content: "soon"; font-size: 11px; }
-.nav-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 0 10px;
-  color: var(--muted); font-size: 13px; }
 .linkish { background: none; border: 0; padding: 0; min-height: 32px; text-align: left; color: var(--accent-text); }
 .main { flex: 999 1 560px; min-width: 0; display: flex; flex-wrap: wrap; }
 .view-box { display: contents; }
@@ -711,7 +709,6 @@ dialog.appearance .label { margin: 16px 0 8px; }
   .brand-row .logo-link { margin-left: 0; }
   .nav-links { gap: 4px; }
   .nav-links a { min-height: 42px; padding: 0 12px; }
-  .nav-foot { padding: 12px 12px 0; border-top: 1px solid var(--line); gap: 6px; }
   .page { padding: 32px 40px 48px; gap: 32px; }
   .chat-head, .brain .chat-head { min-height: 68px; padding-top: 0; padding-bottom: 0; }
 }
@@ -1310,7 +1307,6 @@ a.btn.mx-new { justify-content: center; }
 @media (min-width: 600px) {
   /* Side menu only as wide as its words (Greg, 21 Nov): was 220 px for ~110 px of text. */
   .nav { flex: 0 0 172px; }
-  .nav-foot .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* Settings: a look with one mode has no Light-or-dark section; colours fold behind one line. */
@@ -1417,9 +1413,6 @@ form.recording > :not(.rec-bar) { display: none !important; }
   .nav-links a .nav-label { font-size: 11px; line-height: 1.2; }
   .nav-links a .icon { width: 22px; height: 22px; }
   .nav-links a .badge { position: absolute; top: 4px; right: 10px; margin: 0; font-size: 0; min-width: 10px; height: 10px; padding: 0; }
-  .nav-foot { padding: 10px 0 0 !important; align-items: center; }
-  .nav-foot .who { display: none; }
-  .nav-foot .logout-btn { font-size: 11px; }
 }
 /* With Calendar in the menu (27 Nov) the narrow menu is a little taller: on a short window its items close up, so
    the whole menu still fits without scrolling. */
@@ -1905,8 +1898,22 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .notifications .feed-item.open .feed-more { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .notifications .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .notifications .feed-head:has(> [hidden]:only-child) { display: none; }
-.feed-allread { font-size: var(--t-sm); margin-left: auto; }
-/* The log between the agents (noticeboard.js logView, Greg 30 Nov): rows fold to one line, as a request on Home. */
+/* Notifications' ⋯ menu (noticeboard.js moreMenu, Greg 30 Nov): Mark all read, Notification settings. */
+.nb-more { position: relative; flex: none; margin-left: auto; }
+.nb-more-btn { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+.nb-more-btn:hover, .nb-more-btn[aria-expanded="true"] { background: var(--chip); }
+.nb-more-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.nb-more-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 220px; display: flex; flex-direction: column; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.nb-more-list[hidden] { display: none; }
+.nb-more-item { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none;
+  color: var(--ink); font: inherit; font-size: var(--t-md); text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.nb-more-item:hover:not([disabled]), .nb-more-item:focus-visible { background: var(--chip); }
+.nb-more-item[disabled] { color: var(--muted); cursor: default; }
+/* In the phone's top bar it takes no room from the title, which stays centred (its own width and the bar's 10 px gap). */
+.topbar .nb-more { margin-left: -50px; }
+/* Agent conversations (noticeboard.js logView, Greg 30 Nov): rows fold to one line, as a request on Home. */
 .nb-log-link { font-size: var(--t-sm); margin-left: auto; text-decoration: none; white-space: nowrap; }
 .nb-log { display: flex; flex-direction: column; gap: 12px; }
 .nb-log .cards { display: flex; flex-direction: column; gap: 8px; }
@@ -1924,6 +1931,21 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .nb-log-row:not(.open) .nb-answer, .nb-log-row:not(.open) .nb-wait { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nb-log-row.open .card-text, .nb-log-row.open .nb-answer { overflow-wrap: anywhere; }
 .nb-filters .dot { width: 8px; height: 8px; }
+/* Notifications' own list; the page's gap between its parts, as before it was wrapped. */
+.nb-main { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+/* A desktop: Agent conversations in a column right of the notifications (noticeboard.js logColumn, Greg 30 Nov),
+   both seen at once; the column scrolls on its own and the link to its page is not needed. */
+.nb-col-title { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+@media (min-width: 1100px) {
+  .notifications.with-log { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(340px, 1fr); column-gap: 40px; align-items: start; align-content: start; }
+  .notifications.with-log > .page-band { grid-column: 1 / -1; }
+  .notifications.with-log > .nb-main { grid-column: 1; }
+  .notifications.with-log > .nb-log-col { grid-column: 2; max-width: 720px; position: sticky; top: 24px;
+    max-height: calc(100dvh - 124px); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 16px 0; }   /* 124: under the title band */
+  .notifications.with-log .nb-log-link { display: none; }
+  .notifications.with-log .feed-head:has(> .feed-caught[hidden]) { display: none; }
+  .nb-log-col .nb-log-row:not(.open) .req-kind { display: none; }     /* who and when on the line, as on a phone */
+}
 @media (max-width: 599px) {
   .nb-log-row .req-kind { display: none; }          /* a phone: who and when on the line; the kind once it is opened */
   .nb-log-row.open .req-kind { display: inline; }
@@ -2150,9 +2172,8 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   .nav-group:not([hidden]) { margin: 10px 0 0; height: 1px; overflow: hidden; color: transparent; background: var(--line); }
 }
 .page-band { display: none; }
-/* On a phone the top bar names the screen; Notifications' band keeps only Mark all read. */
+/* On a phone the top bar names the screen (and holds Notifications' ⋯), so the band is not shown. */
 @media (max-width: 599px) {
-  .notifications > .page-band:has(> .feed-allread:not([hidden])) { display: flex; justify-content: flex-end; }
   .notifications > .page-band > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 @media (min-width: 600px) {
@@ -2433,6 +2454,14 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   border-color: var(--line); }
 .update-bar .reach-again { border-color: var(--line); color: var(--ink); }
 .update-bar .reach-again.quiet { border: 0; padding: 0 8px; color: var(--muted); }
+/* A small card at the bottom right (Greg, 30 Nov), not across the top: above the tab bar on a phone, clear of the
+   home indicator and rounded corners. */
+.update-bar { top: auto; left: auto; transform: none; right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px)); width: min(380px, calc(100vw - 32px)); animation-name: update-in; }
+@keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 599px) {
+  .update-bar { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--below-visible, 0px) + 12px); }
+}
 
 /* Settings as a list (F45, Greg 23 Nov: like Element X). Grouped rows with an icon and what each is
    set to; a phone opens a row as its own page with a back arrow, a wider screen keeps the list on
@@ -3205,7 +3234,9 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 /* ── Lists screen (28 Nov): your personal lists and the shared ones (gateway/ui/lists.js). ─────────────── */
 .lists-page > .lists-top, .lists-page > .lists-body { width: 100%; max-width: 760px; }
 .lists-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.lists-top .lists-msg:empty { visibility: hidden; }
+.lists-top:has(> .lists-msg:empty) { display: none; }      /* only when there is something to say */
+.lists-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.lists-sec-head > .label { margin: 0; }
 .lists-new { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .lists-new .icon { width: 16px; height: 16px; }
 .lists-body { display: flex; flex-direction: column; gap: 26px; }
@@ -3363,3 +3394,36 @@ button.run-row { cursor: pointer; }
 .run-checks { margin: 6px 0 0; }
 @media (max-width: 599px) { .run-what { flex-direction: column; } }
 .activity-page > .btn { align-self: flex-start; }
+
+/* A desktop (Greg, 30 Nov): your initial at the top right of every screen, in line with the title band, opening the
+   account menu (the phone's panel, as a small menu under it); your name and Sign out left the side menu's foot. */
+.acct-corner { display: none; }
+@media (min-width: 600px) {
+  .acct-corner { display: flex; position: fixed; top: 12px; right: max(20px, env(safe-area-inset-right)); z-index: 47; width: 44px; height: 44px;
+    align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+  .acct-corner .avatar { width: 34px; height: 34px; font-size: 14px; }
+  .acct-corner[aria-expanded="true"] .avatar, .acct-corner:hover .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-text); }
+  .acct-corner:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  /* room for it at the end of each title band */
+  .page > header.page-band, .page > header.subpage-head, .page.home > .home-head { padding-right: 76px; }
+  .chat-head, .agent-bar.one-bar { padding-right: 76px; }
+  /* above a chat's header (z-index 35) */
+  .scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 45; background: transparent; }
+  #acct-sheet:not([hidden]) { display: flex; flex-direction: column; position: fixed; top: 62px; right: max(16px, env(safe-area-inset-right)); z-index: 46;
+    width: 260px; max-height: calc(100dvh - 80px); overflow-y: auto; padding: 6px 12px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+  #acct-sheet .sheet-grip, #acct-sheet .sheet-row.extra { display: none; }     /* the side menu has those screens */
+  #acct-sheet .sheet-who { display: flex; align-items: center; gap: 12px; padding: 10px 4px 12px; border-bottom: 1px solid var(--line); }
+  #acct-sheet .sheet-row { display: flex; align-items: center; min-height: 42px; padding: 0 4px; border: 0; border-bottom: 1px solid var(--line);
+    background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+  #acct-sheet .sheet-row[hidden] { display: none; }
+  #acct-sheet .sheet-row:last-child { border-bottom: 0; }
+  #acct-sheet .sheet-row:hover { color: var(--accent-text); }
+  #acct-sheet .sheet-row[aria-current="page"] { color: var(--accent-text); font-weight: 600; }
+  #acct-sheet .sheet-row .icon { width: 18px; height: 18px; margin-right: 12px; }
+}
+/* An agent's chat (Greg, 30 Nov): Chat in the view pill shows or hides the Chats list; it says which, with a small ▾. */
+.agent-menu-list .agent-tab-chats { align-items: center; gap: 10px; width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.agent-tab-hint { margin-left: auto; font-size: var(--t-sm); font-weight: 400; color: var(--muted); white-space: nowrap; }
+.agent-tab-caret { font-size: 11px; opacity: .8; transition: transform .15s; }
+.agent-tab-chats[aria-expanded="true"] .agent-tab-caret { transform: rotate(180deg); }

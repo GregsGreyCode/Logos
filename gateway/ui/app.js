@@ -108,6 +108,9 @@ document.addEventListener('keydown', (e) => {
 });
 const acctBtn = document.getElementById('acct-btn');
 acctBtn.addEventListener('click', () => toggleSheet(acctBtn, document.getElementById('acct-sheet')));
+// A desktop: the same menu from your initial at the top right (Greg, 30 Nov).
+const acctDesk = document.getElementById('acct-btn-desk');
+acctDesk.addEventListener('click', () => toggleSheet(acctDesk, document.getElementById('acct-sheet')));
 // Leaving the screen (a link in the panel, the Back button) closes an open panel.
 function dropSheet() {
   if (!openSheet) return;
@@ -317,12 +320,10 @@ if (state.me.role === 'admin') for (const el of document.querySelectorAll('.admi
 drawTabs(state.me.role === 'admin');
 rememberTabs(state.me.role === 'admin');
 window.addEventListener('logos:phone-tabs', () => { drawTabs(state.me.role === 'admin'); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
-for (const el of document.querySelectorAll('.nav-foot .who')) { el.textContent = shown; el.title = `Signed in as ${shown}`; }
 for (const el of document.querySelectorAll('.sheet-who .who')) el.textContent = shown;
 for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = state.me.role === 'admin' ? 'Manages Logos' : 'Member';
 for (const el of document.querySelectorAll('.avatar')) el.textContent = (shown || '?').trim().charAt(0).toUpperCase();
-acctBtn.setAttribute('aria-label', `Your account (${shown})`);
-acctBtn.title = `Your account (${shown})`;
+for (const b of [acctBtn, acctDesk]) { b.setAttribute('aria-label', `Your account (${shown})`); b.title = `Your account (${shown})`; }
 // Keep the "waiting on you" count in the menu current on every screen.
 // The bell's number: what waits on you plus what is new (notify.js).
 const badge = () => import('./notify.js').then((n) => n.countNew()).then(setBadge).catch(() => {});

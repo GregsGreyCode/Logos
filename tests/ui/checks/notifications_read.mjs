@@ -38,6 +38,7 @@ ok(await msg.locator('.feed-text').evaluate((el) => getComputedStyle(el).whiteSp
 await page.screenshot({ path: process.argv[2] + '/nr-open.png' });
 await msg.tap(); await page.waitForTimeout(200);
 ok(await msg.getAttribute('aria-expanded') === 'false', 'a second tap closes it');
+await page.locator('.nb-more-btn').tap(); await page.waitForTimeout(200);       // under ⋯ (30 Nov)
 await page.locator('.feed-allread').tap(); await page.waitForTimeout(500);
 ok(posts.some((p) => p.includes('"all":true')), 'Mark all read');
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);

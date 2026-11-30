@@ -37,12 +37,14 @@ for (const w of [1280, 1440, 1920, 2560]) {
   await page.screenshot({ path: `${out}/wide/chat-${w}.png` });
   if (w === 1440) {
     // ≡ hides the pinned list; this device remembers it, and ≡ brings it back.
-    await page.locator('.chat-head .side-reopen').click(); await page.waitForTimeout(400);
-    ok(!(await page.locator('#chat-side').isVisible()), '1440px: ≡ hides the chats list');
+    const viaPill = async () => { await page.locator('.chat-head .agent-menu > summary').click(); await page.waitForTimeout(200);
+      await page.locator('.chat-head .agent-tab-chats').click(); await page.waitForTimeout(600); };
+    await viaPill();
+    ok(!(await page.locator('#chat-side').isVisible()), '1440px: Chat in the pill hides the chats list');
     await page.reload(); await page.waitForTimeout(2500);
     ok(!(await page.locator('#chat-side').isVisible()), '1440px: still hidden after a reload (remembered here)');
-    await page.locator('.chat-head .side-reopen').click(); await page.waitForTimeout(400);
-    ok(await page.locator('#chat-side').isVisible(), '1440px: ≡ shows it again');
+    await viaPill();
+    ok(await page.locator('#chat-side').isVisible(), '1440px: and shows it again');
     ok(await page.locator('.bar-beside').isHidden(), '1440px: no "Open beside" (too narrow for two chats)');
   }
   if (w === 1920) {

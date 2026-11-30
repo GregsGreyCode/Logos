@@ -63,13 +63,13 @@ try {
       <a class="admin-only" hidden href="#/models" data-view="models" data-icon="chip"><span class="nav-label">Models</span></a>
       <a class="admin-only" hidden href="#/advisor" data-view="advisor" data-icon="shield"><span class="nav-label">Claude Advisor</span></a>
     </div>
-    <div class="nav-foot">
-      <span class="who"></span>
-      <button type="button" class="linkish logout-btn">Sign out</button>
-    </div>
   </nav>
 
   <main class="main" id="view"></main>
+  <!-- A desktop: your initial at the top right (Greg, 30 Nov), opening the same account menu as the phone's;
+       your name and Sign out left the foot of the side menu for it. -->
+  <button type="button" class="avatar-btn acct-corner" id="acct-btn-desk" aria-label="Your account" title="Your account" aria-haspopup="dialog"
+    aria-controls="acct-sheet" aria-expanded="false"><span class="avatar"></span></button>
 
   <!-- Phone (29 Nov): icons only, each with its name for screen readers and as a tooltip. The tabs are drawn
        from each person's own list (F51, Settings › Home; Home, Agents, Calendar, Lists until changed); last comes your initial:
