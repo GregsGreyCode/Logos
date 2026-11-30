@@ -445,6 +445,69 @@ def yaml_load(path):
     return yaml.safe_load(path.read_text())
 
 
+# ── phase 4: add-ons ─────────────────────────────────────────────────────────────────────────
+
+def test_add_ons_change_nothing_without_the_file_and_switch_parts_off_with_it(api):
+    import yaml
+    rt, env = api["rt"], api["env"]
+    repo = rt.repo / "agents"
+    house = {"enabled": True, "domains": ["light", "scene", "todo"]}
+    hfile = repo / "household.yaml"
+    hfile.write_text(yaml.safe_dump({**yaml.safe_load(hfile.read_text()), "house": house, "speaker_name": "Home",
+                                     "speaker_wake": ["Hey Home"]}))
+    gfile = repo / "greg.yaml"
+    gfile.write_text(yaml.safe_dump({**yaml.safe_load(gfile.read_text()), "house": house, "speaker_name": "Finn",
+                                     "mail": {"enabled": True, "person": "greg", "calendar": True}}))
+    before = {n: rt.load(n) for n in ("household", "greg")}
+    assert before["household"]["house"]["enabled"] and before["greg"]["mail"]["enabled"]
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})    # the file now exists, nothing switched off
+    assert {n: rt.load(n) for n in ("household", "greg")} == before
+    # Switched off for the first household: its agents' definitions follow, so every part that reads them does.
+    code, d = api["call"]("PATCH", "/api/v2/households/household", {"addons": {"lists": False, "voice": False, "drafts": False}})
+    assert code == 200 and d["households"][0]["lists_mode"] == "off"
+    hh_agent, greg = rt.load("household"), rt.load("greg")
+    assert hh_agent["house"]["enabled"] and hh_agent["house"]["domains"] == ["light", "scene"]
+    assert "speaker_name" not in hh_agent and "speaker_wake" not in hh_agent and "speaker_name" not in greg
+    assert greg["mail"]["enabled"] and greg["mail"]["calendar"] is False
+    api["call"]("PATCH", "/api/v2/households/household", {"addons": {"house": False, "email": False, "lists": True}})
+    assert rt.load("household")["house"]["enabled"] is False and rt.load("greg")["mail"]["enabled"] is False
+    d = api["call"]("GET", "/api/v2/households")[1]
+    assert d["households"][0]["lists_mode"] == "prepared"
+    # Another household cannot have Home Assistant or the speaker yet.
+    code, out = api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"house": True}})
+    assert code == 400 and "Home Assistant" in out["message"]
+    assert api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"nope": True}})[0] == 400
+
+
+def test_prepared_lists_are_kept_by_logos(api):
+    from gateway import prepared_lists as pl
+    from gateway import households_api
+    rt, env = api["rt"], api["env"]
+    assert pl.get(rt, "kim") is None and pl.apply(rt, "kim", "add", {"list": "x", "items": ["y"]}) is None   # no file
+    assert households_api.person_addon(rt, "kim", "widgets") is True
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+    assert pl.get(rt, "greg") is None                         # the first household's lists are Home Assistant's
+    assert pl.get(rt, "kim") == {"lists": [], "note": pl.NOTE, "prepared": True}
+    assert pl.apply(rt, "kim", "create", {"name": "Shopping", "shared": True})["ok"]
+    assert pl.apply(rt, "kim", "add", {"list": "shopping", "items": ["Milk"]})["ok"]
+    assert pl.apply(rt, "kim", "add", {"list": "Shopping", "items": ["Bread"]})["ok"]
+    assert pl.apply(rt, "kim", "tick", {"list": "Shopping", "items": ["milk"]})["ok"]
+    assert pl.apply(rt, "kim", "change", {"list": "Shopping", "item": "Bread", "new_title": "Rye bread", "due": "2026-12-01"})["ok"]
+    got = pl.get(rt, "kim")["lists"][0]
+    assert got["name"] == "Shopping" and [(i["text"], i["done"]) for i in got["items"]] == [("Milk", True), ("Rye bread", False)]
+    assert [i["text"] for i in pl.get(rt, "kim", done=False)["lists"][0]["items"]] == ["Rye bread"]   # Home's card
+    assert pl.apply(rt, "kim", "tick", {"list": "Shopping", "items": ["Eggs"]})["error"] == "refused"
+    assert pl.apply(rt, "kim", "move", {"name": "Shopping", "to": "personal"})["error"] == "refused"
+    assert pl.apply(rt, "kim", "create", {"name": "shopping"})["error"] == "refused"
+    assert oct(pl.path(env, "rivers").stat().st_mode & 0o777) == "0o600"
+    assert pl.apply(rt, "kim", "delete", {"name": "Shopping"})["ok"] and pl.get(rt, "kim")["lists"] == []
+    # Lists switched off: none at all; widgets off: only each person's own.
+    api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"lists": False, "widgets": False}})
+    assert pl.get(rt, "kim") is None
+    assert households_api.person_addon(rt, "kim", "widgets") is False and households_api.person_addon(rt, "greg", "widgets")
+
+
 def test_household_usernames_are_kept_for_household_agents(api):
     import gateway.auth.db as auth_db
     from gateway import people as pp

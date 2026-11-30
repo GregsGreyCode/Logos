@@ -182,7 +182,7 @@ def addon_on(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], hi
 
 
 def lists_mode(addons: Mapping[str, bool]) -> str:
-    """Lists without Home Assistant are kept "prepared" (Greg's default): Logos keeps them itself until
+    """Lists without Home Assistant are kept "prepared" (the default for a new household): Logos keeps them itself until
     Home Assistant is switched on for the household. ``off``, ``prepared`` or ``live``."""
     if not addons.get("lists"):
         return "off"
@@ -270,6 +270,10 @@ def set_addons(data: dict, hid: str, changes: Mapping[str, Any]) -> Dict[str, bo
     unknown = set(changes) - set(ADDONS)
     if unknown:
         raise HouseholdError("Unknown add-on: " + ", ".join(sorted(unknown)))
+    if hid != FIRST:
+        for k, why in FIRST_ONLY.items():
+            if changes.get(k):
+                raise HouseholdError(why)
     now = addons_of(data, hid)
     now.update({k: bool(v) for k, v in changes.items()})
     h["addons"] = now
@@ -333,6 +337,53 @@ def fit_owners(agent: dict, env: Mapping[str, str]) -> None:
         for p in joined:                    # someone without a calendar is left out by the calendar service
             busy.setdefault(p, p.capitalize())
         cal["free_busy"] = busy
+
+
+#: Add-ons only the first household can have for now: they need the Home Assistant and the speaker on this machine.
+FIRST_ONLY = {"house": "Needs its own Home Assistant: not possible yet for another household.",
+              "voice": "Needs its own speaker: not possible yet for another household."}
+
+
+def person_home(data: Mapping[str, Any], username: str, first_owners: Iterable[str]) -> Optional[str]:
+    """A person's household without loading every agent (``first_owners``: the first household agent's owners as
+    written): an admin's choice, else the first household for its agent's owners, else none."""
+    chosen = {str(p).lower(): h for p, h in (data.get("people") or {}).items()}
+    if username in chosen:
+        return chosen[username] or None
+    return FIRST if username in {str(o).lower() for o in first_owners} else None
+
+
+def apply_addons(agent: dict, env: Mapping[str, str], first_owners=lambda: ()) -> None:
+    """Switch off in a loaded definition what its household's add-ons leave out (F50 phase 4), so every part that
+    reads definitions follows them: Home Assistant (lights, lists), the lists alone, the speaker, email, drafts.
+    With no households file, or for an agent of no household, nothing changes."""
+    data = read(env)
+    if data is None:
+        return
+    hid = agent_home(agent)
+    if hid is None:
+        owners = _owners(agent)
+        if len(owners) != 1:
+            return
+        hid = person_home(data, owners[0], first_owners())
+    if not hid:
+        return
+    on = addons_of(data, hid)
+    house = agent.get("house")
+    if isinstance(house, dict):
+        if not on["house"]:
+            house["enabled"] = False
+        elif not on["lists"]:
+            house["domains"] = [d for d in house.get("domains") or [] if d != "todo"]
+    if not on["voice"]:
+        for k in ("speaker_name", "speaker_wake", "speaker_voice"):
+            agent.pop(k, None)
+    mail = agent.get("mail")
+    if isinstance(mail, dict):
+        if not on["email"]:
+            mail["enabled"] = False
+        if not on["drafts"]:
+            mail["calendar"] = False
 
 
 def agent_name(hid: str) -> str:

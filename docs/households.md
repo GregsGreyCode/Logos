@@ -81,8 +81,23 @@ Switches on each household's card in Settings › Households:
 | Calendar drafts (`drafts`) | Draft events proposed from email. |
 | Home widgets (`widgets`) | The homelab widgets on Home. |
 
-Each part checks `households.addon_on(env, agents, household, name)` before doing anything for a household. With no file
-every add-on is on, so nothing changes for an existing install.
+How it is enforced (`households.apply_addons`, run whenever a definition is loaded): what a household's add-ons leave out is
+switched off in its agents' loaded definitions (the household agent's, and each of its people's own agents), so every part
+that reads definitions follows: Home Assistant off sets `house.enabled: false`; Lists off takes `todo` out of
+`house.domains`; the speaker off drops `speaker_name`, `speaker_wake`, `speaker_voice`; email off sets
+`mail.enabled: false`; drafts off sets `mail.calendar: false`. The Home widgets (`gateway/widgets.py`) ask
+`households_api.person_addon` and show a household without the add-on only each person's own widgets. A switch restarts
+the household's running agents (without loading the model) so they take it in. With no file every add-on is on and
+nothing changes.
+
+Home Assistant and the speaker are the first household's alone for now (they are this machine's): another household's
+switches for them are shown but cannot be turned on.
+
+**Prepared lists** (`gateway/prepared_lists.py`): a household with Lists but not Home Assistant (every new household, by
+default) gets lists kept by Logos in `~/.logos/people/lists/<id>.json` (0600). The Lists screen and Home's Lists card work
+on them as on Home Assistant's (shared lists only; no personal lists, which need one's own agent working Home Assistant),
+and a copy is written to the household agent's brain as `lists.md`, so it knows them (it cannot change them yet: ask it
+to tell a person). Moving them into Home Assistant later is by hand.
 
 ## Phases
 

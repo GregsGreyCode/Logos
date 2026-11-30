@@ -13,10 +13,14 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 function fakeServer() {
   const s = {
     households: [{ id: 'household', name: 'Household', first: true, agent: 'household', agent_name: 'Household agent', agent_state: 'running',
-      addons: {}, lists_mode: 'live', members: [{ username: 'alex', display_name: 'Alex' }, { username: 'sam', display_name: 'Sam' }] }],
+      addons: { house: true, lists: true, voice: true, email: true, drafts: true, widgets: true }, lists_mode: 'live', members: [{ username: 'alex', display_name: 'Alex' }, { username: 'sam', display_name: 'Sam' }] }],
     outside: [{ username: 'kim', display_name: 'Kim' }], calls: [],
   };
-  const out = () => ({ walls: true, saved: true, addons: [], households: s.households, outside: s.outside });
+  const ADDONS = [['house', 'Home Assistant: lights and scenes', 'Needs its own Home Assistant: not possible yet for another household.'],
+    ['lists', 'Shared lists', ''], ['voice', 'House speaker and voice', 'Needs its own speaker: not possible yet for another household.'],
+    ['email', 'Email for its people’s agents', ''], ['drafts', 'Calendar drafts from email', ''], ['widgets', 'Home widgets', '']]
+    .map(([id, label, first_only]) => ({ id, label, first_only }));
+  const out = () => ({ walls: true, saved: true, addons: ADDONS, households: s.households, outside: s.outside });
   const everyone = () => [...s.households.flatMap((x) => x.members), ...s.outside];
   s.handle = (r) => {
     const req = r.request(); const m = req.method(); const url = new URL(req.url());
@@ -31,7 +35,7 @@ function fakeServer() {
     }
     if (m === 'POST') {
       if (s.households.some((x) => x.name.toLowerCase() === body.name.toLowerCase())) return r.fulfill({ status: 400, json: { message: `There is already a household called ${body.name}.` } });
-      s.households.push({ id: 'rivers', name: body.name, first: false, agent: null, agent_name: '', agent_state: 'none', addons: {}, lists_mode: 'prepared', members: [] });
+      s.households.push({ id: 'rivers', name: body.name, first: false, agent: null, agent_name: '', agent_state: 'none', addons: { house: false, lists: true, voice: false, email: true, drafts: true, widgets: true }, lists_mode: 'prepared', members: [] });
       return r.fulfill({ status: 201, json: { id: 'rivers', ...out() } });
     }
     const move = url.pathname.match(/\/people\/(.+)$/);
@@ -40,6 +44,12 @@ function fakeServer() {
       for (const x of s.households) x.members = x.members.filter((y) => y.username !== p.username);
       s.outside = s.outside.filter((y) => y.username !== p.username);
       if (body.household) s.households.find((x) => x.id === body.household).members.push(p); else s.outside.push(p);
+      return r.fulfill({ json: out() });
+    }
+    if (m === 'PATCH' && body.addons) {
+      const x = s.households.find((y) => url.pathname.endsWith(`/${y.id}`));
+      Object.assign(x.addons, body.addons);
+      x.lists_mode = !x.addons.lists ? 'off' : x.addons.house ? 'live' : 'prepared';
       return r.fulfill({ json: out() });
     }
     if (m === 'DELETE') { s.households = s.households.filter((x) => !url.pathname.endsWith(`/${x.id}`)); return r.fulfill({ json: out() }); }
@@ -102,6 +112,18 @@ for (const phone of [true, false]) {
   ok(await rivers.locator('.hh-step').count() === 3 && /Working…/.test(await rivers.locator('.hh-steps').textContent()), `${n}: the steps show while it is set up`);
   ok(await rivers.locator('.hh-setup').count() === 0 && !/No household agent yet/.test(await rivers.textContent()), `${n}: no second button while it works`);
   await page.screenshot({ path: `${OUT}/households-agent-${n}.png`, fullPage: phone });
+
+  // Phase 4: add-ons. The first household has them all; another cannot have Home Assistant or the speaker yet.
+  ok(await first.locator('.hh-addon input:checked').count() === 6, `${n}: the first household has every add-on`);
+  ok(await rivers.locator('.hh-addon[data-addon="house"] input').isDisabled()
+    && /Needs its own Home Assistant/.test(await rivers.locator('.hh-addon[data-addon="house"]').textContent()), `${n}: another household cannot switch Home Assistant on, and says why`);
+  ok(/kept by Logos/.test(await rivers.locator('.hh-lists-mode').textContent()), `${n}: its lists are prepared (kept by Logos)`);
+  const trackBox = await rivers.locator('.hh-addon[data-addon="lists"]').boundingBox();
+  ok(trackBox && trackBox.height >= 44, `${n}: each add-on row is a 44 px target`);
+  await tap(rivers.locator('.hh-addon[data-addon="lists"] .switch')); await page.waitForTimeout(500);
+  ok(s.calls.some(([m, p, b]) => m === 'PATCH' && p.endsWith('/rivers') && b.addons && b.addons.lists === false), `${n}: a switch saves that add-on`);
+  ok(await rivers.locator('.hh-lists-mode').count() === 0 && /Its agents restart/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: and says what happens`);
+  await page.screenshot({ path: `${OUT}/households-addons-${n}.png`, fullPage: phone });
   Object.assign(s.households[1], { agent_state: 'none', setup: [] });   // as if it never happened, for the rest
 
   // Delete: only an empty household without an agent.

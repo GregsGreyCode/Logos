@@ -2346,6 +2346,12 @@ async def handle_home_lights(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(home.lights, runtime, name))
 
 
+def _prepared_lists():
+    """F50: lists kept by Logos for a household without Home Assistant (gateway/prepared_lists.py)."""
+    from gateway import prepared_lists
+    return prepared_lists
+
+
 async def handle_home_lists(request: web.Request) -> web.Response:
     """GET /api/v2/home/lists — the shared lists as they are now, in Home Assistant."""
     from gateway import home
@@ -2354,7 +2360,8 @@ async def handle_home_lists(request: web.Request) -> web.Response:
     name = home.house_agent(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if not name or runtime is None:
-        return web.json_response({"error": "no_house"})
+        prepared = await asyncio.to_thread(_prepared_lists().get, runtime, user["username"], False)   # F50
+        return web.json_response(prepared or {"error": "no_house"})
     return web.json_response(await asyncio.to_thread(home.lists, runtime, name))
 
 
@@ -2375,7 +2382,11 @@ async def handle_home_lists_tick(request: web.Request) -> web.Response:
     name = home.house_agent(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if not name or runtime is None:
-        return web.json_response({"error": "no_house"}, status=503)
+        out = await asyncio.to_thread(_prepared_lists().apply, runtime, user["username"], "tick" if done else "untick",
+                                      {"list": list_name, "items": [item]})                    # F50
+        if out is None:
+            return web.json_response({"error": "no_house"}, status=503)
+        return web.json_response(out, status=200 if out.get("ok") else 409)
     out = await asyncio.to_thread(home.tick_item, runtime, name, list_name, item, done)
     return web.json_response(out, status=200 if out.get("ok") else 409)
 
@@ -2389,7 +2400,9 @@ async def handle_lists(request: web.Request) -> web.Response:
     name, personal = home.lists_agent(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if not name or runtime is None:
-        return web.json_response({"error": "no_lists", "personal": False, "lists": []})
+        prepared = await asyncio.to_thread(_prepared_lists().get, runtime, user["username"])      # F50
+        return web.json_response({**prepared, "personal": False} if prepared else
+                                 {"error": "no_lists", "personal": False, "lists": []})
     out = await asyncio.to_thread(home.all_lists, runtime, name)
     return web.json_response({**out, "personal": personal})
 
@@ -2407,12 +2420,15 @@ async def handle_lists_change(request: web.Request) -> web.Response:
     agents = await _visible_agents(request, user["username"])
     name, personal = home.lists_agent(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
-    if not name or runtime is None:
-        return web.json_response({"error": "no_lists", "message": "Lists are not set up."}, status=503)
     try:
         args = home.list_args(action, body if isinstance(body, dict) else {}, personal)
     except ValueError as e:
         return web.json_response({"error": "refused", "message": str(e)}, status=400)
+    if not name or runtime is None:
+        out = await asyncio.to_thread(_prepared_lists().apply, runtime, user["username"], action, args)    # F50
+        if out is None:
+            return web.json_response({"error": "no_lists", "message": "Lists are not set up."}, status=503)
+        return web.json_response(out, status=200 if out.get("ok") else 409)
     out = await asyncio.to_thread(home.list_change, runtime, name, action, args)
     if not out.get("error") and action in ("move", "delete"):
         auth_db.write_audit_log(user["id"], f"list_{action}", target_type="list", target_id=args["name"][:40],
