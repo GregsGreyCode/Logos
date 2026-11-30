@@ -1918,7 +1918,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
    both seen at once; the column scrolls on its own and the link to its page is not needed. */
 .nb-col-title { margin: 0; font-size: var(--t-lg); font-weight: 600; }
 @media (min-width: 1100px) {
-  .notifications.with-log { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(340px, 1fr); column-gap: 40px; align-items: start; }
+  .notifications.with-log { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(340px, 1fr); column-gap: 40px; align-items: start; align-content: start; }
   .notifications.with-log > .page-band { grid-column: 1 / -1; }
   .notifications.with-log > .nb-main { grid-column: 1; }
   .notifications.with-log > .nb-log-col { grid-column: 2; max-width: 720px; position: sticky; top: 24px;

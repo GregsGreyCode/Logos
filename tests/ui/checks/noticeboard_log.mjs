@@ -113,4 +113,13 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   ok(errs.length === 0, `${tag}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
+// A short list and an empty log: both start right under the title, no stretched gap above them.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(`${base}/#/noticeboard`); await page.waitForTimeout(2000);
+  const band = await page.locator('.notifications > .page-band').boundingBox();
+  const main = await page.locator('.nb-main').boundingBox(), col = await page.locator('.nb-log-col').boundingBox();
+  ok(main.y - (band.y + band.height) < 50 && Math.abs(col.y - main.y) < 2, `desk, a short list: both right under the title (${Math.round(main.y)}, ${Math.round(col.y)})`);
+  await page.close();
+}
 await browser.close();
