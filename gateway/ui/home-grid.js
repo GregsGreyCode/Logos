@@ -15,9 +15,9 @@ export const COLS = 12, ROWU = 8, GAPX = 24, GAPV = 22;
 // MIN_TABLE_START (measured 27 Nov 2026: what makes each smaller is in widget_minimums.mjs's MEASURE=1 output)
 export const MIN = {
   next: { compact: [270, 60], full: [160, 130] },           // compact: one line, dot, "15:00 Dinner with Alex", "40 min" (28 Nov); full: on two lines at its narrowest
-  weather: { compact: [290, 50], full: [270, 110] },        // one place's row; narrower cuts the town's name (compact) or wraps tomorrow (full)
+  weather: { compact: [310, 50], full: [290, 110] },        // one place's row; narrower cuts the town's name (compact) or wraps tomorrow (full)
   calendar: { compact: [200, 110], full: [350, 110] },       // Today and its first event (full: and whose); narrower cuts the titles
-  messages: { compact: [330, 72], full: [330, 96] },        // two messages; narrower cuts a group's name ("Household Group · Household agent")
+  messages: { compact: [360, 72], full: [360, 96] },        // two messages; narrower cuts a group's name ("Household Group · Household agent")
   coming: { compact: [200, 120], full: [290, 120] },        // two events; narrower cuts their titles
   month: { compact: [190, 344], full: [270, 410] },         // the whole small month (full: and today's first event); narrower spills the day numbers or cuts a title
   lights: { compact: [160, 96], full: [160, 120] },         // one row of rooms: a pill a row at its narrowest
@@ -32,7 +32,7 @@ export const MIN = {
   bookmarks: { compact: [160, 64], full: [160, 72] },       // the first row of links
   energy: { compact: [190, 120], full: [190, 256] },        // using now and today; full: and the UPS
   network: { compact: [220, 96], full: [330, 128] },        // down and up; full: and ping, side by side
-  cameras: { compact: [380, 152], full: [380, 152] },       // a snapshot with its label, two side by side
+  cameras: { compact: [420, 160], full: [420, 160] },       // a snapshot with its label, two side by side
   agents: { compact: [180, 184], full: [200, 224] },        // two agents and how they are doing today
 };
 // MIN_TABLE_END
