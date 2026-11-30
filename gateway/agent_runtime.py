@@ -1063,6 +1063,11 @@ class AgentRuntime:
             cur.setdefault(vh.TOKEN_ENV, secrets.token_urlsafe(32))
         else:
             cur.pop(vh.TOKEN_ENV, None)
+        eh = _sibling("embed_host")
+        if eh.uses_embed(agent):
+            cur[eh.URL_ENV] = eh.EmbedHost(self).base_url()     # F47 phase 2: the vault searched by meaning
+        else:
+            cur.pop(eh.URL_ENV, None)
         ch = _sibling("calendar_host")
         if ch.uses_calendar(agent):
             cur.setdefault(ch.TOKEN_ENV, secrets.token_urlsafe(32))
@@ -1388,6 +1393,7 @@ class AgentRuntime:
           uses it, otherwise ``model.base_url`` (usually set in the untracked ``.local.yaml``).
         * ``noticeboard``: the noticeboard's address, or removed when the agent is not on it.
         * ``voice``: the voice service's address, or removed when the agent has no voice.
+        * ``embed``: the embedder's address (the vault searched by meaning), or removed without a vault.
         * ``calendar``: the calendar service's address, or removed when the agent has no calendar.
         * ``house``: the house service's address, or removed unless the agent has ``house`` on.
           Only the tools for its domains are let through.
@@ -1459,6 +1465,11 @@ class AgentRuntime:
             point("voice", vh.VoiceHost(self).base_url(), rest_rules=[("POST", "/v1/audio/transcriptions")])
         else:
             rules.pop("voice", None)
+        eh = _sibling("embed_host")
+        if eh.uses_embed(agent) and "embed" in rules:
+            point("embed", eh.EmbedHost(self).base_url(), rest_rules=[("POST", "/v1/embeddings")])
+        else:
+            rules.pop("embed", None)
         ch = _sibling("calendar_host")
         if ch.uses_calendar(agent):
             point("calendar", ch.CalendarHost(self).service_url())
@@ -1839,6 +1850,14 @@ class AgentRuntime:
                     print("voice: started with the current agents")
             except (ValueError, TimeoutError) as e:
                 raise AgentRuntimeError(f"voice: {e}")
+        eh = _sibling("embed_host")
+        if eh.uses_embed(agent):
+            # The vault searched by meaning (F47 phase 2). Without it the search is by words: a warning, not a stop.
+            try:
+                if eh.EmbedHost(self).up():
+                    print("embedder: started")
+            except (eh.EmbedError, AgentRuntimeError, TimeoutError) as e:
+                print(f"warning: embedder: {e}; the vault is searched by words only until it runs", file=sys.stderr)
         th = _sibling("tts_host")
         if th.uses_speaker(agent):
             # The house speaker reads this agent's answers in its own voice (docs/voice.md).

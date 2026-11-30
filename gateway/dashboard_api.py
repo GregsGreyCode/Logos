@@ -1497,6 +1497,7 @@ HOUSE_SERVICES = (
     ("logos-mail", "Mail service", "how agents read their person's email", "http://{bind}:8099/health"),
     ("logos-advisor", "Claude Advisor", "questions to Claude, approved first", "http://{bind}:8100/health"),
     ("logos-alerts", "Homelab alerts", "what the household agent knows of the homelab's alerts", "http://{bind}:8102/health"),
+    ("logos-embed", "Embedder", "how agents search the files they were sent by meaning", "http://{bind}:8108/health"),
 )
 
 

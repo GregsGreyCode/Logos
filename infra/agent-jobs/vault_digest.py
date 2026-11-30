@@ -345,9 +345,35 @@ def run(conf=None, limit=MAX_PER_RUN):
     return done
 
 
+# ── phase 2: the search index ────────────────────────────────────────────────────────────────
+# After the notes, the vault's search index (logos-vault/vault_index.py) is brought up to date: new notes in,
+# deleted files out, and pieces embedded for search by meaning. The first run after it arrives is also the
+# backfill of every file kept before. With the embedder off, the words are still indexed.
+INDEX_SECONDS = 120
+INDEX_MODULE = Path(os.environ.get("LOGOS_VAULT_INDEX", str(HOME / "plugins" / "logos-vault" / "vault_index.py")))
+
+
+def index(seconds=INDEX_SECONDS):
+    if not INDEX_MODULE.exists():
+        return None
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("logos_vault_index", INDEX_MODULE)
+    vi = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vi)
+    left = (STATE["deadline"] - time.time()) if STATE["deadline"] else seconds
+    stats = vi.sync(str(HOME), vi.default_embedder(str(HOME), timeout=60), deadline=time.time() + max(10, min(seconds, left)))
+    if stats.get("embedder") == "off":
+        print("vault: the embedder did not answer; search by meaning waits for the next run", file=sys.stderr)
+    return stats
+
+
 if __name__ == "__main__":
     try:
         run()
     except Exception as e:                           # a job that never breaks the agent
         print(f"vault: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        index()
+    except Exception as e:
+        print(f"vault index: {type(e).__name__}: {e}", file=sys.stderr)
     sys.exit(0)

@@ -110,6 +110,13 @@ class FakeRunner:
             return Completed(0, "", "")
         if argv[:3] == ["docker", "network", "inspect"]:
             return Completed(0, "172.17.0.1\n", "")
+        # F47 phase 2: the embedder container, started on the `up` of every agent with a vault
+        if argv[:2] == ["docker", "ps"] and "name=^logos-embed$" in argv:
+            return Completed(0, "", "")
+        if argv[:3] == ["docker", "image", "inspect"] and argv[3] == "logos-embed:1":
+            return Completed(0, "[]", "")
+        if argv[:3] == ["docker", "rm", "-f"] and argv[3] == "logos-embed":
+            return Completed(0, "", "")
         if argv[0] == "openshell-prover":      # F13: tests/unit/test_boundary.py runs the real one
             self.proved.append(argv)
             return Completed(0, json.dumps({"result": self.prover_result}), "")

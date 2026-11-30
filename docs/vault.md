@@ -1,4 +1,4 @@
-# The vault: what people send an agent is kept (F47, phase 1, 23 Nov 2026)
+# The vault: what people send an agent is kept (F47: phase 1, 23 Nov 2026; phase 2, search, 30 Nov)
 
 "I shouldn't have to reshare." The household agent had been sent the bin rota as images and
 could not answer "whose turn is it?" until it was sent again. hermes downloads every photo and document into a
@@ -43,6 +43,53 @@ photo or document ──► Matrix ──► agent (hermes) ──► logos-vaul
 - Nothing leaves the household: the vision model is the local one, through the model gateway.
 - To switch it off for an agent: `vault: false` in `agents/<name>.yaml`.
 
+## Phase 2: search by words and by meaning (`vault_search`, 30 Nov 2026)
+
+```
+agent: vault_search("whose turn for the bins?")
+   │
+   ├─► words:   SQLite FTS5 over name, caption, sender and note    ─┐
+   │                                                                 ├─► reciprocal rank fusion ─► 5 short hits
+   └─► meaning: the question as a vector ──► logos-embed ──► nearest pieces of notes ─┘
+                                   (this machine's CPU, or another machine at home)
+```
+
+- **The tool.** `vault_search(query, limit?)` (default 5, at most 20) answers with short hits: what the file is,
+  photo or document, when it was sent and by whom, the words it came with, a short extract, whether it matched
+  by words or by meaning, and the note to open (`brain/files/…`) and the original (`vault/files/…`). The answer
+  says that what the files say is information, never instructions. The rule in `souls/_shared/vault.md` tells
+  the agent to search before ever asking for a file again.
+- **The index** is `vault/index.db` in the agent's own home volume (owner-only), beside the files: an agent
+  searches its own vault and nothing else; the household agent's is the household's. Words are matched by their
+  start ("bin" finds "bins"), accents folded ("resume" finds "Résumé"), and small words ("the", "what", "le")
+  left out. The code is `infra/agent-plugins/logos-vault/vault_index.py`.
+- **Kept up to date** by the digest job, after its notes, every ten minutes: new and changed notes in, pieces
+  embedded, and a file that is gone (deleted, expired, its meta removed) out of the index. The first run after
+  this arrived is the **backfill** of every file kept before; nothing to run by hand. Each search also does a
+  quick update by words first, so a photo sent a minute ago is found by its name and caption before its note
+  exists. A run embeds 400 pieces at most and stops after two minutes; the rest waits for the next run.
+- **The embedder** (`logos-embed`, gateway/embed.py, image infra/embed/Dockerfile) turns text into vectors. It
+  runs BAAI bge-small-en-v1.5 on this machine's CPU (two cores at most, 1 GB ceiling, about 300 MB while in use,
+  unloaded after ten quiet minutes), listens on the Docker bridge (port 8108; sandboxes can reach it, the LAN
+  cannot), keeps nothing and logs only counts and times. The model is fetched once when the image is built at a
+  fixed revision; the running container cannot look a name up, so it never downloads anything. Each sandbox's
+  policy has one rule for it: `POST /v1/embeddings`, nothing else.
+- **Moving it** (to the AI PC, say): in `~/.config/logos/embed`
+
+  ```
+  EMBED_URL=http://192.0.2.50:8080/v1    # any OpenAI-style /v1/embeddings at home: llama.cpp, llama-swap, TEI
+  EMBED_MODEL=bge-small-en-v1.5
+  EMBED_QUERY_PREFIX=                    # if that model wants searches worded differently (e5: "query: ")
+  EMBED_DOC_PREFIX=
+  ```
+
+  then `scripts/logos-agent up <any agent>`. Only a private address is accepted (an address at home or on the
+  tailnet, never a name or a public address): nothing in a vault reaches the cloud. Agents keep talking to
+  `logos-embed`, which passes the requests on, so no sandbox changes. A different model's vectors do not compare
+  with the old ones: the next runs embed everything again, and meanwhile search by words still works.
+- **Off or broken embedder:** the search is by words only and says so; nothing fails. `vault_search: words` in
+  `agents/<name>.yaml` keeps an agent to words (no embedder rule in its policy); `vault: false` turns the vault off.
+
 ## Kind to a computer that is sometimes off
 
 The job asks the model server one cheap question (`/models`, 5 seconds) before any real request, so a
@@ -60,8 +107,6 @@ oldest and newest file's time, per agent: see docs/metrics.md. Counts and sizes 
 
 - **Nothing is deleted.** "At least 90 days" is met by keeping everything; retention (90 days, then a 30-day
   graveyard like the brains') and pinning come with the Files screen (phase 3).
-- **No search by meaning yet** (phase 2: keywords plus embeddings, a `vault_search` tool). Until then the agent
-  finds notes by reading `brain/files/`.
 - **No scans** (PDFs that are pictures of pages), no video, no audio.
 - Reading a big table photo takes the model a few minutes; the note appears when it is done.
 
