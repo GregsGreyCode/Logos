@@ -19,20 +19,41 @@ const ms = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`);
 const level = (pct) => (pct === null || pct === undefined ? '' : pct >= 95 ? 'bad' : pct >= 85 ? 'warn' : 'fine');
 const uptime = (s) => (s >= 2 * 86400 ? `up ${Math.floor(s / 86400)} days` : s >= 3600 ? `up ${Math.floor(s / 3600)} h` : s ? 'just started' : '');
 
-// Compact: four at most (problems first), without the times.
-function services(d, expand, compact) {
-  const SHOWN = compact ? 4 : 6;
-  const items = d.items || [];
+// Compact: six at most, without the times, and "All 26" to open the rest. Full: every service,
+// nothing cut off (Greg, 30 Nov). Sorted the person's way (problems first, fastest, slowest, A to Z),
+// remembered on this device; a service that is down always comes first, so compact never hides one.
+const SERVICE_SORTS = { problems: 'Problems first', fast: 'Fastest', slow: 'Slowest', name: 'A to Z' };
+const serviceSort = () => { try { const v = localStorage.getItem('logos.services.sort'); return SERVICE_SORTS[v] ? v : 'problems'; } catch { return 'problems'; } };
+function sortServices(items, how) {
+  const down = items.filter((i) => !i.up), up = items.filter((i) => i.up);
+  const speed = (i) => (typeof i.ms === 'number' ? i.ms : Infinity);
+  if (how === 'fast') up.sort((a, b) => speed(a) - speed(b));
+  else if (how === 'slow') up.sort((a, b) => speed(b) - speed(a));
+  else if (how === 'name') up.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return [...down, ...up];                                   // 'problems': as the server sent them
+}
+function services(d, expand, compact, redraw) {
+  const SHOWN = 6;
+  const how = serviceSort();
+  const items = sortServices(d.items || [], how);
+  const pick = h('select', { class: 'w-sort small', 'aria-label': 'Sort services' },
+    ...Object.entries(SERVICE_SORTS).map(([k, label]) => h('option', { value: k, ...(k === how ? { selected: '' } : {}) }, label)));
+  pick.addEventListener('change', () => { try { localStorage.setItem('logos.services.sort', pick.value); } catch { /* private mode */ }
+    if (typeof redraw === 'function') redraw(); });
   const row = (i) => h('a', { class: `w-row${i.up ? (i.slow ? ' slow' : '') : ' down'}`, href: i.url, target: '_blank', rel: 'noopener' },
     h('span', { class: 'w-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'w-name' }, i.name),
     compact && i.up ? null : h('span', { class: 'w-meta' }, !i.up ? `${i.detail || 'down'}${i.since ? ` · ${ago(i.since)}` : ''}`
       : i.slow ? `slow · ${ms(i.ms)}` : ms(i.ms)));
+  const down = items.filter((i) => !i.up).length;
+  const sum = down ? `${down} of ${items.length} down · ` : `All ${items.length} up · `;
+  if (!compact || items.length <= SHOWN) {
+    return [h('div', { class: 'w-rows' }, ...items.map(row)), h('p', { class: 'when' }, sum, pick)];
+  }
   const list = h('div', { class: 'w-rows' }, ...items.slice(0, SHOWN).map(row));
-  if (items.length <= SHOWN) return [list];
   const more = h('button', { type: 'button', class: 'linkish small' }, `All ${items.length}`);
   more.addEventListener('click', () => { list.replaceChildren(...items.map(row)); more.remove(); expand(); });
-  return [list, h('p', { class: 'when' }, compact ? `${SHOWN} of ${items.length} · ` : `${SHOWN} of ${items.length} shown · problems first · `, more)];
+  return [list, h('p', { class: 'when' }, `${SHOWN} of ${items.length} · `, more, ' · ', pick)];
 }
 
 // Compact: one line a server, its three readings as numbers, no bars.
@@ -248,7 +269,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
       return;
     }
     summary.textContent = d.stale ? `as of ${when(d.at)}` : d.summary || '';
-    const drawn = (DRAW[kind.id] || (() => []))(d, () => {}, !!compact());
+    const drawn = (DRAW[kind.id] || (() => []))(d, () => {}, !!compact(), () => draw(d));
     body.replaceChildren(...drawn,
       d.stale ? h('p', { class: 'when w-stale' }, `${d.error} · trying again`) : '');
   }

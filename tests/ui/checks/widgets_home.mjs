@@ -42,6 +42,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const rows = await svc.locator('.w-row .w-name').allTextContents();
   ok(rows[0] === 'Nextcloud' && /not answering · 12 min/.test(await svc.locator('.w-row.down .w-meta').textContent()), `${n}: the problem first, with how long (${rows.join(', ')})`);
   ok(/slow · 2.4 s/.test(await svc.locator('.w-row.slow .w-meta').textContent()), `${n}: a slow one says so`);
+  // Sorting (Greg, 30 Nov): fastest first keeps the one that is down at the top; it is remembered.
+  await svc.locator('select.w-sort').selectOption('fast'); await page.waitForTimeout(200);
+  const fast = await svc.locator('.w-row .w-name').allTextContents();
+  ok(fast.join(',') === 'Nextcloud,Home Assistant,Immich', `${n}: Fastest: down first, then quickest (${fast.join(', ')})`);
+  await svc.locator('select.w-sort').selectOption('slow'); await page.waitForTimeout(200);
+  const slow = await svc.locator('.w-row .w-name').allTextContents();
+  ok(slow.join(',') === 'Nextcloud,Immich,Home Assistant', `${n}: Slowest: down first, then slowest (${slow.join(', ')})`);
+  ok(await page.evaluate(() => localStorage.getItem('logos.services.sort')) === 'slow', `${n}: the sort is remembered on this device`);
+  await svc.locator('select.w-sort').selectOption('problems'); await page.waitForTimeout(200);
 
   const srv = page.locator('section.w-servers');
   ok(await srv.locator('.w-card.setup').count() === 1, `${n}: Servers not set up: a dashed card with what it shows`);
