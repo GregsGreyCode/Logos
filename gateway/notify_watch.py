@@ -12,7 +12,9 @@ Two parts:
   item alerts once (what was alerted is kept in ``notify-watch.json`` beside ``push.db``, so a restart does not
   repeat it); a problem that clears and comes back alerts again. Muting (notify_prefs) decides whether an alert
   is sent: Quiet and Off send none, a pause holds them back. A birthday alerts no earlier than the person's
-  morning (``morning_time``). The first look at a person only notes what is there: no flood after an update.
+  morning (``morning_time``, ``morning_time_weekend`` on Saturday and Sunday). The first look at a person only notes
+  what is there: no flood after an update. A widget, or an agent, alerts at most once in ``COOLDOWN_SECONDS`` (Greg,
+  30 Nov): a service that keeps dropping out does not buzz the phone every time.
 """
 from __future__ import annotations
 
@@ -33,6 +35,7 @@ CALENDAR_CACHE_SECONDS = 60
 FIRST_SEEN_KEEP = 30 * 86400
 YEARLY = {"birthdays": "Birthday", "anniversaries": "Anniversary"}
 WATCHED = ("calendar_suggestions", "birthdays", "agent_problems", "homelab")
+COOLDOWN_SECONDS = 30 * 60
 
 
 # ── what is kept ─────────────────────────────────────────────────────────────────────────────
@@ -52,7 +55,8 @@ def state(app: Any) -> Dict[str, Any]:
             loaded = {}
         loaded = loaded if isinstance(loaded, dict) else {}
         app["notify_watch_state"] = {"first_seen": dict(loaded.get("first_seen") or {}),
-                                     "alerted": dict(loaded.get("alerted") or {})}
+                                     "alerted": dict(loaded.get("alerted") or {}),
+                                     "cooldown": dict(loaded.get("cooldown") or {})}
     return app["notify_watch_state"]
 
 
@@ -117,7 +121,7 @@ def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], us
     hidden = set(prefs.get("calendar_hidden") or [])
     out = home.calendar_range(runtime, name, definition, username, today.isoformat(), tomorrow.isoformat())
     midnight = dt.datetime.combine(today, dt.time(0), tz).timestamp()
-    hh, mm = (int(p) for p in notify_prefs.morning_time(prefs).split(":"))
+    hh, mm = (int(p) for p in notify_prefs.morning_on(prefs, today).split(":"))     # a weekday's or the weekend's
     morning = dt.datetime.combine(today, dt.time(hh, mm), tz).timestamp()
     for ev in out.get("events") or [] if not out.get("error") else []:
         cal, start = str(ev.get("calendar") or ""), str(ev.get("start") or "")
@@ -164,6 +168,16 @@ def watched(item: Mapping[str, Any]) -> Optional[str]:
     return notify_prefs.item_group(item)              # a widget's problem: muted by that widget's own line
 
 
+def cooldown_key(item: Mapping[str, Any], group: str) -> Optional[str]:
+    """What a problem's cool-down is counted by: its widget, or its agent (the AI computer and a phone behind on a
+    brain count by agent too, or as the AI computer). None: no cool-down (calendar suggestions, birthdays)."""
+    if group.startswith("widget:"):
+        return group
+    if group == "agent_problems":
+        return f"agent:{item.get('agent') or item.get('kind') or ''}"
+    return None
+
+
 async def watch_once(app: Any, now: Optional[float] = None) -> int:
     """One look for each person with phone alerts on. Returns how many alerts were sent."""
     from gateway import push
@@ -174,6 +188,7 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
         return 0
     now = now or time.time()
     alerted, sent = state(app)["alerted"], 0
+    cooling = state(app).setdefault("cooldown", {})
     for username in await asyncio.to_thread(store.usernames):
         row = await asyncio.to_thread(auth_db.get_user_by_username, username)
         if not row or (row.get("status") not in (None, "active")):
@@ -191,13 +206,22 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
             if float(item.get("not_before") or 0) > now:
                 continue                                           # a birthday, before the person's morning
             done.add(key)
+            last = cooling.setdefault(username, {})
+            cool = cooldown_key(item, group)
+            if cool and now - float(last.get(cool) or 0) < COOLDOWN_SECONDS:
+                continue                                           # alerted for this widget or agent a moment ago
             message = {"title": str(item.get("title") or "Logos")[:200], "body": str(item.get("text") or "")[:300],
                        "link": str(item.get("link") or "#/noticeboard"), "room": f"n-{key}"[:120]}
             try:
-                sent += await push.send_to(app, username, group, message)
+                n = await push.send_to(app, username, group, message)
+                sent += n
+                if n and cool:
+                    last[cool] = now
             except Exception as e:                                 # one failed alert never stops the others
                 logger.warning("notifications: phone alert failed: %s", type(e).__name__)
         alerted[username] = sorted(done)
+        if username in cooling:
+            cooling[username] = {k: t for k, t in cooling[username].items() if now - float(t) < COOLDOWN_SECONDS}
     save(app)
     return sent
 

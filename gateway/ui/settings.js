@@ -519,24 +519,34 @@ function kindSections(settingsP, focus) {
 }
 
 // Do not disturb: no phone alerts for an hour, or until tomorrow morning. Safety alerts, and an agent waiting on
-// you, still come through. Kept with your login (notify_mute_until), so every device is quiet. When your morning
-// starts is yours to set (morning_time, Greg 30 Nov), here or by telling your own agent.
+// you, still come through. Kept with your login (notify_mute_until), so every device is quiet. When your mornings
+// start is yours to set (Greg, 30 Nov), weekdays and weekends apart (morning_time, morning_time_weekend), here or by
+// telling your own agent.
 const MORNING = '07:00';
-export function morning(at = MORNING, now = new Date()) {
-  const [hh, mm] = String(at || MORNING).split(':').map(Number);
-  const t = new Date(now); t.setHours(hh, mm, 0, 0);
-  if (t <= now) t.setDate(t.getDate() + 1);
-  return t.getTime() / 1000;
+const weekend = (d) => d.getDay() === 0 || d.getDay() === 6;
+// The next morning after now: today's, if it is still to come (a pause set at 2 am), else tomorrow's, each at that
+// day's time (a weekday's or the weekend's).
+export function morning(times = {}, now = new Date()) {
+  for (let i = 0; i < 2; i++) {
+    const t = new Date(now); t.setDate(t.getDate() + i);
+    const [hh, mm] = String((weekend(t) ? times.weekend : times.weekday) || MORNING).split(':').map(Number);
+    t.setHours(hh, mm, 0, 0);
+    if (t > now) return t.getTime() / 1000;
+  }
+  return now.getTime() / 1000 + 86400;
 }
 function pauseSection(settingsP) {
   const box = h('div', { class: 'settings-body-inner' });
   const note = savedNote(), mNote = savedNote();
-  let at = getPref('morning_time', MORNING);
-  const timeBox = h('input', { type: 'time', class: 'notify-morning', value: at, step: 60, 'aria-label': 'Your morning starts at',
+  const times = { weekday: getPref('morning_time', MORNING), weekend: getPref('morning_time_weekend', MORNING) };
+  const KEY = { weekday: 'morning_time', weekend: 'morning_time_weekend' };
+  const picker = (which, label) => h('input', { type: 'time', class: 'notify-morning', value: times[which], step: 60,
+    'aria-label': `Your morning starts at, ${label.toLowerCase()}`, 'data-which': which,
     onchange: (e) => {
       if (!/^\d\d:\d\d$/.test(e.target.value)) return;
-      at = e.target.value; say(mNote, setPref('morning_time', at));
+      times[which] = e.target.value; say(mNote, setPref(KEY[which], times[which]));
     } });
+  const boxes = { weekday: picker('weekday', 'Weekdays'), weekend: picker('weekend', 'Weekends') };
   const draw = (until) => {
     const on = until && until > Date.now() / 1000;
     if (on) {
@@ -549,17 +559,23 @@ function pauseSection(settingsP) {
       box.replaceChildren(h('p', { class: 'when' }, 'No phone alerts for a while. Everything still shows in Notifications.'),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(Date.now() / 1000) + 3600) }, 'For 1 hour'),
-          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(morning(at))) }, 'Until tomorrow morning')));
+          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(morning(times))) }, 'Until tomorrow morning')));
     }
   };
   const set = (until) => { draw(until); say(note, setPref('notify_mute_until', until)); };
   draw(Number(getPref('notify_mute_until', 0)) || 0);
-  // Your own agent may have changed it since this page loaded (it can, when you tell it): the server's word wins.
-  settingsP.then((d) => { if (d.morning_time && document.activeElement !== timeBox) { at = d.morning_time; timeBox.value = at; } }).catch(() => {});
+  // Your own agent may have changed them since this page loaded (it can, when you tell it): the server's word wins.
+  settingsP.then((d) => {
+    for (const [which, key] of Object.entries(KEY)) {
+      if (d[key] && document.activeElement !== boxes[which]) { times[which] = d[key]; boxes[which].value = d[key]; }
+    }
+  }).catch(() => {});
   return h('section', { 'aria-label': 'Pause phone alerts' }, heading('Pause phone alerts'), box, note,
-    h('label', { class: 'notify-morning-row' }, h('span', {}, h('strong', {}, 'Your morning starts at'),
-      h('span', { class: 'when' }, 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change it when you tell it.')),
-    timeBox), mNote);
+    h('div', { class: 'notify-morning-row' }, h('span', {}, h('strong', {}, 'Your morning starts at'),
+      h('span', { class: 'when' }, 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change these when you tell it.')),
+    h('span', { class: 'notify-mornings' },
+      h('label', {}, h('span', { class: 'when' }, 'Weekdays'), boxes.weekday),
+      h('label', {}, h('span', { class: 'when' }, 'Weekends'), boxes.weekend))), mNote);
 }
 
 // F40 Email (Greg, 23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
