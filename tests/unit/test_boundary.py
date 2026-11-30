@@ -181,3 +181,20 @@ def test_a_missing_boundary_stops_up(tmp_path):
     with pytest.raises(AgentRuntimeError, match="no infra/agent-image/boundary.yaml"):
         _rt(repo, tmp_path, runner).up("alpha", load_model=False)
     assert runner.matching("openshell", "sandbox") == []
+
+
+def test_every_calendar_tool_is_let_through_the_sandbox():
+    # 30 Nov: add_birthday was added to the calendar service but not to the sandbox's list of calendar tools, so every
+    # call failed in the sandbox with "Server returned an error response" and never reached the service.
+    import ast
+    repo = Path(__file__).resolve().parents[2]
+    tree = ast.parse((repo / "gateway/calendar_service.py").read_text())
+    tools = next(n.value for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "TOOLS")
+    names = {d.values[[k.value for k in d.keys].index("name")].value for d in tools.elts}
+    for f in ("policy.yaml", "boundary.yaml"):
+        doc = yaml.safe_load((repo / "infra/agent-image" / f).read_text())
+        allowed = set()
+        for e in doc["network_policies"]["calendar"]["endpoints"]:
+            for r in e.get("rules") or []:
+                allowed |= set(((r.get("allow") or {}).get("tool") or {}).get("any") or [])
+        assert names <= allowed, f"{f} lacks {sorted(names - allowed)}"
