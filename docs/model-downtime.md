@@ -52,7 +52,12 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
     The log says `retried`, `retried twice`, `off again` or `failed: <why>`.
   - Its log is `/opt/data/logs/waitlist.log`.
 - **`rerun-after-outage`** (`infra/agent-jobs/rerun_after_outage.py`): every 5 minutes, no
-  model, in every agent.
+  model, in every agent. A scheduled job that failed because the model was off is queued and
+  runs once when it is back, the same day (the nightly tidy only before 09:00). Not the morning
+  briefing (its plain version went out) nor the noticeboard checks (they retry by themselves).
+- **The chat notice for such a job** (`logos-waitlist`): one line, "⏸️ 'daily-question' is queued:
+  the AI computer is off. It will run as soon as it's back on today", in place of hermes's
+  "failed: the AI model service is overloaded ... add a backup provider" notice.
 - **`model-watch`** (`infra/agent-jobs/model_watch.py`): every minute, no model, household
   agent only. It posts to the group chat on the two changes.
 - **`noticeboard_state.py`**: the half-hour retry stamp while a message is unread.

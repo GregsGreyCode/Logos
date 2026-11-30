@@ -29,7 +29,12 @@ When LM Studio is closed (Greg is gaming), the model guard answers a model reque
   without this an agent asked "what happened?" guessed ("a formatting error") or redid the
   request without saying anything (evals: failed_turn_told_plainly_and_redone).
 
-Scheduled jobs are not handled here (``rerun_after_outage.py``), nor web chat (the dashboard
+- for a scheduled job that failed because the model is off, replaces hermes's notice ("Cron 'x'
+  failed: the AI model service is overloaded ... add a backup provider ... `hermes cron run`") with
+  one plain line saying the job is queued until the AI computer is back (Greg, 30 Nov).
+  ``rerun_after_outage.py`` is what runs it again; the line follows its rules.
+
+Re-running scheduled jobs is not done here (``rerun_after_outage.py``), nor web chat (the dashboard
 re-sends its own messages). Nothing here reads or logs message text.
 """
 from __future__ import annotations
@@ -301,6 +306,47 @@ def patch_failed_turn_notice() -> bool:
     return True
 
 
+# ── a scheduled job stopped by the outage ─────────────────────────────────────
+
+# Jobs rerun_after_outage.py does not queue (its NOT_QUEUED; kept the same by a test).
+NOT_QUEUED = ("morning-briefing", "morning-briefing-weekend", "noticeboard-check", "noticeboard-urgent")
+
+
+def job_off_notice(job: dict) -> str:
+    """The chat line for a scheduled job that could not run because the AI computer is off."""
+    name = str(job.get("name") or "A scheduled job")
+    if name in NOT_QUEUED:
+        return (f"⏸️ '{name}' didn't run: the AI computer is off. "
+                "It will run again at its next scheduled time.")
+    if name == "consolidate":
+        return ("⏸️ 'consolidate' is queued: the AI computer is off. It will run as soon as it's back on "
+                "(if that's before 09:00), otherwise tonight.")
+    return (f"⏸️ '{name}' is queued: the AI computer is off. It will run as soon as it's back on "
+            "today; nothing to do.")
+
+
+def patch_cron_failure_notice() -> bool:
+    """A job that failed because the model is off: :func:`job_off_notice` instead of hermes's notice."""
+    try:
+        import cron.scheduler as scheduler
+    except Exception:
+        return False
+    original = getattr(scheduler, "_summarize_cron_failure_for_delivery", None)
+    if original is None:
+        return False
+    if getattr(original, "_logos_waitlist", False):
+        return True
+
+    def _summarize_cron_failure_for_delivery(job, error):
+        if not (job or {}).get("no_agent") and (off_failure(error) or is_off(error)):
+            return job_off_notice(job or {})
+        return original(job, error)
+
+    _summarize_cron_failure_for_delivery._logos_waitlist = True
+    scheduler._summarize_cron_failure_for_delivery = _summarize_cron_failure_for_delivery
+    return True
+
+
 # ── a note for the next turn after a failed one ───────────────────────────────
 
 FAILED: dict = {}                 # session id -> {"why": ..., "at": ...}; a success clears it
@@ -344,6 +390,7 @@ def _note_for_next_turn(session_id="", **_):
 
 def register(ctx):
     patch_failed_turn_notice()
+    patch_cron_failure_notice()
     ctx.register_hook("post_api_request", _forget_failure)
     ctx.register_hook("pre_llm_call", _note_for_next_turn)
     ctx.register_hook("transform_api_error_classification", _classify)

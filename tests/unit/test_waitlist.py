@@ -153,8 +153,11 @@ def test_jobs_that_failed_for_the_outage_run_again_in_time():
              "last_failure": {"at": at, "detail": "Context size has been exceeded"}},
             {"id": "c3", "name": "consolidate", "last_status": "ok", "last_failure": failed["last_failure"]}]
     morning = datetime.datetime(2026, 11, 22, 7, 30, tzinfo=tz)
-    assert [i for i, _ in ra.due(jobs, morning, set())] == ["c1", "d1"]
-    assert [i for i, _ in ra.due(jobs, morning.replace(hour=10), set())] == ["d1"]     # too late to tidy
+    jobs += [{"id": "q1", "name": "daily-question", **failed},                       # any routine is queued (30 Nov)
+             {"id": "n1", "name": "noticeboard-check", **failed},                     # retries by itself
+             {"id": "s1", "name": "brain-commit", "no_agent": True, **failed}]        # never needs the model
+    assert [i for i, _ in ra.due(jobs, morning, set())] == ["c1", "d1", "q1"]
+    assert [i for i, _ in ra.due(jobs, morning.replace(hour=10), set())] == ["d1", "q1"]     # too late to tidy
     assert ra.due(jobs, morning + datetime.timedelta(days=1), set()) == []              # another day
     done = {k for _, k in ra.due(jobs, morning, set())}
     assert ra.due(jobs, morning, done) == []                                            # only once
@@ -194,6 +197,26 @@ def test_a_turn_failed_because_the_model_is_off_shows_one_plain_line(wl, monkeyp
     other = "The provider refused the request (400).\n\nProvider said: bad request"
     assert runner._hmwa_add_failed_turn_notice(other, notice) == f"{other}\n\n{notice}"   # anything else unchanged
     assert wl.off_failure("Provider said: HTTP 503: model_server_off") and not wl.off_failure("timeout")
+
+
+def test_a_job_stopped_by_the_outage_says_it_is_queued(wl, monkeypatch):
+    # Greg, 30 Nov: not hermes's "overloaded ... add a backup provider ... hermes cron run" notice
+    import sys, types
+    fake = types.ModuleType("cron.scheduler")
+    fake._summarize_cron_failure_for_delivery = lambda job, error: f"⚠️ Cron '{job['name']}' failed: overloaded"
+    monkeypatch.setitem(sys.modules, "cron", types.ModuleType("cron"))
+    monkeypatch.setitem(sys.modules, "cron.scheduler", fake)
+    assert wl.patch_cron_failure_notice() is True and wl.patch_cron_failure_notice() is True
+    off = "RuntimeError: HTTP 503: I can't answer right now: the AI computer is off. I'll reply here as soon as it's back on."
+    say = fake._summarize_cron_failure_for_delivery
+    line = say({"name": "daily-question"}, off)
+    assert "queued" in line and "back on" in line and "hermes" not in line and "backup" not in line
+    assert "next scheduled time" in say({"name": "morning-briefing"}, off)
+    assert "09:00" in say({"name": "consolidate"}, off)
+    assert say({"name": "daily-question"}, "RuntimeError: HTTP 400: bad request").startswith("⚠️")    # anything else unchanged
+    assert say({"name": "x", "no_agent": True}, off).startswith("⚠️")
+    ra = load(ROOT / "infra/agent-jobs/rerun_after_outage.py", "rerun_after_outage")
+    assert ra.NOT_QUEUED == wl.NOT_QUEUED and set(ra.UNTIL) == {"consolidate"}       # the line follows what is rerun
 
 
 def test_the_turn_after_a_failed_one_is_told_why(wl):

@@ -47,7 +47,7 @@ async function decide(m, decision, text, card, doing, reload) {
 // One request waiting on the person, with its answer buttons. Shared by Noticeboard and Home.
 // On Home it starts folded to one line (Greg, 30 Nov: a long request "looks really weird on the dashboard"): who, when
 // and the start of the text; a click opens it to the whole text and the answers. `open` starts it unfolded.
-// A reminder or a shared change can also be answered in your own words (Greg, 30 Nov: Mira asked for a reminder where a
+// A reminder or a shared change can also be answered in your own words (Greg, 30 Nov: an agent asked for a reminder where a
 // feature request was wanted): Reply closes it and the asking agent is told to ask that way next time.
 export function requestCard(m, doing, reload, { open = true, onToggle = null } = {}) {
   const result = h('div', { class: 'result when', role: 'status' });

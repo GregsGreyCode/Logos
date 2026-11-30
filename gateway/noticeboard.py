@@ -46,7 +46,7 @@ from typing import Any, Dict, List, Optional, Tuple
 KINDS = ("fyi", "question", "shared_change", "reminder", "answer")
 REQUEST_KINDS = ("question", "shared_change", "reminder")     # these expect an answer
 DECISIONS = ("accepted", "declined")                    # what an agent answers with (the tool's choices)
-# A person may also reply in their own words from the dashboard instead of accepting or declining (Greg, 30 Nov: Mira
+# A person may also reply in their own words from the dashboard instead of accepting or declining (Greg, 30 Nov: an agent
 # asked for a reminder where a feature request was wanted): the request is closed and the asking agent is told what
 # its person's partner said, so it can ask the right way next time.
 ANSWER_DECISIONS = DECISIONS + ("replied",)
