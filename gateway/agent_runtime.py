@@ -625,8 +625,11 @@ class AgentRuntime:
             if local.exists():
                 merge(agent, yaml.safe_load(local.read_text()) or {})
         # People added from the dashboard who joined the household (F38).
+        # Only the first household's agent: another household's (F50) gets its people from Settings › Households.
         if agent.get("role") == "household":
-            join_household(agent, household_members(self.env))
+            if str(agent.get("household_id") or "household") == "household":
+                join_household(agent, household_members(self.env))
+            _sibling("households").fit_owners(agent, self.env)
         # Last, what people chose for the routines in the dashboard (Agents › Routines).
         merge(agent, {k: v for k, v in (load_routines(self.env).get(name) or {}).items() if k in ROUTINE_KEYS})
         return agent

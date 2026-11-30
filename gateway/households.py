@@ -56,9 +56,15 @@ class HouseholdError(Exception):
 
 # ── the file ─────────────────────────────────────────────────────────────────────────────────
 
+def _people_dir(env: Mapping[str, str]) -> Path:
+    """As gateway/agent_runtime.people_dir (kept here too: the CLI loads these files by path)."""
+    if env.get("LOGOS_PEOPLE_DIR"):
+        return Path(env["LOGOS_PEOPLE_DIR"])
+    return Path(env.get("LOGOS_HOME") or Path(env.get("HOME") or Path.home()) / ".logos") / "people"
+
+
 def path(env: Mapping[str, str]) -> Path:
-    from gateway.agent_runtime import people_dir
-    return people_dir(env) / "households.json"
+    return _people_dir(env) / "households.json"
 
 
 def read(env: Mapping[str, str]) -> Optional[dict]:
@@ -281,6 +287,52 @@ def remove(data: dict, hid: str, homes_map: Optional[Mapping[str, str]]) -> None
         raise HouseholdError("Move its people to another household first.")
     data["households"] = [x for x in data["households"] if x.get("id") != hid]
     data["people"] = {p: v for p, v in (data.get("people") or {}).items() if v != hid}
+
+
+def person_matrix_ids(env: Mapping[str, str]) -> Dict[str, str]:
+    """``{username: chat id}`` of the people added from the dashboard (their agents' definitions say it)."""
+    import yaml
+    folder = _people_dir(env) / "agents"
+    out: Dict[str, str] = {}
+    for p in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
+        if p.stem.endswith(".local"):
+            continue
+        try:
+            person = (yaml.safe_load(p.read_text()) or {}).get("person") or {}
+        except Exception:
+            continue
+        if isinstance(person, dict) and person.get("username") and person.get("matrix_id"):
+            out[str(person["username"]).lower()] = str(person["matrix_id"])
+    return out
+
+
+def fit_owners(agent: dict, env: Mapping[str, str]) -> None:
+    """A household agent belongs to its household's people (F50): someone an admin moved to another household
+    (or out of all) stops being one of its owners, and someone moved into it becomes one, with their chat id
+    and busy times where known. With no households file nothing changes."""
+    data = read(env)
+    hid = agent_home(agent)
+    if data is None or not hid:
+        return
+    chosen = {str(p).lower(): h for p, h in (data.get("people") or {}).items()}
+    owners = [str(o).lower() for o in agent.get("owners") or []]
+    gone = [o for o in owners if o in chosen and chosen[o] != hid]
+    joined = sorted(p for p, h in chosen.items() if h == hid and p not in owners)
+    if not gone and not joined:
+        return
+    agent["owners"] = [o for o in owners if o not in gone] + joined
+    ids = person_matrix_ids(env)
+    mx = agent.get("matrix")
+    if isinstance(mx, dict):
+        allowed = [u for u in mx.get("allowed_users") or [] if u not in {ids.get(g) for g in gone}]
+        allowed += [ids[p] for p in joined if p in ids and ids[p] not in allowed]
+        mx["allowed_users"] = allowed
+    cal = agent.get("calendar")
+    if isinstance(cal, dict) and isinstance(cal.get("free_busy"), dict):
+        busy = {k: v for k, v in cal["free_busy"].items() if k not in gone}
+        for p in joined:                    # someone without a calendar is left out by the calendar service
+            busy.setdefault(p, p.capitalize())
+        cal["free_busy"] = busy
 
 
 def agent_name(hid: str) -> str:
