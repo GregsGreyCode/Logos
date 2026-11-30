@@ -127,6 +127,10 @@ brain tidy-up, the noticeboard check and the daily changes. Their prompts start 
 `LOGOS_JOB_MARK`, the `logos-job-limits` plugin refuses the call in a job carrying it, and the model
 is told why. Their reply goes to the person only.
 
+One exception (30 Nov): the household agent's noticeboard check answers a question from one of its own
+people's agents back to that agent. Its prompt also carries `LOGOS_ANSWERS_MARK`, and in that job the plugin
+lets a `send_message` of kind `answer` through; anything else is still refused.
+
 A job a person set up in chat ("every Friday, remind Robin's agent the bins go out") has no mark and
 may send, because the person asked for it ahead of time. The noticeboard's rules still apply: the
 other agent passes it to its person, and requests wait for that person's answer.
