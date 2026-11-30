@@ -80,15 +80,17 @@ const box = (page, sel) => page.locator(sel).first().boundingBox();
     if (await page.locator(`.cal-day[data-day="${pick}"]:not(.other)`).count() === 0) await page.locator('.cal-step[aria-label="Next month"]').tap();   // the last day of a month
     await page.locator(`.cal-day[data-day="${pick}"]`).tap(); await page.waitForTimeout(100);
     ok(!(await page.locator('.cal-side').innerText()).includes('Dentist'), '(the old copy, without the newest event)');
-    await page.locator('.cal-side .cal-event').first().tap(); await page.waitForTimeout(100);
-    ok(await page.locator('.cal-panel').isVisible(), 'an event opened while the fresh copy comes');
+    // (a tapped day opens in a pop-up over the month, Béré 30 Nov: its event is opened from there)
+    await page.locator('.cal-day-popup .cal-event').first().tap(); await page.waitForTimeout(100);
+    ok(await page.locator('.cal-panel:not(.cal-day-popup)').isVisible(), 'an event opened while the fresh copy comes');
     // Until the fresh copy is drawn (the slow server answers one call at a time, so on a month's last day, with the step
     // to the next month, that is two answers in a row), then the checks; at most 8 s.
     await page.waitForFunction(() => (document.querySelector('.cal-side') || {}).innerText?.includes('Dentist'), null, { timeout: 8000 }).catch(() => {});
     ok(calls.length > before, 'the fresh copy was asked for');
-    ok(await page.locator('.cal-panel').isVisible(), 'the open event stays open through the update');
+    ok(await page.locator('.cal-panel:not(.cal-day-popup)').isVisible(), 'the open event stays open through the update');
     await page.keyboard.press('Escape'); await page.waitForTimeout(100);
     ok((await page.locator('.cal-side').innerText()).includes('Dentist'), 'the fresh copy drawn in place');
+    ok((await page.locator('.cal-day-popup').innerText()).includes('Dentist'), 'the open day pop-up too');
     ok(await page.locator(`.cal-day.picked[data-day="${pick}"]`).count() === 1, 'the picked day kept');
   } finally { fs.unlinkSync(OUT + '/slow'); }
   ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);

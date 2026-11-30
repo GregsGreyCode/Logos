@@ -422,8 +422,28 @@ export async function calendarView(root, rest, state) {
   const dayList = (events, pal, dayIso, empty = 'Nothing on.', full = false) => (events && events.length
     ? h('div', { class: 'cal-list' }, events.map((e) => eventRow(e, pal, dayIso, full))) : none(empty));
 
+  // A day over the month on a phone (Béré, 30 Nov): its events, Add and Open day; a tap on an event opens it over this.
+  let popup = null;                    // the day open in a pop-up: its list follows a fresh copy of the month
+  function dayPopup(key, evs, opener) {
+    const pal = paletteFor(data, me), dd = parse(key);
+    const addWords = `Add on ${dayWords(dd, { weekday: 'short', day: 'numeric' })}`;
+    const plus = h('button', { type: 'button', class: 'linkish small cal-side-add', 'aria-label': addWords }, icon(ICONS.plus), 'Add');
+    const { panel, close } = layer(dayWords(dd), opener,
+      h('h2', {}, key === today ? `Today · ${dayWords(dd, { day: 'numeric', month: 'long' })}` : dayWords(dd)));
+    const list = h('div', { class: 'cal-popup-list' }, dayList(evs, pal, key));
+    const me_ = { key, list, panel };
+    popup = me_;
+    new MutationObserver((_, o) => { if (!panel.isConnected) { if (popup === me_) popup = null; o.disconnect(); } })
+      .observe(document.body, { childList: true });
+    plus.addEventListener('click', () => { close(); editor(null, key, opener); });
+    const open = h('a', { class: 'linkish small', href: `#/calendar/day/${key}` }, 'Open day');
+    panel.classList.add('cal-day-popup');
+    panel.append(h('div', { class: 'cal-side-acts cal-popup-acts' }, plus, open), list);
+  }
+
   function drawMonth(map, pal) {
     const [a, b] = range(), month = parse(day).getMonth();
+    if (popup && popup.panel.isConnected) popup.list.replaceChildren(dayList(map.get(popup.key), pal, popup.key));
     const heads = Array.from({ length: 7 }, (_, i) => h('span', { class: 'cal-dow', 'aria-hidden': 'true' },
       add(a, i).toLocaleDateString([], { weekday: 'short' })));
     const cells = [];
@@ -491,16 +511,22 @@ export async function calendarView(root, rest, state) {
       ...chipsOf(evs, key, weekStart, col), plus);
       plus.addEventListener('click', (ev) => { ev.stopPropagation(); editor(null, key, plus); });
       plus.addEventListener('keydown', (ev) => ev.stopPropagation());
+      // A desktop click picks the day: its events beside the month, which stays (Béré, 30 Nov: no more losing your
+      // place); a double-click, or "Open day" beside, opens the day. On a phone a tap shows the day in a pop-up over
+      // the month (Béré, 30 Nov, as Google Calendar does); a tap outside it closes it.
       const pick = (ev) => {
         const pill = ev && ev.target.closest && ev.target.closest('.cal-pill[data-i]');
-        if (desktop()) {
-          if (pill) { details(evs[Number(pill.dataset.i)], cell); return; }    // an event in the cell opens that event
-          history.pushState(null, '', `#/calendar/day/${key}`);              // Back comes back to the month
-          day = key; selected = key; view = 'day'; load();
-          return;
-        }
-        selected = key; if (d.getMonth() !== month) { day = key; load(); } else draw();
+        if (desktop() && pill) { details(evs[Number(pill.dataset.i)], cell); return; }    // an event in the cell opens that event
+        selected = key;
+        if (d.getMonth() !== month) { day = key; load(); } else draw();
+        if (!desktop()) dayPopup(key, evs, cell);
+        else requestAnimationFrame(() => { const c = root.querySelector(`.cal-day[data-day="${key}"]`); if (c) c.focus({ preventScroll: true }); });
       };
+      const openDay = () => {
+        history.pushState(null, '', `#/calendar/day/${key}`);              // Back comes back to the month
+        day = key; selected = key; view = 'day'; load();
+      };
+      cell.addEventListener('dblclick', (ev) => { if (desktop() && !(ev.target.closest && ev.target.closest('.cal-pill[data-i], .cal-day-add'))) openDay(); });
       cell.addEventListener('click', pick);
       cell.addEventListener('keydown', (ev) => { if (ev.target === cell && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pick(null); } });
       cells.push(cell);

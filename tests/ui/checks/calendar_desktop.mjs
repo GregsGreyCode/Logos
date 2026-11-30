@@ -67,13 +67,20 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await page.locator('.cal-aside .cal-mini-day:not(.other)').first().click(); await page.waitForTimeout(600);
   ok(/#\/calendar\/day\/\d{4}-\d\d-01$/.test(await page.evaluate(() => location.hash)) && await page.locator('.cal-dayview').isVisible(), `${w}: a day in the month beside opens it`);
 
-  // Month (Greg, 28 Nov): a click on a day opens that day; its "+" adds an event on it; an event in it opens the event.
+  // Month: a click on a day picks it, its events beside the month, which stays (Béré, 30 Nov; it used to open the
+  // day); a double-click opens the day; its "+" adds an event on it; an event in it opens the event.
   await page.goto(`${BASE}#/calendar/month/${today}`); await page.waitForTimeout(1000);
   const target = await page.$$eval('.cal-month .cal-day:not(.other)', (els, t) => els.map((e) => e.dataset.day).find((d) => d !== t), today);
   const cell = page.locator(`.cal-day[data-day="${target}"]`);
-  await cell.locator('.cal-num').click(); await page.waitForTimeout(150);
-  ok(await page.evaluate(() => location.hash) === `#/calendar/day/${target}` && await page.locator('.cal-dayview').isVisible()
-    && (await page.locator('.cal-title').textContent()).includes(String(Number(target.slice(8)))), `${w}: a click on ${target} opens that day in Day view, at once`);
+  const title0 = await page.locator('.cal-title').textContent();
+  await cell.locator('.cal-num').click(); await page.waitForTimeout(250);
+  const sideHead = await page.locator('.cal-side .cal-side-head h3').innerText();
+  ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month/') && await page.locator('.cal-month').isVisible()
+    && await page.locator(`.cal-day.picked[data-day="${target}"]`).count() === 1 && sideHead.includes(String(Number(target.slice(8))))
+    && (await page.locator('.cal-title').textContent()) === title0, `${w}: a click on ${target} shows it beside the month and stays (${sideHead})`);
+  await cell.locator('.cal-num').dblclick(); await page.waitForTimeout(400);
+  ok(await page.evaluate(() => location.hash) === `#/calendar/day/${target}` && await page.locator('.cal-dayview').isVisible(),
+    `${w}: a double-click opens that day (${await page.evaluate(() => location.hash)})`);
   await page.goBack(); await page.waitForTimeout(700);
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month') && await page.locator('.cal-month').isVisible(), `${w}: Back returns to the month`);
   await page.mouse.move(2, 2); await page.waitForTimeout(200);
@@ -98,8 +105,9 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   // Keyboard: Enter on a day opens it; Tab from a day reaches its "+", which shows.
   await cell.focus(); await page.keyboard.press('Tab');
   ok(await page.evaluate(() => document.activeElement.classList.contains('cal-day-add') && getComputedStyle(document.activeElement).opacity === '1'), `${w}: Tab from a day reaches its "+", and it shows`);
-  await cell.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
-  ok(await page.evaluate(() => location.hash) === `#/calendar/day/${target}`, `${w}: Enter on a day opens it`);
+  await cell.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  ok(await page.locator(`.cal-day.picked[data-day="${target}"]`).count() === 1 && (await page.evaluate(() => location.hash)).startsWith('#/calendar/month/'),
+    `${w}: Enter on a day picks it too`);
   await page.goto(`${BASE}#/calendar/month/${today}`); await page.waitForTimeout(800);
   await page.locator(`.cal-day[data-day="${today}"] .cal-pill`, { hasText: 'Call Jo' }).click(); await page.waitForTimeout(250);
   ok(/Call Jo/.test(await page.locator('.cal-panel').innerText().catch(() => '')) && (await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), `${w}: an event in a day opens that event, not the day`);

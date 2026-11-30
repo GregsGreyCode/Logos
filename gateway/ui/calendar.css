@@ -18,6 +18,12 @@
 .cal-nav { gap: 2px; }
 .cal-nav .cal-title { margin: 0 2px; }
 .cal-nav .cal-title-btn { margin-left: 0; }
+/* The month's name keeps one width, so ‹ and › never move as you step through the months (Béré, 30 Nov):
+   "September 2026" is the widest; a shorter one sits in the middle of the same space. */
+@media (min-width: 600px) {
+  .cal-nav .cal-title { flex: none; min-width: 11.5em; text-align: center; }
+  .cal-nav .cal-title-btn { justify-content: center; width: 100%; }
+}
 /* Today shows only once you have stepped away from today: greyed out it read as broken (Greg, 29 Nov). Its place is kept so the arrows stay put. */
 .cal-today:disabled { visibility: hidden; }
 .cal-goto { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
@@ -307,3 +313,7 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .cal-draft .row { gap: .4rem; }
 .cal-draft-more summary { cursor: pointer; font-size: .9rem; }
 .cal-draft-more ul { margin: .35rem 0 0; padding-left: 1.1rem; display: grid; gap: .25rem; font-size: .9rem; }
+
+/* A day over the month on a phone (Béré, 30 Nov). */
+.cal-day-popup .cal-popup-acts { margin: -4px 0 8px; }
+.cal-popup-acts .linkish { min-height: 0; font-size: var(--t-sm); text-decoration: none; }
