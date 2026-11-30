@@ -24,5 +24,12 @@ await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); 
 const g = await gap();
 ok(g < 24, `Next switched to Compact is as tall as what it shows (gap under it ${g} px)`);
 ok(store.widget_grid.next && store.widget_grid.next.h === 0, `and its place is kept as "as tall as its content" (h ${store.widget_grid.next && store.widget_grid.next.h})`);
+// Greg, 30 Nov: a Compact widget that comes with an older, taller saved height (from before heights said which size they
+// were stretched at) opens as tall as what it shows, without switching sizes first.
+store.widget_grid = { weather: { x: 0, y: 0, w: 4, h: 0 }, next: { x: 0, y: 20, w: 4, h: 40 }, messages: { x: 4, y: 0, w: 4, h: 0 } };
+store.widget_sizes = { next: 'compact' };
+await page.reload(); await page.waitForTimeout(2500);
+const g2 = await gap();
+ok(g2 < 24, `a Compact widget with an old, taller saved height opens as tall as what it shows (gap ${g2} px)`);
 ok(errs.length === 0, `no page errors (${errs.join('; ')})`);
 await browser.close();

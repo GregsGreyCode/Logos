@@ -197,6 +197,11 @@ def _pref_ok(key: str, value: Any) -> bool:
         # F49: the desktop Home layout: {widget: {x, y, w, h}} on a 12-column grid (h 0: as tall as its content)
         from gateway.widgets import KINDS
         def cell(c: Any) -> bool:
+            # hs (30 Nov): the size (compact/full) a stretched height was made at; it applies only at that size
+            if isinstance(c, dict) and "hs" in c:
+                if c["hs"] not in SIZE_NAMES:
+                    return False
+                c = {k: v for k, v in c.items() if k != "hs"}
             return (isinstance(c, dict) and set(c) == {"x", "y", "w", "h"} and all(isinstance(c[k], int) and not isinstance(c[k], bool) for k in c)
                     and 0 <= c["x"] <= 11 and 1 <= c["w"] <= 12 and c["x"] + c["w"] <= 12 and 0 <= c["y"] <= 1_000_000 and 0 <= c["h"] <= 1_000_000)      # no practical limit: a widget may go as far down as you like
         return (isinstance(value, dict) and len(value) <= 40 and all((w in WIDGETS or w in KINDS) and cell(c) for w, c in value.items()))

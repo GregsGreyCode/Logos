@@ -495,13 +495,16 @@ export async function homeView(root, rest, state) {
           const id = el.dataset.widget;
           // Never smaller than its own minimum for the size it is (a saved place from before, or Compact turned Full)
           const c = layout[id] ? G.atLeast(layout[id], id, sizeOf(id), width) : null;
-          const w = c ? c.w : Math.max(G.defaultWidth(window.innerWidth), G.minCols(id, sizeOf(id), width)), fixed = c ? c.h : 0;
+          // A stretched height belongs to the size it was stretched at (`hs`, 30 Nov: Agents today kept an older, taller
+          // height on load, a gap under it until switched to Full and back). One saved before `hs` existed counts only for Full.
+          const keepH = c && c.h && (c.hs ? c.hs === sizeOf(id) : sizeOf(id) !== 'compact');
+          const w = c ? c.w : Math.max(G.defaultWidth(window.innerWidth), G.minCols(id, sizeOf(id), width)), fixed = keepH ? c.h : 0;
           if (!fixed) el.style.height = '';
           return { id, x: c ? c.x : null, y: c ? c.y : 0, w, fixed, h: fixed || G.rowsFor(el.getBoundingClientRect().height) };
         });
         for (const it of G.compact(items, movingId)) {
           const src = items.find((i) => i.id === it.id), el = els.find((e) => e.dataset.widget === it.id);
-          layout[it.id] = { x: it.x, y: it.y, w: it.w, h: src.fixed };
+          layout[it.id] = { x: it.x, y: it.y, w: it.w, h: src.fixed, ...(src.fixed ? { hs: sizeOf(it.id) } : {}) };
           el.style.gridColumn = `${it.x + 1} / span ${it.w}`;
           el.style.gridRow = `${it.y + 1} / span ${src.fixed || it.h}`;
           if (src.fixed) { el.style.height = `${G.pxFor(src.fixed)}px`; el.style.overflow = 'auto'; } else { el.style.overflow = ''; }
@@ -632,7 +635,7 @@ export async function homeView(root, rest, state) {
           const b = board.getBoundingClientRect(), m = G.metrics(b.width), c = layout[id];
           const w = Math.max(G.minCols(id, sizeOf(id), b.width), Math.min(G.COLS - c.x, Math.round((ev.clientX - r0.left + G.GAPX) / m.stepX)));
           const h = Math.max(G.minRows(id, sizeOf(id)), G.rowsFor(ev.clientY - r0.top));
-          layout[id] = { ...c, w, h };
+          layout[id] = { ...c, w, h, ...(h ? { hs: sizeOf(id) } : {}) };
           api.apply(id); api.guide(id);
         };
         const up = (ev) => {
@@ -651,7 +654,7 @@ export async function homeView(root, rest, state) {
         const dx = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0, dy = e.key === 'ArrowDown' ? 4 : e.key === 'ArrowUp' ? -4 : 0;
         if (e.altKey) {
           const rows = c.h || G.rowsFor(el.getBoundingClientRect().height);
-          layout[id] = { ...c, w: Math.max(G.minCols(id, sizeOf(id), board.getBoundingClientRect().width), Math.min(G.COLS - c.x, c.w + dx)), h: dy ? Math.max(G.minRows(id, sizeOf(id)), rows + dy) : c.h };
+          layout[id] = { ...c, w: Math.max(G.minCols(id, sizeOf(id), board.getBoundingClientRect().width), Math.min(G.COLS - c.x, c.w + dx)), h: dy ? Math.max(G.minRows(id, sizeOf(id)), rows + dy) : c.h, ...(dy ? { hs: sizeOf(id) } : {}) };
         } else layout[id] = { ...c, x: Math.max(0, Math.min(G.COLS - c.w, c.x + dx)), y: Math.max(0, c.y + dy) };
         api.apply(id); api.persist();
         return true;

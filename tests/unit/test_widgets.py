@@ -625,3 +625,10 @@ def test_services_times_are_averaged_over_the_last_half_hour(monkeypatch):
     got = [asyncio.run(w.fetch_services(conf, None, memo))["items"][0] for _ in range(3)]
     assert [g["ms"] for g in got] == [100, 200, 1000] and got[-1]["last_ms"] == 2600
     assert got[-1]["slow"] is False and got[-1]["samples"] == 3        # one slow answer does not flag it
+
+
+def test_a_saved_widget_place_may_say_which_size_its_height_was_stretched_at():
+    from gateway import dashboard_api as d
+    assert d._pref_ok("widget_grid", {"agents": {"x": 0, "y": 0, "w": 4, "h": 30, "hs": "full"}})
+    assert d._pref_ok("widget_grid", {"agents": {"x": 0, "y": 0, "w": 4, "h": 0}})
+    assert not d._pref_ok("widget_grid", {"agents": {"x": 0, "y": 0, "w": 4, "h": 30, "hs": "huge"}})
