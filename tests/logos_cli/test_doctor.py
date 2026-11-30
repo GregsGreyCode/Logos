@@ -67,10 +67,16 @@ def test_openshell_other_version_warns(monkeypatch):
     assert status == doctor.WARN and "0.0.26" in detail
 
 
-def test_logos_home_writable_creates_it(_home):
+def test_logos_home_absent_is_ok_and_not_created(_home):
     assert not _home.exists()
+    status, _, detail = doctor.check_logos_home()
+    assert status == doctor.OK and "not created yet" in detail
+    assert not _home.exists()                  # the doctor writes nothing
+
+
+def test_logos_home_writable_leaves_nothing(_home):
+    _home.mkdir(parents=True)
     assert doctor.check_logos_home()[0] == doctor.OK
-    assert _home.is_dir()
     assert list(_home.iterdir()) == []
 
 
@@ -101,13 +107,18 @@ def test_auth_db_corrupt_fails(_home):
     assert doctor.check_auth_db()[0] == doctor.FAIL
 
 
+class _HostOnly:
+    json = False
+    host_only = True
+
+
 def test_run_doctor_exit_codes(monkeypatch, capsys):
     monkeypatch.setattr(doctor, "CHECKS", [lambda: (doctor.OK, "A", "fine")])
-    assert doctor.run_doctor() == 0
+    assert doctor.run_doctor(_HostOnly()) == 0
     monkeypatch.setattr(doctor, "CHECKS", [lambda: (doctor.WARN, "A", "meh")])
-    assert doctor.run_doctor() == 0
+    assert doctor.run_doctor(_HostOnly()) == 0
     monkeypatch.setattr(doctor, "CHECKS", [lambda: (doctor.OK, "A", "fine"),
                                            lambda: (doctor.FAIL, "B", "broken")])
-    assert doctor.run_doctor() == 1
+    assert doctor.run_doctor(_HostOnly()) == 1
     out = capsys.readouterr().out
-    assert "B: broken" in out and "1 check(s) failed" in out
+    assert "FAIL  B: broken" in out and "1 check(s) failed" in out

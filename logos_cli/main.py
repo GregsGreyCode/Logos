@@ -6,7 +6,8 @@
     logos gateway stop       Stop the running gateway
     logos gateway restart    Stop, then start in the background
     logos gateway status     Show whether the gateway is running
-    logos doctor             Check the host (python, docker, openshell, home, auth DB)
+    logos doctor [--json]    Check the host and the running Logos: sandboxes and their policies,
+                             secrets, the daily fresh start, services, deploy, disk, backup (read-only)
     logos --version          Show version
 
 Agents run the upstream ``hermes`` CLI inside their OpenShell sandboxes and are
@@ -65,7 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
     gateway_sub.add_parser("setup-link", help="Show the one-time link for creating the first account")
     gateway_parser.set_defaults(func=cmd_gateway)
 
-    doctor_parser = subparsers.add_parser("doctor", help="Check the host setup")
+    doctor_parser = subparsers.add_parser(
+        "doctor", help="Check the host and the running Logos (read-only; safe while agents are busy)")
+    doctor_parser.add_argument("--json", action="store_true", help="Print the results as JSON")
+    doctor_parser.add_argument("--host-only", action="store_true",
+                               help="Only the host checks (python, docker, openshell, home, auth DB)")
     doctor_parser.set_defaults(func=cmd_doctor)
 
     version_parser = subparsers.add_parser("version", help="Show version")
