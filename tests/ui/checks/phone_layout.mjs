@@ -22,8 +22,8 @@ const shown = () => page.$$eval('.home-widgets > .home-widget:not(.off)', (els) 
   .map((e) => ({ id: e.dataset.widget, size: e.classList.contains('size-compact') ? 'compact' : 'full' })));
 const ids = (l) => l.map((i) => i.id);
 const pressed = () => page.$eval('.home-phone-mode', (g) => (g.hidden ? null : g.querySelector('button[aria-pressed="true"]')?.dataset.mode));
-const edit = async () => { await page.locator('.home-edit-link').click(); await page.waitForTimeout(500); };
-const done = async () => { await page.locator('.home-edit-link').click(); await page.waitForTimeout(300); };
+const edit = async () => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(500); };
+const done = async () => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(300); };
 const wid = (id) => page.locator(`.home-widget[data-widget="${id}"]`);
 
 // ── a phone, the same as the desktop (the default) ──
@@ -86,7 +86,7 @@ const dp = await desk.newPage(); dp.on('pageerror', (e) => errs.push(e.message))
 await dp.goto(`${BASE}#/home`); await dp.waitForTimeout(2500);
 const deskShown = await dp.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
 ok(deskShown.includes(gone) && await dp.locator('.home-widgets.free').count() === 1, 'desktop: the grid, with the widget the phone took off');
-await dp.locator('.home-edit-link').click(); await dp.waitForTimeout(600);
+await dp.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await dp.waitForTimeout(600);
 ok(await dp.$eval('.home-phone-mode', (g) => !g.hidden && g.querySelector('button[aria-pressed="true"]')?.dataset.mode) === 'own', 'desktop Edit: the same switch in the bar, Its own on');
 ok(await dp.locator('.home-widget .widget-step').count() === 0, 'desktop Edit: no Up and Down (widgets are dragged on the grid)');
 await dp.screenshot({ path: `${out}/home-desktop-edit-switch.png` });
@@ -95,7 +95,7 @@ await dp.locator(`.home-widget[data-widget="${gone}"] .widget-size button`, { ha
 await dp.locator('.home-widget[data-widget="weather"] .widget-remove').click(); await dp.waitForTimeout(600);
 ok(store.widget_sizes?.[gone] === 'compact' && Array.isArray(store.widgets) && !store.widgets.includes('weather'), 'desktop edits are kept in the desktop layout');
 ok(JSON.stringify(store.widget_phone) === phone0, 'and never change the phone\'s own list');
-await dp.locator('.home-edit-link').click(); await dp.waitForTimeout(300);
+await dp.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await dp.waitForTimeout(300);
 
 // ── Settings › Home: the same pref ──
 await page.goto(`${BASE}#/settings/home`); await page.waitForTimeout(1500);

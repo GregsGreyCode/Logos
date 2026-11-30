@@ -95,7 +95,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
 
   // "Add on <day>" in the day's list: the form, that day filled in, only the calendars you can change.
   const sideAdd = page.locator('.cal-side .cal-side-add');
-  ok(/^Add on \S+ \d+$/.test((await sideAdd.innerText()).trim()), `the day's list has "Add on <day>" (${(await sideAdd.innerText()).trim()})`);
+  ok(/^Add on (\S+ \d+|\d+ \S+)$/.test((await sideAdd.innerText()).trim()), `the day's list has "Add on <day>" (${(await sideAdd.innerText()).trim()})`);
   await sideAdd.tap(); await page.waitForTimeout(250);
   ok(await page.locator('.cal-form').isVisible() && (await page.inputValue('#cal-f-date')) === today && !(await page.isChecked('#cal-f-allday')), 'it opens the form on that day, not all day');
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
@@ -170,7 +170,9 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   const before = calls.slice(), t0 = await page.locator('.cal-title').textContent();
   await page.locator('.cal-step[aria-label="Next month"]').tap(); await page.waitForTimeout(500);
   const shown = calls.slice(before.length);
-  ok((await page.locator('.cal-title').textContent()) !== t0 && shown.length === 1 && !before.includes(shown[0]), `Later: the next month at once (fetched ahead), only the one after it asked for (${shown})`);
+  // (At most one call: none when that month was fetched ahead already, as on a month's last day, where the check above
+  // opened tomorrow, in the next month, and fetched two months either side of it.)
+  ok((await page.locator('.cal-title').textContent()) !== t0 && shown.length <= 1 && !shown.some((s) => before.includes(s)), `Later: the next month at once (fetched ahead), at most the one after it asked for (${shown})`);
   await page.locator('.cal-step[aria-label="Previous month"]').tap(); await page.waitForTimeout(400);
   ok((await page.locator('.cal-title').textContent()) === t0, 'Earlier: back again');
   ok(errs.length === 0, `no page errors on the phone ${errs.join(' | ')}`);

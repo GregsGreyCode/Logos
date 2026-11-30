@@ -8,7 +8,7 @@ import { getPref, setPref } from './prefs.js';
 export const TIPS = {
   home: [
     { title: 'Your day at a glance', text: 'Weather, your calendar, messages and lists. Tap anything to open it. Swipe left or right to move between Home, Agents and Notifications.' },
-    { title: 'Make it yours', text: 'Edit, up here, lets you move the widgets (pick one up anywhere on it), remove them, or add more, like Lights. On a phone, a long press on any widget starts it too.', at: '.home-edit-link' },
+    { title: 'Make it yours', text: 'Edit lets you move the widgets (pick one up anywhere on it), remove them, or add more, like Lights. On a phone it is at the foot of Home, and a long press on any widget starts it too.', at: '.home-edit-link, .home-edit-foot' },
     { title: 'Ask your agent', text: 'Type a question here and it opens in a new chat with your agent.', at: '.home-ask' },
   ],
   agents: [
@@ -70,7 +70,8 @@ export function show(key, stillHere = () => true) {
     skip.style.visibility = i > 0 ? 'hidden' : '';
     for (const el of document.querySelectorAll('.tip-target')) el.classList.remove('tip-target');
     card.classList.remove('tip-top');
-    const at = s.at && document.querySelector(s.at);
+    // The first of them that shows (Edit Home is at the top on a desktop, at the foot of Home on a phone).
+    const at = s.at && [...document.querySelectorAll(s.at)].find((el) => el.getClientRects().length);
     if (!at) return;
     at.classList.add('tip-target');
     at.scrollIntoView({ block: 'center' });

@@ -18,9 +18,9 @@ const gap = () => page.$eval('.home-widget[data-widget="next"]', (e) => {
   const b = e.getBoundingClientRect(), kids = [...e.children].filter((c) => !c.classList.contains('widget-bar') && getComputedStyle(c).position !== 'absolute');
   return Math.round(b.bottom - Math.max(...kids.map((k) => k.getBoundingClientRect().bottom)));
 });
-await page.locator('.home-edit-link').click(); await page.waitForTimeout(500);
+await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(500);
 await page.locator('.home-widget[data-widget="next"] .widget-size button', { hasText: 'Compact' }).click(); await page.waitForTimeout(600);
-await page.locator('.home-edit-link').click(); await page.waitForTimeout(500);
+await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(500);
 const g = await gap();
 ok(g < 24, `Next switched to Compact is as tall as what it shows (gap under it ${g} px)`);
 ok(store.widget_grid.next && store.widget_grid.next.h === 0, `and its place is kept as "as tall as its content" (h ${store.widget_grid.next && store.widget_grid.next.h})`);

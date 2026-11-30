@@ -14,8 +14,8 @@ const card = page.locator('.tip-card');
 ok(await card.count() === 1 && (await card.innerText()).includes('Your day at a glance'), 'first visit to Home shows its tips');
 await page.screenshot({ path: process.argv[2] + '/tip-home1.png' });
 await card.getByRole('button', { name: 'Next' }).tap(); await page.waitForTimeout(500);
-ok(await page.locator('.home-edit-link.tip-target').count() === 1, 'step 2 outlines Edit Home');
-{ const r = await page.locator('.home-edit-link').boundingBox(), c = await card.boundingBox(); ok(r.y + r.height < c.y || r.y > c.y + c.height, 'and Edit Home is not under the card'); }
+ok(await page.locator('.home-edit-foot.tip-target').count() === 1, 'step 2 outlines Edit Home (at the foot of Home on a phone)');
+{ const r = await page.locator('.home-edit-foot').boundingBox(), c = await card.boundingBox(); ok(r.y + r.height < c.y || r.y > c.y + c.height, 'and Edit Home is not under the card'); }
 await page.screenshot({ path: process.argv[2] + '/tip-home2.png' });
 await card.getByRole('button', { name: 'Next' }).tap(); await page.waitForTimeout(300);
 await card.getByRole('button', { name: 'Got it' }).tap(); await page.waitForTimeout(300);

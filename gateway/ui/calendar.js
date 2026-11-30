@@ -272,13 +272,22 @@ export async function calendarView(root, rest, state) {
   const legend = h('div', { class: 'cal-legend', role: 'group', 'aria-label': 'Calendars shown' });
   const body = h('div', { class: 'cal-body' }, loading('rows', 5));
   const note = h('p', { class: 'when cal-note', role: 'status' });
+  const nav = h('div', { class: 'cal-nav' }, prev, title, next);
+  const bar = h('div', { class: 'cal-bar' }, nav, h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn));
   const page = h('div', { class: 'page calendar' },
-    h('header', { class: 'page-band' }, h('h1', {}, 'Calendar')),
-    h('div', { class: 'cal-bar' },
-      h('div', { class: 'cal-nav' }, prev, title, next),
-      h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn)),
-    note, body);
+    h('header', { class: 'page-band' }, h('h1', {}, 'Calendar')), bar, note, body);
   root.replaceChildren(page);
+  // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (Greg, 29 Nov), so Month · Week ·
+  // Day · List and the month itself move up a row. Back in the page's own bar on a wider screen, and when you leave.
+  const phone = window.matchMedia('(max-width: 599px)');
+  const placeNav = () => {
+    const top = document.querySelector('.topbar'), bell = top && top.querySelector('.topbar-bell');
+    const up = alive && phone.matches && !!top;
+    document.documentElement.classList.toggle('cal-nav-up', up);
+    if (up) { if (nav.parentElement !== top) top.insertBefore(nav, bell); } else if (nav.parentElement !== bar) bar.prepend(nav);
+  };
+  phone.addEventListener('change', placeNav);
+  placeNav();
 
   const range = () => rangeOf(view, day);
   const keepAddress = () => {
@@ -759,7 +768,7 @@ export async function calendarView(root, rest, state) {
 
   state.refresh = () => load(true);
   await load();
-  return () => { alive = false; document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
+  return () => { alive = false; phone.removeEventListener('change', placeNav); placeNav(); document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
 }
 
 // ── Home's Month widget (Greg, 27 Nov): this month small; a tap opens the Calendar. Full: today's events under it;

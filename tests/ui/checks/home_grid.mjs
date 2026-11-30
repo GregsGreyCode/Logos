@@ -39,7 +39,7 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await pa
 ok(await page.locator('.home-widgets.free').count() === 1, 'desktop: Home uses the free grid');
 let rs = await rects();
 ok(Object.keys(rs).length >= 4 && clear(rs), `desktop: ${Object.keys(rs).length} widgets laid out with no overlap`);
-await page.locator('.home-edit-link').click(); await page.waitForTimeout(700);
+await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(700);
 ok(await page.locator('.grip-layer .widget-grip').count() >= 4 && await page.locator('.home-widget .widget-grip').count() === 0, 'desktop: Edit shows a resize corner on each widget, in a layer of its own (never inside a widget)');
 { const w = await page.locator('.home-widget[data-widget="weather"]').boundingBox(), g = await page.locator('.grip-layer .widget-grip[data-widget="weather"]').boundingBox();
   const dx = Math.abs(g.x + g.width / 2 - (w.x + w.width)), dy = Math.abs(g.y + g.height / 2 - (w.y + w.height));
@@ -77,13 +77,13 @@ await page.mouse.move(g2.x + 14, g2.y + 14); await page.mouse.down(); await page
   ok(ww >= G.MIN.weather.full[0] - 1, `a widget will not shrink past its minimum width (${saved.weather.w} columns, ${Math.round(ww)} px, at least ${G.MIN.weather.full[0]})`); }
 
 // a reload keeps it
-await page.locator('.home-edit-link').click(); await page.waitForTimeout(400);
+await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(400);
 const keep = (await rects()).lists;
 await page.reload(); await page.waitForTimeout(3000);
 const again = (await rects()).lists;
 ok(Math.abs(again.x - keep.x) < 6 && Math.abs(again.y - keep.y) < 6, `after a reload the widget is where it was (${Math.round(keep.x)},${Math.round(keep.y)} to ${Math.round(again.x)},${Math.round(again.y)})`);
 // reset
-await page.locator('.home-edit-link').click(); await page.waitForTimeout(500);
+await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(500);
 await page.getByRole('button', { name: 'Reset layout' }).click(); await page.waitForTimeout(700);
 const rr = await rects();
 ok(rr.lists.x < 600 || rr.weather.x < 600, 'Reset layout puts the widgets back in their two columns');

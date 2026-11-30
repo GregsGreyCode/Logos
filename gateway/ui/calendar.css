@@ -248,6 +248,21 @@
   .cal-event.full .cal-ev-main { order: 3; grid-column: 1 / -1; }
 }
 
+/* Phone (Greg, 29 Nov): "‹ November 2026 ›" is in the top bar, where "Calendar" was (calendar.js moves it there), so the
+   page starts with Month · Week · Day · List, Today beside them once you have stepped away from today. */
+@media (max-width: 599px) {
+  .cal-nav-up .topbar .screen-name { display: none; }
+  .topbar > .cal-nav { order: 0; flex: 1 1 0; min-width: 0; justify-content: center; }
+  .topbar > .cal-nav .cal-title { font-size: 17px; }
+  .topbar > .cal-nav .cal-step { min-height: 40px; }
+  .cal-nav-up .page.calendar { padding-top: 10px; }
+  .cal-nav-up .cal-bar { flex-wrap: nowrap; }
+  .cal-nav-up .cal-views { order: 1; flex: 1 1 auto; min-width: 0; }
+  .cal-nav-up .cal-tools .cal-today { order: 2; }
+  .cal-nav-up .cal-tools .cal-today:disabled { display: none; }
+}
+@media (max-width: 359px) { .topbar > .cal-nav .cal-title { font-size: 16px; } }
+
 /* Home: its calendar widgets open the Calendar (Greg, 27 Nov), and the Month widget. */
 a.home-row, .home-row[data-href] { color: var(--ink); text-decoration: none; cursor: pointer; }
 a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: var(--accent-text); }

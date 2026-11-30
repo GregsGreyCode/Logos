@@ -34,7 +34,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/pasta · lemon · something sweet · \+1/.test(await page.locator('.home-list-items').first().textContent()), `${n}: with the first three things`);
 
   // Edit: the switch is in the widget's bar
-  const pencil = page.locator('.home-edit-link');
+  const pencil = page.locator('.home-edit-link:visible, .home-edit-foot:visible');
   await pencil.evaluate((b) => b.click()); await page.waitForTimeout(400);
   const bar = page.locator('section[data-widget="lists"] .widget-size');
   ok(await bar.count() === 1 && await bar.locator('button.on').textContent() === 'Compact', `${n}: Edit has Compact / Full on Lists, Compact chosen`);

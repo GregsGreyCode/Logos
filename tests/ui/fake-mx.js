@@ -32,6 +32,10 @@ window.__mx = { sent: [] };
 try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BERE, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BERE, 60 + i)])); } } catch (e) {}
 window.__mx.addEvent = (roomId, content, sender) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 // A message of yours in a given send state (the library's local echo): 'sending', or 'sent' (the server has it, no echo yet).
+// A conversation (thread) of its own: your first message, then the agent's reply in it.
+window.__mx.addThread = (roomId, title, reply) => { const r = client.getRoom(roomId); const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, ME);
+  const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: reply || 'Done.', 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, GA); ev.threadRootId = root.id;
+  r.events.push(root, ev); emit('Room.timeline', root, r); emit('Room.timeline', ev, r); return root.id; };
 window.__mx.addMine = (roomId, body, status) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body }, ME); ev.status = status || null; r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 const client = {
   getUserId: () => ME, getRooms: () => rooms, getRoom: (id) => rooms.find((r) => r.roomId === id) || null,

@@ -687,7 +687,7 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
         Field("radarr_key", "Radarr API key", "secret", required=False, help="Each one's Settings › General › API Key."),
     ], fetch_downloads, about="The download queue from Sonarr and Radarr, and what is coming this week. A stalled one needs you."),
     Kind("agents", "Agents today", "home", 60, [], _logos_itself, extra={"per_user": True},
-         about="What each of your agents did today: messages sent and when the last one went. Counts only, never what was said."),
+         about="What each of your agents did today: messages sent and when the last one went."),
     Kind("marquee", "Las Vegas sign", "home", 120, [
         Field("text", "Your own messages", "lines", required=False, placeholder="Welcome home\nBins out tonight",
               help="One per line; they scroll past in turn."),

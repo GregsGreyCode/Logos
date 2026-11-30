@@ -22,7 +22,7 @@ for (const [w, hgt, mob, name] of sizes) for (const size of ['compact', 'full'])
     .filter((e) => new RegExp(re).test(e.textContent)).map((e) => `${e.dataset.widget || e.className}: ${e.textContent.match(new RegExp(re))[0]}`), BAD.source);
   let b = await bad();
   ok(b.length === 0, `${name} ${size}: no widget says null, undefined or NaN ${b.join(' | ')}`);
-  await page.locator('.home-edit-link').click(); await page.waitForTimeout(600);
+  await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(600);
   b = await bad();
   ok(b.length === 0, `${name} ${size}: nor while arranging ${b.join(' | ')}`);
   ok(errs.length === 0, `${name} ${size}: no page errors ${errs.join('|')}`);
