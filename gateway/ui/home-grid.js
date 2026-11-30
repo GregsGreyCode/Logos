@@ -14,7 +14,7 @@ export const COLS = 12, ROWU = 8, GAPX = 24, GAPV = 22;
 // The edit bar (handle, name, Compact/Full, ✕) wraps on a narrow widget, so it does not count.
 // MIN_TABLE_START (measured 27 Nov 2026: what makes each smaller is in widget_minimums.mjs's MEASURE=1 output)
 export const MIN = {
-  next: { compact: [270, 60], full: [160, 130] },           // compact: one line, dot, "15:00 Dinner with Alex", "40 min" (28 Nov); full: on two lines at its narrowest
+  next: { compact: [270, 60], full: [160, 130] },           // compact: one line, dot, "15:00 Dinner with Jo", "40 min" (28 Nov); full: on two lines at its narrowest
   weather: { compact: [310, 50], full: [290, 110] },        // one place's row; narrower cuts the town's name (compact) or wraps tomorrow (full)
   calendar: { compact: [200, 110], full: [350, 110] },       // Today and its first event (full: and whose); narrower cuts the titles
   messages: { compact: [360, 72], full: [360, 96] },        // two messages; narrower cuts a group's name ("Household Group · Household agent")

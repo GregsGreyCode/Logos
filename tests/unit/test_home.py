@@ -90,9 +90,9 @@ def test_coming_up_asks_from_the_day_after_tomorrow_for_two_weeks(monkeypatch):
     def post(url, body, token):
         req = json.loads(body)
         seen.append(req["params"]["arguments"])
-        return tool({"events": [{"title": "Deborah's birthday"}]} if req["params"]["name"] == "list_events" else {"calendars": []})
+        return tool({"events": [{"title": "Sam's birthday"}]} if req["params"]["name"] == "list_events" else {"calendars": []})
     out = home.calendar_coming(object(), "greg", {}, "greg", post=post)
-    assert seen[0] == {"start": "2026-11-24", "end": "2026-12-06"} and out["events"][0]["title"] == "Deborah's birthday"
+    assert seen[0] == {"start": "2026-11-24", "end": "2026-12-06"} and out["events"][0]["title"] == "Sam's birthday"
 
 
 def test_lights_go_through_the_shared_agent_and_list_rooms_only(monkeypatch):

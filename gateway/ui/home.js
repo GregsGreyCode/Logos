@@ -59,7 +59,7 @@ export async function homeView(root, rest, state) {
       h('span', { class: 'home-msg-head' }, h('strong', {}, i.title), h('span', { class: 'when' }, when(i.ts))),
       compact ? null : h('span', { class: 'home-msg-text' }, i.text))));
   }
-  // "Next · 15:00 Call Maman · in 40 min": the next timed event today, while it is still to come.
+  // "Next · 15:00 Call Jo · in 40 min": the next timed event today, while it is still to come.
   // Compact (Greg, 28 Nov: it showed "null" and was not a good compact version) is one line: the event's calendar colour,
   // the time, the title (cut short with … if it must be) and how long in a word ("40 min"). When today has nothing more,
   // Compact says what is next instead of disappearing: tomorrow's first event ("Tomorrow 09:00 Standup"), else "Nothing

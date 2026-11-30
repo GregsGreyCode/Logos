@@ -101,8 +101,8 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await cell.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
   ok(await page.evaluate(() => location.hash) === `#/calendar/day/${target}`, `${w}: Enter on a day opens it`);
   await page.goto(`${BASE}#/calendar/month/${today}`); await page.waitForTimeout(800);
-  await page.locator(`.cal-day[data-day="${today}"] .cal-pill`, { hasText: 'Call Maman' }).click(); await page.waitForTimeout(250);
-  ok(/Call Maman/.test(await page.locator('.cal-panel').innerText().catch(() => '')) && (await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), `${w}: an event in a day opens that event, not the day`);
+  await page.locator(`.cal-day[data-day="${today}"] .cal-pill`, { hasText: 'Call Jo' }).click(); await page.waitForTimeout(250);
+  ok(/Call Jo/.test(await page.locator('.cal-panel').innerText().catch(() => '')) && (await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), `${w}: an event in a day opens that event, not the day`);
   ok((await page.locator('.cal-panel .cal-owner').innerText()) === 'Béré\'s calendar' && (await page.locator('.cal-panel .row button').allInnerTexts()).join() === 'Share', `${w}: Béré's event says whose, with nothing to change (only Share)`);
   if (w === 1440) await page.screenshot({ path: `${OUT}/desk/calendar-${w}-event.png` });
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);

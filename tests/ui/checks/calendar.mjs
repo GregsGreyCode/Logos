@@ -67,7 +67,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   }
   ok(await noSideScroll(page), 'nothing wider than the phone');
   const side = await page.locator('.cal-side').innerText();
-  ok(side.includes('Call Maman') && side.includes('Rubbish bins'), 'today\'s events under the month');
+  ok(side.includes('Call Jo') && side.includes('Rubbish bins'), 'today\'s events under the month');
   await page.screenshot({ path: `${OUT}/calendar-phone-month.png` });
 
   // A switch hides a calendar, and shows it again.
@@ -77,12 +77,12 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok((await page.locator('.cal-side').innerText()).includes('Rubbish bins'), 'and on again');
 
   // Someone else's event, in full: seen, not changed.
-  await page.locator('.cal-side .cal-event', { hasText: 'Call Maman' }).tap(); await page.waitForTimeout(300);
+  await page.locator('.cal-side .cal-event', { hasText: 'Call Jo' }).tap(); await page.waitForTimeout(300);
   const dlg = page.locator('.cal-panel');
   const dtext = await dlg.innerText();
   ok(dtext.includes('When') && (await dlg.locator('.cal-owner').innerText()) === 'Béré\'s calendar' && !/read.only|not change|can see it/i.test(dtext), 'an event in full says whose: "Béré\'s calendar", no read-only wording');
   ok(await dlg.locator('button', { hasText: 'Change' }).count() === 0 && await dlg.locator('button', { hasText: 'Cancel event' }).count() === 0, 'no Change or Cancel on someone else\'s');
-  ok((await page.locator('.cal-side .cal-event', { hasText: 'Call Maman' }).locator('.cal-ev-who').innerText()) === 'Béré\'s calendar'
+  ok((await page.locator('.cal-side .cal-event', { hasText: 'Call Jo' }).locator('.cal-ev-who').innerText()) === 'Béré\'s calendar'
     && (await page.locator('.cal-side .cal-event', { hasText: 'Rubbish bins' }).locator('.cal-ev-who').innerText()) === 'Household', 'the day\'s list says whose the same way');
   // One close: ✕ in the top-right corner, in line with the title, labelled Close; no other Close button.
   const x = await dlg.locator('.cal-x').boundingBox(), pb = await dlg.boundingBox(), tb = await dlg.locator('.cal-panel-title h2').boundingBox();
@@ -218,13 +218,13 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await page.goto(BASE + '#/home'); await page.waitForTimeout(1800);
   const w = page.locator('.home-month');
   ok(await w.isVisible(), 'the Month widget is on Home');
-  ok(await w.locator(`.cal-mini-day.today[aria-current="date"]`).count() === 1 && (await w.innerText()).includes('Call Maman'), 'this month small, today marked, today\'s events under it');
+  ok(await w.locator(`.cal-mini-day.today[aria-current="date"]`).count() === 1 && (await w.innerText()).includes('Call Jo'), 'this month small, today marked, today\'s events under it');
   ok(await noSideScroll(page), 'Home still fits the phone');
   await page.screenshot({ path: `${OUT}/calendar-home-phone.png`, fullPage: true });
   ok((await page.locator('.home-coming h2 a').getAttribute('href')) === '#/calendar/list', 'Coming up\'s title opens the Calendar');
-  await page.locator('.home-cal .home-row[data-href]', { hasText: 'Call Maman' }).tap(); await page.waitForTimeout(1300);
+  await page.locator('.home-cal .home-row[data-href]', { hasText: 'Call Jo' }).tap(); await page.waitForTimeout(1300);
   ok((await page.evaluate(() => location.hash)).startsWith(`#/calendar/day/${today}`), 'an event on Home opens its day');
-  ok(/Call Maman/.test(await page.locator('.cal-panel').innerText().catch(() => '')), 'with the event open');
+  ok(/Call Jo/.test(await page.locator('.cal-panel').innerText().catch(() => '')), 'with the event open');
   await page.keyboard.press('Escape');
   await page.goto(BASE + '#/home'); await page.waitForTimeout(1200);
   await page.locator('.home-cal .sub-label [data-href]', { hasText: 'Tomorrow' }).tap(); await page.waitForTimeout(900);
