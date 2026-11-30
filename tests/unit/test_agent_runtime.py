@@ -466,7 +466,7 @@ class TestEnsureModel:
         runner.http_response = json.dumps({"data": [
             {"id": "some/model", "state": "loaded", "loaded_context_length": 131072}]}).encode()
         rt(repo, runner).ensure_model(self.MODEL)
-        assert len(runner.http_calls) == 1
+        assert [c[0] for c in runner.http_calls if not c[0].endswith("/running")] == ["http://10.0.0.5:1234/api/v0/models"]
 
     def test_loads_when_missing(self, repo, capsys):
         runner = FakeRunner()

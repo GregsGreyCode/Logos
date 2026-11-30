@@ -109,12 +109,17 @@ def _enforce_test_timeout():
 @pytest.fixture(autouse=True)
 def _forget_model_server_kinds():
     """gateway.local_models remembers which server answers at an address: one test's fake must not
-    decide what another test's same address is (failed only when xdist put them in one worker)."""
-    try:
-        from gateway import local_models
-    except ImportError:
-        yield
-        return
-    local_models._kinds.clear()
+    decide what another test's same address is (failed only when xdist put them in one worker).
+    agent_runtime loads its own copy by path (sys.modules["logos_local_models"]): that one too."""
+    def forget():
+        try:
+            from gateway import local_models
+            local_models._kinds.clear()
+        except ImportError:
+            pass
+        copy = sys.modules.get("logos_local_models")
+        if copy is not None and hasattr(copy, "_kinds"):
+            copy._kinds.clear()
+    forget()
     yield
-    local_models._kinds.clear()
+    forget()
