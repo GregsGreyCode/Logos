@@ -268,52 +268,201 @@ def test_plain_markdown_tables_work_too(tmp_path):
     assert f"- {TODAY} · Logos · A thing · ok\n- 2026-11-01 · old" in dm.content
 
 
-def test_end_to_end_through_the_real_client_and_config(tmp_path, monkeypatch):
-    """connect() reads ~/.config/logos/docmost and the gateway's Docmost client logs in and calls the
-    two page endpoints of a local stand-in."""
-    import json, threading
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    state = {"content": PAGE, "calls": []}
+# The exact shape the real page's export gave: empty header, separator, SEVERAL empty rows, then the
+# real header. (Contents are placeholders.)
+REAL_SHAPE = """## Open work
 
-    class H(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
+|     |     |     |     |     |
+| --- | --- | --- | --- | --- |
+|     |     |     |     |     |
+|     |     |     |     |     |
+|     |     |     |     |     |
+|     |     |     |     |     |
+| Area | Item | Status | What is left | Size |
+| Calendar | F52 Energy budget | Not started | Rules per person, … | L   |
+| Calendar | C9 Week view | In progress | Tests | M   |
+| Voice | V4 Room speakers | Not started | All of it | L   |
 
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            state["calls"].append(self.path)
-            out, cookie = {}, None
-            if self.path == "/api/auth/login":
-                assert body == {"email": "a@example.org", "password": "pw"}
-                cookie = "authToken=t; Path=/"
-            else:
-                assert "authToken=t" in (self.headers.get("Cookie") or "")
+## Waiting on the admin
+
+- [ ] Something to decide
+
+## Done recently
+
+|     |     |     |     |
+| --- | --- | --- | --- |
+|     |     |     |     |
+| Date | Area | Item | Note |
+| 2026-11-30 | Logos | Old thing | ok |
+"""
+
+
+@pytest.mark.parametrize("page", [REAL_SHAPE, REAL_SHAPE.replace("|     |     |     |     |     |\n", "", 5)
+                                  .replace("| --- | --- | --- | --- | --- |\n", "|     |     |     |     |     |\n"
+                                           "| --- | --- | --- | --- | --- |\n")],
+                         ids=["several-empty-rows", "no-empty-rows"])
+def test_docmost_tables_with_empty_rows_before_the_header(tmp_path, page):
+    t = bl.open_table(page.split("\n"))
+    assert t.roles == ["area", "item", "status", "left", "size"]
+    assert [t.cell(r, "item") for r in t.rows] == ["F52 Energy budget", "C9 Week view", "V4 Room speakers"]
+    dm = FakeDocmost(page)
+    assert run(dm, tmp_path, "status", "energy budget", "Started") == 0
+    assert run(dm, tmp_path, "add", "--area", "calendar", "--item", "C10 Agenda", "--status", "New") == 0
+    assert run(dm, tmp_path, "done", "week view", "--note", "shipped") == 0
+    new = dm.content.split("\n")
+    assert "| Calendar | F52 Energy budget | Started     | Rules per person, … | L   |" in new
+    assert new.index("| Calendar | C10 Agenda | New |  |  |") == new.index("| Calendar | F52 Energy budget | Started     | Rules per person, … | L   |") + 1
+    assert f"| Date | Area | Item | Note |\n| {TODAY} | Calendar | C9 Week view | shipped |\n| 2026-11-30" in dm.content
+    # every other line, the empty rows included, is as it was
+    old = page.split("\n")
+    kept = [l for l in old if "Energy budget" not in l and "Week view" not in l]
+    assert [l for l in new if l in kept] == kept
+
+
+def test_batch_applies_every_line_in_one_write(tmp_path, monkeypatch, capsys):
+    import io
+    dm = FakeDocmost(REAL_SHAPE)
+    monkeypatch.setattr("sys.stdin", io.StringIO(
+        '# triage\nstatus "energy budget" "In progress"\n\ndone "week view" --note "deployed abc"\n'
+        'wait-add "Pick a colour"\ntouch "sorted 2 requests"\n'))
+    assert run(dm, tmp_path, "batch") == 0
+    assert len(dm.writes) == 1 and dm.reads == 3          # read, check, read back
+    assert "In progress" in dm.content and "| C9 Week view | deployed abc |" in dm.content
+    assert "- [ ] Pick a colour" in dm.content and f"Last updated: {TODAY}: sorted 2 requests" in dm.content
+    out = capsys.readouterr().out
+    assert "status" in out and "moved to Done recently" in out
+
+
+def test_batch_is_all_or_nothing(tmp_path, monkeypatch, capsys):
+    import io
+    dm = FakeDocmost(REAL_SHAPE)
+    monkeypatch.setattr("sys.stdin", io.StringIO('status "energy" "x"\ndone "calendar nothing"\n'))
+    assert run(dm, tmp_path, "batch") == 2
+    assert dm.writes == [] and "line 2" in capsys.readouterr().err
+    for bad in ('show\n', 'status "energy" "x" --dry-run\n', 'frobnicate x\n', '\n# only a comment\n'):
+        monkeypatch.setattr("sys.stdin", io.StringIO(bad))
+        assert run(dm, tmp_path, "batch") == 2
+    assert dm.writes == []
+
+
+def test_batch_redoes_every_line_when_the_page_moved(tmp_path, monkeypatch):
+    import io
+    dm = FakeDocmost(REAL_SHAPE)
+    dm.between[1] = lambda d: setattr(d, "content", d.content.replace(
+        "| Voice | V4 Room speakers", "| Voice | Theirs | New | x | S |\n| Voice | V4 Room speakers"))
+    monkeypatch.setattr("sys.stdin", io.StringIO('status "energy" "A"\nstatus "room speakers" "B"\n'))
+    assert run(dm, tmp_path, "batch") == 0
+    assert len(dm.writes) == 1 and "| Voice | Theirs |" in dm.content
+    assert "| Started" not in dm.content and "| A " in dm.content and "| B " in dm.content
+
+
+class StandIn:
+    """A local Docmost: login sets a cookie; page info/update need it; `fail` answers the next calls
+    to a path with an HTTP status (and headers) instead."""
+
+    def __init__(self):
+        import json, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.content, self.calls, self.fail, self.tokens = PAGE, [], {}, 0
+        me = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def answer(self, code, out=None, headers=()):
+                data = json.dumps(out or {}).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                for k, v in headers:
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                me.calls.append(self.path)
+                if me.fail.get(self.path):
+                    code, headers = me.fail[self.path].pop(0)
+                    return self.answer(code, headers=headers)
+                if self.path == "/api/auth/login":
+                    assert body == {"email": "a@example.org", "password": "pw"}
+                    me.tokens += 1
+                    return self.answer(200, headers=[("Set-Cookie", f"authToken=t{me.tokens}; Path=/; HttpOnly")])
+                if f"authToken=t{me.tokens}" not in (self.headers.get("Cookie") or ""):
+                    return self.answer(401)
                 if self.path == "/api/pages/info":
-                    out = {"data": {"content": state["content"]}}
-                elif self.path == "/api/pages/update":
-                    state["content"] = body["content"]
-            data = json.dumps(out).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            if cookie:
-                self.send_header("Set-Cookie", cookie)
-            self.end_headers()
-            self.wfile.write(data)
+                    return self.answer(200, {"data": {"content": me.content}})
+                if self.path == "/api/pages/update":
+                    me.content = body["content"]
+                    return self.answer(200)
+                self.answer(404)
 
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        (tmp_path / "cfg" / "logos").mkdir(parents=True)
-        (tmp_path / "cfg" / "logos" / "docmost").write_text(
-            f"DOCMOST_URL=http://127.0.0.1:{srv.server_address[1]}\nDOCMOST_EMAIL=a@example.org\n"
-            "DOCMOST_PASSWORD=pw\nDOCMOST_BACKLOG_PAGE=page-1\n")
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-        monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setattr(bl.Path, "home", classmethod(lambda cls: tmp_path))
-        assert bl.main(["status", "energy", "Started"]) == 0
-    finally:
-        srv.shutdown()
-    assert "| Logos | Energy budget     | Started     |" in state["content"]
-    assert state["calls"][0] == "/api/auth/login" and state["calls"].count("/api/pages/update") == 1
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+
+    def logins(self):
+        return self.calls.count("/api/auth/login")
+
+
+@pytest.fixture
+def standin(tmp_path, monkeypatch):
+    s = StandIn()
+    (tmp_path / "cfg" / "logos").mkdir(parents=True)
+    (tmp_path / "cfg" / "logos" / "docmost").write_text(
+        f"DOCMOST_URL=http://127.0.0.1:{s.srv.server_address[1]}\nDOCMOST_EMAIL=a@example.org\n"
+        "DOCMOST_PASSWORD=pw\nDOCMOST_BACKLOG_PAGE=page-1\n")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(bl.Path, "home", classmethod(lambda cls: tmp_path))
+    yield s
+    s.srv.shutdown()
+
+
+def test_end_to_end_through_the_real_client_and_config(tmp_path, standin):
+    assert bl.main(["status", "energy", "Started"]) == 0
+    assert "| Logos | Energy budget     | Started     |" in standin.content
+    assert standin.calls[0] == "/api/auth/login" and standin.calls.count("/api/pages/update") == 1
     assert len(list((tmp_path / ".logos" / "backlog-backups").glob("backlog-*.md"))) == 1
+
+
+def test_runs_in_a_row_reuse_one_login(tmp_path, standin):
+    for status in ("A", "B", "C"):
+        assert bl.main(["status", "energy", status]) == 0
+    assert standin.logins() == 1
+    (cached,) = (tmp_path / "cache" / "logos").glob("docmost-session-*")
+    assert cached.stat().st_mode & 0o777 == 0o600
+    assert "authToken" in cached.read_text()
+
+
+def test_an_old_or_refused_session_means_a_new_login(tmp_path, standin):
+    import os, time
+    assert bl.main(["show"]) == 0
+    (cached,) = (tmp_path / "cache" / "logos").glob("docmost-session-*")
+    old = time.time() - bl.SESSION_TTL - 10
+    os.utime(cached, (old, old))
+    assert bl.main(["show"]) == 0
+    assert standin.logins() == 2                     # too old: not used
+    standin.tokens += 1                              # the server forgets the session
+    assert bl.main(["status", "energy", "X"]) == 0
+    assert standin.logins() == 3 and "| X " in standin.content
+    cached.chmod(0o644)                              # readable by others: never trusted
+    assert bl.main(["show"]) == 0 and standin.logins() == 4
+
+
+def test_too_many_requests_is_waited_out(tmp_path, standin, monkeypatch, capsys):
+    waits = []
+    monkeypatch.setattr(bl, "SLEEP", waits.append)
+    standin.fail["/api/auth/login"] = [(429, [("Retry-After", "7")])]
+    standin.fail["/api/pages/info"] = [(429, []), (429, [])]
+    assert bl.main(["status", "energy", "Later on"]) == 0
+    assert waits == [7.0, 2.0, 4.0]
+    assert "| Later on " in standin.content and "too many requests" in capsys.readouterr().err
+
+
+def test_too_many_requests_for_too_long_gives_up(tmp_path, standin, monkeypatch, capsys):
+    monkeypatch.setattr(bl, "SLEEP", lambda s: None)
+    standin.fail["/api/pages/info"] = [(429, [])] * 10
+    assert bl.main(["status", "energy", "x"]) == 1
+    assert "429" in capsys.readouterr().err and standin.calls.count("/api/pages/update") == 0
