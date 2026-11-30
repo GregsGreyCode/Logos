@@ -10,6 +10,7 @@ export function outcome(m) {
   if (m.status === 'open') return [m.to_mine ? 'Waiting on you' : `Waiting on ${m.to_name}`, m.to_mine ? 'wait' : 'plain'];
   if (m.status === 'expired') return ['Expired, no answer', 'bad'];
   const text = m.answer ? `: ${m.answer}` : '';
+  if (m.status === 'replied') return [`Replied${text}`, 'plain'];
   return [`${m.status === 'accepted' ? 'Accepted' : 'Declined'}${text}`, m.status === 'accepted' ? 'good' : 'plain'];
 }
 
@@ -44,21 +45,33 @@ async function decide(m, decision, text, card, doing, reload) {
 }
 
 // One request waiting on the person, with its answer buttons. Shared by Noticeboard and Home.
-export function requestCard(m, doing, reload) {
-  const result = h('div', { class: 'result when' });
-  const el = h('div', { class: 'card' },
-    h('div', { class: 'card-head' }, h('span', { class: `dot ${m.from}`, 'aria-hidden': 'true' }),
-      h('strong', {}, m.from_name), h('span', { class: 'when' },
-        `${when(m.ts)}${m.urgent ? ' · urgent' : ''}`, { title: `${ASKS[m.kind]} of ${m.to_name} · request ${m.id}` })),
-    h('div', { class: 'card-text' }, m.text));
+// On Home it starts folded to one line (Greg, 30 Nov: a long request "looks really weird on the dashboard"): who, when
+// and the start of the text; a click opens it to the whole text and the answers. `open` starts it unfolded.
+// A reminder or a shared change can also be answered in your own words (Greg, 30 Nov: Mira asked for a reminder where a
+// feature request was wanted): Reply closes it and the asking agent is told to ask that way next time.
+export function requestCard(m, doing, reload, { open = true, onToggle = null } = {}) {
+  const result = h('div', { class: 'result when', role: 'status' });
+  const body = h('div', { class: 'req-body' });
+  const toggle = h('button', { type: 'button', class: 'req-toggle', 'aria-expanded': String(open),
+    title: `${ASKS[m.kind]} of ${m.to_name} · request ${m.id}` },
+  h('span', { class: `dot ${m.from}`, 'aria-hidden': 'true' }),
+  h('strong', {}, m.from_name),
+  h('span', { class: 'req-kind' }, KIND[m.kind] || m.kind),
+  h('span', { class: 'when' }, `${when(m.ts)}${m.urgent ? ' · urgent' : ''}`),
+  h('span', { class: 'req-chev', 'aria-hidden': 'true' }, '›'));
+  const textEl = h('div', { class: 'card-text' }, m.text);
+  const el = h('div', { class: `card req${open ? ' open' : ''}` }, toggle, textEl, body);
+  const setOpen = (v) => { el.classList.toggle('open', v); toggle.setAttribute('aria-expanded', String(v)); if (onToggle) onToggle(v); };
+  toggle.addEventListener('click', () => setOpen(!el.classList.contains('open')));
+  textEl.addEventListener('click', () => { if (!el.classList.contains('open')) setOpen(true); });
   if (doing[m.id]) {
-    el.append(h('div', { class: 'result' }, doing[m.id]));
+    body.append(h('div', { class: 'result' }, doing[m.id]));
     return el;
   }
   if (m.kind === 'question') {
     const id = `a${m.id}`;
     const input = h('input', { id, type: 'text', placeholder: 'Your answer' });
-    el.append(h('label', { for: id, class: 'sr' }, 'Your answer'), input,
+    body.append(h('label', { for: id, class: 'sr' }, 'Your answer'), input,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'btn', onclick: () => {
           if (!input.value.trim()) { result.textContent = 'Type the answer to send, or decline.'; input.focus(); return; }
@@ -66,15 +79,29 @@ export function requestCard(m, doing, reload) {
         } }, 'Send answer'),
         h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', input.value, el, doing, reload) }, 'Decline')));
   } else {
-    el.append(h('div', { class: 'row' },
+    const id = `r${m.id}`;
+    const reply = h('textarea', { id, rows: '2', placeholder: `Your reply to ${m.from_name}, e.g. "make this a feature request instead"` });
+    reply.addEventListener('input', () => { result.textContent = ''; });
+    const replyBox = h('div', { class: 'req-reply', hidden: true },
+      h('label', { for: id, class: 'sr' }, `Your reply to ${m.from_name}`), reply,
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn', onclick: () => {
+          if (!reply.value.trim()) { result.textContent = 'Type the reply to send.'; reply.focus(); return; }
+          decide(m, 'replied', reply.value, el, doing, reload);
+        } }, 'Send reply'),
+        h('button', { type: 'button', class: 'btn quiet', onclick: () => { replyBox.hidden = true; actions.hidden = false; result.textContent = ''; } }, 'Cancel')));
+    const actions = h('div', { class: 'row' },
       h('button', { type: 'button', class: 'btn', onclick: () => decide(m, 'accepted', '', el, doing, reload) },
         m.kind === 'reminder' ? 'Accept and set reminder' : 'Accept and make the change'),
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', '', el, doing, reload) }, 'Decline')));
+      h('button', { type: 'button', class: 'btn quiet', title: `Answer ${m.from_name} in your own words instead`,
+        onclick: () => { actions.hidden = true; replyBox.hidden = false; reply.focus(); } }, 'Reply'),
+      h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', '', el, doing, reload) }, 'Decline'));
+    body.append(actions, replyBox);
   }
   // When it expires only matters once it is close (within a day).
   const soon = m.expires_at && (new Date(m.expires_at).getTime() - Date.now()) < 86400000;
-  el.append(result);                 // (append writes a null as the word "null": only what is there)
-  if (soon) el.append(h('div', { class: 'when' }, `Expires ${when(m.expires_at).toLowerCase()}`));
+  body.append(result);                 // (append writes a null as the word "null": only what is there)
+  if (soon) body.append(h('div', { class: 'when' }, `Expires ${when(m.expires_at).toLowerCase()}`));
   return el;
 }
 

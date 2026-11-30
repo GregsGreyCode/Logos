@@ -446,6 +446,21 @@ li.todo.done { color: var(--muted); text-decoration: line-through; }
 .home-done { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .home-done:last-child { border-bottom: 0; }
 .home-waiting .card { gap: 10px; }
+/* A request waiting on you (noticeboard.js requestCard): folded to one line until clicked (Greg, 30 Nov). */
+.req-toggle { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; cursor: pointer;
+  min-height: 32px; border-radius: var(--r-ctl); }
+.req-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.req-toggle .when { margin-left: auto; white-space: nowrap; }
+.req-kind { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-pill); padding: 1px 8px; white-space: nowrap; }
+.req-chev { color: var(--muted); transition: transform .15s ease; font-size: 18px; line-height: 1; }
+.req.open .req-chev { transform: rotate(90deg); }
+.req:not(.open) .card-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; cursor: pointer; color: var(--muted); font-size: 15px; }
+.req:not(.open) .req-body { display: none; }
+.req-body { display: flex; flex-direction: column; gap: 10px; }
+.req-body:empty { display: none; }
+.req-reply textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--ground); }
+.req-reply { display: flex; flex-direction: column; gap: 8px; }
 
 /* Models screen: the local model's checks */
 .checks { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 6px; }

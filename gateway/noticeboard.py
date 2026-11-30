@@ -45,7 +45,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 KINDS = ("fyi", "question", "shared_change", "reminder", "answer")
 REQUEST_KINDS = ("question", "shared_change", "reminder")     # these expect an answer
-DECISIONS = ("accepted", "declined")
+DECISIONS = ("accepted", "declined")                    # what an agent answers with (the tool's choices)
+# A person may also reply in their own words from the dashboard instead of accepting or declining (Greg, 30 Nov: Mira
+# asked for a reminder where a feature request was wanted): the request is closed and the asking agent is told what
+# its person's partner said, so it can ask the right way next time.
+ANSWER_DECISIONS = DECISIONS + ("replied",)
 DAILY_LIMIT = 10
 URGENT_DAILY_LIMIT = 3          # urgent messages a day from one agent to another; the rest go as normal
 MAX_TEXT = 2000
@@ -187,7 +191,7 @@ class Board:
         return {"id": cur.lastrowid, "status": "sent", "urgent": bool(urgent), "note": note}
 
     def _answer(self, sender, to, text, reply_to, decision, now) -> Dict[str, Any]:
-        if decision not in DECISIONS:
+        if decision not in ANSWER_DECISIONS:
             raise Rejected("no_decision", "An answer needs decision: 'accepted' or 'declined'.")
         try:
             reply_to = int(reply_to)
@@ -228,7 +232,7 @@ class Board:
             for r in rows:
                 expired = r["kind"] in REQUEST_KINDS and now - r["ts"] > DAY
                 m = self._present(r, expired)
-                if r["kind"] in REQUEST_KINDS and self.status_of(r, now) in DECISIONS:
+                if r["kind"] in REQUEST_KINDS and self.status_of(r, now) in ANSWER_DECISIONS:
                     # Its person already answered it (from the dashboard) before the agent looked.
                     m["expects"] = "Nothing: your person has already answered this one. Do not tell them again."
                     m["already_answered"] = True
@@ -298,12 +302,18 @@ class Board:
     def _present(self, r: sqlite3.Row, expired: bool) -> Dict[str, Any]:
         who = self.display(r["sender"])
         verb = {"fyi": "wants you to know", "question": "asks", "shared_change": "proposes a shared change",
-                "reminder": "asks you to remind your person", "answer": f"{r['decision']} your request"}[r["kind"]]
+                "reminder": "asks you to remind your person",
+                "answer": ("passes on its person's reply to your request" if r["decision"] == "replied"
+                           else f"{r['decision']} your request")}[r["kind"]]
         m = {"id": r["id"], "from": r["sender"], "kind": r["kind"], "text": r["text"],
              "sent_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(r["ts"])),
              "urgent": bool(r["urgent"]), "framed": f"{who} {verb}: {r['text']}"}
         if r["kind"] == "answer":
             m["reply_to"], m["decision"] = r["reply_to"], r["decision"]
+            if r["decision"] == "replied":
+                m["expects"] = ("Tell your person what was said. If it corrects how you asked (the wrong kind of "
+                                "request, the wrong agent, or something that should be done another way), remember "
+                                "the correction and ask that way next time. Do not reply to it.")
         elif r["kind"] in REQUEST_KINDS:
             m["expects"] = ("Nothing: this request expired before you read it." if expired else
                             "Tell your person about it and wait. Answer (send_message kind 'answer', "

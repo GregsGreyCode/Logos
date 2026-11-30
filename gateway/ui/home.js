@@ -25,6 +25,7 @@ const timeOf = (e) => (e.all_day ? 'All day' : String(e.start || '').slice(11, 1
 export async function homeView(root, rest, state) {
   let alive = true, timer = null, painted = false;
   const doing = {};
+  const opened = {};                 // which requests Home shows unfolded, kept across repaints
   const waitingBox = h('div', { class: 'stack home-waiting' }, loading());
   const todayBox = h('div', { class: 'home-days' }, loading('rows', 4));
   const statusWords = h('p', { class: 'when home-status', hidden: true, id: 'home-status-words' });
@@ -470,6 +471,11 @@ export async function homeView(root, rest, state) {
   const grid = (() => {
     const mq = matchMedia('(min-width: 1100px)');
     let layout = { ...(getPref('widget_grid', {}) || {}) };
+    // What was arranged, and the board width it was arranged at. On a different width (a window made narrower or wider,
+    // another screen) Home shows it tidied for that width, without saving (Greg, 30 Nov: "the widgets don't dynamically
+    // auto tidy up to new widths"); back at the width it was arranged at, it is exactly as arranged. Arranging at the
+    // new width saves that.
+    let saved = { ...layout }, savedAt = getPref('widget_grid_width', 0) || 0;
     const shown = (el) => !el.classList.contains('off') && getComputedStyle(el).display !== 'none';
     const widgets = () => [...board.children].filter((el) => el.dataset.widget && shown(el));
     const api = {
@@ -554,7 +560,7 @@ export async function homeView(root, rest, state) {
       // Tidy up: everything packed neatly, the order kept (home-grid.js tidy).
       // Twice: the widths first (a widget as tall as its content is taller or shorter at its new width), then the places with
       // the heights they have now.
-      tidy() {
+      tidy(keep = true) {
         const els = widgets(), width = board.getBoundingClientRect().width || 900, track = G.defaultWidth(window.innerWidth);
         const ids = G.readingOrder(layout, els.map((e) => e.dataset.widget));
         const items = () => ids.map((id) => {
@@ -563,14 +569,28 @@ export async function homeView(root, rest, state) {
         });
         const place = () => { for (const t of G.tidy(items(), track)) layout[t.id] = { ...(layout[t.id] || { h: 0 }), x: t.x, y: t.y, w: t.w }; api.apply(); };
         place();
-        requestAnimationFrame(() => { place(); api.persist(); });
+        requestAnimationFrame(() => { place(); if (keep) api.persist(); });
+      },
+      // The board changed width: as arranged when it is about the width it was arranged at, else tidied for this width.
+      refit() {
+        const width = Math.round(board.getBoundingClientRect().width);
+        if (!mq.matches || !width || board.querySelector('.dragging, .resizing')) return;
+        if (!savedAt) { savedAt = width; return; }                 // arranged before widths were kept: this is its width
+        // As arranged (or, with nothing arranged, placed afresh: twice, the second time with the heights at this width)
+        const asArranged = () => { layout = { ...saved }; api.apply(); };
+        if (Math.abs(width - savedAt) < 48 || !Object.keys(saved).length) { asArranged(); requestAnimationFrame(asArranged); return; }
+        layout = { ...saved };
+        api.tidy(false);
       },
       forget(id) { delete layout[id]; },
-      reset() { layout = {}; setPref('widget_grid', {}).catch(() => {}); api.apply(); },
+      reset() { layout = {}; saved = {}; savedAt = Math.round(board.getBoundingClientRect().width); setPref('widget_grid', {}).catch(() => {}); api.apply(); },
       layout: () => layout,
       persist() {
         const ids = widgets().map((e) => e.dataset.widget);
-        setPref('widget_grid', G.clean(layout, ids)).catch(() => {});
+        saved = G.clean(layout, ids);
+        savedAt = Math.round(board.getBoundingClientRect().width) || savedAt;
+        setPref('widget_grid', saved).catch(() => {});
+        setPref('widget_grid_width', savedAt).catch(() => {});
         const order = G.readingOrder(layout, ids);                         // the phone's order follows what was arranged here
         if (order.join() !== ids.join()) for (const id of order) board.append(SECS[id]);      // moved only when it changed: a moved element loses a double-click
         return save(orderNow());
@@ -638,6 +658,13 @@ export async function homeView(root, rest, state) {
       },
     };
     mq.addEventListener('change', () => api.apply());
+    let lastW = 0, refitT = 0;
+    new ResizeObserver(() => {
+      const w = Math.round(board.getBoundingClientRect().width);
+      if (!w || w === lastW) return;
+      lastW = w;
+      clearTimeout(refitT); refitT = setTimeout(api.refit, 150);
+    }).observe(board);
     return api;
   })();
   const ROW = 4, GAP = 22;
@@ -973,7 +1000,7 @@ export async function homeView(root, rest, state) {
     // Whether the AI computer is on shows on the logo now, on every screen (Greg, 21 Nov).
     aiState(data.model_up, data.model_off_since);
     waitingLabel.textContent = nb.waiting.length ? `Waiting on you · ${nb.waiting.length}` : 'Waiting on you';
-    waitingBox.replaceChildren(...(nb.waiting.length ? nb.waiting.map((m) => requestCard(m, doing, load))
+    waitingBox.replaceChildren(...(nb.waiting.length ? nb.waiting.map((m) => requestCard(m, doing, load, { open: !!opened[m.id], onToggle: (v) => { opened[m.id] = v; } }))
       : [none('Nothing is waiting on you.')]));
     showToday(data.today);
     showNext(data.today);

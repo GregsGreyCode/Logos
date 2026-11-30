@@ -73,6 +73,16 @@ class TestRules:
         assert board.log()[-1]["status"] == "accepted"
         assert board.read("bere")["waiting_for_your_answer"] == []      # answered: no longer waiting
 
+    def test_a_persons_reply_closes_the_request_and_tells_the_asker_to_learn(self, board):
+        r = board.send("bere", "greg", "reminder", "Remind Greg to add the login page")
+        board.send("greg", "bere", "answer", "That's a feature request, put it in the backlog", reply_to=r["id"], decision="replied")
+        (a,) = [m for m in board.read("bere")["messages"] if m["kind"] == "answer"]
+        assert a["decision"] == "replied"
+        assert a["framed"] == "Greg's agent passes on its person's reply to your request: That's a feature request, put it in the backlog"
+        assert "ask that way next time" in a["expects"]
+        assert board.log()[-1]["status"] == "replied"
+        assert code(lambda: board.send("greg", "bere", "answer", "again", reply_to=r["id"], decision="accepted")) == "already_answered"
+
     def test_sender_cannot_be_forged_and_recipients_are_checked(self, board):
         assert code(lambda: board.send("greg", "nobody", "fyi", "hi")) == "unknown_recipient"
         assert code(lambda: board.send("greg", "greg", "fyi", "hi")) == "self"

@@ -297,6 +297,16 @@ def test_accepting_a_reminder_or_shared_change_asks_the_agent_to_act(nb):
     assert "request 6" in p2 and "shared brain" in p2 and s2 == "web-u-bere-noticeboard-6"
 
 
+def test_replying_to_a_reminder_passes_the_words_on_and_starts_nothing(nb):
+    # Greg, 30 Nov: answer a request in your own words (e.g. "make it a feature request instead") rather than accept or decline
+    go, board, runs = nb
+    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "replied", "text": "  "})[0] == 400
+    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer",
+              {"decision": "replied", "text": "Make it a  feature request instead"})[1] == {"ok": True, "delegated": False}
+    assert board.answers == [("greg", "household", 4, "replied", "Make it a feature request instead")]
+    assert runs.runs == []
+
+
 def test_you_cannot_answer_for_an_agent_that_is_not_yours(nb):
     go, board, _runs = nb
     assert go("u-bere", "POST", "/api/v2/noticeboard/5/answer", {"decision": "declined"})[0] == 404

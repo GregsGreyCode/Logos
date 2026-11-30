@@ -194,6 +194,9 @@ def _pref_ok(key: str, value: Any) -> bool:
             return (isinstance(c, dict) and set(c) == {"x", "y", "w", "h"} and all(isinstance(c[k], int) and not isinstance(c[k], bool) for k in c)
                     and 0 <= c["x"] <= 11 and 1 <= c["w"] <= 12 and c["x"] + c["w"] <= 12 and 0 <= c["y"] <= 1_000_000 and 0 <= c["h"] <= 1_000_000)      # no practical limit: a widget may go as far down as you like
         return (isinstance(value, dict) and len(value) <= 40 and all((w in WIDGETS or w in KINDS) and cell(c) for w, c in value.items()))
+    if key == "widget_grid_width":
+        # The board width (px) the desktop layout was arranged at: Home re-tidies it for a different width (Greg, 30 Nov)
+        return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20_000
     if key == "widget_phone":
         # Home's own phone list (phone_layout "own"): [{id, size}] in its order, each widget once
         from gateway.widgets import KINDS
@@ -1209,9 +1212,9 @@ def delegation_prompt(m: Mapping[str, Any], person: str) -> str:
 
 
 async def handle_noticeboard_answer(request: web.Request) -> web.Response:
-    """POST /api/v2/noticeboard/{id}/answer  {"decision": "accepted"|"declined", "text": "..."}
+    """POST /api/v2/noticeboard/{id}/answer  {"decision": "accepted"|"declined"|"replied", "text": "..."}
 
-    A decline, or the answer to a question, is passed on as it is. Accepting a reminder or a
+    A decline, a reply in the person's own words, or the answer to a question, is passed on as it is. Accepting a reminder or a
     shared change needs the agent to do something first, so the agent is told and answers itself.
     """
     from gateway.noticeboard_client import NoticeboardError
@@ -1222,7 +1225,7 @@ async def handle_noticeboard_answer(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid_request"}, status=400)
     decision = str(body.get("decision") or "")
     text = " ".join(str(body.get("text") or "").split())[:1500]
-    if decision not in ("accepted", "declined"):
+    if decision not in ("accepted", "declined", "replied"):
         return web.json_response({"error": "invalid_decision"}, status=400)
     waiting, _log, user = await _noticeboard(request)
     m = next((w for w in waiting if w["id"] == mid), None)
@@ -1231,6 +1234,8 @@ async def handle_noticeboard_answer(request: web.Request) -> web.Response:
     person = user["display_name"] or user["username"]
     if decision == "accepted" and m["kind"] == "question" and not text:
         return web.json_response({"error": "answer_required", "message": "Type the answer to send."}, status=400)
+    if decision == "replied" and not text:
+        return web.json_response({"error": "answer_required", "message": "Type the reply to send."}, status=400)
     auth_db.write_audit_log(user["id"], "noticeboard_answer", target_type="noticeboard_message",
                             target_id=str(mid), metadata={"decision": decision, "agent": m["to"]},
                             ip_address=request.remote)
