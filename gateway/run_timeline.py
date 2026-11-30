@@ -12,8 +12,8 @@ below never lets a word of a message out of the agent's volume:
 - it runs in a short-lived helper container (no network, the agent's home volume mounted read-only), like
   gateway/agent_stats.py;
 - from hermes's ``state.db`` it selects, per message, only the role, the time, *whether* it has text, how many tool
-  calls it asked for and, for each, the tool in words from :data:`TOOL_WORDS` (the name of a tool it does not know is
-  "a tool"; never what it was asked or answered), its finish reason (one of a few known words) and *whether* it says
+  calls it asked for and, for each, the tool in words from :data:`TOOL_WORDS` (a tool it does not know is spelled out
+  from its own name, "todo_write" as "todo write"; never what it was asked or answered), its finish reason (one of a few known words) and *whether* it says
   the AI computer was off;
   from a session only its id, where it came from and the Matrix name of who it is with (to decide who may see it);
 - from ``cron/executions.db`` each run's job, status and times, and *whether* its error was the AI computer being off;
@@ -39,7 +39,8 @@ FINISH_WORDS = ("stop", "length", "tool_calls", "content_filter", "error", "inco
 NOTICEBOARD_JOBS = ("noticeboard-check", "noticeboard-urgent")
 OUTCOMES = ("done", "failed", "queued", "stopped", "missed", "working")
 # Tools in words, for "Used: …" (exact names, then the start of an MCP server's tools: hermes names them mcp_<server>_<tool>).
-# Anything else is "a tool": its name could say what it was for (a skill or a server someone added).
+# Anything else is spelled out in words from its own name (30 Nov: "a tool" said nothing): "todo_write" -> "todo write",
+# "mcp_weather_get_forecast" -> "weather: get forecast". Names are shown only on the viewer's own runs.
 TOOL_WORDS = {
     "web_search": "web search", "x_search": "web search", "web_extract": "web pages", "browser_exec": "browser",
     "browser_cdp": "browser", "browser_dialog": "browser", "browser_vault": "browser", "terminal": "commands",
@@ -69,7 +70,16 @@ WORDS, PREFIXES, OTHER = json.loads(sys.argv[2]) if len(sys.argv) > 2 else ({}, 
 def word(name):
     name = str(name or "")
     if name in WORDS: return WORDS[name]
-    return next((w for p, w in PREFIXES.items() if name.startswith(p)), OTHER)
+    known = next((w for p, w in PREFIXES.items() if name.startswith(p)), None)
+    if known: return known
+    return spell(name) or OTHER
+def spell(name):
+    # A tool's own name in words: letters, digits and separators only, short; an MCP tool as "server: what".
+    n = "".join(ch for ch in name.lower() if ch.isalnum() or ch in "_-.")[:48]
+    if n.startswith("mcp_"):
+        server, _, tool = n[4:].partition("_")
+        return (server.replace("-", " ") + (": " + tool.replace("_", " ").replace("-", " ") if tool else "")).strip()[:40]
+    return " ".join(n.replace("-", "_").replace(".", "_").split("_")).strip()[:40]
 OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")
 FINISH = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
 def at(s):

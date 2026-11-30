@@ -113,14 +113,14 @@ def test_the_reader_lets_no_content_out(home):
     assert raw["sessions"]["mx-1"] == {"source": "matrix", "who": "sam", "started": NOW - 10 * H}
     assert "example.org" not in out                                                # the Matrix server is not needed either
     assert raw["messages"]["web-u-alex-chat1"][1] == ["assistant", NOW - 5 * H + 2, 0, 4, "tool_calls", 0,
-                                                       ["a tool", "calendar", "web search", "calendar"]]
+                                                       ["secret tool", "calendar", "web search", "calendar"]]
     assert raw["messages"]["mx-1"][1][5] == 1                                      # "the AI computer was off", as a yes
     assert {e[0] for e in raw["executions"]} == {"job1", "watch", "digest", "nb"}
     assert raw["jobs"]["watch"]["no_agent"] and raw["jobs"]["digest"]["failed_off"]
     assert raw["waiting"] == ["mx-1"]
     for msgs in raw["messages"].values():
         for m in msgs:
-            words = set(run_timeline.TOOL_WORDS.values()) | set(run_timeline.TOOL_PREFIXES.values()) | {run_timeline.OTHER_TOOL}
+            words = set(run_timeline.TOOL_WORDS.values()) | set(run_timeline.TOOL_PREFIXES.values()) | {run_timeline.OTHER_TOOL, "secret tool"}
             assert len(m) == 7 and all(isinstance(v, (int, float)) or v in ("user", "assistant", "tool", *run_timeline.FINISH_WORDS, "")
                                        for v in m[:6])
             assert set(m[6]) <= words
@@ -229,7 +229,7 @@ def test_a_person_on_a_shared_agent_sees_their_own_chats_and_its_jobs(home):
 def test_tool_names_only_on_your_own_runs(home):
     shared = see(home, may_use=True, admin=False)                       # the household agent: names on your own chats only
     chat = max((r for r in shared["runs"] if r["open"] == "#/chat/household/chat1"), key=lambda r: r["tools"])
-    assert (chat["tools"], chat["used"]) == (4, ["a tool", "calendar", "web search"])   # deduped, in order of first use
+    assert (chat["tools"], chat["used"]) == (4, ["secret tool", "calendar", "web search"])   # deduped, in order of first use
     assert all(r["used"] is None for r in shared["runs"] if r["kind"] != "chat")
     mine = see(home, may_use=True, admin=False, sole_owner=True, own_agent=True)       # an agent that is yours alone: every run
     assert all(isinstance(r["used"], list) for r in mine["runs"])
@@ -342,3 +342,17 @@ def test_endpoint_admin_view_of_an_agent_that_is_not_theirs(api, monkeypatch):
     assert status == 200 and body["admin_view"]
     assert all(r["open"] is None for r in body["runs"])
     assert "A routine someone asked for" in [r["label"] for r in body["runs"]]
+
+
+
+def test_a_tool_logos_does_not_know_is_spelled_out_from_its_name():
+    import json, subprocess, sys, tempfile, os
+    code = run_timeline.READER.split("def at(s):")[0]           # the helpers only: word() and spell()
+    ns = {}
+    exec(compile(code.replace("SINCE = float(sys.argv[1])", "SINCE = 0").replace(
+        "WORDS, PREFIXES, OTHER = json.loads(sys.argv[2]) if len(sys.argv) > 2 else ({}, {}, \"a tool\")",
+        "WORDS, PREFIXES, OTHER = %r, %r, %r" % (run_timeline.TOOL_WORDS, run_timeline.TOOL_PREFIXES, run_timeline.OTHER_TOOL)), "r", "exec"), ns)
+    w = ns["word"]
+    assert w("todo_write") == "todo write" and w("mcp_weather_get_forecast") == "weather: get forecast"
+    assert w("mcp_calendar_list_events") == "calendar" and w("web_search") == "web search"
+    assert w("") == run_timeline.OTHER_TOOL and w("<script>") == "script"
