@@ -209,3 +209,30 @@ def test_the_noticeboard_api_filters_for_the_person(db, as_user, monkeypatch):
             return await (await c.get("/api/v2/noticeboard")).json()
     out = asyncio.run(run())
     assert [m["id"] for m in out["log"]] == [3] and [m["id"] for m in out["waiting"]] == [3]
+
+
+def test_the_noticeboard_log_comes_in_pages_and_still_leaves_out_what_is_off(db, as_user, monkeypatch):
+    as_user("u1", "alex")
+    db.rows["u1"] = {"ui_prefs": json.dumps({"conversations_off": ["fyi"]})}
+    log = [{"id": i, "kind": "fyi" if i % 10 == 0 else "question"} for i in range(120, 0, -1)]   # newest first
+
+    async def board(request):
+        return [], log, {"id": "u1", "username": "alex"}
+    monkeypatch.setattr(d, "_noticeboard", board)
+
+    async def run(q):
+        app = web.Application()
+        app.router.add_get("/api/v2/noticeboard", d.handle_noticeboard)
+        async with TestClient(TestServer(app)) as c:
+            return await (await c.get("/api/v2/noticeboard" + q)).json()
+    first = asyncio.run(run("?limit=50"))
+    ids = [m["id"] for m in first["log"]]
+    assert len(ids) == 50 and ids[0] == 119 and first["more"] is True and all(i % 10 for i in ids)
+    second = asyncio.run(run(f"?before={ids[-1]}&limit=50"))
+    assert second["log"][0]["id"] < ids[-1] and len(second["log"]) == 50 and second["more"] is True
+    last = asyncio.run(run(f"?before={second['log'][-1]['id']}&limit=50"))
+    assert 0 < len(last["log"]) < 50 and last["more"] is False
+    assert len(ids) + len(second["log"]) + len(last["log"]) == 108          # 120 less the 12 switched off
+    everything = asyncio.run(run(""))
+    assert len(everything["log"]) == 108 and "more" not in everything
+    assert asyncio.run(run("?before=abc"))["log"] == everything["log"]       # a bad number: as if not given

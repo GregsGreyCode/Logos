@@ -1913,6 +1913,13 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .nb-more-item[disabled] { color: var(--muted); cursor: default; }
 /* In the phone's top bar it takes no room from the title, which stays centred (its own width and the bar's 10 px gap). */
 .topbar .nb-more { margin-left: -50px; }
+/* A wider screen: ⋯ just left of the first day's heading ("Today"), its menu opening to the right (Greg, 30 Nov). */
+.feed-day-head { display: flex; align-items: center; gap: 6px; }
+.feed-day-head > .nb-more, .feed-days > .nb-more { margin: -6px 0 -6px -10px; }
+.feed-day-head .nb-more-btn, .feed-days > .nb-more .nb-more-btn { width: 32px; height: 32px; font-size: 18px; }
+.feed-day-head .nb-more-list, .feed-days > .nb-more .nb-more-list { left: 0; right: auto; }
+.nb-more { z-index: 45; }
+.nb-log-foot { padding: 8px 0 4px; text-align: center; }
 /* Agent conversations (noticeboard.js logView, Greg 30 Nov): rows fold to one line, as a request on Home. */
 .nb-log-link { font-size: var(--t-sm); margin-left: auto; text-decoration: none; white-space: nowrap; }
 .nb-log { display: flex; flex-direction: column; gap: 12px; }
@@ -1935,13 +1942,13 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .nb-main { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 /* A desktop: Agent conversations in a column right of the notifications (noticeboard.js logColumn, Greg 30 Nov),
    both seen at once; the column scrolls on its own and the link to its page is not needed. */
-.nb-col-title { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+.nb-col-title { margin: 0; }          /* .label, as "Today" and "Needs you" are (Greg, 30 Nov) */
 @media (min-width: 1100px) {
   .notifications.with-log { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(340px, 1fr); column-gap: 40px; align-items: start; align-content: start; }
   .notifications.with-log > .page-band { grid-column: 1 / -1; }
   .notifications.with-log > .nb-main { grid-column: 1; }
   .notifications.with-log > .nb-log-col { grid-column: 2; max-width: 720px; position: sticky; top: 24px;
-    max-height: calc(100dvh - 124px); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 16px 0; }   /* 124: under the title band */
+    height: calc(100dvh - 124px); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 16px 0; }   /* 124: under the title band */
   .notifications.with-log .nb-log-link { display: none; }
   .notifications.with-log .feed-head:has(> .feed-caught[hidden]) { display: none; }
   .nb-log-col .nb-log-row:not(.open) .req-kind { display: none; }     /* who and when on the line, as on a phone */

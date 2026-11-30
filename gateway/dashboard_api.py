@@ -1305,7 +1305,23 @@ async def handle_noticeboard(request: web.Request) -> web.Response:
     from gateway import notify_prefs
     waiting, log, user = await _noticeboard(request)
     prefs = await asyncio.to_thread(prefs_of, user["id"])
-    return web.json_response({"waiting": waiting, "log": notify_prefs.filter_log(log, waiting, prefs)})
+    log = notify_prefs.filter_log(log, waiting, prefs)
+    # A page of the log (Agent conversations, 30 Nov): ?limit=50 for the newest, then ?before=<id>&limit=50 for the
+    # next ones (the log is newest first, by id). Without them, the whole log as before (the Notifications feed).
+    before, limit = _int_arg(request, "before"), _int_arg(request, "limit")
+    if before is None and limit is None:
+        return web.json_response({"waiting": waiting, "log": log})
+    if before is not None:
+        log = [m for m in log if m["id"] < before]
+    limit = max(1, min(limit or 50, 200))
+    return web.json_response({"waiting": waiting, "log": log[:limit], "more": len(log) > limit})
+
+
+def _int_arg(request: web.Request, name: str) -> Optional[int]:
+    try:
+        return int(request.query[name]) if request.query.get(name, "") != "" else None
+    except ValueError:
+        return None
 
 
 def delegation_prompt(m: Mapping[str, Any], person: str) -> str:
