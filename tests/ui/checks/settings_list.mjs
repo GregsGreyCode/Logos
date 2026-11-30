@@ -22,10 +22,10 @@ ok(/^Logos abc1234 · .*\b2026\b/.test(await page.locator('.set-version').textCo
 ok(await page.locator('.set-row', { hasText: 'People' }).isVisible(), 'People, Models and the Advisor are reachable from here on a phone');
 const fits = await page.$$eval('.set-row, .set-profile', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
 ok(fits, 'every row fits the screen');
-await page.locator('.set-row', { hasText: 'Phone alerts' }).tap(); await page.waitForTimeout(1200);
+await page.locator('.set-row', { hasText: 'Notifications' }).tap(); await page.waitForTimeout(1200);
 ok(page.url().endsWith('#/settings/notifications'), 'a row opens its page');
-ok((await page.locator('#screen-name').textContent()) === 'Phone alerts', 'the top bar names it');
-ok(await page.locator('.settings-body h2.label', { hasText: 'Phone alerts' }).count() === 0, 'and no second title under it');
+ok((await page.locator('#screen-name').textContent()) === 'Notifications', 'the top bar names it');
+ok(await page.locator('.settings-body h2.label', { hasText: /^Notifications$/ }).count() === 0, 'and no second title under it');
 await page.locator('.topbar .topbar-back').tap(); await page.waitForTimeout(1200);
 ok(page.url().endsWith('#/settings') && await page.locator('.set-index').count() === 1, 'the back arrow in the top bar goes back to the list');
 await page.close();

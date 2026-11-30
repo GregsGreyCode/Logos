@@ -130,7 +130,8 @@ export async function feed() {
     return { id: `nb:${m.id}`, kind: 'agents', type: 'update', ts: m.ts, title: `${m.from_name} → ${m.to_name}`, text: m.text,
       outcome: label.split(':')[0], tone, link: '#/noticeboard/log' };      // its log (30 Nov)
   });
-  const chats = await unreadFromAgents(agents).catch(() => []);
+  // Settings › Notifications (30 Nov): the server leaves out the kinds switched off; these are read here.
+  const chats = (server.hidden || []).includes('agent_messages') ? [] : await unreadFromAgents(agents).catch(() => []);
   const items = [...advisor, ...chats, ...brainByDay(outages(server.items || [])), ...between].sort((a, b) => b.ts - a.ts)
     .map((i) => ({ ...i, fresh: !read.has(i.id) && (i.unread || i.ts > seen) }));
   return { items, waiting: nb.waiting || [], seen, read };

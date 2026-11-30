@@ -200,6 +200,27 @@ def alerts_private(username: str) -> bool:
         return False
 
 
+def from_agent(notification: Dict[str, Any]) -> bool:
+    """An agent's Matrix account is ``@<name>-agent:<server>``; a person's is not."""
+    return "-agent:" in str(notification.get("sender") or "")
+
+
+async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) -> int:
+    """A phone alert of kind ``group`` (notify_prefs.GROUPS) to each of the person's devices, unless they made
+    that kind quiet or off, or paused alerts. Returns how many were sent; the caller handles errors."""
+    from gateway import notify_prefs
+    store, session = app.get("push_store"), app.get("push_session")
+    if store is None or session is None or not notify_prefs.wants_push(username, group):
+        return 0
+    key, sent = store.vapid_key(), 0
+    for d in store.devices(username):
+        sub = store.get(d["pushkey"])
+        if sub:
+            await send(session, sub, message, key)
+            sent += 1
+    return sent
+
+
 def trusted(remote: Optional[str]) -> bool:
     try:
         ip = ipaddress.ip_address(remote or "")
@@ -302,6 +323,10 @@ async def handle_notify(request: web.Request) -> web.Response:
         return web.json_response({"rejected": []})
     key = store.vapid_key()
     hidden: Dict[str, bool] = {}
+    # Muting by kind (Greg, 30 Nov): an agent's message, or a person's; each person's own choice.
+    from gateway import notify_prefs
+    group = "agent_messages" if from_agent(notification) else "people_messages"
+    wanted: Dict[str, bool] = {}
     said: Optional[str] = None
     ours = [d for d in devices if d.get("app_id") == APP_ID and store.get(str(d.get("pushkey") or ""))]
     if any(not alerts_private(store.get(str(d["pushkey"]))["username"]) for d in ours):
@@ -312,7 +337,7 @@ async def handle_notify(request: web.Request) -> web.Response:
             said = await alert_text.wait_words(kept, str(notification.get("event_id") or ""),
                                                str(notification.get("sender") or ""))
     message = message_for(notification, said=said)
-    if "-agent:" in str(notification.get("sender") or ""):
+    if from_agent(notification):
         logger.info("push: an agent's reply, alert %s", "with its first words" if said else "says New message")
     for d in devices:
         pushkey = str(d.get("pushkey") or "")
@@ -323,6 +348,10 @@ async def handle_notify(request: web.Request) -> web.Response:
             rejected.append(pushkey)
             continue
         who = sub.get("username") or ""
+        if who not in wanted:
+            wanted[who] = notify_prefs.wants_push(who, group)
+        if not wanted[who]:
+            continue                                     # quiet, off or paused in Settings › Notifications
         if who not in hidden:
             hidden[who] = alerts_private(who)
         status = await send(request.app["push_session"], sub, message_for(notification, True) if hidden[who] else message, key)

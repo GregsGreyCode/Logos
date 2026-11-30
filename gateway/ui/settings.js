@@ -20,7 +20,7 @@ import { householdWordsPage, householdWordsSummary } from './household-words.js'
 const SECTIONS = [
   { id: 'appearance', name: 'Look', icon: 'palette', group: 'You' },
   { id: 'home', name: 'Home', icon: 'home', group: 'You' },               // the phone's layout (28 Nov)
-  { id: 'notifications', name: 'Phone alerts', icon: 'bell', group: 'You' },
+  { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
   { id: 'email', name: 'Email', icon: 'mail', group: 'You' },
   { id: 'speaker', name: 'Speaker', icon: 'speaker', group: 'You' },
   { id: 'voice', name: 'Your voice', icon: 'mic', group: 'You' },
@@ -452,7 +452,79 @@ function notifications(state) {
         h('input', { type: 'radio', name: 'alerts', value: v, checked: choice === v,
           onchange: () => { says.textContent = SAYS[v]; say(cNote, setPref('alerts', v)); } }), label))),
     says, cNote);
-  return [h('section', { 'aria-label': 'Phone alerts' }, box), privacy];
+  return [pauseSection(), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, ...kindSections()];
+}
+
+// Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications
+// only) or Off; and per kind of agent conversation, Show or Off. Kept with your login; the server filters.
+const LEVEL = { alert: ['Alert', 'In Notifications and on your phone'], quiet: ['Quiet', 'In Notifications only, no phone alert'],
+  show: ['Show', 'In Notifications'], off: ['Off', 'Not shown'] };
+const CONVO_LEVEL = { show: ['Show', 'In Agent conversations'], off: ['Off', 'Not shown'] };
+function levelPicker(name, label, levels, value, onPick, locked, words = LEVEL) {
+  const all = locked ? [...levels, 'off'] : levels;
+  return h('div', { class: 'appearance-modes notify-levels', role: 'radiogroup', 'aria-label': label, style: `--n:${all.length}` },
+    ...all.map((v) => {
+      const off = locked && v === 'off';
+      return h('label', { class: `appearance-mode${off ? ' off' : ''}`, title: off ? locked : words[v][1] },
+        h('input', { type: 'radio', name, value: v, checked: value === v, disabled: off, onchange: () => onPick(v) }), words[v][0]);
+    }));
+}
+function kindRow(k, name, picker) {
+  return h('div', { class: 'notify-kind', 'data-kind': k.id },
+    h('div', { class: 'who' }, h('strong', {}, k.name), h('span', { class: 'when' }, k.text),
+      ...(k.locked ? [h('span',{ class: 'when notify-locked' }, `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}`)] : [])),
+    picker);
+}
+function kindSections() {
+  const kinds = h('div', { class: 'notify-kinds' }, loading('rows', 4));
+  const convos = h('div', { class: 'notify-kinds' }, loading('rows', 2));
+  const note = savedNote(), cNote = savedNote();
+  getJSON('/api/v2/notifications/settings').then((d) => {
+    const levels = Object.fromEntries((d.groups || []).map((g) => [g.id, g.level]));
+    kinds.replaceChildren(...(d.groups || []).map((g) => kindRow(g, g.name, levelPicker(`notify-${g.id}`, g.name, g.levels, g.level,
+      (v) => { levels[g.id] = v; say(note, setPref('notify_levels', { ...levels })); },
+      g.locked))));
+    const off = new Set((d.conversations || []).filter((c) => c.level === 'off').map((c) => c.id));
+    convos.replaceChildren(...(d.conversations || []).map((c) => kindRow(c, c.name, levelPicker(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
+      (v) => { if (v === 'off') off.add(c.id); else off.delete(c.id); say(cNote, setPref('conversations_off', [...off])); }, null, CONVO_LEVEL))));
+  }).catch(() => { kinds.replaceChildren(h('p', { class: 'none' }, 'These choices could not be loaded just now.')); convos.replaceChildren(); });
+  return [
+    h('section', { 'aria-label': 'Kinds of notification' }, heading('Kinds of notification'),
+      h('p', { class: 'when' }, 'Alert: in Notifications and on your phone. Quiet: in Notifications only. Off: not shown at all.'), kinds, note),
+    h('section', { 'aria-label': 'Agent conversations' }, heading('Agent conversations'),
+      h('p', { class: 'when' }, 'What the agents tell and ask each other. A request waiting on you always shows.'), convos, cNote),
+  ];
+}
+
+// Do not disturb: no phone alerts for an hour, or until tomorrow morning. Safety alerts, and an agent waiting on
+// you, still come through. Kept with your login (notify_mute_until), so every device is quiet.
+const MORNING_HOUR = 7;
+function morning(now = new Date()) {
+  const t = new Date(now); t.setHours(MORNING_HOUR, 0, 0, 0);
+  if (now.getHours() >= 5) t.setDate(t.getDate() + 1);
+  return t.getTime() / 1000;
+}
+function pauseSection() {
+  const box = h('div', { class: 'settings-body-inner' });
+  const note = savedNote();
+  const draw = (until) => {
+    const on = until && until > Date.now() / 1000;
+    if (on) {
+      const d = new Date(until * 1000);
+      const sameDay = d.toDateString() === new Date().toDateString();
+      const when = `${sameDay ? '' : 'tomorrow '}${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      box.replaceChildren(h('p', { class: 'notify-paused' }, `Paused until ${when}. Safety alerts and agents waiting on you still come through.`),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => set(0) }, 'Resume now')));
+    } else {
+      box.replaceChildren(h('p', { class: 'when' }, 'No phone alerts for a while. Everything still shows in Notifications.'),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(Date.now() / 1000) + 3600) }, 'For 1 hour'),
+          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(morning())) }, 'Until tomorrow morning')));
+    }
+  };
+  const set = (until) => { draw(until); say(note, setPref('notify_mute_until', until)); };
+  draw(Number(getPref('notify_mute_until', 0)) || 0);
+  return h('section', { 'aria-label': 'Pause phone alerts' }, heading('Pause phone alerts'), box, note);
 }
 
 // F40 Email (Greg, 23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
@@ -1013,7 +1085,7 @@ function statusOf(id, state) {
   if (id === 'home') return v(HOME_SAYS[phoneMode()]);
   if (id === 'matrix') return v(state.me.matrix_id ? (mx.saved() ? 'Connected' : 'Not connected') : '');
   if (id === 'notifications') return push.status().then((st) => (st === 'on'
-    ? v(getPref('alerts', 'who') === 'private' ? 'On · private' : 'On')
+    ? v(Number(getPref('notify_mute_until', 0)) > Date.now() / 1000 ? 'Paused' : getPref('alerts', 'who') === 'private' ? 'On · private' : 'On')
     : st === 'blocked' ? v('Blocked', 'Phone alerts are blocked in this browser') : v(st === 'unsupported' ? '' : 'Off')));
   if (id === 'email') return getJSON('/api/v2/mail').then((d) => {
     const b = d.mailboxes || [];
