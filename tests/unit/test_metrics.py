@@ -34,7 +34,7 @@ def test_only_numbers_are_kept(tmp_path):
     a = activity.Activity(tmp_path)
     a.record("greg", "$secret-looking-event-id")
     saved = (tmp_path / "activity.json").read_text()
-    assert "secret-looking" not in saved and set(json.loads(saved)) == {"days", "totals"}
+    assert "secret-looking" not in saved and set(json.loads(saved)) == {"days", "totals", "stops"}   # stops: times only (S6.6)
 
 
 def test_old_days_are_dropped(tmp_path):

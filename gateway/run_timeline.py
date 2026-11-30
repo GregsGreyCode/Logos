@@ -1,0 +1,351 @@
+"""S6.6 Activity timeline: each agent's recent runs, as times, kinds and outcomes only.
+
+A run is one piece of work: a chat reply, a scheduled job, a noticeboard check, a question to the house speaker.
+For each one the timeline shows when it started, how long it took, what kind of run it was, how it ended (done,
+failed, queued until the AI computer is back, stopped, missed, still working) and how many tools it used.
+
+Greg, 30 Nov: times, kind and outcome only. No message, no prompt, no tool arguments, no tool names: the household
+admin sees every agent's timeline, and must not read anyone's conversations through it. So the reader below never
+lets a word of a message out of the agent's volume:
+
+- it runs in a short-lived helper container (no network, the agent's home volume mounted read-only), like
+  gateway/agent_stats.py;
+- from hermes's ``state.db`` it selects, per message, only the role, the time, *whether* it has text, how many tool
+  calls it asked for, its finish reason (one of a few known words) and *whether* it says the AI computer was off;
+  from a session only its id, where it came from and the Matrix name of who it is with (to decide who may see it);
+- from ``cron/executions.db`` each run's job, status and times, and *whether* its error was the AI computer being off;
+  from ``cron/jobs.json`` each job's name and whether it uses the model; from ``waitlist.json`` which conversations
+  wait for the AI computer, and from ``.rerun_after_outage`` which failed jobs were already run again.
+
+:func:`build` turns that into runs; :func:`view` decides, for one person, which runs they see and what each says.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Mapping, Optional
+
+MAX_DAYS = 7                 # how far back the timeline goes
+CACHE_SECONDS = 60
+WORKING_SECONDS = 15 * 60    # an unanswered turn older than this did not finish (as dashboard_api.ACTIVITY_WINDOW_SECONDS)
+SAME_REQUEST_SECONDS = 120   # messages sent this close together, before any answer, are one request (photos and words)
+MATCH_SECONDS = 180         # a scheduled run and its hermes session start within this of each other
+FINISH_WORDS = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
+NOTICEBOARD_JOBS = ("noticeboard-check", "noticeboard-urgent")
+OUTCOMES = ("done", "failed", "queued", "stopped", "missed", "working")
+
+# The reader. Python in the agent's own image; prints one JSON object. Nothing in it reads a message's content
+# into Python: the SQL turns it into yes/no answers first (tested: tests/unit/test_run_timeline.py).
+READER = r'''
+import json, os, sqlite3, sys
+from datetime import datetime
+H = os.environ.get("HERMES_HOME") or "/opt/data"
+SINCE = float(sys.argv[1])
+OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")
+FINISH = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
+def at(s):
+    try: return datetime.fromisoformat(str(s)).timestamp()
+    except Exception: return 0.0
+def db(name):
+    path = os.path.join(H, name)
+    if not os.path.exists(path): return None
+    # Read-only: the live file (with what is still in its write-ahead log) when SQLite can share it, else as it is on disk.
+    for q in ("mode=ro", "immutable=1"):
+        try:
+            c = sqlite3.connect(f"file:{path}?{q}", uri=True); c.execute("select 1 from sqlite_master limit 1"); return c
+        except sqlite3.Error:
+            pass
+    return None
+def off_sql(col):
+    return "(" + " or ".join(f"instr(coalesce({col}, ''), ?) > 0" for _ in OFF) + ")"
+out = {"sessions": {}, "messages": {}, "executions": [], "jobs": {}, "waiting": [], "rerun": []}
+c = db("state.db")
+if c:
+    for sid, source, uid, started, ended in c.execute(
+            "select id, source, user_id, started_at, ended_at from sessions where id in "
+            "(select distinct session_id from messages where timestamp >= ?)", (SINCE,)):
+        u = str(uid or "")
+        who = u[1:].split(":", 1)[0] if u.startswith("@") and ":" in u else ""
+        out["sessions"][str(sid)] = {"source": str(source or ""), "who": who, "started": float(started or 0)}
+    q = ("select session_id, role, timestamp, trim(coalesce(content, '')) != '', tool_calls, finish_reason, " + off_sql("content") +
+         " from messages where timestamp >= ? and role in ('user', 'assistant', 'tool') order by timestamp, id")
+    for sid, role, ts, has_text, calls, finish, off in c.execute(q, OFF + (SINCE,)):
+        if str(sid) not in out["sessions"]: continue
+        try: n = len(json.loads(calls)) if calls else 0
+        except Exception: n = 0
+        out["messages"].setdefault(str(sid), []).append([role, float(ts), int(bool(has_text)), n, finish if finish in FINISH else "", int(bool(off))])
+e = db(os.path.join("cron", "executions.db"))
+if e:
+    day = datetime.fromtimestamp(SINCE - 86400).strftime("%Y-%m-%d")
+    for jid, status, claimed, started, finished, off in e.execute(
+            "select job_id, status, claimed_at, started_at, finished_at, " + off_sql("error") + " from executions where claimed_at >= ?", OFF + (day,)):
+        t = at(started) or at(claimed)
+        if t >= SINCE:
+            out["executions"].append([str(jid), str(status), t, at(finished), int(bool(off))])
+try:
+    data = json.load(open(os.path.join(H, "cron", "jobs.json")))
+    jobs = data.get("jobs", data) if isinstance(data, dict) else data
+    for j in (jobs.values() if isinstance(jobs, dict) else jobs):
+        f = j.get("last_failure") or {}
+        out["jobs"][str(j.get("id"))] = {"name": str(j.get("name") or ""), "no_agent": bool(j.get("no_agent")),
+            "last_status": str(j.get("last_status") or ""), "failed_at": str(f.get("at") or ""),
+            "failed_off": any(o in str(f.get("detail")) for o in OFF)}
+except Exception:
+    pass
+try: out["waiting"] = sorted(json.load(open(os.path.join(H, "waitlist.json"))))
+except Exception: pass
+try: out["rerun"] = [l.strip() for l in open(os.path.join(H, ".rerun_after_outage")) if l.strip()]
+except Exception: pass
+print(json.dumps(out))
+'''
+
+
+def parse(out: str) -> Optional[dict]:
+    try:
+        d = json.loads(out)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(d, dict):
+        return None
+    for k, empty in (("sessions", {}), ("messages", {}), ("executions", []), ("jobs", {}), ("waiting", []), ("rerun", [])):
+        if not isinstance(d.get(k), type(empty)):
+            d[k] = empty
+    return d
+
+
+# ── which kind of run a hermes session is ─────────────────────────────────────
+
+def session_kind(sid: str, source: str, web_prefix: str = "web-") -> str:
+    """``chat`` | ``noticeboard`` | ``voice`` | ``voice_check`` | ``job`` | ``other``."""
+    if source == "cron" or sid.startswith("cron_"):
+        return "job"
+    if sid.startswith("voice-probe-"):
+        return "voice_check"
+    if sid.startswith("voice-"):
+        return "voice"
+    if sid.startswith(web_prefix):
+        return "noticeboard" if "-noticeboard-" in sid else "chat"
+    if source in ("matrix", "telegram"):
+        return "chat"
+    return "other"
+
+
+def cron_job_of(sid: str) -> str:
+    """``cron_<job id>_<YYYYmmdd>_<HHMMSS>`` -> the job id ("" for anything else)."""
+    if not sid.startswith("cron_"):
+        return ""
+    parts = sid[len("cron_"):].rsplit("_", 2)
+    return parts[0] if len(parts) == 3 else ""
+
+
+def turns(messages: List[list], now: float) -> List[dict]:
+    """One session's messages (``[role, ts, has_text, tool_calls, finish, off]``, oldest first) -> its runs.
+
+    A run starts with the person's message (several in a row are one run: a photo and its words) and takes in the
+    agent's work until the next one. Outcome: ``done`` when it ended with words; ``failed`` (``off``: the AI computer
+    was off) or ``working`` (the newest, still going) when not."""
+    runs: List[dict] = []
+    cur: Optional[dict] = None
+    for role, ts, has_text, calls, finish, off in messages:
+        if role == "user":
+            if cur is not None and not cur["answered"] and ts - cur["end"] <= SAME_REQUEST_SECONDS:
+                cur["end"] = ts
+                cur["off"] = cur["off"] or bool(off)
+                continue                                  # still the same request
+            cur = {"start": ts, "end": ts, "tools": 0, "answered": False, "replied": False, "off": bool(off), "finish": ""}
+            runs.append(cur)
+            continue
+        if cur is None:                                   # the agent spoke first (a reminder delivered later): its own run
+            cur = {"start": ts, "end": ts, "tools": 0, "answered": False, "replied": False, "off": False, "finish": ""}
+            runs.append(cur)
+        cur["end"] = max(cur["end"], ts)
+        cur["off"] = cur["off"] or bool(off)
+        if role == "assistant":
+            cur["answered"] = True
+            cur["tools"] += int(calls or 0)
+            cur["finish"] = finish or cur["finish"]
+            if has_text and not calls:
+                cur["replied"] = True
+    for i, r in enumerate(runs):
+        last = i == len(runs) - 1
+        if r["off"]:
+            r["outcome"], r["why"] = "failed", "ai_off"
+        elif r["replied"]:
+            r["outcome"], r["why"] = "done", ""
+        elif last and now - r["end"] < WORKING_SECONDS:
+            r["outcome"], r["why"] = "working", ""
+        else:
+            r["outcome"], r["why"] = "failed", "no_reply"
+    return runs
+
+
+def _due_rerun() -> Optional[Callable]:
+    """infra/agent-jobs/rerun_after_outage.due: which failed jobs will run again when the AI computer is back."""
+    path = Path(__file__).resolve().parents[1] / "infra" / "agent-jobs" / "rerun_after_outage.py"
+    try:
+        spec = importlib.util.spec_from_file_location("logos_rerun_after_outage", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.due
+    except Exception:
+        return None
+
+
+_due = _due_rerun()
+
+
+def _queued_jobs(jobs: Mapping[str, Mapping[str, Any]], rerun: List[str], now: float) -> set:
+    """Ids of the jobs whose last failure (the AI computer off) will be run again when it is back."""
+    if _due is None:
+        return set()
+    import datetime as dt
+    shaped = [{"id": jid, "name": j.get("name"), "no_agent": j.get("no_agent"), "last_status": j.get("last_status"),
+               "last_failure": {"at": j.get("failed_at"), "detail": "model_server_off" if j.get("failed_off") else ""}}
+              for jid, j in jobs.items() if j.get("failed_at")]
+    try:
+        return {jid for jid, _key in _due(shaped, dt.datetime.fromtimestamp(now).astimezone(), set(rerun))}
+    except Exception:
+        return set()
+
+
+EXEC_OUTCOME = {"completed": "done", "failed": "failed", "unknown": "failed", "cancelled": "stopped", "missed": "missed",
+                "claimed": "working", "running": "working"}
+
+
+def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = None, web_prefix: str = "web-") -> Dict[str, Any]:
+    """The agent's runs, newest first, each ``{start, end, kind, job, sid, source, who, outcome, why, tools}``, and
+    per day the quick checks that did not need the model (``{"YYYY-MM-DD": n}``). ``stops``: when someone pressed
+    Stop on a reply of this agent in the app (gateway/activity.py)."""
+    sessions: Mapping[str, Mapping[str, Any]] = raw.get("sessions") or {}
+    jobs: Mapping[str, Mapping[str, Any]] = raw.get("jobs") or {}
+    waiting = set(raw.get("waiting") or [])
+    runs: List[dict] = []
+    cron_runs: Dict[str, List[dict]] = {}
+    for sid, msgs in (raw.get("messages") or {}).items():
+        s = sessions.get(sid) or {}
+        kind = session_kind(sid, str(s.get("source") or ""), web_prefix)
+        found = turns(msgs, now)
+        for i, r in enumerate(found):
+            r.update(sid=sid, source=str(s.get("source") or ""), who=str(s.get("who") or ""), kind=kind, job="")
+            if kind == "job":
+                r["job"] = cron_job_of(sid)
+                cron_runs.setdefault(r["job"], []).append(r)
+                continue                                  # placed with its scheduled run below
+            if r["outcome"] == "failed" and r["why"] == "ai_off" and i == len(found) - 1 and sid in waiting:
+                r["outcome"] = "queued"
+            if kind in ("chat", "noticeboard", "other") and r["outcome"] in ("failed", "working") and any(
+                    r["start"] - 5 <= t <= max(r["end"], r["start"]) + 120 for t in stops or []):
+                r["outcome"], r["why"] = "stopped", ""
+            runs.append(r)
+    queued = _queued_jobs(jobs, list(raw.get("rerun") or []), now)
+    checks: Dict[str, int] = {}
+    latest_failed: Dict[str, dict] = {}
+    for jid, status, started, finished, off in sorted(raw.get("executions") or [], key=lambda e: e[2]):
+        job = jobs.get(jid) or {}
+        outcome = EXEC_OUTCOME.get(status, "failed")
+        session = None
+        for r in cron_runs.get(jid, []):
+            if not r.get("_used") and abs(r["start"] - started) <= MATCH_SECONDS:
+                session, r["_used"] = r, True
+                break
+        if session is None and outcome == "done":
+            day = time.strftime("%Y-%m-%d", time.localtime(started))
+            checks[day] = checks.get(day, 0) + 1          # a quick check, or a script: nothing worth a row
+            continue
+        run = {"start": started, "end": finished or (session or {}).get("end") or started, "kind": "job", "job": jid,
+               "sid": (session or {}).get("sid", ""), "source": "cron", "who": "", "tools": (session or {}).get("tools", 0),
+               "outcome": outcome, "why": "ai_off" if outcome == "failed" and (off or (session or {}).get("why") == "ai_off") else "",
+               "no_model": bool(job.get("no_agent"))}
+        if outcome == "failed":
+            latest_failed[jid] = run
+        runs.append(run)
+    for r in [r for rs in cron_runs.values() for r in rs if not r.pop("_used", False)]:
+        r["no_model"] = False
+        runs.append(r)                                    # a scheduled session with no run on record (older hermes)
+    for jid, run in latest_failed.items():
+        if jid in queued and run["why"] == "ai_off":
+            run["outcome"] = "queued"
+    for r in runs:
+        r.pop("_used", None)
+        if r["kind"] == "job" and jobs.get(r["job"], {}).get("name") in NOTICEBOARD_JOBS:
+            r["kind"] = "noticeboard"
+    runs.sort(key=lambda r: r["start"], reverse=True)
+    return {"runs": runs, "checks": checks}
+
+
+# ── what one person sees ──────────────────────────────────────────────────────
+
+KIND_WORDS = {"chat": "Chat reply", "noticeboard": "Noticeboard", "voice": "House speaker", "voice_check": "Speaker check",
+              "other": "Asked by Logos", "job": "Scheduled job"}
+
+
+def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str, Any]], may_use: bool,
+         visible: Callable[[Mapping[str, Any]], Optional[str]], chat_id: Callable[[str], Optional[str]],
+         admin: bool, job_label: Callable[[str], str], managed: Callable[[str], bool]) -> Dict[str, Any]:
+    """The runs one person may see, each ``{start, seconds, kind, label, outcome, why, tools, open}``: never content.
+
+    - Someone the agent belongs to sees its scheduled jobs, speaker and Logos runs, and the conversations the
+      Chat screen would show them (:func:`gateway.dashboard_api.visible_conversation`); on a shared agent, only
+      their own.
+    - The household admin sees every run of every agent, still only times, kinds and outcomes; a routine someone
+      asked their agent for is not named to them unless the agent is theirs too (its name may say what it is for).
+    - ``open``: where the run can be opened (its chat), only for a conversation the person may read.
+    """
+    out: List[dict] = []
+    for r in built.get("runs") or []:
+        scheduled = r.get("source") == "cron"
+        conversation = r["kind"] == "chat" or (r["kind"] == "noticeboard" and not scheduled)
+        where = visible({"id": r.get("sid", ""), "source": r.get("source", ""),
+                         "user_id": f"@{r['who']}:x" if r.get("who") else ""}) if may_use and r.get("sid") else None
+        if not admin and not (may_use and (where is not None or not conversation)):
+            continue
+        if scheduled:
+            name = (jobs.get(r.get("job", "")) or {}).get("name") or ""
+            label = job_label(name) if name and (managed(name) or may_use) else "A routine someone asked for"
+        else:
+            label = KIND_WORDS.get(r["kind"], "Run")
+        link = None
+        if where == "web":
+            cid = chat_id(r["sid"])
+            link = f"#/chat/{agent}/{cid}" if cid else None
+        elif where in ("matrix", "telegram"):
+            link = f"#/chat/{agent}"
+        end = r.get("end") or r["start"]
+        out.append({"start": int(r["start"]), "seconds": max(0, int(round(end - r["start"]))) if r["outcome"] != "working" else None,
+                    "kind": r["kind"] if r["kind"] != "voice_check" else "voice", "label": label, "outcome": r["outcome"],
+                    "why": r.get("why") or "", "tools": int(r.get("tools") or 0), "open": link})
+    return {"runs": out, "checks": dict(built.get("checks") or {})}
+
+
+# ── reading, with a short cache ───────────────────────────────────────────────
+
+_cache: Dict[tuple, tuple] = {}
+
+
+def since_for(days: int, now: float) -> float:
+    """Midnight (server time) ``days - 1`` days ago: ``days=1`` is today."""
+    t = time.localtime(now)
+    midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+    return midnight - (max(1, min(MAX_DAYS, days)) - 1) * 86400
+
+
+def read(runtime: Any, agent: str, days: int, now: float = 0.0) -> Optional[dict]:
+    """The reader's answer for this agent, or None (no volume, or it failed). Blocks: run it in a thread."""
+    from gateway import agent_stats
+    now = now or time.time()
+    days = max(1, min(MAX_DAYS, int(days)))
+    key = (agent, days)
+    hit = _cache.get(key)
+    if hit and now - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    try:
+        out = agent_stats._run(runtime, f"logos-home-{agent}", "/opt/data", "/usr/local/bin/python3", agent_stats.AGENT_IMAGE,
+                               ["-c", READER, str(since_for(days, now))])
+        value = parse(out) if out is not None else None
+    except Exception:
+        value = None
+    if value is not None:
+        _cache[key] = (now, value)
+    return value

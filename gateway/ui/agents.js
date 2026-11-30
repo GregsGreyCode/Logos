@@ -46,6 +46,10 @@ export async function agentsView(root, [agentArg, sub]) {
     const { agentSettingsView } = await import('./agent-settings.js');
     return agentSettingsView(root, agentArg);
   }
+  if (agentArg && sub === 'activity') {             // S6.6: its recent runs (activity.js)
+    const { activityView } = await import('./activity.js');
+    return activityView(root, agentArg);
+  }
   let alive = true;
   let data = { agents: [], others: [] };
   root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Routines'), loading('rows', 4)));

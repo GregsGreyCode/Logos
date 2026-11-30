@@ -435,9 +435,9 @@ function groupItems(rows, here) {
 }
 
 // The views of an agent, in the pill on the right (Greg, 21 Nov): it names where you are and opens to the others.
-const LABELS = { chat: 'Chat', brain: 'Brain', about: 'Routines', settings: 'Settings' };
-// Picking another agent keeps you where you are (Greg, 23 Nov): its chat, brain, routines or settings.
-const PLACE = { chat: (n) => `#/chat/${n}`, brain: (n) => `#/brain/${n}`, about: (n) => `#/agents/${n}`, settings: (n) => `#/agents/${n}/settings` };
+const LABELS = { chat: 'Chat', brain: 'Brain', about: 'Routines', activity: 'Activity', settings: 'Settings' };
+// Picking another agent keeps you where you are (Greg, 23 Nov): its chat, brain, routines, activity (S6.6) or settings.
+const PLACE = { chat: (n) => `#/chat/${n}`, brain: (n) => `#/brain/${n}`, about: (n) => `#/agents/${n}`, activity: (n) => `#/agents/${n}/activity`, settings: (n) => `#/agents/${n}/settings` };
 const phone = () => window.matchMedia('(max-width: 599px)').matches;
 
 // One header for every agent screen (UI review, recommendation 6, Greg, 28 Nov: each screen had its own name switch and
@@ -543,7 +543,7 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
       'aria-current': k === active ? 'page' : null, ...extra }, LABELS[k],
       k === 'brain' && phone() ? h('span', { class: 'agent-tab-out', 'aria-hidden': 'true' }, ' ↗') : null);
     menu = h('details', { class: 'agent-menu' },
-      h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Routines or Settings` },
+      h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Routines, Activity or Settings` },
         LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾')),
       h('div', { class: 'agent-menu-list', role: 'menu' },
         item('chat', `#/chat/${agent.name}`),
@@ -552,6 +552,7 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
         phone() ? item('brain', `obsidian://open?vault=${encodeURIComponent(agent.obsidian_vault || `brain-${agent.name}`)}&file=README.md`,
           { title: 'Open this brain in Obsidian' }) : item('brain', `#/brain/${agent.name}`),
         item('about', `#/agents/${agent.name}`),
+        item('activity', `#/agents/${agent.name}/activity`),
         item('settings', `#/agents/${agent.name}/settings`)));
     menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
     const shut = (e) => {

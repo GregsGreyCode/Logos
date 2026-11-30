@@ -25,7 +25,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
     ok(await page.locator('.agent-bar .agent-menu > summary').innerText().then((t) => t.startsWith('Settings')), 'phone: the agent bar says Settings');
     await page.locator('.agent-bar .agent-menu > summary').tap();
     const items = (await page.locator('.agent-bar .agent-menu-list a').allInnerTexts()).map((t) => t.replace(/[↗\s]+$/, ''));
-    ok(items.join('|') === 'Chat|Brain|Routines|Settings', `phone: the menu has Settings (${items})`);
+    ok(items.join('|') === 'Chat|Brain|Routines|Activity|Settings', `phone: the menu has Settings (${items})`);
     await page.locator('.agent-bar .agent-menu > summary').tap();
   }
   // Personality: the text, a count, a preview of what changes.
