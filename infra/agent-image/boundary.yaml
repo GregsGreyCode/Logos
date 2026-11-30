@@ -1,5 +1,23 @@
 # Boundary policy: the most any Logos v2 agent may ever be granted (checked with openshell-prover).
 # Every per-agent policy must be contained in this one. Widen it deliberately, in review.
+#
+# Brought up to date 30 Nov (F13): every destination the live policy.yaml uses, each listed on purpose
+# with its reason. `logos-agent up` proves each agent's rendered policy against this before creating
+# its sandbox, and stops if it is not within (gateway/agent_runtime.py prove()).
+#
+# Addresses are placeholders, as in policy.yaml. `up` fills them in the same way before proving:
+#   192.0.2.1    the Logos machine on the Docker bridge, where all of Logos's own services listen
+#                (and the dashboard's port 8091 follows LOGOS_PORT when that is set)
+#   192.0.2.117  the model server on the LAN, from the agent's model.base_url; left out for an
+#                agent that does not talk to it directly (one behind the model gateway)
+#
+# openshell-prover 0.1.8 cannot model MCP rules, allow_encoded_slash (Matrix) or "any public site".
+# So, for the proof, those endpoints (here and in the policy) become plain host:port, and Logos
+# itself checks that each such rule asks for no more than its rule here (MCP: the methods and
+# tools listed; Matrix: the same preset). The sites people "Always allow"
+# (logos_net_*, docs/network-approvals.md) are proven separately by Logos's own checks (public
+# names only, never an address, a home or tailnet name, the model server or the household's
+# domains); they are not in this file because no fixed list can hold them.
 version: 1
 
 filesystem_policy:
@@ -22,12 +40,10 @@ filesystem_policy:
 landlock:
   compatibility: hard_requirement
 
-# S2.4: deny by default. Only the hermes Python interpreter may connect, and only to these.
+# Deny by default. Only the hermes Python interpreter may connect, and only to these.
 # The interpreter's real path (symlinks are not matched): /opt/hermes/tools/python-<ver>/bin/python3.<n>
 network_policies:
-  lm_studio:                       # local models on the LAN PC (private address, so pinned).
-                                   # 192.0.2.117 is a placeholder: logos-agent rewrites this rule
-                                   # from the agent's model.base_url (set in agents/<name>.local.yaml).
+  lm_studio:                       # the local model server, for an agent not behind the model gateway
     endpoints:
       - host: 192.0.2.117
         port: 1234
@@ -37,7 +53,33 @@ network_policies:
         allowed_ips: [192.0.2.117/32]
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
-  anthropic:                       # Claude, used for nightly consolidation
+
+  model_gateway:                   # the model gateway (docs/model-gateway.md): its inference API only
+    endpoints:
+      - host: 192.0.2.1
+        port: 8089
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: GET, path: "/v1/**"}
+          - allow: {method: POST, path: "/v1/**"}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  model_health:                    # story D2: "is the model server back?", asked of the model guard
+    endpoints:
+      - host: 192.0.2.1
+        port: 8094
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: GET, path: /guard/health}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  anthropic:                       # Claude, for nightly consolidation (granted by a provider profile, not policy.yaml)
     endpoints:
       - host: api.anthropic.com
         port: 443
@@ -46,11 +88,8 @@ network_policies:
         access: read-write
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
-  noticeboard:                     # the only channel to other agents (gateway/noticeboard.py).
-                                   # Inspected as MCP: only the handshake, the tool list and the
-                                   # two tools get through. Placeholder address: logos-agent fills
-                                   # in the real one, and removes both noticeboard rules for
-                                   # agents with no `noticeboard: true`.
+
+  noticeboard:                     # the only channel to other agents (gateway/noticeboard.py): its two tools
     endpoints:
       - host: 192.0.2.1
         port: 8090
@@ -84,8 +123,7 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  voice:                           # voice notes become text at the shared voice service (docs/voice.md).
-                                   # One request only: send a recording, get its words back.
+  voice:                           # voice notes become text at the shared voice service (docs/voice.md)
     endpoints:
       - host: 192.0.2.1
         port: 8093
@@ -97,3 +135,215 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
+  web:                             # the Logos web reader (gateway/web_service.py), which filters what leaves the house
+    endpoints:
+      - host: 192.0.2.1
+        port: 8096
+        protocol: mcp
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        mcp:
+          versions: ["2025-03-26", "2025-06-18", "2025-11-25"]
+        rules:
+          - allow: {method: initialize}
+          - allow: {method: notifications/initialized}
+          - allow: {method: ping}
+          - allow: {method: tools/list}
+          - allow:
+              method: tools/call
+              tool:
+                any: [search_web, add_private_name, weather, file_request, recent_changes, search_docs,
+                      read_doc, list_docs]
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  weather:                         # today's forecast for the morning briefing, from the web reader
+    endpoints:
+      - host: 192.0.2.1
+        port: 8097
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: GET, path: /weather}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  changes:                         # the daily changes (story DC1), from the web reader: read only
+    endpoints:
+      - host: 192.0.2.1
+        port: 8097
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: GET, path: "/changes/**"}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  calendar:                        # the household's calendars, through the Logos calendar service: its six tools
+    endpoints:
+      - host: 192.0.2.1
+        port: 8095
+        protocol: mcp
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        mcp:
+          versions: ["2025-03-26", "2025-06-18", "2025-11-25"]
+        rules:
+          - allow: {method: initialize}
+          - allow: {method: notifications/initialized}
+          - allow: {method: ping}
+          - allow: {method: tools/list}
+          - allow:
+              method: tools/call
+              tool:
+                any: [list_calendars, list_events, add_event, update_event, cancel_event, find_free_time]
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  house:                           # lights, scenes and lists, through the Logos house service (each agent gets its domains' tools)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8098
+        protocol: mcp
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        mcp:
+          versions: ["2025-03-26", "2025-06-18", "2025-11-25"]
+        rules:
+          - allow: {method: initialize}
+          - allow: {method: notifications/initialized}
+          - allow: {method: ping}
+          - allow: {method: tools/list}
+          - allow:
+              method: tools/call
+              tool:
+                any: [list_lights, set_lights, list_scenes, activate_scene,
+                      list_items, add_items, change_item, tick_items, remove_items, create_list,
+                      move_list, delete_list]
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  mail:                            # the person's own email, through the Logos mail service: read tools only
+    endpoints:
+      - host: 192.0.2.1
+        port: 8099
+        protocol: mcp
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        mcp:
+          versions: ["2025-03-26", "2025-06-18", "2025-11-25"]
+        rules:
+          - allow: {method: initialize}
+          - allow: {method: notifications/initialized}
+          - allow: {method: ping}
+          - allow: {method: tools/list}
+          - allow:
+              method: tools/call
+              tool:
+                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread]
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  advisor:                         # questions to Claude, each approved by the person first (gateway/advisor_service.py)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8100
+        protocol: mcp
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        mcp:
+          versions: ["2025-03-26", "2025-06-18", "2025-11-25"]
+        rules:
+          - allow: {method: initialize}
+          - allow: {method: notifications/initialized}
+          - allow: {method: ping}
+          - allow: {method: tools/list}
+          - allow:
+              method: tools/call
+              tool:
+                any: [ask_advisor, advisor_answer, advisor_budget, request_more_budget]
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  homelab_alerts:                  # the homelab's alerts and job notices, read only (gateway/alerts_service.py)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8102
+        protocol: mcp
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        mcp:
+          versions: ["2025-03-26", "2025-06-18", "2025-11-25"]
+        rules:
+          - allow: {method: initialize}
+          - allow: {method: notifications/initialized}
+          - allow: {method: ping}
+          - allow: {method: tools/list}
+          - allow:
+              method: tools/call
+              tool:
+                any: [recent_alerts, alert_history]
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  matrix:                          # the household's own Matrix server, where people talk to their agents
+    endpoints:
+      - host: 192.0.2.1
+        port: 6167
+        protocol: rest
+        enforcement: enforce
+        access: read-write
+        allowed_ips: [192.0.2.1/32]
+        allow_encoded_slash: true  # Matrix IDs in paths (e.g. secret-storage key ids) carry %2F
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  alerts:                          # a reply's words for the person's phone alert (dashboard, one path, POST)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8091
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: POST, path: /api/v2/alert-text}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  speaker_say:                     # saying something on the house speaker (dashboard, one path, POST)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8091
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: POST, path: /api/v2/speaker/say}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  agent_rename:                    # asking its person for a new name (dashboard, one path, POST)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8091
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: POST, path: /api/v2/agent-rename/ask}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
+  models_catalogue:                # hermes's catalogue of AI models, from Logos's copy (dashboard, one path, GET)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8091
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: GET, path: /api/v2/models-dev/api.json}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
