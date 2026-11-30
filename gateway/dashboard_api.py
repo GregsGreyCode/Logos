@@ -331,7 +331,24 @@ async def handle_set_prefs(request: web.Request) -> web.Response:
     read = await asyncio.to_thread(_read_ids, user["id"])
     stored = {**merged, **({"seen_until": seen} if seen else {}), **({"read_ids": read} if read else {})}
     await asyncio.to_thread(auth_db.update_user_settings, user["id"], ui_prefs=json.dumps(stored, sort_keys=True))
+    if "calendar_hidden" in body:
+        # F53: your own agent's morning briefing skips the calendars you switched off; told in the background
+        tasks = request.app.setdefault("calendar_hidden_tasks", set())
+        task = asyncio.create_task(_share_calendar_hidden(request, user["username"], list(body["calendar_hidden"])))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
     return web.json_response(merged)
+
+
+async def _share_calendar_hidden(request: web.Request, username: str, hidden: List[str]) -> None:
+    from gateway import home
+    try:
+        runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+        name = home.calendar_writer(await _visible_agents(request, username), username) if runtime else None
+        if name:
+            await asyncio.to_thread(home.share_hidden, runtime, name, hidden)
+    except Exception as e:                          # the switches are saved; only the briefing misses them
+        logger.info("calendar switches: %s's agent was not told (%s)", username, type(e).__name__)
 
 
 async def handle_set_look(request: web.Request) -> web.Response:

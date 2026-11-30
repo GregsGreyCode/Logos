@@ -38,6 +38,10 @@ Four hermes jobs per agent, installed by `scripts/logos-agent up` (`gateway/agen
   - today's events, from the calendar service's `list_events` (the agent's calendar token).
     Other people's events are passed on marked read only; the model mentions one only when it
     matters ("Robin is out until 21:00").
+  - birthdays (F53), from the birthday tools' marked events: a line on the day and one a week
+    before (a second `list_events` for that day). Calendars the person switched off on the
+    Calendar screen are skipped: Logos writes their switches to `/opt/data/calendar-hidden.json`
+    in their own agent's home whenever they change them.
 - **The message** (`infra/agent-jobs/morning_briefing.md`) is written by the agent's own local
   model. It also adds any reminder the agent set for today.
 - **The fallback** (`infra/agent-jobs/briefing_check.py`) covers a busy or switched-off model

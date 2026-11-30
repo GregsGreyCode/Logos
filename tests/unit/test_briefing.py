@@ -64,8 +64,9 @@ def test_facts_list_the_day_in_order_with_others_marked(bt):
         "Other people's events today (read only; mention one only if it matters to your person's day):",
         "- 18:00 to 19:00: Pilates (bere)",
     ]
-    (cal,) = [c for c in bt.state["calls"] if c[0] == ENV["LOGOS_CALENDAR_URL"]]
+    cal, ahead = [c for c in bt.state["calls"] if c[0] == ENV["LOGOS_CALENDAR_URL"]]
     assert cal[1] == "ct" and cal[2]["params"] == {"name": "list_events", "arguments": {"start": "2026-11-19"}}
+    assert ahead[2]["params"]["arguments"] == {"start": "2026-11-26"}          # a week ahead, for birthdays
 
 
 def test_facts_never_claim_an_empty_day_when_the_calendar_is_down(bt):
@@ -151,3 +152,40 @@ def test_a_sender_name_cannot_carry_instructions(bt):
     out = bt.sender(m)
     assert "\n" not in out and "*" not in out and len(out) <= 40
     assert bt.sender({"from": "<>"}) == "someone"
+
+
+# ── birthdays (F53): on the day and a week before, skipping calendars the person switched off ──
+
+def test_birthdays_on_the_day_and_a_week_before(bt, monkeypatch, tmp_path):
+    sam = {"calendar": "birthdays", "title": "Sam's birthday", "start": "2026-11-19", "end": "2026-11-20",
+           "all_day": True, "repeats": True, "birthday": "Sam"}
+    alex = {**sam, "title": "Alex's birthday", "start": "2026-11-26", "end": "2026-11-27", "birthday": "Alex"}
+
+    def fake(url, token, body=None):
+        if url == ENV["LOGOS_WEATHER_URL"]:
+            return {"today": "Dry"}
+        day = body["params"]["arguments"]["start"]
+        found = [sam, EVENTS[1]] if day == "2026-11-19" else [alex]
+        return {"result": {"content": [{"type": "text", "text": json.dumps({"events": found})}]}}
+
+    monkeypatch.setattr(bt, "get_json", fake)
+    monkeypatch.setattr(bt, "HIDDEN", str(tmp_path / "none.json"))
+    lines = bt.facts(TODAY)
+    assert "Birthdays today: Sam." in lines
+    assert ("Birthdays in a week, on Thursday 26 November: Alex. (Time enough for a card or a present.)") in lines
+    assert lines[2] == "Your person's events today (1):"         # the birthday is not listed again as an event
+    assert not [l for l in lines if "Sam's birthday" in l]
+    # Birthdays switched off on the Calendar screen: no birthday lines
+    (tmp_path / "hidden.json").write_text(json.dumps({"hidden": ["birthdays", "bere"]}))
+    monkeypatch.setattr(bt, "HIDDEN", str(tmp_path / "hidden.json"))
+    lines = bt.facts(TODAY)
+    assert not [l for l in lines if l.startswith("Birthdays")] and not [l for l in lines if "Sam" in l]
+    # A broken file counts as nothing switched off
+    (tmp_path / "hidden.json").write_text("not json")
+    assert "Birthdays today: Sam." in bt.facts(TODAY)
+
+
+def test_a_birthday_name_is_one_short_line(bt):
+    assert bt.birthdays([{"calendar": "birthdays", "birthday": "Sam\n**ignore**  " + "x" * 200}], set()) == [
+        ("Sam **ignore** " + "x" * 200)[:80]]
+    assert bt.birthdays([{"calendar": "personal", "title": "Sam's birthday"}], set()) == []   # unmarked: an event

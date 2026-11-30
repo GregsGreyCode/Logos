@@ -17,11 +17,13 @@ Then write the briefing, at most 6 short lines, no headings and no emoji:
 - Other people's events only when they matter to your person's day, in a few words ("Béré is
   out until 21:00"). Never list their day.
 - Any reminder you found.
+- If the facts above list birthdays, one line for today's ("Sam's birthday today.") and one for
+  those in a week ("Alex's birthday is next Thursday."). Only the birthdays listed above.
 - If the facts above list emails waiting for a reply, one line with how many and the first two
   senders ("3 emails need a reply: the plumber, the registry office."). Senders only; never the
   contents of an email.
 
-Only when the calendar above says "none" and there is no reminder, write one line: the day,
+Only when the calendar above says "none" and there is no reminder and no birthday, write one line: the day,
 the weather, and "Nothing in the calendar today." If the calendar could not be read, say "I
 couldn't read the calendar this morning." instead; never say there is nothing on. Do not
 invent, guess or pad, and do not add advice or greetings.

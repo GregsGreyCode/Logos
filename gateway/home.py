@@ -177,6 +177,19 @@ def calendar_writer(agents: Mapping[str, Mapping[str, Any]], username: str) -> O
     return None
 
 
+HIDDEN_FILE = "calendar-hidden.json"     # in the agent's home volume: /opt/data/calendar-hidden.json
+
+
+def share_hidden(runtime: Any, agent: str, hidden: List[str]) -> bool:
+    """Tell a person's own agent which calendars they switched off on the Calendar screen (F53), so its morning
+    briefing skips them too. Never makes a volume the agent does not have yet. True when written."""
+    vol = f"logos-home-{agent}"
+    if runtime.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
+        return False
+    runtime.put(vol, HIDDEN_FILE, json.dumps({"hidden": sorted(set(hidden))}), mode="0644")
+    return True
+
+
 def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, str]:
     """The arguments for one change, checked; raises ValueError in plain words."""
     if action not in CHANGE_TOOLS:

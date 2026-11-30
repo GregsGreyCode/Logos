@@ -427,3 +427,66 @@ def test_calendar_change_endpoint_refuses_without_your_own_agent_and_forgets_wha
     s_none, s_bad, s_good, cache = asyncio.run(run())
     assert (s_none, s_bad, s_good) == (403, 400, 200)
     assert done == [("bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})] and cache == {}
+
+
+def test_calendar_switches_reach_your_own_agent_for_its_briefing(monkeypatch):
+    # F53: saving "calendar_hidden" writes it into your own agent's home, where the briefing reads it
+    import asyncio
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from gateway import dashboard_api as d
+
+    class Db:
+        rows = {}
+
+        def get_user_settings(self, uid):
+            return self.rows.get(uid)
+
+        def update_user_settings(self, uid, **fields):
+            self.rows.setdefault(uid, {}).update(fields)
+    monkeypatch.setattr(d, "auth_db", Db())
+    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "bere", "display_name": "Béré", "role": "user"})
+    mine = {"owners": ["bere"], "definition": {"calendar": {"enabled": True, "person": "bere"}}}
+    shared = {"owners": ["greg", "bere"], "definition": {"calendar": {"enabled": True}}}
+
+    async def visible(request, username):
+        return {"bere": mine, "household": shared}
+    monkeypatch.setattr(d, "_visible_agents", visible)
+    monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: "rt")
+    told = []
+    monkeypatch.setattr(home, "share_hidden", lambda rt, agent, hidden: told.append((rt, agent, hidden)))
+
+    async def run():
+        app = web.Application()
+        app.router.add_put("/api/v2/me/prefs", d.handle_set_prefs)
+        async with TestClient(TestServer(app)) as c:
+            ok = await c.put("/api/v2/me/prefs", json={"calendar_hidden": ["birthdays"]})
+            other = await c.put("/api/v2/me/prefs", json={"panel": "open"})
+            bad = await c.put("/api/v2/me/prefs", json={"calendar_hidden": "birthdays"})
+            await asyncio.gather(*list(app.get("calendar_hidden_tasks", ())))
+            return ok.status, other.status, bad.status
+    assert asyncio.run(run()) == (200, 200, 400)
+    assert told == [("rt", "bere", ["birthdays"])]                 # her own agent, once; never the shared one
+
+
+def test_share_hidden_writes_the_file_but_never_makes_a_volume():
+    import json
+
+    class Runner:
+        def __init__(self, exists):
+            self.exists = exists
+
+        def run(self, argv):
+            return type("P", (), {"returncode": 0 if self.exists else 1})()
+
+    class Rt:
+        def __init__(self, exists):
+            self.runner, self.puts = Runner(exists), []
+
+        def put(self, vol, rel, content, mode="0640"):
+            self.puts.append((vol, rel, json.loads(content), mode))
+    rt = Rt(True)
+    assert home.share_hidden(rt, "bere", ["household", "birthdays", "household"])
+    assert rt.puts == [("logos-home-bere", "calendar-hidden.json", {"hidden": ["birthdays", "household"]}, "0644")]
+    rt = Rt(False)
+    assert not home.share_hidden(rt, "bere", []) and rt.puts == []
