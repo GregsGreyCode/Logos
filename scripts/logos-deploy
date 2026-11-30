@@ -65,6 +65,7 @@ SERVICE = "logos-gateway"
 STATE_DIR = Path.home() / ".logos"
 LOG = STATE_DIR / "deploy.log"
 STATUS = STATE_DIR / "deploy-status.json"
+HISTORY = STATE_DIR / "deploy-history.jsonl"   # one line per finished deploy: the Updates screen's "Recent updates"
 
 #: Changes under these paths affect every agent's sandbox (its config, soul, policy or jobs).
 ALL_AGENT_PATHS = ("souls/", "infra/agent-image/", "infra/brain-template/", "infra/agent-jobs/",
@@ -160,6 +161,15 @@ def write_status(**fields):
     tmp = STATUS.with_suffix(".tmp")
     tmp.write_text(json.dumps(fields))
     tmp.replace(STATUS)
+
+
+def remember(**fields):
+    """Add a finished deploy to HISTORY (never fails a deploy)."""
+    try:
+        with HISTORY.open("a") as f:
+            f.write(json.dumps({k: fields.get(k) for k in ("state", "started", "finished", "before", "after")}) + "\n")
+    except OSError:
+        pass
 
 
 # --- steps --------------------------------------------------------------------------------
@@ -357,9 +367,18 @@ def health(expect_agents, port):
     return ok
 
 
-def deploy(info):
-    """Fast-forward and restart what the plan says. Returns True when everything is healthy."""
+def deploy(info, progress=None):
+    """Fast-forward and restart what the plan says. Returns True when everything is healthy.
+
+    ``progress(i)`` is told when step ``i`` of ``info["steps"]`` starts (``len(steps)``: the health
+    checks), so the Updates screen can tick them off."""
     p, before, after = info["plan"], info["before"], info["after"]
+
+    def at(prefix):
+        i = len(info["steps"]) if prefix is None else next(
+            (k for k, s in enumerate(info["steps"]) if s.startswith(prefix)), None)
+        if progress and i is not None:
+            progress(i)
     # --keep moves v2 to the commit (forwards or back) and leaves untracked files such as
     # agents/*.local.yaml alone; the checkout is clean, so nothing local can be lost.
     for path in info.get("clear", []):
@@ -373,28 +392,35 @@ def deploy(info):
     print(f"Now at {after[:7]} (tagged {tag}).", flush=True)
     rt = runtime()                      # reload: agent_runtime.py itself may have changed
     if p["package"]:
+        at("Reinstall the Python package")
         print("Reinstalling the Python package…", flush=True)
         if subprocess.run(["sh", "-c", "command -v uv"], capture_output=True).returncode == 0:
             sh("uv", "pip", "install", "--python", "venv/bin/python", "-e", ".", capture=False)
         else:
             sh("venv/bin/python", "-m", "pip", "install", "-q", "-e", ".", capture=False)
     if p["image"]:
+        at("Rebuild the agent image")
         for image in images_for(rt, info["running"]) or images_for(rt, rt.defined()):
             print(f"Building {image}…", flush=True)
             sh("docker", "build", "-q", "-t", image, "infra/agent-image", capture=False)
     if p.get("units"):
+        at("Update the installed systemd units")
         changed = install_units()
         if changed:
             sh("systemctl", "--user", "daemon-reload")
         print(f"Systemd units: {', '.join(changed) if changed else 'unchanged'}", flush=True)
     if p["dashboard"]:
+        at("Restart the dashboard")
         print("Restarting the dashboard…", flush=True)
         sh("systemctl", "--user", "restart", SERVICE)
+    at("Update the model gateway")
     print("Services:", flush=True)
     update_services(rt)
+    at("Refresh the agents' copy")
     refresh_models_catalogue()
     failed = []
     for n in p["agents"]:
+        at(f"Recreate agent {n} ")
         print(f"Recreating {n}…", flush=True)
         try:
             if rt.up(n) != 0:
@@ -403,6 +429,7 @@ def deploy(info):
             print(f"  {n}: FAILED: {e}", flush=True); failed.append(n)
     with LOG.open("a") as f:
         f.write(f"{now()} {before[:7]} -> {after[:7]} {'; '.join(info['steps'])}\n")
+    at(None)
     print("\nHealth:", flush=True)
     return health(info["running"], dashboard_port()) and not failed
 
@@ -464,12 +491,14 @@ def main(argv=None):
     base = {"before": info["before"], "after": info["after"], "steps": info["steps"], "started": started}
     write_status(state="running", **base)
     try:
-        ok = deploy(info)
+        ok = deploy(info, progress=lambda i: write_status(state="running", step=i, **base))
     except Exception as e:
         print(f"\nFAILED: {e}", flush=True)
         write_status(state="failed", finished=now(), error=str(e), **base)
+        remember(state="failed", finished=now(), **base)
         return 1
     write_status(state="done" if ok else "problems", finished=now(), **base)
+    remember(state="done" if ok else "problems", finished=now(), **base)
     print("\nUpdated." if ok else f"\nUpdated with problems (see above). Log: {LOG}")
     return 0 if ok else 1
 

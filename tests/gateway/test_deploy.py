@@ -192,3 +192,47 @@ def test_previous_is_where_the_last_deploy_started(deploy, tmp_path, monkeypatch
     log.write_text(f"2026-11-18T10:00:00Z {shas[0][:7]} -> {shas[1][:7]} x\n"
                    f"2026-11-19T10:00:00Z {shas[1][:7]} -> {shas[2][:7]} y\n")
     assert deploy.resolve_target("previous") == shas[1]
+
+
+def test_each_step_is_reported_as_it_starts(deploy, tmp_path, monkeypatch):
+    """The Updates screen ticks the steps off from deploy-status.json's ``step`` (30 Nov)."""
+    class RT:
+        def up(self, n): return 0
+    for name, fake in {"git": lambda *a, **k: "", "runtime": RT, "sh": lambda *a, **k: "",
+                       "update_services": lambda rt: None, "refresh_models_catalogue": lambda: None,
+                       "health": lambda *a: True, "dashboard_port": lambda: 1, "images_for": lambda *a: ["img"],
+                       "install_units": lambda: []}.items():
+        monkeypatch.setattr(deploy, name, fake)
+    monkeypatch.setattr(deploy, "LOG", tmp_path / "deploy.log")
+    p = {"package": False, "image": True, "units": False, "dashboard": True, "agents": ["greg", "household"]}
+    info = {"plan": p, "before": "a" * 40, "after": "b" * 40, "running": ["greg", "household"], "steps": deploy.describe(p)}
+    seen = []
+    assert deploy.deploy(info, progress=seen.append)
+    assert seen == list(range(len(info["steps"]) + 1))      # every step in order, then the health checks
+    assert info["steps"][seen[-2]].startswith("Recreate agent household")
+
+
+def test_history_newest_first_with_the_old_log_as_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(updates, "HISTORY", tmp_path / "h.jsonl")
+    monkeypatch.setattr(updates, "DEPLOY_LOG", tmp_path / "deploy.log")
+    assert updates.read_history() == []
+    (tmp_path / "deploy.log").write_text("2026-11-18T10:00:00Z 1111111 -> 2222222 Restart the dashboard\nnoise\n"
+                                         "2026-11-19T10:00:00Z 2222222 -> 3333333 x\n")
+    h = updates.read_history()
+    assert [r["after"] for r in h] == ["3333333", "2222222"] and h[0]["state"] is None
+    rows = [{"state": "done", "finished": f"2026-11-2{i}T10:00:00Z", "before": str(i), "after": str(i + 1)} for i in range(7)]
+    (tmp_path / "h.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n")
+    h = updates.read_history()
+    assert len(h) == updates.HISTORY_SHOWN and h[0]["after"] == "7" and h[0]["state"] == "done"
+
+
+def test_commit_titles_in_plain_words():
+    plan = updates.with_titles({"commits": [{"sha": "abc1234", "subject": "feat(ui): calmer Updates screen"},
+                                            {"sha": "def5678", "subject": "Lists board"}]})
+    assert [c["title"] for c in plan["commits"]] == ["Calmer Updates screen", "Lists board"]
+
+
+def test_finished_deploys_are_remembered(deploy, tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "HISTORY", tmp_path / "h.jsonl")
+    deploy.remember(state="done", started="s", finished="f", before="a", after="b", steps=["x"])
+    assert json.loads((tmp_path / "h.jsonl").read_text()) == {"state": "done", "started": "s", "finished": "f", "before": "a", "after": "b"}

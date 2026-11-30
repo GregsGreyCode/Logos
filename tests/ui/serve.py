@@ -199,7 +199,47 @@ def _timeline(agent, display, admin_view=False, days=2):
             'daily': {key(n): {'messages': 7 if n == 0 else 4 + n % 5} for n in range(2 * days)},
             'model': {key(n): {'off_min': 95.0 if n % 6 == 0 else 0.0, 'served': 40, 'waited': 6, 'wait_s': 40.0 * (3 + n % 4), 'wait_max': 30.0 + n} for n in range(2 * days)}}
 TIMELINES = {'greg': ("Greg's agent", False), 'household': ('Household agent', False), 'bere': ("Béré's agent", True)}
+# Settings › Updates (30 Nov): one answer per state, chosen with GET /__updates/<state> (checks/updates_screen.mjs);
+# "current" (up to date, the last update done) by default. Times in all three shapes the screen has to read: epoch
+# seconds (the old fixture, shown as 21 Jan 1970 until 30 Nov), ISO (what logos-deploy writes) and epoch ms.
+_now = datetime.datetime.now(datetime.timezone.utc)
+_iso = lambda **kw: (_now - datetime.timedelta(**kw)).strftime('%Y-%m-%dT%H:%M:%SZ')
+_OUT = ['Updating 1111111..2222222', 'Now at 2222222 (tagged deploy-20261130-213500).', 'Restarting the dashboard…', 'Services:',
+        '  Model gateway: unchanged', 'Recreating household…'] + [f'  step {i}: a long line of output that wraps on a phone, /home/user/logos/gateway/ui/app.js and more' for i in range(40)]
+_STEPS = ['Restart the dashboard (a few seconds)', 'Update the model gateway, noticeboard, voice, calendar, web reader and house service where they changed',
+          "Refresh the agents' copy of the models.dev catalogue", 'Recreate agent household (about a minute without replies)']
+_HIST = [{'state': 'done', 'finished': _iso(hours=3), 'before': '1111111aaaa', 'after': '2222222bbbb'},
+         {'state': 'problems', 'finished': _iso(days=1, hours=2), 'before': '0000000cccc', 'after': '1111111aaaa'},
+         {'state': None, 'finished': _iso(days=4), 'before': '9999999dddd', 'after': '0000000cccc'}]
+_COMMITS = [{'sha': f'{i:07x}', 'subject': s, 'title': s.split(': ', 1)[-1][:1].upper() + s.split(': ', 1)[-1][1:]} for i, s in enumerate([
+    'feat(ui): a calmer Updates screen', 'Lists board: drag a list to reorder it', 'fix: calendar colours in Paper & ink',
+    'Phone tabs: the Lists tab fills in when lit', 'chore(deps): update example/image docker tag to v1.2.3', 'Home › Lights: brightness in steps of ten',
+    'Agents: say when the AI computer is off', 'Notifications: mute a kind for a day', 'Settings: search finds Email too',
+    'Calendar: a birthday shows the age', 'Speaker: a quieter voice at night', 'Chat: reply to a photo'], start=0xa1b2c3)]
+UPDATES = {
+  'current': {'running': False, 'output': ['Updating 5f20924..2a84892', 'Restarting the dashboard…', 'Updated.'], 'history': _HIST,
+              'status': {'state': 'done', 'before': '1111111aaaa', 'after': '2222222bbbb', 'started': int(_now.timestamp()) - 3 * 3600 - 300,
+                         'finished': int(_now.timestamp()) - 3 * 3600},
+              'plan': {'before': '2222222bbbb', 'after': '2222222bbbb', 'commits': [], 'changed': 0, 'plan': {}, 'steps': [], 'running': ['household']}},
+  'waiting': {'running': False, 'output': _OUT, 'history': _HIST,
+              'status': {'state': 'done', 'before': '1111111aaaa', 'after': '2222222bbbb', 'started': _iso(hours=3, minutes=5), 'finished': int(_now.timestamp() * 1000) - 3 * 3600 * 1000},
+              'plan': {'before': '2222222bbbb', 'after': '3333333cccc', 'commits': _COMMITS, 'changed': 14,
+                       'plan': {'package': False, 'image': True, 'units': False, 'dashboard': True, 'agents': ['greg', 'household']},
+                       'steps': _STEPS, 'running': ['greg', 'household'], 'keep': {}, 'clear': []}},
+  'running': {'running': True, 'output': _OUT[:5], 'history': _HIST,
+              'status': {'state': 'running', 'before': '2222222bbbb', 'after': '3333333cccc', 'started': _iso(minutes=1), 'steps': _STEPS, 'step': 1}},
+  'done': {'running': False, 'output': _OUT + ['', 'Health:', '  dashboard: OK', '  household: Ready', '', 'Updated.'], 'history': [
+              {'state': 'done', 'finished': _iso(minutes=2), 'before': '2222222bbbb', 'after': '3333333cccc'}] + _HIST,
+           'status': {'state': 'done', 'before': '2222222bbbb', 'after': '3333333cccc', 'started': _iso(minutes=4), 'finished': _iso(minutes=2), 'steps': _STEPS},
+           'plan': {'before': '3333333cccc', 'after': '3333333cccc', 'commits': [], 'changed': 0, 'plan': {}, 'steps': [], 'running': ['household']}},
+  'problems': {'running': False, 'output': _OUT + ['', 'Health:', '  dashboard: OK', '  household: Starting', '', 'Updated with problems (see above).'], 'history': [
+              {'state': 'problems', 'finished': _iso(minutes=2), 'before': '2222222bbbb', 'after': '3333333cccc'}] + _HIST,
+           'status': {'state': 'problems', 'before': '2222222bbbb', 'after': '3333333cccc', 'started': _iso(minutes=4), 'finished': _iso(minutes=2), 'steps': _STEPS},
+           'plan': {'before': '3333333cccc', 'after': '3333333cccc', 'commits': [], 'changed': 0, 'plan': {}, 'steps': [], 'running': ['household']}},
+}
+UPDATES_STATE = ['current']
 EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.path.join(HERE, 'extra.json')) else {}
+EXTRA.pop('/api/v2/updates', None)      # UPDATES above
 # The daily question's next run is always tomorrow at 10:00, whatever day the checks run (a fixed date
 # turned into "next Monday" once it had passed, and the routines check failed).
 for _job in (EXTRA.get('/api/v2/agents/greg/status') or {}).get('jobs', []):
@@ -272,6 +312,11 @@ class H(http.server.BaseHTTPRequestHandler):
             global LISTS
             if 'reset=1' in self.path: LISTS = _lists_start()
             return self.send(200, json.dumps(LISTS).encode(), 'application/json')
+        if p.startswith('/__updates/'): UPDATES_STATE[0] = p.rsplit('/', 1)[1]; return self.send(200, b'{}', 'application/json')
+        if p == '/api/v2/updates':
+            d = dict(UPDATES[UPDATES_STATE[0]])
+            if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
+            return self.send(200, json.dumps(d).encode(), 'application/json')
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')
         m = re.match(r'^/api/v2/agents/(\w+)/timeline$', p)
         if m and m.group(1) in TIMELINES:
@@ -292,6 +337,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/auth/invite/check' and body.get('token') != 'GOODTOKEN': return self.send(410, json.dumps({'error': 'invite_unusable', 'message': 'This invitation link cannot be used.'}).encode(), 'application/json')
         if p.startswith('/api/v2/lists/'):
             code, out = lists_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/api/v2/updates': UPDATES_STATE[0] = 'running'; return self.send(200, b'{"started": true}', 'application/json')
         if p in PEOPLE_POST: code, out = PEOPLE_POST[p]; return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.endswith('/settings/apply'):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Greg's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
