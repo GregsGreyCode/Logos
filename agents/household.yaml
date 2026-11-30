@@ -25,6 +25,8 @@ house:                          # the lights and their scenes, through the house
   exclude: []                   # entity ids it must leave alone, e.g. light.balcony_balcony
 homelab_alerts:                 # the homelab's alerts and the patcher's notices, read only (docs/alerts.md)
   enabled: true
+# No `web:` here on purpose: the household agent never searches the web or reads web pages
+# (19 and 30 Nov). The web reader and its sandbox rule refuse it even if one is added.
 
 model:
   provider: lmstudio

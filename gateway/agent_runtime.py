@@ -70,7 +70,8 @@ MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "n
 # Story DC2: the daily changes. One script under two names (it reads its own name): the day, and
 # on Sundays the week. Each post covers both the agents (Logos) and the home servers (homelab).
 CHANGES_SCRIPTS = ("changes_daily.py", "changes_week.py")
-# What the household agent may call on the web reader: never search_web or add_private_name.
+# What the household agent may call on the web reader: never search_web, read_page (W2, Greg 30 Nov)
+# or add_private_name.
 HOUSEHOLD_READER_TOOLS = ["weather", "file_request", "recent_changes", "search_docs", "read_doc", "list_docs"]
 HOME_TARGET = "/opt/data"
 BRAIN_TARGET = "/opt/data/brain"

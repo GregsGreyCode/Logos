@@ -24,6 +24,11 @@ The homelab docs (story DM1): with ``DOCMOST_READ_ROOTS`` in that same file (pag
 separated: the HomeLab page and Béré's guide) every agent of the reader gets ``search_docs``,
 ``read_doc`` and ``list_docs``, read-only, over those pages and the pages under them.
 
+Reading a page (story W2): the same agents get ``read_page``. The reader fetches the page itself
+(public addresses and web ports only), keeps its readable text for an hour, and has the local
+model answer the agent's question from it, through the model guard (:func:`page_reader`), never
+the model gateway.
+
 The private names the filter refuses come from three places, gathered on every ``up``:
 the people's and agents' own names, the titles of the pages in each brain's ``people/``
 folder, the names the agents added (``add_private_name``, kept in the ``logos-reader-names``
@@ -56,6 +61,7 @@ TOKEN_ENV = "LOGOS_WEB_TOKEN"
 WEATHER_ENV = "LOGOS_WEATHER_URL"
 CHANGES_TOKEN_ENV = "LOGOS_CHANGES_TOKEN"
 CHANGES_ENV = "LOGOS_CHANGES_URL"
+GUARD_PORT = 8094                        # gateway/model_gateway.py: the model guard, in front of the local model server
 DOCMOST_FILE = "docmost"                     # in ~/.config/logos: the reader's own Docmost login and page
 GITHUB_TOKEN_FILE = "github-changes-token"   # in ~/.config/logos; read-only, Logos + homelab-infra only
 # What /changes can report. live_git: the checkout this machine runs, to mark PRs live or not.
@@ -198,13 +204,36 @@ def own_names(agents: Mapping[str, Mapping[str, Any]]) -> List[str]:
     return out
 
 
+def page_reader(agents: Mapping[str, Mapping[str, Any]], bind: str) -> dict:
+    """Story W2: how the reader summarises a page it read. Only ever the local model (the brain stays
+    local): the model guard in front of the house's model server when the agents go through the model
+    gateway, else the model server itself. Never the gateway, which could reach a paid provider.
+    ``never``: the agents that never read pages (the household agent), refused by the reader too."""
+    never = sorted(n for n, a in agents.items() if a.get("role") == "household")
+    for name in sorted(agents):
+        a = agents[name]
+        m = a.get("model") or {}
+        if not uses_web(a) or m.get("provider") != "lmstudio" or not m.get("default"):
+            continue
+        if m.get("gateway"):
+            url = f"http://{bind}:{GUARD_PORT}/v1/chat/completions"
+        elif m.get("base_url"):
+            url = str(m["base_url"]).rstrip("/") + "/chat/completions"
+        else:
+            continue
+        return {"model": str(m["default"]), "model_url": url, "never": never}
+    return {"model": "", "model_url": "", "never": never}
+
+
 def reader_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
                   names: List[str], exact: List[str], place: Optional[dict] = None,
                   changes_tokens: Optional[Mapping[str, str]] = None, docmost: Optional[Mapping[str, str]] = None,
-                  country: str = "") -> dict:
+                  country: str = "", pages: Optional[dict] = None) -> dict:
     config = {"searxng": f"http://{SEARXNG}:8080",
               "agents": {n: {"token": tokens[n]} for n in sorted(agents) if uses_web(agents[n]) and tokens.get(n)},
               "names": sorted(set(names)), "capital_only": sorted(set(exact))}
+    if pages is not None and config["agents"]:
+        config["pages"] = pages
     if place:
         config["weather"] = place
     if country:
@@ -354,7 +383,7 @@ class WebHost:
         names, exact = self.private_names(agents)
         docmost = self.docmost()
         config = json.dumps(reader_config(agents, tokens, names, exact, self.place(), changes_tokens, docmost,
-                                          self.country()),
+                                          self.country(), page_reader(agents, self.bind_address())),
                             indent=1, sort_keys=True, ensure_ascii=False)
         login = "".join(f"{k}={docmost[k]}\n" for k in ("DOCMOST_EMAIL", "DOCMOST_PASSWORD") if docmost.get(k))
         github = self.github_token() if changes_agents else ""
