@@ -82,7 +82,10 @@ INSTRUCTIONS = (
     "Markdown, lists, tables, emoji, links or code. Say numbers and times the way a person "
     "would. If the request needs long work or a long answer, do it, say in one sentence that "
     "the details are in the chat, and keep the spoken part short. If you need something from "
-    "the person to go on, end with one short question. Answer promptly; don't deliberate at length. "
+    "the person to go on, end with one short question. Never end with an offer such as \"anything else?\", "
+    "\"can I help with anything else?\" or \"let me know if...\": the speaker already listens for a moment "
+    "after every answer. When they say they are done (no, that's all, thanks), say a short goodbye with no "
+    "question. Answer promptly; don't deliberate at length. "
     "Your reply is the whole answer: nothing is said after it, so never say you will look something up, "
     "check or come back later; look it up now, with your tools, and say what you found, or say plainly "
     "that you cannot. Speech-to-text mishears names and places: if a word looks wrong (a place that does "
@@ -211,14 +214,35 @@ def expects_reply(text: str) -> bool:
 #: What people say to end a conversation with the speaker (then it stops listening).
 CLOSINGS = re.compile(r"^\W*(no,? )?(thanks|thank you|cheers|that'?s (all|it|everything|fine|great)|"
                       r"no thanks|nothing( else)?|never ?mind|stop|cancel|goodbye|bye|good ?night|ok(ay)?,? thanks|"
+                      r"no|nope|no,? (that'?s|i'?m) (all|it|good|fine|done)|(i'?m|all) (good|done|fine)|that'?ll do|"
                       r"merci|non merci|c'est tout|rien|au revoir|bonne nuit|laisse tomber)\b[\W]*$", re.I)
+
+
+#: Offers of more help at the end of a spoken answer: dropped before speaking, so they never ask again.
+OFFERS = re.compile(r"\s*(is there )?(anything|something) else( (i can|you'?d like|you want|you need)[^.?!]*)?\?\s*$|"
+                    r"\s*(can|may|shall) i (help|do) (you )?(with )?anything else[^.?!]*\?\s*$|"
+                    r"\s*let me know if [^.?!]*[.!]?\s*$|"
+                    r"\s*(autre chose|y a-t-il autre chose|je peux faire autre chose)[^.?!]*\?\s*$", re.I)
+
+
+def drop_offers(said: str) -> str:
+    """Take a trailing "anything else?" off a spoken answer (Greg, 30 Nov: it asked that too often)."""
+    out = str(said or "")
+    for _ in range(2):
+        cut = OFFERS.sub("", out).rstrip()
+        if not cut or cut == out:
+            break
+        out = cut
+    return out or str(said or "")
 
 
 def keep_listening(heard: str, said: str) -> bool:
     """Listen again after an answer (Greg, 28 Nov: Béré could not say "no, Clacton" after Mira heard
     "Clapham"): after every answer, so a person can correct it or go on, unless they have just closed
     the conversation ("thanks", "that's all"). Silence then ends it by itself."""
-    return expects_reply(said) or not CLOSINGS.match(str(heard or "").strip())
+    if CLOSINGS.match(str(heard or "").strip()):
+        return False   # they closed it: a goodbye that ends in a question must not open the mic again
+    return True
 
 
 class Stats:
@@ -337,7 +361,7 @@ async def handle_converse(request: "Any") -> "Any":
     lang = speaker_voice.answer_language(agent, heard)       # a language switched off: the agent's main one
 
     def answer(outcome: str, words: str) -> "web.Response":
-        said = spoken(presence.spoken_part(words)) or FAILED
+        said = drop_offers(spoken(presence.spoken_part(words))) or FAILED
         if lang == "fr":
             said = FRENCH.get(said, said)
         # Read out in this agent's voice (V1.2), marked for Home Assistant's phrase cache (V3.3).

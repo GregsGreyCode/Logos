@@ -122,7 +122,7 @@ def test_the_shipped_agents_have_names():
     greg = yaml.safe_load((REPO / "agents/greg.yaml").read_text())
     home = yaml.safe_load((REPO / "agents/household.yaml").read_text())
     assert greg["speaker_name"] == "Finn" and home["speaker_name"] == "Home"
-    assert {r["phrase"] for r in wake_host.all_phrases({"greg": greg, "household": home})} == {"Hey Finn", "Finn", "Hey Home"}
+    assert {r["phrase"] for r in wake_host.all_phrases({"greg": greg, "household": home})} == {"Hey Finn", "Hey Home"}   # bare "Finn" woke on "fine" (30 Nov)
 
 
 def test_names_file_is_written_only_where_the_wake_words_are_set_up(tmp_path):

@@ -241,5 +241,22 @@ def test_the_speaker_listens_again_after_an_answer_unless_the_person_closed():
     assert vc.keep_listening("Add milk", "Done.")
     for closing in ("Thanks", "thank you!", "That's all", "no thanks", "Never mind.", "OK thanks", "merci", "c'est tout", "Bye"):
         assert not vc.keep_listening(closing, "You're welcome."), closing
-    assert vc.keep_listening("Thanks", "Anything else?")         # a question still waits for the answer
+    assert not vc.keep_listening("Thanks", "Anything else?")  # closed stays closed (30 Nov)         # a question still waits for the answer
     assert "never say you will look something up" in vc.INSTRUCTIONS
+
+
+def test_a_spoken_answer_loses_its_offer_of_more_help():
+    from gateway import voice_converse as vc
+    assert vc.drop_offers("The bins go out on Tuesday. Anything else?") == "The bins go out on Tuesday."
+    assert vc.drop_offers("Done. Is there anything else I can help with?") == "Done."
+    assert vc.drop_offers("Added milk. Let me know if you need more.") == "Added milk."
+    assert vc.drop_offers("C'est mardi. Autre chose ?") == "C'est mardi."
+    assert vc.drop_offers("Which list, shopping or jobs?") == "Which list, shopping or jobs?"   # a real question stays
+    assert vc.drop_offers("Anything else?") == "Anything else?"                                # never empties it
+
+
+def test_a_closed_conversation_stays_closed_even_if_the_goodbye_asks():
+    from gateway import voice_converse as vc
+    for heard in ("no", "nope", "no, that's all", "I'm good", "that'll do", "thanks"):
+        assert vc.keep_listening(heard, "Bye! Anything else?") is False, heard
+    assert vc.keep_listening("what's on tomorrow?", "Nothing is on tomorrow.") is True
