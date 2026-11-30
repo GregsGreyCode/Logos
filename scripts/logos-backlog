@@ -14,6 +14,15 @@ run, on a fresh read, and checks the page did not move before it writes (compare
   scripts/logos-backlog wait-add "Decide whether ..."
   scripts/logos-backlog wait-done "<words>" [--remove]
   scripts/logos-backlog touch "sorted 5 requests (session abc)"
+  scripts/logos-backlog batch <<'EOF'
+  status "<item words>" "In progress"
+  done "<other item>" --note "deployed abc1234"
+  touch "sorted 3 requests"
+  EOF
+      several changes with one login, one read-check-write: all of them or none
+
+Runs in a row reuse one Docmost login for 30 minutes (cookie in ~/.cache/logos/, owner only), and
+Docmost's "too many requests" (429) is waited out.
 
 Every change command takes --dry-run (print the change, write nothing).
 
@@ -25,7 +34,7 @@ DOCMOST_PASSWORD). Before each write the page as it was is saved to ~/.logos/bac
 """
 from __future__ import annotations
 
-import argparse, datetime, difflib, hashlib, os, re, sys
+import argparse, datetime, difflib, hashlib, os, re, shlex, sys, time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -135,8 +144,8 @@ def role_of(name: str) -> str:
 
 
 class Table:
-    """The first table in lines[start:end]. Docmost writes an empty header row and then the real header
-    as the first body row; both shapes are understood."""
+    """The first table in lines[start:end], ordinary markdown or Docmost's shape (an empty header row,
+    then maybe empty rows, then the real header as a body row)."""
 
     def __init__(self, lines: List[str], start: int, end: int, name: str):
         i = start
@@ -148,19 +157,20 @@ class Table:
         while j < end and is_row(lines[j]):
             j += 1
         self.first, self.end = i, j                       # table lines are [first, end)
-        rows = list(range(i, j))
-        header = rows[0]
-        rows = rows[1:]
-        if rows and all(SEPARATOR.match(c) for c in cells_of(lines[rows[0]])):
-            rows = rows[1:]
-        top = rows[0] if rows else j                      # where a row goes to be first under the header
-        if all(c.strip() == "" for c in cells_of(lines[header])) and rows:
-            header, rows = rows[0], rows[1:]              # Docmost: the real header is the first body row
-            top = header + 1
+        rows = [r for r in range(i, j) if not all(SEPARATOR.match(c) for c in cells_of(lines[r]))]
+        filled = [r for r in rows if any(c.strip() for c in cells_of(lines[r]))]
+        if not filled:
+            raise BacklogError(f'"{name}" has an empty table; nothing written.')
+        # Docmost writes an empty header row, the separator, sometimes several empty rows, and only then
+        # the real header: the header is the first row with anything in it. Empty rows are left alone.
+        header = filled[0]
+        top = header + 1                                  # where a row goes to be first under the header
+        while top < j and all(SEPARATOR.match(c) for c in cells_of(lines[top])):
+            top += 1
         self.header_line, self.top = header, top
         self.names = [plain(c) for c in cells_of(lines[header])]
         self.roles = [role_of(n) for n in self.names]
-        self.rows = [r for r in rows if any(c.strip() for c in cells_of(lines[r]))]
+        self.rows = filled[1:]
         self.lines, self.name = lines, name
 
     def col(self, role: str) -> Optional[int]:
@@ -460,9 +470,78 @@ def section_text(text: str, keys: Tuple[str, ...], name: str) -> str:
 
 # ---------------------------------------------------------------- command line
 
+SESSION_TTL = 30 * 60          # a cached Docmost login is reused for 30 minutes
+RETRIES_429 = 5
+SLEEP = time.sleep
+
+
+def session_file(url: str, email: str) -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    tag = hashlib.sha256(f"{url}\n{email}".encode()).hexdigest()[:12]
+    return Path(base) / "logos" / f"docmost-session-{tag}"
+
+
+def make_client(url: str, page: str, email: str, password: str):
+    """The gateway's Docmost client, plus: its login cookie kept on disk (owner only, 30 minutes) so
+    runs in a row log in once, and Docmost's 429 answers waited out (Retry-After, else 2, 4, 8 s)."""
+    import http.cookiejar, urllib.error, urllib.request
+    from gateway.web_service import Docmost
+
+    class CachedDocmost(Docmost):
+        def __init__(self):
+            super().__init__(url, page, email, password)
+            self.path = session_file(url, email)
+            self.jar = http.cookiejar.LWPCookieJar(str(self.path))
+            self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+            self.logins = 0
+            try:
+                st = self.path.stat()
+                if st.st_mode & 0o077 == 0 and st.st_uid == os.getuid() and time.time() - st.st_mtime < SESSION_TTL:
+                    self.jar.load(ignore_discard=True, ignore_expires=True)
+                    self.logged_in = len(self.jar) > 0
+            except (OSError, http.cookiejar.LoadError):
+                self.logged_in = False
+
+        def _post(self, path_, body):
+            for attempt in range(1, RETRIES_429 + 1):
+                try:
+                    out = super()._post(path_, body)
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code != 429 or attempt == RETRIES_429:
+                        if path_ == "/api/auth/login" or e.code in (401, 403):
+                            self.forget()
+                        raise
+                    wait = e.headers.get("Retry-After", "") if e.headers else ""
+                    delay = min(float(wait), 60.0) if wait.strip().isdigit() else 2.0 ** attempt
+                    print(f"Docmost says too many requests; waiting {delay:g} s", file=sys.stderr)
+                    SLEEP(delay)
+            if path_ == "/api/auth/login":
+                self.logins += 1
+                self.save()
+            return out
+
+        def save(self):
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                fd = os.open(str(self.path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                os.close(fd)
+                os.chmod(self.path, 0o600)
+                self.jar.save(ignore_discard=True, ignore_expires=True)
+            except OSError:
+                pass                       # no cache: the next run logs in again
+
+        def forget(self):
+            try:
+                self.path.unlink()
+            except OSError:
+                pass
+
+    return CachedDocmost()
+
+
 def connect():
     from gateway.web_host import config_dir, parse_env
-    from gateway.web_service import Docmost
     path = config_dir(os.environ) / "docmost"
     if not path.exists():
         raise BacklogError(f"no {path}: it holds DOCMOST_URL, DOCMOST_EMAIL, DOCMOST_PASSWORD, DOCMOST_BACKLOG_PAGE.")
@@ -471,7 +550,7 @@ def connect():
     if missing:
         raise BacklogError(f"{path} lacks {', '.join(missing)}.")
     page = cfg["DOCMOST_BACKLOG_PAGE"]
-    return Docmost(cfg["DOCMOST_URL"], page, cfg["DOCMOST_EMAIL"], cfg["DOCMOST_PASSWORD"]), page
+    return make_client(cfg["DOCMOST_URL"], page, cfg["DOCMOST_EMAIL"], cfg["DOCMOST_PASSWORD"]), page
 
 
 def parser() -> argparse.ArgumentParser:
@@ -506,7 +585,42 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("item"), c.add_argument("--remove", action="store_true")
     c = change("touch", 'set the "Last updated" line')
     c.add_argument("note")
+    change("batch", "several changes, one per line on standard input, in one read-check-write")
     return p
+
+
+def edit_batch(lines: List[str]) -> Edit:
+    """Several commands (one per line, shell quoting, # comments) as one edit: all of them or none."""
+    edits = []
+    for n, line in enumerate(lines, 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        try:
+            words = shlex.split(line)
+        except ValueError as e:
+            raise BacklogError(f"line {n}: {e}; nothing written.")
+        if words and words[0] in ("show", "batch"):
+            raise BacklogError(f"line {n}: {words[0]} cannot be in a batch; nothing written.")
+        if "--dry-run" in words:
+            raise BacklogError(f"line {n}: put --dry-run on batch itself; nothing written.")
+        try:
+            a = parser().parse_args(words)
+        except SystemExit:
+            raise BacklogError(f"line {n} is not a command: {line.strip()}; nothing written.")
+        edits.append((n, edit_for(a)))
+    if not edits:
+        raise BacklogError("the batch is empty; nothing written.")
+
+    def run(text: str) -> Tuple[str, str]:
+        done = []
+        for n, edit in edits:
+            try:
+                text, what = edit(text)
+            except BacklogError as e:
+                raise BacklogError(f"line {n}: {e}")
+            done.append(what)
+        return text, "\n".join(done)
+    return run
 
 
 def edit_for(a: argparse.Namespace) -> Edit:
@@ -535,7 +649,8 @@ def main(argv: Optional[List[str]] = None, dm=None, page: str = "", backups: Opt
                     text = section_text(text, keys, name)
             print(text)
             return 0
-        print(apply(dm, page, edit_for(a), backups or Path.home() / ".logos" / "backlog-backups", a.dry_run))
+        edit = edit_batch(sys.stdin.read().splitlines()) if a.cmd == "batch" else edit_for(a)
+        print(apply(dm, page, edit, backups or Path.home() / ".logos" / "backlog-backups", a.dry_run))
         return 0
     except BacklogError as e:
         print(f"logos-backlog: {e}", file=sys.stderr)
