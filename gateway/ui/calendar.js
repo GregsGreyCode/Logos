@@ -654,7 +654,8 @@ export async function calendarView(root, rest, state) {
   };
   document.addEventListener('keydown', onKey);
 
-  const canChange = (e) => !!(data && (data.can_change || []).includes(e.calendar) && !e.read_only && !e.busy && !e.repeats);
+  // A birthday repeats every year but is changed as one (Béré, 30 Nov); any other repeating event only on the phone.
+  const canChange = (e) => !!(data && (data.can_change || []).includes(e.calendar) && !e.read_only && !e.busy && (!e.repeats || (e.birthday && e.calendar === 'birthdays')));
   async function changed(what) {
     forgetWhere('/api/v2/calendar?'); forget('/api/v2/home/coming');
     note.textContent = what;
@@ -682,18 +683,20 @@ export async function calendarView(root, rest, state) {
       h('span', { class: `dot ${p.cls}`, style: `background:${p.colour}`, 'aria-hidden': 'true' }), h('h2', {}, e.busy ? 'Busy' : e.title || '(no title)'));
     // Someone else's calendar needs no saying more than whose it is: it simply has no Change or Cancel.
     const why = e.busy ? `Only the time ${e.who} is busy is shared.`
-      : e.repeats && canChange({ ...e, repeats: false }) ? 'A repeating event: change it on your phone.'
+      : e.repeats && !canChange(e) && canChange({ ...e, repeats: false }) ? 'A repeating event: change it on your phone.'
         : CHANGEABLE_KEYS.includes(e.calendar) && !canChange(e) && !e.repeats ? 'To change it, ask your agent.' : '';
     const msg = h('p', { class: 'when', role: 'status' });
     const btns = [];
     if (canChange(e)) {
       btns.push(h('button', { type: 'button', class: 'btn', onclick: () => { close(); editor(e, null, opener); } }, 'Change'));
+      const bd = !!e.birthday;
       btns.push(h('button', { type: 'button', class: 'btn danger', onclick: async () => {
-        if (!(await ask({ title: 'Cancel this event?', text: `“${e.title}” comes off ${e.calendar === 'personal' ? 'your calendar' : p.owner} for everyone.`, yes: 'Cancel event', danger: true }))) return;
+        if (!(await ask(bd ? { title: 'Remove this birthday?', text: `${e.birthday}'s birthday comes off Birthdays for everyone, every year.`, yes: 'Remove birthday', danger: true }
+          : { title: 'Cancel this event?', text: `“${e.title}” comes off ${e.calendar === 'personal' ? 'your calendar' : p.owner} for everyone.`, yes: 'Cancel event', danger: true }))) return;
         const r = await send('cancel', { id: e.id });
         if (!r.ok) { msg.textContent = r.message; return; }
-        close(); changed(`“${e.title}” is cancelled.`);
-      } }, 'Cancel event'));
+        close(); changed(bd ? `${e.birthday}'s birthday is removed.` : `“${e.title}” is cancelled.`);
+      } }, bd ? 'Remove birthday' : 'Cancel event'));
     }
     if (!e.busy) btns.push(h('button', { type: 'button', class: 'btn quiet', onclick: (ev) => shareEvent(e, msg, ev.currentTarget.parentNode) }, 'Share'));
     if (!canChange(e) && !e.busy && data.agent && !(data.can_change || []).length) {
@@ -716,24 +719,31 @@ export async function calendarView(root, rest, state) {
   // the other people in their household. The calendar service decides which; can_change says.
   function editor(e, onDay, opener) {
     if (!data || data.error) return;
-    const can = (data.can_change || []).filter((k) => k !== 'birthdays');   // birthdays: the agent's birthday tools
-    if (!can.length) {                         // no agent of their own with their calendar: the words go to its chat
+    const all_ = data.can_change || [];
+    if (!all_.length) {                        // no agent of their own with their calendar: the words go to its chat
       if (!data.agent) { note.textContent = 'There is no agent to add it for you.'; return; }
       draftFor(data.agent, `Add an event on ${dayWords(parse(onDay || day))}: `);
       location.hash = `#/chat/${data.agent}`;
       return;
     }
-    const { panel, close } = layer(e ? 'Change event' : 'Add an event', opener || addBtn, h('h2', {}, e ? 'Change event' : 'Add an event'));
+    // A birthday stays a birthday; an event never becomes one (Béré, 30 Nov: birthdays from the Calendar screen).
+    const bday0 = !!(e && e.birthday);
+    const can = e ? all_.filter((k) => (k === 'birthdays') === bday0) : all_;
+    const title0 = bday0 ? e.birthday : e ? e.title : '';
+    const { panel, close } = layer(bday0 ? 'Change birthday' : e ? 'Change event' : 'Add an event', opener || addBtn,
+      h('h2', {}, bday0 ? 'Change birthday' : e ? 'Change event' : 'Add an event'));
     const allDay0 = e ? !!e.all_day : false;
-    const startDay = e ? String(e.start).slice(0, 10) : onDay || day;
+    const md0 = e ? String(e.start).slice(5, 10) : '';
+    const startDay = bday0 ? (e.born ? `${e.born}-${md0}` : String(e.start).slice(0, 10)) : e ? String(e.start).slice(0, 10) : onDay || day;
     const [from0, to0] = defaultTimes(startDay, today);
-    const endDay = e ? (e.all_day ? iso(add(parse(e.end || e.start), e.end ? -1 : 0)) : String(e.end || e.start).slice(0, 10)) : startDay;
+    const endDay = e && !bday0 ? (e.all_day ? iso(add(parse(e.end || e.start), e.end ? -1 : 0)) : String(e.end || e.start).slice(0, 10)) : startDay;
     const f = {
-      title: h('input', { type: 'text', id: 'cal-f-title', maxlength: '200', required: true, value: e ? e.title : '', autocomplete: 'off' }),
-      calendar: h('select', { id: 'cal-f-cal' },
+      title: h('input', { type: 'text', id: 'cal-f-title', maxlength: '200', required: true, value: title0, autocomplete: 'off' }),
+      calendar: h('select', { id: 'cal-f-cal', disabled: can.length < 2 ? true : null },
         can.map((k) => h('option', { value: k, selected: e ? e.calendar === k : k === 'personal' ? true : null },
           ownerOf(k, ((data.calendars || []).find((c) => c.key === k) || {}).name)))),
-      allDay: h('input', { type: 'checkbox', id: 'cal-f-allday', checked: allDay0 ? true : null, disabled: e ? true : null }),
+      allDay: h('input', { type: 'checkbox', id: 'cal-f-allday', checked: allDay0 ? true : null }),
+      noYear: h('input', { type: 'checkbox', id: 'cal-f-noyear', checked: bday0 && !e.born ? true : null }),
       date: h('input', { type: 'date', id: 'cal-f-date', required: true, value: startDay }),
       from: h('input', { type: 'time', id: 'cal-f-from', value: e && !e.all_day ? timeOf(e.start) : from0 }),
       to: h('input', { type: 'time', id: 'cal-f-to', value: e && !e.all_day ? timeOf(e.end) : to0 }),
@@ -741,41 +751,68 @@ export async function calendarView(root, rest, state) {
       location: h('input', { type: 'text', id: 'cal-f-where', maxlength: '300', value: e ? e.location || '' : '', autocomplete: 'off' }),
       notes: h('textarea', { id: 'cal-f-notes', rows: '3', maxlength: '1000' }, e ? e.notes || '' : ''),
     };
+    const titleLabel = h('label', { class: 'field-label', for: 'cal-f-title' }, 'What', f.title);
+    const dayLabel = h('label', { class: 'field-label', for: 'cal-f-date' }, 'Day', f.date);
     const times = h('div', { class: 'cal-form-row' },
       h('label', { class: 'field-label', for: 'cal-f-from' }, 'From', f.from), h('label', { class: 'field-label', for: 'cal-f-to' }, 'To', f.to));
-    const ends = h('label', { class: 'field-label', for: 'cal-f-enddate' }, 'Last day', f.endDate);
-    const sync = () => { times.hidden = f.allDay.checked; ends.hidden = !f.allDay.checked; };
-    f.allDay.addEventListener('change', sync); sync();
+    // The end day, for an all-day event ("Last day") and for a timed one over several days ("Ends on"; Béré, 30 Nov).
+    const endWord = h('span', {}, 'Last day');
+    const ends = h('label', { class: 'field-label', for: 'cal-f-enddate' }, endWord, f.endDate);
+    const allDayRow = h('label', { class: 'cal-check', for: 'cal-f-allday' }, f.allDay, 'All day');
+    const noYearRow = h('label', { class: 'cal-check', for: 'cal-f-noyear' }, f.noYear, 'Year of birth not known');
+    const where = h('label', { class: 'field-label', for: 'cal-f-where' }, 'Where (optional)', f.location);
+    const notes = h('label', { class: 'field-label', for: 'cal-f-notes' }, 'Notes (optional)', f.notes);
+    const isBday = () => f.calendar.value === 'birthdays';
+    const sync = () => {
+      const b = isBday();
+      titleLabel.firstChild.textContent = b ? 'Whose birthday' : 'What';
+      dayLabel.firstChild.textContent = b ? 'Birthday' : 'Day';
+      for (const el of [allDayRow, where, notes]) el.hidden = b;
+      noYearRow.hidden = !b;
+      times.hidden = b || f.allDay.checked;
+      ends.hidden = b;
+      endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
+    };
+    // Switching kind: a timed event starts and ends on its first day unless another end day is picked.
+    f.allDay.addEventListener('change', () => { if (!f.allDay.checked) f.endDate.value = f.date.value; sync(); });
+    f.calendar.addEventListener('change', sync);
+    f.date.addEventListener('change', () => { if (!validDay(f.endDate.value) || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
+    sync();
     const msg = h('p', { class: 'when', role: 'status' });
     const save = h('button', { type: 'submit', class: 'btn' }, e ? 'Save' : 'Add');
     const form = h('form', { class: 'cal-form', onsubmit: async (ev) => {
       ev.preventDefault();
-      const all = f.allDay.checked;
-      if (!f.title.value.trim()) { msg.textContent = 'Give it a title.'; return; }
+      const all = f.allDay.checked, b = isBday();
+      if (!f.title.value.trim()) { msg.textContent = b ? 'Say whose birthday it is.' : 'Give it a title.'; return; }
       if (!validDay(f.date.value)) { msg.textContent = 'Pick a day.'; return; }
-      const payload = { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(),
-        start: all ? f.date.value : `${f.date.value} ${f.from.value || '09:00'}`,
-        end: all ? (validDay(f.endDate.value) && f.endDate.value > f.date.value ? f.endDate.value : f.date.value)
-          : `${f.to.value && f.to.value <= (f.from.value || '') ? iso(add(parse(f.date.value), 1)) : f.date.value} ${f.to.value || f.from.value}` };
-      if (!all && !f.to.value) delete payload.end;
+      let payload;
+      if (b) {
+        payload = { title: f.title.value.trim(), start: f.noYear.checked ? f.date.value.slice(5) : f.date.value };
+      } else {
+        const last = validDay(f.endDate.value) && f.endDate.value > f.date.value ? f.endDate.value : f.date.value;
+        // Timed: a "To" at or before "From" on the same day is the next morning (a late evening out).
+        const toDay = last === f.date.value && f.to.value && f.to.value <= (f.from.value || '') ? iso(add(parse(f.date.value), 1)) : last;
+        payload = { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(),
+          start: all ? f.date.value : `${f.date.value} ${f.from.value || '09:00'}`,
+          end: all ? last : `${toDay} ${f.to.value || f.from.value}` };
+        if (!all && !f.to.value && last === f.date.value) delete payload.end;
+      }
       if (e) { payload.id = e.id; if (f.calendar.value !== e.calendar) payload.calendar = f.calendar.value; } else payload.calendar = f.calendar.value;
       save.disabled = true; msg.textContent = e ? 'Saving…' : 'Adding…';
       const r = await send(e ? 'update' : 'add', payload);
       save.disabled = false;
       if (!r.ok) { msg.textContent = r.message; return; }
       close();
-      day = f.date.value; selected = day;
-      changed(e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`);
+      if (!b) { day = f.date.value; selected = day; }
+      changed(b ? `${payload.title}'s birthday is in Birthdays.`
+        : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`);
     } },
-    h('label', { class: 'field-label', for: 'cal-f-title' }, 'What', f.title),
+    titleLabel,
     h('div', { class: 'cal-form-row' },
       h('label', { class: 'field-label', for: 'cal-f-cal' }, 'Calendar', f.calendar),
-      h('label', { class: 'field-label', for: 'cal-f-date' }, 'Day', f.date)),
-    h('label', { class: 'cal-check', for: 'cal-f-allday' }, f.allDay, 'All day'),
-    times, ends,
-    h('label', { class: 'field-label', for: 'cal-f-where' }, 'Where (optional)', f.location),
-    h('label', { class: 'field-label', for: 'cal-f-notes' }, 'Notes (optional)', f.notes),
-    e ? h('p', { class: 'when' }, 'Whether it is all day stays as it is.') : null,
+      dayLabel),
+    allDayRow, noYearRow,
+    times, ends, where, notes,
     msg, h('div', { class: 'row' }, save));
     panel.append(form);
     focusIfKeyboard(f.title);

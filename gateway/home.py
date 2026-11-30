@@ -192,7 +192,7 @@ def changeable(runtime: Any, username: str, post=None) -> Optional[List[str]]:
     except Exception:
         return []
     return sorted((str(c["name"]) for c in cals.get("calendars") or []
-                   if c.get("access") == "read and change" and c.get("name") != "birthdays"), key=calendar_order)
+                   if c.get("access") == "read and change"), key=calendar_order)
 
 
 HIDDEN_FILE = "calendar-hidden.json"     # in the agent's home volume: /opt/data/calendar-hidden.json
@@ -225,10 +225,32 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, str]:
     return args
 
 
+def birthday_call(action: str, args: Mapping[str, Any]) -> Optional[Tuple[str, Dict[str, str]]]:
+    """The birthday tool and its arguments for a change on the Calendar screen in Birthdays; None for any other
+    calendar. Raises ValueError for an event moved in or out of Birthdays."""
+    key = args.get("calendar") if action == "add" else str(args.get("id", "")).partition("/")[0]
+    target = args.get("calendar") or key
+    if key != "birthdays" and target != "birthdays":
+        return None
+    if key != target:
+        raise ValueError("A birthday stays in Birthdays, and an event cannot become one: add the birthday instead.")
+    if action == "add":
+        return "add_birthday", {"name": args.get("title", ""), "date": args.get("start", "")}
+    if action == "update":
+        out = {"id": args["id"]}
+        if args.get("title"):
+            out["name"] = args["title"]
+        if args.get("start"):
+            out["date"] = args["start"]
+        return "change_birthday", out
+    return "remove_birthday", {"id": args["id"]}
+
+
 def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mapping[str, Any], post=None,
                     username: str = "") -> Dict[str, Any]:
     """Do one change with the person's editor key (else their agent's): what the service answered, or
-    ``{"error", "message"}``."""
+    ``{"error", "message"}``. A change in Birthdays goes through the birthday tools (Béré, 30 Nov): the title is
+    whose birthday it is, the start its date ('YYYY-MM-DD', or 'MM-DD' when the year is not known)."""
     from gateway import calendar_host
     host = calendar_host.CalendarHost(runtime)
     token = host.reader_token(username, calendar_host.EDITOR) if username else ""
@@ -237,7 +259,8 @@ def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mappi
     if not token:
         return {"error": "no_calendar", "message": "Your agent has no calendar."}
     try:
-        return rpc_result((post or _post)(host.service_url(), _call(CHANGE_TOOLS[action], args), token))
+        tool, args = birthday_call(action, args) or (CHANGE_TOOLS[action], args)
+        return rpc_result((post or _post)(host.service_url(), _call(tool, args), token))
     except ValueError as e:                        # the service said no: its words, without "Not done: "
         return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}
     except Exception:

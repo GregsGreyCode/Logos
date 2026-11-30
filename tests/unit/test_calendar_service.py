@@ -34,8 +34,9 @@ class FakeDAV:
         return self.frozen if self.frozen is not None else f"v{self.n}"
 
     def items(self, path, start, end):
+        import urllib.parse
         self.reads.append(path)
-        return [(name, ics) for name, (ics, _) in self.cals[path].items()]
+        return [(urllib.parse.unquote(name), ics) for name, (ics, _) in self.cals[path].items()]   # as CalDAV.items
 
     def _split(self, path):
         cal, name = path.rsplit("/", 1)
@@ -134,6 +135,37 @@ def test_all_day_event_end_is_inclusive(svc):
     assert (added["start"], added["end"], added["all_day"]) == ("2026-12-01", "2026-12-03", True)
     ev = cs.events_in(next(iter(svc.dav.cals["/greg/personal/"].values()))[0])[0]
     assert ev["end"] == dt.date(2026, 12, 4)                          # iCalendar end is exclusive
+
+
+def test_an_event_switches_between_all_day_and_timed(svc):
+    # Béré, 30 Nov: untick "all day" to give it times, or the other way round, without re-adding it.
+    added = svc.add_event("greg", "personal", "Dentist", "2026-12-01")["added"]
+    timed = svc.update_event("greg", added["id"], start="2026-12-01 09:30")["updated"]
+    assert (timed["all_day"], timed["start"], timed["end"]) == (False, "2026-12-01 09:30", "2026-12-01 10:30")
+    longer = svc.update_event("greg", added["id"], start="2026-12-01 09:30", end="2026-12-03 18:00")["updated"]
+    assert longer["end"] == "2026-12-03 18:00"                                   # timed, over several days
+    back = svc.update_event("greg", added["id"], start="2026-12-02", end="2026-12-04")["updated"]
+    assert (back["all_day"], back["start"], back["end"]) == (True, "2026-12-02", "2026-12-04")
+    ev = cs.events_in(next(iter(svc.dav.cals["/greg/personal/"].values()))[0])[0]
+    assert ev["all_day"] and ev["start"] == dt.date(2026, 12, 2) and ev["end"] == dt.date(2026, 12, 5)
+    day = svc.update_event("greg", added["id"], start="2026-12-02 08:00")["updated"]
+    assert day["end"] == "2026-12-02 09:00"                                      # an hour, not its old three days
+    assert [e["all_day"] for e in svc.list_events("greg", "2026-12-02")["events"]] == [False]
+    with pytest.raises(cs.Refused, match="same way"):
+        svc.update_event("greg", added["id"], end="2026-12-05")                  # end alone in the other kind
+
+
+def test_timed_events_may_run_over_several_days(svc):
+    added = svc.add_event("greg", "personal", "Weekend away", "2026-11-21 14:00", "2026-11-23 18:00")["added"]
+    assert (added["start"], added["end"], added["all_day"]) == ("2026-11-21 14:00", "2026-11-23 18:00", False)
+    assert [e["title"] for e in svc.list_events("greg", "2026-11-22")["events"]] == ["Weekend away"]
+
+
+def test_a_birthday_lists_its_year_of_birth_when_known(bsvc):
+    bsvc.add_birthday("greg", "Jo", "1990-11-25")
+    bsvc.add_birthday("greg", "Sam", "11-26")
+    got = {e["birthday"]: e.get("born") for e in bsvc.list_events("greg", "2026-11-24", "2026-11-27")["events"]}
+    assert got == {"Jo": 1990, "Sam": None}
 
 
 def test_household_agent_sees_only_busy_times(svc):

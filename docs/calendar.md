@@ -8,7 +8,7 @@ Personal and household calendars live on our own server, not with Google (decide
 - **Who sees what:**
   - Each person sees their own `personal` calendar.
   - The shared **Household** calendar shows up in both people's accounts, linked in by a symlink.
-  - The household's people see each other's own calendars on their phones, read only (`view-<name>`).
+  - The household's people see and change each other's own calendars on their phones (`view-<name>`, read and change since 30 Nov).
   - Someone outside the household (30 Nov) sees none of the household's calendars, and no one sees theirs: no
     `view-` links either way, no Household, Other or Birthdays, not even busy times through an agent.
 - **History:** every change is committed to git inside the volume (`collections/.git`), with who made it. This is the backup and the undo.
@@ -48,7 +48,8 @@ household agent at all, everyone counts as the household.
 **Birthdays** (F53, 30 Nov) is a third shared calendar, pink, at `/household/birthdays/`, linked
 (as `birthdays`) into the household members' accounts the same way. Agents add, change and remove
 birthdays only with the birthday tools below; `add_event` and moving an event there are refused,
-and the Calendar screen does not change it.
+and on the Calendar screen (30 Nov) choosing Birthdays in Add asks whose birthday, the date and whether the
+year of birth is known, then uses the same tools; a birthday there has Change and Remove birthday.
 
 The Calendar screen can change an event's calendar (yours, Household or Other) in its Change form,
 and every event has **Share**: the phone's share sheet with the event's words and an `.ics` file,
@@ -119,7 +120,8 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 - **Whose it is** is said the same way everywhere (the day's list, Day, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them (30 Nov). The key keeps the plain names.
 - **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
 - **Adding, changing, cancelling:** these use your own editor key (30 Nov): your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
-  - never a repeating event (change those on the phone); Birthdays only through the agents' birthday tools
+  - never a repeating event (change those on the phone), except a birthday, which goes through the birthday tools
+  - "All day" can be ticked or unticked when changing an event; a timed event may end on a later day ("Ends on")
   - The calendar service checks all of this. Changes show in Radicale's history as the service's.
   - Without an editor key yet, changes go through your own agent (yours alone, with `calendar: {person: <you>}`), with its rights.
   - With no such agent, **Add** opens your agent's chat with "Add an event on …:" typed in, ready to finish.

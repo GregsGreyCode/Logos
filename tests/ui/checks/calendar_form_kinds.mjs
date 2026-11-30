@@ -1,0 +1,97 @@
+// The Calendar form (Béré, 30 Nov): an event switches between all-day and timed when changed; a timed event may end
+// on a later day ("Ends on"); birthdays are added, changed and removed from the Calendar screen (Whose birthday,
+// the date, "Year of birth not known"). The fake answers as for a household member who may change Birthdays.
+// Phone and desktop. Honours $PORT.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const next = (d, n = 1) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+
+for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['desktop', { width: 1440, height: 900 }, false]]) {
+  const ctx = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  const sent = [];
+  let today = '';
+  await page.route('**/api/v2/calendar?*', async (r) => {
+    const res = await r.fetch(); const d = await res.json();
+    today = d.today;
+    d.can_change = ['personal', 'household', 'other', 'birthdays'];
+    d.calendars = [...(d.calendars || []), { key: 'birthdays', name: 'Birthdays', busy_only: false }];
+    d.events = [...(d.events || []),
+      { id: 'personal/trip.ics', calendar: 'personal', title: 'Trip day', start: d.today, end: next(d.today), all_day: true },
+      { id: 'birthdays/jo.ics', calendar: 'birthdays', title: "Jo's birthday", start: d.today, end: next(d.today), all_day: true,
+        repeats: true, birthday: 'Jo', born: 1990 }];
+    r.fulfill({ json: d });
+  });
+  for (const a of ['add', 'update', 'cancel']) {
+    await page.route(`**/api/v2/calendar/${a}`, async (r) => { sent.push([a, JSON.parse(r.request().postData() || '{}')]); r.fulfill({ json: { ok: true } }); });
+  }
+  const tap = (loc) => (touch ? loc.tap() : loc.click());
+  await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
+  const close = async () => { await page.locator('.cal-panel .cal-x').first().click(); await page.waitForTimeout(200); };
+
+  // 1. A timed event over several days.
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  ok(await page.isVisible('#cal-f-enddate') && (await page.locator('label[for=cal-f-enddate]').innerText()).startsWith('Ends on'),
+    `${n}: a timed event has "Ends on"`);
+  await page.fill('#cal-f-title', 'Weekend away');
+  await page.fill('#cal-f-from', '14:00'); await page.fill('#cal-f-to', '18:00');
+  await page.fill('#cal-f-enddate', next(today, 2));
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [a1, p1] = sent.at(-1) || [];
+  ok(a1 === 'add' && p1.start === `${today} 14:00` && p1.end === `${next(today, 2)} 18:00`, `${n}: it is sent from ${today} 14:00 to two days later at 18:00 (${JSON.stringify(p1)})`);
+
+  // 2. An all-day event given times.
+  await tap(page.locator('.cal-side .cal-event', { hasText: 'Trip day' }).first()); await page.waitForTimeout(300);
+  await page.locator('.cal-panel button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  ok(!(await page.isDisabled('#cal-f-allday')) && await page.isChecked('#cal-f-allday'), `${n}: "All day" can be unticked when changing`);
+  await page.locator('#cal-f-allday').uncheck(); await page.waitForTimeout(100);
+  ok(await page.isVisible('#cal-f-from') && (await page.inputValue('#cal-f-enddate')) === today, `${n}: times show, ending the same day`);
+  await page.fill('#cal-f-from', '10:00'); await page.fill('#cal-f-to', '11:30');
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [a2, p2] = sent.at(-1) || [];
+  ok(a2 === 'update' && p2.id === 'personal/trip.ics' && p2.start === `${today} 10:00` && p2.end === `${today} 11:30`, `${n}: sent as timed (${JSON.stringify(p2)})`);
+
+  // 3. A birthday added from the Calendar screen.
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  await page.selectOption('#cal-f-cal', 'birthdays'); await page.waitForTimeout(100);
+  ok((await page.locator('label[for=cal-f-title]').innerText()).startsWith('Whose birthday') && !(await page.isVisible('#cal-f-allday'))
+    && !(await page.isVisible('#cal-f-where')) && await page.isVisible('#cal-f-noyear'), `${n}: Birthdays asks whose, the date and whether the year is known`);
+  await page.fill('#cal-f-title', 'Sam'); await page.fill('#cal-f-date', '2026-06-03'); await page.locator('#cal-f-noyear').check();
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [a3, p3] = sent.at(-1) || [];
+  ok(a3 === 'add' && p3.calendar === 'birthdays' && p3.title === 'Sam' && p3.start === '06-03', `${n}: sent as a birthday without a year (${JSON.stringify(p3)})`);
+
+  // 4. A birthday changed and removed.
+  await tap(page.locator('.cal-side .cal-event', { hasText: "Jo's birthday" }).first()); await page.waitForTimeout(300);
+  const dlg = page.locator('.cal-panel');
+  ok(await dlg.locator('button', { hasText: /^Change$/ }).count() === 1 && await dlg.locator('button', { hasText: 'Remove birthday' }).count() === 1
+    && !/change it on your phone/i.test(await dlg.innerText()), `${n}: a birthday has Change and Remove birthday`);
+  await dlg.locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  ok((await page.inputValue('#cal-f-title')) === 'Jo' && (await page.inputValue('#cal-f-date')) === `1990-${today.slice(5)}` && await page.isDisabled('#cal-f-cal')
+    && !(await page.isChecked('#cal-f-noyear')), `${n}: its form has the name, the date of birth and Birthdays only`);
+  await page.fill('#cal-f-title', 'Jo M');
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [a4, p4] = sent.at(-1) || [];
+  ok(a4 === 'update' && p4.id === 'birthdays/jo.ics' && p4.title === 'Jo M' && p4.start === `1990-${today.slice(5)}` && !p4.calendar, `${n}: changed as a birthday (${JSON.stringify(p4)})`);
+  await tap(page.locator('.cal-side .cal-event', { hasText: "Jo's birthday" }).first()); await page.waitForTimeout(300);
+  await page.locator('.cal-panel button', { hasText: 'Remove birthday' }).click(); await page.waitForTimeout(300);
+  const yes = page.locator('button', { hasText: /^Remove birthday$/ }).last();
+  await yes.click(); await page.waitForTimeout(400);
+  ok((sent.at(-1) || [])[0] === 'cancel' && sent.at(-1)[1].id === 'birthdays/jo.ics', `${n}: and removed`);
+
+  // An ordinary event is never offered Birthdays when changed.
+  await tap(page.locator('.cal-side .cal-event', { hasText: 'Trip day' }).first()); await page.waitForTimeout(300);
+  await page.locator('.cal-panel button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.value));
+  ok(!opts.includes('birthdays'), `${n}: changing an event never offers Birthdays (${opts})`);
+  await close();
+  ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
+  await ctx.close();
+}
+await browser.close();

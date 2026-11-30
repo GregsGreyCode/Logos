@@ -33,7 +33,7 @@ def test_server_settings_are_private_and_hashed():
 def test_rights_only_ever_name_the_signed_in_user():
     cp = parse(ch.RIGHTS)
     assert list(cp.sections()) == ["service", "root", "principal", "others", "calendars"]
-    assert cp["others"]["permissions"] == "r"                       # others' calendars: read only
+    assert cp["others"]["permissions"] == "rw"                      # the household's people's: events, not the calendar
     assert cp["root"]["permissions"] == "R"
     # Every rule that grants anything below the top level is scoped to {user}, so no one can
     # reach another person's calendars or the shared one by its real path.

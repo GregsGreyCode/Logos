@@ -19,9 +19,9 @@ Layout of the volume (mounted at /var/lib/radicale)::
 
 Each person sees their own calendars plus the shared Household calendar, which appears under
 their account through the symlink. The household's people also see each other's own calendars,
-read only, linked in as ``view-<name>``; someone outside the household sees no one else's, and
-no one sees theirs. No one can change another person's calendar from a phone (on the
-dashboard's Calendar screen, people in one household may: see :func:`editor_calendars`). Agents get no
+linked in as ``view-<name>``, and may change them, on their phones as on the dashboard's Calendar
+screen (30 Nov; see :func:`editor_calendars`). Someone outside the household sees no one else's,
+and no one sees theirs. Agents get no
 account here: in story C3 they go through a Logos calendar service that checks what each one
 may see.
 
@@ -124,11 +124,12 @@ user: .+
 collection: {user}
 permissions: RW
 
-# The other people's calendars, linked into your account as view-<name>: read only.
+# The other household people's calendars, linked into your account as view-<name>: read and change, as on the
+# dashboard's Calendar screen (Greg, 30 Nov). Only the household's people have these links at all.
 [others]
 user: .+
 collection: {user}/view-[^/]+
-permissions: r
+permissions: rw
 
 # Your own calendars, including the shared Household calendar linked into your account.
 [calendars]
@@ -223,7 +224,7 @@ for name in people:
                 os.symlink(target, f"{home}/{link}")
         elif os.path.islink(f"{home}/{link}"):
             os.remove(f"{home}/{link}")
-    # The household's people see each other's own calendars, read only (the rights file makes view-* read only).
+    # The household's people see and change each other's own calendars (view-*: read and change in the rights file).
     # Anyone outside the household sees none of theirs, and none of theirs is shown to them (Greg, 30 Nov).
     for other in people:
         if other in (name, req["service"]):

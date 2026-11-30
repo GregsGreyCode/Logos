@@ -371,6 +371,30 @@ def test_changes_go_through_your_own_agent_with_your_own_calendar_only():
     assert home.calendar_writer({"x": odd}, "bere") is None                                   # her agent, but Greg's calendar
 
 
+def test_birthdays_on_the_calendar_screen_go_through_the_birthday_tools(monkeypatch):
+    # Béré, 30 Nov: add, change and remove birthdays from the Calendar screen, not only through an agent.
+    from gateway import calendar_host
+    monkeypatch.setattr(calendar_host, "CalendarHost", _CalHost)
+    seen = []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        seen.append((req["params"]["name"], req["params"]["arguments"]))
+        return tool({"ok": True})
+    home.calendar_change(object(), "bere", "add", {"calendar": "birthdays", "title": "Jo", "start": "06-03"}, post=post)
+    home.calendar_change(object(), "bere", "update", {"id": "birthdays/b.ics", "title": "Jo M", "start": "1990-06-04"}, post=post)
+    home.calendar_change(object(), "bere", "cancel", {"id": "birthdays/b.ics"}, post=post)
+    home.calendar_change(object(), "bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"}, post=post)
+    assert seen == [("add_birthday", {"name": "Jo", "date": "06-03"}),
+                    ("change_birthday", {"id": "birthdays/b.ics", "name": "Jo M", "date": "1990-06-04"}),
+                    ("remove_birthday", {"id": "birthdays/b.ics"}),
+                    ("add_event", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})]
+    for args in ({"id": "personal/a.ics", "calendar": "birthdays"}, {"id": "birthdays/b.ics", "calendar": "household"}):
+        out = home.calendar_change(object(), "bere", "update", args, post=post)
+        assert out["error"] == "refused" and "stays in Birthdays" in out["message"]
+    assert len(seen) == 4
+
+
 def test_change_arguments_are_checked_before_anything_is_sent():
     assert home.change_args("add", {"calendar": "household", "title": " Bins ", "start": "2026-11-30", "x": 1}) == \
         {"calendar": "household", "title": "Bins", "start": "2026-11-30"}
@@ -460,7 +484,7 @@ def test_your_own_changes_use_your_editor_key_even_in_someone_elses_calendar(mon
     out = home.calendar_change(object(), "bere", "add", {"calendar": "greg", "title": "Dinner", "start": "2026-12-01 19:00"},
                                post=post, username="bere")
     assert out == {"added": {"id": "greg/n.ics"}} and seen[-1] == ("tok-edit-bere", "add_event")
-    assert home.changeable(object(), "bere", post=post) == ["personal", "greg"]     # yours first; birthdays: the birthday tools
+    assert home.changeable(object(), "bere", post=post) == ["personal", "birthdays", "greg"]     # yours first
     assert home.changeable(object(), "greg", post=post) is None                     # no editor key yet: as before
 
 

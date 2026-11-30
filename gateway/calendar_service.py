@@ -200,7 +200,8 @@ def _fields(ev) -> Dict[str, Any]:
             "repeats": "rrule" in ev.contents or "rdate" in ev.contents or "recurrence-id" in ev.contents,
             "transparent": str(val("transp", "")).upper() == "TRANSPARENT",
             "cancelled": str(val("status", "")).upper() == "CANCELLED",
-            "birthday": str(val("x-logos-birthday", "") or "")}
+            "birthday": str(val("x-logos-birthday", "") or ""),
+            "born": str(val("x-logos-birth-year", "") or "")}
 
 
 def events_in(ics: str) -> List[Dict[str, Any]]:
@@ -525,6 +526,8 @@ class Service:
                     item["read_only"] = True        # someone else's: never change it
                 if ev.get("birthday") and key == BIRTHDAYS:
                     item["birthday"] = ev["birthday"]   # marked by this service: change it with the birthday tools
+                    if ev.get("born", "").isdigit():
+                        item["born"] = int(ev["born"])  # the year of birth, when known
                 events.append(item)
         for key, cal in busy_only.items():
             for start_, end_ in self._busy([ev for p in cal["paths"] for ev in got[p]], a, b, tz):
@@ -607,16 +610,21 @@ class Service:
         old_s, old_e = ev.dtstart.value, (ev.dtend.value if "dtend" in ev.contents else None)
         all_day = not isinstance(old_s, dt.datetime)
         length = (old_e - old_s) if old_e is not None else (dt.timedelta(days=1) if all_day else dt.timedelta(hours=1))
+        switched = False
         if start:
             s, s_day = parse_when(start, tz)
             if s_day != all_day:
-                raise Refused("Keep the event all-day or timed as it is; to switch, cancel it and add a new one.")
+                # Béré, 30 Nov: an all-day event given times, or a timed one made all-day, without re-adding it.
+                # Its old length means nothing in the other kind: one hour, or its own day, unless an end is given.
+                all_day, switched = s_day, True
+                length = dt.timedelta(days=1) if all_day else dt.timedelta(hours=1)
         else:
             s = old_s
         if end:
             e, e_day = parse_when(end, tz)
             if e_day != all_day:
-                raise Refused("Give the end the same way as the start (a date, or a date and time).")
+                raise Refused("Give the end the same way as the start (a date, or a date and time). To switch "
+                              "between all-day and timed, give the start that way too.")
             e = e + dt.timedelta(days=1) if all_day else e
         else:
             e = s + length
@@ -627,11 +635,15 @@ class Service:
             ev.add("dtend")
         for prop, value in ((ev.dtstart, s), (ev.dtend, e)):
             if all_day:
-                prop.value = value
+                prop.value = value.date() if isinstance(value, dt.datetime) else value
+                prop.params.pop("TZID", None)
                 prop.params["VALUE"] = ["DATE"]
             else:
                 prop.params.pop("TZID", None)       # written in UTC from now on
+                prop.params.pop("VALUE", None)
                 prop.value = vutc(as_utc(value, tz))
+        if switched and not all_day:
+            ev.contents.pop("transp", None)         # a timed event is busy again, like one added that way
         if title:
             if "summary" in ev.contents:
                 ev.summary.value = str(title)[:MAX_TEXT]
@@ -836,7 +848,9 @@ TOOLS = [
          "required": ["calendar", "title", "start"]}},
     {"name": "update_event",
      "description": ("Move or rename an event, by the id from list_events. Leave out what stays the same. "
-                     "Moving only the start keeps its length. `calendar` moves it to another calendar you may "
+                     "Moving only the start keeps its length. A start given as a date makes a timed event "
+                     "all-day; a start with a time makes an all-day event timed (one hour unless you give the "
+                     "end). `calendar` moves it to another calendar you may "
                      "change (its id changes). Repeating events cannot be changed here."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string"}, "title": {"type": "string"},

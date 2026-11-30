@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio", "pytest-xdist", "numpy"]   # numpy: the speech-to-text tests (gateway/stt.py runs in its own container)
+dev = ["pytest", "pytest-asyncio", "pytest-xdist", "numpy", "vobject==0.9.9"]   # numpy: the speech-to-text tests (gateway/stt.py runs in its own container); vobject: the calendar service tests, as in the Radicale image
 
 [project.scripts]
 logos = "logos_cli.main:main"
