@@ -19,7 +19,7 @@ const ms = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`);
 const level = (pct) => (pct === null || pct === undefined ? '' : pct >= 95 ? 'bad' : pct >= 85 ? 'warn' : 'fine');
 const uptime = (s) => (s >= 2 * 86400 ? `up ${Math.floor(s / 86400)} days` : s >= 3600 ? `up ${Math.floor(s / 3600)} h` : s ? 'just started' : '');
 
-// Compact: six at most, without the times, and "All 26" to open the rest. Full: every service,
+// Compact: six at most, with their times (Greg, 30 Nov: same row, same space), and "All 26" to open the rest. Full: every service,
 // nothing cut off (Greg, 30 Nov). Sorted the person's way (problems first, fastest, slowest, A to Z),
 // remembered on this device; a service that is down always comes first, so compact never hides one.
 const SERVICE_SORTS = { problems: 'Problems first', fast: 'Fastest', slow: 'Slowest', name: 'A to Z' };
@@ -43,7 +43,7 @@ function services(d, expand, compact, redraw) {
   const row = (i) => h('a', { class: `w-row${i.up ? (i.slow ? ' slow' : '') : ' down'}`, href: i.url, target: '_blank', rel: 'noopener' },
     h('span', { class: 'w-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'w-name' }, i.name),
-    compact && i.up ? null : h('span', { class: 'w-meta', ...(i.up && typeof i.last_ms === 'number'
+    h('span', { class: 'w-meta', ...(i.up && typeof i.last_ms === 'number'
       ? { title: `Average over the last 30 minutes (${i.samples || 1} checks). Latest: ${ms(i.last_ms)}` } : {}) },
       !i.up ? `${i.detail || 'down'}${i.since ? ` · ${ago(i.since)}` : ''}`
       : i.slow ? `slow · ${ms(i.ms)}` : ms(i.ms)));

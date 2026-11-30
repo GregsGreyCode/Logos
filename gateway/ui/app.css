@@ -2640,7 +2640,7 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 /* Wide: newspaper columns, so each list sits right under the one above it (Greg, 30 Nov: on a very wide screen a short
    list had a big gap under it, the height of the tallest list in its grid row). */
 @media (min-width: 820px) {
-  .home-lists-row.full { display: block; columns: 260px; column-gap: 10px; }
+  .home-lists-row.full { display: block; columns: 260px; column-gap: 10px; min-width: 260px; }
   .home-lists-row.full > .home-list-card { break-inside: avoid; margin: 0 0 10px; width: 100%; box-sizing: border-box; }
 }
 .home-list-card.full { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-decoration: none; color: var(--ink); cursor: default; }
