@@ -686,7 +686,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       topics.classList.toggle('more-right', more - topics.scrollLeft > 2);
     };
     topics.addEventListener('scroll', edges, { passive: true });
-    chipsRow.replaceChildren(chip(`${main}/thread/new`, '+ New', isNew, ' add', 'New conversation'), topics, panel);
+    chipsRow.replaceChildren(...[chip(`${main}/thread/new`, '+ New', isNew, ' add', 'New conversation'), topics, panel].filter(Boolean));   // no Chats chip since Chat in the pill does it: never the word "null" (30 Nov)
     requestAnimationFrame(() => {
       const on = topics.querySelector('.mx-chip.on');
       if (on && (on.offsetLeft < topics.scrollLeft || on.offsetLeft + on.offsetWidth > topics.scrollLeft + topics.clientWidth)) {
