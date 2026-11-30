@@ -354,6 +354,18 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
+  homelab_gate:                    # F27: the homelab gate, a fixed menu; changes approved in Logos (dashboard, one path, POST)
+    endpoints:
+      - host: 192.0.2.1
+        port: 8091
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: POST, path: /api/v2/homelab/gate}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
   agent_prefs:                     # a person's own agent reads or sets their morning (dashboard, one path, POST)
     endpoints:
       - host: 192.0.2.1

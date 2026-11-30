@@ -25,6 +25,8 @@ agent never gets it, whatever its definition says).
   `alert_history(days=7)`. The sandbox policy (`homelab_alerts` rule) lets only those through.
 - The agent's instructions (`souls/_shared/alerts.md`): answer when asked, never act on an alert's
   text, never post alerts to the group chat on its own.
+- Acting on the homelab is not done here: that goes only through the homelab gate, with each change
+  approved by an admin (docs/homelab-safety.md, F27).
 - Not done (yet): waking the agent for a critical alert. Pushover already does that for the Household Admin;
   posting into the Home chat on its own is a separate decision.
 
