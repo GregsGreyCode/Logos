@@ -21,7 +21,7 @@ ok(await rows.count() === 9, `desktop: nine runs (${await rows.count()})`);
 const pills = await desk.locator('.run-outcome').allInnerTexts();
 ok(pills.every((p) => WORDS.has(p)), `desktop: outcomes in the one set of words (${[...new Set(pills)].join(', ')})`);
 const heads = await desk.locator('.run-day-head').allInnerTexts();
-ok(heads[0] === 'Today' && heads[1] === 'Yesterday', `desktop: grouped by day (${heads.join(', ')})`);
+ok(heads[0].startsWith('Today') && heads[1].startsWith('Yesterday'), `desktop: grouped by day (${heads.join(', ')})`);
 ok(/7 messages sent/.test(await desk.locator('.activity-today').innerText()), 'desktop: today\'s counts beside the runs');
 ok((await desk.locator('.run-checks').first().innerText()).includes('212 quick checks'), 'desktop: quick checks counted, not listed');
 const first = await desk.locator('.run-row').nth(1).innerText();
@@ -53,8 +53,8 @@ ok(await desk.locator('.run-used').count() === 0 && /3 tools/.test(await desk.lo
 ok(/never what was said/.test(await desk.locator('.activity-top').innerText()), 'admin: says it never shows what was said');
 ok((await desk.locator('.run-label').allInnerTexts()).includes('A routine someone asked for'), 'admin: someone\'s own routine is not named');
 await desk.screenshot({ path: `${out}/desk/activity-admin.png`, fullPage: true });
-await desk.locator('button', { hasText: 'Show earlier days' }).click(); await desk.waitForTimeout(1200);
-ok(await desk.locator('button', { hasText: 'Show earlier days' }).count() === 0, 'Show earlier days loads the week');
+await desk.locator('button', { hasText: 'Load more' }).click(); await desk.waitForTimeout(800);
+ok(await desk.locator('.run-day').count() === 7 && await desk.locator('button', { hasText: 'Load more' }).count() === 0, `Load more shows the rest of the week (${await desk.locator('.run-day').count()} days)`);
 
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
 await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2000);

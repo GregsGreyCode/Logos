@@ -820,11 +820,14 @@ def job_words(name: str) -> str:
 # ── S6.6: the activity timeline (times, kinds and outcomes; never content) ─────
 
 async def handle_timeline(request: web.Request) -> web.Response:
-    """GET /api/v2/agents/{name}/timeline?days=1..7 — the agent's recent runs (gateway/run_timeline.py).
+    """GET /api/v2/agents/{name}/timeline?days=1..30 — the agent's runs (gateway/run_timeline.py), for the Activity
+    dashboard: ``runs`` in the range, ``before`` the range before it in short (for "vs the previous period"),
+    per day the quick checks, messages sent (``daily``) and the AI computer's numbers (``model``, the household's).
 
     Its people see it (on a shared agent: their own conversations, and its jobs); whoever manages Logos sees every
-    agent's, as times, kinds and outcomes only (Greg, 30 Nov). ``agents`` lists whose timelines this person may open."""
-    from gateway import run_timeline
+    agent's, as times, kinds and outcomes only (Greg, 30 Nov). ``agents`` lists whose timelines this person may open.
+    Finished days come from gateway/activity_history.py; one read of the agent's records per load at most."""
+    from gateway import activity_history as ah, run_timeline
     user = _user(request)
     admin = user["role"] == "admin"
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
@@ -846,21 +849,42 @@ async def handle_timeline(request: web.Request) -> web.Response:
     except ValueError:
         days = 3
     activity = request.app.get("activity")
+    history = request.app.get("activity_history")
+    now = time.time()
+    today_key = ah.day_of(now)
+    first = ah.day_minus(today_key, 2 * days - 1)              # this range and the one before it
     today = activity.today(name) if activity else {"messages": 0, "last": 0}
     out: Dict[str, Any] = {"agent": name, "display_name": next(a["display_name"] for a in names if a["name"] == name),
-                           "agents": names, "days": days, "admin_view": not may_use, "today": {"messages": today["messages"]}}
-    raw = await asyncio.to_thread(run_timeline.read, runtime, name, days)
+                           "agents": names, "days": days, "admin_view": not may_use, "today": {"messages": today["messages"]},
+                           "since": int(run_timeline.since_for(days, now)),
+                           "daily": {k: {"messages": n} for k, n in (activity.per_day(name, first) if activity else {}).items()},
+                           "model": history.model_days(first) if history else {}}
+    raw, built = await ah.refresh(request.app, runtime, name)
     if raw is None:
-        out.update(runs=[], checks={}, error="unreadable")
+        out.update(runs=[], before=[], checks={}, error="unreadable")
         return web.json_response(out)
-    built = run_timeline.build(raw, time.time(), stops=activity.stops(name) if activity else [], web_prefix=WEB_PREFIX)
+    jobs: Dict[str, Any] = dict(raw.get("jobs") or {})
+    runs, checks = list(built["runs"]), dict(built.get("checks") or {})
+    if history is not None:                                    # finished days as kept; today as just read
+        past, past_checks, past_jobs = await asyncio.to_thread(history.past, name, first)
+        runs = past + [r for r in runs if ah.day_of(r["start"]) == today_key]
+        checks = {**past_checks, **{k: n for k, n in checks.items() if k == today_key}}
+        jobs = {**past_jobs, **jobs}
     sole_owner = owners is not None and len(owners) == 1
     prefix = conversation_prefix(user["id"])
-    out.update(run_timeline.view(
-        built, agent=name, jobs=raw.get("jobs") or {}, may_use=may_use, admin=admin,
+    seen = run_timeline.view(
+        {"runs": runs, "checks": checks}, agent=name, jobs=jobs, may_use=may_use, admin=admin,
         visible=lambda s: visible_conversation(s, user["id"], sole_owner, user["username"]),
         chat_id=lambda sid: sid[len(prefix):] if sid.startswith(prefix) else None,
-        job_label=job_words, managed=lambda n: n in MANAGED, own_agent=may_use and sole_owner))
+        job_label=job_words, managed=lambda n: n in MANAGED, own_agent=may_use and sole_owner)
+    cut = out["since"]
+    begin = run_timeline.since_for(2 * days, now)
+    shown_runs = sorted(seen["runs"], key=lambda r: r["start"], reverse=True)
+    out["runs"] = [r for r in shown_runs if r["start"] >= cut]
+    # The range before, in short: enough for the tiles' "vs the previous period", nothing to open.
+    out["before"] = [[r["start"], r["seconds"], r["kind"], r["outcome"], r["tools"], r["label"]]
+                     for r in shown_runs if begin <= r["start"] < cut]
+    out["checks"] = {k: n for k, n in seen["checks"].items() if k >= first}
     return web.json_response(out)
 
 

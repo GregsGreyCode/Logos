@@ -1,0 +1,97 @@
+// The Activity dashboard (Greg, 30 Nov: "better ways of separating, filtering and understanding activity"): tiles
+// against the period before, charts with names for screen readers and a table view, filters that change the
+// numbers and stay in the link, Today / 7 / 30 days, the admin's All agents; desktop and phone.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const out = process.argv[2], base = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const tileValue = (page, label) => page.locator(`.act-tile[aria-label="${label}"] .act-tile-value`).innerText();
+const hash = (page) => decodeURIComponent(page.url().split('#')[1] || '');
+
+const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
+await desk.goto(`${base}/#/agents/greg/activity`); await desk.waitForTimeout(1800);
+const labels = await desk.locator('.act-tile-label').allInnerTexts();
+ok(['Runs', 'Failed', 'Typical time', 'Tool calls', 'Messages sent', 'Waiting for the AI', 'AI computer off'].every((l) => labels.includes(l)),
+  `tiles: ${labels.join(', ')}`);
+ok(await desk.locator('.act-tile .act-trend').count() >= 5 && /vs the 7 days before/.test(await desk.locator('.act-tiles').innerText()), 'tiles: each compared with the 7 days before');
+const runs7 = Number((await tileValue(desk, 'Runs')).replace(/,/g, ''));
+ok(runs7 === await desk.evaluate(async () => (await (await fetch('/api/v2/agents/greg/timeline?days=7')).json()).runs.length), `tiles: runs counts the range (${runs7})`);
+const titles = await desk.locator('.act-chart > h2').allInnerTexts();
+ok(['Runs by day', 'Failures by day', 'Busy hours', 'How long runs take'].every((t) => titles.includes(t)), `charts: ${titles.join(', ')}`);
+const named = await desk.$$eval('.act-chart svg[role="img"]', (els) => els.every((e) => e.getAttribute('aria-label') && e.querySelector('title')));
+ok(named && await desk.locator('.act-chart svg[role="img"]').count() >= 3, 'charts: every chart is named for screen readers');
+ok(await desk.locator('.act-chart .legend').first().isVisible() && await desk.locator('.act-chart').first().locator('details.act-table').count() === 1, 'charts: a legend and a table view');
+ok(await desk.locator('.act-chart .hit[aria-label^="Nov"], .act-chart .hit[aria-label*=" "]').count() >= 7, 'charts: each day can be focused and read');
+await desk.locator('.act-chart .hit').nth(6).hover(); await desk.waitForTimeout(150);
+ok(await desk.locator('.act-chart .chart-tip:not([hidden])').count() === 1, 'charts: hovering a day shows its numbers');
+await desk.screenshot({ path: `${out}/desk/activity-dashboard.png`, fullPage: true });
+
+// Filters: they change the numbers, the charts and the list, and the link.
+await desk.locator('.act-chip', { hasText: 'Failed' }).click(); await desk.waitForTimeout(400);
+ok(/outcome=failed/.test(hash(desk)), `filters: in the link (${hash(desk)})`);
+const failedRuns = Number(await tileValue(desk, 'Runs'));
+ok(failedRuns > 0 && failedRuns < runs7, `filters: the Runs tile counts only failures (${failedRuns} of ${runs7})`);
+const pills = await desk.locator('.run-outcome').allInnerTexts();
+ok(pills.length > 0 && pills.every((p) => p === 'Failed'), `filters: the list shows only failures (${[...new Set(pills)].join(', ')})`);
+ok(await desk.locator('.act-chip', { hasText: 'Failed' }).getAttribute('aria-pressed') === 'true', 'filters: the chip says it is on');
+await desk.locator('.act-chip', { hasText: 'Failed' }).click(); await desk.waitForTimeout(300);
+await desk.locator('.act-chip', { hasText: 'Scheduled jobs' }).click(); await desk.waitForTimeout(300);
+const labelsJobs = await desk.locator('.run-label').allInnerTexts();
+ok(labelsJobs.length && labelsJobs.every((l) => l !== 'Chat reply'), 'filters: a kind keeps only its runs');
+ok(await desk.locator('.act-chart').first().locator('.legend').count() === 0, 'filters: one kind, one colour, no legend');
+await desk.selectOption('.act-job select', 'Morning briefing (weekdays)'); await desk.waitForTimeout(300);
+ok((await desk.locator('.run-label').allInnerTexts()).every((l) => l === 'Morning briefing (weekdays)') && /job=Morning[+ ]briefing/.test(hash(desk)), 'filters: one job');
+await desk.locator('.act-clear').click(); await desk.waitForTimeout(300);
+ok(!/kind=|job=/.test(hash(desk)) && Number(await tileValue(desk, 'Runs')) === runs7, 'filters: Clear filters puts everything back');
+
+// Ranges.
+await desk.locator('.act-seg', { hasText: '30 days' }).click(); await desk.waitForTimeout(800);
+const runs30 = Number((await tileValue(desk, 'Runs')).replace(/,/g, ''));
+ok(/range=30/.test(hash(desk)) && runs30 > runs7, `range: 30 days (${runs30} runs)`);
+ok(/the 30 days before/.test(await desk.locator('.act-tiles').innerText()), 'range: compared with the 30 days before');
+await desk.locator('.act-seg', { hasText: 'Today' }).click(); await desk.waitForTimeout(800);
+const todayTitles = await desk.locator('.act-chart > h2').allInnerTexts();
+ok(todayTitles.includes('Runs by hour') && !todayTitles.includes('Busy hours'), `range: Today is by hour (${todayTitles.join(', ')})`);
+ok(/vs yesterday|Same as yesterday/.test(await desk.locator('.act-tiles').innerText()), 'range: Today against yesterday');
+ok(await desk.locator('.run-day').count() === 1, 'range: Today lists today');
+
+// A link with filters opens as it was left.
+await desk.goto(`${base}/#/agents/greg/activity?range=30&problems=1`); await desk.reload(); await desk.waitForTimeout(1800);
+ok(await desk.locator('.act-seg.on').innerText() === '30 days' && await desk.locator('.act-chip', { hasText: 'Only problems' }).getAttribute('aria-pressed') === 'true',
+  'link: a filtered view can be shared');
+const probs = await desk.locator('.run-outcome').allInnerTexts();
+ok(probs.length && probs.every((p) => ['Failed', 'Missed', 'Queued'].includes(p)), `link: only problems (${[...new Set(probs)].join(', ')})`);
+
+// The admin: every agent side by side.
+await desk.goto(`${base}/#/agents/greg/activity`); await desk.reload(); await desk.waitForTimeout(1500);
+await desk.locator('.activity-agents .chip-pill', { hasText: 'All agents' }).click(); await desk.waitForTimeout(1200);
+const rowsAll = await desk.locator('.act-all tbody tr').count();
+ok(rowsAll === 3 && /all=1/.test(hash(desk)), `admin: All agents side by side (${rowsAll})`);
+await desk.screenshot({ path: `${out}/desk/activity-all.png`, fullPage: true });
+
+// Light theme.
+await desk.goto(`${base}/#/agents/greg/activity`); await desk.reload(); await desk.waitForTimeout(1500);
+await desk.evaluate(() => document.documentElement.setAttribute('data-theme', 'light')); await desk.waitForTimeout(200);
+const fill = await desk.$eval('.act-chart .mark.k1', (e) => getComputedStyle(e).fill);
+ok(fill === 'rgb(42, 120, 214)', `light: the chart takes the light colours (${fill})`);
+await desk.screenshot({ path: `${out}/desk/activity-dashboard-light.png`, fullPage: true });
+
+// Phone.
+const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
+await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2000);
+const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+ok(wide <= 0, `phone: nothing runs off the side (${wide}px)`);
+const small = await phone.$$eval('.act-chip, .act-seg, .act-job select', (els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
+ok(small === 0, `phone: every filter is big enough to tap (${small} too small)`);
+const cols = await phone.$eval('.act-tiles', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+ok(cols === 2, `phone: tiles two by two (${cols})`);
+const inside = await phone.$$eval('.act-chart, .act-tile', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
+ok(inside, 'phone: tiles and charts fit the screen');
+await phone.locator('.act-chip', { hasText: 'Chats' }).tap(); await phone.waitForTimeout(400);
+ok(/kind=chat/.test(hash(phone)), 'phone: a filter is a tap');
+await phone.locator('.act-clear').tap(); await phone.waitForTimeout(400);
+await phone.locator('.act-charts').screenshot({ path: `${out}/activity-charts-phone.png` });
+await phone.screenshot({ path: `${out}/activity-dashboard-phone.png`, fullPage: true });
+await browser.close();

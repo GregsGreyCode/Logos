@@ -40,10 +40,10 @@ def test_only_numbers_are_kept(tmp_path):
 def test_old_days_are_dropped(tmp_path):
     now = [1_795_400_000.0]
     a = activity.Activity(tmp_path, clock=lambda: now[0])
-    for _ in range(45):
+    for _ in range(70):
         a.record("greg")
         now[0] += 86400
-    assert len(a.data["days"]) == activity.KEEP_DAYS and a.total("greg") == 45
+    assert len(a.data["days"]) == activity.KEEP_DAYS and a.total("greg") == 70
 
 
 def test_a_note_from_an_agent_is_counted_never_its_text(tmp_path, monkeypatch):
