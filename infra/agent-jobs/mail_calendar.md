@@ -19,9 +19,10 @@ those with no date. If it says more are waiting, call mail_for_calendar again (a
 
 Do not call send_message, and do not look anything up in the brain or on the web.
 
-Then write the message for your person, at most six short lines:
-- for each draft: "From <who>'s email: <what>, <day and time>. Add it?" (they can also answer on
-  the Calendar screen, or just say yes or no here);
-- for each one propose_event added straight away: "Added from <who>'s email: <what>, <day and
-  time>. Say undo to take it out."
-If nothing had a date, reply with exactly [SILENT].
+Drafts are not messaged: each one already waits in their Notifications with Add and Discard (one
+notice, not two). Only for what propose_event added straight away (a trusted sender),
+write at most six short lines, one each: "Added from <who>'s email: <what>, <day as `day` gives it>.
+Say undo to take it out."
+If nothing was added straight away (only drafts, or nothing had a date), reply with exactly [SILENT].
+If your person later says yes to a draft here, use accept_draft with its id (list_drafts), never
+add_event.
