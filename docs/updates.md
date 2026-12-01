@@ -53,3 +53,54 @@ scripts/logos-deploy --to <commit> --past-major   # go back anyway: only after m
 ```
 
 The dashboard never passes `--past-major`.
+
+## What's new, for everyone (1 Dec 2026)
+
+After an update, each person hears what changed from Logos itself, not only from the household agent's
+daily post. The first time they open Logos that day, if it was updated since they last looked, a sheet
+**What's new in Logos** lists the changes in plain words, by day ("Today", "Yesterday", "Friday 27
+November"), at most 12 lines and "and N more". **Got it** closes it and marks that version seen; **See
+everything** opens Settings › Logos › **What's new**, the last 30 days, for everyone. On a phone it is a
+sheet from the bottom, on a desktop a dialog in the middle; it moves as Settings › Animations and the
+device's reduced motion say, in each person's own look.
+
+**When it shows.** A person's day starts at their morning (`morning_time`, or `morning_time_weekend` on
+Saturday and Sunday, when they set one; else 05:00), in their time zone (the browser's, else their own
+agent's). The first look of the day decides: something new, and the switch on, shows the sheet; nothing
+new counts as the day's look, so an update later that day waits for tomorrow. Never more than once a day.
+It waits while a text field has the focus (typing) and while another pop-up, the account panel or
+first-visit tips are open. The page asks on opening, on coming back to the screen (at most every five
+minutes) and every 15 minutes while it stays open, so an app left open overnight shows it the next
+morning. The very first time (nothing seen yet) it notes the running version and shows nothing: no
+history dump.
+
+**Switching it off.** Settings › Notifications › *Show what's new after updates* (default on), also at
+the foot of Settings › What's new. Kept with the login, like every other option.
+
+**What is remembered.** In `user_settings.ui_prefs`, so it follows the person between devices:
+`whats_new_seen` = `{"commit": <last version shown>, "shown": <day it last opened>, "visited": <day of the
+last look>}` and `whats_new` = `"on"` / `"off"`.
+
+**Where the lines come from** (`gateway/whats_new.py`):
+
+- the commits between the version seen and the one running: a named merge ("Merge quick home commands:
+  lights at once") is one line; a branch merged by its name alone ("Merge ov-energy (1 Dec)") or in git's
+  own words gives its commits instead, each dated when it reached `v2`; titles cleaned as the daily list
+  (`clean_title`), without story codes, `(file_names)` or `#/routes`; several changes to one thing on one
+  day become one line ("Calendar: a; b", or "…, and 3 more changes");
+- for a whole day already in the household brain's changelog (`changelog/YYYY-MM.md`, the day's plain-words
+  post) and before the running version's day, that post's lines instead (its *Logos* part; *Homelab* only
+  for an admin);
+- left out: tests, screen checks, docs, CI, fixtures and scrubs (by title, or when every file changed is a
+  test or a doc); and for anyone who does not manage Logos, what only an admin sees (Updates, Homelab,
+  People, Models, Claude Advisor, Metrics, Households, deploying and the scripts).
+
+| Endpoint | |
+| --- | --- |
+| `GET /api/v2/whats-new[?tz=Area/City]` | `{show, groups: [{day, label, items}], more, commit, day, enabled, first}` |
+| `POST /api/v2/whats-new/shown` | the sheet opened: nothing more today |
+| `POST /api/v2/whats-new/seen {commit}` | Got it: that version (else the running one) is seen |
+| `GET /api/v2/whats-new/history` | `{groups}`: the last 30 days, for Settings › What's new |
+
+The "Logos has been updated · Reload" bar is separate: it is about this page's own code, not about telling
+people what changed.

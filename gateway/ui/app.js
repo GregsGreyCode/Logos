@@ -315,6 +315,8 @@ setTimeout(healPush, 3000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') healPush(); });
 adopt(state.me);
 adoptPrefs(state.me);
+// What's new after an update (1 Dec): the first visit of the day after one, once (whats-new.js).
+import('./whats-new.js').then((w) => w.start()).catch(() => {});
 const shown = state.me.display_name || state.me.username;
 if (state.me.role === 'admin') for (const el of document.querySelectorAll('.admin-only')) el.hidden = false;
 // F51: your own bottom bar, now that your choice (and whether you manage Logos) is known; again when Settings changes it.

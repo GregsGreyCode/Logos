@@ -801,6 +801,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _matrix_proxy.register(app)
     from gateway import updates as _updates
     _updates.register(app)
+    from gateway import whats_new as _whats_new          # What's new after an update, per person (1 Dec)
+    _whats_new.register(app)
     from gateway import mail_connect as _mail_connect   # F40: connect your own mailbox from Settings › Email
     _mail_connect.register(app)
     app.router.add_static("/ui", str(Path(__file__).parent / "ui"), show_index=False)
