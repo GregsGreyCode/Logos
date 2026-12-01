@@ -48,6 +48,8 @@ _PUBLIC_PATHS = frozenset({
                              # (gateway/homelab_gate.py); the sandbox reaches only this path
     "/api/v2/agent-prefs/morning",  # a person's own agent reading or setting their morning; checks the agent's
                                     # own token (gateway/agent_prefs.py); the sandbox reaches only this path
+    "/api/v2/fast-home",  # an agent's quick commands (lights at once, learning, undo); checks the agent's own
+                          # token (gateway/fast_home_api.py); the sandbox reaches only this path
     "/api/v2/skills-library",  # an agent searching or taking a shared skill; checks the agent's own token
                                # (gateway/skills_library.py); the sandbox reaches only this path
     # "/ws/worker" removed — Plan A refactor (TASKS.md #24) deleted the

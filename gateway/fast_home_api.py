@@ -1,0 +1,690 @@
+"""Quick commands, running (Greg, 1 Dec): lights at once at the speaker and in the chat, with undo.
+
+The matching is :mod:`gateway.fast_home` (pure). This runs it: it asks the house service what the agent
+may control (``fast_index``), switches the lights through the house service with **the agent's own house
+token** (so exactly the agent's permissions: its domains, its ``exclude`` list, its household's Home
+Assistant add-on), keeps the undo window, the learnt phrases and the last actions, and answers.
+
+Where it runs:
+
+- **The house speaker** (gateway/voice_converse.py) calls :meth:`FastHome.attempt` before the agent. A
+  match is done and answered in a few words ("Done: kitchen lights off."), the conversation closes, and
+  the exchange is handed to the agent's ``logos-fast-home`` plugin to post in its chat (``op: wait``).
+- **The chat** (Matrix: the Logos chat and Element X) goes through the agent's ``logos-fast-home`` plugin,
+  which posts each short message here first (``op: try``), before the model sees it.
+- **Learning**: when the agent itself did a home request with one ``set_lights`` call, the plugin sends
+  the phrase and the call (``op: learn``); next time that phrasing is instant.
+- **Undo**: "undo", "no", "put it back", "no, the lounge", "I meant the bedroom", within two minutes, at
+  the speaker (with the wake word again) or as the next chat message; the agent's ``undo_quick_command``
+  tool (``op: undo``); Settings › Quick commands.
+
+    POST /api/v2/fast-home   {agent, op, ...}   Authorization: Bearer <the agent's fast-home token>
+    GET  /api/v2/quick-commands                 the signed-in person's household: switch, phrases, last actions
+    PUT  /api/v2/quick-commands  {enabled}
+    POST /api/v2/quick-commands/forget {key}    remove a learnt phrase (or unblock a blocked one)
+    POST /api/v2/quick-commands/undo {id}       undo one of the last actions, inside the window
+
+Nothing here logs what was said: only the intent ("fast-home off"), the agent and the time taken.
+"""
+from __future__ import annotations
+
+import asyncio
+import collections
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Tuple
+
+try:
+    from gateway import fast_home as fh
+except ImportError:              # loaded by path (scripts/logos-agent, agent_runtime._sibling): the matcher beside it
+    import importlib.util as _ilu
+    import sys as _sys
+    _spec = _ilu.spec_from_file_location("logos_fast_home", os.path.join(os.path.dirname(__file__), "fast_home.py"))
+    fh = _ilu.module_from_spec(_spec)
+    _sys.modules["logos_fast_home"] = fh
+    _spec.loader.exec_module(fh)
+
+logger = logging.getLogger(__name__)
+
+PATH = "/api/v2/fast-home"
+SETTINGS_PATH = "/api/v2/quick-commands"
+TOKEN_ENV = "LOGOS_FAST_HOME_TOKEN"
+URL_ENV = "LOGOS_FAST_HOME_URL"
+RECENT = 20                     # actions kept per household (Settings shows the last 10)
+POST_KEEP_S = 120.0             # a speaker exchange not picked up by the agent's plugin by then is dropped
+WAIT_S = 25.0                   # the plugin's long poll
+DEFINITION_FOR = 30.0           # seconds a loaded definition is reused
+TOKEN_FOR = 300.0
+MAX_TEXT = 300                  # a chat message longer than this is not a quick command
+
+
+#: Words that say a request was more than one light command (a time, a reminder, a second thing): never learnt.
+MORE = re.compile(r"\b(and|then|also|remind|reminder|tomorrow|tonight|morning|evening|when|if|after|before|until|"
+                  r"minutes?|hours?|seconds?|oclock|at \d|in \d|every|schedule|timer|why|what|how|who)\b")
+
+
+class HouseRefused(Exception):
+    """The house service said no (its words are for the agent, not the person)."""
+
+
+# ── who has it ───────────────────────────────────────────────────────────────────────────────
+
+def uses_fast_home(agent: Mapping[str, Any]) -> bool:
+    """An agent that works the lights itself (house enabled, the light domain) has quick commands."""
+    a = agent or {}
+    house = a.get("house") or {}
+    if a.get("sandbox") is False or not house.get("enabled"):
+        return False
+    return "light" in [str(d) for d in (house.get("domains") or ["light", "scene"])]
+
+
+def token_for(agent: str, env: Optional[Mapping[str, str]] = None, key: Optional[bytes] = None) -> str:
+    if key is None:
+        from gateway import alert_text
+        key = alert_text.key(env)
+    return hmac.new(key, f"fast-home:{agent}".encode(), hashlib.sha256).hexdigest()
+
+
+def valid(agent: str, token: str, env: Optional[Mapping[str, str]] = None) -> bool:
+    try:
+        expected = token_for(agent, env)
+    except RuntimeError:
+        return False
+    return bool(agent) and bool(token) and hmac.compare_digest(expected, token)
+
+
+def household_of(env: Mapping[str, str], definition: Mapping[str, Any], first_owners=lambda: ()) -> Optional[str]:
+    """The household whose quick commands these are: a household agent's own; a person's agent's person's;
+    the first with no households file. None: a person in no household (no shared things, F50)."""
+    from gateway import households as hh
+    data = hh.read(env)
+    if data is None:
+        return hh.FIRST
+    hid = hh.agent_home(definition)
+    if hid:
+        return hid
+    owners = hh._owners(definition)
+    if len(owners) == 1:
+        return hh.person_home(data, owners[0], first_owners())
+    return None
+
+
+# ── the house service, as the agent ──────────────────────────────────────────────────────────
+
+def mcp_call(url: str, token: str, tool: str, args: Mapping[str, Any], timeout: float = 5.0) -> Dict[str, Any]:
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": tool, "arguments": dict(args)}}).encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:     # noqa: S310 - the house service, on the bridge
+            out = json.loads(r.read() or b"{}")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise HouseRefused(f"the house service did not answer ({type(e).__name__})")
+    if out.get("error"):
+        raise HouseRefused(str((out["error"] or {}).get("message") or "refused"))
+    result = out.get("result") or {}
+    text = "".join(c.get("text", "") for c in result.get("content") or [] if isinstance(c, dict))
+    if result.get("isError"):
+        raise HouseRefused(text or "refused")
+    try:
+        return json.loads(text or "{}")
+    except ValueError:
+        raise HouseRefused("the house service answered something unexpected")
+
+
+class HouseCaller:
+    """``call(agent, tool, args)`` through the house service with that agent's own token."""
+
+    def __init__(self, runtime_of: Callable[[], Any]):
+        self.runtime_of = runtime_of
+        self._url: Optional[str] = None
+        self._tokens: Dict[str, Tuple[str, float]] = {}
+
+    def __call__(self, agent: str, tool: str, args: Mapping[str, Any]) -> Dict[str, Any]:
+        from gateway import house_host
+        rt = self.runtime_of()
+        if rt is None:
+            raise HouseRefused("no runtime")
+        host = house_host.HouseHost(rt)
+        if self._url is None:
+            self._url = host.url()                 # `docker network inspect`: once, not on every command
+        tok, at = self._tokens.get(agent, ("", 0.0))
+        if not tok or time.monotonic() - at > TOKEN_FOR:
+            tok = host.token_for(agent)
+            self._tokens[agent] = (tok, time.monotonic())
+        if not tok:
+            raise HouseRefused("this agent has no house token")
+        return mcp_call(self._url, tok, tool, args)
+
+
+# ── what happened ────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class Action:
+    id: str
+    at: float
+    household: str
+    agent: str
+    context: str
+    who: str
+    phrase: str
+    key: str
+    source: str
+    action: str
+    entities: List[str]
+    does: str
+    before: List[Dict[str, Any]]
+    targets_text: str
+    brightness: Optional[int] = None
+    extra: Dict[str, Any] = field(default_factory=dict)
+    undone: bool = False
+    stale: bool = False             # something else was said since: a bare "no" no longer undoes it
+
+    def view(self, now: float) -> Dict[str, Any]:
+        return {"id": self.id, "at": int(self.at), "phrase": self.phrase[:40], "does": self.does, "who": self.who,
+                "agent": self.agent, "undone": self.undone,
+                "can_undo": not self.undone and now - self.at < fh.UNDO_WINDOW_S}
+
+
+@dataclass
+class Result:
+    handled: bool = False
+    reply: str = ""
+    intent: str = ""
+    note: str = ""                  # what the agent's session is told (chat)
+    handover: str = ""              # undone, but the correction is for the agent: what it should know
+    to_ha_s: Optional[float] = None  # seconds from the words to the Home Assistant call
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"handled": self.handled, "reply": self.reply, "intent": self.intent, "note": self.note,
+                "handover": self.handover}
+
+
+NOTE = ("[Logos: this was a quick command, done by Logos without you a moment ago. {who}asked “{heard}”; "
+        "the answer was “{reply}”. If they say it was wrong, use undo_quick_command; do not guess.]")
+HANDOVER = ("[Logos: a quick command ran a moment ago: they asked “{asked}”, it did “{did}”, and that was put "
+            "back because they then said what follows. Work out what they meant and do it.] ")
+
+
+class FastHome:
+    """One per gateway (``app["fast_home"]``). Blocking methods: call them in a thread."""
+
+    def __init__(self, env: Mapping[str, str], runtime_of: Callable[[], Any] = lambda: None,
+                 caller: Optional[Callable[[str, str, Mapping[str, Any]], Dict[str, Any]]] = None,
+                 words: Optional[Callable[[], List[Mapping[str, Any]]]] = None, clock: Callable[[], float] = time.time):
+        self.env = env
+        self.runtime_of = runtime_of
+        self.call = caller or HouseCaller(runtime_of)
+        self.words = words or self._household_words
+        self.clock = clock
+        self.lock = threading.RLock()
+        self.recent: Dict[str, Deque[Action]] = {}
+        self.posts: Dict[str, List[Dict[str, Any]]] = {}
+        self.waiters: Dict[str, asyncio.Event] = {}
+        self._defs: Dict[str, Tuple[dict, float]] = {}
+
+    # helpers
+
+    def _household_words(self) -> List[Mapping[str, Any]]:
+        from gateway import household_words as hw
+        return hw.load(hw.path(self.env))
+
+    def definition(self, agent: str) -> dict:
+        got = self._defs.get(agent)
+        if got and time.monotonic() - got[1] < DEFINITION_FOR:
+            return got[0]
+        rt = self.runtime_of()
+        d = rt.load(agent) if rt is not None else {}
+        self._defs[agent] = (d, time.monotonic())
+        return d
+
+    def household(self, definition: Mapping[str, Any]) -> Optional[str]:
+        rt = self.runtime_of()
+        first = getattr(rt, "_first_household_owners", None) or (lambda: ())
+        return household_of(self.env, definition, first)
+
+    def library(self, hid: str) -> fh.Library:
+        return fh.Library(self.env, hid, clock=self.clock)
+
+    def catalogue(self, agent: str) -> fh.Catalogue:
+        return fh.Catalogue.build(self.call(agent, "fast_index", {}), self.words())
+
+    def _last(self, hid: str, context: Optional[str], agent: Optional[str] = None, fresh: bool = False) -> Optional[Action]:
+        now = self.clock()
+        for a in reversed(self.recent.get(hid) or ()):
+            if now - a.at >= fh.UNDO_WINDOW_S:
+                return None
+            if (context is not None and a.context != context) or (agent is not None and a.agent != agent):
+                continue
+            if a.undone or (fresh and a.stale):
+                return None
+            return a
+        return None
+
+    def _mark_stale(self, hid: str, context: str) -> None:
+        for a in self.recent.get(hid) or ():
+            if a.context == context:
+                a.stale = True
+
+    # the switching
+
+    def _switch(self, agent: str, ids: List[str], on: bool, brightness: Optional[int] = None,
+                extra: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        args: Dict[str, Any] = {"targets": list(ids), "on": on, "quick": True}
+        if on and brightness is not None:
+            args["brightness"] = int(brightness)
+        for k, v in (extra or {}).items():
+            if on and k in ("kelvin", "color"):
+                args[k] = v
+        return self.call(agent, "set_lights", args)
+
+    def _run(self, agent: str, m: fh.Match, cat: fh.Catalogue, t0: float) -> Tuple[Dict[str, Any], float, Optional[int]]:
+        """Switch what a match says. Returns (the house service's answer, seconds to the call, level)."""
+        ids = m.entities
+        level = None
+        if m.action == "toggle":
+            lit = any((cat.lights.get(l) or {}).get("state") == "on" for t in m.targets for l in t.lights)
+            m.action = "off" if lit else "on"
+        if m.action == "brightness" and m.step:
+            level = fh.step_to(m, cat)
+        elif m.action == "brightness":
+            level = m.brightness
+        to_ha = time.monotonic() - t0
+        out = self._switch(agent, ids, m.action != "off", level, m.extra)
+        return out, to_ha, level
+
+    def _record(self, hid: str, agent: str, context: str, who: str, phrase: str, m: fh.Match,
+                cat: fh.Catalogue, before: List[Dict[str, Any]], level: Optional[int]) -> Action:
+        a = Action(id=secrets.token_hex(6), at=self.clock(), household=hid, agent=agent, context=context, who=who,
+                   phrase=" ".join(str(phrase).split())[:80], key=m.key, source=m.source, action=m.action,
+                   entities=m.entities, before=before, targets_text=fh.what(m.targets, cat),
+                   does=fh.describe({"action": m.action, "entities": m.entities, "brightness": level, **m.extra}, cat),
+                   brightness=level, extra=dict(m.extra))
+        self.recent.setdefault(hid, collections.deque(maxlen=RECENT)).append(a)
+        return a
+
+    def _restore(self, a: Action) -> None:
+        groups: Dict[Tuple[str, Optional[int]], List[str]] = {}
+        for b in a.before:
+            state = str(b.get("state"))
+            if state not in ("on", "off"):
+                continue                                   # unavailable: nothing to put back
+            groups.setdefault((state, b.get("brightness") if state == "on" else None), []).append(str(b["id"]))
+        for (state, level), ids in sorted(groups.items(), key=lambda g: (g[0][0], g[0][1] or 0)):
+            self._switch(a.agent, ids, state == "on", level)
+        a.undone = True
+
+    # the entry points
+
+    def attempt(self, agent: str, text: str, context: str, who: str = "", lang: str = "en",
+                definition: Optional[Mapping[str, Any]] = None) -> Result:
+        """Blocking. The quick command in ``text`` done, or ``Result(handled=False)`` for the agent."""
+        t0 = time.monotonic()
+        text = str(text or "").strip()[:MAX_TEXT]
+        definition = definition if definition is not None else self.definition(agent)
+        if not text or not uses_fast_home(definition):
+            return Result()
+        hid = self.household(definition)
+        if not hid:
+            return Result()
+        lib = self.library(hid)
+        if not lib.enabled:
+            return Result()
+        with self.lock:
+            kind, instead = fh.undo_kind(text)
+            if kind:
+                last = self._last(hid, context, fresh=kind != "undo")
+                if last is not None:
+                    return self._undo(last, lib, instead, text, lang, t0)
+            hit = lib.lookup(text)
+            if hit is None and not fh.homeish(text):
+                self._mark_stale(hid, context)
+                return Result()
+            try:
+                cat = self.catalogue(agent)
+            except HouseRefused as e:
+                logger.info("fast-home: %s: no catalogue (%s)", agent, str(e)[:80])
+                return Result()
+            m: Optional[fh.Match] = None
+            if hit is not None:
+                key, entry = hit
+                if lib.valid(entry, cat):
+                    m = fh.from_entry(key, entry, cat)
+                else:
+                    lib.forget(key)                          # a light renamed or gone: learn it again
+            if m is None:
+                m = fh.match(text, cat)
+                if m is not None and lib.blocked(m.key):
+                    m = None
+            if (m is None or m.confidence < fh.CONFIDENT or not m.targets
+                    or any(not l.startswith("light.") for t in m.targets for l in t.lights)):
+                self._mark_stale(hid, context)
+                return Result()
+            if m.action == "query":
+                reply = fh.sentence(m, cat, lang)
+                return Result(True, reply, "query", self._note(who, text, reply))
+            try:
+                out, to_ha, level = self._run(agent, m, cat, t0)
+            except HouseRefused as e:
+                logger.info("fast-home: %s: the house service refused (%s); the agent will answer", agent, str(e)[:80])
+                return Result()
+            self._mark_stale(hid, context)
+            self._record(hid, agent, context, who, text, m, cat, list(out.get("before") or []), level)
+            if m.source in ("learned", "corrected"):
+                lib.used(m.key)
+            reply = fh.sentence(m, cat, lang, level)
+            return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha)
+
+    def _note(self, who: str, heard: str, reply: str) -> str:
+        return NOTE.format(who=f"{who} " if who else "They ", heard=" ".join(heard.split())[:200], reply=reply)
+
+    def _undo(self, last: Action, lib: fh.Library, instead: str, text: str, lang: str, t0: float) -> Result:
+        try:
+            self._restore(last)
+        except HouseRefused as e:
+            logger.info("fast-home: undo failed (%s)", str(e)[:80])
+            return Result(True, "I couldn't put it back just now." if lang != "fr" else "Je n'ai pas pu remettre comme avant.",
+                          "undo_failed")
+        lib.undone(last.key, last.source)
+        back = fh.put_back(last.before, last.targets_text, lang)
+        if not instead:
+            return Result(True, back, "undo", self._note("", text, back))
+        try:
+            cat = self.catalogue(last.agent)
+        except HouseRefused:
+            cat = None
+        targets, conf = fh.targets_of(fh.normalise(instead), cat) if cat is not None else ([], 0.0)
+        if cat is None or not targets or conf < fh.CONFIDENT or any(
+                not l.startswith("light.") for t in targets for l in t.lights):
+            return Result(False, back, "undo_handover",
+                          handover=HANDOVER.format(asked=last.phrase, did=last.does))
+        m = fh.Match(last.action, targets, conf, brightness=last.brightness, source="corrected", key=last.key)
+        m.extra = dict(last.extra)
+        try:
+            out = self._switch(last.agent, m.entities, m.action != "off", last.brightness, m.extra)
+        except HouseRefused:
+            return Result(True, back, "undo")
+        self._record(last.household, last.agent, last.context, last.who, last.phrase, m, cat,
+                     list(out.get("before") or []), last.brightness)
+        entry = {"action": m.action, "entities": m.entities, "names": {t.id: t.name for t in targets},
+                 "brightness": last.brightness if m.action == "brightness" else None, **m.extra}
+        entry["does"] = fh.describe(entry, cat)
+        lib.learn(last.phrase, entry, source="corrected", allow_blocked=True)
+        done = fh.sentence(m, cat, lang, last.brightness)
+        reply = f"{back} {done}"
+        return Result(True, reply, "correct", self._note("", text, reply), to_ha_s=time.monotonic() - t0)
+
+    def undo_by_agent(self, agent: str, instead: str = "", definition: Optional[Mapping[str, Any]] = None) -> Result:
+        """The agent's ``undo_quick_command``: the last quick command it did, inside the window."""
+        definition = definition if definition is not None else self.definition(agent)
+        hid = self.household(definition)
+        if not hid or not uses_fast_home(definition):
+            return Result(False, "There is no quick command to undo.")
+        with self.lock:
+            last = self._last(hid, None, agent=agent)
+            if last is None:
+                return Result(False, "There is no quick command from the last two minutes to undo.")
+            return self._undo(last, self.library(hid), instead, "undo", "en", time.monotonic())
+
+    def undo_by_id(self, hid: str, action_id: str) -> Result:
+        with self.lock:
+            for a in self.recent.get(hid) or ():
+                if a.id == action_id:
+                    if a.undone or self.clock() - a.at >= fh.UNDO_WINDOW_S:
+                        return Result(False, "That can no longer be undone.")
+                    return self._undo(a, self.library(hid), "", "undo", "en", time.monotonic())
+        return Result(False, "That can no longer be undone.")
+
+    def learn(self, agent: str, phrase: str, call: Mapping[str, Any],
+              definition: Optional[Mapping[str, Any]] = None) -> bool:
+        """The agent did a home request the slow way, with one light call that worked: remember it."""
+        definition = definition if definition is not None else self.definition(agent)
+        phrase = " ".join(str(phrase or "").split())
+        if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
+            return False
+        if len(fh.skeleton(phrase).split()) > 8 or fh.undo_kind(phrase)[0] or MORE.search(fh.normalise(phrase)):
+            return False
+        hid = self.household(definition)
+        if not hid:
+            return False
+        lib = self.library(hid)
+        if not lib.enabled or lib.lookup(phrase) is not None:
+            return False
+        try:
+            cat = self.catalogue(agent)
+        except HouseRefused:
+            return False
+        if fh.match(phrase, cat) is not None and not lib.blocked(fh.skeleton(phrase)):
+            return False                                  # the built-in words have it already
+        entry = fh.entry_from_call(call, cat)
+        if entry is None or any(not l.startswith("light.") for e in entry["entities"]
+                                for t in cat.targets if t.id == e for l in t.lights):
+            return False
+        return lib.learn(phrase, entry) is not None
+
+    def listing(self, hid: str) -> Dict[str, Any]:
+        lib = self.library(hid)
+        now = self.clock()
+        with self.lock:
+            recent = [a.view(now) for a in reversed(self.recent.get(hid) or ())][:10]
+        return {"household": hid, "enabled": lib.enabled, "phrases": lib.listing(), "recent": recent,
+                "window_s": int(fh.UNDO_WINDOW_S)}
+
+    # the speaker's exchanges, for the agent's chat
+
+    def queue_post(self, agent: str, heard: str, answer: str, who: str = "") -> None:
+        now = self.clock()
+        posts = [p for p in self.posts.get(agent, []) if now - p["at"] < POST_KEEP_S]
+        posts.append({"heard": heard, "answer": answer, "who": who, "at": now})
+        self.posts[agent] = posts[-10:]
+        ev = self.waiters.get(agent)
+        if ev is not None:
+            ev.set()
+
+    async def wait_posts(self, agent: str, wait: float = WAIT_S) -> List[Dict[str, Any]]:
+        now = self.clock()
+        got = [p for p in self.posts.pop(agent, []) if now - p["at"] < POST_KEEP_S]
+        if got:
+            return got
+        ev = self.waiters.setdefault(agent, asyncio.Event())
+        ev.clear()
+        try:
+            await asyncio.wait_for(ev.wait(), timeout=wait)
+        except asyncio.TimeoutError:
+            return []
+        return [p for p in self.posts.pop(agent, []) if self.clock() - p["at"] < POST_KEEP_S]
+
+
+# ── the speaker ──────────────────────────────────────────────────────────────────────────────
+
+async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words: str, device: str,
+                     who: str = "", lang: str = "en") -> Result:
+    """voice_converse: the quick command, if it is one. Never raises."""
+    fast: Optional[FastHome] = app.get("fast_home")
+    if fast is None:
+        return Result()
+    try:
+        out = await asyncio.to_thread(fast.attempt, agent, words, f"speaker:{device}", who, lang, definition)
+    except Exception as e:                       # never the speaker's problem: the agent answers instead
+        logger.warning("fast-home: failed at the speaker (%s)", type(e).__name__)
+        return Result()
+    if out.handled:
+        fast.queue_post(agent, words, out.reply, who)
+    return out
+
+
+# ── HTTP ─────────────────────────────────────────────────────────────────────────────────────
+
+def _runtime(app: Any) -> Any:
+    from gateway import agent_chat
+    return agent_chat.runtime_of(app.get("sandbox_backend"))
+
+
+def _who_of(env: Mapping[str, str], user_id: str) -> str:
+    """A Matrix id as the person's username (for "by whom"); "" when not known."""
+    uid = str(user_id or "")
+    try:
+        from gateway import households as hh
+        for username, mxid in hh.person_matrix_ids(env).items():
+            if mxid == uid:
+                return username
+    except Exception:
+        pass
+    m = re.match(r"^@([a-z0-9._=-]{1,40}):", uid)
+    return m.group(1) if m and not m.group(1).endswith("-agent") else ""
+
+
+async def handle_agent(request: Any) -> Any:
+    """POST /api/v2/fast-home {agent, op, ...}: from an agent's logos-fast-home plugin."""
+    from aiohttp import web
+    from gateway.alert_text import request_token
+    try:
+        body = await request.json()
+        agent, op = str(body["agent"]), str(body.get("op") or "")
+        token = request_token(request, body)
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "bad_request"}, status=400)
+    if not re.fullmatch(r"[a-z0-9_-]{1,64}", agent) or not valid(agent, token):
+        return web.json_response({"error": "forbidden"}, status=403)
+    fast: FastHome = request.app["fast_home"]
+    if op == "wait":
+        return web.json_response({"posts": await fast.wait_posts(agent)})
+    if op == "try":
+        text = str(body.get("text") or "")
+        context = f"chat:{agent}:{str(body.get('chat_id') or '')[:120]}"
+        who = await asyncio.to_thread(_who_of, fast.env, str(body.get("user_id") or ""))
+        out = await asyncio.to_thread(fast.attempt, agent, text, context, who)
+        if out.handled:
+            logger.info("chat: fast-home %s by %s%s", out.intent, agent,
+                        f" ({out.to_ha_s * 1000:.0f} ms to Home Assistant)" if out.to_ha_s is not None else "")
+        return web.json_response(out.as_dict())
+    if op == "learn":
+        learned = await asyncio.to_thread(fast.learn, agent, str(body.get("phrase") or ""), body.get("call") or {})
+        if learned:
+            logger.info("fast-home: %s learnt a quick command", agent)
+        return web.json_response({"learned": learned})
+    if op == "undo":
+        out = await asyncio.to_thread(fast.undo_by_agent, agent, str(body.get("instead") or ""))
+        return web.json_response({"done": out.handled or out.intent == "undo_handover", "reply": out.reply,
+                                  "handover": out.handover})
+    return web.json_response({"error": "bad_request"}, status=400)
+
+
+def _signed_in(request: Any) -> Dict[str, str]:
+    from aiohttp import web
+    from gateway.dashboard_api import _user
+    user = _user(request)
+    if not user["id"]:
+        raise web.HTTPUnauthorized()
+    return user
+
+
+def person_household(rt: Any, env: Mapping[str, str], username: str) -> Tuple[Optional[str], bool]:
+    """Blocking: (the person's household, whether it has Home Assistant)."""
+    from gateway import households as hh
+    from gateway.households_api import agents_of
+    agents = agents_of(rt)
+    data = hh.current(env, agents)
+    homes = hh.homes_of(data, agents)
+    hid = hh.FIRST if homes is None else homes.get(username.lower())
+    if not hid:
+        return None, False
+    return hid, hh.addon_on(env, agents, hid, "house")
+
+
+async def _mine(request: Any) -> Tuple[FastHome, str, Dict[str, str], bool]:
+    from aiohttp import web
+    user = _signed_in(request)
+    fast: FastHome = request.app["fast_home"]
+    hid, house = await asyncio.to_thread(person_household, _runtime(request.app), fast.env, user["username"])
+    if not hid:
+        raise web.HTTPForbidden(text='{"error":"no_household","message":"You are not in a household."}',
+                                content_type="application/json")
+    return fast, hid, user, house
+
+
+async def handle_list(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, _, house = await _mine(request)
+    out = await asyncio.to_thread(fast.listing, hid)
+    return web.json_response({**out, "house": house})
+
+
+async def handle_set(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, _ = await _mine(request)
+    try:
+        on = (await request.json())["enabled"]
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "bad_request"}, status=400)
+    if not isinstance(on, bool):
+        return web.json_response({"error": "bad_request"}, status=400)
+    await asyncio.to_thread(lambda: fast.library(hid).set_enabled(on))
+    _audit(user, "quick_commands_" + ("on" if on else "off"), hid)
+    return web.json_response(await asyncio.to_thread(fast.listing, hid))
+
+
+async def handle_forget(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, _ = await _mine(request)
+    try:
+        key = str((await request.json())["key"])
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "bad_request"}, status=400)
+
+    def forget() -> bool:
+        lib = fast.library(hid)
+        return lib.forget(key) or lib.unblock(key)
+    await asyncio.to_thread(forget)
+    _audit(user, "quick_command_removed", hid)
+    return web.json_response(await asyncio.to_thread(fast.listing, hid))
+
+
+async def handle_undo(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, _ = await _mine(request)
+    try:
+        aid = str((await request.json())["id"])
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "bad_request"}, status=400)
+    out = await asyncio.to_thread(fast.undo_by_id, hid, aid)
+    if out.handled:
+        _audit(user, "quick_command_undone", hid)
+    return web.json_response({**(await asyncio.to_thread(fast.listing, hid)), "message": out.reply,
+                              "done": out.handled}, status=200 if out.handled else 409)
+
+
+def _audit(user: Mapping[str, str], action: str, hid: str) -> None:
+    try:
+        import gateway.auth.db as auth_db
+        auth_db.write_audit_log(user.get("id") or None, action, target_type="household", target_id=hid)
+    except Exception:
+        pass
+
+
+def register(app: Any) -> None:
+    from gateway.auth.middleware import require_csrf
+    if "fast_home" not in app:
+        rt_of = lambda: _runtime(app)                    # noqa: E731
+        rt = None
+        try:
+            rt = rt_of()
+        except Exception:
+            pass
+        app["fast_home"] = FastHome(rt.env if rt is not None else os.environ, rt_of)
+    app.router.add_post(PATH, handle_agent)
+    app.router.add_get(SETTINGS_PATH, handle_list)
+    app.router.add_put(SETTINGS_PATH, require_csrf(handle_set))
+    app.router.add_post(SETTINGS_PATH + "/forget", require_csrf(handle_forget))
+    app.router.add_post(SETTINGS_PATH + "/undo", require_csrf(handle_undo))

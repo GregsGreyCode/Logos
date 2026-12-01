@@ -387,6 +387,21 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
+  fast_home:                       # quick commands (gateway/fast_home_api.py, plugin logos-fast-home): a short
+                                   # chat message goes to Logos first, and "kitchen lights off" is done at once
+                                   # with the agent's own house permissions; learning and undo. The dashboard,
+                                   # one path, POST only. Removed for agents without the lights.
+    endpoints:
+      - host: 192.0.2.1
+        port: 8091
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: POST, path: /api/v2/fast-home}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
   skills_library:                  # the household's shared skills library (gateway/skills_library.py, tools
                                    # skills_library_search and skills_library_take). The dashboard, one path,
                                    # POST only, signed with the agent's own token; never an outside skill hub.

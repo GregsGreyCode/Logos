@@ -706,12 +706,18 @@ class Service:
         return out
 
     def set_lights(self, agent: str, targets: List[str], on: Any, brightness: Any = None, kelvin: Any = None,
-                   color: str = "", transition: Any = None) -> Dict[str, Any]:
+                   color: str = "", transition: Any = None, quick: bool = False) -> Dict[str, Any]:
+        """``quick`` (Logos's quick commands, gateway/fast_home.py; never in the agents' tool list): the
+        same checks and the same call, but no wait for the lights to report back; the answer says what
+        each light was before (for undo) instead of what it is after."""
         self._need(agent, "light")
         if not isinstance(on, bool):
             raise Refused("Say on: true or on: false.")
         h = self.house(agent)
         ids = h.resolve_lights(targets if isinstance(targets, list) else [targets])
+        before = [{"id": l, **{k: v for k, v in light_view(h.lights[l]).items() if k in ("state", "brightness")}}
+                  for l in sorted({x for i in ids for x in (h._leaves(i, h.by_id) if i in h.groups else
+                                   (h.members(i) if i in h.rooms else {i}))}) if l in h.lights]
         data: Dict[str, Any] = {"entity_id": ids}
         try:
             if transition not in (None, ""):
@@ -734,7 +740,9 @@ class Service:
             raise Refused("Brightness, kelvin and transition are numbers.")
         self.ha.service("light", "turn_on" if on else "turn_off", data)
         self.log(f"{agent} set_lights {'on' if on else 'off'} {','.join(ids)}"
-                 + "".join(f" {k}={v}" for k, v in data.items() if k != "entity_id"))
+                 + "".join(f" {k}={v}" for k, v in data.items() if k != "entity_id") + (" (quick)" if quick else ""))
+        if quick:
+            return {"done": "on" if on else "off", "ids": ids, "before": before}
         self.sleep(SETTLE_SECONDS)
         after = self.house(agent)
         now = []
@@ -747,6 +755,21 @@ class Service:
         if unavailable:
             out["not_reachable"] = unavailable
         return out
+
+    def fast_index(self, agent: str) -> Dict[str, Any]:
+        """What Logos's quick commands match words against (gateway/fast_home.py): the lights and rooms
+        this agent may control (the same filter as its own tools), with ids, rooms and states. Not in
+        the agents' tool list; Logos calls it with the agent's own token, so it sees what the agent sees."""
+        self._need(agent, "light")
+        h = self.house(agent)
+        lights = []
+        for eid, s in sorted(h.lights.items()):
+            v = light_view(s)
+            lights.append({"id": eid, "name": v["name"], "room": h.room_of(eid), "state": v["state"],
+                           **({"brightness": v["brightness"]} if "brightness" in v else {})})
+        rooms = [{"id": rid, "name": h.name(h.rooms[rid]), "kind": h.room_kind(rid), "lights": h.members(rid)}
+                 for rid in sorted(h.rooms)]
+        return {"lights": lights, "rooms": rooms}
 
     def list_scenes(self, agent: str, room: str = "") -> Dict[str, Any]:
         self._need(agent, "scene")
@@ -1434,7 +1457,9 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "list_lights": lambda: svc.list_lights(agent, args.get("room") or ""),
             "set_lights": lambda: svc.set_lights(agent, args.get("targets") or [], args.get("on"),
                                                  args.get("brightness"), args.get("kelvin"),
-                                                 args.get("color") or "", args.get("transition")),
+                                                 args.get("color") or "", args.get("transition"),
+                                                 quick=args.get("quick") is True),
+            "fast_index": lambda: svc.fast_index(agent),
             "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or ""),
             "activate_scene": lambda: svc.activate_scene(agent, args.get("scene") or "", args.get("room") or ""),
             "list_items": lambda: svc.list_items(agent, args.get("list") or "", args.get("done"), shared),
@@ -1447,7 +1472,10 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "move_list": lambda: svc.move_list(agent, args.get("name") or args.get("list"), args.get("to")),
             "delete_list": lambda: svc.delete_list(agent, args.get("name") or args.get("list")),
         }
-        if name not in calls or name not in {t["name"] for t in tools_for(svc, agent)}:
+        offered = {t["name"] for t in tools_for(svc, agent)}
+        if "set_lights" in offered:
+            offered.add("fast_index")            # Logos's quick commands only: not listed, same permissions
+        if name not in calls or name not in offered:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
         try:
             payload = calls[name]()

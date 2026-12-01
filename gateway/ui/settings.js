@@ -12,6 +12,7 @@ import { updatesView } from './updates.js';
 import * as push from './push.js';
 import { createRecorder } from './voice.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
+import { quickCommandsPage, quickCommandsSummary } from './quick-commands.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 
@@ -27,6 +28,7 @@ const SECTIONS = [
   { id: 'speaker', name: 'Speaker', icon: 'speaker', group: 'You' },
   { id: 'voice', name: 'Your voice', icon: 'mic', group: 'You' },
   { id: 'words', name: 'Household words', icon: 'chat', group: 'You' },     // names speech-to-text gets wrong (28 Nov)
+  { id: 'quick', name: 'Quick commands', icon: 'bulb', group: 'You' },     // lights at once, with undo (1 Dec)
   { id: 'tips', name: 'Tips', icon: 'bulb', group: 'You' },
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'This device' },
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: true },
@@ -1156,6 +1158,7 @@ function statusOf(id, state) {
   });
   if (id === 'voice') return getJSON('/api/v2/voiceprint').then((d) => v(!d.enrolled ? 'Not set up' : (d.summary || {}).state === 'active' ? 'Recognising' : 'Learning'));
   if (id === 'words') return householdWordsSummary().then((t) => v(t));
+  if (id === 'quick') return quickCommandsSummary().then((t) => v(t));
   if (id === 'households') return householdsSummary().then((t) => v(t));
   if (id === 'updates') return getJSON('/api/v2/updates?check=1').then((d) => {
     const n = ((d.plan || {}).commits || []).length;
@@ -1367,6 +1370,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
+  else if (id === 'quick') done = quickCommandsPage(body);
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'skills') done = skillsPage(body, sub || '', wide);
   else if (id === 'updates') done = await updatesView(body, [], state, true);

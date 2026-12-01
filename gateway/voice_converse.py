@@ -23,6 +23,9 @@ words here and speaks what comes back.
   listens again without the wake word.
 - **It never leaves the speaker waiting long.** After ``WAIT_S`` the person hears that the answer
   will be in the chat; the run carries on and its answer is kept in the agent's session.
+- **Quick commands (Greg, 1 Dec).** "Kitchen lights off" is done at once by Logos, without the agent
+  (gateway/fast_home_api.py): "Done: kitchen lights off.", and the conversation closes. "Undo" or "no, the
+  lounge" within two minutes puts it right. A lights command the agent answers never ends with an offer.
 - **One token for the speaker**, made on first start in ``~/.config/logos/voice-converse.token``
   (0600). Home Assistant holds a copy. Nothing else can use this path.
 - **The words are never logged**: only the agent, the device, how long it took and the outcome.
@@ -46,7 +49,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from gateway import impostor, presence, speaker_voice, speech_lang, voice_id, wake_host
+from gateway import fast_home, impostor, presence, speaker_voice, speech_lang, voice_id, wake_host
 
 logger = logging.getLogger(__name__)
 
@@ -372,7 +375,9 @@ async def handle_converse(request: "Any") -> "Any":
     def answer(outcome: str, words: str) -> "web.Response":
         said = spoken(presence.spoken_part(words)) or FAILED
         offered = request.app["voice_offered"]                     # session -> when it last offered more help
-        if has_offer(said):
+        if has_offer(said) and fast_home.homeish(text):
+            said = drop_offers(said)                                # a lights command is one-time: no offer (1 Dec)
+        elif has_offer(said):
             if time.monotonic() - offered.get(session_id, -OFFER_GAP_S * 2) < OFFER_GAP_S:
                 said = drop_offers(said)                            # offered already in this conversation
             else:
@@ -392,9 +397,7 @@ async def handle_converse(request: "Any") -> "Any":
         return answer("down", DOWN)
     try:
         definition = await asyncio.to_thread(links.runtime.load, agent)
-        await links.health(agent)
-        client = await links.client(agent)
-    except Exception as e:  # unknown agent, not running, sandbox unreachable
+    except Exception as e:  # unknown agent
         logger.warning("voice: %s unreachable: %s", agent, e)
         return answer("down", DOWN)
 
@@ -416,6 +419,26 @@ async def handle_converse(request: "Any") -> "Any":
     if refused:
         return answer("refused", refused)
 
+    # Quick commands (Greg, 1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
+    # agent (which need not even be running), answered in a few words, and the conversation closes: a one-time
+    # command. "Undo" / "no, the lounge" within two minutes puts it back. Anything else goes on to the agent.
+    from gateway import fast_home_api
+    quick = await fast_home_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition),
+                                           device, who.username if who is not None and who.known else "", lang)
+    if quick.handled:
+        took = time.monotonic() - started
+        stats.observe(agent, "quick-command", "fast", "ok", took)
+        logger.info("voice: fast-home %s by %s via %s in %.2fs", quick.intent, agent, device[:12], took)
+        return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
+                                  "conversation_id": session_id, "agent": agent, "continue": False})
+
+    try:
+        await links.health(agent)
+        client = await links.client(agent)
+    except Exception as e:  # not running, sandbox unreachable
+        logger.warning("voice: %s unreachable: %s", agent, e)
+        return answer("down", DOWN)
+
     # A local model that was unloaded is loaded first, as for the web chat.
     try:
         async for payload in agent_chat.wake_model(
@@ -431,7 +454,8 @@ async def handle_converse(request: "Any") -> "Any":
     # D2: private details out loud only while the speaker's own phone is home (gateway/presence.py).
     private_ok = await presence.at_home(who.username if who is not None and who.known else None)
     instructions = " ".join(p for p in (voice_id.instructions(INSTRUCTIONS, who), voice_id.learning_line(definition, who),
-                                        presence.rule(private_ok), extra, language_rule(heard, lang)) if p)
+                                        presence.rule(private_ok), extra, language_rule(heard, lang),
+                                        quick.handover) if p)
     outcome, words = await collect(client, voice_id.tagged(without_wake(text, agent, definition), who),
                                    session_id=session_id, instructions=instructions)
     return answer(outcome, words)
