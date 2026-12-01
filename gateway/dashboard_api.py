@@ -1294,6 +1294,26 @@ def _board(request: web.Request):
     return client
 
 
+def _private_asker(runtime: Any, agents: Mapping[str, Mapping[str, Any]], log: List[dict]) -> Dict[int, str]:
+    """``{message id: person}`` for each question that one of the household agent's people asked it through the
+    agent that is theirs alone (gateway/agent_runtime.py member_agents): only that person may see it."""
+    out: Dict[int, str] = {}
+    owners_of: Dict[str, Optional[List[str]]] = {}
+    for m in log:
+        to = agents.get(m["to"])
+        if m["kind"] != "question" or not to or (to.get("definition") or {}).get("role") != "household":
+            continue
+        if m["from"] not in owners_of:
+            try:
+                owners_of[m["from"]] = agent_chat.owners_of(runtime.load(m["from"]))
+            except Exception:
+                owners_of[m["from"]] = None
+        sender = owners_of[m["from"]] or []
+        if len(sender) == 1 and sender[0] in (to.get("owners") or []):
+            out[m["id"]] = sender[0]
+    return out
+
+
 async def _noticeboard(request: web.Request) -> tuple[List[dict], List[dict], Dict[str, str]]:
     """``(waiting, log, user)``: requests waiting on this person, and everything their agents
     sent or received (answers folded into the request they answer)."""
@@ -1312,6 +1332,11 @@ async def _noticeboard(request: web.Request) -> tuple[List[dict], List[dict], Di
         except NoticeboardError as e:
             logger.warning("noticeboard: %s: %s", name, e)
     log = sorted((m for m in seen.values() if m["kind"] != "answer"), key=lambda m: m["id"], reverse=True)
+    # A question from one person's own agent to the household agent is that person asking privately (f2110ca7): the
+    # household agent answers it back to their agent. It is not the other people's to see or answer.
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    private = await asyncio.to_thread(_private_asker, runtime, agents, log)
+    log = [m for m in log if private.get(m["id"], user["username"]) == user["username"]]
     own = {n for n, info in agents.items() if (info.get("owners") or []) == [user["username"]]}
     for m in log:
         m["to_mine"], m["from_mine"] = m["to"] in mine, m["from"] in mine
@@ -1352,7 +1377,8 @@ def delegation_prompt(m: Mapping[str, Any], person: str) -> str:
     """What the agent is told when its person accepts a request that needs the agent to act."""
     what = ("Create the reminder as your own scheduled job, delivered to your person where they talk to "
             "you, and check that it exists." if m["kind"] == "reminder" else
-            "Make the change in the shared brain.")
+            "Make the change it asks for, where it belongs: the household calendar with the calendar tools, a "
+            "shared list with the list tools (list_items and the rest), otherwise the shared brain.")
     return (f"{person} has just accepted noticeboard request {m['id']} from {m['from_name']} using the "
             f"dashboard. The request says: \"{m['text']}\"\n\n{what} Then send exactly one answer on the "
             f"noticeboard (kind \"answer\", reply_to {m['id']}, decision \"accepted\") saying what you did. "

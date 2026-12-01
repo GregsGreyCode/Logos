@@ -57,3 +57,28 @@ def test_the_same_call_over_and_over_is_refused_after_three(tmp_path, monkeypatc
     assert jl._check(tool_name="read_file", args=dict(note), session_id="another-chat") is None
     assert jl.repeated("check-run", "read_file", note, now=10 ** 10) == 1          # a new task later starts again
     assert "repeat_refused" in (tmp_path / "logs" / "job-limits.log").read_text()
+
+
+def test_the_household_check_may_answer_its_own_peoples_questions_and_nothing_else(tmp_path, monkeypatch):
+    """30 Nov: the household agent's check is told to answer a member's question (f2110ca7), but it is a Logos job,
+    so every send was refused and the question was never answered. Its prompt carries a second mark: kind "answer"
+    goes through, anything else is still refused, and no other job gets it."""
+    jl = load(tmp_path, monkeypatch)
+    from gateway.agent_runtime import LOGOS_ANSWERS_MARK, noticeboard_check_prompt
+    jobs = Path(__file__).resolve().parents[2] / "infra" / "agent-jobs"
+    house = noticeboard_check_prompt(jobs, {"name": "household", "role": "household"}, ["alex", "sam"])
+    personal = noticeboard_check_prompt(jobs, {"name": "alex"}, [])
+    assert LOGOS_ANSWERS_MARK.startswith(jl.ANSWERS_MARK) and LOGOS_ANSWERS_MARK in house
+    assert jl.ANSWERS_MARK not in personal
+    jl._remember(session_id="house-check", platform="cron", user_message="[cron notice]\n\n" + house)
+    jl._remember(session_id="alex-check", platform="cron", user_message="[cron notice]\n\n" + personal)
+    answer = {"to": "alex", "kind": "answer", "reply_to": 7, "decision": "accepted", "text": "Thursday."}
+    assert jl._check(tool_name="mcp_noticeboard_send_message", session_id="house-check", args=answer) is None
+    assert jl._check(tool_name="send_message", session_id="house-check", args='{"kind": "answer"}') is None
+    for other in ({"to": "sam", "kind": "fyi", "text": "x"}, {"to": "sam", "kind": "question", "text": "y"}, None):
+        assert jl._check(tool_name="send_message", session_id="house-check", args=other)["action"] == "block"
+    assert jl._check(tool_name="send_message", session_id="alex-check", args=answer)["action"] == "block"
+    # the mark in a chat (someone pasting it) gives nothing: only a scheduled job is remembered at all
+    jl._remember(session_id="chat", platform="matrix", user_message=house)
+    assert "chat" not in jl._answers
+    assert "answer_let_through" in (tmp_path / "logs" / "job-limits.log").read_text()

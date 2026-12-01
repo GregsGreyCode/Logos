@@ -11,6 +11,11 @@ call to ``send_message`` is refused, and the model is told why. None of them nee
 A job a person set up in chat ("every Friday remind Béré's agent the bins go out") has no mark and
 may send: the person asked for it, ahead of time. The noticeboard's own rules still apply to it.
 
+One exception (30 Nov): the household agent's noticeboard check answers its own people's questions back to their
+agent (gateway/agent_runtime.py noticeboard_check_prompt). That prompt also carries ANSWERS_MARK, and in such a job
+a ``send_message`` of kind ``answer`` is let through; anything else is still refused. Without it the household
+agent was told to answer and then refused every time, so a member's question was never answered.
+
 hermes's pre_tool_call says neither the platform nor the job; pre_llm_call gives both (platform and
 the job's prompt as the user message), so those sessions are remembered from there.
 """
@@ -27,6 +32,7 @@ HOME = os.environ.get("HERMES_HOME", "/opt/data")
 LOG = os.path.join(HOME, "logs", "job-limits.log")
 JOB_PLATFORMS = {"cron"}
 MARK = "[Logos job:"                       # gateway/agent_runtime.py LOGOS_JOB_MARK
+ANSWERS_MARK = "[Logos job may answer:"    # gateway/agent_runtime.py LOGOS_ANSWERS_MARK: kind "answer" only
 BLOCKED_TOOLS = ("send_message",)          # the noticeboard's (as an MCP tool it may carry a prefix)
 KEEP = 500
 REFUSAL = ("Not sent: this scheduled job does not send messages to other agents or anyone else. Its reply "
@@ -34,6 +40,7 @@ REFUSAL = ("Not sent: this scheduled job does not send messages to other agents 
 
 _lock = threading.Lock()
 _jobs: dict = {}                           # session id -> when it was seen as a scheduled job
+_answers: set = set()                      # those of them that may send an answer (the household's check)
 
 
 def _log(event: str, **fields) -> None:
@@ -49,9 +56,12 @@ def _remember(session_id="", platform="", user_message="", **_):
     if session_id and str(platform) in JOB_PLATFORMS and MARK in str(user_message or ""):
         with _lock:
             _jobs[session_id] = time.time()
+            if ANSWERS_MARK in str(user_message or ""):
+                _answers.add(session_id)
             if len(_jobs) > KEEP:
                 for sid, _t in sorted(_jobs.items(), key=lambda kv: kv[1])[: len(_jobs) - KEEP]:
                     _jobs.pop(sid, None)
+                    _answers.discard(sid)
     return None
 
 
@@ -93,6 +103,15 @@ def repeated(session_id: str, tool_name: str, args, now: float = None) -> int:
     return n
 
 
+def _kind(args) -> str:
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return ""
+    return str((args or {}).get("kind") or "").strip().lower() if isinstance(args, dict) else ""
+
+
 def _check(tool_name="", args=None, session_id="", **_):
     if session_id:
         n = repeated(session_id, tool_name, args)
@@ -104,7 +123,11 @@ def _check(tool_name="", args=None, session_id="", **_):
         return None
     with _lock:
         in_job = session_id in _jobs
+        may_answer = session_id in _answers
     if not in_job:
+        return None
+    if may_answer and _kind(args) == "answer":
+        _log("answer_let_through", tool=tool_name, session=str(session_id)[:16])
         return None
     _log("refused", tool=tool_name, session=str(session_id)[:16])
     logger.warning("job-limits: %s refused during a scheduled job", tool_name)
