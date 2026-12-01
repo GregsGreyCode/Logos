@@ -3539,9 +3539,12 @@ button.run-row { cursor: pointer; }
 
 /* Muting one chat (Greg, 1 Dec): the bell in a chat's header, its menu, and the struck-through bell on a muted chat. */
 .chat-mute-slot { display: inline-flex; align-items: center; }
-.chat-mute-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0 8px; }
+/* A 44 px tap target. Its svg carries .icon, which `.btn .icon { display: none }` hid (an empty circle on the phone,
+   Greg 1 Dec): the bell's own rule names .btn so it outranks that one in every look. */
+.btn.chat-mute-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; min-width: 44px;
+  height: 44px; min-height: 44px; padding: 0; }
 .chat-mute-btn svg, .chat-muted svg, .mute-now svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.chat-mute-btn svg { width: 18px; height: 18px; }
+.btn.chat-mute-btn .icon { display: block; flex: none; width: 20px; height: 20px; color: inherit; }
 .chat-mute-btn.muted { color: var(--muted); }
 .chat-muted { display: inline-flex; align-items: center; color: var(--muted); margin-left: 4px; }
 .chat-muted svg { width: 14px; height: 14px; }
