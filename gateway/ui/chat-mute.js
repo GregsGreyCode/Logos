@@ -107,12 +107,13 @@ export function openMuteMenu(anchor, roomId) {
 export function closeMuteMenu() { if (openPop) { openPop.off(); openPop.pop.remove(); openPop = null; } }
 
 // The chat header's bell: a plain bell, or the bell with a line through it while muted.
-export function muteButton(roomId) {
+export function muteButton(roomId, { onlyWhenMuted = false } = {}) {
   const btn = h('button', { type: 'button', class: 'btn quiet small chat-mute-btn', 'aria-haspopup': 'menu' });
   const draw = () => {
     const m = muteOf(roomId);
     btn.replaceChildren(icon(m ? BELL_OFF : ICONS.bell));
     btn.classList.toggle('muted', !!m);
+    btn.hidden = onlyWhenMuted && !m;
     const words = m ? `${muteWords(m)}: change or unmute` : 'Mute this chat';
     btn.setAttribute('aria-label', words); btn.title = words;
   };

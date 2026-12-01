@@ -47,8 +47,10 @@ ok(page.url().endsWith('#/chat'), 'holding the row did not open the chat');
 
 // A group: only when mentioned.
 await page.goto(`${base}/#/chat/household/group/${encodeURIComponent('!group:test')}`); await page.waitForTimeout(2500);
-await page.locator('.chat-mute-btn').first().tap(); await page.waitForTimeout(300);
-await page.locator('.mute-item', { hasText: 'Only when I\'m mentioned' }).tap(); await page.waitForTimeout(400);
+ok(await page.locator('.chat-head .chat-mute-btn').isHidden(), 'a group\'s header keeps its room: no bell until it is muted');
+await page.locator('.group-mute').evaluate((b) => b.click()); await page.waitForTimeout(300);   // in the group's panel (≡)
+await page.locator('.mute-item', { hasText: 'Only when I\'m mentioned' }).click(); await page.waitForTimeout(400);
+ok(await page.locator('.chat-head .chat-mute-btn').isVisible(), 'muted: the struck-through bell shows in its header');
 ok((lastMutes() || {})['!group:test']?.mode === 'mentions' && (lastMutes() || {})['!group:test']?.until === 0, 'a group: only when mentioned, until turned back on');
 ok((await page.locator('.chat-mute-btn').first().getAttribute('aria-label')).startsWith('Only when you\'re mentioned'), 'its bell says so');
 // A message naming Béré tells Logos whom it names (never the words).

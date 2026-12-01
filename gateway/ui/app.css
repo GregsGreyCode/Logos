@@ -3556,3 +3556,5 @@ button.run-row { cursor: pointer; }
 .mute-now { display: flex; gap: 8px; align-items: center; margin: 2px 8px 6px; font-weight: 600; }
 .mute-now svg { width: 16px; height: 16px; }
 .mute-small { margin: 4px 10px 2px; font-size: var(--t-xs, 12px); }
+.group-mute svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; vertical-align: -3px; }
+.chat-mute-btn[hidden] { display: none; }

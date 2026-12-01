@@ -17,7 +17,7 @@ import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark } from './agents-void.js';
 import { getPref } from './prefs.js';
 import { keepDraft } from './drafts.js';
-import { muteButton, closeMuteMenu } from './chat-mute.js';
+import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
 
 const ARCHIVE_DAYS = 30;
 const THREAD_DAYS = 30;
@@ -433,7 +433,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // This chat is on screen: the service worker shows no notification for it while it is in front (push.js showing),
   // and coming back to it (the app reopened, the window focused) takes away any that came meanwhile (Greg, 1 Dec).
   if (room) {
-    const bell = muteButton(room.roomId);
+    // A group's header has no room for a bell on a phone (its name and who is in it): there only the struck-through bell
+    // shows while it is muted (a tap opens the menu), and the menu is in the group's panel (≡) and the Chats list.
+    const bell = muteButton(room.roomId, { onlyWhenMuted: !!group });
     muteSlot.replaceChildren(bell.el); off.push(bell.stop, closeMuteMenu);
     off.push(viewingRoom(room.roomId));
     const backToIt = () => { if (alive && document.visibilityState === 'visible') clearRoom(room.roomId); };
@@ -1055,7 +1057,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       catch (err) { groupNote.textContent = `Could not leave: ${err.message}`; leaveBtn.disabled = false; }
     } }, 'Leave group');
     sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox,
-      h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote, leaveBtn));
+      h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote,
+        h('button', { type: 'button', class: 'btn quiet small group-mute', 'aria-haspopup': 'menu',
+          onclick: (e) => openMuteMenu(e.currentTarget, room.roomId) }, icon(ICONS.bell), ' Notifications for this group…'),
+        leaveBtn));
   } else sideBits.side.replaceChildren(sideBits.sideTop || '',
     // The column's head lines up with the chat's (Greg, 28 Nov: "the alignment sucks"): "Chats" and "+ New" on the
     // row the chat's name is on, the same line under both.
