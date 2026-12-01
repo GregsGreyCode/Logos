@@ -136,6 +136,8 @@ def _cal_events():
         E('yoga', 'personal', 'Yoga', f'{D(-2)} 18:00', f'{D(-2)} 19:00'),
         E('quiz', 'other', 'Pub quiz with Sam', f'{D(2)} 20:00', f'{D(2)} 22:00'),
         E('dinner', 'personal', 'Team dinner', f'{D(9)} 19:30', f'{D(9)} 22:00'),
+        # Timed, over several days ("Ends on"): one bar too (an agent's request, 30 Nov).
+        E('trip', 'personal', 'Work trip', f'{D(8)} 18:00', f'{D(10)} 11:00', location='1 Example Street, Exampleton'),
         E('flight', 'bere', 'Flight to Lyon', f'{D(12)} 07:10', f'{D(12)} 09:55', read_only=True),
     ]
 def calendar_range(q):
