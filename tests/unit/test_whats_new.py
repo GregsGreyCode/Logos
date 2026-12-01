@@ -1,0 +1,319 @@
+"""What's new after an update (gateway/whats_new.py): the words, the days, when it shows, and what is remembered."""
+import asyncio
+import datetime as dt
+import json
+import subprocess
+from zoneinfo import ZoneInfo
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from gateway import whats_new as wn
+
+LONDON, AUCKLAND, UTC = ZoneInfo("Europe/London"), ZoneInfo("Pacific/Auckland"), ZoneInfo("UTC")
+
+
+def ts(y, m, d, hh=12, mm=0, tz=UTC):
+    return dt.datetime(y, m, d, hh, mm, tzinfo=tz).timestamp()
+
+
+# ── the words ────────────────────────────────────────────────────────────
+
+def test_titles_in_plain_words():
+    assert wn.clean("F52 Energy budget: load bars") == "Energy budget: load bars"
+    assert wn.clean("C6: draft events from photos") == "Draft events from photos"
+    assert wn.clean("Notifications: a suggestion opens the drafts (#/calendar/drafts)") == "Notifications: a suggestion opens the drafts"
+    assert wn.clean("Read a web page (read_page)") == "Read a web page"
+    assert wn.clean("Checks of the running Logos (F17, S7.3)") == "Checks of the running Logos"
+    assert wn.clean("feat(h1): lights for the agent") == "Lights for the agent"
+    assert wn.clean("Undo: Lights brightness") == "Taken back: Lights brightness"
+    assert len(wn.clean("x" * 400)) == wn.MAX_LINE
+
+
+@pytest.mark.parametrize("subject", ["Screen checks: drags start in view", "Tests: voice jobs poll", "docs: the README",
+                                     "ci: cache node", "Test fixtures scrubbed of real-looking names", "Fixtures: made-up places",
+                                     "test(calendar): month view"])
+def test_noise_is_left_out(subject):
+    assert wn.is_noise(subject)
+
+
+def test_noise_by_files_only_when_every_file_is_tests_or_docs():
+    assert wn.is_noise("Calendar: more words", ["docs/calendar.md", "tests/unit/test_calendar.py"])
+    assert not wn.is_noise("Calendar: more words", ["docs/calendar.md", "gateway/ui/calendar.js"])
+    assert not wn.is_noise("Calendar: one bar per event")
+
+
+@pytest.mark.parametrize("title", ["Updates screen redesign: status line", "Homelab safety: the gate", "People: invite someone",
+                                   "Models: a faster model", "Claude Advisor: weekly", "Settings › Updates row says N waiting",
+                                   "Logos doctor: read-only checks", "Changelog backfill: named merges", "Scripts/logos-backlog: one change"])
+def test_admin_only_items(title):
+    assert wn.admin_only(title)
+
+
+def test_everyday_items_are_for_everyone():
+    for t in ("Calendar: anniversaries", "Household flows: Home can answer", "Energy budget: load bars", "Lists widget, full and wide"):
+        assert not wn.admin_only(t), t
+    assert wn.admin_only("Make the screen tidier", ["gateway/ui/updates.js", "tests/ui/checks/updates.mjs"])
+    assert not wn.admin_only("Make the screen tidier", ["gateway/ui/updates.js", "gateway/ui/home.js"])
+
+
+# ── the changelog's day posts ────────────────────────────────────────────
+
+POST = """Logos
+- Calendar: birthdays show the age
+- The Updates screen shows what restarts
+- Lights at once without the model (not live yet)
+- Tests: faster
+
+Homelab
+- Jellyfin updated to 10.10.4"""
+
+
+def test_post_lines_for_a_member_and_an_admin():
+    assert wn.post_lines(POST, admin=False) == ["Calendar: birthdays show the age", "Lights at once without the model"]
+    assert wn.post_lines(POST, admin=True) == ["Calendar: birthdays show the age", "The Updates screen shows what restarts",
+                                               "Lights at once without the model", "Jellyfin updated to 10.10.4"]
+    assert wn.post_lines("- **Calendar**: one bar", admin=False) == ["Calendar: one bar"]     # no part name: Logos
+
+
+# ── the days ─────────────────────────────────────────────────────────────
+
+def ch(title, when, admin=False):
+    return {"sha": "", "ts": when, "title": title, "admin": admin}
+
+
+def test_grouped_by_day_newest_first_with_labels():
+    today = dt.date(2026, 12, 1)
+    changes = [ch("Calendar: a", ts(2026, 12, 1, 9)), ch("Calendar: b", ts(2026, 12, 1, 10)), ch("Lists: c", ts(2026, 11, 30)),
+               ch("Brain: d", ts(2026, 11, 27)), ch("People: e", ts(2026, 11, 27), admin=True)]
+    groups = wn.group_days(changes, {}, UTC, False, today, ts(2026, 12, 1, 11))
+    assert [g["label"] for g in groups] == ["Today", "Yesterday", "Friday 27 November"]
+    assert groups[0]["items"] == ["Calendar: b; a"]            # one thing, one line
+    assert groups[2]["items"] == ["Brain: d"]                  # People is for admins
+    admin = wn.group_days(changes, {}, UTC, True, today, ts(2026, 12, 1, 11))
+    assert admin[2]["items"] == ["Brain: d", "People: e"]
+
+
+def test_the_days_post_is_preferred_for_whole_days_before_the_running_version():
+    today = dt.date(2026, 12, 1)
+    changes = [ch("Calendar: x", ts(2026, 11, 30, 9)), ch("Lists: y", ts(2026, 12, 1, 9))]
+    posts = {dt.date(2026, 11, 30): "Logos\n- The calendar shows birthdays", dt.date(2026, 12, 1): "Logos\n- Not yet whole"}
+    groups = wn.group_days(changes, posts, UTC, False, today, ts(2026, 12, 1, 10))
+    assert groups[0]["items"] == ["Lists: y"]                         # today: the running version's day, the commits
+    assert groups[1]["items"] == ["The calendar shows birthdays"]     # yesterday: the post
+    # Part of yesterday was seen already: its commits, not the whole day's post.
+    partial = wn.group_days(changes, posts, UTC, False, today, ts(2026, 12, 1, 10), seen_ts=ts(2026, 11, 30, 8))
+    assert partial[1]["items"] == ["Calendar: x"]
+
+
+def test_days_follow_the_time_zone():
+    late = ts(2026, 11, 30, 23, 30)                                   # 30 Nov in London, 1 Dec in Auckland
+    a = wn.group_days([ch("Lists: y", late)], {}, AUCKLAND, False, dt.date(2026, 12, 1), late)
+    b = wn.group_days([ch("Lists: y", late)], {}, LONDON, False, dt.date(2026, 12, 1), late)
+    assert a[0]["label"] == "Today" and b[0]["label"] == "Yesterday"
+
+
+def test_cap_and_more():
+    groups = [{"day": "d1", "label": "Today", "items": [f"a{i}" for i in range(8)]},
+              {"day": "d2", "label": "Yesterday", "items": [f"b{i}" for i in range(8)]}]
+    out, more = wn.cap(groups)
+    assert sum(len(g["items"]) for g in out) == 12 and more == 4 and out[1]["items"] == ["b0", "b1", "b2", "b3"]
+    assert wn.cap(groups[:1]) == (groups[:1], 0)
+
+
+def test_their_day_starts_at_their_morning():
+    tue = dt.datetime(2026, 12, 1, 4, 30, tzinfo=LONDON).timestamp()
+    assert wn.their_day(tue, LONDON, {}) == dt.date(2026, 11, 30)                   # before 05:00: still yesterday
+    assert wn.their_day(tue + 3600, LONDON, {}) == dt.date(2026, 12, 1)             # 05:30
+    assert wn.their_day(tue + 3600, LONDON, {"morning_time": "07:00"}) == dt.date(2026, 11, 30)
+    assert wn.their_day(tue + 3 * 3600, LONDON, {"morning_time": "07:00"}) == dt.date(2026, 12, 1)
+    sat = dt.datetime(2026, 12, 5, 8, 0, tzinfo=LONDON).timestamp()
+    assert wn.their_day(sat, LONDON, {"morning_time": "07:00", "morning_time_weekend": "09:00"}) == dt.date(2026, 12, 4)
+    assert wn.their_day(sat, LONDON, {"morning_time": "07:00"}) == dt.date(2026, 12, 5)   # no weekend morning: 05:00
+    # The same moment, another zone: Auckland is already well into its day.
+    assert wn.their_day(tue, AUCKLAND, {}) == dt.date(2026, 12, 1)
+
+
+# ── when it shows ────────────────────────────────────────────────────────
+
+DAY = dt.date(2026, 12, 1)
+SOME = [{"day": "2026-12-01", "label": "Today", "items": ["Lists: y"]}]
+
+
+def test_first_visit_ever_is_silent_and_notes_the_version():
+    show, keep = wn.decide({}, "b" * 40, DAY, [])
+    assert not show and keep == {"commit": "b" * 40, "shown": "", "visited": "2026-12-01"}
+
+
+def test_shows_once_on_the_first_visit_of_the_day_with_something_new():
+    raw = {wn.STATE_KEY: {"commit": "a" * 40, "shown": "2026-11-30", "visited": "2026-11-30"}}
+    assert wn.decide(raw, "b" * 40, DAY, SOME) == (True, None)
+    shown = {wn.STATE_KEY: {"commit": "a" * 40, "shown": "2026-12-01", "visited": "2026-12-01"}}
+    assert wn.decide(shown, "b" * 40, DAY, SOME) == (False, None)                    # never twice a day
+    assert wn.decide(shown, "b" * 40, DAY + dt.timedelta(days=1), SOME)[0]          # the next day, again
+
+
+def test_a_look_with_nothing_new_counts_as_the_days_visit():
+    raw = {wn.STATE_KEY: {"commit": "a" * 40}}
+    show, keep = wn.decide(raw, "a" * 40, DAY, [])
+    assert not show and keep["visited"] == "2026-12-01"
+    later = {wn.STATE_KEY: keep}                                                     # a deploy at noon, same day
+    assert wn.decide(later, "b" * 40, DAY, SOME) == (False, None)
+
+
+def test_switched_off_never_shows_and_an_unknown_version_starts_again_quietly():
+    off = {wn.PREF: "off", wn.STATE_KEY: {"commit": "a" * 40}}
+    show, keep = wn.decide(off, "b" * 40, DAY, SOME)
+    assert not show and keep["visited"] == "2026-12-01" and keep["commit"] == "a" * 40
+    show, keep = wn.decide({wn.STATE_KEY: {"commit": "c" * 40}}, "b" * 40, DAY, None)
+    assert not show and keep["commit"] == "b" * 40
+
+
+def test_valid_state():
+    assert wn.valid_state({"commit": "a" * 40, "shown": "2026-12-01", "visited": ""})
+    assert not wn.valid_state({"commit": "nope"}) and not wn.valid_state({"shown": "yesterday"}) and not wn.valid_state([])
+
+
+# ── git ──────────────────────────────────────────────────────────────────
+
+def git(repo, *args, when=None):
+    env = {"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.org",
+           "HOME": str(repo), "PATH": "/usr/bin:/bin"}
+    if when:
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"@{int(when)} +0000"
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+
+def commit(repo, path, subject, when):
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    (repo / path).write_text(subject)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", subject, when=when)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repo(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "v2")
+    return tmp_path
+
+
+def test_changes_between_reads_merges_like_a_person(repo):
+    seen = commit(repo, "a.txt", "Start", ts(2026, 11, 29))
+    commit(repo, "gateway/ui/calendar.js", "Calendar: one bar per event", ts(2026, 11, 30, 9))
+    commit(repo, "tests/unit/test_x.py", "Calendar: its checks", ts(2026, 11, 30, 9, 30))      # tests only
+    git(repo, "checkout", "-q", "-b", "ov-energy")
+    commit(repo, "gateway/energy.py", "F52 Energy budget: load bars", ts(2026, 11, 30, 10))
+    commit(repo, "tests/ui/checks/e.mjs", "Screen checks: energy", ts(2026, 11, 30, 11))
+    git(repo, "checkout", "-q", "v2")
+    git(repo, "merge", "-q", "--no-ff", "ov-energy", "-m", "Merge ov-energy (1 Dec)", when=ts(2026, 12, 1, 8))
+    git(repo, "checkout", "-q", "-b", "quick")
+    commit(repo, "gateway/fast_home.py", "Quick: a", ts(2026, 12, 1, 8, 30))
+    git(repo, "checkout", "-q", "v2")
+    git(repo, "merge", "-q", "--no-ff", "quick", "-m", "Merge quick home commands: lights at once", when=ts(2026, 12, 1, 9))
+    commit(repo, "gateway/ui/updates.js", "Make the screen tidier", ts(2026, 12, 1, 10))
+    running = git(repo, "rev-parse", "HEAD")
+    got = wn.changes_between(seen, running, repo)
+    assert [(c["title"], c["admin"]) for c in got] == [
+        ("Make the screen tidier", True), ("Quick home commands: lights at once", False),
+        ("Energy budget: load bars", False), ("Calendar: one bar per event", False)]
+    energy = next(c for c in got if c["title"].startswith("Energy"))
+    assert energy["ts"] == ts(2026, 12, 1, 8)                  # when it reached v2, not when it was written
+    assert wn.changes_between(running, running, repo) == []
+    assert wn.known(repo, seen[:8]) == seen and wn.known(repo, "f" * 40) is None
+    assert wn.base_before(running, ts(2026, 11, 30, 12), repo) == git(repo, "rev-parse", "HEAD~3")
+
+
+# ── the endpoints ────────────────────────────────────────────────────────
+
+class FakeDb:
+    def __init__(self):
+        self.ui = {}
+
+    def get_user_by_id(self, uid):
+        return {"username": uid, "role": "admin" if uid == "greg" else "user"}
+
+    def get_user_settings(self, uid):
+        return {"ui_prefs": json.dumps(self.ui.get(uid, {}))}
+
+    def update_user_settings(self, uid, ui_prefs=None, **kw):
+        self.ui[uid] = json.loads(ui_prefs)
+
+
+@pytest.fixture
+def server(monkeypatch):
+    from gateway import dashboard_api
+    db = FakeDb()
+    monkeypatch.setattr(dashboard_api, "auth_db", db)
+    world = {"running": "a" * 40, "groups": SOME}
+    monkeypatch.setattr(wn, "running_commit", lambda repo=None: world["running"])
+    monkeypatch.setattr(wn, "build", lambda app, rt, hh, seen, running, tz, admin, now: [] if seen == running else world["groups"])
+    monkeypatch.setattr(wn, "known", lambda repo, c: c if c and len(c) == 40 else None)
+
+    @web.middleware
+    async def who(request, handler):
+        request["current_user"] = {"sub": request.headers.get("X-Who", "bere")}
+        return await handler(request)
+
+    def make():
+        app = web.Application(middlewares=[who])
+        wn.register(app)
+        dashboard_api_routes(app)
+        return app
+    return db, world, make
+
+
+def dashboard_api_routes(app):
+    from gateway import dashboard_api
+    app.router.add_put("/api/v2/me/prefs", dashboard_api.handle_set_prefs)
+
+
+def run(make, steps):
+    async def go():
+        async with TestClient(TestServer(make())) as client:
+            client.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            out = []
+            for method, path, body in steps:
+                r = await client.request(method, path, json=body, headers={"X-CSRF-Token": "t"})
+                out.append((r.status, await r.json()))
+            return out
+    return asyncio.run(go())
+
+
+def test_endpoints_first_visit_then_an_update_then_got_it(server):
+    db, world, make = server
+    (s1, first), = run(make, [("GET", "/api/v2/whats-new?tz=Europe/London", None)])
+    assert s1 == 200 and first["first"] and not first["show"] and db.ui["bere"][wn.STATE_KEY]["commit"] == "a" * 40
+    world["running"] = "b" * 40                                    # an update
+    db.ui["bere"][wn.STATE_KEY]["visited"] = "2000-01-01"          # yesterday's look
+    (_, got), (_, shown), (_, again), (_, seen), (_, after) = run(make, [
+        ("GET", "/api/v2/whats-new?tz=Europe/London", None),
+        ("POST", "/api/v2/whats-new/shown", {}),
+        ("GET", "/api/v2/whats-new?tz=Europe/London", None),
+        ("POST", "/api/v2/whats-new/seen", {"commit": "b" * 40}),
+        ("GET", "/api/v2/whats-new?tz=Europe/London", None)])
+    assert got["show"] and got["groups"] == SOME and got["commit"] == "b" * 40 and got["more"] == 0
+    assert shown["commit"] == "a" * 40 and shown["shown"] == got["day"]       # opened, not yet seen
+    assert not again["show"]                                       # never twice a day
+    assert seen["commit"] == "b" * 40 and not after["show"] and after["groups"] == []
+
+
+def test_switch_and_seen_survive_other_settings(server):
+    db, world, make = server
+    db.ui["bere"] = {wn.STATE_KEY: {"commit": "a" * 40, "shown": "", "visited": ""}, "seen_until": 5}
+    out = run(make, [("PUT", "/api/v2/me/prefs", {"whats_new": "off"}), ("PUT", "/api/v2/me/prefs", {"thinking": True})])
+    assert [s for s, _ in out] == [200, 200]
+    assert db.ui["bere"]["whats_new"] == "off" and db.ui["bere"][wn.STATE_KEY]["commit"] == "a" * 40
+    world["running"] = "b" * 40
+    (_, got), = run(make, [("GET", "/api/v2/whats-new", None)])
+    assert not got["show"] and not got["enabled"]
+
+
+def test_posts_need_the_csrf_token(server):
+    _db, _world, make = server
+
+    async def go():
+        async with TestClient(TestServer(make())) as client:
+            return (await client.post("/api/v2/whats-new/seen", json={})).status
+    assert asyncio.run(go()) == 403

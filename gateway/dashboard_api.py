@@ -140,7 +140,9 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # What a phone alert shows (Greg, 23 Nov): who wrote it, or nothing but "Logos · New message"
          "alerts": ("who", "private"),
          # Home on a phone (Greg, 28 Nov): the desktop's widgets in its order ("same"), or a list of its own ("own": widget_phone)
-         "phone_layout": ("same", "own")}
+         "phone_layout": ("same", "own"),
+         # What's new after an update (Greg, 1 Dec): Settings › Notifications › Show what's new after updates
+         "whats_new": ("on", "off")}
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -229,6 +231,10 @@ def _pref_ok(key: str, value: Any) -> bool:
         # The Calendar screen's switches, kept with your login (F53): the calendar keys you switched off, each once
         return (isinstance(value, list) and len(value) <= 40 and len(set(value)) == len(value)
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) for k in value))
+    if key == "whats_new_seen":
+        # The version last shown in What's new, and the days it was shown and looked for (gateway/whats_new.py)
+        from gateway.whats_new import valid_state
+        return valid_state(value)
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
     from gateway import notify_prefs                # muting by kind (Greg, 30 Nov)

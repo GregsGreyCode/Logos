@@ -16,6 +16,7 @@ import { quickCommandsPage, quickCommandsSummary } from './quick-commands.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { energyPage, energySummary } from './energy.js';
+import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -36,6 +37,7 @@ const SECTIONS = [
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: true },
   { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: true },   // F50: who is in which household
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: true },
+  { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
@@ -462,7 +464,7 @@ function notifications(state, focus = '') {
     says, cNote);
   const settingsP = getJSON('/api/v2/notifications/settings');
   settingsP.catch(() => {});
-  return [pauseSection(settingsP), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, ...kindSections(settingsP, focus)];
+  return [pauseSection(settingsP), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, ...kindSections(settingsP, focus), whatsNewSwitch()];
 }
 
 // Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications
@@ -1282,8 +1284,8 @@ function index(state, id, extra = {}) {
     group('You', shown('You').map(sectionRow)),
     extra.agents || '',
     group('This device', shown('This device').map(sectionRow)),
-    isAdmin ? group('Logos', [...shown('Logos').map(sectionRow),
-      ...ELSEWHERE.map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' }))]) : '',
+    group('Logos', [...shown('Logos').map(sectionRow),
+      ...(isAdmin ? ELSEWHERE.map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' })) : [])]),
     h('p', { class: 'none set-nomatch', hidden: true }, 'No setting matches.'),
     h('section', { class: 'set-group set-end' },
       h('button', { type: 'button', class: 'set-row set-danger', onclick: () => { const b = document.querySelector('.logout-btn'); if (b) b.click(); } },
@@ -1376,6 +1378,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'quick') done = quickCommandsPage(body);
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'households') done = householdsPage(body);
+  else if (id === 'whatsnew') done = whatsNewPage(body);
   else if (id === 'skills') done = skillsPage(body, sub || '', wide);
   else if (id === 'updates') done = await updatesView(body, [], state, true);
   // Turning a foldable or resizing across the line: the other layout.

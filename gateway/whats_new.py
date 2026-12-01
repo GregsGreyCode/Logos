@@ -1,0 +1,564 @@
+"""What's new (Greg, 1 Dec): after an update, each person hears what changed from Logos itself, not only from
+the household agent's daily post.
+
+On a person's first visit of the day (their morning: ``morning_time``, or ``morning_time_weekend`` on Saturday
+and Sunday, when they set one; else 05:00, in their time zone), if Logos was updated since the version they were
+last shown, the dashboard opens a "What's new in Logos" sheet (gateway/ui/whats-new.js): the changes in plain
+words, grouped by day, at most :data:`MAX_ITEMS` lines and "and N more". "Got it" marks the running version seen.
+Never more than once a day; never on the very first visit (the version is noted silently, no history dump).
+
+Kept with the person's login (``user_settings.ui_prefs``, so it follows them between devices):
+
+- ``whats_new_seen``: ``{"commit": <the version last shown>, "shown": <day last shown>, "visited": <day of the
+  last check>}``. A day is the person's own: it starts at their morning.
+- ``whats_new``: ``"on"`` (default) or ``"off"``, Settings › Notifications › Show what's new after updates.
+
+Where the lines come from: the commits between the version seen and the one running (``git log``; a named merge
+"Merge X: what it does" is one line, git's own merge wording and a branch name alone are left out and the
+branch's commits stand instead). For a whole day already in the household brain's changelog
+(``changelog/YYYY-MM.md``, the day's plain-words post, infra/agent-jobs/changelog_book.py) that post's lines are
+used instead. Left out: tests, screen checks, docs, CI, test fixtures; and for anyone who does not manage Logos,
+what only an admin sees (Updates, Homelab, People, Models, Claude Advisor and the like).
+
+``GET /api/v2/whats-new[?tz=Area/City]``      what is new for you, and whether to show it now
+``POST /api/v2/whats-new/shown``              the sheet opened (no second one today)
+``POST /api/v2/whats-new/seen {commit}``      Got it: the version shown is seen
+``GET /api/v2/whats-new/history``             Settings › What's new: the last :data:`HISTORY_DAYS` days
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import logging
+import re
+import subprocess
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from zoneinfo import ZoneInfo
+
+from aiohttp import web
+
+logger = logging.getLogger(__name__)
+
+REPO = Path(__file__).resolve().parent.parent
+STATE_KEY = "whats_new_seen"
+PREF = "whats_new"
+DEFAULT_MORNING = "05:00"
+MAX_ITEMS = 12
+HISTORY_DAYS = 30
+MAX_COMMITS = 600                  # far more than a month of Logos; a very old version is cut short, not slow
+MAX_LINE = 160
+POSTS_CACHE_S = 600
+_SHA = re.compile(r"^[0-9a-f]{7,40}$")
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+# ── the words ────────────────────────────────────────────────────────────
+
+def _clean_title() -> Callable[[str], str]:
+    from gateway.updates import clean_title
+    return clean_title
+
+
+#: git's own merge wording, a branch merged by name alone ("Merge ov-energy (1 Dec)"), a merge of the branch into itself
+GIT_MERGE = re.compile(r"^Merge (branch|remote-tracking branch|tag|commit|origin/|[\w./-]+ into )|^Merge [\w./-]+( \([^)]*\))?$", re.I)
+NAMED_MERGE = re.compile(r"^Merge (?!pull request)(?P<what>[^:]{1,80}):\s*(?P<detail>.+)$")
+PULL_MERGE = re.compile(r"^Merge pull request #\d+ from \S+$")
+STORY = re.compile(r"^(?:[A-Z]{1,3}\d+(?:\.\d+)*[a-z]?)(?:\s+|:\s*)(?=\S)")     # F52, S3.6, C6:, W2:
+NOISE = re.compile(r"^(?:screen checks?|tests?|test fixtures?|fixtures?|docs?|readme|ci|lint|typos?|evals?|spec|backlog|wip|chore|style|build|test|refactor)\b\s*[:(]"
+                   r"|^(?:docs|test|tests|ci|chore|style|build|refactor)(?:\([^)]*\))?!?:"
+                   r"|\b(?:scrub(?:bed)?|fixtures?|flaky|screen checks?)\b", re.I)
+#: What only whoever manages Logos sees: their screens (Updates, People, Models, Claude Advisor, Metrics,
+#: Households), the homelab, how Logos is deployed and run.
+ADMIN = re.compile(r"^(?:updates?\b|update card|homelab|people\b|models?\b|model server|advisor|claude advisor|metrics|deploy|rollback|going back|"
+                   r"doctor|logos doctor|changelog|backlog|households\b|sandbox|llama-swap|logos-\w+|scripts?/)"
+                   r"|\bhomelab\b|\badvisor\b|\bupdates screen\b|\blogos-(?:deploy|doctor|backlog|changelog)\b|\bllama-swap\b|\bprometheus\b"
+                   r"|settings › (?:updates|people|models|advisor|metrics|households)", re.I)
+NOISE_PATHS = re.compile(r"^(?:tests?/|docs/|evals/|\.github/|.*\.md$|CONTRIBUTING|LICENSE|SECURITY)")
+ADMIN_PATHS = re.compile(r"^(?:scripts/|gateway/(?:updates|people(?:_api)?|models_catalogue|advisor_\w+|homelab_gate|rollback_guard|metrics|"
+                         r"model_server\w*|local_models|households(?:_api)?)\.py$|gateway/ui/(?:updates|people|models|advisor|households)\.js$)")
+_CODE_PAREN = re.compile(r"\s*\((?:#\d+|[^()]*(?:[_/]|\.py|\.js|#/|\b[A-Z]{1,3}\d+(?:\.\d+)?\b)[^()]*)\)")
+
+
+def clean(subject: str) -> str:
+    """A commit subject as one plain line: no story code, no "(read_page)" or "(#12)", the daily list's words."""
+    t = _clean_title()(str(subject or "").strip())
+    t = STORY.sub("", t)
+    t = _CODE_PAREN.sub("", t).strip().rstrip(".;,")
+    if t.startswith("Undo: "):
+        t = "Taken back: " + t[len("Undo: "):]
+    t = t[:1].upper() + t[1:]
+    return t if len(t) <= MAX_LINE else t[:MAX_LINE - 1].rstrip() + "…"
+
+
+def is_noise(subject: str, files: Iterable[str] = ()) -> bool:
+    """Tests, screen checks, docs, CI, fixtures: nothing a person would notice."""
+    files = [f for f in files if f]
+    s = str(subject or "")
+    return bool(NOISE.search(s)) or (bool(files) and all(NOISE_PATHS.match(f) for f in files))
+
+
+def admin_only(text: str, files: Iterable[str] = ()) -> bool:
+    files = [f for f in files if f]
+    return bool(ADMIN.search(str(text or ""))) or (bool(files) and all(ADMIN_PATHS.match(f) or NOISE_PATHS.match(f) for f in files)
+                                                   and any(ADMIN_PATHS.match(f) for f in files))
+
+
+# ── git ──────────────────────────────────────────────────────────────────
+
+def _git(repo: Path, *args: str) -> str:
+    r = subprocess.run(["git", *args], cwd=repo, text=True, capture_output=True, timeout=30)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "git failed").strip()[:200])
+    return r.stdout
+
+
+def running_commit(repo: Path = REPO) -> str:
+    try:
+        return _git(repo, "rev-parse", "HEAD").strip()
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return ""
+
+
+def known(repo: Path, commit: str) -> Optional[str]:
+    """The full id of ``commit`` when this repository has it, else None."""
+    if not _SHA.match(str(commit or "")):
+        return None
+    try:
+        return _git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}").strip() or None
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return None
+
+
+_SEP, _END = "\x1f", "\x1e"
+
+
+def _log(repo: Path, *args: str) -> List[Dict[str, Any]]:
+    """[{sha, parents, ts, subject, body, files}] for ``git log <args>``."""
+    out = _git(repo, "log", f"--format={_END}%H{_SEP}%P{_SEP}%ct{_SEP}%s{_SEP}%b{_SEP}", "--name-only", f"--max-count={MAX_COMMITS}", *args)
+    rows = []
+    for chunk in out.split(_END)[1:]:
+        parts = chunk.split(_SEP)
+        if len(parts) < 6:
+            continue
+        sha, parents, ts, subject, body, files = parts[:6]
+        rows.append({"sha": sha, "parents": parents.split(), "ts": int(ts or 0), "subject": subject, "body": body.strip(),
+                     "files": [f for f in files.strip().splitlines() if f.strip()]})
+    return rows
+
+
+def _item(sha: str, ts: int, subject: str, files: List[str] = ()) -> Optional[Dict[str, Any]]:
+    """One change as a person would read it, or None for noise."""
+    title = clean(subject)
+    if not title or is_noise(subject, files) or is_noise(title):
+        return None
+    return {"sha": sha, "ts": ts, "title": title, "admin": admin_only(subject, files) or admin_only(title)}
+
+
+def changes_between(seen: str, running: str, repo: Path = REPO) -> List[Dict[str, Any]]:
+    """What ``running`` has that ``seen`` has not, as {sha, ts, title, admin}, newest first. Each change takes the time
+    it reached the main line (a branch's commits, the time of its merge). Noise is left out here."""
+    out: List[Optional[Dict[str, Any]]] = []
+    for c in _log(repo, "--first-parent", f"{seen}..{running}"):
+        if len(c["parents"]) < 2:
+            out.append(_item(c["sha"], c["ts"], c["subject"], c["files"]))
+            continue
+        if PULL_MERGE.match(c["subject"]) and c["body"]:          # a pull request: its title, the body's first line
+            out.append(_item(c["sha"], c["ts"], c["body"].splitlines()[0]))
+            continue
+        named = NAMED_MERGE.match(c["subject"])
+        if named and not GIT_MERGE.match(c["subject"]):
+            out.append(_item(c["sha"], c["ts"], f"{named.group('what')}: {named.group('detail')}"))
+            continue
+        # A branch merged under its name alone (or git's words): its own commits, at the time of the merge.
+        for b in _log(repo, "--no-merges", c["parents"][1], f"^{c['parents'][0]}", f"^{seen}"):
+            out.append(_item(b["sha"], c["ts"], b["subject"], b["files"]))
+    return [c for c in out if c]
+
+
+def base_before(running: str, before_ts: float, repo: Path = REPO) -> Optional[str]:
+    """The main line's last commit before ``before_ts`` (the start of the history page), or None (all of it is newer)."""
+    try:
+        return _git(repo, "rev-list", "-1", "--first-parent", f"--before={int(before_ts)}", running).strip() or None
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return None
+
+
+# ── the changelog's day posts ────────────────────────────────────────────
+
+_PART = re.compile(r"^\s*\**\s*(Logos|Homelab)\s*\**\s*:?\s*$", re.I)
+_BULLET = re.compile(r"^\s*[-*•]\s+(.*\S)\s*$")
+_NOT_LIVE = re.compile(r"\s*\((?:not live yet|live)\)\s*$", re.I)
+
+
+def post_lines(text: str, admin: bool) -> List[str]:
+    """A day's changelog post as lines: the Logos part (lines before any part name count as Logos); the Homelab
+    part only for an admin. "(not live yet)" goes: a whole day before the running version's is live."""
+    part, out = "logos", []
+    for raw in str(text or "").splitlines():
+        m = _PART.match(raw)
+        if m:
+            part = m.group(1).lower()
+            continue
+        b = _BULLET.match(raw)
+        if not b or (part == "homelab" and not admin):
+            continue
+        line = _NOT_LIVE.sub("", b.group(1)).strip()
+        line = re.sub(r"\*\*(.+?)\*\*", r"\1", line)
+        if not line or is_noise(line) or (not admin and admin_only(line)):
+            continue
+        out.append(line if len(line) <= MAX_LINE else line[:MAX_LINE - 1].rstrip() + "…")
+    return out
+
+
+# ── days ─────────────────────────────────────────────────────────────────
+
+def zone(name: Optional[str]) -> Optional[ZoneInfo]:
+    try:
+        return ZoneInfo(str(name)) if name else None
+    except Exception:
+        return None
+
+
+def morning_of(prefs: Mapping[str, Any], day: dt.date) -> Tuple[int, int]:
+    """When the person's day starts on ``day``: their morning (the weekend's on Saturday and Sunday) when they
+    set one, else 05:00."""
+    from gateway.notify_prefs import MORNING_KEYS
+    v = prefs.get(MORNING_KEYS["weekend" if day.weekday() >= 5 else "weekday"])
+    m = _HHMM.match(v) if isinstance(v, str) else None
+    m = m or _HHMM.match(DEFAULT_MORNING)
+    return int(m.group(1)), int(m.group(2))
+
+
+def their_day(now: float, tz: dt.tzinfo, prefs: Mapping[str, Any]) -> dt.date:
+    """The person's day at ``now``: it begins at their morning, so 02:00 still belongs to yesterday."""
+    local = dt.datetime.fromtimestamp(now, tz)
+    hh, mm = morning_of(prefs, local.date())
+    return local.date() if (local.hour, local.minute) >= (hh, mm) else local.date() - dt.timedelta(days=1)
+
+
+def day_label(day: dt.date, today: dt.date) -> str:
+    if day == today:
+        return "Today"
+    if day == today - dt.timedelta(days=1):
+        return "Yesterday"
+    return f"{day:%A} {day.day} {day:%B}" + (f" {day.year}" if day.year != today.year else "")
+
+
+TOPIC_LINE = 120                   # several changes to one thing are joined while the line stays this short
+
+
+def _same_topic(lines: List[str]) -> List[str]:
+    """Several changes to one thing on one day ("Calendar: a", "Calendar: b") as one line: "Calendar: a; b", or, when
+    that would be long, the newest with "and N more changes"."""
+    out: List[List[Any]] = []                        # [line, changes left out]
+    topics: Dict[str, int] = {}
+    for line in lines:
+        topic, sep, rest = line.partition(": ")
+        if sep and len(topic) <= 30 and topic in topics:
+            i = topics[topic]
+            joined = f"{out[i][0]}; {rest[:1].lower()}{rest[1:]}"
+            if len(joined) <= TOPIC_LINE and not out[i][1]:
+                out[i][0] = joined
+            else:
+                out[i][1] += 1
+            continue
+        if sep and len(topic) <= 30:
+            topics[topic] = len(out)
+        if all(line != o[0] for o in out):
+            out.append([line, 0])
+    return [line if not n else f"{line}, and {n} more change{'' if n == 1 else 's'}" for line, n in out]
+
+
+def group_days(changes: List[Dict[str, Any]], posts: Mapping[dt.date, str], tz: dt.tzinfo, admin: bool, today: dt.date,
+               running_ts: float, seen_ts: float = 0.0) -> List[Dict[str, Any]]:
+    """[{day, label, items}] newest day first. A day takes its changelog post's lines when there is one, the day is
+    over before the running version's (so all of it is here) and none of it was seen already; else the commits'."""
+    by_day: Dict[dt.date, List[str]] = {}
+    for c in sorted(changes, key=lambda c: -c["ts"]):
+        if c.get("admin") and not admin:
+            continue
+        by_day.setdefault(dt.datetime.fromtimestamp(c["ts"], tz).date(), []).append(c["title"])
+    running_day = dt.datetime.fromtimestamp(running_ts, tz).date() if running_ts else today
+    seen_day = dt.datetime.fromtimestamp(seen_ts, tz).date() if seen_ts else None
+    out = []
+    for day in sorted(by_day, reverse=True):
+        lines = by_day[day]
+        if day in posts and day < running_day and (seen_day is None or seen_day < day):
+            from_post = post_lines(posts[day], admin)
+            lines = from_post or lines
+        else:
+            lines = _same_topic(lines)
+        if lines:
+            out.append({"day": day.isoformat(), "label": day_label(day, today), "items": lines})
+    return out
+
+
+def cap(groups: List[Dict[str, Any]], limit: int = MAX_ITEMS) -> Tuple[List[Dict[str, Any]], int]:
+    """At most ``limit`` lines, newest first, and how many more there were."""
+    out, left, more = [], limit, 0
+    for g in groups:
+        take = g["items"][:max(0, left)]
+        more += len(g["items"]) - len(take)
+        left -= len(take)
+        if take:
+            out.append({**g, "items": take})
+    return out, more
+
+
+# ── the person's record ──────────────────────────────────────────────────
+
+def state_of(raw: Mapping[str, Any]) -> Dict[str, str]:
+    s = raw.get(STATE_KEY) if isinstance(raw.get(STATE_KEY), dict) else {}
+    commit = s.get("commit") if isinstance(s.get("commit"), str) and _SHA.match(s.get("commit")) else ""
+    day = lambda k: s.get(k) if isinstance(s.get(k), str) and _DAY.match(s.get(k)) else ""
+    return {"commit": commit, "shown": day("shown"), "visited": day("visited")}
+
+
+def valid_state(value: Any) -> bool:
+    """For dashboard_api._pref_ok: kept by PUT /api/v2/me/prefs like any other option."""
+    return (isinstance(value, dict) and set(value) <= {"commit", "shown", "visited"}
+            and all(isinstance(v, str) and (v == "" or (_SHA.match(v) if k == "commit" else _DAY.match(v))) for k, v in value.items()))
+
+
+def enabled(raw: Mapping[str, Any]) -> bool:
+    return raw.get(PREF) != "off"
+
+
+def decide(raw: Mapping[str, Any], running: str, day: dt.date, groups: Optional[List[Dict[str, Any]]]) -> Tuple[bool, Optional[Dict[str, str]]]:
+    """(show now?, the record to keep, or None to leave it). ``groups`` None: the version seen is unknown here.
+
+    - First visit ever (nothing seen): note the running version, show nothing.
+    - Already shown today, or already looked today with nothing to show: nothing more today.
+    - Otherwise: show when there is something new and it is switched on. Showing is marked by the page
+      (``/shown``) when it opens, so a sheet that never got its turn (the page closed first) comes back."""
+    st = state_of(raw)
+    today = day.isoformat()
+    if not st["commit"] or groups is None:
+        return False, {**st, "commit": running, "visited": today}
+    if st["shown"] == today or st["visited"] == today:
+        return False, None
+    if groups and enabled(raw):
+        return True, None
+    return False, {**st, "visited": today}
+
+
+# ── the endpoints ────────────────────────────────────────────────────────
+
+def _raw(user_id: str) -> Dict[str, Any]:
+    from gateway import dashboard_api
+    return dashboard_api._raw_ui(user_id)
+
+
+def _keep(user_id: str, st: Mapping[str, str]) -> None:
+    from gateway import dashboard_api
+    raw = dashboard_api._raw_ui(user_id)
+    raw[STATE_KEY] = {k: v for k, v in st.items() if k in ("commit", "shown", "visited")}
+    dashboard_api.auth_db.update_user_settings(user_id, ui_prefs=json.dumps(raw, sort_keys=True))
+
+
+async def _where(request: web.Request, username: str) -> Tuple[dt.tzinfo, Optional[str], Any]:
+    """The person's time zone (the browser's ``tz``, else their own agent's, else UTC), the household agent (whose
+    brain keeps the changelog) and the agent runtime."""
+    from gateway import agent_chat, dashboard_api, home
+    tz = zone(request.query.get("tz"))
+    household, runtime = None, agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    try:
+        agents = await dashboard_api._visible_agents(request, username)
+    except Exception:
+        agents = {}
+    for name, info in sorted(agents.items()):
+        if (info.get("definition") or {}).get("role") == "household":
+            household = name
+    if tz is None and agents:
+        own = home.own_agent(agents, username)
+        tz = zone(((agents.get(own) or {}).get("definition") or {}).get("timezone")) if own else None
+    return tz or ZoneInfo("UTC"), household, runtime
+
+
+def read_posts(app: Any, runtime: Any, agent: Optional[str], months: Iterable[str]) -> Dict[dt.date, str]:
+    """Blocking: {day: post} from the household brain's changelog month files (``YYYY-MM``), remembered ten minutes.
+    Nothing when there is no brain to read: the commits' own lines stand."""
+    if runtime is None or not agent:
+        return {}
+    from gateway import brain_reader
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("changelog_book", REPO / "infra" / "agent-jobs" / "changelog_book.py")
+        book = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(book)
+    except Exception:                                    # pragma: no cover - the file is in the repo
+        return {}
+    cache = app.setdefault("whats_new_posts", {})
+    out: Dict[dt.date, str] = {}
+    for key in sorted(set(months)):
+        hit = cache.get((agent, key))
+        if hit and time.time() - hit[0] < POSTS_CACHE_S:
+            out.update(hit[1])
+            continue
+        try:
+            days = book.parse(brain_reader.read_page(runtime, agent, f"changelog/{key}.md").get("text") or "")
+        except Exception:
+            days = {}
+        cache[(agent, key)] = (time.time(), days)
+        out.update(days)
+    return out
+
+
+def _months(first: dt.date, last: dt.date) -> List[str]:
+    out, d = [], first.replace(day=1)
+    while d <= last:
+        out.append(f"{d:%Y-%m}")
+        d = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    return out
+
+
+def _commit_ts(commit: str) -> float:
+    try:
+        return float(_git(REPO, "log", "-1", "--format=%ct", commit).strip() or 0)
+    except (RuntimeError, OSError, subprocess.SubprocessError, ValueError):
+        return 0.0
+
+
+def _changes_cached(app: Any, seen: str, running: str) -> List[Dict[str, Any]]:
+    cache = app.setdefault("whats_new_changes", {})
+    key = (seen, running)
+    if key not in cache:
+        if len(cache) > 50:
+            cache.clear()
+        cache[key] = changes_between(seen, running)
+    return cache[key]
+
+
+def build(app: Any, runtime: Any, household: Optional[str], seen: str, running: str, tz: dt.tzinfo, admin: bool,
+          now: float) -> Optional[List[Dict[str, Any]]]:
+    """Blocking: the days of changes from ``seen`` to ``running`` (None when ``seen`` is unknown here)."""
+    if seen == running:
+        return []
+    full = known(REPO, seen)
+    if not full:
+        return None
+    if full == running:
+        return []
+    changes = _changes_cached(app, full, running)
+    today = dt.datetime.fromtimestamp(now, tz).date()
+    days = {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}
+    posts = read_posts(app, runtime, household, _months(min(days), max(days))) if days else {}
+    return group_days(changes, posts, tz, admin, today, _commit_ts(running), _commit_ts(full))
+
+
+async def handle_get(request: web.Request) -> web.Response:
+    """GET /api/v2/whats-new — {show, groups, more, commit, enabled, first}."""
+    from gateway.dashboard_api import _user
+    user = _user(request)
+    raw = await asyncio.to_thread(_raw, user["id"])
+    running = await asyncio.to_thread(running_commit)
+    tz, household, runtime = await _where(request, user["username"])
+    now = time.time()
+    day = their_day(now, tz, raw)
+    st = state_of(raw)
+    groups: Optional[List[Dict[str, Any]]] = []
+    if st["commit"] and running:
+        try:
+            groups = await asyncio.to_thread(build, request.app, runtime, household, st["commit"], running, tz,
+                                             user["role"] == "admin", now)
+        except Exception:
+            logger.warning("whats-new: could not list the changes", exc_info=True)
+            groups = []
+    show, keep = decide(raw, running, day, groups) if running else (False, None)
+    if keep is not None:
+        await asyncio.to_thread(_keep, user["id"], keep)
+    shown, more = cap(groups or [])
+    return web.json_response({"show": show, "groups": shown, "more": more, "commit": running, "day": day.isoformat(),
+                              "enabled": enabled(raw), "first": not st["commit"]})
+
+
+async def _mark(request: web.Request, seen: bool) -> web.Response:
+    from gateway.dashboard_api import _user
+    user = _user(request)
+    body: Dict[str, Any] = {}
+    if request.can_read_body:
+        try:
+            got = await request.json()
+            body = got if isinstance(got, dict) else {}
+        except ValueError:
+            body = {}
+    raw = await asyncio.to_thread(_raw, user["id"])
+    tz, _household, _runtime = await _where(request, user["username"])
+    day = their_day(time.time(), tz, raw).isoformat()
+    st = {**state_of(raw), "shown": day, "visited": day}
+    if seen or not st["commit"]:
+        commit = str(body.get("commit") or "")
+        st["commit"] = (await asyncio.to_thread(known, REPO, commit) if commit else None) or await asyncio.to_thread(running_commit) or st["commit"]
+    await asyncio.to_thread(_keep, user["id"], st)
+    return web.json_response({"ok": True, **st})
+
+
+async def handle_shown(request: web.Request) -> web.Response:
+    """POST /api/v2/whats-new/shown — the sheet opened: nothing more today."""
+    return await _mark(request, seen=False)
+
+
+async def handle_seen(request: web.Request) -> web.Response:
+    """POST /api/v2/whats-new/seen {commit} — Got it: the version shown (else the running one) is seen."""
+    return await _mark(request, seen=True)
+
+
+def history_build(app: Any, runtime: Any, household: Optional[str], running: str, tz: dt.tzinfo, admin: bool,
+                  now: float, days: int = HISTORY_DAYS) -> List[Dict[str, Any]]:
+    """Blocking: the last ``days`` days of changes, for Settings › What's new."""
+    today = dt.datetime.fromtimestamp(now, tz).date()
+    first = today - dt.timedelta(days=days - 1)
+    start = dt.datetime.combine(first, dt.time(0), tz).timestamp()
+    base = base_before(running, start)
+    cache = app.setdefault("whats_new_history", {})
+    key = (base, running)
+    if key not in cache:
+        if len(cache) > 20:
+            cache.clear()
+        if base:
+            cache[key] = changes_between(base, running)
+        else:
+            cache[key] = [c for c in changes_between(_root(running), running) if c["ts"] >= start]
+    changes = cache[key]
+    posts = read_posts(app, runtime, household, _months(first, today))
+    # Days with a post but no commit left here (all of it noise, or only the homelab's): the post still counts.
+    stand_ins = [{"sha": "", "ts": dt.datetime.combine(d, dt.time(12), tz).timestamp(), "title": "", "admin": False}
+                 for d in posts if first <= d <= today and d not in {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}]
+    groups = group_days(changes + stand_ins, posts, tz, admin, today, _commit_ts(running))
+    for g in groups:
+        g["items"] = [i for i in g["items"] if i]
+    return [g for g in groups if g["items"]]
+
+
+def _root(running: str) -> str:
+    try:
+        return _git(REPO, "rev-list", "--max-parents=0", running).split()[0]
+    except (RuntimeError, OSError, subprocess.SubprocessError, IndexError):
+        return running
+
+
+async def handle_history(request: web.Request) -> web.Response:
+    """GET /api/v2/whats-new/history — {groups}: the last 30 days, for everyone."""
+    from gateway.dashboard_api import _user
+    user = _user(request)
+    running = await asyncio.to_thread(running_commit)
+    tz, household, runtime = await _where(request, user["username"])
+    try:
+        groups = await asyncio.to_thread(history_build, request.app, runtime, household, running, tz,
+                                         user["role"] == "admin", time.time()) if running else []
+    except Exception:
+        logger.warning("whats-new: could not read the history", exc_info=True)
+        groups = []
+    return web.json_response({"groups": groups, "days": HISTORY_DAYS, "commit": running})
+
+
+def register(app: web.Application) -> None:
+    from gateway.auth.middleware import require_csrf
+    app.router.add_get("/api/v2/whats-new", handle_get)
+    app.router.add_get("/api/v2/whats-new/history", handle_history)
+    app.router.add_post("/api/v2/whats-new/shown", require_csrf(handle_shown))
+    app.router.add_post("/api/v2/whats-new/seen", require_csrf(handle_seen))

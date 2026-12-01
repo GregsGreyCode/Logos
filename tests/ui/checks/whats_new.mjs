@@ -1,0 +1,113 @@
+// What's new after an update (gateway/ui/whats-new.js, 1 Dec): the sheet on the first visit of the day with something
+// new, not again after Got it, not while typing, a bottom sheet on a phone and a dialog on a desktop, See everything,
+// the switch in Settings › Notifications. Made-up changes; the server's own decisions are tested in test_whats_new.py.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2];
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const GROUPS = [
+  { day: '2026-12-01', label: 'Today', items: ['Lights at once: say "lights off" and they go off without waiting for the model',
+    'Calendar: one bar for an event over several days; a Directions link'] },
+  { day: '2026-11-30', label: 'Yesterday', items: ['Calendar: birthdays show the date of birth and age', 'Brain: one person, one page',
+    'Lists widget: each list sits right under the one above it'] },
+];
+const HISTORY = [...GROUPS, { day: '2026-11-27', label: 'Friday 27 November', items: ['Phone: the bottom bar is yours to choose'] }];
+
+async function setup(viewport, phone, look = null) {
+  const ctx = await browser.newContext({ viewport, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const s = { show: true, posts: [], gets: 0 };
+  await page.route('**/api/v2/whats-new?*', (r) => { s.gets++; return r.fulfill({ json: { show: s.show, groups: s.show ? GROUPS : [], more: 4, commit: 'b'.repeat(40), day: '2026-12-01', enabled: true, first: false } }); });
+  await page.route('**/api/v2/whats-new/history?*', (r) => r.fulfill({ json: { groups: HISTORY, days: 30 } }));
+  await page.route('**/api/v2/whats-new/s*', (r) => { const p = new URL(r.request().url()).pathname; s.posts.push([p.split('/').pop(), JSON.parse(r.request().postData() || '{}')]);
+    if (p.endsWith('/seen')) s.show = false; return r.fulfill({ json: { ok: true } }); });
+  if (look) await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const d = await res.json(); d.look = look; await r.fulfill({ json: d }); });
+  return { ctx, page, errs, s };
+}
+const panel = (page) => page.locator('.wn-panel');
+
+// ── a phone ──
+{
+  const { ctx, page, errs, s } = await setup({ width: 412, height: 915 }, true);
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(2600);
+  ok(await panel(page).count() === 1 && await panel(page).isVisible(), 'phone: the first visit with something new opens What\'s new');
+  const text = await panel(page).innerText();
+  ok(text.includes("What's new in Logos") && /today/i.test(text) && /yesterday/i.test(text) && text.includes('and 4 more'),
+    'by day, in plain words, with "and 4 more"');
+  ok(!/[0-9a-f]{7,}/.test(text), 'no commit ids');
+  const box = await panel(page).boundingBox();
+  ok(Math.abs(box.y + box.height - 915) < 2 && box.width >= 410, `a bottom sheet the width of the phone (${Math.round(box.y)}+${Math.round(box.height)})`);
+  ok(s.posts.some(([k]) => k === 'shown'), 'opening it tells the server (not again today)');
+  await page.screenshot({ path: `${OUT}/whats-new-phone.png` });
+  await page.getByRole('button', { name: 'Got it' }).tap(); await page.waitForTimeout(400);
+  ok(await panel(page).count() === 0, 'Got it closes it');
+  const seen = s.posts.find(([k]) => k === 'seen');
+  ok(seen && seen[1].commit === 'b'.repeat(40), 'and marks the version shown as seen');
+  await page.reload(); await page.waitForTimeout(2600);
+  ok(await panel(page).count() === 0, 'not again after Got it');
+
+  // Not while typing: it waits for the text field to let go.
+  s.show = true;
+  await page.evaluate(() => { location.hash = '#/settings'; }); await page.waitForTimeout(1200);
+  const search = page.locator('.set-search input');
+  await search.focus(); await search.type('look');
+  await page.evaluate(async () => { const w = await import('/ui/whats-new.js'); await w.check(true); });
+  await page.waitForTimeout(2500);
+  ok(await panel(page).count() === 0, 'never while a text field has the focus');
+  await search.evaluate((el) => el.blur()); await page.waitForTimeout(2200);
+  ok(await panel(page).count() === 1, 'and shows once typing is over');
+  await page.getByRole('button', { name: 'See everything' }).tap(); await page.waitForTimeout(1500);
+  ok(page.url().endsWith('#/settings/whatsnew') && await panel(page).count() === 0, 'See everything opens Settings › What\'s new');
+  const pageText = await page.locator('.settings-body').innerText();
+  ok(/friday 27 november/i.test(pageText) && pageText.includes('Phone: the bottom bar is yours to choose'), 'which lists the last 30 days');
+  ok(pageText.includes("Show what's new after updates"), 'with the switch at its foot');
+  await page.screenshot({ path: `${OUT}/whats-new-page-phone.png`, fullPage: false });
+  ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
+  await ctx.close();
+}
+
+// ── a desktop, and not over another pop-up ──
+{
+  const { ctx, page, errs, s } = await setup({ width: 1366, height: 860 }, false);
+  s.show = false;
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(2200);
+  ok(await panel(page).count() === 0, 'desktop: nothing new, nothing shown');
+  s.show = true;
+  await page.evaluate(async () => {
+    const u = await import('/ui/util.js'); window.__d = u.dialog({ label: 'Another' }, u.h('p', {}, 'Another pop-up'));
+    const w = await import('/ui/whats-new.js'); await w.check(true);
+  });
+  await page.waitForTimeout(2000);
+  ok(await panel(page).count() === 0, 'never over another pop-up');
+  await page.evaluate(() => window.__d.close()); await page.waitForTimeout(2000);
+  ok(await panel(page).count() === 1, 'and shows when it closes');
+  const box = await panel(page).boundingBox();
+  ok(Math.abs(box.x + box.width / 2 - 683) < 4 && Math.abs(box.y + box.height / 2 - 430) < 30 && box.width <= 520, `a dialog in the middle (${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}w)`);
+  await page.screenshot({ path: `${OUT}/whats-new-desktop.png` });
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  ok(await panel(page).count() === 0 && s.posts.some(([k]) => k === 'seen'), 'Escape closes it, as seen');
+  await page.evaluate(() => { location.hash = '#/settings/notifications'; }); await page.waitForTimeout(1500);
+  ok(await page.getByText("Show what's new after updates").count() === 1, "Settings › Notifications › Show what's new after updates");
+  await page.evaluate(() => { location.hash = '#/settings/whatsnew'; }); await page.waitForTimeout(1500);
+  ok(await page.locator('.set-row[href="#/settings/whatsnew"]').count() === 1, "Settings lists What's new");
+  ok(errs.length === 0, `desktop: no page errors ${errs.join('|')}`);
+  await ctx.close();
+}
+
+// ── every look, and reduced motion ──
+for (const [look, mode] of [['glass', 'dark'], ['hud', 'dark'], ['warm', 'light'], ['paper', 'light'], ['pop', 'light']]) {
+  const { ctx: c2, page, errs } = await setup({ width: 412, height: 915 }, true, { look, mode });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(2600);
+  const anim = await panel(page).evaluate((el) => getComputedStyle(el).animationName).catch(() => '');
+  ok(await panel(page).count() === 1 && anim === 'none', `${look}: shown, without motion when the phone asks for less (${anim})`);
+  const colours = await panel(page).evaluate((el) => { const s = getComputedStyle(el); return [s.backgroundColor, s.color]; });
+  ok(colours[0] !== colours[1] && colours[0] !== 'rgba(0, 0, 0, 0)', `${look}: drawn in the look's own colours (${colours.join(' on ')})`);
+  await page.screenshot({ path: `${OUT}/whats-new-${look}.png` });
+  ok(errs.length === 0, `${look}: no page errors ${errs.join('|')}`);
+  await c2.close();
+}
+await browser.close();
