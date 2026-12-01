@@ -190,7 +190,8 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await page.locator('.cal-title-btn').click(); await page.waitForTimeout(200);
   for (let i = 0; i < 1; i++) await page.locator('.cal-jump [aria-label="Next year"]').click();
   await page.locator('.cal-jump .cal-jump-cell', { hasText: /^Mar/ }).click(); await page.waitForTimeout(500);
-  ok(/March 2027/.test(await page.locator('.cal-title').textContent()) && await page.locator('.cal-jump').count() === 0, 'a month picked goes there');
+  // Next year's March, worked out from today (it said "March 2027", which fails from 1 January 2027).
+  ok(new RegExp(`March ${new Date().getFullYear() + 1}`).test(await page.locator('.cal-title').textContent()) && await page.locator('.cal-jump').count() === 0, 'a month picked goes there');
   await page.locator('.cal-today').click(); await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/calendar-desk-month.png` });
   await page.locator('.cal-views button', { hasText: 'Week' }).click(); await page.waitForTimeout(600);

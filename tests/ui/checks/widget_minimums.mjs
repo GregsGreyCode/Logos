@@ -31,7 +31,11 @@ for (const size of ['compact', 'full']) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await routeAll(page, { prefs: { widget_sizes: Object.fromEntries(ALL.map((id) => [id, size])) } });
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(3500);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(1500);
+  // Measured once every widget has drawn what it shows, not after a fixed pause: on a busy runner Lists (two calls, the
+  // live lists then the copy) was still its loading tiles and measured 170 px ("lists full: ... measured 170×194").
+  await page.waitForFunction(() => !document.querySelector('.home-widgets > .home-widget .loading'), null, { timeout: 30000 });
+  await page.waitForTimeout(300);
   const got = await page.evaluate(({ ids, widths, essential }) => {
     // Messages come from Matrix, which the stand-in has none unread of: two rows drawn as Home draws them.
     const msgs = document.querySelector('[data-widget="messages"]');

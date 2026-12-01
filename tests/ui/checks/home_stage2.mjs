@@ -194,8 +194,16 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const st = await routeAll(page, { widgets: ['weather', 'month', 'coming'] });
   await page.goto(URL_HOME); await page.waitForTimeout(3000); await edit(page);
   await monthSizes(page, st, 'desktop');
-  const r = (await rects(page)).month, [cw, ch] = G.minPx('month', 'compact');
-  ok(r && r.w >= cw - 1 && r.h >= ch - 1, `desktop: Compact Month is at least its minimum ${cw}×${ch} px (${r && Math.round(r.w)}×${r && Math.round(r.h)})`);
+  // The minimum's height is a six-week month's (November 2026, when it was measured); a month of five weeks (December
+  // 2026) or four is drawn a row or two shorter, as tall as its content. Compared with the month on screen, not with
+  // the date the check happens to run (it failed from 1 December: "Compact Month ... 560×306").
+  const r = (await rects(page)).month, [cw, minH] = G.minPx('month', 'compact');
+  const { weeks, pitch } = await page.locator('.home-widgets > [data-widget="month"] .cal-mini').evaluate((m) => {
+    const days = m.querySelectorAll('.cal-mini-day');
+    return { weeks: days.length / 7, pitch: days.length > 7 ? days[7].getBoundingClientRect().top - days[0].getBoundingClientRect().top : 0 };
+  });
+  const ch = Math.round(minH - (6 - weeks) * pitch);
+  ok(r && r.w >= cw - 1 && r.h >= ch - 1, `desktop: Compact Month is at least its minimum ${cw}×${ch} px for ${weeks} weeks (${r && Math.round(r.w)}×${r && Math.round(r.h)})`);
   ok(errs.length === 0, `desktop Month: no page errors ${errs.slice(0, 2).join('; ')}`);
   await page.close();
 }

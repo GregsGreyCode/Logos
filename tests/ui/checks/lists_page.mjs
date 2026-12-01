@@ -9,6 +9,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
+// A change shows once the server has answered: looked for again for up to 5 s, not once after a fixed pause (which a
+// busy machine missed: "a ticked item can be put back").
+const eventually = async (f) => { for (let i = 0; i < 50; i++) { if (await f()) return true; await new Promise((r) => setTimeout(r, 100)); } return false; };
 
 for (const phone of [true, false]) {
   const n = phone ? 'phone' : 'desktop';
@@ -66,19 +69,19 @@ for (const phone of [true, false]) {
   // Add, tick, edit, remove
   const add = card('Video games').locator('.list-add input');
   await add.fill('Outer Wilds'); await add.press('Enter'); await page.waitForTimeout(800);
-  ok((await texts('Video games')).includes('Outer Wilds'), `${n}: an item is added`);
+  ok(await eventually(async () => (await texts('Video games')).includes('Outer Wilds')), `${n}: an item is added`);
   await tap(card('Video games').getByRole('checkbox', { name: 'Tick off Hollow Knight' })); await page.waitForTimeout(800);
-  ok(!(await texts('Video games')).includes('Hollow Knight') && /Ticked \(2\)/.test(await card('Video games').locator('.list-done summary').textContent()), `${n}: ticking it off moves it to Ticked`);
+  ok(await eventually(async () => !(await texts('Video games')).includes('Hollow Knight') && /Ticked \(2\)/.test(await card('Video games').locator('.list-done summary').textContent())), `${n}: ticking it off moves it to Ticked`);
   await tap(card('Video games').locator('.list-done summary')); await page.waitForTimeout(300);
   await tap(card('Video games').getByRole('checkbox', { name: 'Put back Tetris' })); await page.waitForTimeout(800);
-  ok((await texts('Video games')).includes('Tetris'), `${n}: a ticked item can be put back`);
+  ok(await eventually(async () => (await texts('Video games')).includes('Tetris')), `${n}: a ticked item can be put back`);
   await tap(card('Video games').locator('.list-text', { hasText: 'Celeste' })); await page.waitForTimeout(300);
   const edit = card('Video games').locator('.list-edit input');
   ok(await edit.count() === 1, `${n}: tapping an item edits it in place`);
   await edit.fill('Celeste B-sides'); await card('Video games').locator('.list-edit button[type="submit"]').click(); await page.waitForTimeout(800);
-  ok((await texts('Video games')).includes('Celeste B-sides'), `${n}: the new words are saved`);
+  ok(await eventually(async () => (await texts('Video games')).includes('Celeste B-sides')), `${n}: the new words are saved`);
   await tap(card('Shopping list').getByRole('button', { name: 'Remove Oat milk' })); await page.waitForTimeout(800);
-  ok(!(await texts('Shopping list')).includes('Oat milk'), `${n}: an item is removed`);
+  ok(await eventually(async () => !(await texts('Shopping list')).includes('Oat milk')), `${n}: an item is removed`);
 
   // A new list: yours by default
   await tap(page.locator('.lists-new')); await page.waitForTimeout(400);
