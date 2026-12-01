@@ -33,7 +33,7 @@ const box = (page, sel) => page.locator(sel).first().boundingBox();
   const dp = await desk.newPage();
   await dp.goto(BASE + '#/calendar/month'); await dp.waitForTimeout(1500);
   const [G, K, S] = [await box(dp, '.cal-month'), await box(dp, '.cal-legend'), await box(dp, '.cal-side')];
-  ok(G && K && S && K.y >= G.y + G.height - 1 && K.x < S.x && Math.abs(K.x - G.x) < 2, 'desktop: the key under the grid, the day\'s list beside');
+  ok(G && K && S && K.y + K.height <= G.y + 1 && K.x < S.x && Math.abs(K.x - G.x) < 2, 'desktop: the key at the top, over the grid; the day\'s list beside');
   await dp.screenshot({ path: `${OUT}/calendar-fast-desk-key.png` });
   await desk.close();
 }

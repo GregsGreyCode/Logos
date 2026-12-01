@@ -41,6 +41,16 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
     ok(nav.p === `Previous ${unit}` && nav.n === `Next ${unit}` && nav.pt === nav.p, `${w} ${v}: the arrows say "${nav.p}" / "${nav.n}"`);
     ok(nav.around, `${w} ${v}: the arrows sit either side of the period`);
     ok(nav.todayApart && nav.disabled, `${w} ${v}: Today is its own button, hidden while today is shown`);
+    // The calendars at the top (Béré, 1 Dec): on the title row when it all fits there (1920), else on the row under it,
+    // above the calendar; the month's name on the same line as "Calendar" either way.
+    const top = await page.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect(), mid = (b) => b.top + b.height / 2;
+      const h1 = r('.cal-band > h1'), t = r('.cal-title'), k = r('.cal-legend'), body = r('.cal-body');
+      return { titleLine: Math.abs(mid(h1) - mid(t)) < 6, inBand: !!document.querySelector('.cal-band > .cal-legend'),
+        keyLine: Math.abs(mid(h1) - mid(k)) < 6, above: k.bottom <= body.top + 1, bandOneLine: r('.cal-band').height < 80 };
+    });
+    ok(top.titleLine && top.bandOneLine, `${w} ${v}: "Calendar", the month and the tools on one row`);
+    ok(w >= 1920 ? top.inBand && top.keyLine : !top.inBand && top.above, `${w} ${v}: the calendars ${w >= 1920 ? 'on that row too' : 'on the row under it, above the calendar'}`);
     if (v === 'month') {
       const [g, s, k] = [await box(page, '.cal-month'), await box(page, '.cal-side'), await box(page, '.cal-legend')];
       ok(s.x > g.x + g.width && Math.abs(s.y - g.y) < 2, `${w} month: the day's list beside the grid, tops in line`);
@@ -56,9 +66,8 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
       ok(cut === 0, `${w} month: no event name runs out of its cell sideways (${cut})`);
     }
     if (v === 'day' || v === 'list') {
-      const [c, a, m, k] = [await box(page, v === 'day' ? '.cal-dayview' : '.cal-agenda'), await box(page, '.cal-aside'), await box(page, '.cal-aside-month'), await box(page, '.cal-legend')];
+      const [c, a, m] = [await box(page, v === 'day' ? '.cal-dayview' : '.cal-agenda'), await box(page, '.cal-aside'), await box(page, '.cal-aside-month')];
       ok(a && m && a.x > c.x + c.width && Math.abs(a.y - c.y) < 2, `${w} ${v}: the month beside the words, tops in line`);
-      ok(k.y >= m.y + m.height - 1 && Math.abs(k.x - m.x) < 2, `${w} ${v}: the key under that month`);
       ok(c.width <= 761, `${w} ${v}: the words in a readable column (${Math.round(c.width)} px)`);
       ok(await page.locator(`.cal-aside .cal-mini-day.picked[href$="${today}"]`).count() === 1, `${w} ${v}: the day shown is marked in it`);
     }

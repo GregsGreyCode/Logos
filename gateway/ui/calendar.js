@@ -389,12 +389,17 @@ export async function calendarView(root, rest, state) {
   const body = h('div', { class: 'cal-body' }, loading('rows', 5));
   const note = h('p', { class: 'when cal-note', role: 'status' });
   const nav = h('div', { class: 'cal-nav' }, prev, title, next);
-  const bar = h('div', { class: 'cal-bar' }, nav, h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn));
+  const tools = h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn);
+  const bar = h('div', { class: 'cal-bar' }, nav, tools);
+  // Wider than a phone (Béré, 1 Dec: "the month on the same line as Calendar, and the calendars at the top"): the title
+  // band holds "Calendar", ‹ December 2026 › and the tools, and the calendars too when they fit there; else they get
+  // the row under it, above the calendar. A phone keeps its own layout (the month in the top bar, the key underneath).
+  const keyRow = h('div', { class: 'cal-keyrow', hidden: true });
   // Draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email, to add or throw
   // away here. Above the calendar, only when there is something.
   const draftsBox = h('section', { class: 'cal-drafts', id: 'cal-drafts', 'aria-label': 'Drafts to add', tabindex: '-1', hidden: true });
-  const page = h('div', { class: 'page calendar' },
-    h('header', { class: 'page-band' }, h('h1', {}, 'Calendar')), bar, note, draftsBox, body);
+  const band = h('header', { class: 'page-band cal-band' }, h('h1', {}, 'Calendar'));
+  const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, draftsBox, body);
   root.replaceChildren(page);
   // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (Greg, 29 Nov), so Month · Week ·
   // Day · List and the month itself move up a row. Back in the page's own bar on a wider screen, and when you leave.
@@ -403,9 +408,33 @@ export async function calendarView(root, rest, state) {
     const top = document.querySelector('.topbar'), bell = top && top.querySelector('.topbar-bell');
     const up = alive && phone.matches && !!top;
     document.documentElement.classList.toggle('cal-nav-up', up);
-    if (up) { if (nav.parentElement !== top) top.insertBefore(nav, bell); } else if (nav.parentElement !== bar) bar.prepend(nav);
+    if (up) { if (nav.parentElement !== top) top.insertBefore(nav, bell); } else if (phone.matches && nav.parentElement !== bar) bar.prepend(nav);
+    if (phone.matches) {
+      if (tools.parentElement !== bar) bar.append(tools);
+      bar.hidden = false; keyRow.hidden = true;
+    } else {
+      if (nav.parentElement !== band) band.append(nav);
+      if (tools.parentElement !== band) band.append(tools);
+      bar.hidden = true;
+      placeKey();
+    }
   };
-  phone.addEventListener('change', placeNav);
+  // The calendars on the title band when the whole band still fits on one line; else on the row under it.
+  function placeKey() {
+    if (!alive || phone.matches) return;
+    if (legend.hidden || !legend.childElementCount) { keyRow.hidden = true; return; }
+    if (legend.parentElement !== band) band.insertBefore(legend, tools);
+    band.classList.add('with-key');
+    if (band.scrollWidth > band.clientWidth + 1) {
+      band.classList.remove('with-key');
+      keyRow.append(legend);
+    }
+    keyRow.hidden = legend.parentElement !== keyRow;
+  }
+  const bandSize = new ResizeObserver(() => placeKey());
+  bandSize.observe(band);
+  const onPhone = () => { placeNav(); draw(); };
+  phone.addEventListener('change', onPhone);
   placeNav();
 
   const range = () => rangeOf(view, day);
@@ -434,6 +463,9 @@ export async function calendarView(root, rest, state) {
       : iso(range()[0]) <= today && today <= iso(range()[1]) && (view !== 'day' || day === today);
     todayBtn.title = todayBtn.disabled ? `This ${view === 'list' ? 'list' : view} has today in it` : 'Go to today';
   }
+
+  // On a phone the key is under the calendar (Greg, 27 Nov); wider, it is at the top (placeKey).
+  const keyHere = () => (phone.matches ? legend : null);
 
   function drawLegend(pal) {
     const cals = (data && data.calendars) || [];
@@ -656,7 +688,7 @@ export async function calendarView(root, rest, state) {
       weekLine(selected), dayList(map.get(selected), pal, selected));
     swipe(grid);
     // The key under the month, above the day's list (Greg, 27 Nov).
-    return h('div', { class: 'cal-month-wrap' }, h('div', { class: 'cal-month-main' }, grid, legend), side);
+    return h('div', { class: 'cal-month-wrap' }, h('div', { class: 'cal-month-main' }, grid, keyHere()), side);
   }
 
   function drawDays(days, map, pal, { skipEmpty = false, cls = 'cal-week' } = {}) {
@@ -714,7 +746,7 @@ export async function calendarView(root, rest, state) {
     drawTitle();
     if (!data) return;
     if (data.error) {
-      legend.hidden = true;
+      legend.hidden = true; placeKey();
       body.replaceChildren(h('div', { class: 'card cal-trouble' },
         h('p', {}, data.error === 'no_calendar' ? 'There is no calendar for you yet.' : 'The calendar could not be read just now.'),
         data.error === 'no_calendar' ? h('p', { class: 'when' }, 'Whoever manages Logos can give you one (docs/calendar.md).')
@@ -723,6 +755,7 @@ export async function calendarView(root, rest, state) {
     }
     const pal = paletteFor(data, me), map = byDay(data, hidden);
     drawLegend(pal);
+    placeKey();
     const [a, b] = range();
     const days = []; for (let d = a; d <= b; d = add(d, 1)) days.push(d);
     // A redraw keeps the place: what had the focus has it again.
@@ -732,11 +765,11 @@ export async function calendarView(root, rest, state) {
         : act.dataset.day ? `[data-day="${act.dataset.day}"]` : act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]`
           : act.closest('.cal-week-wrap') ? '.cal-week-wrap' : '') : '';
     // The key goes under the calendar (Greg, 27 Nov): under the month grid, else under the days.
-    const keyed = (el) => h('div', { class: 'cal-keyed' }, el, legend);
+    const keyed = (el) => h('div', { class: 'cal-keyed' }, el, keyHere());
     // Day and List on a wide screen (Greg, 28 Nov: "the placement of everything isn't very good"): the words in a
     // readable column, and beside them the month to jump about in, with the key under it.
     const aside = (el) => h('div', { class: 'cal-split' }, el,
-      h('aside', { class: 'cal-aside', 'aria-label': 'Month' }, h('div', { class: 'cal-aside-month card' }, miniMonth(parse(day), map, pal, { today, picked: day, view })), legend));
+      h('aside', { class: 'cal-aside', 'aria-label': 'Month' }, h('div', { class: 'cal-aside-month card' }, miniMonth(parse(day), map, pal, { today, picked: day, view })), keyHere()));
     body.dataset.drawn = `${view}/${day}`;
     body.replaceChildren(view === 'month' ? drawMonth(map, pal)
       : view === 'week' ? keyed(drawDays(days, map, pal))
@@ -1106,7 +1139,7 @@ export async function calendarView(root, rest, state) {
   state.refresh = () => { loadDrafts(); return load(true); };
   loadDrafts();
   await load();
-  return () => { alive = false; closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', placeNav); placeNav(); document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
+  return () => { alive = false; closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', onPhone); bandSize.disconnect(); placeNav(); document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
 }
 
 // ── Home's Month widget (Greg, 27 Nov): this month small; a tap opens the Calendar. Full: today's events under it;
