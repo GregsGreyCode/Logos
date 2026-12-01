@@ -1,0 +1,250 @@
+// F52 Energy budget (Greg, 29 Nov: "we add too many people into our calendar because there is space but in reality
+// we're low on energy"): a calendar that protects your energy. Settings › Calendar holds your own rules, off until you
+// turn them on; the Calendar screen shows a load bar a week, days kept free striped, and a warning in the form before
+// saving. Nothing is ever blocked: you decide. Everything goes through your own keys (gateway/home.py energy_call).
+import { h, api, getJSON, loading, ask } from './util.js';
+
+const PATH = '/api/v2/me/energy';
+// The rules, in the order and words people see them; `at` says which side of the number the rule is on.
+export const RULE_WORDS = {
+  week: { name: 'Outings a week', at: 'at most', unit: (n) => `${n} a week` },
+  row: { name: 'Days out in a row', at: 'at most', unit: (n) => `${n} day${n === 1 ? '' : 's'}` },
+  evenings: { name: 'Free weekday evenings', at: 'at least', unit: (n) => `${n} a week` },
+  weekend: { name: 'Free days each weekend', at: 'at least', unit: (n) => (n === 2 ? 'the whole weekend' : `${n} day`) },
+  quiet: { name: 'Quiet weekends', at: 'at least', unit: (n) => `${n} a month` },
+  heavy: { name: 'A big event counts as', at: '', unit: (n) => `${n} outings`, hint: 'A wedding, a trip, a long day' },
+  recovery: { name: 'Quiet days after a big event', at: '', unit: (n) => `${n} day${n === 1 ? '' : 's'}` },
+};
+// What an event takes, as the form offers it (the event keeps it: X-LOGOS-ENERGY).
+export const TAGS = [['home', 'Not out'], ['light', 'Light'], ['normal', 'Out'], ['heavy', 'Big']];
+export const TAG_WORDS = { home: 'Not out of the house', light: 'A light outing (counts half)', normal: 'An outing',
+  heavy: 'A big event (counts double)', rest: 'A day kept free' };
+
+let settingsP = null;
+export function energySettings(fresh = false) {
+  if (fresh || !settingsP) settingsP = getJSON(PATH).catch(() => null);
+  return settingsP;
+}
+export async function energySummary() {
+  const d = await energySettings(true);
+  if (!d || d.error) return '';
+  return d.on ? (d.rules.week.on ? `on, ${d.rules.week.n} a week` : 'on') : 'off';
+}
+
+async function save(body) {
+  const r = await api(PATH, { method: 'PUT', body }).catch(() => null);
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok || d.error) return { ok: false, message: d.message || 'That did not save just now.' };
+  settingsP = Promise.resolve(d);
+  return { ok: true, d };
+}
+
+// A number with − and + (44 px each), its words beside: "3 a week".
+function stepper(id, value, [lo, hi], words, onSet) {
+  let n = value;
+  const out = h('output', { class: 'en-num', id: `${id}-v`, 'aria-live': 'polite' }, words(n));
+  const less = h('button', { type: 'button', class: 'btn quiet en-step', 'aria-label': 'Less' }, '−');
+  const more = h('button', { type: 'button', class: 'btn quiet en-step', 'aria-label': 'More' }, '+');
+  const sync = () => { out.textContent = words(n); less.disabled = n <= lo; more.disabled = n >= hi; };
+  less.addEventListener('click', () => { if (n > lo) { n -= 1; sync(); onSet(n); } });
+  more.addEventListener('click', () => { if (n < hi) { n += 1; sync(); onSet(n); } });
+  sync();
+  return h('span', { class: 'en-stepper', role: 'group', 'aria-label': id }, less, out, more);
+}
+
+// Settings › Calendar: the energy budget.
+export function energyPage(body) {
+  let alive = true, data = null;
+  const msg = h('p', { class: 'when en-msg', role: 'status' });
+  const box = h('div', { class: 'en-page' }, loading('rows', 3));
+  body.replaceChildren(h('section', { 'aria-label': 'Energy budget' }, h('h2', { class: 'label' }, 'Energy budget'), box, msg));
+
+  async function put(payload, done) {
+    msg.textContent = 'Saving…';
+    const r = await save(payload);
+    if (!alive) return false;
+    if (!r.ok) { msg.textContent = r.message; return false; }
+    data = r.d; msg.textContent = done || 'Saved.';
+    draw();
+    return true;
+  }
+
+  // Off: what it does, and Turn on with two questions first (Greg: "a few questions when switched on").
+  function offCard() {
+    const go = h('button', { type: 'button', class: 'btn en-on' }, 'Turn on');
+    const card = h('div', { class: 'card en-intro' },
+      h('h3', {}, 'A calendar that protects your energy'),
+      h('p', {}, 'When the calendar fills up, Logos says so: too many evenings out, too many days in a row, no quiet weekend left. Your agent says it too, and offers another date.'),
+      h('p', { class: 'when' }, 'Nothing is ever blocked. You decide.'),
+      h('div', { class: 'row' }, go));
+    go.addEventListener('click', () => card.replaceWith(questions()));
+    return card;
+  }
+  function questions() {
+    const lim = data.limits || {};
+    let week = data.rules.week.n, after = data.rules.recovery.on ? data.rules.recovery.n : 0;
+    const afterOpts = [[0, 'I’m fine the next day'], [1, 'A quiet day after'], [2, 'Two quiet days after']];
+    const radios = h('div', { class: 'en-choice', role: 'radiogroup', 'aria-label': 'After a big day' },
+      afterOpts.map(([v, words]) => h('label', { class: 'en-radio' },
+        h('input', { type: 'radio', name: 'en-after', value: String(v), checked: v === after ? '' : null, onchange: () => { after = v; } }), words)));
+    const start = h('button', { type: 'button', class: 'btn' }, 'Start');
+    const cancel = h('button', { type: 'button', class: 'btn quiet' }, 'Not now');
+    const card = h('div', { class: 'card en-questions' },
+      h('h3', {}, 'Two questions first'),
+      h('div', { class: 'en-q' }, h('p', {}, 'How many evenings or days out a week feel right?'),
+        h('p', { class: 'when' }, 'Anything outside the house counts, a work evening too.'),
+        stepper('en-q-week', week, lim.week || [1, 14], (n) => `${n} a week`, (n) => { week = n; })),
+      h('div', { class: 'en-q' }, h('p', {}, 'After a big day (a wedding, a trip), what do you need?'), radios),
+      h('p', { class: 'when' }, 'You can change everything after, and each rule can be switched off.'),
+      h('div', { class: 'row' }, start, cancel));
+    start.addEventListener('click', () => put({ settings: { on: true, rules: { week: { on: true, n: week },
+      recovery: after ? { on: true, n: after } : { on: false } } } }, 'On. The calendar and your agent keep an eye on it now.'));
+    cancel.addEventListener('click', () => card.replaceWith(offCard()));
+    return card;
+  }
+  function ruleRow(k) {
+    const r = data.rules[k], w = RULE_WORDS[k], lim = (data.limits || {})[k] || [0, 9];
+    const sw = h('input', { type: 'checkbox', id: `en-${k}`, checked: r.on ? '' : null, 'aria-label': w.name,
+      onchange: (e) => put({ settings: { rules: { [k]: { on: e.target.checked } } } }, `${w.name}: ${e.target.checked ? 'on' : 'off'}.`) });
+    return h('div', { class: `en-rule${r.on ? '' : ' off'}`, 'data-rule': k },
+      h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
+      h('span', { class: 'en-rule-name' }, h('strong', {}, w.name), w.at || w.hint ? h('span', { class: 'when block' }, w.at || w.hint) : ''),
+      r.on ? stepper(`en-${k}-n`, r.n, lim, w.unit, (n) => put({ settings: { rules: { [k]: { n } } } }, `${w.name}: ${w.unit(n)}.`)) : '');
+  }
+  function suggestionCard() {
+    const s = data.suggestion;
+    if (!s || !s.rules) return '';
+    const lines = Object.entries(s.rules).filter(([k]) => RULE_WORDS[k]).map(([k, v]) =>
+      h('li', {}, `${RULE_WORDS[k].name}: ${RULE_WORDS[k].unit(v.n ?? data.rules[k].n)}${v.on === false ? ' (off)' : ''}`));
+    return h('div', { class: 'card en-suggest', role: 'group', 'aria-label': 'Your agent suggests' },
+      h('h3', {}, 'Your agent suggests'),
+      s.why ? h('p', { class: 'when' }, `You said: ${s.why}`) : '', h('ul', {}, lines),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn', onclick: () => put({ suggestion: 'use' }, 'Your new numbers are in.') }, 'Use these'),
+        h('button', { type: 'button', class: 'btn quiet', onclick: () => put({ suggestion: 'dismiss' }, 'Kept as they were.') }, 'No thanks')));
+  }
+  function restForm() {
+    const today = new Date().toISOString().slice(0, 10);
+    const a = h('input', { type: 'date', id: 'en-rest-from', min: today, value: today });
+    const b = h('input', { type: 'date', id: 'en-rest-to', min: today, value: today });
+    a.addEventListener('change', () => { if (b.value < a.value) b.value = a.value; });
+    const go = h('button', { type: 'submit', class: 'btn quiet' }, 'Keep free');
+    return h('form', { class: 'en-rest', 'aria-label': 'Keep days free', onsubmit: async (ev) => {
+      ev.preventDefault();
+      go.disabled = true; msg.textContent = 'Saving…';
+      const r = await api('/api/v2/calendar/energy/rest', { method: 'POST', body: { start: a.value, end: b.value || a.value } }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      go.disabled = false;
+      msg.textContent = r && r.ok && !d.error ? `Kept free: ${a.value === (b.value || a.value) ? a.value : `${a.value} to ${b.value}`}. It is in your calendar, striped.`
+        : d.message || 'That did not save just now.';
+    } },
+    h('h3', { class: 'field-label' }, 'Keep days free'),
+    h('p', { class: 'when' }, 'A rest day or a quiet weekend: it goes in your calendar, and you are told if something lands on it.'),
+    h('div', { class: 'en-rest-row' }, h('label', { class: 'field-label', for: 'en-rest-from' }, 'From', a), h('label', { class: 'field-label', for: 'en-rest-to' }, 'To', b), go));
+  }
+  function onView() {
+    const checkin = h('input', { type: 'checkbox', id: 'en-checkin', checked: data.checkin ? '' : null, 'aria-label': 'Weekly check-in',
+      onchange: (e) => put({ settings: { checkin: e.target.checked } }, e.target.checked ? 'Your agent asks on Mondays how last week felt.' : 'No Monday question.') });
+    const off = h('button', { type: 'button', class: 'btn quiet en-off' }, 'Turn off');
+    off.addEventListener('click', async () => {
+      if (await ask({ title: 'Turn the energy budget off?', text: 'Your rules are kept for when you turn it on again.', yes: 'Turn off' })) {
+        put({ settings: { on: false } }, 'Off. Your rules are kept.');
+      }
+    });
+    const reset = h('button', { type: 'button', class: 'linkish small en-reset' }, 'Back to the usual numbers');
+    reset.addEventListener('click', () => put({ settings: { rules: data.defaults.rules } }, 'Back to the usual numbers.'));
+    return [
+      suggestionCard(),
+      h('p', { class: 'when en-lead' }, 'On. The calendar warns before you save, and your agent offers another date. Nothing is blocked.'),
+      h('div', { class: 'card en-rules', role: 'group', 'aria-label': 'Your rules' }, Object.keys(RULE_WORDS).map(ruleRow), reset),
+      h('div', { class: 'card en-more' },
+        h('div', { class: 'en-rule' }, h('label', { class: 'switch' }, checkin, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
+          h('span', { class: 'en-rule-name' }, h('strong', {}, 'Weekly check-in'), h('span', { class: 'when block' }, 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.'))),
+        restForm()),
+      h('details', { class: 'en-what' }, h('summary', {}, 'What counts'),
+        h('p', {}, 'Anything outside the house is an outing, a work evening too. A light one (a quick coffee) counts half; a big one (a wedding, a trip) counts more.'),
+        h('p', {}, 'Household events count for each of you who goes. Events added on a phone count as an outing until you say otherwise: the event shows it as a guess.')),
+      h('div', { class: 'row' }, off)];
+  }
+  function draw() {
+    if (!alive) return;
+    if (!data || data.error) {
+      box.replaceChildren(h('p', { class: 'none' }, data && data.error === 'no_calendar' ? 'There is no calendar for you yet.' : 'The energy budget could not be read just now.'));
+      return;
+    }
+    box.replaceChildren(...(data.on ? onView() : [offCard()]).filter(Boolean));
+  }
+  energySettings(true).then((d) => { data = d; draw(); });
+  return () => { alive = false; };
+}
+
+// ── The Calendar screen ──────────────────────────────────────────────────────────────────────────────────────────
+
+// The load of one month ({on, weeks, months, over}), by "YYYY-MM"; kept a minute.
+const kept = new Map();
+export function energyMonth(month, fresh = false) {
+  const k = kept.get(month);
+  if (!fresh && k && Date.now() - k.t < 60000) return k.p;
+  const p = getJSON(`/api/v2/calendar/energy?month=${month}`).catch(() => null);
+  kept.set(month, { t: Date.now(), p });
+  return p;
+}
+export function forgetEnergy() { kept.clear(); settingsP = null; }
+
+// A week's bar: how full it is against the budget; amber when over. "3 of 3", "4 of 3".
+export function loadBar(w, { wide = false } = {}) {
+  if (!w || w.budget == null) return null;
+  const pct = Math.min(100, Math.round((w.outings / Math.max(1, w.budget)) * 100));
+  const state = w.over ? 'over' : w.full ? 'full' : '';
+  const words = `${w.said} of ${w.budget}`;
+  const label = `Week of ${w.from}: ${w.said} outing${w.outings === 1 ? '' : 's'} of ${w.budget}${w.over ? ', over your budget' : w.full ? ', full' : ''}${w.guessed ? ` (${w.guessed} guessed)` : ''}`;
+  return h('div', { class: `en-bar${state ? ` ${state}` : ''}${wide ? ' wide' : ''}`, role: 'img', 'aria-label': label, title: label, 'data-week': w.from },
+    h('span', { class: 'en-track' }, h('span', { class: 'en-fill', style: `width:${pct}%` })),
+    h('span', { class: 'en-words' }, wide ? `${w.over ? 'Over: ' : w.full ? 'Full: ' : 'This week: '}${words} outings` : words));
+}
+
+// The form's part: how much it takes (and for a shared calendar, who goes), and the warning before saving.
+export function formPart({ e, calendar, members, check }) {
+  const tag0 = e ? (e.energy_guessed ? '' : e.energy || '') : '';
+  let tag = tag0;
+  const name = 'en-tag';
+  const seg = h('div', { class: 'en-tags', role: 'radiogroup', 'aria-label': 'How much it takes' },
+    TAGS.map(([v, words]) => h('label', { class: 'en-tag' },
+      h('input', { type: 'radio', name, value: v, checked: v === tag ? '' : null, onchange: () => { tag = v; changed(); } }), h('span', {}, words))));
+  const guess = h('p', { class: 'when en-guess' }, e && e.energy_guessed ? 'Counted as an outing: a guess. Pick what it really is.' : '');
+  const whoBox = h('div', { class: 'en-who', role: 'group', 'aria-label': 'Who goes' });
+  let who = e && Array.isArray(e.who) ? [...e.who] : [];
+  const drawWho = () => {
+    const cal = calendar();
+    const shared = cal === 'household' || cal === 'other';
+    whoBox.hidden = !shared || (members || []).length < 2;
+    if (whoBox.hidden) return;
+    whoBox.replaceChildren(h('span', { class: 'field-label' }, 'Who goes'), ...members.map((m) => h('label', { class: 'cal-check en-who-one' },
+      h('input', { type: 'checkbox', value: m.key, checked: !who.length || who.includes(m.key) ? '' : null, onchange: (ev) => {
+        const all = [...whoBox.querySelectorAll('input:checked')].map((i) => i.value);
+        if (!all.length) { ev.target.checked = true; return; }      // someone goes
+        who = all.length === members.length ? [] : all;
+        changed();
+      } }), m.name)));
+  };
+  const warn = h('div', { class: 'en-warn', role: 'status', 'aria-live': 'polite', hidden: true });
+  let timer = 0, asked = 0;
+  function changed() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++asked, got = await check({ energy: tag, who });
+      if (mine !== asked) return;
+      warn.hidden = !(got && got.warning);
+      warn.replaceChildren(...(got && got.warning ? [h('strong', {}, 'Heads up: '), `${got.warning}.`, h('span', { class: 'when block' }, 'You can still save it. You decide.')] : []));
+    }, 350);
+  }
+  drawWho();
+  return {
+    el: h('div', { class: 'en-form' }, h('span', { class: 'field-label' }, 'Out of the house?'), seg, guess, whoBox),
+    warn,
+    changed: () => { drawWho(); changed(); },
+    value: () => ({ energy: tag, who }),
+    touched: () => tag !== tag0,
+  };
+}
+
