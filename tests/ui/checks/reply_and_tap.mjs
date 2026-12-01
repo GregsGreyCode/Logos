@@ -28,12 +28,22 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   }
   await page.locator('.mx-reply-x').click(); await page.waitForTimeout(200);
   ok(await bar.isHidden(), `${tag}: ✕ drops the reply`);
+  // Enter sends with a real keyboard; on a phone it makes a new line and only Send sends (Béré, 1 Dec, via Mira).
+  const box = page.locator('.composer textarea').first();
+  const sendIt = () => (tag === 'phone' ? page.locator('form.composer .send-btn').first().tap() : box.press('Enter'));
+  if (tag === 'phone') {
+    const before = (await page.evaluate(() => window.__mx.sent.length));
+    await box.fill('two'); await box.press('Enter'); await box.pressSequentially('lines'); await page.waitForTimeout(400);
+    ok(await page.evaluate(() => window.__mx.sent.length) === before && await box.inputValue() === 'two\nlines', `${tag}: Enter makes a new line, nothing sent`);
+    ok(await box.getAttribute('enterkeyhint') === 'enter', `${tag}: the keyboard shows a return key, not Send`);
+    await box.fill('');
+  }
   // Send a reply to an earlier message (not the one just above) and see its quote.
   const earlier = page.locator('.log .msg.user').first();
   await earlier.click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);
   await page.locator('.mx-picker .mx-reply').click(); await page.waitForTimeout(200);
   await page.locator('.composer textarea').first().fill('answering that one');
-  await page.locator('.composer textarea').first().press('Enter'); await page.waitForTimeout(1200);
+  await sendIt(); await page.waitForTimeout(1200);
   const mine = page.locator('.log .msg.user').last();
   ok(await mine.locator('.mx-quote').isVisible(), `${tag}: the reply shows a quote of the message it answers`);
   ok((await mine.innerText()).includes('answering that one') && !(await mine.innerText()).includes('> <'), `${tag}: no "> <name>" text in the reply`);
@@ -47,7 +57,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   await page.locator('.log .msg.user').last().click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);
   await page.locator('.mx-picker .mx-reply').click(); await page.waitForTimeout(200);
   await page.locator('.composer textarea').first().fill('and this one');
-  await page.locator('.composer textarea').first().press('Enter'); await page.waitForTimeout(1200);
+  await sendIt(); await page.waitForTimeout(1200);
   ok(!(await page.locator('.log .msg.user').last().locator('.mx-quote').count()), `${tag}: no quote of the message just above`);
   if (tag === 'desktop') await page.screenshot({ path: `${out}/desk/reply_and_tap.png` });
   ok(!errs.length, `${tag}: no page errors (${errs.join('; ').slice(0, 120)})`);

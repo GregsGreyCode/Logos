@@ -140,6 +140,12 @@ export function focusIfKeyboard(el) {
   if (el && window.matchMedia('(hover: hover) and (pointer: fine)').matches) el.focus();
 }
 
+// Enter sends a chat message only where there is a real keyboard (Béré, 1 Dec, via Mira: on the phone Enter sent
+// half-written messages): on a touch screen Enter makes a new line and only the Send button sends. Shift+Enter is
+// always a new line; Enter while a word is still being composed (IME) never sends.
+export const enterSends = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+export const isSendKey = (e) => e.key === 'Enter' && !e.shiftKey && !e.isComposing && enterSends();
+
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
