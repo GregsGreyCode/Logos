@@ -152,6 +152,8 @@ def test_other_turns_and_empty_answers_are_not_posted(monkeypatch, tmp_path):
                assistant_response="Friday.")
     m.finished(session_id="voice-household-sat-20261127", turn_id="c", user_message="hi", assistant_response=None)
     m.finished(session_id="voice-household-sat-20261127", turn_id="d", user_message="", assistant_response="x")
+    m.finished(session_id="voice-household-sat-20261127", turn_id="e", user_message="I'm on the telly",
+               assistant_response="[not for me]")                    # not said to it (1 Dec): no post
     assert posted == []
 
 

@@ -27,6 +27,11 @@ Stdlib only apart from what :func:`main` imports, so the logic can be tested wit
 """
 from __future__ import annotations
 
+#: Sent instead of no words at all. Home Assistant answers an empty hearing by listening again, and goes on doing so
+#: while a conversation is open (Greg, 1 Dec: minutes of the mic opening and closing until the TV said something).
+#: These words go on to Logos like any others, and it ends the turn there: nothing said, the mic closed.
+NOTHING_HEARD = "[nothing heard]"
+
 import glob
 import hmac
 import json
@@ -337,7 +342,7 @@ def make_handler(ears: Ears, heard: Heard):
                     text, emb, q = "", None, {}
                 if text:
                     heard.add(text, emb, q)
-                await self.write_event(Transcript(text=text, language="en").event())
+                await self.write_event(Transcript(text=text or NOTHING_HEARD, language="en").event())
                 seconds = len(pcm) / max(1, self.fmt[0] * self.fmt[1] * self.fmt[2])
                 print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech) in {time.monotonic() - started:.2f} s", flush=True)
                 return False                              # one command per connection, as Home Assistant expects

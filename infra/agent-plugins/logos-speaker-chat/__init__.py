@@ -221,6 +221,9 @@ def finished(session_id=None, turn_id=None, user_message=None, assistant_respons
     answer = assistant_response if isinstance(assistant_response, str) else ""
     who, words = speaker_of(user_message if isinstance(user_message, str) else "")
     heard = heard_of(words)
+    if answer.strip().lower() == "[not for me]":       # gateway/voice_converse.py NOT_FOR_ME: it was not said to it
+        logger.info("speaker chat: not posted (not meant for the agent)")
+        return None
     if not heard or not answer.strip():
         logger.info("speaker chat: nothing to post (no %s)", "words" if not heard else "answer")
         return None

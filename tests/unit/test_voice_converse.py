@@ -313,3 +313,23 @@ def test_speech_without_the_wake_word_is_answered_only_as_the_follow_up_asked_fo
     out = asyncio.run(run())
     assert [bool(o["speech"]) for o in out] == [True, True, True, False, False, True]
     assert out[3]["continue"] is False and out[4]["continue"] is False and out[5]["continue"] is True
+
+
+def test_nothing_heard_ends_the_turn_and_a_follow_up_not_meant_for_it_is_not_answered(home, monkeypatch):
+    """Greg, 1 Dec: an empty hearing kept Home Assistant listening; a TV line got answered."""
+    from gateway import wake_host
+    from gateway.stt import NOTHING_HEARD
+    vc._chains.clear()
+    links = FakeLinks(FakeClient([ev("run_completed", "[not for me]")]))
+
+    def app():
+        a = web.Application()
+        a["agent_links"] = links
+        vc.register(a)
+        return a
+    auth = {"Authorization": f"Bearer {vc.token()}"}
+    status, out = _post(app, auth, {"text": NOTHING_HEARD, "device_id": "pe1"})
+    assert status == 200 and out["speech"] == "" and out["continue"] is False and links.asked == []
+    status, out = _post(app, auth, {"text": "Hi, I'm on the telly", "device_id": "pe1"})
+    assert status == 200 and out["speech"] == "" and out["continue"] is False
+    assert "[not for me]" in vc.MAYBE_NOT_FOR_YOU

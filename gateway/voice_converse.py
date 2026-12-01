@@ -49,6 +49,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from gateway.stt import NOTHING_HEARD
 from gateway import fast_home, impostor, presence, speaker_voice, speech_lang, voice_id, wake_host
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,12 @@ INSTRUCTIONS = (
     "that you cannot. Speech-to-text mishears names and places: if a word looks wrong (a place that does "
     "not fit), say what you understood in the answer so the person can correct you."
 )
+#: A follow-up heard without the agent's name: it may not have been said to it at all.
+NOT_FOR_ME = "[not for me]"
+MAYBE_NOT_FOR_YOU = (
+    "This was heard right after your last answer, without your name: it may not have been said to you (a TV, "
+    f"people talking to each other). If it plainly was not meant for you, reply with exactly {NOT_FOR_ME} and "
+    "nothing else; then nothing is said or posted.")
 IN_FRENCH = "They spoke French: reply in French."
 #: A language switched off for this agent in Settings › Speaker: the answer comes in its main language.
 ANSWER_IN = "They spoke {heard}, which you do not speak at the speaker: reply in {lang}."
@@ -379,6 +386,10 @@ async def handle_converse(request: "Any") -> "Any":
     device = str(body.get("device_id") or body.get("satellite_id") or "speaker")
     if not text:
         raise web.HTTPBadRequest(text='{"error":"text is required"}', content_type="application/json")
+    if text == NOTHING_HEARD:                     # gateway/stt.py: nothing was said; end the turn, close the mic
+        _chains.pop(device, None)
+        return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
+                                  "agent": "", "continue": False})
 
     # The agent whose name woke the speaker (VW.1), else the one this conversation started with.
     asked_at = time.time()
@@ -408,6 +419,10 @@ async def handle_converse(request: "Any") -> "Any":
     lang = speaker_voice.answer_language(agent, heard)       # a language switched off: the agent's main one
 
     def answer(outcome: str, words: str) -> "web.Response":
+        if outcome == "ok" and NOT_FOR_ME in str(words or "").lower():
+            chains.pop(device, None)                # not said to it: silence, the mic closed
+            logger.info("voice: %s via %s: not meant for it, not answered", agent, device[:12])
+            return web.json_response({"speech": "", "conversation_id": session_id, "agent": agent, "continue": False})
         said = spoken(presence.spoken_part(words)) or FAILED
         offered = request.app["voice_offered"]                     # session -> when it last offered more help
         if has_offer(said) and fast_home.homeish(text):
@@ -490,7 +505,8 @@ async def handle_converse(request: "Any") -> "Any":
     # D2: private details out loud only while the speaker's own phone is home (gateway/presence.py).
     private_ok = await presence.at_home(who.username if who is not None and who.known else None)
     instructions = " ".join(p for p in (voice_id.instructions(INSTRUCTIONS, who), voice_id.learning_line(definition, who),
-                                        presence.rule(private_ok), extra, language_rule(heard, lang),
+                                        presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else "",
+                                        language_rule(heard, lang),
                                         quick.handover) if p)
     outcome, words = await collect(client, voice_id.tagged(without_wake(text, agent, definition), who),
                                    session_id=session_id, instructions=instructions)
