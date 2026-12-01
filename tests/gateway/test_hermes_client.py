@@ -8,12 +8,13 @@ name lives in the JSON ``"event"`` key, bracketed by ``: open`` / ``: stream clo
 
 import asyncio
 import json
+import socket
 import time
 from contextlib import aclosing, asynccontextmanager
 
 import pytest
 from aiohttp import web
-from aiohttp.test_utils import TestServer, unused_port
+from aiohttp.test_utils import TestServer
 
 from gateway.hermes_client import (
     EVENT_TYPES,
@@ -400,9 +401,20 @@ async def test_non_2xx_raises_http_error_with_upstream_message():
     assert err.body["error"]["type"] == "invalid_request_error"
 
 
+@pytest.fixture()
+def refused_port():
+    """A port bound but never listening, held until the test ends, so connecting is refused. aiohttp's
+    unused_port() lets the port go: another xdist worker's test server could take it meanwhile and then
+    receive this test's requests (the Matrix proxy's stand-in saw them: "seen == {}" failed there)."""
+    sk = socket.socket()
+    sk.bind(("127.0.0.1", 0))
+    yield sk.getsockname()[1]
+    sk.close()
+
+
 @pytest.mark.asyncio
-async def test_connection_refused():
-    client = HermesClient(f"http://127.0.0.1:{unused_port()}", API_KEY)
+async def test_connection_refused(refused_port):
+    client = HermesClient(f"http://127.0.0.1:{refused_port}", API_KEY)
     try:
         with pytest.raises(HermesConnectionError) as exc:
             await client.health()
