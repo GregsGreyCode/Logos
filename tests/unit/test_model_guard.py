@@ -87,10 +87,32 @@ def test_a_streamed_reply_arrives_piece_by_piece(guard):
                              {"model": "qwen/q", "stream": True, "presence_penalty": model_guard.PRESENCE_PENALTY})]
 
 
+_held = {}
+
+
+@pytest.fixture(autouse=True)
+def _let_go_of_held_ports():
+    yield
+    for port in list(_held):
+        release(port)
+
+
 def free_port():
-    with socket.socket() as sk:                   # a port nothing listens on (yet)
-        sk.bind(("127.0.0.1", 0))
-        return sk.getsockname()[1]
+    """A port nothing listens on, held (bound, never listening) until the test ends, so connecting is
+    refused. A port merely picked and let go could be taken by another xdist worker's test server
+    meanwhile: then the guard reached a real server ("assert 401 == 503", flaky in CI)."""
+    sk = socket.socket()
+    sk.bind(("127.0.0.1", 0))
+    port = sk.getsockname()[1]
+    _held[port] = sk
+    return port
+
+
+def release(port):
+    """Let go of a held port, so a test can start a server on it."""
+    sk = _held.pop(port, None)
+    if sk is not None:
+        sk.close()
 
 
 def post(port, timeout=10):
@@ -150,6 +172,7 @@ def test_a_request_waits_for_a_server_that_comes_back():
         def start_later():
             nonlocal up
             time.sleep(0.4)
+            release(port)
             up = ThreadingHTTPServer(("127.0.0.1", port), Upstream)
             up.daemon_threads = True
             threading.Thread(target=up.serve_forever, daemon=True).start()

@@ -26,6 +26,9 @@ async function setup(typed = '') {
   return page;
 }
 const w = (page) => page.evaluate(() => window.__w);
+// Waits for the page to load again (a real reload, which takes a while on a busy machine; a fixed
+// pause after the clock jump was flaky under load). Start it before the step that should reload.
+const reloaded = (page) => page.waitForEvent('load', { timeout: 20000 }).then(() => true, () => false);
 
 let page = await setup();
 for (let i = 0; i < 6; i++) { await page.clock.runFor(15000); await page.evaluate(() => window.__sync('SYNCING')); }
@@ -42,9 +45,9 @@ let loads = 0; page.on('load', () => { loads += 1; });
 await page.clock.runFor(75000 * 3 + 45000);
 await page.waitForTimeout(500);
 ok(loads === 0 && (await w(page)).retries === 3, 'still stuck: asked again every 75 s, no reload yet (Greg, 30 Nov: fewer reloads)');
+let reload = reloaded(page);
 await page.clock.runFor(75000 + 30000);
-await page.waitForTimeout(1500);
-ok(loads >= 1, 'stuck about five minutes: the page reloads, and syncs from scratch');
+ok(await reload, 'stuck about five minutes: the page reloads, and syncs from scratch');
 await page.close();
 
 page = await setup('half a message');
@@ -59,8 +62,9 @@ await page.clock.runFor(19000);
 ok((await w(page)).retries === 0, 'an alert, and the chat has 20 s to show it');
 await page.clock.runFor(2000);
 ok((await w(page)).retries === 1, 'nothing came: the library is asked to try again');
-await page.clock.runFor(21000); await page.waitForTimeout(1500);
-ok(loads >= 1, 'still nothing: the page starts over');
+reload = reloaded(page);
+await page.clock.runFor(21000);
+ok(await reload, 'still nothing: the page starts over');
 await page.close();
 
 page = await setup();
