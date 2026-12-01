@@ -950,6 +950,11 @@ export async function calendarView(root, rest, state) {
       endDate: h('input', { type: 'date', id: 'cal-f-enddate', value: endDay }),
       location: h('input', { type: 'text', id: 'cal-f-where', maxlength: '300', value: e ? e.location || '' : '', autocomplete: 'off' }),
       notes: h('textarea', { id: 'cal-f-notes', rows: '3', maxlength: '1000' }, e ? e.notes || '' : ''),
+      // Any event, in any calendar you may change, can repeat every month or every year (Greg, 1 Dec). Once it repeats
+      // it is changed on the phone, as every repeating event (a birthday or anniversary has its own calendar instead).
+      repeat: h('select', { id: 'cal-f-repeat' },
+        h('option', { value: '' }, 'Does not repeat'), h('option', { value: 'monthly' }, 'Every month'),
+        h('option', { value: 'yearly' }, 'Every year')),
     };
     const titleLabel = h('label', { class: 'field-label', for: 'cal-f-title' }, 'What', f.title);
     const dayLabel = h('label', { class: 'field-label', for: 'cal-f-date' }, 'Day', f.date);
@@ -961,6 +966,9 @@ export async function calendarView(root, rest, state) {
     const allDayRow = h('label', { class: 'cal-check', for: 'cal-f-allday' }, f.allDay, 'All day');
     const noYearWord = h('span', {}, 'Year of birth not known');
     const noYearRow = h('label', { class: 'cal-check', for: 'cal-f-noyear' }, f.noYear, noYearWord);
+    const repeatNote = h('span', { class: 'when cal-repeat-note', hidden: true }, 'Once it repeats, change or cancel it on your phone.');
+    const repeats = h('label', { class: 'field-label', for: 'cal-f-repeat' }, 'Repeats', f.repeat, repeatNote);
+    f.repeat.addEventListener('change', () => { repeatNote.hidden = !f.repeat.value; });
     const where = h('label', { class: 'field-label', for: 'cal-f-where' }, 'Where (optional)', f.location);
     const notes = h('label', { class: 'field-label', for: 'cal-f-notes' }, 'Notes (optional)', f.notes);
     const yearly = () => YEARLY[f.calendar.value] || null;
@@ -971,7 +979,7 @@ export async function calendarView(root, rest, state) {
       f.title.placeholder = (y && y.hint) || '';
       dayLabel.firstChild.textContent = y ? y.day : 'Day';
       if (y) noYearWord.textContent = y.noYear;
-      for (const el of [allDayRow, where, notes]) el.hidden = b;
+      for (const el of [allDayRow, where, notes, repeats]) el.hidden = b;
       noYearRow.hidden = !b;
       times.hidden = b || f.allDay.checked;
       ends.hidden = b;
@@ -1017,6 +1025,7 @@ export async function calendarView(root, rest, state) {
       } else {
         // Timed: a "To" at or before "From" on the same day is the next morning (a late evening out).
         payload = { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(), ...when() };
+        if (f.repeat.value) payload.repeat = f.repeat.value;
         if (part) {
           const v = part.value();
           if (v.energy && (part.touched() || !e)) payload.energy = v.energy;
@@ -1030,7 +1039,8 @@ export async function calendarView(root, rest, state) {
       if (!r.ok) { msg.textContent = r.message; return; }
       close();
       if (!b) { day = f.date.value; selected = day; }
-      const heads = r.d && r.d.energy_warning ? ` Heads up: ${r.d.energy_warning}.` : '';
+      const rep = r.d && ((r.d.added || r.d.updated || {}).repeats);
+      const heads = (rep ? ` It repeats ${rep}.` : '') + (r.d && r.d.energy_warning ? ` Heads up: ${r.d.energy_warning}.` : '');
       changed((b ? `${y.said(payload.title)} is in ${ownerOf(f.calendar.value)}.`
         : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`) + heads);
     } },
@@ -1039,7 +1049,7 @@ export async function calendarView(root, rest, state) {
       h('label', { class: 'field-label', for: 'cal-f-cal' }, 'Calendar', f.calendar),
       dayLabel),
     allDayRow, noYearRow,
-    times, ends, part ? part.el : null, where, notes,
+    times, ends, repeats, part ? part.el : null, where, notes,
     part ? part.warn : null, msg, h('div', { class: 'row' }, save));
     panel.append(form);
     focusIfKeyboard(f.title);

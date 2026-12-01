@@ -164,8 +164,10 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # event; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
-CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who"),
-                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who"), "cancel": ("id",)}
+CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat"),
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat"),
+                 "cancel": ("id",)}
+REPEATS = ("", "daily", "weekly", "monthly", "yearly")      # calendar_service.REPEATS (Greg, 1 Dec: any event, any calendar)
 ENERGY_TAGS = ("", "home", "light", "normal", "heavy", "rest")       # F52: what an event takes (calendar_service.ENERGY)
 PERSON_KEY = re.compile(r"^[a-z0-9._-]{1,40}$")
 CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
@@ -262,6 +264,10 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
                             if body.get(k) is not None and k != "who"}
     if "energy" in args and args["energy"] not in ENERGY_TAGS:
         raise ValueError("That is not how much an event takes.")
+    if "repeat" in args and args["repeat"] not in REPEATS:
+        raise ValueError("That is not how an event repeats.")
+    if not args.get("repeat"):
+        args.pop("repeat", None)
     if body.get("who") is not None:                 # F52: who goes to a household event; [] is everyone
         who = body["who"]
         if not isinstance(who, list) or len(who) > 20 or not all(isinstance(w, str) and PERSON_KEY.match(w) for w in who):

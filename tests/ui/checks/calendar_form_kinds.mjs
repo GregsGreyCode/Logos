@@ -62,11 +62,30 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   const [a2, p2] = sent.at(-1) || [];
   ok(a2 === 'update' && p2.id === 'personal/trip.ics' && p2.start === `${today} 10:00` && p2.end === `${today} 11:30`, `${n}: sent as timed (${JSON.stringify(p2)})`);
 
+  // 2b. Any event in any calendar can repeat every month or every year (Greg, 1 Dec): a new one, and one changed.
+  ok(a1 === 'add' && !('repeat' in p1), `${n}: an event that does not repeat sends no repeat`);
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  await page.selectOption('#cal-f-cal', 'other'); await page.waitForTimeout(100);
+  ok(await page.isVisible('#cal-f-repeat') && !(await page.isVisible('.cal-repeat-note')), `${n}: the form has Repeats, nothing said until one is picked`);
+  await page.fill('#cal-f-title', 'Wedding anniversary dinner'); await page.locator('#cal-f-allday').check();
+  await page.selectOption('#cal-f-repeat', 'yearly'); await page.waitForTimeout(100);
+  ok(await page.isVisible('.cal-repeat-note') && /phone/.test(await page.locator('.cal-repeat-note').innerText()), `${n}: picked, it says it is changed on the phone after`);
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [ar1, pr1] = sent.at(-1) || [];
+  ok(ar1 === 'add' && pr1.calendar === 'other' && pr1.repeat === 'yearly', `${n}: sent every year, in Other (${JSON.stringify(pr1)})`);
+  await tap(page.locator('.cal-side .cal-event', { hasText: 'Trip day' }).first()); await page.waitForTimeout(300);
+  await page.locator('.cal-panel button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  await page.selectOption('#cal-f-repeat', 'monthly');
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [ar2, pr2] = sent.at(-1) || [];
+  ok(ar2 === 'update' && pr2.id === 'personal/trip.ics' && pr2.repeat === 'monthly', `${n}: a one-off event changed to every month (${JSON.stringify(pr2)})`);
+
   // 3. A birthday added from the Calendar screen.
   await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
   await page.selectOption('#cal-f-cal', 'birthdays'); await page.waitForTimeout(100);
   ok((await page.locator('label[for=cal-f-title]').innerText()).startsWith('Whose birthday') && !(await page.isVisible('#cal-f-allday'))
-    && !(await page.isVisible('#cal-f-where')) && await page.isVisible('#cal-f-noyear'), `${n}: Birthdays asks whose, the date and whether the year is known`);
+    && !(await page.isVisible('#cal-f-where')) && await page.isVisible('#cal-f-noyear') && !(await page.isVisible('#cal-f-repeat')),
+    `${n}: Birthdays asks whose, the date and whether the year is known (no Repeats: every year already)`);
   await page.fill('#cal-f-title', 'Sam'); await page.fill('#cal-f-date', '2026-06-03'); await page.locator('#cal-f-noyear').check();
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
   const [a3, p3] = sent.at(-1) || [];

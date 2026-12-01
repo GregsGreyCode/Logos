@@ -10,7 +10,9 @@ decided here, from the agent definitions, not left to the agent:
     The household agent has this for each person, so it can plan without reading their diaries.
 
 Repeating events can be read but not changed here (they are changed on the phone), so an agent
-can never move or cancel a whole series by mistake. The one exception is birthdays (F53):
+can never move or cancel a whole series by mistake. An agent may make one (Mira's request, 1 Dec):
+add_event with ``repeat``, or update_event giving a one-off event a ``repeat``; from then on it is a
+series like any other, changed or cancelled only on the phone (Greg's call: create only). The one exception is birthdays (F53):
 add_birthday, change_birthday and remove_birthday write a yearly all-day event in the Birthdays
 calendar carrying an ``X-LOGOS-BIRTHDAY`` marker, and change or remove only an event this service
 finds that marker on. The agent's word is never taken for it.
@@ -150,7 +152,8 @@ def fold(line: str) -> str:
 
 
 def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, location: str = "",
-                notes: str = "", now: Optional[dt.datetime] = None, energy: str = "", who: Optional[List[str]] = None) -> str:
+                notes: str = "", now: Optional[dt.datetime] = None, energy: str = "", who: Optional[List[str]] = None,
+                rrule: str = "") -> str:
     now = now or dt.datetime.now(dt.timezone.utc)
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//calendar service//EN", "BEGIN:VEVENT",
              f"UID:{uid}", f"DTSTAMP:{stamp(now)}"]
@@ -158,6 +161,8 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
         lines += [f"DTSTART;VALUE=DATE:{start.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{end.strftime('%Y%m%d')}"]
     else:
         lines += [f"DTSTART:{stamp(start)}", f"DTEND:{stamp(end)}"]
+    if rrule:
+        lines.append(f"RRULE:{rrule}")
     lines.append(f"SUMMARY:{esc(title)}")
     if location:
         lines.append(f"LOCATION:{esc(location)}")
@@ -171,6 +176,80 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
         lines.append(f"X-LOGOS-ENERGY-WHO:{','.join(who)}")   # F52: who goes, for a shared calendar's event
     lines += ["END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
+
+
+REPEATS = {"daily": ("DAILY", "day"), "weekly": ("WEEKLY", "week"), "monthly": ("MONTHLY", "month"),
+           "yearly": ("YEARLY", "year")}
+WEEKDAYS = {"mo": "MO", "tu": "TU", "we": "WE", "th": "TH", "fr": "FR", "sa": "SA", "su": "SU"}
+DAY_NAMES = {"MO": "Monday", "TU": "Tuesday", "WE": "Wednesday", "TH": "Thursday", "FR": "Friday",
+             "SA": "Saturday", "SU": "Sunday"}
+MAX_EVERY, MAX_TIMES = 99, 500
+
+
+def parse_repeat(repeat: Any, start: Any, all_day: bool, tz: ZoneInfo, every: Any = None, until: Any = "",
+                 times: Any = None, days: Any = None) -> Tuple[str, str]:
+    """The RRULE for an event an agent makes repeat, and how it reads ("every 2 weeks on Monday, until
+    2027-03-01"). '' and '' when it does not repeat. Checked here, so a series is never written half right."""
+    kind = str(repeat or "").strip().lower()
+    if kind in ("", "none", "no", "never"):
+        if every not in (None, "") or until or times not in (None, "") or days:
+            raise Refused("Say how it repeats (repeat: daily, weekly, monthly or yearly) before every, until, times or days.")
+        return "", ""
+    if kind not in REPEATS:
+        raise Refused(f"'{repeat}' is not a repeat. Use daily, weekly, monthly or yearly.")
+    freq, unit = REPEATS[kind]
+    parts, words = [f"FREQ={freq}"], []
+    try:
+        n = int(every) if every not in (None, "") else 1
+    except (TypeError, ValueError):
+        raise Refused("'every' is a whole number: 2 for every other week, and so on.")
+    if not 1 <= n <= MAX_EVERY:
+        raise Refused(f"'every' is between 1 and {MAX_EVERY}.")
+    if n > 1:
+        parts.append(f"INTERVAL={n}")
+    words.append(f"every {n} {unit}s" if n > 1 else f"every {unit}")
+    if days:
+        if kind != "weekly":
+            raise Refused("'days' is only for weekly repeats.")
+        picked = []
+        for d in (days if isinstance(days, list) else [days]):
+            code = WEEKDAYS.get(str(d).strip().lower()[:2])
+            if not code:
+                raise Refused(f"'{d}' is not a day of the week.")
+            if code not in picked:
+                picked.append(code)
+        order = list(DAY_NAMES)
+        picked.sort(key=order.index)
+        parts.append("BYDAY=" + ",".join(picked))
+        words.append("on " + ", ".join(DAY_NAMES[c] for c in picked))
+    first_day = start if all_day else as_utc(start, tz).astimezone(tz).date()
+    if kind == "monthly" and first_day.day > 28:
+        words.append(f"(months without a {first_day.day}th are skipped)")
+    given = lambda v: v not in (None, "", [])                  # 0 is given (and refused below), not left out
+    if until and given(times):
+        raise Refused("Give 'until' or 'times', not both.")
+    if until:
+        last, last_is_day = parse_when(until, tz)
+        if not last_is_day:
+            raise Refused("'until' is a date, e.g. '2027-06-30' (the last day it may happen).")
+        if last < first_day:
+            raise Refused("'until' is before the first time.")
+        if all_day:
+            parts.append(f"UNTIL={last:%Y%m%d}")
+        else:   # the end of that day where the person lives, in UTC (RFC 5545 with a UTC start)
+            end_of_day = dt.datetime.combine(last, dt.time(23, 59, 59), tzinfo=tz)
+            parts.append("UNTIL=" + stamp(end_of_day))
+        words.append(f"until {last:%Y-%m-%d}")
+    elif given(times):
+        try:
+            k = int(times)
+        except (TypeError, ValueError):
+            raise Refused("'times' is a whole number: how many times in all.")
+        if not 1 <= k <= MAX_TIMES:
+            raise Refused(f"'times' is between 1 and {MAX_TIMES}.")
+        parts.append(f"COUNT={k}")
+        words.append(f"{k} times in all")
+    return ";".join(parts), " ".join(words)
 
 
 def birthday_name(text: str, ask: str = "Say whose birthday it is.") -> str:
@@ -952,7 +1031,9 @@ class Service:
             raise Refused(f"The {y.label} calendar holds only {y.label.lower()}: use {y.add}.")
 
     def add_event(self, agent: str, calendar: str, title: str, start: str, end: str = "",
-                  location: str = "", notes: str = "", energy: str = "", who: Any = None) -> Dict[str, Any]:
+                  location: str = "", notes: str = "", energy: str = "", who: Any = None,
+                  repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
+                  days: Any = None) -> Dict[str, Any]:
         cal = self._full(agent, calendar)
         self._not_birthdays(calendar)
         title = str(title or "").strip()
@@ -971,18 +1052,22 @@ class Service:
             e = e + dt.timedelta(days=1)            # all-day: the end date is included
         if e <= s:
             raise Refused("The end must be after the start.")
+        rule, rule_words = parse_repeat(repeat, s, s_day, tz, every, until, times, days)
         uid = f"{uuid.uuid4()}@logos"
         name = f"{uid}.ics"
         warned = self._warn_quietly(agent, calendar, s, e, s_day, tag, who)
         self._put(cal["path"] + urllib.parse.quote(name),
                   build_event(uid, title[:MAX_TEXT], s, e, s_day, str(location or "")[:MAX_TEXT],
-                              str(notes or "")[:MAX_TEXT], self.clock(), tag, who))
-        self.log(f"{agent} add_event {calendar}/{name}")
+                              str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule))
+        self.log(f"{agent} add_event {calendar}/{name}" + (" (repeating)" if rule else ""))
         out: Dict[str, Any] = {"added": {"id": f"{calendar}/{name}", "calendar": calendar, "title": title,
                                          "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if s_day else e, tz),
                                          "all_day": s_day}}
         if tag:
             out["added"]["energy"] = tag
+        if rule:
+            out["added"]["repeats"] = rule_words
+            out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the phone."
         return {**out, **warned}
 
     def _load_single(self, path: str):
@@ -999,7 +1084,9 @@ class Service:
 
     def update_event(self, agent: str, event_id: str, title: str = "", start: str = "", end: str = "",
                      location: Optional[str] = None, notes: Optional[str] = None,
-                     calendar: str = "", energy: Optional[str] = None, who: Any = None) -> Dict[str, Any]:
+                     calendar: str = "", energy: Optional[str] = None, who: Any = None,
+                     repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
+                     days: Any = None) -> Dict[str, Any]:
         key, path = self._target(agent, event_id)
         tag = energy_tag(energy) if energy is not None else None
         # Moving it to another calendar (Greg, 29 Nov: from yours to Household without asking an agent) needs the
@@ -1032,6 +1119,10 @@ class Service:
             e = s + length
         if e <= s:
             raise Refused("The end must be after the start.")
+        # A one-off event made to repeat (it can only be one: _load_single refuses a series): the rule starts at its
+        # (new) start. After this it is a series, changed on the phone only.
+        rule, rule_words = parse_repeat(repeat, s.date() if all_day and isinstance(s, dt.datetime) else s,
+                                        all_day, tz, every, until, times, days)
         if "dtend" not in ev.contents:
             ev.contents.pop("duration", None)
             ev.add("dtend")
@@ -1071,6 +1162,8 @@ class Service:
                 ev.add(field).value = value
         if tag == "rest" and "transp" not in ev.contents:
             ev.add("transp").value = "TRANSPARENT"
+        if rule:
+            ev.add("rrule").value = rule
         if "dtstamp" in ev.contents:
             ev.dtstamp.value = vutc(self.clock())
         if "sequence" in ev.contents:
@@ -1093,13 +1186,16 @@ class Service:
             key, event_id = calendar, f"{calendar}/{urllib.parse.unquote(name)}"
         else:
             self._put(path, cal.serialize(), etag)
-        self.log(f"{agent} update_event {event_id}")
+        self.log(f"{agent} update_event {event_id}" + (" (made repeating)" if rule else ""))
         out: Dict[str, Any] = {"updated": {"id": event_id, "calendar": key,
                                            "title": str(ev.summary.value) if "summary" in ev.contents else "",
                                            "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if all_day else e, tz),
                                            "all_day": all_day}}
         if now_tag:
             out["updated"]["energy"] = now_tag
+        if rule:
+            out["updated"]["repeats"] = rule_words
+            out["updated"]["note"] = "It repeats now: from here on only your person can change or cancel it, on the phone."
         return {**out, **warned}
 
     def cancel_event(self, agent: str, event_id: str) -> Dict[str, Any]:
@@ -1741,6 +1837,10 @@ ENERGY_HELP = ("For the energy budget: does it take them out of the house, and h
                "coffee), normal (an evening out, a work dinner), heavy (a wedding, a trip: counts double), rest (a day "
                "kept free). Always give it.")
 WHO_HELP = "For a household event: who goes (their names from list_calendars). Leave out when everyone goes."
+REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yearly day that is not a birthday or "
+               "anniversary: those have their own tools). Once it repeats, only your person can change or cancel it, "
+               "on the phone, so get it right first.")
+
 TOOLS = [
     {"name": "list_calendars",
      "description": "Which calendars you can use, and whether you may change them or only see busy times.",
@@ -1753,7 +1853,8 @@ TOOLS = [
          "end": {"type": "string", "description": "Last day (included) or end time. Default: the start day."}},
          "required": ["start"]}},
     {"name": "add_event",
-     "description": "Add an event to a calendar you may change ('personal', 'household' or 'other').",
+     "description": ("Add an event to a calendar you may change ('personal', 'household' or 'other'). With `repeat` "
+                     "it repeats (daily, weekly, monthly or yearly)."),
      "inputSchema": {"type": "object", "properties": {
          "calendar": {"type": "string", "description": "A calendar from list_calendars that you may change."},
          "title": {"type": "string"},
@@ -1761,14 +1862,21 @@ TOOLS = [
          "end": {"type": "string", "description": WHEN + " Default: one hour after the start, or the same day."},
          "location": {"type": "string"}, "notes": {"type": "string"},
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
-         "who": {"type": "array", "items": {"type": "string"}, "description": WHO_HELP}},
+         "who": {"type": "array", "items": {"type": "string"}, "description": WHO_HELP},
+         "repeat": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"], "description": REPEAT_HELP},
+         "every": {"type": "integer", "description": "With repeat: every this many days/weeks/months/years. Default 1."},
+         "until": {"type": "string", "description": "With repeat: the last day it may happen, e.g. '2027-06-30'. Default: no end."},
+         "times": {"type": "integer", "description": "With repeat, instead of until: how many times in all."},
+         "days": {"type": "array", "items": {"type": "string"}, "description": "Weekly only: which days, e.g. ['monday', 'thursday']. Default: the start's day."},
+         },
          "required": ["calendar", "title", "start"]}},
     {"name": "update_event",
      "description": ("Move or rename an event, by the id from list_events. Leave out what stays the same. "
                      "Moving only the start keeps its length. A start given as a date makes a timed event "
                      "all-day; a start with a time makes an all-day event timed (one hour unless you give the "
                      "end). `calendar` moves it to another calendar you may "
-                     "change (its id changes). Repeating events cannot be changed here."),
+                     "change (its id changes). `repeat` makes a one-off event repeat from its start. Repeating "
+                     "events cannot be changed here (your person changes them on the phone)."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string"}, "title": {"type": "string"},
          "calendar": {"type": "string", "description": "Move it to this calendar ('personal', 'household' or 'other')."},
@@ -1776,7 +1884,13 @@ TOOLS = [
          "location": {"type": "string", "description": "'' removes it."},
          "notes": {"type": "string", "description": "'' removes them."},
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
-         "who": {"type": "array", "items": {"type": "string"}, "description": WHO_HELP + " [] for everyone."}},
+         "who": {"type": "array", "items": {"type": "string"}, "description": WHO_HELP + " [] for everyone."},
+         "repeat": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"], "description": REPEAT_HELP},
+         "every": {"type": "integer", "description": "With repeat: every this many days/weeks/months/years. Default 1."},
+         "until": {"type": "string", "description": "With repeat: the last day it may happen, e.g. '2027-06-30'. Default: no end."},
+         "times": {"type": "integer", "description": "With repeat, instead of until: how many times in all."},
+         "days": {"type": "array", "items": {"type": "string"}, "description": "Weekly only: which days, e.g. ['monday', 'thursday']. Default: the start's day."},
+         },
          "required": ["id"]}},
     {"name": "cancel_event",
      "description": "Delete an event, by the id from list_events. Repeating events cannot be cancelled here.",
@@ -1915,11 +2029,14 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "list_events": lambda: svc.list_events(agent, args.get("start"), args.get("end") or ""),
             "add_event": lambda: svc.add_event(agent, args.get("calendar"), args.get("title"), args.get("start"),
                                                args.get("end") or "", args.get("location") or "", args.get("notes") or "",
-                                               args.get("energy") or "", args.get("who")),
+                                               args.get("energy") or "", args.get("who"), args.get("repeat") or "",
+                                               args.get("every"), args.get("until") or "", args.get("times"), args.get("days")),
             "update_event": lambda: svc.update_event(agent, args.get("id"), args.get("title") or "",
                                                      args.get("start") or "", args.get("end") or "",
                                                      args.get("location"), args.get("notes"),
-                                                     args.get("calendar") or "", args.get("energy"), args.get("who")),
+                                                     args.get("calendar") or "", args.get("energy"), args.get("who"),
+                                                     args.get("repeat") or "", args.get("every"), args.get("until") or "",
+                                                     args.get("times"), args.get("days")),
             "cancel_event": lambda: svc.cancel_event(agent, args.get("id")),
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",

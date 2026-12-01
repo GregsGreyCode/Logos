@@ -655,3 +655,82 @@ def test_old_and_past_drafts_are_put_away(dsvc):
     dsvc.propose_event("greg", "personal", "Yesterday", "2026-11-17 09:00", source="photo")
     dsvc.propose_event("greg", "personal", "Soon", "2026-11-20 09:00", source="photo")
     assert [d["title"] for d in dsvc.list_drafts("greg")["drafts"]] == ["Soon"]
+
+
+# ── Repeating events an agent makes (Mira's request, 1 Dec; Greg: create only) ─────────────────────────────────────
+
+def test_an_agent_can_add_a_repeating_event(svc):
+    added = svc.add_event("greg", "personal", "Pilates", "2026-12-07 18:00", repeat="weekly", days=["thursday", "Monday"],
+                          until="2027-01-31")["added"]
+    assert added["repeats"] == "every week on Monday, Thursday until 2027-01-31"
+    assert "only your person" in added["note"]
+    listed = svc.list_events("greg", "2026-12-07", "2026-12-17")["events"]
+    assert [e["start"] for e in listed] == ["2026-12-07 18:00", "2026-12-10 18:00", "2026-12-14 18:00", "2026-12-17 18:00"]
+    assert all(e["repeats"] for e in listed)
+    assert svc.list_events("greg", "2027-02-01", "2027-02-28")["events"] == []          # nothing after 'until'
+    # and from then on it is a series: changed only on the phone
+    with pytest.raises(cs.Refused, match="repeating"):
+        svc.update_event("greg", added["id"], title="Yoga")
+    with pytest.raises(cs.Refused, match="repeating"):
+        svc.cancel_event("greg", added["id"])
+
+
+def test_repeat_rules_as_written():
+    day = dt.date(2026, 12, 31)
+    assert cs.parse_repeat("", day, True, LONDON) == ("", "")
+    assert cs.parse_repeat("yearly", day, True, LONDON) == ("FREQ=YEARLY", "every year")
+    assert cs.parse_repeat("monthly", day, True, LONDON, every=2, times=6) == (
+        "FREQ=MONTHLY;INTERVAL=2;COUNT=6", "every 2 months (months without a 31th are skipped) 6 times in all")
+    assert cs.parse_repeat("daily", day, True, LONDON, until="2027-01-05")[0] == "FREQ=DAILY;UNTIL=20270105"
+    # a timed series ends at the end of that day where the person lives, in UTC (summer time: 22:59:59Z)
+    start = dt.datetime(2027, 6, 1, 9, tzinfo=LONDON)
+    assert cs.parse_repeat("weekly", start, False, LONDON, until="2027-07-01")[0] == "FREQ=WEEKLY;UNTIL=20270701T225959Z"
+    for bad in (dict(repeat="fortnightly"), dict(repeat="weekly", every=0), dict(repeat="weekly", every=100),
+                dict(repeat="weekly", until="2027-01-01", times=3), dict(repeat="weekly", until="2026-01-01"),
+                dict(repeat="weekly", until="2027-01-01 10:00"), dict(repeat="weekly", times=0),
+                dict(repeat="monthly", days=["monday"]), dict(repeat="weekly", days=["someday"]),
+                dict(repeat="", every=2), dict(repeat="weekly", every="two")):
+        r = bad.pop("repeat")
+        with pytest.raises(cs.Refused):
+            cs.parse_repeat(r, day, True, LONDON, **bad)
+
+
+def test_a_bad_repeat_writes_nothing(svc):
+    with pytest.raises(cs.Refused):
+        svc.add_event("greg", "personal", "Bins", "2026-12-07", repeat="weekly", until="2026-01-01")
+    assert svc.list_events("greg", "2026-12-07")["events"] == []
+
+
+def test_a_one_off_event_can_be_made_to_repeat_once(svc):
+    added = svc.add_event("greg", "household", "Bin day", "2026-12-08")["added"]
+    made = svc.update_event("greg", added["id"], repeat="weekly", every=2)["updated"]
+    assert made["repeats"] == "every 2 weeks" and "only your person" in made["note"]
+    listed = svc.list_events("greg", "2026-12-01", "2026-12-31")["events"]
+    assert [e["start"] for e in listed] == ["2026-12-08", "2026-12-22"]
+    with pytest.raises(cs.Refused, match="repeating"):                    # now a series: no second change
+        svc.update_event("greg", added["id"], repeat="weekly")
+    # moved and made to repeat in one go: the series starts at the new start
+    other = svc.add_event("greg", "personal", "Piano", "2026-12-09 17:00")["added"]
+    svc.update_event("greg", other["id"], start="2026-12-10 16:00", repeat="weekly", times=2)
+    assert [e["start"] for e in svc.list_events("greg", "2026-12-01", "2026-12-31")["events"] if e["title"] == "Piano"] == [
+        "2026-12-10 16:00", "2026-12-17 16:00"]
+
+
+def test_repeat_over_rpc(svc):
+    out = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "add_event", "arguments": {"calendar": "personal", "title": "Book club", "start": "2026-12-03 19:30",
+                                           "repeat": "monthly", "times": 3}}})
+    text = out["result"]["content"][0]["text"]
+    assert "every month" in text and "3 times in all" in text
+    names = {t["name"]: t for t in cs.TOOLS}
+    for tool in ("add_event", "update_event"):
+        assert {"repeat", "every", "until", "times", "days"} <= set(names[tool]["inputSchema"]["properties"])
+
+
+def test_the_calendar_screen_passes_a_repeat_through():
+    from gateway import home
+    args = home.change_args("add", {"calendar": "other", "title": "Rent", "start": "2026-12-01", "repeat": "monthly"})
+    assert args["repeat"] == "monthly"
+    assert "repeat" not in home.change_args("update", {"id": "personal/x.ics", "repeat": ""})
+    with pytest.raises(ValueError):
+        home.change_args("add", {"calendar": "other", "title": "Rent", "start": "2026-12-01", "repeat": "hourly"})
