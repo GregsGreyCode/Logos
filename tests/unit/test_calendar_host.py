@@ -182,6 +182,23 @@ def test_no_one_outside_the_household_sees_any_of_its_calendars_nor_is_seen():
     assert set(a["household"]["busy"]) == {"greg"}
 
 
+def test_energy_budget_people_follow_the_household_walls():
+    # F52: whose budget an event counts against: each person's own calendar and their own household's Household and
+    # Other; someone in another household (F50) or in none shares nothing with them.
+    agents = {"alex": {"timezone": "Europe/Paris", "display_name": "Alex's agent", "calendar": {"enabled": True, "person": "alex"}},
+              "sam": {"calendar": {"enabled": True, "person": "sam"}},
+              "zed": {"calendar": {"enabled": True, "person": "zed"}}}
+    people = ["alex", "sam", "zed", "lone"]
+    cfg = ch.service_config(agents, {n: "t" + n for n in agents}, people, "pw", {},
+                            {"alex": "household", "sam": "household", "zed": "b2"}, {})
+    p = cfg["people"]
+    assert p["alex"] == {"label": "Alex", "timezone": "Europe/Paris", "own": "/alex/personal/",
+                         "shared": ["/household/calendar/", "/household/other/"]}
+    assert p["sam"]["shared"] == p["alex"]["shared"]
+    assert p["zed"]["shared"] == ["/household-b2/calendar/", "/household-b2/other/"]
+    assert p["lone"]["shared"] == []
+
+
 def test_phones_outside_the_household_get_no_view_links(tmp_path):
     import json, subprocess, sys
     etc = tmp_path / "etc"
