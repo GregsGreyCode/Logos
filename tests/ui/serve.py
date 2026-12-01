@@ -4,17 +4,29 @@ REPO, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 UI, ASSETS = os.path.join(REPO, 'gateway/ui'), os.path.join(REPO, 'assets')
 today = datetime.date.today(); tom = today + datetime.timedelta(days=1)
 d, t = today.isoformat(), tom.isoformat()
-AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household'}
-FAKE = {
-  '/api/v2/me': {'username': 'greg', 'display_name': 'Greg', 'role': 'admin', 'admins': ['Greg'], 'matrix_id': '@greg:test', 'look': 'default', 'prefs': {'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'agents', 'chat', 'notifications', 'routines']}, 'agent_colours': {'greg': '#6d74ff', 'household': '#5fd49a', 'bere': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
-  '/api/v2/home': {'me': 'greg', 'agent': {'name': 'greg', 'display_name': "Greg's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
-    'today': {'date': d, 'busy': [], 'calendars': {'bere': 'Béré', 'household': 'Household'}, 'events': [
+# Today and tomorrow follow the clock, not the moment the server started: a run that crosses midnight (late-evening
+# runs, CI's UTC runners) would otherwise show yesterday's "today" to checks that work out today for themselves.
+def _home_today():
+    return {'date': d, 'busy': [], 'calendars': {'bere': 'Béré', 'household': 'Household'}, 'events': [
       {'id': 'bere/call-jo.ics', 'start': f'{d} 15:00', 'end': f'{d} 15:30', 'title': 'Call Jo', 'calendar': 'bere', 'read_only': True},
       {'start': (datetime.datetime.now() + datetime.timedelta(minutes=40)).strftime('%Y-%m-%d %H:%M'), 'title': 'Dinner with Jo', 'calendar': 'household'},
       {'start': f'{t} 21:00', 'title': 'Quiz night', 'calendar': 'bere', 'location': 'https://maps.app.goo.gl/abc'},
       {'start': f'{t} 21:00', 'title': 'Quiz night drinks', 'calendar': 'bere'},
       {'start': f'{t}', 'all_day': True, 'title': "Sam's birthday", 'calendar': 'bere'},
-      {'start': f'{t}', 'all_day': True, 'title': 'Rubbish bins', 'calendar': 'household'}]}},
+      {'start': f'{t}', 'all_day': True, 'title': 'Rubbish bins', 'calendar': 'household'}]}
+def _fresh():
+    global today, tom, d, t
+    if datetime.date.today() == today: return
+    today = datetime.date.today(); tom = today + datetime.timedelta(days=1)
+    d, t = today.isoformat(), tom.isoformat()
+    FAKE['/api/v2/home']['today'] = _home_today()
+    for _job in (EXTRA.get('/api/v2/agents/greg/status') or {}).get('jobs', []):
+        if _job.get('name') == 'daily-question': _job['next_run'] = f'{tom.isoformat()}T10:00:00+00:00'
+AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household'}
+FAKE = {
+  '/api/v2/me': {'username': 'greg', 'display_name': 'Greg', 'role': 'admin', 'admins': ['Greg'], 'matrix_id': '@greg:test', 'look': 'default', 'prefs': {'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'agents', 'chat', 'notifications', 'routines']}, 'agent_colours': {'greg': '#6d74ff', 'household': '#5fd49a', 'bere': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
+  '/api/v2/home': {'me': 'greg', 'agent': {'name': 'greg', 'display_name': "Greg's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
+    'today': _home_today()},
   '/api/v2/noticeboard': {'waiting': [], 'log': []},
   '/api/v2/agents': {'agents': [AG('household', 'Household agent', '@household-agent:test'), AG('greg', "Greg's agent", '@greg-agent:test')], 'others': [AG('bere', "Béré's agent", '@bere-agent:test')]},
   '/api/v2/activity': {'working': [], 'model_up': True},
@@ -363,6 +375,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def send(self, code, body, ctype):
         self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
+        _fresh()
         p = self.path.split('?')[0]
         if p == '/':
             html = open(os.path.join(REPO, 'gateway/html/app.html')).read()

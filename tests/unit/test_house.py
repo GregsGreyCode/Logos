@@ -836,6 +836,14 @@ def test_the_websocket_reader_against_a_stand_in():
             m = recv()
             send({}, opcode=9)                       # a ping in between
             send({"id": m["id"], "type": "result", "success": True, "result": result})
+        # Wait for the reader to hang up before closing: closing with its pong still unread makes the
+        # kernel send a reset, which can throw away the big result before the reader has it (flaky).
+        c.settimeout(5)
+        try:
+            while f.read(4096):
+                pass
+        except OSError:
+            pass
         c.close()
 
     t = threading.Thread(target=serve, daemon=True)

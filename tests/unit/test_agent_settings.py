@@ -229,13 +229,26 @@ def call(make, *steps):
         async with TestClient(TestServer(make())) as c:
             for step in steps:
                 if callable(step):
-                    await step()
+                    await (step(c) if step.__code__.co_argcount else step())
                     continue
                 method, path, body = (step + (None,))[:3]
                 resp = await c.request(method, path, json=body, headers={"X-CSRF-Token": "t"}, cookies={"csrf_token": "t"})
                 out.append((resp.status, await resp.json()))
         return out
     return asyncio.run(go())
+
+
+def settled(path, within=10.0):
+    """A step that waits until the job at ``path`` is no longer waiting or restarting (polled: a fixed
+    sleep was flaky on a busy machine, e.g. "'restarting' == 'done'" in CI)."""
+    async def step(c):
+        end = asyncio.get_running_loop().time() + within
+        while asyncio.get_running_loop().time() < end:
+            resp = await c.get(path)
+            if resp.status != 200 or (await resp.json()).get("state") not in api.RUNNING:
+                return
+            await asyncio.sleep(0.02)
+    return step
 
 
 def test_settings_page_shows_soul_model_and_chat(client):
@@ -320,15 +333,9 @@ def test_apply_waits_for_the_reply_then_recreates_one_agent_at_a_time(client):
     make, r, who, owners, audits, busy, ups, _ = client
     busy["left"] = 2                                       # mid-reply for the first two looks
 
-    async def settle():
-        for _ in range(200):
-            await asyncio.sleep(0.01)
-            if ups:
-                await asyncio.sleep(0.02)
-                return
     out = call(make, ("POST", "/api/v2/agents/alpha/settings/apply"),
                ("POST", "/api/v2/agents/alpha/settings/apply"),
-               settle,
+               settled("/api/v2/agents/alpha/settings/apply"),
                ("GET", "/api/v2/agents/alpha/settings/apply"))
     assert out[0][0] == 202 and out[0][1]["state"] == "waiting"
     assert out[1][0] == 409 and out[1][1]["error"] == "busy"
@@ -341,9 +348,8 @@ def test_apply_gives_up_while_the_agent_keeps_answering(client, monkeypatch):
     busy["left"] = 10 ** 6
     monkeypatch.setattr(api, "WAIT_IDLE_S", 0.05)
 
-    async def wait():
-        await asyncio.sleep(0.2)
-    out = call(make, ("POST", "/api/v2/agents/alpha/settings/apply"), wait, ("GET", "/api/v2/agents/alpha/settings/apply"))
+    out = call(make, ("POST", "/api/v2/agents/alpha/settings/apply"), settled("/api/v2/agents/alpha/settings/apply"),
+               ("GET", "/api/v2/agents/alpha/settings/apply"))
     assert out[1][1]["state"] == "failed" and "still answering" in out[1][1]["message"] and ups == []
 
 
@@ -356,8 +362,7 @@ def test_deploy_never_touches_the_overlay_folder():
 
 # ── F12: stop and start ──────────────────────────────────────────────────────────────────────
 
-async def _settle():
-    await asyncio.sleep(0.3)
+_settle = settled("/api/v2/agents/alpha/power")
 
 
 def test_stop_and_start_from_the_dashboard_keep_the_sandbox(client):

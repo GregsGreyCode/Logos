@@ -11,13 +11,14 @@ from gateway import dashboard_api as d
 
 @pytest.fixture
 def setup(monkeypatch):
-    seen = {"calls": 0, "sizes": [], "answer": "Hello, this is a long note.", "delay": 0.0, "status": 200}
+    seen = {"calls": 0, "sizes": [], "answer": "Hello, this is a long note.", "hold": False, "status": 200}
     user = {"id": "1", "username": "greg", "role": "user"}
 
     async def stand_in(request):                       # the voice service
         seen["calls"] += 1
         seen["sizes"].append(len((await request.post())["file"].file.read()))
-        await asyncio.sleep(seen["delay"])
+        while seen["hold"]:                            # the test says when the words are ready
+            await asyncio.sleep(0.01)
         return web.json_response({"text": seen["answer"]}, status=seen["status"])
 
     async def agent_or_404(request):
@@ -56,6 +57,17 @@ def post(c, path, body=b"x" * 4000, ctype="audio/webm"):
     return c.post(path, data=body, headers={"Content-Type": ctype})
 
 
+async def settled(c, path, within=10.0):
+    """The job's state once it is no longer working (polled, not a fixed sleep: a busy test machine
+    can take longer than any fixed wait)."""
+    end = asyncio.get_running_loop().time() + within
+    while True:
+        got = await (await c.get(path)).json()
+        if got.get("state") != "working" or asyncio.get_running_loop().time() > end:
+            return got
+        await asyncio.sleep(0.02)
+
+
 def test_a_recording_is_still_answered_directly_for_the_other_screens(setup):
     run, seen, _ = setup
 
@@ -67,14 +79,14 @@ def test_a_recording_is_still_answered_directly_for_the_other_screens(setup):
 
 def test_a_job_answers_at_once_and_the_words_are_fetched_when_ready(setup):
     run, seen, _ = setup
-    seen["delay"] = 0.4
+    seen["hold"] = True
 
     async def steps(c, app):
         r = await post(c, "/api/v2/agents/greg/voice?job=1")
         job = (await r.json())["job"]
         first = await (await c.get(f"/api/v2/agents/greg/voice/{job}")).json()
-        await asyncio.sleep(0.8)
-        later = await (await c.get(f"/api/v2/agents/greg/voice/{job}")).json()
+        seen["hold"] = False
+        later = await settled(c, f"/api/v2/agents/greg/voice/{job}")
         again = await (await c.get(f"/api/v2/agents/greg/voice/{job}")).json()          # still there if the page reloaded
         return r.status, first, later, again
     status, first, later, again = asyncio.run(run(steps))
@@ -88,8 +100,7 @@ def test_a_failed_job_says_so_in_plain_words(setup):
 
     async def steps(c, app):
         job = (await (await post(c, "/api/v2/agents/greg/voice?job=1")).json())["job"]
-        await asyncio.sleep(0.3)
-        return await (await c.get(f"/api/v2/agents/greg/voice/{job}")).json()
+        return await settled(c, f"/api/v2/agents/greg/voice/{job}")
     assert asyncio.run(run(steps)) == {"state": "failed", "message": "That recording could not be read. Try again."}
 
 
@@ -98,7 +109,7 @@ def test_a_job_is_the_persons_own_and_unknown_ones_are_404(setup):
 
     async def steps(c, app):
         job = (await (await post(c, "/api/v2/agents/greg/voice?job=1")).json())["job"]
-        await asyncio.sleep(0.2)
+        await settled(c, f"/api/v2/agents/greg/voice/{job}")
         user["id"] = "2"                                   # someone else
         other = (await c.get(f"/api/v2/agents/greg/voice/{job}")).status
         user["id"] = "1"

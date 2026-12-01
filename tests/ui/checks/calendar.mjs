@@ -94,8 +94,9 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(await page.locator('.cal-form').isVisible() && (await page.inputValue('#cal-f-date')) === today && !(await page.isChecked('#cal-f-allday')), 'it opens the form on that day, not all day');
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
   ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other']), `the form offers only yours, Household and Other (${opts})`);
-  const hr = Math.min(now.getHours() + 1, 23);
-  ok((await page.inputValue('#cal-f-from')) === `${pad(hr)}:00`, `today, it starts at the next hour (${await page.inputValue('#cal-f-from')})`);
+  // The next hour as of now, not as of when this check started (it can take a minute; an hour may turn meanwhile).
+  const from = await page.inputValue('#cal-f-from'), hr = Math.min(new Date().getHours() + 1, 23);
+  ok([hr, Math.max(hr - 1, 1)].some((h) => from === `${pad(h)}:00`), `today, it starts at the next hour (${from})`);
   await page.screenshot({ path: `${OUT}/calendar-phone-add-on.png` });
   await page.locator('.cal-panel .cal-x').tap(); await page.waitForTimeout(150);
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), 'and the phone stays on the month');

@@ -55,13 +55,18 @@ def test_a_service_that_fails_or_does_not_answer_is_down_and_comes_first(unused_
 def unused_tcp_port_factory():
     import socket
 
+    # Held (bound, never listening) until the test ends, so connecting is refused: a port picked and let go
+    # could be taken meanwhile by another xdist worker's test server, which would then answer.
+    held = []
+
     def free():
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+        held.append(s)
+        return s.getsockname()[1]
+    yield free
+    for s in held:
         s.close()
-        return port
-    return free
 
 
 # ── servers (Proxmox) ────────────────────────────────────────────────────────────────────────
