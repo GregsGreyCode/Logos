@@ -6,7 +6,7 @@
 // The session is kept per dashboard account: a browser only ever uses the Matrix session of whoever
 // is signed in to the dashboard (owner, from /api/v2/me), never one a previous person left behind.
 import * as reach from './reach.js';
-import { wouldLose, reloadFor } from './util.js';
+import { reloadWhenSafe } from './util.js';
 
 const LEGACY = 'logos-mx-session';
 let owner = null;
@@ -121,7 +121,8 @@ export function watch(c, m) {
     const ask = () => { asked += 1; dropSyncs(); try { c.retryImmediately(); } catch (e) { /* reloaded below if it stays stuck */ } };
     if (!nudged) { nudged = Date.now(); ask(); return; }
     const since = Date.now() - nudged;
-    if (since >= STALL_RELOAD_AFTER * SYNC_STALL_MS) { if (!wouldLose()) reloadFor('chat-stall'); return; }
+    // Put off while something is typed or a box has the cursor (util.js), and dropped if the sync recovers meanwhile.
+    if (since >= STALL_RELOAD_AFTER * SYNC_STALL_MS) { reloadWhenSafe('chat-stall', () => Date.now() - lastSync >= SYNC_STALL_MS); return; }
     if (since >= asked * SYNC_STALL_MS) ask();
   }, 15000);
 }
@@ -136,7 +137,7 @@ export function pushed(wait = PUSH_WAIT_MS) {
     if (news >= at || !watched || document.visibilityState !== 'visible') return;
     dropSyncs();                                // a poll still waiting is probably on a dead connection
     try { watched.retryImmediately(); } catch (e) { /* the reload below covers it */ }
-    setTimeout(() => { if (news < at && !wouldLose() && document.visibilityState === 'visible') reloadFor('chat-push'); }, wait);
+    setTimeout(() => { if (news < at && document.visibilityState === 'visible') reloadWhenSafe('chat-push', () => news < at); }, wait);
   }, wait);
 }
 

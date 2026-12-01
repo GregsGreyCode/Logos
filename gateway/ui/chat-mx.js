@@ -7,7 +7,7 @@
 // (agents ignore notices) and the first message inside the thread, so the agent answers there, as its own
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (Greg, 21 Nov).
 // On a phone the conversations are chips above the chat (Greg chose K2).
-import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS } from './util.js';
+import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload } from './util.js';
 import * as mx from './mx.js';
 import { clearRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
@@ -16,6 +16,7 @@ import { takeAskFull, takeDraft } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark } from './agents-void.js';
 import { getPref } from './prefs.js';
+import { keepDraft } from './drafts.js';
 
 const ARCHIVE_DAYS = 30;
 const THREAD_DAYS = 30;
@@ -225,6 +226,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
   const snippet = (t) => { const one = stripReplyFallback(String(t || '')).replace(/\s+/g, ' ').trim(); return one.length > 120 ? `${one.slice(0, 117)}…` : one; };
   let files = [];
+  let draft = null;                           // the words in the box, kept in this browser (drafts.js), set below
   function drawPending() {
     pending.hidden = !files.length;
     pending.replaceChildren(...files.map((f, i) => h('span', { class: 'mx-pending-item', title: f.name },
@@ -233,6 +235,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       h('button', { type: 'button', class: 'mx-pending-x', 'aria-label': `Leave out ${f.name}`, onclick: () => { files.splice(i, 1); drawPending(); idle(); } }, '✕'))),
     files.length < MAX_FILES ? h('button', { type: 'button', class: 'mx-pending-add', 'aria-label': 'Add more', onclick: () => picker.click() }, '+') : '',
     h('span', { class: 'when mx-pending-hint' }, `${files.length} ${files.length === 1 ? 'file' : 'files'} · add a message, then send`));
+    if (draft) draft.save();
   }
   picker.addEventListener('change', () => {
     const picked = [...(picker.files || [])];
@@ -288,6 +291,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
   const idle = syncSend;                                   // its old name, used where files are added or removed
   input.addEventListener('input', syncSend);
+  // What is typed here is kept per conversation (Greg, 1 Dec: a reload lost what he was typing): put back when this
+  // conversation opens again, forgotten when it is sent. Files waiting cannot be kept, only their names, to say so.
+  draft = keepDraft(input, `chat:${agent.name}:${group ? `g:${group}` : threadId ? `t:${threadId}` : 'main'}`, { files: () => files.map((f) => f.name) });
+  off.push(() => draft.stop());
+  if (draft.restored) syncSend();
+  if (draft.restoredFiles.length) {
+    note.textContent = `${draft.restoredFiles.join(', ')} ${draft.restoredFiles.length === 1 ? 'was' : 'were'} waiting to be sent when the page started over: add ${draft.restoredFiles.length === 1 ? 'it' : 'them'} again.`;
+    draft.save();                             // said once: the names go, the words stay
+  }
   // Stop: hermes stops the running answer for /stop whatever its settings (it is sent as a message).
   async function stopAgent() {
     send.disabled = true;
@@ -411,6 +423,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   };
 
   room = group ? c.getRoom(group) : pickRoom(c, agent.matrix_id);
+  // A message still on its way (not yet sent, not yet failed) is not thrown away by a reload the page makes by itself;
+  // two minutes at most, so a send that hangs does not stop a stuck chat from starting over for good.
+  off.push(holdReload(() => !!room && [...(room.getPendingEvents?.() || []), ...room.getLiveTimeline().getEvents().slice(-20)]
+    .some((ev) => ev.status && ev.status !== 'sent' && ev.status !== 'not_sent' && ev.status !== 'cancelled' && Date.now() - (ev.getTs?.() || 0) < 120000)));
   const allAgents = [...agents, ...(sideBits.others || [])].filter((a) => a.matrix_id);
   const agentIds = new Set(allAgents.map((a) => a.matrix_id));
   const inRoom = () => allAgents.filter((a) => ['join', 'invite'].includes(room?.getMember(a.matrix_id)?.membership));
@@ -903,6 +919,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
 
   async function sendText(text, spoken) {
     text = String(text || '').trim();
+    // Only words that came from the box empty it (a voice message, or a question from Home, leaves what is typed there).
+    const fromBox = !!text && text === input.value.trim();
     if (!text || !room) return;
     // A voice message carries its length and shape beside the words (agents ignore it; Element X shows plain text).
     const extra = spoken && spoken.seconds > 0 ? { 'org.logos.voice': { seconds: spoken.seconds, wave: spoken.wave || [] } } : {};
@@ -916,7 +934,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       text = `${fallback(quoting)}\n\n${text}`;
       setReply(null);
     }
-    input.value = ''; grow();
+    if (fromBox) { input.value = ''; grow(); draft.clear(); }
     idle();
     note.textContent = '';
     try {
@@ -939,7 +957,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       // The failed message stays in the chat with its ! (retried by itself, or held to retry), as in
       // Element X (Greg, 23 Nov: a line of text and the words back in the box took the screen). Only if
       // it is not there is the text given back.
-      if (!failedNow().some((ev) => String(ev.getContent().body || '') === text)) { note.textContent = `Not sent: ${e.message}`; input.value = text; grow(); }
+      if (!failedNow().some((ev) => String(ev.getContent().body || '') === text)) { note.textContent = `Not sent: ${e.message}`; if (fromBox || !input.value.trim()) { input.value = text; grow(); draft.save(); } }
     }
     draw(true);
   }
@@ -1032,12 +1050,17 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       try { await c.scrollback(room, 50); } catch (e) { break; }
     }
   }
+  if (input.value) grow();                    // kept words put back: the box at their height before the chat scrolls to its end
   draw(true);
   if (isBeside) return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };
   const asked = group ? null : takeAskFull(agent.name);       // a question asked on Home (spoken or typed)
   if (asked) sendText(asked.text, asked.voice);
   const drafted = group ? null : takeDraft(agent.name);       // words to finish, from the Calendar
-  if (drafted) { input.value = drafted; grow(); input.focus(); input.setSelectionRange(drafted.length, drafted.length); }
+  if (drafted) {
+    // After any words already kept for this chat, not over them.
+    input.value = input.value.trim() ? `${input.value.trimEnd()}\n\n${drafted}` : drafted;
+    grow(); syncSend(); draft.save(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  }
   voice.resume();                                              // words from a recording made before a reload
   focusIfKeyboard(input);
   return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };

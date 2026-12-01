@@ -8,10 +8,11 @@ import * as mx from './mx.js';
 import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, saveOwn, PHONE_MAX } from './phone-layout.js';
-import { requestCard } from './noticeboard.js';
+import { requestCard, typing } from './noticeboard.js';
 import { warmAgents } from './chat.js';
 import { unreadFromAgents } from './notify.js';
 import { monthWidget, ownerOf } from './calendar.js';
+import { keepDraft } from './drafts.js';
 
 const DAY = { weekday: 'long', day: 'numeric', month: 'long' };
 const ASK_KEY = 'logos-ask';           // Chat picks the question up from here and sends it
@@ -1005,7 +1006,8 @@ export async function homeView(root, rest, state) {
     // Whether the AI computer is on shows on the logo now, on every screen (Greg, 21 Nov).
     aiState(data.model_up, data.model_off_since);
     waitingLabel.textContent = nb.waiting.length ? `Waiting on you · ${nb.waiting.length}` : 'Waiting on you';
-    waitingBox.replaceChildren(...(nb.waiting.length ? nb.waiting.map((m) => requestCard(m, doing, load, { open: !!opened[m.id], onToggle: (v) => { opened[m.id] = v; } }))
+    // Not under an answer being typed (Greg, 1 Dec): the cards wait for the next look (the words are kept anyway, drafts.js).
+    if (!typing(waitingBox)) waitingBox.replaceChildren(...(nb.waiting.length ? nb.waiting.map((m) => requestCard(m, doing, load, { open: !!opened[m.id], onToggle: (v) => { opened[m.id] = v; } }))
       : [none('Nothing is waiting on you.')]));
     showToday(data.today);
     showNext(data.today);
@@ -1034,6 +1036,7 @@ export async function homeView(root, rest, state) {
     const text = ask.value.trim();
     if (!text || !data || !data.agent) return;
     try { sessionStorage.setItem(ASK_KEY, JSON.stringify({ agent: data.agent.name, text, voice: spoken && spoken.seconds > 0 ? spoken : null })); } catch (err) { /* sent below anyway */ }
+    askDraft.clear();
     // An agent on Matrix is asked in its own chat (#/chat/<agent>); the old web chat is a read-only archive now.
     location.hash = data.agent.matrix && mx.saved() ? `#/chat/${data.agent.name}` : `#/chat/${data.agent.name}/${Math.random().toString(36).slice(2, 12)}`;
   };
@@ -1045,6 +1048,7 @@ export async function homeView(root, rest, state) {
     // always in view, instead of a button to scroll down to.
     h('button', { type: 'button', class: 'ask-done', onclick: () => setEditing(false) }, 'Done'));
   ask.addEventListener('input', askGrow);
+  const askDraft = keepDraft(ask, 'home-ask');                 // kept as it is typed (drafts.js), put back on the next Home
   ask.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk(); } });
   voice.resume();
 
@@ -1071,7 +1075,8 @@ export async function homeView(root, rest, state) {
   await load();
   setTimeout(() => { if (alive) warmAgents(); }, 300);   // the Agents tab, ready before the swipe
   timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
-  return () => { alive = false; clearInterval(timer); editBtn.remove(); voice.destroy(); };
+  if (ask.value) askGrow();
+  return () => { alive = false; clearInterval(timer); editBtn.remove(); voice.destroy(); askDraft.stop(); };
 }
 
 // Chat calls this when it opens: a question asked on Home, still to be sent.

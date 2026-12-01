@@ -272,7 +272,8 @@ state.me = await getJSON('/api/v2/me').catch((e) => {
 });
 // Back after being out of reach: draw the screen again with fresh data (a chat keeps itself current,
 // and redrawing it would lose what is being typed).
-reach.onBack(() => { badge(); if (!location.hash.startsWith('#/chat')) route(); });
+// Nor is a screen with something typed in it drawn again (its words would be put back, but not the cursor).
+reach.onBack(() => { badge(); if (!location.hash.startsWith('#/chat') && !wouldLose()) route(); });
 cacheOwner(state.me.username);
 setViewer(state.me);
 // The Calendar's months (this one and those either side) quietly, once the first screen has had its turn, so it opens at once.

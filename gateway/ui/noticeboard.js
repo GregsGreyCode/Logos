@@ -1,6 +1,7 @@
 // Noticeboard screen: what the agents asked each other, and the requests waiting on you.
 import { h, icon, ICONS, api, getJSON, when, none, loading, reveal, subpage } from './util.js';
 import { peek, keep } from './cache.js';
+import { keepDraft } from './drafts.js';
 
 const KIND = { fyi: 'FYI', question: 'Question', shared_change: 'Shared change', reminder: 'Reminder' };
 const ASKS = { question: 'asks a question', shared_change: 'proposes a shared change', reminder: 'asks for a reminder' };
@@ -31,7 +32,7 @@ export function setBadge(n) {
   }
 }
 
-async function decide(m, decision, text, card, doing, reload) {
+async function decide(m, decision, text, card, doing, reload, sent = null) {
   for (const b of card.querySelectorAll('button')) b.disabled = true;
   const r = await api(`/api/v2/noticeboard/${m.id}/answer`, { method: 'POST', body: { decision, text } });
   const d = await r.json().catch(() => ({}));
@@ -40,6 +41,7 @@ async function decide(m, decision, text, card, doing, reload) {
     card.querySelector('.result').textContent = d.message || d.error || `Could not send (HTTP ${r.status}).`;
     return;
   }
+  if (sent) sent();
   if (d.delegated) doing[m.id] = `${m.to_name} is doing this now and will answer when it is done.`;
   else if (d.when_read) {
     // When the asking agent will see the answer (household request, 30 Nov), for a moment before the card goes.
@@ -77,13 +79,17 @@ export function requestCard(m, doing, reload, { open = true, onToggle = null } =
   if (m.kind === 'question') {
     const id = `a${m.id}`;
     const input = h('input', { id, type: 'text', placeholder: 'Your answer' });
+    // Kept as it is typed (drafts.js): a refresh of the list or of the page puts it back.
+    const kept = keepDraft(input, `nb:${m.id}:answer`);
+    if (kept.restored && !open) setOpen(true);
+    const sent = () => kept.clear();
     body.append(h('label', { for: id, class: 'sr' }, 'Your answer'), input,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'btn', onclick: () => {
           if (!input.value.trim()) { result.textContent = 'Type the answer to send, or decline.'; input.focus(); return; }
-          decide(m, 'accepted', input.value, el, doing, reload);
+          decide(m, 'accepted', input.value, el, doing, reload, sent);
         } }, 'Send answer'),
-        h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', input.value, el, doing, reload) }, 'Decline')));
+        h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', input.value, el, doing, reload, sent) }, 'Decline')));
   } else {
     const id = `r${m.id}`;
     const reply = h('textarea', { id, rows: '2', placeholder: `Your reply to ${m.from_name}, e.g. "make this a feature request instead"` });
@@ -93,16 +99,19 @@ export function requestCard(m, doing, reload, { open = true, onToggle = null } =
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'btn', onclick: () => {
           if (!reply.value.trim()) { result.textContent = 'Type the reply to send.'; reply.focus(); return; }
-          decide(m, 'replied', reply.value, el, doing, reload);
+          decide(m, 'replied', reply.value, el, doing, reload, () => kept.clear());
         } }, 'Send reply'),
         h('button', { type: 'button', class: 'btn quiet', onclick: () => { replyBox.hidden = true; actions.hidden = false; result.textContent = ''; } }, 'Cancel')));
     const actions = h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'btn', onclick: () => decide(m, 'accepted', '', el, doing, reload) },
+      h('button', { type: 'button', class: 'btn', onclick: () => decide(m, 'accepted', '', el, doing, reload, () => kept.clear()) },
         m.kind === 'reminder' ? 'Accept and set reminder' : 'Accept and make the change'),
       h('button', { type: 'button', class: 'btn quiet', title: `Answer ${m.from_name} in your own words instead`,
         onclick: () => { actions.hidden = true; replyBox.hidden = false; reply.focus(); } }, 'Reply'),
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', '', el, doing, reload) }, 'Decline'));
+      h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', '', el, doing, reload, () => kept.clear()) }, 'Decline'));
     body.append(actions, replyBox);
+    // Kept as it is typed (drafts.js); put back with its box open, so a refresh of the list or the page loses nothing.
+    const kept = keepDraft(reply, `nb:${m.id}:reply`);
+    if (kept.restored) { actions.hidden = true; replyBox.hidden = false; if (!open) setOpen(true); }
   }
   // When it expires only matters once it is close (within a day).
   const soon = m.expires_at && (new Date(m.expires_at).getTime() - Date.now()) < 86400000;
@@ -347,7 +356,10 @@ function live(load) {
   return () => { stop(); document.removeEventListener('visibilitychange', onVis); if (sw) sw.removeEventListener('message', onPush); };
 }
 // An answer being typed is not wiped by a refresh: that one waits for the next.
-const typing = (box) => { const a = document.activeElement; return !!a && box.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !!a.value; };
+// (Greg, 1 Dec: also with the cursor in it before the first letter, and words left in a box without the cursor.)
+export const typing = (box) => { const a = document.activeElement;
+  return (!!a && box.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName))
+    || [...box.querySelectorAll('textarea, input[type="text"]')].some((el) => el.value.trim()); };
 
 // The log's chips and days, shared by its own page and the column beside Notifications on a desktop (Greg, 30 Nov).
 // In pages (Greg, 30 Nov): the newest 50, and the next 50 when you scroll near the end (`scroller`: the column, or the
