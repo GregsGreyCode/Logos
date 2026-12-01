@@ -6,10 +6,16 @@ today = datetime.date.today(); tom = today + datetime.timedelta(days=1)
 d, t = today.isoformat(), tom.isoformat()
 # Today and tomorrow follow the clock, not the moment the server started: a run that crosses midnight (late-evening
 # runs, CI's UTC runners) would otherwise show yesterday's "today" to checks that work out today for themselves.
+# Home's Next: something still to come today, 40 minutes from each request (not from when the server started: a run
+# longer than that, or one late in the evening, saw it gone or on tomorrow, and Next's minimum measured "Nothing more
+# today" instead). Late in the evening it stays today, at 23:59 at the latest.
+def _soon():
+    now = datetime.datetime.now()
+    return min(now + datetime.timedelta(minutes=40), now.replace(hour=23, minute=59, second=0, microsecond=0)).strftime('%Y-%m-%d %H:%M')
 def _home_today():
     return {'date': d, 'busy': [], 'calendars': {'bere': 'Béré', 'household': 'Household'}, 'events': [
       {'id': 'bere/call-jo.ics', 'start': f'{d} 15:00', 'end': f'{d} 15:30', 'title': 'Call Jo', 'calendar': 'bere', 'read_only': True},
-      {'start': (datetime.datetime.now() + datetime.timedelta(minutes=40)).strftime('%Y-%m-%d %H:%M'), 'title': 'Dinner with Jo', 'calendar': 'household'},
+      {'start': _soon(), 'title': 'Dinner with Jo', 'calendar': 'household'},
       {'start': f'{t} 21:00', 'title': 'Quiz night', 'calendar': 'bere', 'location': 'https://maps.app.goo.gl/abc'},
       {'start': f'{t} 21:00', 'title': 'Quiz night drinks', 'calendar': 'bere'},
       {'start': f'{t}', 'all_day': True, 'title': "Sam's birthday", 'calendar': 'bere'},
@@ -302,6 +308,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         _fresh()
+        FAKE['/api/v2/home']['today'] = _home_today()
         p = self.path.split('?')[0]
         if p == '/':
             html = open(os.path.join(REPO, 'gateway/html/app.html')).read()
