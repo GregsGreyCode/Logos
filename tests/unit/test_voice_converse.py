@@ -237,8 +237,9 @@ def test_a_spoken_turn_is_measured(home):
 
 def test_the_speaker_listens_again_after_an_answer_unless_the_person_closed():
     """Greg, 28 Nov: after "Clapham" there was no chance to say "no, Clacton"."""
-    assert vc.keep_listening("What's the weather in Clacton?", "Sunny and nine degrees in Clapham.")
-    assert vc.keep_listening("Add milk", "Done.")
+    assert vc.keep_listening("Turn on the lights", "Which room?")
+    assert not vc.keep_listening("What's the weather in Clacton?", "Sunny and nine degrees in Clapham.")   # 1 Dec: only
+    assert not vc.keep_listening("Add milk", "Done.")                                                      # when asked
     for closing in ("Thanks", "thank you!", "That's all", "no thanks", "Never mind.", "OK thanks", "merci", "c'est tout", "Bye"):
         assert not vc.keep_listening(closing, "You're welcome."), closing
     assert not vc.keep_listening("Thanks", "Anything else?")  # closed stays closed (30 Nov)         # a question still waits for the answer
@@ -259,7 +260,7 @@ def test_a_closed_conversation_stays_closed_even_if_the_goodbye_asks():
     from gateway import voice_converse as vc
     for heard in ("no", "nope", "no, that's all", "I'm good", "that'll do", "thanks", "stop", "okay stop", "stop there"):
         assert vc.keep_listening(heard, "Bye! Anything else?") is False, heard
-    assert vc.keep_listening("what's on tomorrow?", "Nothing is on tomorrow.") is True
+    assert vc.keep_listening("what's on tomorrow?", "Nothing is on tomorrow. Anything else?") is True
 
 
 def test_an_offer_of_more_help_is_spotted():
@@ -273,7 +274,7 @@ def test_told_to_go_away_or_followed_up_too_long_the_speaker_waits_for_its_name(
     for heard in ("no one's talking to you. So shut up.", "I'm not talking to you!", "Be quiet",
                   "I didn't ask you to do anything.", "I'm not talking to you! Why are you talking?", "tais-toi"):
         assert vc.keep_listening(heard, "Understood.") is False, heard
-    assert vc.keep_listening("what's on tomorrow?", "Nothing.", followups=0)
-    assert vc.keep_listening("and the day after?", "Nothing.", followups=1)
-    assert not vc.keep_listening("Do you see me now?", "No.", followups=2)
-    assert vc.keep_listening("Talk to me about the bins", "Tuesday.")      # "talk" alone is not a dismissal
+    assert vc.keep_listening("add a reminder", "For when?", followups=0)
+    assert vc.keep_listening("tomorrow", "Morning or evening?", followups=1)
+    assert not vc.keep_listening("Do you see me now?", "Could you clarify?", followups=2)
+    assert vc.keep_listening("Talk to me about the bins", "Which bins?")   # "talk" alone is not a dismissal

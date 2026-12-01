@@ -348,6 +348,8 @@ class FastHome:
                 if last is not None:
                     return self._undo(last, lib, instead, text, lang, t0)
             hit = lib.lookup(text)
+            if hit is not None and str(hit[1].get("agent") or "") != agent:
+                hit = None              # a learnt phrase is that agent's own (Greg, 1 Dec: Home's phrase fired in Finn's chat)
             if hit is None and not fh.homeish(text):
                 self._mark_stale(hid, context)
                 return Result()
@@ -420,7 +422,7 @@ class FastHome:
         entry = {"action": m.action, "entities": m.entities, "names": {t.id: t.name for t in targets},
                  "brightness": last.brightness if m.action == "brightness" else None, **m.extra}
         entry["does"] = fh.describe(entry, cat)
-        lib.learn(last.phrase, entry, source="corrected", allow_blocked=True)
+        lib.learn(last.phrase, {**entry, "agent": last.agent}, source="corrected", allow_blocked=True)
         done = fh.sentence(m, cat, lang, last.brightness)
         reply = f"{back} {done}"
         return Result(True, reply, "correct", self._note("", text, reply), to_ha_s=time.monotonic() - t0)
@@ -476,7 +478,7 @@ class FastHome:
         if entry is None or any(not l.startswith("light.") for e in entry["entities"]
                                 for t in cat.targets if t.id == e for l in t.lights):
             return False
-        return lib.learn(phrase, entry) is not None
+        return lib.learn(phrase, {**entry, "agent": agent}) is not None
 
     def listing(self, hid: str) -> Dict[str, Any]:
         lib = self.library(hid)

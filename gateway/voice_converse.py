@@ -261,13 +261,17 @@ CHAIN_GAP_S = 120.0
 
 
 def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
-    """Listen again after an answer (Greg, 28 Nov: Béré could not say "no, Clacton" after Mira heard
-    "Clapham"), so a person can correct it or go on, unless they have just closed the conversation
-    ("thanks", "that's all") or told it to go away, or it has already listened again ``MAX_FOLLOWUPS``
-    times in a row without being called by name (Greg, 1 Dec: a TV show kept it talking). Silence ends it too."""
+    """Listen again only when the answer asks something back ("Which room?", the one offer of more help), unless
+    they have just closed the conversation ("thanks", "that's all") or told it to go away, or it has already
+    listened again ``MAX_FOLLOWUPS`` times in a row without being called by name (Greg, 1 Dec: a TV show kept it
+    talking). A correction ("no, Clacton") starts with the wake word. Silence ends it too."""
     heard = str(heard or "").strip()
     if CLOSINGS.match(heard) or DISMISSALS.search(heard):
         return False   # closed, or sent away: a goodbye that ends in a question must not open the mic again
+    # Only when the answer needs one (Greg, 1 Dec: "it should only reopen if the context requires it"): a question
+    # back ("Which room?"). A statement ends it; a correction starts with the wake word again.
+    if not str(said or "").rstrip().rstrip('"\'”’)').endswith("?"):
+        return False
     return followups < MAX_FOLLOWUPS
 
 
