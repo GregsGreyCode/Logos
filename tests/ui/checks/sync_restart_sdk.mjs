@@ -56,6 +56,12 @@ await page.waitForTimeout(1500);
 let t = await page.evaluate(() => ({ states: window.__t.states.slice(-3), bodies: window.__t.bodies, token: window.__t.c.store.getSyncToken() }));
 ok(t.bodies.includes('first') && t.states.includes('SYNCING'), `the client syncs (${t.states.join(',')})`);
 
+// A kick while a poll is out (the usual case): the poll is cut and the same loop asks again; no fresh loop.
+await page.evaluate(() => { window.__t.before = window.__t.c.syncApi; window.__t.mx.kick('focus'); });
+await page.waitForTimeout(4500);
+t = await page.evaluate(() => ({ same: window.__t.c.syncApi === window.__t.before, syncing: window.__t.c.getSyncState() }));
+ok(t.same && t.syncing === 'SYNCING', `a kick with a poll out keeps the same loop, which syncs on (${t.syncing})`);
+
 // Wedge the loop: it handles the next answer forever (the token has already moved past it, as the library does).
 await page.evaluate(() => { const s = window.__t.c.syncApi; window.__t.old = s; const real = s.processSyncResponse.bind(s);
   s.processSyncResponse = (st, data) => (data.rooms ? new Promise(() => {}) : real(st, data)); });
@@ -66,12 +72,16 @@ t = await page.evaluate(() => ({ bodies: window.__t.bodies, token: window.__t.c.
 ok(!t.bodies.includes('lost in the hang') && syncs.length === wedgedAt, `wedged: the message is not shown and no more polls (token ${t.token})`);
 const asked = syncs[syncs.length - 1].since;
 
-await page.evaluate(() => window.__t.mx.restartSync('test'));
-await page.waitForTimeout(2000);
+// (Greg, 1 Dec: the laptop app's loop stuck like this, and each kick on coming back to the window did nothing.)
+// A kick finds no poll to cut and nothing waiting to retry: 3 s on, a fresh loop takes over by itself.
+await page.evaluate(() => window.__t.mx.kick('focus'));
+await page.waitForTimeout(1500);
+ok(await page.evaluate(() => window.__t.c.syncApi === window.__t.old), '(not at once: a loop between two polls gets its 3 s)');
+await page.waitForTimeout(3000);
 t = await page.evaluate(() => ({ bodies: window.__t.bodies, states: window.__t.states.slice(-2), fresh: window.__t.c.syncApi !== window.__t.old,
   oldRunning: window.__t.old.running, syncing: window.__t.c.getSyncState() }));
 const after = syncs.slice(wedgedAt);
-ok(t.fresh && t.oldRunning === false, 'restartSync: the client has a fresh sync loop, the old one stopped');
+ok(t.fresh && t.oldRunning === false, 'the kick restarted it: the client has a fresh sync loop, the old one stopped');
 ok(after.length >= 1 && after.every((s) => s.since) && after[0].since === asked, `it asks from where the last poll asked (${asked}), not a first sync (${after.map((s) => s.since).join(',')})`);
 ok(after.every((s) => s.filter === syncs[1].filter), 'with the same filter');
 ok(t.bodies.filter((b) => b === 'lost in the hang').length === 1, `the message from the wedged answer reaches the client's listeners, once (${t.bodies.join(' | ')})`);

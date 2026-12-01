@@ -41,7 +41,7 @@ export const fetchFn = (url, opts = {}) => {
     ctl = new AbortController();
     if (opts.signal) { if (opts.signal.aborted) ctl.abort(); else opts.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
     o = { ...opts, signal: ctl.signal };
-    inflight.add(ctl);
+    inflight.add(ctl); pollsAsked += 1;
     const f = String(url).match(/[?&]filter=([^&]+)/);           // kept for a restarted loop (restartSync)
     if (f && /[?&]since=/.test(String(url))) { try { lastFilter = decodeURIComponent(f[1]); } catch (e) { /* as it was */ } }
     const since = String(url).match(/[?&]since=([^&]+)/);
@@ -84,12 +84,64 @@ async function make(s) {
   return c;
 }
 
-// The running client for this browser, started once; null when this browser is not connected.
+// One window runs the chat (Greg, 1 Dec). The installed app and a browser tab on one computer share this browser's
+// encryption store; each running its own copy sent messages under the same key index, and the agent's library refused
+// the later ones as replays ("Duplicate message index": two of Béré's messages to Mira at 10:47 and 10:49 were never
+// read), and one window's sync stuck while the other ran on. So the chat holds a browser lock (Web Locks, per Matrix
+// user, as Element does): a second window does not start it, and says so with "Use here"; that takes the lock, the
+// other window stops its chat and says so in turn, and this one starts over with the chat.
+let elsewhereNow = false, lockHeld = !('locks' in navigator);
+const lockName = (s) => `logos-chat-${s.userId}`;
+let queued = false;
+const toldElsewhere = (s, wait = 0) => {
+  window.dispatchEvent(new CustomEvent('logos:chat-elsewhere'));
+  // When the other window closes, the chat comes back here by itself (once nothing typed would be lost). A window that
+  // lost it to "Use here" waits first: the window that took it starts over to run it, letting go for that moment.
+  if (queued || !s || !('locks' in navigator)) return;
+  queued = true;
+  setTimeout(() => navigator.locks.request(lockName(s), () => {
+    queued = false; lockHeld = true;
+    reloadWhenSafe('chat-back', () => true);
+    return new Promise(() => {});
+  }).catch(() => { queued = false; }), wait);
+};
+function holdLock(s, opts) {
+  return new Promise((resolve) => {
+    navigator.locks.request(lockName(s), opts, (lock) => {
+      if (!lock) { resolve(false); return undefined; }
+      resolve(true);
+      return new Promise(() => {});                              // held while this page lives
+    }).catch(() => {                                             // taken by "Use here" in another window
+      lockHeld = false; elsewhereNow = true;
+      const c = client; client = null; startP = null;
+      try { if (c) c.stopClient(); } catch (e) { /* stopped */ }
+      resolve(false); toldElsewhere(s, 15000);
+    });
+  });
+}
+// Whether another window has the chat (this one then shows the bar, app.js).
+export const elsewhere = () => elsewhereNow;
+// "Use here": take the chat from the other window, then start over with it here.
+export async function useHere(reload = () => location.reload()) {
+  const s = saved();
+  if (!s || !('locks' in navigator)) return reload();
+  await holdLock(s, { steal: true });
+  fetch('/api/v2/me?resynced=chat-use-here', { credentials: 'same-origin' }).catch(() => {});
+  reload();
+}
+
+// The running client for this browser, started once; null when this browser is not connected. In a window where
+// another one has the chat it waits (until "Use here" starts this page over), so screens show their loading state.
 export async function get() {
   const s = saved();
   if (!s) return null;
   if (client) return client;
+  if (elsewhereNow) return new Promise(() => {});
   startP ||= (async () => {
+    if (!lockHeld) {
+      lockHeld = await holdLock(s, { ifAvailable: true });
+      if (!lockHeld) { elsewhereNow = true; startP = null; toldElsewhere(s); return new Promise(() => {}); }
+    }
     const m = await sdk();
     const c = await make(s);
     await new Promise((ok) => { c.once(m.ClientEvent.Sync, () => ok()); c.startClient({ initialSyncLimit: 20 }); });
@@ -128,6 +180,7 @@ let lastFilter = null;                      // the filter its polls use, for a r
 let lastSince = null;                       // and where the last poll asked from
 let watched = null;                         // the client being watched
 let lastKick = 0;
+let pollsAsked = 0;                         // how many polls this page has started (fetchFn), to see a loop that asks no more
 const noted = new Map();
 function note(why) {
   const k = String(why).replace(/[^a-z-]/g, '');
@@ -144,9 +197,21 @@ export function kick(why = 'kick') {
   if (!c || Date.now() - lastKick < 2000) return false;
   lastKick = Date.now();
   if (stale() || why === 'push' || why === 'stall') note(why);
+  const polling = inflight.size > 0;
   dropSyncs();
-  const retry = () => { try { c.retryImmediately(); } catch (e) { /* restarted later if it stays stuck */ } };
+  let waiting = false;
+  const retry = () => { try { waiting = !!c.retryImmediately() || waiting; } catch (e) { /* restarted later if it stays stuck */ } };
   retry(); setTimeout(retry, 100); setTimeout(retry, 1000);
+  // A loop stuck handling an answer (Greg, 1 Dec: the laptop app stopped asking at 11:13 and every kick since did nothing)
+  // has no poll to cut and is not waiting to retry, so a kick cannot reach it: if it still has not asked again 3 s
+  // later, a fresh loop takes over at once, not after minutes of the window staying on screen.
+  if (!polling) {
+    const asked = pollsAsked;
+    setTimeout(() => {
+      if (watched !== c || pollsAsked !== asked || inflight.size || waiting) return;
+      restartSync(`${why}-wedged`, true);
+    }, 3000);
+  }
   return true;
 }
 
@@ -155,11 +220,11 @@ export function kick(why = 'kick') {
 // (the same SyncApi class, the client's options) and run on from the client's sync token (not a first sync). A loop
 // that hung while handling an answer had already moved its token past it: the fresh one asks again from where the
 // last poll asked (the library drops events it already has), so nothing in that answer is lost.
-export function restartSync(why = 'restart') {
+export function restartSync(why = 'restart', fromKick = false) {
   const c = watched, old = c && c.syncApi;
   note(`${why}-restart`);
   const Sync = old && old.constructor;
-  const kickInstead = () => { lastKick = 0; return kick(why); };
+  const kickInstead = () => { if (fromKick) return false; lastKick = 0; return kick(why); };
   if (!Sync || !c.clientRunning || typeof c.buildSyncApiOptions !== 'function' || (c.clientOpts && c.clientOpts.slidingSync)) return kickInstead();
   let fresh;
   try { fresh = new Sync(c, c.clientOpts || {}, c.buildSyncApiOptions()); } catch (e) { return kickInstead(); }
@@ -311,7 +376,7 @@ export async function signOut(deviceId, password) {
 // Disconnect this browser: sign this device out and forget its keys here.
 export async function disconnect() {
   const s = saved();
-  try { const c = await get(); if (c) { c.stopClient(); await c.logout(true); } } catch (e) { /* signed out already */ }
+  try { const c = elsewhereNow ? null : await get(); if (c) { c.stopClient(); await c.logout(true); } } catch (e) { /* signed out already */ }
   await wipe(s);
 }
 

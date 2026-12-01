@@ -2545,9 +2545,12 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
    home indicator and rounded corners. */
 .update-bar { top: auto; left: auto; transform: none; right: max(16px, env(safe-area-inset-right, 0px));
   bottom: max(16px, env(safe-area-inset-bottom, 0px)); width: min(380px, calc(100vw - 32px)); animation-name: update-in; }
+/* The chat is open in another window (app.js showElsewhere): across the top, where the chat's own bars are. */
+.update-bar.elsewhere-bar { top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h) + 8px); bottom: auto; left: 50%; right: auto;
+  transform: translateX(-50%); width: min(520px, calc(100vw - 32px)); animation-name: reach-in; }
 @keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
 @media (max-width: 599px) {
-  .update-bar { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--below-visible, 0px) + 12px); }
+  .update-bar:not(.elsewhere-bar) { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--below-visible, 0px) + 12px); }
 }
 
 /* Settings as a list (F45, Greg 23 Nov: like Element X). Grouped rows with an icon and what each is

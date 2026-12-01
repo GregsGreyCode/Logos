@@ -296,6 +296,17 @@ const showUpdateBar = () => {
     h('button', { type: 'button', class: 'reach-again quiet', 'aria-label': 'Later', title: 'Later', onclick: () => { updateBar.hidden = true; } }, '✕'));
   document.body.append(updateBar);
 };
+// The chat is open in another window on this computer (mx.js: one window runs it): say so, with Use here.
+let elsewhereBar = null;
+const showElsewhere = () => {
+  if (elsewhereBar) { elsewhereBar.hidden = false; return; }
+  elsewhereBar = h('div', { class: 'reach-bar update-bar elsewhere-bar', role: 'status' },
+    h('span', {}, h('strong', {}, 'Chat is open in another window.'), ' Logos runs the chat in one window at a time.'),
+    h('button', { type: 'button', class: 'reach-again', onclick: (e) => { e.target.disabled = true; mx.useHere(() => reloadFor('use-here')); } }, 'Use here'));
+  document.body.append(elsewhereBar);
+};
+window.addEventListener('logos:chat-elsewhere', showElsewhere);
+if (mx.elsewhere()) showElsewhere();
 const upToDate = async (returning = false) => {
   if (updating || !loadedCommit || document.visibilityState !== 'visible') return;
   let now = '';

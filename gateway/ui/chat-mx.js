@@ -781,6 +781,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     for (const [k, ev] of mineSent) {
       if (Date.now() - ev.getTs() > 30 * 60000 || ev.status === 'cancelled' || ev.isRedacted?.()) { mineSent.delete(k); continue; }
       if (all.includes(ev) || ids.has(ev.getId()) || txns.has(k)) continue;
+      // Only what the server has: a failed message you deleted, or one sent again as a new one, stays gone.
+      if (ev.status && ev.status !== 'sent') continue;
       back.push(ev);
       if (!lostNoted.has(k)) {
         lostNoted.add(k);

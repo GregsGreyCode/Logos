@@ -88,6 +88,10 @@ window.__mx.serverSend = (roomId, body, sender) => { const c = [roomId, { msgtyp
 setInterval(() => { if (syncMode === 'ok') emit('sync', 'SYNCING', 'SYNCING'); }, 10000);
 realWatch(client, { ClientEvent: { Sync: 'sync' }, RoomEvent: { Timeline: 'Room.timeline' } });
 export const pushed = realPushed; export const kick = realKick;
+// One window runs the chat (chat_one_window): another window having it shows the bar; Use here is counted.
+export const elsewhere = () => !!window.__mx.elsewhere;
+export const useHere = async () => { window.__mx.usedHere = (window.__mx.usedHere || 0) + 1; };
+window.__mx.goElsewhere = () => { window.__mx.elsewhere = true; window.dispatchEvent(new CustomEvent('logos:chat-elsewhere')); };
 export const saved = () => true;
 export const get = async () => client;
 export const bind = () => {}; export const isVerified = async () => true;

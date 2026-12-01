@@ -18,7 +18,7 @@ async function setup(typed = '') {
     const mx = await import('/ui/mx.js?real&watchdog');
     window.__w = { retries: [], restarts: 0, reloads: 0, handlers: [] };
     class Sync { constructor() { this.running = false; } stop() { this.running = false; } async doSync() { this.running = true; window.__w.restarts += 1; } }
-    const c = { on: (ev, f) => window.__w.handlers.push([ev, f]), retryImmediately: () => { window.__w.retries.push(Date.now()); },
+    const c = { on: (ev, f) => window.__w.handlers.push([ev, f]), retryImmediately: () => { window.__w.retries.push(Date.now()); return true; },   // waiting to retry (a stuck loop that is not: sync_restart_sdk)
       clientRunning: true, clientOpts: {}, buildSyncApiOptions: () => ({}), syncApi: Object.assign(new Sync(), { running: true }) };
     window.__sync = (state) => window.__w.handlers.filter(([ev]) => ev === 'sync').forEach(([, f]) => f(state));
     window.__timeline = (room) => window.__w.handlers.filter(([ev]) => ev === 'timeline').forEach(([, f]) => f({ getRoomId: () => room }, { roomId: room }));
