@@ -9,7 +9,7 @@
 // On a phone the conversations are chips above the chat (Greg chose K2).
 import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload } from './util.js';
 import * as mx from './mx.js';
-import { clearRoom } from './push.js';
+import { clearRoom, viewingRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
 import { stepsView } from './chat.js';
 import { takeAskFull, takeDraft } from './home.js';
@@ -427,6 +427,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // two minutes at most, so a send that hangs does not stop a stuck chat from starting over for good.
   off.push(holdReload(() => !!room && [...(room.getPendingEvents?.() || []), ...room.getLiveTimeline().getEvents().slice(-20)]
     .some((ev) => ev.status && ev.status !== 'sent' && ev.status !== 'not_sent' && ev.status !== 'cancelled' && Date.now() - (ev.getTs?.() || 0) < 120000)));
+  // This chat is on screen: the service worker shows no notification for it while it is in front (push.js showing),
+  // and coming back to it (the app reopened, the window focused) takes away any that came meanwhile (Greg, 1 Dec).
+  if (room) {
+    off.push(viewingRoom(room.roomId));
+    const backToIt = () => { if (alive && document.visibilityState === 'visible') clearRoom(room.roomId); };
+    document.addEventListener('visibilitychange', backToIt); off.push(() => document.removeEventListener('visibilitychange', backToIt));
+    window.addEventListener('focus', backToIt); off.push(() => window.removeEventListener('focus', backToIt));
+    backToIt();
+  }
   const allAgents = [...agents, ...(sideBits.others || [])].filter((a) => a.matrix_id);
   const agentIds = new Set(allAgents.map((a) => a.matrix_id));
   const inRoom = () => allAgents.filter((a) => ['join', 'invite'].includes(room?.getMember(a.matrix_id)?.membership));

@@ -82,7 +82,7 @@ export function requestCard(m, doing, reload, { open = true, onToggle = null } =
     // Kept as it is typed (drafts.js): a refresh of the list or of the page puts it back.
     const kept = keepDraft(input, `nb:${m.id}:answer`);
     if (kept.restored && !open) setOpen(true);
-    const sent = () => kept.clear();
+    const sent = () => { kept.clear(); input.value = ''; };   // sent: nothing left to keep (nor to hold a redraw)
     body.append(h('label', { for: id, class: 'sr' }, 'Your answer'), input,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'btn', onclick: () => {
@@ -99,15 +99,15 @@ export function requestCard(m, doing, reload, { open = true, onToggle = null } =
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'btn', onclick: () => {
           if (!reply.value.trim()) { result.textContent = 'Type the reply to send.'; reply.focus(); return; }
-          decide(m, 'replied', reply.value, el, doing, reload, () => kept.clear());
+          decide(m, 'replied', reply.value, el, doing, reload, () => { kept.clear(); reply.value = ''; });
         } }, 'Send reply'),
         h('button', { type: 'button', class: 'btn quiet', onclick: () => { replyBox.hidden = true; actions.hidden = false; result.textContent = ''; } }, 'Cancel')));
     const actions = h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'btn', onclick: () => decide(m, 'accepted', '', el, doing, reload, () => kept.clear()) },
+      h('button', { type: 'button', class: 'btn', onclick: () => decide(m, 'accepted', '', el, doing, reload, () => { kept.clear(); reply.value = ''; }) },
         m.kind === 'reminder' ? 'Accept and set reminder' : 'Accept and make the change'),
       h('button', { type: 'button', class: 'btn quiet', title: `Answer ${m.from_name} in your own words instead`,
         onclick: () => { actions.hidden = true; replyBox.hidden = false; reply.focus(); } }, 'Reply'),
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', '', el, doing, reload, () => kept.clear()) }, 'Decline'));
+      h('button', { type: 'button', class: 'btn quiet', onclick: () => decide(m, 'declined', '', el, doing, reload, () => { kept.clear(); reply.value = ''; }) }, 'Decline'));
     body.append(actions, replyBox);
     // Kept as it is typed (drafts.js); put back with its box open, so a refresh of the list or the page loses nothing.
     const kept = keepDraft(reply, `nb:${m.id}:reply`);
@@ -614,5 +614,9 @@ export async function noticeboardView(root, rest, state) {
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();
   const stop = live(() => { load(); if (col) col.load(); });
-  return () => { alive = false; stop(); if (col) col.drop(); wide.removeEventListener('change', place); phone.removeEventListener('change', placeMore); more.drop(); };
+  // Looking at Notifications takes away the phone notifications that lead here (Greg, 1 Dec), now and on coming back.
+  const clearPhone = () => { if (document.visibilityState === 'visible') import('./push.js').then((p) => p.clearLinked('#/noticeboard')).catch(() => {}); };
+  clearPhone();
+  document.addEventListener('visibilitychange', clearPhone);
+  return () => { alive = false; stop(); document.removeEventListener('visibilitychange', clearPhone); if (col) col.drop(); wide.removeEventListener('change', place); phone.removeEventListener('change', placeMore); more.drop(); };
 }

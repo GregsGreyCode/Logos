@@ -41,25 +41,63 @@ self.addEventListener('fetch', (e) => {
   })());
 });
 
-self.addEventListener('push', (e) => {
-  let m = {};
-  try { m = e.data ? e.data.json() : {}; } catch (err) { m = {}; }
-  const title = m.title || 'Logos';
-  // An open page is told too (push.js): the chat should be getting that message, and if it is not, it starts over.
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
-    for (const w of wins) if (w.visibilityState === 'visible') w.postMessage({ type: 'logos-push', room: m.room || '' });
-  }).catch(() => {}));
-  // One notification per chat: a new message replaces the last one from the same chat (and buzzes).
-  e.waitUntil(self.registration.showNotification(title, {
+// ── phone notifications ────────────────────────────────────────────────────────────────────────────────
+// No notification for a chat you are looking at (Greg, 1 Dec: an agent answered while he was in that chat, and the
+// notification appeared anyway and stayed until he closed the app). When a push arrives, each open Logos window that
+// is on screen is asked (a MessageChannel, at most ASK_MS) whether it is showing that very chat (or, for a
+// Notifications item, the Notifications screen) and has the focus (push.js answers). If one is, nothing is shown.
+// Why skipping is safe with userVisibleOnly: Chrome (desktop and Android, an installed app included) asks for a
+// notification only when none is shown AND no window of the site is visible in the foreground; with the window in
+// front it accepts a push that shows nothing. (Showing one and closing it at once does not help: Chrome counts the
+// notifications still open when the push is handled, so a closed one counts as none.) In the rare case it still
+// wants one, Chrome itself shows "This site has been updated in the background" under the tag
+// user_visible_auto_notification; the page closes that too when it clears a chat (push.js clearRoom).
+// Every notification carries its chat as its tag, so a new one replaces the last from the same chat (no stack).
+const ASK_MS = 450;
+const tagOf = (m) => String((m && m.room) || 'logos');
+// Pure: whether to show `m`, given what the windows on screen answered ({ showing: true|false } each, or null for
+// a window that did not answer in time). Shown unless one says it is showing exactly that chat, in front.
+function shouldShow(m, answers) {
+  if (!m || m.clear) return false;
+  return !(answers || []).some((a) => a && a.showing === true);
+}
+function ask(win, m) {
+  return new Promise((done) => {
+    let over = false, ch = null;
+    const finish = (v) => { if (!over) { over = true; try { ch && ch.port1.close(); } catch (err) { /* closed */ } done(v); } };
+    try {
+      ch = new MessageChannel();
+      ch.port1.onmessage = (ev) => finish(ev.data || null);
+      win.postMessage({ type: 'logos-showing', room: (m && m.room) || '', link: (m && m.link) || '' }, [ch.port2]);
+    } catch (err) { finish(null); }
+    setTimeout(() => finish(null), ASK_MS);
+  });
+}
+async function onPush(m) {
+  const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
+  const front = wins.filter((w) => w.visibilityState === 'visible');
+  // An open page is told too: the chat should be getting that message, and if it is not, it starts over (mx.js pushed).
+  for (const w of front) { try { w.postMessage({ type: 'logos-push', room: m.room || '' }); } catch (err) { /* gone */ } }
+  const answers = await Promise.all(front.map((w) => ask(w, m)));
+  if (!shouldShow(m, answers)) return false;
+  await self.registration.showNotification(m.title || 'Logos', {
     body: m.body || 'New message',
-    tag: m.room || 'logos',
+    tag: tagOf(m),
     renotify: true,
     icon: '/static/apple-touch-icon.png',
     // The small status-bar icon: Android draws it from the alpha of a one-colour image; without it Chrome
     // shows a plain bell (Greg, 22 Nov).
     badge: '/static/badge-96.png',
     data: { link: m.link || '#/home', room: m.room || '' },
-  }));
+  });
+  return true;
+}
+self.__logosPush = { shouldShow, tagOf, onPush };          // for the checks (tests/ui/checks/sw_push.mjs)
+
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (err) { m = {}; }
+  e.waitUntil(onPush(m));
 });
 
 self.addEventListener('notificationclick', (e) => {
