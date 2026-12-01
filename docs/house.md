@@ -133,8 +133,15 @@ already let in are looked at.
 
 **Learnt phrases (the library).** Per household, on the server only: `~/.logos/fast-home/<household>.json`
 (0600, folder 0700). The matcher's grammar is the seed; on top of it, when the agent does a home request itself
-with exactly one `set_lights` call that worked (and the words were short, one request, no time), the plugin sends
-the words and that call, and the same words (or the same with a typo) are instant next time. A learnt phrase
+with exactly one `set_lights` call that worked (and the words were short, one request, no time, not a reply like
+"yes"), the plugin sends the words and that call, and **asks first** (Greg, 1 Dec): nothing is saved, and the
+agent's reply ends with one short question, "Want me to remember “make it cosy” for the lounge lights?" (French
+when the words were French; none when the reply already asks something). The next message in that chat (or at
+that speaker, where the question keeps it listening) decides: a clear yes ("yes", "sure", "go on", "oui") saves
+the phrase for that agent and Logos answers "Got it — “make it cosy” will do that from now on."; a clear no
+("no", "no thanks", "non") drops it, Logos answers "Okay, I won't." and those words are not offered again for
+30 days; anything else drops the suggestion and goes to the agent as usual. A suggestion lasts ten minutes, one
+per chat. Once saved, the same words (or the same with a typo) are instant next time. A learnt phrase
 is forgotten when a light it names is renamed or gone (then the agent handles it and may teach it again), and
 after 180 days unused.
 

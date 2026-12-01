@@ -12,8 +12,13 @@ Where it runs:
   the exchange is handed to the agent's ``logos-fast-home`` plugin to post in its chat (``op: wait``).
 - **The chat** (Matrix: the Logos chat and Element X) goes through the agent's ``logos-fast-home`` plugin,
   which posts each short message here first (``op: try``), before the model sees it.
-- **Learning**: when the agent itself did a home request with one ``set_lights`` call, the plugin sends
-  the phrase and the call (``op: learn``); next time that phrasing is instant.
+- **Learning, asked first** (Greg, 1 Dec: a "Yes." was learnt silently and later switched a light): when the
+  agent itself did a home request with one ``set_lights`` call, the plugin sends the phrase and the call
+  (``op: offer``). Nothing is saved: Logos keeps it as a suggestion for that chat (or speaker) for
+  ``OFFER_S`` and answers one short question, which the plugin puts at the end of the agent's reply: "Want me
+  to remember “make it cosy” for the lounge lights?". The next message there decides: a clear yes saves it
+  (that agent's own), a clear no drops it and the words are not offered again for ``fh.DECLINE_DAYS``, both
+  answered by Logos in a few words without the agent; anything else drops the suggestion and goes to the agent.
 - **Undo**: "undo", "no", "put it back", "no, the lounge", "I meant the bedroom", within two minutes, at
   the speaker (with the wake word again) or as the next chat message; the agent's ``undo_quick_command``
   tool (``op: undo``); Settings › Quick commands.
@@ -66,11 +71,23 @@ WAIT_S = 25.0                   # the plugin's long poll
 DEFINITION_FOR = 30.0           # seconds a loaded definition is reused
 TOKEN_FOR = 300.0
 MAX_TEXT = 300                  # a chat message longer than this is not a quick command
+OFFER_S = 600.0                 # a "Want me to remember …?" not answered by then is dropped
 
 
 #: Words that say a request was more than one light command (a time, a reminder, a second thing): never learnt.
 MORE = re.compile(r"\b(and|then|also|remind|reminder|tomorrow|tonight|morning|evening|when|if|after|before|until|"
                   r"minutes?|hours?|seconds?|oclock|at \d|in \d|every|schedule|timer|why|what|how|who)\b")
+
+
+@dataclass
+class Offer:
+    """A phrase the agent handled that could become a quick command, waiting for a yes or no."""
+    agent: str
+    household: str
+    phrase: str
+    entry: Dict[str, Any]
+    lang: str
+    at: float
 
 
 class HouseRefused(Exception):
@@ -213,6 +230,9 @@ class Result:
 
 NOTE = ("[Logos: this was a quick command, done by Logos without you a moment ago. {who}asked “{heard}”; "
         "the answer was “{reply}”. If they say it was wrong, use undo_quick_command; do not guess.]")
+REMEMBERED = ("[Logos: they said yes, so “{phrase}” is now a quick command: Logos will do it at once next time. "
+              "Their “{said}” was answered by Logos.]")
+DECLINED = "[Logos: they said no to remembering “{phrase}” as a quick command; their “{said}” was answered by Logos.]"
 HANDOVER = ("[Logos: a quick command ran a moment ago: they asked “{asked}”, it did “{did}”, and that was put "
             "back because they then said what follows. Work out what they meant and do it.] ")
 
@@ -232,6 +252,7 @@ class FastHome:
         self.recent: Dict[str, Deque[Action]] = {}
         self.posts: Dict[str, List[Dict[str, Any]]] = {}
         self.waiters: Dict[str, asyncio.Event] = {}
+        self.offers: Dict[Tuple[str, str], Offer] = {}   # (agent, context) -> the one suggestion waiting there
         self._defs: Dict[str, Tuple[dict, float]] = {}
 
     # helpers
@@ -328,10 +349,16 @@ class FastHome:
     # the entry points
 
     def attempt(self, agent: str, text: str, context: str, who: str = "", lang: str = "en",
-                definition: Optional[Mapping[str, Any]] = None) -> Result:
-        """Blocking. The quick command in ``text`` done, or ``Result(handled=False)`` for the agent."""
+                definition: Optional[Mapping[str, Any]] = None, offer_context: Optional[str] = None) -> Result:
+        """Blocking. The quick command in ``text`` done, or ``Result(handled=False)`` for the agent. A yes or no
+        to a "Want me to remember …?" asked in ``offer_context`` (default ``context``) is answered here too."""
         t0 = time.monotonic()
         text = str(text or "").strip()[:MAX_TEXT]
+        pending = self._take_offer(agent, offer_context or context)     # whatever this is, the question is over
+        if pending is not None and text:
+            said = fh.answer_to_offer(text)
+            if said:
+                return self._settle(pending, said, text)
         definition = definition if definition is not None else self.definition(agent)
         if not text or not uses_fast_home(definition):
             return Result()
@@ -448,37 +475,90 @@ class FastHome:
                     return self._undo(a, self.library(hid), "", "undo", "en", time.monotonic())
         return Result(False, "That can no longer be undone.")
 
-    def learn(self, agent: str, phrase: str, call: Mapping[str, Any],
-              definition: Optional[Mapping[str, Any]] = None) -> bool:
-        """The agent did a home request the slow way, with one light call that worked: remember it."""
+    def _candidate(self, agent: str, phrase: str, call: Mapping[str, Any],
+                   definition: Optional[Mapping[str, Any]] = None
+                   ) -> Optional[Tuple[str, fh.Library, Dict[str, Any], fh.Catalogue]]:
+        """(household, library, entry, catalogue) when the agent's one light call for ``phrase`` could be a quick
+        command: short, says what to do by itself, not built in already, not declined lately, lights only."""
         definition = definition if definition is not None else self.definition(agent)
         phrase = " ".join(str(phrase or "").split())
         if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
-            return False
+            return None
         if len(fh.skeleton(phrase).split()) > 8 or fh.undo_kind(phrase)[0] or MORE.search(fh.normalise(phrase)):
-            return False
+            return None
+        if fh.reply_like(phrase) or fh.answer_to_offer(phrase):
+            return None                                   # "Yes.", "no thanks": never offered (Greg, 1 Dec)
         hid = self.household(definition)
         if not hid:
-            return False
+            return None
         lib = self.library(hid)
-        if not lib.enabled or lib.lookup(phrase) is not None:
-            return False
+        if not lib.enabled or lib.lookup(phrase) is not None or lib.declined(phrase):
+            return None
         try:
             cat = self.catalogue(agent)
         except HouseRefused:
-            return False
+            return None
         if fh.match(phrase, cat) is not None and not lib.blocked(fh.skeleton(phrase)):
-            return False                                  # the built-in words have it already
+            return None                                   # the built-in words have it already
         entry = fh.entry_from_call(call, cat)
         if entry is not None:
             lit = {l for t in cat.targets if t.id in entry["entities"] for l in t.lights}
             rooms = [t.name for t in cat.targets if t.kind == "room" and lit & set(t.lights)]
             if not fh.learnable(phrase, [*(entry.get("names") or {}).values(), *rooms]):
-                return False                              # "yes", "increase the brightness": only meant something then
+                return None                               # "yes", "increase the brightness": only meant something then
         if entry is None or any(not l.startswith("light.") for e in entry["entities"]
                                 for t in cat.targets if t.id == e for l in t.lights):
-            return False
-        return lib.learn(phrase, {**entry, "agent": agent}) is not None
+            return None
+        return hid, lib, {**entry, "agent": agent}, cat
+
+    def learn(self, agent: str, phrase: str, call: Mapping[str, Any],
+              definition: Optional[Mapping[str, Any]] = None) -> bool:
+        """Remember ``phrase`` -> the agent's light call now, without asking. Not reachable from the agents' door
+        (which only offers, :meth:`offer`); kept for the gateway's own use and tests."""
+        got = self._candidate(agent, phrase, call, definition)
+        return got is not None and got[1].learn(" ".join(str(phrase).split()), got[2]) is not None
+
+    def offer(self, agent: str, phrase: str, call: Mapping[str, Any], context: str, lang: str = "",
+              definition: Optional[Mapping[str, Any]] = None) -> str:
+        """The agent did a home request the slow way, with one light call that worked. Nothing is saved: the
+        phrase waits in ``context`` for a yes, and the question to end the agent's reply with is returned
+        ("" when these words are not worth offering)."""
+        if not context:
+            return ""
+        got = self._candidate(agent, phrase, call, definition)
+        if got is None:
+            return ""
+        hid, _, entry, cat = got
+        phrase = " ".join(str(phrase).split())
+        lang = lang if lang in ("en", "fr") else _lang_of(phrase)
+        by_id = {t.id: t for t in cat.targets}
+        targets_text = fh.what([by_id[i] for i in entry["entities"] if i in by_id], cat)
+        with self.lock:
+            now = self.clock()
+            for k in [k for k, o in self.offers.items() if now - o.at >= OFFER_S]:
+                del self.offers[k]
+            self.offers[(agent, context)] = Offer(agent, hid, phrase, entry, lang, now)   # only the latest
+        return fh.offer_question(phrase, targets_text, lang)
+
+    def _take_offer(self, agent: str, context: str) -> Optional[Offer]:
+        with self.lock:
+            o = self.offers.pop((agent, context), None)
+        return o if o is not None and self.clock() - o.at < OFFER_S else None
+
+    def _settle(self, o: Offer, said: str, text: str) -> Result:
+        """Their yes or no to "Want me to remember …?", answered without the agent."""
+        lib = self.library(o.household)
+        heard = " ".join(text.split())[:40]
+        if said == "yes":
+            if lib.learn(o.phrase, o.entry) is None:
+                reply = "Je n'ai pas pu le retenir." if o.lang == "fr" else "Sorry, I couldn't remember that one."
+                return Result(True, reply, "remember_failed", self._note("", text, reply))
+            logger.info("fast-home: %s learnt a quick command (asked first)", o.agent)
+            return Result(True, fh.offer_answer("yes", o.phrase, o.lang), "remembered",
+                          REMEMBERED.format(phrase=o.phrase[:80], said=heard))
+        lib.decline(o.phrase)
+        return Result(True, fh.offer_answer("no", o.phrase, o.lang), "declined",
+                      DECLINED.format(phrase=o.phrase[:80], said=heard))
 
     def listing(self, hid: str) -> Dict[str, Any]:
         lib = self.library(hid)
@@ -513,16 +593,34 @@ class FastHome:
         return [p for p in self.posts.pop(agent, []) if self.clock() - p["at"] < POST_KEEP_S]
 
 
+def _lang_of(text: str) -> str:
+    try:
+        from gateway import speech_lang
+        return "fr" if speech_lang.detect(text) == "fr" else "en"
+    except Exception:              # loaded by path in an agent's helper: English
+        return "en"
+
+
+def offer_context(agent: str, chat_id: str = "", session_id: str = "") -> str:
+    """Where a "Want me to remember …?" waits for its answer: the Matrix chat (as ``op: try`` names it), else the
+    hermes session (the house speaker's session for that speaker and day, gateway/voice_converse.py)."""
+    if chat_id:
+        return f"chat:{agent}:{str(chat_id)[:120]}"
+    return f"session:{str(session_id)[:120]}" if session_id else ""
+
+
 # ── the speaker ──────────────────────────────────────────────────────────────────────────────
 
 async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words: str, device: str,
-                     who: str = "", lang: str = "en") -> Result:
-    """voice_converse: the quick command, if it is one. Never raises."""
+                     who: str = "", lang: str = "en", session: str = "") -> Result:
+    """voice_converse: the quick command, or the yes/no to "Want me to remember …?" asked in the speaker's
+    ``session``, if it is one. Never raises."""
     fast: Optional[FastHome] = app.get("fast_home")
     if fast is None:
         return Result()
     try:
-        out = await asyncio.to_thread(fast.attempt, agent, words, f"speaker:{device}", who, lang, definition)
+        out = await asyncio.to_thread(fast.attempt, agent, words, f"speaker:{device}", who, lang, definition,
+                                      offer_context(agent, session_id=session) or None)
     except Exception as e:                       # never the speaker's problem: the agent answers instead
         logger.warning("fast-home: failed at the speaker (%s)", type(e).__name__)
         return Result()
@@ -569,18 +667,20 @@ async def handle_agent(request: Any) -> Any:
         return web.json_response({"posts": await fast.wait_posts(agent)})
     if op == "try":
         text = str(body.get("text") or "")
-        context = f"chat:{agent}:{str(body.get('chat_id') or '')[:120]}"
+        context = offer_context(agent, chat_id=str(body.get("chat_id") or "")) or f"chat:{agent}:"
         who = await asyncio.to_thread(_who_of, fast.env, str(body.get("user_id") or ""))
         out = await asyncio.to_thread(fast.attempt, agent, text, context, who)
         if out.handled:
             logger.info("chat: fast-home %s by %s%s", out.intent, agent,
                         f" ({out.to_ha_s * 1000:.0f} ms to Home Assistant)" if out.to_ha_s is not None else "")
         return web.json_response(out.as_dict())
-    if op == "learn":
-        learned = await asyncio.to_thread(fast.learn, agent, str(body.get("phrase") or ""), body.get("call") or {})
-        if learned:
-            logger.info("fast-home: %s learnt a quick command", agent)
-        return web.json_response({"learned": learned})
+    if op in ("offer", "learn"):          # "learn": an older plugin; it is asked first all the same, never saved
+        context = offer_context(agent, str(body.get("chat_id") or ""), str(body.get("session_id") or ""))
+        question = await asyncio.to_thread(fast.offer, agent, str(body.get("phrase") or ""), body.get("call") or {},
+                                           context, str(body.get("lang") or ""))
+        if question:
+            logger.info("fast-home: %s offers to learn a quick command", agent)
+        return web.json_response({"learned": False, "question": question})
     if op == "undo":
         out = await asyncio.to_thread(fast.undo_by_agent, agent, str(body.get("instead") or ""))
         return web.json_response({"done": out.handled or out.intent == "undo_handover", "reply": out.reply,

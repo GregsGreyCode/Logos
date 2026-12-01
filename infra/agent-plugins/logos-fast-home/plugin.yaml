@@ -5,10 +5,11 @@ version: 1.0.0
 description: >
   "Kitchen lights off" is done at once, without the model: each short chat message goes to Logos first,
   which switches the lights with this agent's own house permissions and answers in a few words. Home
-  requests the agent did itself with one light call are learnt for next time; "undo" or "no, the lounge"
+  requests the agent did itself with one light call are offered for next time (one short question; saved
+  only after a yes); "undo" or "no, the lounge"
   puts a quick command right (tool undo_quick_command too). House speaker quick commands are posted in
   the agent's home room.
 author: Logos
-provides_hooks: [post_gateway_admission, pre_llm_call, post_tool_call, post_llm_call]
+provides_hooks: [post_gateway_admission, pre_llm_call, post_tool_call, transform_llm_output, post_llm_call]
 provides_tools:
   - undo_quick_command

@@ -13,8 +13,12 @@ told (a note in it, as for scheduled messages), so "did you turn the kitchen off
   work out, it puts it back and the agent gets the message with a note saying what happened.
 - **The tool** ``undo_quick_command`` (``instead``: what they meant) is for when the person tells the
   agent a quick command was wrong in other words.
-- **Learning**: a home request the agent did itself with exactly one ``set_lights`` call that worked
-  is sent to Logos (the person's words and that call), so the same words are instant next time.
+- **Learning, asked first**: a home request the agent did itself with exactly one ``set_lights`` call that
+  worked is sent to Logos (the person's words and that call, ``op: offer``) as the reply is finished
+  (``transform_llm_output``). Logos saves nothing yet: it answers one short question, put at the end of the
+  agent's reply ("Want me to remember “make it cosy” for the lounge lights?"). The person's next message, a
+  yes or a no, is answered by Logos (``op: try``) without the model; anything else goes on as usual. No
+  question is added to a reply that already asks something.
 - **The speaker**: a quick command said at the house speaker never reaches the agent; Logos hands the
   exchange here (a long poll) and it is posted in the agent's home room like any speaker exchange
   (the logos-speaker-chat plugin's post).
@@ -47,8 +51,13 @@ WAIT_TIMEOUT = 35.0
 _SPEAKER = re.compile(r"^\[Speaker: [^\]\n]{1,60}\]\s*")
 _GROUP = re.compile(r"^[^:\n]{1,40}:\s+(?=\S)")            # "Household agent: lights off" in a group
 _lock = threading.Lock()
-_turns: dict = {}           # turn id -> {"lights": [args], "other": n, "at": t}
+_turns: dict = {}           # turn id -> {"lights": [args], "other": n, "at": t, "words", "chat_id", "session_id"}
 _handover: dict = {}        # the words -> (note for the agent, when)
+_chats: dict = {}           # the words -> (the Matrix chat they came from, when): where a question waits for its answer
+#: A trailing offer of more help, replaced by the remember question (one question at the end, not two).
+_MORE_HELP = re.compile(r"\s*(?:is there )?(?:anything|something) else(?: (?:i can|you'?d like|you want|you need)[^.?!]*)?\?\s*$|"
+                        r"\s*(?:can|may|shall) i (?:help|do) (?:you )?(?:with )?anything else[^.?!]*\?\s*$|"
+                        r"\s*(?:autre chose|y a-t-il autre chose|je peux faire autre chose)[^.?!]*\?\s*$", re.I)
 _poller = {"started": False}
 
 SCHEMA = {
@@ -159,17 +168,25 @@ async def admitted(session_key=None, platform=None, source=None, message_id=None
             threading.Thread(target=_tell, args=(str(session_key or ""), source, out["note"]), daemon=True,
                              name="logos-fast-home-tell").start()
         return {"action": "handled", "reply": out["reply"]}
-    if out.get("handover"):
-        with _lock:
-            _handover[_key(words)] = (out["handover"], time.monotonic())
+    with _lock:
+        now = time.monotonic()
+        if out.get("handover"):
+            _handover[_key(words)] = (out["handover"], now)
+        if source.get("chat_id"):
+            for k in [k for k, (_, t) in _chats.items() if now - t > KEEP_S]:
+                del _chats[k]
+            _chats[_key(words)] = (str(source["chat_id"]), now)
     return None
 
 
-def before_model(user_message=None, turn_id=None, **_):
+def before_model(user_message=None, turn_id=None, session_id=None, **_):
     """``pre_llm_call``: a correction Logos could not do itself reaches the agent with what happened."""
     if turn_id is not None:
         with _lock:
-            _turns[turn_id] = {"lights": [], "other": 0, "at": time.monotonic()}
+            chat = _chats.pop(_key(user_message), None) if isinstance(user_message, str) else None
+            _turns[turn_id] = {"lights": [], "other": 0, "at": time.monotonic(),
+                               "words": words_of(user_message) if isinstance(user_message, str) else "",
+                               "chat_id": chat[0] if chat else "", "session_id": str(session_id or "")}
     with _lock:
         now = time.monotonic()
         for k in [k for k, (_, t) in _handover.items() if now - t > KEEP_S]:
@@ -178,7 +195,7 @@ def before_model(user_message=None, turn_id=None, **_):
     return {"context": got[0]} if got else None
 
 
-# ── learning: one light call that worked ─────────────────────────────────────────────────────
+# ── learning, asked first: one light call that worked ─────────────────────────────────────────
 
 def _house_tool(name: str) -> str:
     n = str(name or "")
@@ -204,19 +221,37 @@ def tool_done(tool_name=None, args=None, result=None, turn_id=None, status=None,
     return None
 
 
-def turn_done(turn_id=None, user_message=None, **_):
+def reply_out(response_text=None, turn_id=None, **_):
+    """``transform_llm_output``: when this turn was one light call that worked, Logos is asked whether the
+    words could be a quick command; if so its question ends the reply (nothing is learnt before a yes)."""
+    if turn_id is None or not isinstance(response_text, str) or not response_text.strip():
+        return None
     with _lock:
-        turn = _turns.pop(turn_id, None)
+        turn = _turns.get(turn_id)
+        if not turn or turn.get("offered") or turn["other"] or len(turn["lights"]) != 1 or turn["lights"][0] is None:
+            return None
+        turn["offered"] = True
+        call, phrase = turn["lights"][0], turn.get("words") or ""
+        chat_id, session_id = turn.get("chat_id") or "", turn.get("session_id") or ""
+    if not phrase or len(phrase) > 120 or not (chat_id or session_id):
+        return None
+    text = response_text.rstrip()
+    cut = _MORE_HELP.sub("", text).rstrip()
+    if cut.rstrip('"\'”’)').endswith("?"):
+        return None                       # the agent asked something: a yes must not answer two questions
+    out = _post({"op": "offer", "phrase": phrase, "call": call, "chat_id": chat_id, "session_id": session_id})
+    question = str(out.get("question") or "").strip() if isinstance(out, dict) else ""
+    if not question:
+        return None
+    return f"{cut or text}\n\n{question}"
+
+
+def turn_done(turn_id=None, **_):
+    with _lock:
+        _turns.pop(turn_id, None)
         now = time.monotonic()
         for k in [k for k, t in _turns.items() if now - t["at"] > KEEP_S]:
             del _turns[k]
-    if not turn or turn["other"] or len(turn["lights"]) != 1 or turn["lights"][0] is None:
-        return None
-    phrase = words_of(user_message)
-    if not phrase or len(phrase) > 120:
-        return None
-    threading.Thread(target=_post, args=({"op": "learn", "phrase": phrase, "call": turn["lights"][0]},),
-                     daemon=True, name="logos-fast-home-learn").start()
     return None
 
 
@@ -277,6 +312,7 @@ def register(ctx):
     ctx.register_hook("post_gateway_admission", admitted)
     ctx.register_hook("pre_llm_call", before_model)
     ctx.register_hook("post_tool_call", tool_done)
+    ctx.register_hook("transform_llm_output", reply_out)
     ctx.register_hook("post_llm_call", turn_done)
     ctx.register_tool(name="undo_quick_command", toolset="logos_house", schema=SCHEMA, handler=undo,
                       check_fn=available, emoji="↩️")

@@ -414,6 +414,101 @@ def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_repl
     assert not f.attempt("greg", "make it dark in the lounge", "d").handled
 
 
+# ── asking before learning (Greg, 1 Dec: learning must be explicit) ──────────────────────────
+
+DARK = {"targets": ["Lounge"], "on": False}
+ASK = "Want me to remember “darkness in the lounge” for the lounge lights?"
+
+
+def test_an_offer_then_yes_saves_the_phrase_for_that_agent_without_the_agent(tmp_path):
+    f, svc = fast(tmp_path, definitions={"household": HOUSEHOLD, "greg": {**HOUSEHOLD, "name": "greg"}})
+    assert f.offer("household", "darkness in the lounge", DARK, "chat:household:!r") == ASK
+    lib = f.library("household")
+    assert lib.lookup("darkness in the lounge") is None                 # nothing saved before the yes
+    assert not f.attempt("household", "darkness in the lounge", "chat:household:!other").handled
+    out = f.attempt("household", "Yes please!", "chat:household:!r")
+    assert out.handled and out.intent == "remembered" and out.reply == \
+        "Got it — “darkness in the lounge” will do that from now on."
+    assert "now a quick command" in out.note and svc.ha.http.calls == []    # a yes switches nothing
+    key, entry = f.library("household").lookup("darkness in the lounge")
+    assert entry["agent"] == "household" and entry["entities"] == ["area.lounge"]
+    assert f.attempt("household", "darkness in the lounge", "chat:household:!r").reply == "Done: lounge lights off."
+    assert not f.attempt("greg", "darkness in the lounge", "chat:greg:!r").handled          # that agent's own
+    assert not f.attempt("household", "yes", "chat:household:!r").handled                   # asked once, answered once
+
+
+@pytest.mark.parametrize("yes", ["yes", "Yeah.", "sure", "OK", "go on", "oui", "yes please", "Sure thing!"])
+def test_clear_yeses_and_noes(yes):
+    assert fh.answer_to_offer(yes) == "yes"
+    for no in ("no", "No thanks.", "don't", "non", "nope", "non merci"):
+        assert fh.answer_to_offer(no) == "no"
+    for other in ("yes and turn on the hall", "what's the weather?", "no, the hall", "maybe", ""):
+        assert fh.answer_to_offer(other) == ""
+
+
+def test_an_offer_then_no_declines_and_is_not_offered_again(tmp_path):
+    clock = Clock()
+    f, svc = fast(tmp_path, clock=clock)
+    assert f.offer("household", "darkness in the lounge", DARK, "chat:household:!r") == ASK
+    out = f.attempt("household", "No thanks", "chat:household:!r")
+    assert out.handled and out.intent == "declined" and out.reply == "Okay, I won't."
+    assert f.library("household").lookup("darkness in the lounge") is None and svc.ha.http.calls == []
+    assert f.offer("household", "Darkness in the lounge.", DARK, "chat:household:!r") == ""     # not asked again
+    assert not f.attempt("household", "yes", "chat:household:!r").handled
+    clock.t += (fh.DECLINE_DAYS + 1) * 86400                                                   # a month later
+    assert f.offer("household", "darkness in the lounge", DARK, "chat:household:!r") == ASK
+
+
+def test_an_offer_then_something_else_drops_it_silently_and_goes_to_the_agent(tmp_path):
+    clock = Clock()
+    f, _ = fast(tmp_path, clock=clock)
+    assert f.offer("household", "darkness in the lounge", DARK, "chat:household:!r") == ASK
+    assert not f.attempt("household", "what's for dinner?", "chat:household:!r").handled
+    assert not f.attempt("household", "yes", "chat:household:!r").handled                   # the offer is gone
+    assert f.library("household").lookup("darkness in the lounge") is None
+    # Only the latest offer in a chat, and only for ten minutes.
+    f.offer("household", "darkness in the lounge", DARK, "chat:household:!r")
+    clock.t += api.OFFER_S + 1
+    assert not f.attempt("household", "yes", "chat:household:!r").handled
+
+
+def test_a_yes_or_no_with_no_offer_is_never_handled(tmp_path):
+    f, svc = fast(tmp_path)
+    for text in ("yes", "Yes.", "no", "ok", "sure", "no thanks", "oui"):
+        assert not f.attempt("household", text, "chat:household:!r").handled
+    assert svc.ha.http.calls == []
+
+
+def test_replies_and_other_unlearnable_words_are_never_offered(tmp_path):
+    f, _ = fast(tmp_path)
+    for phrase in ("Yes.", "Yes, increase the brightness.", "ok do it", "no thanks", "sure",
+                   "turn it up a bit", "kitchen lights off", "remind me at six and turn on the hall"):
+        assert f.offer("household", phrase, DARK, "chat:household:!r") == "", phrase
+    assert f.offers == {}
+    assert f.offer("household", "darkness in the lounge", DARK, "") == ""                     # nowhere to ask
+    q = f.offer("household", "plonge le salon dans le noir", DARK, "chat:household:!r")
+    assert q == "Je retiens « plonge le salon dans le noir » pour lounge lights ?"
+    assert f.attempt("household", "oui", "chat:household:!r").reply == \
+        "C'est noté : « plonge le salon dans le noir » le fera désormais."
+
+
+def test_at_the_speaker_the_question_keeps_it_listening_and_the_yes_is_answered_without_the_agent(
+        speaker_home, tmp_path):
+    f, svc = fast(tmp_path)
+    links = FakeLinks()
+
+    async def answered(run_id):     # the agent's answer, with the plugin's question at the end
+        f.offer("household", "darkness in the lounge", DARK,
+                api.offer_context("household", session_id=vc.session_for("household", "pe1")))
+        yield SimpleNamespace(type="run_completed", text=f"Done, the lounge is dark.\n\n{ASK}", terminal=True)
+    links._client.stream_events = answered
+    first, yes = _speak(links, f, "darkness in the lounge", "Yes.")
+    assert tts.unmark(first["speech"])[0].endswith("?") and first["continue"] is True
+    assert tts.unmark(yes["speech"])[0] == "Got it — “darkness in the lounge” will do that from now on."
+    assert yes["continue"] is False and len(links._client.started) == 1                    # not the agent
+    assert f.library("household").lookup("darkness in the lounge")[1]["agent"] == "household"
+
+
 def test_a_learnt_phrase_whose_light_was_renamed_goes_to_the_agent_and_is_forgotten(tmp_path):
     f, svc = fast(tmp_path)
     assert f.learn("household", "top one on", {"targets": ["Lounge ceiling"], "on": True})
@@ -670,16 +765,24 @@ def test_the_chat_door_tries_learns_and_undoes_for_the_agent_only(tmp_path, monk
                 {"agent": "household", "op": "try", "text": "hall off", "chat_id": "!r", "user_id": "@alex:example.org"},
                 {"agent": "household", "op": "try", "text": "what's for dinner?", "chat_id": "!r"},
                 {"agent": "household", "op": "undo", "instead": ""},
-                {"agent": "household", "op": "learn", "phrase": "darkness in the lounge",
-                 "call": {"targets": ["Lounge"], "on": False}},
+                {"agent": "household", "op": "offer", "phrase": "darkness in the lounge",
+                 "call": {"targets": ["Lounge"], "on": False}, "chat_id": "!r"},
+                {"agent": "household", "op": "try", "text": "Yes please", "chat_id": "!r"},
                 {"agent": "household", "op": "try", "text": "darkness in the lounge", "chat_id": "!r"},
                 {"agent": "household", "op": "nope"})
-    (s1, tried), (_, other), (_, undone), (_, learnt), (_, replay), (s6, _) = got
+    (s1, tried), (_, other), (_, undone), (_, offered), (_, yes), (_, replay), (s6, _) = got
     assert s1 == 200 and tried["handled"] and tried["reply"] == "Done: hall light off."
     assert "alex asked “hall off”" in tried["note"] and "undo_quick_command" in tried["note"]
     assert other == {"handled": False, "reply": "", "intent": "", "note": "", "handover": ""}
     assert undone["done"] and undone["reply"] == "Put back: hall light on."
-    assert learnt == {"learned": True} and replay["reply"] == "Done: lounge lights off." and s6 == 400
+    assert offered == {"learned": False,
+                       "question": "Want me to remember “darkness in the lounge” for the lounge lights?"}
+    assert yes["handled"] and yes["reply"] == "Got it — “darkness in the lounge” will do that from now on."
+    assert replay["reply"] == "Done: lounge lights off." and s6 == 400
+    # An older plugin's "learn" (no chat named) is never saved, and there is nowhere to ask.
+    (_, old), = _door(f, monkeypatch, {"agent": "household", "op": "learn", "phrase": "gloom in the hall",
+                                       "call": {"targets": ["Hall"], "on": False}})
+    assert old == {"learned": False, "question": ""} and f.library("household").lookup("gloom in the hall") is None
     (status, _), = _door(f, monkeypatch, {"agent": "household", "op": "try", "text": "hall off"}, token="bad")
     assert status == 403
 
@@ -788,26 +891,44 @@ def test_the_plugin_answers_a_quick_command_before_the_model(monkeypatch, tmp_pa
     assert p.before_model(user_message="no, the window one", turn_id="t1") is None
 
 
-def test_the_plugin_learns_one_light_call_that_worked(monkeypatch, tmp_path):
+def test_the_plugin_offers_one_light_call_that_worked_at_the_end_of_the_reply(monkeypatch, tmp_path):
     p = _plugin(monkeypatch, tmp_path)
-    learnt = []
-    monkeypatch.setattr(p, "_post", lambda body, timeout=4.0, conf=None: learnt.append(body) or {})
+    sent = []
+    question = "Want me to remember “make it dark in the lounge” for the lounge lights?"
 
-    def turn(tid, words, calls):
-        p.before_model(user_message=words, turn_id=tid)
+    def post(body, timeout=4.0, conf=None):
+        sent.append(body)
+        return {"question": question} if body["op"] == "offer" else {"handled": False}
+    monkeypatch.setattr(p, "_post", post)
+
+    def turn(tid, words, calls, reply="Done, the lounge is dark.", session_id="voice-household-pe1-20261201"):
+        p.before_model(user_message=words, turn_id=tid, session_id=session_id)
         for name, args, result in calls:
             p.tool_done(tool_name=name, args=args, result=result, turn_id=tid, status="ok")
+        out = p.reply_out(response_text=reply, turn_id=tid)
         p.turn_done(turn_id=tid, user_message=words)
-    turn("a", "[Speaker: Sam] make it dark in the lounge", [("mcp_house_list_lights", {}, "{}"),
-                                                           ("mcp_house_set_lights", {"targets": ["Lounge"], "on": False}, "{}")])
-    turn("b", "lounge and hall off", [("mcp_house_set_lights", {"targets": ["Lounge"], "on": False}, "{}"),
-                                      ("mcp_house_set_lights", {"targets": ["Hall"], "on": False}, "{}")])
-    turn("c", "attic on", [("mcp_house_set_lights", {"targets": ["Attic"], "on": True}, "Not done: no room")])
-    turn("d", "cosy lounge", [("mcp_house_activate_scene", {"scene": "Relax"}, "{}")])
-    for t in threading.enumerate():
-        if t.name == "logos-fast-home-learn":
-            t.join(2)
-    assert learnt == [{"op": "learn", "phrase": "make it dark in the lounge", "call": {"targets": ["Lounge"], "on": False}}]
+        return out
+    dark = [("mcp_house_list_lights", {}, "{}"), ("mcp_house_set_lights", {"targets": ["Lounge"], "on": False}, "{}")]
+    assert turn("a", "[Speaker: Sam] make it dark in the lounge", dark) == f"Done, the lounge is dark.\n\n{question}"
+    assert sent == [{"op": "offer", "phrase": "make it dark in the lounge", "call": {"targets": ["Lounge"], "on": False},
+                     "chat_id": "", "session_id": "voice-household-pe1-20261201"}]
+    # An offer of more help is replaced, not followed, by the question; a real question back gets none.
+    assert turn("a2", "make it dark in the lounge", dark, "Done. Anything else?") == f"Done.\n\n{question}"
+    sent.clear()
+    assert turn("a3", "make it dark in the lounge", dark, "Done. Shall I dim the hall too?") is None
+    assert turn("b", "lounge and hall off", [("mcp_house_set_lights", {"targets": ["Lounge"], "on": False}, "{}"),
+                                             ("mcp_house_set_lights", {"targets": ["Hall"], "on": False}, "{}")]) is None
+    assert turn("c", "attic on", [("mcp_house_set_lights", {"targets": ["Attic"], "on": True}, "Not done: no room")]) is None
+    assert turn("d", "cosy lounge", [("mcp_house_activate_scene", {"scene": "Relax"}, "{}")]) is None
+    assert sent == []
+    # In the chat, the question waits in the Matrix chat the words came from (as op: try names it).
+    src = {"platform": "matrix", "chat_id": "!r", "user_id": "@sam:example.org"}
+    asyncio.run(p.admitted(session_key="k", source=src, text="make it dark in the lounge"))
+    sent.clear()
+    assert turn("e", "make it dark in the lounge", dark, session_id="s1").endswith(question)
+    assert sent[0]["chat_id"] == "!r" and sent[0]["session_id"] == "s1"
+    # No learning is ever posted after the turn.
+    assert not [t for t in threading.enumerate() if t.name == "logos-fast-home-learn"]
 
 
 def test_the_plugin_tool_and_its_wiring(monkeypatch, tmp_path):
@@ -820,7 +941,8 @@ def test_the_plugin_tool_and_its_wiring(monkeypatch, tmp_path):
                           register_tool=lambda **kw: tools.setdefault(kw["name"], kw))
     monkeypatch.setattr(p.threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: None))
     p.register(ctx)
-    assert set(hooks) == {"post_gateway_admission", "pre_llm_call", "post_tool_call", "post_llm_call"}
+    assert set(hooks) == {"post_gateway_admission", "pre_llm_call", "post_tool_call", "transform_llm_output",
+                          "post_llm_call"}
     assert set(tools) == {"undo_quick_command"}
     off = _plugin(monkeypatch, tmp_path, conf=False)
     assert asyncio.run(off.admitted(text="hall off", source={})) is None

@@ -25,7 +25,10 @@ words here and speaks what comes back.
   will be in the chat; the run carries on and its answer is kept in the agent's session.
 - **Quick commands (Greg, 1 Dec).** "Kitchen lights off" is done at once by Logos, without the agent
   (gateway/fast_home_api.py): "Done: kitchen lights off.", and the conversation closes. "Undo" or "no, the
-  lounge" within two minutes puts it right. A lights command the agent answers never ends with an offer.
+  lounge" within two minutes puts it right. A lights command the agent answers never ends with an offer of
+  more help; when its words could become a quick command it ends with "Want me to remember “…” for the
+  lounge lights?" (added by the agent's logos-fast-home plugin), so the speaker listens for the yes or no,
+  which Logos answers itself.
 - **One token for the speaker**, made on first start in ``~/.config/logos/voice-converse.token``
   (0600). Home Assistant holds a copy. Nothing else can use this path.
 - **The words are never logged**: only the agent, the device, how long it took and the outcome.
@@ -472,10 +475,12 @@ async def handle_converse(request: "Any") -> "Any":
 
     # Quick commands (Greg, 1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
     # agent (which need not even be running), answered in a few words, and the conversation closes: a one-time
-    # command. "Undo" / "no, the lounge" within two minutes puts it back. Anything else goes on to the agent.
+    # command. "Undo" / "no, the lounge" within two minutes puts it back. A yes or no to "Want me to remember …?"
+    # (asked at the end of the agent's last answer in this session) is answered here too. Anything else goes on.
     from gateway import fast_home_api
     quick = await fast_home_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition),
-                                           device, who.username if who is not None and who.known else "", lang)
+                                           device, who.username if who is not None and who.known else "", lang,
+                                           session_id)
     if quick.handled:
         took = time.monotonic() - started
         stats.observe(agent, "quick-command", "fast", "ok", took)

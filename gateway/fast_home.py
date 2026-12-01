@@ -12,7 +12,10 @@ Pure and deterministic: standard library only, no model, no network. The parts:
 - :func:`match`: words + the house's lights and rooms (the house service's ``fast_index``) -> a
   :class:`Match` (on, off, toggle, brightness, or a question "is it on?") or None.
 - :class:`Library`: per household, what was learnt (a phrase the agent handled with one light call,
-  replayed next time), corrected, blocked, and whether quick commands are on at all.
+  replayed next time, once the person said yes to remembering it), corrected, blocked, declined, and
+  whether quick commands are on at all.
+- :func:`answer_to_offer`, :func:`offer_question`: "Want me to remember “make it cosy” for the lounge
+  lights?" and the yes or no to it.
 - :func:`undo_kind`: "undo", "no", "put it back", "no, the lounge", "I meant the bedroom".
 - :func:`sentence`: the short fixed answer ("Done: kitchen lights off."). Never an offer of more help.
 
@@ -38,6 +41,7 @@ UNDO_WINDOW_S = 120.0
 MAX_PHRASES = 200
 KEEP_DAYS = 180                  # a learnt phrase unused this long is forgotten
 BLOCK_AFTER = 2                  # a built-in match undone this often for one phrase goes to the agent instead
+DECLINE_DAYS = 30                # "no" to "Want me to remember …?": not asked again about those words for this long
 MAX_WORDS = 12                   # longer than this is not a quick command
 DIM_TO, STEP, LOWEST = 30, 25, 5
 
@@ -119,6 +123,46 @@ def learnable(text: Any, names: Iterable[str] = ()) -> bool:
 
 def homeish(text: Any) -> bool:
     return bool(_HOMEISH.search(normalise(text)))
+
+
+# ── asking before learning (Greg, 1 Dec: learning must be explicit) ─────────────────────────
+
+#: A clear yes or no to "Want me to remember …?". Anything else is not an answer to it.
+_YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|aye|ok|okay|sure|sure thing|go on|go ahead|do it|do that|please|"
+                  r"yes please|yes do|yes go on|yes sure|ok sure|okay sure|of course|absolutely|definitely|"
+                  r"remember it|remember that|oui|ouais|d accord|vas y|bien sur|oui vas y|oui bien sur)"
+                  r"(?: please| thanks| thank you| merci| s il te plait| stp)?$")
+_NO = re.compile(r"^(?:no|nope|nah|no thanks|no thank you|no dont|dont|do not|dont bother|no need|not now|"
+                 r"no its fine|no its ok|no its okay|non|non merci|pas besoin|pas la peine|laisse tomber)$")
+
+
+def answer_to_offer(text: Any) -> str:
+    """``"yes"``, ``"no"`` or ``""`` (not a clear answer: the suggestion is dropped and the agent answers)."""
+    t = plain(text).lower().replace("’", "'")
+    t = re.sub(r"(\w)'(\w)", r"\1\2", t)                  # don't -> dont, but s'il -> sil
+    t = t.replace("sil te plait", "s il te plait")
+    t = " ".join(re.sub(r"[^a-z0-9 ]+", " ", t).split())
+    if _YES.match(t):
+        return "yes"
+    if _NO.match(t):
+        return "no"
+    return ""
+
+
+def offer_question(phrase: str, targets_text: str, lang: str = "en") -> str:
+    """The one short question that ends the agent's reply when its words could become a quick command."""
+    p = " ".join(str(phrase).split()).rstrip(".!?")
+    if lang == "fr":
+        return f"Je retiens « {p} » pour {targets_text} ?"
+    return f"Want me to remember “{p}” for the {targets_text}?"
+
+
+def offer_answer(said: str, phrase: str, lang: str = "en") -> str:
+    p = " ".join(str(phrase).split()).rstrip(".!?")
+    if said == "yes":
+        return f"C'est noté : « {p} » le fera désormais." if lang == "fr" else \
+            f"Got it — “{p}” will do that from now on."
+    return "D'accord, je ne le retiens pas." if lang == "fr" else "Okay, I won't."
 
 
 def lev1(a: str, b: str) -> bool:
@@ -527,12 +571,15 @@ class Library:
         if not isinstance(data, dict):
             data = {}
         data.setdefault("enabled", True)
-        for k in ("phrases", "undone", "blocked"):
+        for k in ("phrases", "undone", "blocked", "declined"):
             if not isinstance(data.get(k), dict):
                 data[k] = {}
         cutoff = self.clock() - KEEP_DAYS * 86400
         data["phrases"] = {k: v for k, v in data["phrases"].items()
                            if isinstance(v, dict) and float(v.get("used") or v.get("at") or 0) >= cutoff}
+        no_cutoff = self.clock() - DECLINE_DAYS * 86400
+        data["declined"] = {k: v for k, v in data["declined"].items()
+                            if isinstance(v, (int, float)) and float(v) >= no_cutoff}
         return data
 
     def save(self) -> None:
@@ -583,6 +630,16 @@ class Library:
                 del self.data["phrases"][k]
         self.save()
         return key
+
+    def declined(self, text: Any) -> bool:
+        """They said no to remembering these words, less than ``DECLINE_DAYS`` ago."""
+        return skeleton(text) in self.data["declined"]
+
+    def decline(self, text: Any) -> None:
+        key = skeleton(text)
+        if key:
+            self.data["declined"][key] = self.clock()
+            self.save()
 
     def used(self, key: str) -> None:
         e = self.data["phrases"].get(key)
