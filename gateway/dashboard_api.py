@@ -1345,7 +1345,47 @@ async def _noticeboard(request: web.Request) -> tuple[List[dict], List[dict], Di
     # the household agent she shares): it waits on the other people of that agent, or on the agent itself.
     waiting = [m for m in log if m["kind"] in REQUEST_KINDS and m["status"] == "open" and m["to_mine"]
                and not m["from_own"]]
+    await _mark_being_done([m for m in log if m["kind"] in ("reminder", "shared_change")])
     return waiting, log, user
+
+
+# Accepting a reminder or a shared change starts a run of the agent that was asked; the request stays open until that
+# agent answers. A second Accept meanwhile (another tap after a reload, or the other person) would start a second run
+# and could add the same calendar event twice (1 Dec), so the run is recorded (auth_db noticeboard_runs) and a second
+# Accept, Decline or Reply is refused while it is under way. After RUN_STALE_S a run is taken as stuck and may be
+# started again; once the request is answered its record is dropped.
+RUN_STALE_S = 30 * 60
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _ago_words(seconds: float) -> str:
+    m = int(max(0, seconds) // 60)
+    return ("just now" if m < 1 else "1 minute ago" if m == 1 else f"{m} minutes ago" if m < 90
+            else f"{round(m / 60)} hours ago")
+
+
+async def _mark_being_done(requests: List[dict]) -> None:
+    """Set ``being_done`` ({"since", "words"}) on each open request an agent is doing now; forget the runs of answered
+    ones."""
+    if not requests:
+        return
+    runs = await asyncio.to_thread(auth_db.noticeboard_runs, [m["id"] for m in requests])
+    if not runs:
+        return
+    now, done = _now(), []
+    for m in requests:
+        run = runs.get(m["id"])
+        if not run:
+            continue
+        if m["status"] != "open":
+            done.append(m["id"])
+        elif now - run["started_at"] < RUN_STALE_S:
+            m["being_done"] = {"since": run["started_at"], "words": f"started {_ago_words(now - run['started_at'])}"}
+    if done:
+        await asyncio.to_thread(auth_db.release_noticeboard_run, done)
 
 
 async def handle_noticeboard(request: web.Request) -> web.Response:
@@ -1385,11 +1425,18 @@ def delegation_prompt(m: Mapping[str, Any], person: str) -> str:
             f"If you could not do it, answer with decision \"declined\" and the reason instead.")
 
 
+def _being_done(m: Mapping[str, Any]) -> web.Response:
+    return web.json_response({"error": "being_done", "being_done": m["being_done"],
+                              "message": f"Already being done — {m['being_done']['words']}. {m['to_name']} will "
+                                         "answer when it is done."}, status=409)
+
+
 async def handle_noticeboard_answer(request: web.Request) -> web.Response:
     """POST /api/v2/noticeboard/{id}/answer  {"decision": "accepted"|"declined"|"replied", "text": "..."}
 
     A decline, a reply in the person's own words, or the answer to a question, is passed on as it is. Accepting a reminder or a
-    shared change needs the agent to do something first, so the agent is told and answers itself.
+    shared change needs the agent to do something first, so the agent is told and answers itself. While it does,
+    any other answer to that request is refused with 409 "Already being done" (RUN_STALE_S).
     """
     from gateway.noticeboard_client import NoticeboardError
     try:
@@ -1410,18 +1457,33 @@ async def handle_noticeboard_answer(request: web.Request) -> web.Response:
         return web.json_response({"error": "answer_required", "message": "Type the answer to send."}, status=400)
     if decision == "replied" and not text:
         return web.json_response({"error": "answer_required", "message": "Type the reply to send."}, status=400)
+    if m.get("being_done"):
+        return _being_done(m)
+    delegate = decision == "accepted" and m["kind"] in ("reminder", "shared_change")
+    if delegate:
+        # Claimed before the run starts, atomically: of two Accepts at the same moment only one starts it.
+        running = await asyncio.to_thread(auth_db.claim_noticeboard_run, mid, m["to"], user["id"], _now(),
+                                          RUN_STALE_S)
+        if running:
+            m["being_done"] = {"since": running["started_at"],
+                               "words": f"started {_ago_words(_now() - running['started_at'])}"}
+            return _being_done(m)
     auth_db.write_audit_log(user["id"], "noticeboard_answer", target_type="noticeboard_message",
                             target_id=str(mid), metadata={"decision": decision, "agent": m["to"]},
                             ip_address=request.remote)
-    if decision == "accepted" and m["kind"] in ("reminder", "shared_change"):
+    if delegate:
         try:
             client = await _client(request, m["to"])
             await client.start_run(delegation_prompt(m, person),
                                    session_id=agent_chat.session_id_for(user["id"], f"noticeboard-{mid}"))
         except HermesError as e:
+            await asyncio.to_thread(auth_db.release_noticeboard_run, [mid])     # nothing started: Accept may be tried again
             logger.warning("noticeboard: could not ask %s to act: %s", m["to"], e)
             return web.json_response({"error": "agent_unreachable",
                                       "message": f"Could not reach {m['to_name']} to do this."}, status=503)
+        except BaseException:
+            await asyncio.to_thread(auth_db.release_noticeboard_run, [mid])
+            raise
         return web.json_response({"ok": True, "delegated": True})
     try:
         sent = await _board(request).answer(m["to"], m["from"], mid, decision,

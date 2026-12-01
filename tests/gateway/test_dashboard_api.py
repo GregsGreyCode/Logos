@@ -53,7 +53,32 @@ class Links:
         return self._client
 
 
-class FakeDb:
+class NoticeboardRuns:
+    """auth_db's noticeboard_runs (an accepted request being done by its agent), in memory, same rules."""
+
+    def _runs(self):
+        if not hasattr(self, "_nb_runs"):
+            self._nb_runs = {}
+        return self._nb_runs
+
+    def claim_noticeboard_run(self, message_id, agent, user_id, now, stale_after):
+        runs = self._runs()
+        row = runs.get(int(message_id))
+        if row and row["started_at"] >= int(now - stale_after):
+            return dict(row)
+        runs[int(message_id)] = {"message_id": int(message_id), "agent": agent, "user_id": user_id,
+                                 "started_at": int(now)}
+        return None
+
+    def release_noticeboard_run(self, message_ids):
+        for i in message_ids:
+            self._runs().pop(int(i), None)
+
+    def noticeboard_runs(self, message_ids):
+        return {int(i): dict(self._runs()[int(i)]) for i in message_ids if int(i) in self._runs()}
+
+
+class FakeDb(NoticeboardRuns):
     def get_user_by_id(self, uid):
         return USERS.get(uid)
 
@@ -327,6 +352,48 @@ def test_accepting_a_reminder_or_shared_change_asks_the_agent_to_act(nb):
     (p1, s1), (p2, s2) = runs.runs
     assert "request 4" in p1 and "Bins Thursday 19:00" in p1 and "scheduled job" in p1 and "Greg has just accepted" in p1
     assert "request 6" in p2 and "shared brain" in p2 and "household calendar" in p2 and s2 == "web-u-bere-noticeboard-6"
+
+
+def test_a_second_accept_while_the_agent_does_it_is_refused_and_the_card_says_so(nb):
+    # 1 Dec: Accept again after a reload started a second run, which could add the same calendar event twice.
+    go, board, runs = nb
+    db = dashboard_api.auth_db
+    assert go("u-greg", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
+    db._nb_runs[6]["started_at"] -= 120                                  # two minutes later
+    for who, decision in (("u-greg", "accepted"), ("u-bere", "accepted"), ("u-bere", "declined")):
+        status, body = go(who, "POST", "/api/v2/noticeboard/6/answer", {"decision": decision})
+        assert status == 409 and body["error"] == "being_done", who
+        assert body["message"].startswith("Already being done — started 2 minutes ago.")
+    status, body = go("u-greg", "POST", "/api/v2/noticeboard/6/answer", {"decision": "replied", "text": "no wait"})
+    assert status == 409
+    assert len(runs.runs) == 1 and board.answers == []
+    # After a reload the card shows it, for both people; other requests are untouched.
+    for who in ("u-greg", "u-bere"):
+        page = go(who, "GET", "/api/v2/noticeboard")[1]
+        card = next(m for m in page["waiting"] if m["id"] == 6)
+        assert card["being_done"]["words"] == "started 2 minutes ago"
+    assert all("being_done" not in m for m in go("u-greg", "GET", "/api/v2/noticeboard")[1]["waiting"] if m["id"] != 6)
+    # A stuck run (30 minutes, no answer) may be started again.
+    db._nb_runs[6]["started_at"] -= dashboard_api.RUN_STALE_S
+    assert "being_done" not in next(m for m in go("u-bere", "GET", "/api/v2/noticeboard")[1]["waiting"] if m["id"] == 6)
+    assert go("u-bere", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
+    assert len(runs.runs) == 2
+    # Once answered, the record goes.
+    for m in board.items["household"]:
+        if m["id"] == 6:
+            m["status"], m["answer"] = "accepted", "Done."
+    go("u-greg", "GET", "/api/v2/noticeboard")
+    assert db._nb_runs == {}
+
+
+def test_an_accept_the_agent_could_not_be_asked_for_may_be_tried_again(nb, monkeypatch):
+    go, _board, runs = nb
+
+    async def down(self, prompt, session_id=None):
+        raise dashboard_api.HermesError("down")
+    monkeypatch.setattr(RunClient, "start_run", down)
+    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "accepted"})[0] == 503
+    assert dashboard_api.auth_db._nb_runs == {}
 
 
 def test_replying_to_a_reminder_passes_the_words_on_and_starts_nothing(nb):

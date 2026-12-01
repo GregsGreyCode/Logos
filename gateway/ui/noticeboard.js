@@ -35,6 +35,13 @@ async function decide(m, decision, text, card, doing, reload) {
   for (const b of card.querySelectorAll('button')) b.disabled = true;
   const r = await api(`/api/v2/noticeboard/${m.id}/answer`, { method: 'POST', body: { decision, text } });
   const d = await r.json().catch(() => ({}));
+  if (r.status === 409 && d.being_done) {
+    // Already being done (1 Dec): someone accepted it before, and the agent has not answered yet. No second run; the
+    // fresh list marks the card (being_done).
+    card.querySelector('.result').textContent = d.message;
+    reload();
+    return;
+  }
   if (!r.ok) {
     for (const b of card.querySelectorAll('button')) b.disabled = false;
     card.querySelector('.result').textContent = d.message || d.error || `Could not send (HTTP ${r.status}).`;
@@ -70,8 +77,12 @@ export function requestCard(m, doing, reload, { open = true, onToggle = null } =
   const setOpen = (v) => { el.classList.toggle('open', v); toggle.setAttribute('aria-expanded', String(v)); if (onToggle) onToggle(v); };
   toggle.addEventListener('click', () => setOpen(!el.classList.contains('open')));
   textEl.addEventListener('click', () => { if (!el.classList.contains('open')) setOpen(true); });
-  if (doing[m.id]) {
-    body.append(h('div', { class: 'result' }, doing[m.id]));
+  // Being done: accepted (here, after a reload, or by someone else) and the agent has not answered yet. The server
+  // refuses a second Accept while it runs (1 Dec), so no buttons; after 30 minutes without an answer they come back.
+  const busy = doing[m.id] || (m.being_done
+    ? `Being done… ${m.to_name} ${m.being_done.words} and will answer when it is done.` : '');
+  if (busy) {
+    body.append(h('div', { class: 'result' }, busy));
     return el;
   }
   if (m.kind === 'question') {

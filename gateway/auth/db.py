@@ -561,6 +561,16 @@ def _run_migrations() -> None:
                 updated_at  INTEGER
             )
         """)
+        # A noticeboard request a person accepted on the dashboard, while the agent they asked does it (1 Dec): one
+        # row per request, so a second Accept (another tap, a reload, the other person) does not start it twice.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS noticeboard_runs (
+                message_id  INTEGER PRIMARY KEY,
+                agent       TEXT NOT NULL,
+                user_id     TEXT,
+                started_at  INTEGER NOT NULL
+            )
+        """)
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS schema_flags (
                 key        TEXT PRIMARY KEY,
@@ -1780,6 +1790,44 @@ def set_people_setup(username: str, steps: Optional[list]) -> None:
             return
         conn.execute("INSERT OR REPLACE INTO people_setup (username, steps, updated_at) VALUES (?, ?, ?)",
                      (username, json.dumps(steps), int(time.time() * 1000)))
+
+
+def claim_noticeboard_run(message_id: int, agent: str, user_id: Optional[str], now: float,
+                          stale_after: float) -> Optional[dict]:
+    """Record that ``agent`` is now doing noticeboard request ``message_id`` (accepted on the dashboard), unless it
+    already is: then that run's row is returned and nothing changes. A run older than ``stale_after`` seconds counts
+    as stuck and is replaced. Times are Unix seconds. Atomic: of two Accepts at once, one claims it."""
+    with _conn() as conn:
+        conn.execute("DELETE FROM noticeboard_runs WHERE started_at < ?", (int(now - 86400 * 2),))   # long gone
+        cur = conn.execute(
+            "INSERT INTO noticeboard_runs (message_id, agent, user_id, started_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(message_id) DO UPDATE SET agent = excluded.agent, user_id = excluded.user_id, "
+            "started_at = excluded.started_at WHERE noticeboard_runs.started_at < ?",
+            (int(message_id), agent, user_id, int(now), int(now - stale_after)))
+        if cur.rowcount:
+            return None
+        row = conn.execute("SELECT * FROM noticeboard_runs WHERE message_id = ?", (int(message_id),)).fetchone()
+        return dict(row) if row else None
+
+
+def release_noticeboard_run(message_ids) -> None:
+    """Forget these requests' runs: the agent could not be asked, or the request has been answered."""
+    ids = [int(i) for i in message_ids]
+    if not ids:
+        return
+    with _conn() as conn:
+        conn.execute("DELETE FROM noticeboard_runs WHERE message_id IN (%s)" % ",".join("?" * len(ids)), ids)
+
+
+def noticeboard_runs(message_ids) -> dict:
+    """``{message id: row}`` for those of these requests an agent was asked to do (whatever their age)."""
+    ids = [int(i) for i in message_ids]
+    if not ids:
+        return {}
+    with _conn() as conn:
+        rows = conn.execute("SELECT * FROM noticeboard_runs WHERE message_id IN (%s)" % ",".join("?" * len(ids)),
+                            ids).fetchall()
+    return {r["message_id"]: dict(r) for r in rows}
 
 
 def list_audit(actions: Optional[list] = None, limit: int = 100) -> list:
