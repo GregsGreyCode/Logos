@@ -159,7 +159,10 @@ export function showing(room, link) {
 export function listen() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'logos-open' && typeof e.data.link === 'string' && e.data.link.startsWith('#/')) location.hash = e.data.link;
+    if (e.data && e.data.type === 'logos-open' && typeof e.data.link === 'string' && e.data.link.startsWith('#/')) {
+      location.hash = e.data.link;
+      mx.opened(typeof e.data.room === 'string' ? e.data.room : '');   // mx.js: catch up now, start over if it does not
+    }
     if (e.data && e.data.type === 'logos-push') mx.pushed(typeof e.data.room === 'string' ? e.data.room : '');   // mx.js: the chat gets it, or is kicked
     if (e.data && e.data.type === 'logos-showing' && e.ports && e.ports[0]) e.ports[0].postMessage({ showing: showing(e.data.room, e.data.link) });
   });

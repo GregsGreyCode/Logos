@@ -205,13 +205,15 @@ export function kick(why = 'kick') {
   // A loop stuck handling an answer (Greg, 1 Dec: the laptop app stopped asking at 11:13 and every kick since did nothing)
   // has no poll to cut and is not waiting to retry, so a kick cannot reach it: if it still has not asked again 3 s
   // later, a fresh loop takes over at once, not after minutes of the window staying on screen.
-  if (!polling) {
-    const asked = pollsAsked;
-    setTimeout(() => {
-      if (watched !== c || pollsAsked !== asked || inflight.size || waiting) return;
-      restartSync(`${why}-wedged`, true);
-    }, 3000);
-  }
+  // The same when a poll was cut: its retry may be answered and the loop then stall handling that answer (Greg, 1 Dec,
+  // phone: a tapped alert opened the household chat, one catch-up poll came back and nothing more was asked for minutes,
+  // so the new message never showed). Nothing in flight and no sync since the kick 5 s on: a fresh loop.
+  const asked = pollsAsked, at = Date.now();
+  setTimeout(() => {
+    if (watched !== c || inflight.size || lastSync >= at) return;
+    if (!polling && pollsAsked === asked && waiting) return;          // still waiting its own turn to retry
+    restartSync(`${why}-wedged`, true);
+  }, polling ? 5000 : 3000);
   return true;
 }
 
@@ -288,6 +290,20 @@ export function watch(c, m) {
 // stayed on "sending…"): if neither it (that room's, or any message when the alert names no room) nor any sync at all
 // has come through within 4 s, kick; still nothing 15 s later, restart the loop; 15 s after that, start over
 // (once nothing would be lost).
+// A tapped alert (sw.js 'logos-open'): the page was in the background, its poll likely dead, and the chat it opens
+// should show that message now. Kick at once; no sync through within 4 s, start the loop over; then as pushed().
+export function opened(room = '') {
+  if (!watched) return;
+  const at = Date.now();
+  lastKick = 0; kick('open');
+  const still = () => lastSync < at && !!watched && document.visibilityState === 'visible';
+  setTimeout(() => {
+    if (!still()) return;
+    restartSync('open');
+    setTimeout(() => { if (still()) reloadWhenSafe('chat-open', still); }, PUSH_WAIT_MS);
+  }, PUSH_CHECK_MS);
+}
+
 export function pushed(room = '') {
   const at = Date.now();
   const came = () => lastSync >= at || (room ? (roomNews.get(room) || 0) >= at - PUSH_WAIT_MS : news >= at);

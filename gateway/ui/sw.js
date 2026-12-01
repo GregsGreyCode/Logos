@@ -108,7 +108,7 @@ self.addEventListener('notificationclick', (e) => {
     const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
     if (open) {
       await open.focus();
-      open.postMessage({ type: 'logos-open', link });
+      open.postMessage({ type: 'logos-open', link, room: (e.notification.data && e.notification.data.room) || '' });
       return;
     }
     await self.clients.openWindow(`/${link}`);

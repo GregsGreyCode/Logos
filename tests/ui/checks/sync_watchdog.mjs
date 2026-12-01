@@ -23,6 +23,7 @@ async function setup(typed = '') {
     window.__sync = (state) => window.__w.handlers.filter(([ev]) => ev === 'sync').forEach(([, f]) => f(state));
     window.__timeline = (room) => window.__w.handlers.filter(([ev]) => ev === 'timeline').forEach(([, f]) => f({ getRoomId: () => room }, { roomId: room }));
     window.__pushed = (room) => mx.pushed(room);
+    window.__opened = (room) => mx.opened(room);
     if (typed) document.body.append(Object.assign(document.createElement('textarea'), { value: typed }));
     mx.watch(c, { ClientEvent: { Sync: 'sync' }, RoomEvent: { Timeline: 'timeline' } });
   }, typed);
@@ -113,5 +114,24 @@ await page.evaluate(() => window.__pushed('!dm:test'));
 await page.clock.runFor(60000);
 s = await w(page);
 ok(s.kicks === 1 && s.restarts === 1 && page.url().includes('#/home'), 'stuck while typing: kicked and restarted, but no reload that would lose it');
+await page.close();
+// A tapped alert opens its chat (Greg, 1 Dec: the household chat opened without the new message): kick at once, a
+// fresh loop if no sync comes through within 4 s; a sync that does come through is left alone.
+page = await setup();
+await page.clock.runFor(20000);
+await page.evaluate(() => window.__opened('!group:test'));
+await page.clock.runFor(500);
+ok((await w(page)).kicks === 1 && (await w(page)).restarts === 0, 'an alert tapped: kicked at once');
+await page.clock.runFor(4000);
+ok((await w(page)).restarts === 1, 'no sync through 4 s later: a fresh sync loop');
+await page.close();
+
+page = await setup();
+await page.clock.runFor(20000);
+await page.evaluate(() => window.__opened('!group:test'));
+await page.clock.runFor(1000);
+await page.evaluate(() => window.__sync('SYNCING'));
+await page.clock.runFor(30000);
+ok((await w(page)).kicks === 1 && (await w(page)).restarts === 0, 'an alert tapped and the sync catches up: nothing more');
 await page.close();
 await browser.close();
