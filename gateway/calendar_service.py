@@ -1868,7 +1868,8 @@ def gaps(busy: List[Tuple[dt.datetime, dt.datetime]], start: dt.datetime, end: d
 
 # ── MCP over HTTP ────────────────────────────────────────────────────────────
 
-WHEN = "A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'."
+WHEN = ("A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'. Give a time only when one was said or "
+        "written; with no confirmed time, give the date alone (all day), never a guessed time (Greg, 1 Dec).")
 ENERGY_HELP = ("For the energy budget: does it take them out of the house, and how much? home (not out), light (a quick "
                "coffee), normal (an evening out, a work dinner), heavy (a wedding, a trip: counts double), rest (a day "
                "kept free). Always give it.")
