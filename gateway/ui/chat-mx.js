@@ -174,6 +174,33 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     h('span', { class: 'mx-thinking-text' }, `${agent.display_name} is thinking`, h('span', { class: 'dots', 'aria-hidden': 'true' }, '…'), ' ', thinkingMore));
   const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: agent.model_up !== false },
     'AI computer off · your message will queue');
+  // The line goes as soon as the AI computer is back (Greg, 1 Dec: on his phone it stayed until he closed the app; it
+  // was only ever set when the chat opened). Asked again every 15 s while it shows (slower the longer it lasts, at most
+  // a minute), at once when the app comes back to the screen (a phone asleep pauses timers), when the connection comes
+  // back, when the logo's own check says so (aiState's logos-ai), and an answer from the agent hides it outright.
+  let modelWait = 15000, modelTimer = null;
+  const showModel = (up) => {
+    if (up !== true && up !== false) return;
+    modelLine.hidden = up !== false;
+    if (modelLine.hidden) { modelWait = 15000; clearTimeout(modelTimer); modelTimer = null; } else if (!modelTimer) nextModel();
+  };
+  const checkModel = async () => {
+    clearTimeout(modelTimer); modelTimer = null;
+    if (!alive) return;
+    if (document.visibilityState === 'visible') {
+      try { showModel((await getJSON(`/api/v2/model?agent=${encodeURIComponent(agent.name)}`)).model_up); } catch (e) { /* asked again below */ }
+    }
+    if (alive && !modelLine.hidden && !modelTimer) nextModel();
+  };
+  function nextModel() { modelTimer = setTimeout(checkModel, modelWait); modelWait = Math.min(Math.round(modelWait * 1.5), 60000); }
+  const modelBack = () => { if (document.visibilityState === 'visible') { modelWait = 15000; checkModel(); } };
+  const onAi = (e) => { const up = e.detail && e.detail.up; if (up === false || (up === true && !modelLine.hidden)) checkModel(); };
+  document.addEventListener('visibilitychange', modelBack); off.push(() => document.removeEventListener('visibilitychange', modelBack));
+  window.addEventListener('online', modelBack); off.push(() => window.removeEventListener('online', modelBack));
+  window.addEventListener('pageshow', modelBack); off.push(() => window.removeEventListener('pageshow', modelBack));
+  window.addEventListener('logos-ai', onAi); off.push(() => window.removeEventListener('logos-ai', onAi));
+  off.push(() => clearTimeout(modelTimer));
+  if (!modelLine.hidden) nextModel();
   // 📎 (Greg, 22 Nov; several at once 23 Nov): photos and files wait in a strip above the box, each with
   // ✕, while you type the message that goes with them; Send sends them all, then the message, so the agent
   // answers them together (the logos-media-batch plugin makes them one turn). The phone's picker offers
@@ -846,8 +873,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // ── live ───────────────────────────────────────────────────────────────────────────────────
   let typing = false, timer = null;
   const redraw = () => { clearTimeout(timer); timer = setTimeout(() => draw(false), 60); };
-  const onTimeline = (ev, r) => { if (room && r && r.roomId === room.roomId) redraw(); };
-  const onDecrypted = (ev) => { if (room && ev.getRoomId() === room.roomId) redraw(); };
+  // A fresh answer from an agent: the AI computer is on, whatever the line said.
+  const answered = (ev) => { if (!modelLine.hidden && ev && agentIds.has(ev.getSender?.()) && ev.getType?.() === 'm.room.message' && Date.now() - (ev.getTs?.() || 0) < 120000) showModel(true); };
+  const onTimeline = (ev, r) => { if (room && r && r.roomId === room.roomId) { answered(ev); redraw(); } };
+  const onDecrypted = (ev) => { if (room && ev.getRoomId() === room.roomId) { answered(ev); redraw(); } };
   const onTyping = (ev, member) => {
     if (!room || member.roomId !== room.roomId || !(group ? agentIds.has(member.userId) : member.userId === agent.matrix_id)) return;
     // Agents repeat "typing" every few seconds while they work: redraw only when it changes, or the chat

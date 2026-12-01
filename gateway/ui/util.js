@@ -102,6 +102,8 @@ export function aiState(up, offSince = null) {
     if (!el.classList.contains('busy')) el.title = words;
   }
   for (const a of document.querySelectorAll('.logo-link')) a.title = `Logos · Home · ${words}`;
+  // A chat's "AI computer off" line listens (chat-mx.js), so it goes when the logo's own check says the computer is back.
+  try { window.dispatchEvent(new CustomEvent('logos-ai', { detail: { up } })); } catch (e) { /* an old browser: the line asks by itself */ }
 }
 // "Nothing here" is always the same quiet line: no box, no table, no logo.
 export const none = (text) => h('p', { class: 'none' }, text);
