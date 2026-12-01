@@ -28,6 +28,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import dashboard_api
+import gateway.auth.db as auth_db
 from gateway import noticeboard as nbs
 from gateway.agent_runtime import AgentRuntime, LOGOS_JOB_MARK, noticeboard_check_prompt
 from gateway.noticeboard_client import NoticeboardClient
@@ -91,8 +92,20 @@ class Backend:
 
 
 class Db:
+    """auth_db for the dashboard: people and settings stood in for; the record of an accepted request being done
+    (noticeboard_runs) is the real table, in a database of its own."""
+
     def __init__(self):
         self.prefs = {}
+
+    def claim_noticeboard_run(self, *a):
+        return auth_db.claim_noticeboard_run(*a)
+
+    def release_noticeboard_run(self, ids):
+        return auth_db.release_noticeboard_run(ids)
+
+    def noticeboard_runs(self, ids):
+        return auth_db.noticeboard_runs(ids)
 
     def get_user_by_id(self, uid):
         return USERS.get(uid)
@@ -159,7 +172,12 @@ class Session:
         verdict = self.agent.plugin._check(tool_name=f"mcp_noticeboard_{tool}", args=dict(args), session_id=self.sid)
         if verdict and verdict.get("action") == "block":
             return {"blocked": verdict["message"]}
-        return self.agent.rpc(tool, args)
+        out = self.agent.rpc(tool, args)
+        if "refused" not in out:
+            # hermes's post_tool_call: the plugin sees what the noticeboard returned, wrapped as hermes wraps it.
+            self.agent.plugin._seen(tool_name=f"mcp_noticeboard_{tool}", args=dict(args), session_id=self.sid,
+                                    result=json.dumps({"result": json.dumps(out)}))
+        return out
 
 
 @pytest.fixture
@@ -184,6 +202,8 @@ def home(tmp_path, monkeypatch):
 
     client = NoticeboardClient(Runtime())
     client._host = Host(mcp, poll)
+    monkeypatch.setattr(auth_db, "_DB_PATH", None)
+    auth_db.init_db(tmp_path)
     db, runs = Db(), Runs()
     monkeypatch.setattr(dashboard_api, "auth_db", db)
     monkeypatch.setattr(dashboard_api.agent_chat, "sync_definitions",
@@ -278,8 +298,12 @@ def test_a_members_question_is_answered_privately_back_to_their_agent(home):
     ans = hc.call("send_message", to="sam", kind="answer", reply_to=qid, decision="accepted",
                   text="The bins go out on Tuesday evening; recycling too this week.")
     assert ans["status"] == "sent" and "Sam's agent checks for messages" in ans["when_read"]
-    assert hc.call("send_message", to="sam", kind="answer", reply_to=qid, decision="accepted",
-                   text="again")["refused"].startswith("Not sent (already_answered)")
+    # A second answer: the plugin stops it in the check, and the noticeboard would refuse it anyway.
+    assert "only a question" in hc.call("send_message", to="sam", kind="answer", reply_to=qid, decision="accepted",
+                                        text="again")["blocked"]
+    assert h.agents["household"].rpc("send_message", {"to": "sam", "kind": "answer", "reply_to": qid,
+                                                      "decision": "accepted", "text": "again"}
+                                     )["refused"].startswith("Not sent (already_answered)")
     assert hc.call("read_messages")["waiting_for_your_answer"] == []
 
     # Only Sam's agent hears the answer (its own check wakes; Alex's does not), framed as the household's reply.
@@ -320,9 +344,12 @@ def test_a_reminder_from_a_member_still_goes_to_the_others(home):
     assert ids(h.go("u-alex", "GET", "/api/v2/noticeboard")[1]["waiting"]) == [rid]
     assert h.go("u-sam", "GET", "/api/v2/noticeboard")[1]["waiting"] == []
     hc = check(h, "household")
-    hc.call("read_messages")
-    # The plumbing would let the check answer (kind answer); its instructions say a reminder goes to the group.
+    assert ids(hc.call("read_messages")["messages"]) == [rid]
+    # Its instructions say a reminder goes to the group, and (1 Dec) the plugin refuses an answer to it in the check.
     assert "A reminder or a shared change from them still goes to the group" in h.check_prompt["household"]
+    out = hc.call("send_message", to="sam", kind="answer", reply_to=rid, decision="accepted", text="Will do.")
+    assert "only a question" in out["blocked"]
+    assert ids(h.go("u-alex", "GET", "/api/v2/noticeboard")[1]["waiting"]) == [rid]       # still Alex's to decide
 
 
 # ── 2. a shared change ────────────────────────────────────────────────────────────────────────────────────
@@ -383,8 +410,12 @@ def test_an_accepted_shared_change_is_made_by_the_household_agent_and_answered(h
     assert chat(h, "alex").call("send_message", to="household", kind="answer", reply_to=cid, decision="accepted",
                                 text="x")["refused"].startswith("Not sent (not_yours)")
 
-    # The household agent's check only reads it and tells the group (its report); it does not make the change.
-    assert [m["id"] for m in check(h, "household").call("read_messages")["messages"]] == [cid]
+    # The household agent's check only reads it and tells the group (its report); it does not make the change, and
+    # may not accept it by itself (1 Dec: its answers exception is for its people's questions only).
+    hc = check(h, "household")
+    assert [m["id"] for m in hc.call("read_messages")["messages"]] == [cid]
+    assert "only a question" in hc.call("send_message", to="alex", kind="answer", reply_to=cid, decision="accepted",
+                                        text="Added.")["blocked"]
     soul = (REPO / "souls" / "household" / "soul.md").read_text()
     assert "make it only after" in soul and "post it in the group" in soul
 
@@ -396,8 +427,15 @@ def test_an_accepted_shared_change_is_made_by_the_household_agent_and_answered(h
     assert f"request {cid}" in run["prompt"] and "Dinner with the neighbours" in run["prompt"]
     assert "household calendar" in run["prompt"] and f"reply_to {cid}" in run["prompt"]
     assert LOGOS_JOB_MARK not in run["prompt"]
-    # Until the household agent answers, it is still open (the card says it is being done).
+    # Until the household agent answers, it is still open, and after a reload Sam's card says it is being done.
     assert next(m for m in h.go("u-alex", "GET", "/api/v2/noticeboard")[1]["log"] if m["id"] == cid)["status"] == "open"
+    (card,) = h.go("u-sam", "GET", "/api/v2/noticeboard")[1]["waiting"]
+    assert card["id"] == cid and card["being_done"]["words"] == "started just now"
+    # 1 Dec: Accept again (after a reload) must not start a second run, which could add the event twice.
+    status, again = h.go("u-sam", "POST", f"/api/v2/noticeboard/{cid}/answer", {"decision": "accepted"})
+    assert status == 409 and again["message"].startswith("Already being done — started just now.")
+    assert h.go("u-sam", "POST", f"/api/v2/noticeboard/{cid}/answer", {"decision": "declined"})[0] == 409
+    assert len(h.runs.runs) == 1 and set(auth_db.noticeboard_runs([cid])) == {cid}
 
     # The household agent, in that run, makes the change and answers.
     done = svc.add_event("household", "household", "Dinner with the neighbours", "2026-12-05 19:00")["added"]
@@ -418,6 +456,43 @@ def test_an_accepted_shared_change_is_made_by_the_household_agent_and_answered(h
         page = h.go(uid, "GET", "/api/v2/noticeboard")[1]
         item = next(m for m in page["log"] if m["id"] == cid)
         assert item["status"] == "accepted" and item["answer"].startswith("Added") and page["waiting"] == []
+    assert auth_db.noticeboard_runs([cid]) == {}                       # answered: the record of the run is gone
+
+
+def test_a_stuck_run_can_be_accepted_again_after_half_an_hour(home):
+    h = home
+    cid = chat(h, "alex").call("send_message", to="household", kind="shared_change",
+                               text="Alex proposes: add 'Window cleaner' on Monday 7 December 9:00 to the household calendar.")["id"]
+    assert h.go("u-sam", "POST", f"/api/v2/noticeboard/{cid}/answer", {"decision": "accepted"})[1]["delegated"]
+    started = auth_db.noticeboard_runs([cid])[cid]["started_at"]
+    # Nothing answered for 29 minutes: still being done. At 31, taken as stuck: Accept starts it again.
+    now = dashboard_api._now
+    try:
+        dashboard_api._now = lambda: started + 29 * 60
+        status, body = h.go("u-sam", "POST", f"/api/v2/noticeboard/{cid}/answer", {"decision": "accepted"})
+        assert status == 409 and "started 29 minutes ago" in body["message"]
+        dashboard_api._now = lambda: started + 31 * 60
+        assert "being_done" not in h.go("u-sam", "GET", "/api/v2/noticeboard")[1]["waiting"][0]
+        assert h.go("u-sam", "POST", f"/api/v2/noticeboard/{cid}/answer", {"decision": "accepted"})[1]["delegated"]
+    finally:
+        dashboard_api._now = now
+    assert len(h.runs.runs) == 2
+    # Two Accepts at the very same moment: the database lets only one claim it.
+    assert auth_db.claim_noticeboard_run(cid, "household", "u-alex", started + 31 * 60, 1800)["user_id"] == "u-sam"
+
+
+def test_the_household_check_may_read_to_answer_but_writes_nothing():
+    """1 Dec: the base check said "no files, no brain pages" while the household's exception said to answer "from
+    your brain, the shared lists, the calendar". The household's now says what it may read, read only."""
+    base = (JOBS / "noticeboard_check.md").read_text()
+    assert "no files, no brain pages, no searching" in base
+    person = noticeboard_check_prompt(JOBS, DEFS["alex"], [])
+    house = noticeboard_check_prompt(JOBS, DEFS["household"], ["alex", "sam"])
+    assert "read only" not in person and "brain, the shared lists" not in person
+    extra = house[len(person):]
+    assert "you may read (read only) your brain, the shared lists and the household calendar" in extra
+    assert '"no files, no brain pages, no searching" rule above does not apply' in extra
+    assert "Do not write, add, change or file anything for it" in extra
 
 
 def test_the_rules_for_shared_changes_are_in_every_agents_instructions():

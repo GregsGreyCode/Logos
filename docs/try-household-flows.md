@@ -25,8 +25,12 @@ side by side and check back once.
    docker run --rm -v logos-home-household:/h:ro alpine:3 tail /h/logs/job-limits.log
    ```
 
-   An `answer_let_through` line means the answer was sent; a `refused` line at that time means the
-   household agent's check was stopped from answering (the fix of 30 Nov is not deployed).
+   An `answer_let_through` line means the answer was sent. A `refused` line at that time means the
+   household agent's check was stopped from answering (the fix of 30 Nov is not deployed). An
+   `answer_refused` line means the check tried to answer something it may not: only an open question
+   from Alex's or Sam's own agent, as its own `read_messages` showed it, back to that agent. If it is
+   Alex's question and still refused, the household agent's jobs predate 1 Dec (their prompt does not name
+   the people yet): `scripts/logos-agent up <household agent>` installs them again.
 
 ## 2. Propose a shared change (3 minutes, then wait)
 
@@ -35,9 +39,16 @@ side by side and check back once.
    - It should send a *shared change* to the household agent (not change the calendar itself).
 2. **Sam**, Notifications: it shows as **Waiting on Household agent**, not on Sam.
 3. **Alex**, Notifications: it shows under **Waiting on you**, with Accept and Decline.
-   - Within 10 minutes the household agent also mentions it in the group chat and waits for a yes.
+   - Within 10 minutes the household agent also mentions it in the group chat and waits for a yes. Its
+     check does not accept it by itself.
 4. **Alex** taps **Accept** on the dashboard. The card says the household agent is doing it now.
-   - Do not tap Accept again after reloading: each tap asks the household agent again.
+   - Reload the page: the card now says **Being done… Household agent started … ago** and has no
+     buttons. (Sam would see the same if it also waited on Sam.)
+   - It is safe to try a second Accept (for example from another browser that still shows the old
+     card): it is refused with "Already being done — started … ago", and no second run starts, so the
+     event is not added twice.
+   - If the household agent has not answered after 30 minutes, the buttons come back and Accept can
+     be tried again.
 5. Within a few minutes:
    - The event is in the **Household** calendar on both phones (Calendar screen).
    - **Sam** hears from *Sam's agent* that it was accepted and what was done.
