@@ -164,8 +164,10 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # event; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
-CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes"),
-                 "update": ("id", "calendar", "title", "start", "end", "location", "notes"), "cancel": ("id",)}
+CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who"),
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who"), "cancel": ("id",)}
+ENERGY_TAGS = ("", "home", "light", "normal", "heavy", "rest")       # F52: what an event takes (calendar_service.ENERGY)
+PERSON_KEY = re.compile(r"^[a-z0-9._-]{1,40}$")
 CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 
@@ -252,11 +254,19 @@ def share_hidden(runtime: Any, agent: str, hidden: List[str]) -> bool:
     return True
 
 
-def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, str]:
+def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     """The arguments for one change, checked; raises ValueError in plain words."""
     if action not in CHANGE_TOOLS:
         raise ValueError("Unknown change.")
-    args = {k: str(body[k]).strip()[:1000] for k in CHANGE_FIELDS[action] if body.get(k) is not None}
+    args: Dict[str, Any] = {k: str(body[k]).strip()[:1000] for k in CHANGE_FIELDS[action]
+                            if body.get(k) is not None and k != "who"}
+    if "energy" in args and args["energy"] not in ENERGY_TAGS:
+        raise ValueError("That is not how much an event takes.")
+    if body.get("who") is not None:                 # F52: who goes to a household event; [] is everyone
+        who = body["who"]
+        if not isinstance(who, list) or len(who) > 20 or not all(isinstance(w, str) and PERSON_KEY.match(w) for w in who):
+            raise ValueError("That is not who goes.")
+        args["who"] = who
     # Which calendars are this person's to change is the calendar service's to say; here only the shape.
     if action == "update" and args.get("calendar") and not CALENDAR_KEY.match(args["calendar"]):
         raise ValueError("That is not a calendar.")
@@ -314,6 +324,56 @@ def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mappi
         return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}
     except Exception:
         return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
+# ── Energy budget (F52): the person's own, always with their own keys ──
+# Reading the load and checking a change with their editor key (else their read-only key for reading); their settings
+# are changed only with their editor key: the calendar service refuses anyone else.
+
+ENERGY_READ = ("energy_load", "energy_settings")
+
+
+def energy_call(runtime: Any, username: str, tool: str, args: Mapping[str, Any], post=None) -> Dict[str, Any]:
+    """One energy tool with the person's own key: what the service answered, or ``{"error", "message"}``."""
+    from gateway import calendar_host
+    host = calendar_host.CalendarHost(runtime)
+    token = host.reader_token(username, calendar_host.EDITOR) if username else ""
+    if not token and tool in ENERGY_READ and username:
+        token = host.reader_token(username)
+    if not token:
+        return {"error": "no_calendar", "message": "You have no calendar here."}
+    try:
+        return rpc_result((post or _post)(host.service_url(), _call(tool, dict(args)), token))
+    except ValueError as e:
+        return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}
+    except Exception:
+        return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
+def energy_month(runtime: Any, username: str, month: str, post=None) -> Dict[str, Any]:
+    """The person's own load for a month as the Calendar screen shows it (a load bar a week): ``{"on": False}`` when
+    they have not switched it on."""
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month or ""):
+        return {"error": "bad_month"}
+    out = energy_call(runtime, username, "energy_load", {"start": f"{month}-01", "period": "month", "person": username}, post)
+    if out.get("error"):
+        return out
+    mine = (out.get("people") or [{}])[0]
+    return {"on": bool(mine.get("on")), "weeks": mine.get("weeks") or [], "months": mine.get("months") or [],
+            "over": mine.get("over") or [], "rules": mine.get("rules") or {}}
+
+
+def energy_check_args(body: Mapping[str, Any]) -> Dict[str, Any]:
+    """The form's fields for a check before saving; raises ValueError in plain words."""
+    args = change_args("add", {**body, "title": "check"})
+    args.pop("title", None)
+    for k in ("location", "notes"):
+        args.pop(k, None)
+    if body.get("id"):
+        if not CALENDAR_KEY.match(str(body["id"]).partition("/")[0]):
+            raise ValueError("That is not an event.")
+        args["id"] = str(body["id"])[:300]
+    return args
 
 
 # ── Lights (Greg, 22 Nov): Home's Lights widget, through the house service as the household agent ──
