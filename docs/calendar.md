@@ -167,6 +167,63 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
   - The dashboard keeps each answer for a minute, and the page keeps it for five, so moving between months costs one call per new range. A change clears both.
 - Code: `gateway/home.py` (`calendar_range`, `calendar_change`), `gateway/ui/calendar.js`, `gateway/ui/calendar.css`. Screen checks: `tests/ui/checks/calendar*.mjs`.
 
+## Energy budget (F52)
+
+"A calendar that protects your energy" (Greg, 29 Nov): there is space in the calendar, so people get added, but the
+energy is not there. Each person may set their own limits; the calendar and the agents then say when a plan goes over
+them. **Nothing is ever refused**: a change is saved and the warning said; the person decides.
+
+- **What counts.** Anything outside the house is an outing, a work evening too. Each event can say how much it takes,
+  in the event itself (`X-LOGOS-ENERGY`, so it travels with it): `home` (not out, counts 0), `light` (½), `normal`
+  (1), `heavy` (a wedding, a trip: counts 2 by default), or `rest` (a day kept free). An event added on a phone with
+  no tag counts as a normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in
+  `list_events`); all-day, free, birthday and anniversary entries without a tag count for nothing.
+- **Whose budget.** An event in someone's own calendar counts for them. A Household or Other event counts for each
+  person of that household, or only those in `X-LOGOS-ENERGY-WHO` ("who goes"). An event over several days is a day
+  out each day but one outing (its weight once a week it touches).
+- **The rules**, each the person's own, each can be switched off (defaults in brackets): at most n outings a week,
+  Monday to Sunday (3); at most n days out in a row (2); at least n weekday evenings free, from 17:00 (2); at least n
+  days of each weekend free (1); at least n quiet weekends a month, nothing out on the Saturday or Sunday (1); what a
+  big event counts (2); n quiet days after a big event (off; asked when switched on). Days kept free (`rest`) are
+  always protected.
+- **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
+  right, what is needed after a big day). The rules then show with a switch and − / + each, a weekly check-in switch
+  (off), "Keep days free", and an agent's suggestion to accept or not. *Open question for Greg: off by default was
+  chosen; on with defaults for everyone is one line in `energy_defaults`.*
+- **Where they are kept.** In the calendar service's own state (`logos-calendar-drafts` volume, table `energy`), one
+  row per person, next to the drafts: the service is what checks them, for every agent, and no sandbox can reach it.
+  Only the person's own editor key changes them (`set_energy`, from Settings); agents can only `suggest_energy_rules`.
+- **The service** (`gateway/calendar_service.py`, "energy (F52)"):
+  - `add_event`, `update_event` (and `accept_draft`) save, then add `energy_warning` ("3 days out in a row, Thu–Sat;
+    4 this week (7–13 Dec), your budget is 3") and `energy_note` when the change goes over a rule of anyone it counts
+    for. Only rules about the event's own days are said. Someone else's warning starts with their name.
+  - `find_free_time` (with `energy`, default normal) gives `free` times inside the budget of the person it plans for
+    (a person's agent: its person; the household agent: each of its people), then `also_possible` with what each
+    would break.
+  - `energy_check` says the same as a save would, saving nothing (the form uses it before saving).
+  - `energy_load` (week or month): each week's outings against the budget, days out, free evenings, guesses, rest
+    days, each month's free and kept weekends with one to keep, and what is over. Titles (`counted`) only for the
+    agent's own person; anyone else's is counts only. Who may be seen follows the calendars an agent has (F50 walls):
+    the household agent sees its people's counts, never what they do; another household sees nothing.
+  - `protect_rest` adds an all-day "Rest day(s)" entry (free, `rest`) to the person's own calendar.
+  - `energy_settings` and `set_energy` are not agent tools (not in `TOOLS`, not let through the sandbox).
+  - The service learns whose calendars count for whom from `people` in its config (`calendar_host.energy_people`).
+- **Agents** (`souls/_shared/calendar.md`): tag what they add; pass a warning on in plain words with another date;
+  never hide it or decide; plan with `find_free_time`; others' load is counts only. The morning briefing
+  (`infra/agent-jobs/briefing_today.py`) adds: this week over; from Friday, next week full ("Next week is full (3 of
+  3)"); on Mondays and the 1st, a month without a quiet weekend kept free, with the first free one to offer; and on
+  Mondays, when the person switched the check-in on, "how did last week feel?".
+- **The Calendar screen:** with the budget on, each week of the month has a strip along its bottom (amber when over;
+  "3/3" on a desktop), the day's list and the phone's day pop-up say "This week: 3 of 3 outings", Week has a bar over
+  it, days kept free are striped. The form asks "Out of the house?" (Not out, Light, Out, Big) and for a Household or
+  Other event "Who goes"; it shows the warning before saving, and again after. An event that is a guess says so, with
+  one tap to say what it is.
+- **API:** `GET /api/v2/calendar/energy?month=YYYY-MM`, `POST /api/v2/calendar/energy/check`,
+  `POST /api/v2/calendar/energy/rest`, `GET|PUT /api/v2/me/energy` (`{settings}` or `{suggestion: use|dismiss}`); `add`
+  and `update` take `energy` and `who`. All with the person's own keys.
+- Code: `gateway/calendar_service.py`, `gateway/home.py` (`energy_*`), `gateway/ui/energy.js`, `gateway/ui/calendar.js`.
+  Tests: `tests/unit/test_calendar_energy.py`, `tests/ui/checks/calendar_energy.mjs`.
+
 ## Setting it up on a machine
 
 ```

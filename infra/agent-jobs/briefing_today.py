@@ -86,6 +86,66 @@ def mail(e):
         return None
 
 
+def energy_load(e, start, period):
+    """Your person's own energy load (F52) from `start` ("week" or "month"), or None when it is off or unreadable."""
+    try:
+        out = get_json(e["LOGOS_CALENDAR_URL"], e["LOGOS_CALENDAR_TOKEN"], {
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "energy_load", "arguments": {"start": start.isoformat(), "period": period}}})
+        result = out["result"]
+        if result.get("isError"):
+            return None
+        people = json.loads(result["content"][0]["text"]).get("people") or []
+    except Exception:
+        return None
+    mine = next((p for p in people if "counted" in p), None)        # only the person's own load lists what counted
+    return mine if mine and mine.get("on") else None
+
+
+def day_words(d):
+    return f"{d:%A} {d.day} {d:%B}"
+
+
+def energy(e, today):
+    """The energy budget's lines (F52): this week when over, next week from Friday when full, on Mondays (and the
+    first of the month) a month without a quiet weekend kept free, and the weekly check-in when asked for."""
+    month = energy_load(e, today, "month")
+    if not month:
+        return []
+    lines = []
+    weeks = {w["from"]: w for w in month.get("weeks") or []}
+    monday = today - datetime.timedelta(days=today.weekday())
+    this = weeks.get(monday.isoformat())
+    if this and this.get("over"):
+        lines.append(f"Energy budget: this week is over, {this['said']} outings of {this['budget']}.")
+    if today.weekday() >= 4:
+        nxt_day = monday + datetime.timedelta(days=7)
+        nxt = weeks.get(nxt_day.isoformat())
+        if nxt is None:
+            got = energy_load(e, nxt_day, "week")
+            nxt = (got.get("weeks") or [None])[0] if got else None
+        if nxt and nxt.get("full"):
+            lines.append(f"Energy budget: next week is {'over' if nxt.get('over') else 'full'} "
+                         f"({nxt['said']} of {nxt['budget']}).")
+    if today.weekday() == 0 or today.day == 1:
+        for m in month.get("months") or []:
+            if m.get("suggest"):
+                sat = datetime.date.fromisoformat(m["suggest"])
+                sun = sat + datetime.timedelta(days=1)
+                lines.append(f"Energy budget: {m['name']} has no quiet weekend kept free yet; {day_words(sat)} and "
+                             f"{day_words(sun)} are still free (offer to keep them free with protect_rest).")
+            elif m.get("short"):
+                lines.append(f"Energy budget: {m['name']} has no quiet weekend left.")
+    if today.weekday() == 0 and month.get("checkin"):
+        got = energy_load(e, monday - datetime.timedelta(days=7), "week")
+        last = (got.get("weeks") or [None])[0] if got else None
+        if last:
+            lines.append(f"Weekly check-in: ask in one line how last week felt (it had {last['said']} outings; their "
+                         f"budget is {last['budget']}). If too much or too little, offer new numbers with "
+                         "suggest_energy_rules; they decide in Settings.")
+    return lines
+
+
 def sender(m):
     """A sender's display name, safe to quote: no markup or line breaks, at most 40 characters."""
     name = (m.get("from") or "").split(" <")[0].split("@")[0]
@@ -138,7 +198,7 @@ def facts(today=None):
                      "(Time enough for a card or a present.)")
     if wed_soon:
         lines.append(f"Anniversaries in a week, on {later:%A} {later.day} {later:%B}: {', '.join(wed_soon)}.")
-    return lines
+    return lines + energy(e, today)
 
 
 if __name__ == "__main__":

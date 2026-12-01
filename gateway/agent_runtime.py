@@ -192,8 +192,15 @@ def _sibling(module: str):
 # chat ("every Friday remind Béré's agent…") do not have it: that sending is the person's own ask.
 LOGOS_JOB_MARK = "[Logos job: its reply goes to your person only; it sends nothing to anyone else.]"
 # The one exception: the household agent's noticeboard check answers its own people's questions back to their agent
-# (noticeboard_check_prompt). With this line too, the plugin lets a send_message of kind "answer" through, nothing else.
-LOGOS_ANSWERS_MARK = "[Logos job may answer: kind \"answer\" on the noticeboard, to its own people's questions.]"
+# (noticeboard_check_prompt). With this line too, followed by those people's agents, the plugin lets through a
+# send_message of kind "answer" to an open question one of those agents asked it (as read_messages showed it in that
+# same check), nothing else: not an answer to a reminder or a shared change, which wait on the people (1 Dec).
+LOGOS_ANSWERS_MARK = "[Logos job may answer: kind \"answer\" on the noticeboard, to its own people's questions, from: "
+
+
+def answers_mark(member_agents: Sequence[str]) -> str:
+    """The mark line, naming the agents whose questions the check may answer."""
+    return LOGOS_ANSWERS_MARK + ", ".join(member_agents) + ".]"
 
 
 def logos_job(path: Path) -> str:
@@ -230,16 +237,19 @@ def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_ag
     text = logos_job(Path(jobs_dir) / "noticeboard_check.md")
     if agent.get("role") == "household" and member_agents:
         names = ", ".join(f"`{n}`" for n in member_agents)
-        text += ("\n" + LOGOS_ANSWERS_MARK + "\n"
+        text += ("\n" + answers_mark(member_agents) + "\n"
                  "You are the household agent, and this report goes to the household group chat. One exception "
-                 "to the rules above: a **question** from " + names + " is one of your own people asking you, "
-                 "privately, through their own agent. Do not pass it on to the group and do not ask anyone to "
-                 "decide it. Answer it yourself now from what you know (your brain, the shared lists, the "
-                 "calendar): call send_message once with kind \"answer\", reply_to its id, decision \"accepted\" "
-                 "and the answer in plain words for that person. If you know nothing about it, say so in the "
-                 "answer. Their agent passes it on to them privately. It does not appear in your report: if that "
-                 "was all that arrived, reply with exactly [SILENT]. A reminder or a shared change from them still "
-                 "goes to the group as above.\n")
+                 "to the rules above, for a **question** from " + names + " only: it is one of your own people "
+                 "asking you, privately, through their own agent. Do not pass it on to the group and do not ask "
+                 "anyone to decide it. Answer it yourself now. To find the answer you may read (read only) your "
+                 "brain, the shared lists and the household calendar; for this question that is the one place "
+                 "the \"no files, no brain pages, no searching\" rule above does not apply. Do not write, add, "
+                 "change or file anything for it: no events, no list items, no brain pages. Then call "
+                 "send_message once with kind \"answer\", reply_to its id, decision \"accepted\" and the answer "
+                 "in plain words for that person. If you know nothing about it, say so in the answer. Their agent "
+                 "passes it on to them privately. It does not appear in your report: if that was all that arrived, "
+                 "reply with exactly [SILENT]. A reminder or a shared change from them still goes to the group as "
+                 "above, and is not answered here (an answer to it would be refused).\n")
     return text
 
 

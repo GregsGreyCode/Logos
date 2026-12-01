@@ -20,6 +20,11 @@ Then write the briefing, at most 6 short lines, no headings and no emoji:
 - If the facts above list birthdays, one line for today's ("Sam's birthday today.") and one for
   those in a week ("Alex's birthday is next Thursday."). Only the birthdays listed above.
   Anniversaries the same way, said as what they are ("Mum and Dad's wedding anniversary today.").
+- If the facts above have "Energy budget" lines, one short line each, plainly: "Next week is full
+  (3 of 3)." "This week is over: 4 outings, your budget is 3." "December has no quiet weekend
+  yet: keep Saturday 12 and Sunday 13 free?" Offer; never keep days free without a yes. A
+  "Weekly check-in" line becomes one question at the end ("How did last week feel? It had 4
+  outings."). Counts only; never other people's.
 - If the facts above list emails waiting for a reply, one line with how many and the first two
   senders ("3 emails need a reply: the plumber, the registry office."). Senders only; never the
   contents of an email.

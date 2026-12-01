@@ -15,6 +15,7 @@ import { householdWordsPage, householdWordsSummary } from './household-words.js'
 import { quickCommandsPage, quickCommandsSummary } from './quick-commands.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
+import { energyPage, energySummary } from './energy.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -25,6 +26,7 @@ const SECTIONS = [
   { id: 'home', name: 'Home', icon: 'home', group: 'You' },               // the phone's layout (28 Nov)
   { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
   { id: 'email', name: 'Email', icon: 'mail', group: 'You' },
+  { id: 'calendar', name: 'Calendar', icon: 'calendar', group: 'You' },     // F52: the energy budget
   { id: 'speaker', name: 'Speaker', icon: 'speaker', group: 'You' },
   { id: 'voice', name: 'Your voice', icon: 'mic', group: 'You' },
   { id: 'words', name: 'Household words', icon: 'chat', group: 'You' },     // names speech-to-text gets wrong (28 Nov)
@@ -1159,6 +1161,7 @@ function statusOf(id, state) {
   if (id === 'voice') return getJSON('/api/v2/voiceprint').then((d) => v(!d.enrolled ? 'Not set up' : (d.summary || {}).state === 'active' ? 'Recognising' : 'Learning'));
   if (id === 'words') return householdWordsSummary().then((t) => v(t));
   if (id === 'quick') return quickCommandsSummary().then((t) => v(t));
+  if (id === 'calendar') return energySummary().then((t) => v(t ? `Energy budget ${t}` : ''));
   if (id === 'households') return householdsSummary().then((t) => v(t));
   if (id === 'updates') return getJSON('/api/v2/updates?check=1').then((d) => {
     const n = ((d.plan || {}).commits || []).length;
@@ -1371,6 +1374,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
   else if (id === 'quick') done = quickCommandsPage(body);
+  else if (id === 'calendar') done = energyPage(body);
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'skills') done = skillsPage(body, sub || '', wide);
   else if (id === 'updates') done = await updatesView(body, [], state, true);

@@ -87,6 +87,27 @@ to the noticeboard in its config. It never promises a time it cannot keep:
 
 The noticeboard learns that an agent is looking from its sandbox's `/pending` poll.
 
+## Answering from the dashboard: "Being done" (1 Dec 2026)
+
+A request waiting on a person shows on the dashboard with its answers. A decline, a reply in the person's own
+words, or the answer to a question goes straight to the noticeboard. **Accept** on a reminder or a shared
+change cannot: the agent asked has to do it first (create the reminder, add the event), so the dashboard
+starts a run of that agent (`delegation_prompt`) and the agent answers itself when it is done. Until then the
+request is still open.
+
+A second Accept in that time (another tap after a reload, or the other person) would start a second run and
+could add the same calendar event twice. So the gateway records the run (`noticeboard_runs` in the auth
+database: request id, agent, who, when) before starting it, atomically, and while it is under way:
+
+- another Accept, Decline or Reply on that request is refused with 409 and plain words, for example
+  "Already being done — started 2 minutes ago. Household agent will answer when it is done.";
+- the card says "Being done… Household agent started 2 minutes ago and will answer when it is done.",
+  with no buttons, for everyone it waits on, after any reload.
+
+The record goes when the agent answers (the next time the list is loaded), or at once if the agent could not
+be reached. A run with no answer after 30 minutes (`RUN_STALE_S`) is taken as stuck: the card gets its
+buttons back and Accept starts it again.
+
 ## Urgent messages (S5.7)
 
 `urgent: true` on a message tells the recipient's person straight away. A script in the recipient's
@@ -128,8 +149,24 @@ brain tidy-up, the noticeboard check and the daily changes. Their prompts start 
 is told why. Their reply goes to the person only.
 
 One exception (30 Nov): the household agent's noticeboard check answers a question from one of its own
-people's agents back to that agent. Its prompt also carries `LOGOS_ANSWERS_MARK`, and in that job the plugin
-lets a `send_message` of kind `answer` through; anything else is still refused.
+people's agents back to that agent. Its prompt also carries `LOGOS_ANSWERS_MARK`, followed by those people's
+agents (`answers_mark()`).
+
+Tightened on 1 Dec: in that job the plugin lets a `send_message` of kind `answer` through only when its
+`reply_to` is a **question** from one of those agents that the noticeboard listed as open in that same job's
+`read_messages` (the plugin's `post_tool_call` hook reads the real result, which the model cannot make up),
+and only to the agent that asked, once. An answer to a reminder or a shared change, to a question from
+anyone else, or to an id it was never shown is refused, and so is every other kind. A reminder or a shared
+change waits on the people (the group chat or the dashboard), never on the check.
+
+The noticeboard server cannot make this check itself: every call from one agent comes with the same token
+over the same connection, so it cannot tell the agent's scheduled job from a chat where a person said what
+to answer. It still enforces what it can for every answer: only the agent asked may answer, once, within a day.
+
+What the check may read is said in its instructions. The base `infra/agent-jobs/noticeboard_check.md` (every
+person's agent) says no files, no brain pages, no searching. The household agent's extra paragraph says that,
+to answer one of its people's questions, it may read (read only) its brain, the shared lists and the
+household calendar, and must not write, add or change anything for it.
 
 A job a person set up in chat ("every Friday, remind Robin's agent the bins go out") has no mark and
 may send, because the person asked for it ahead of time. The noticeboard's rules still apply: the
