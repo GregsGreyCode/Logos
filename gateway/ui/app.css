@@ -3429,7 +3429,9 @@ a.skill-row:hover strong { text-decoration: underline; }
 
 /* Home's phone layout (Greg, 28 Nov): "Phone: Same as desktop | Its own" in the edit bar, beside Done (phone and desktop);
    Up and Down on each widget of the phone's list. */
-.home-phone-mode { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.home-phone-mode { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.home-phone-note:empty { display: none; }
+.home-phone-note { flex-basis: 100%; font-size: var(--t-xs); color: var(--muted); }
 .home-phone-mode[hidden] { display: none; }
 .home-phone-mode .widget-size { margin: 0; }
 .home-phone-mode .widget-size button { white-space: nowrap; }

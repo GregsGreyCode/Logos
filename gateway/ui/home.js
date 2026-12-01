@@ -7,7 +7,7 @@ import { createRecorder } from './voice.js';
 import * as mx from './mx.js';
 import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, saveOwn, PHONE_MAX } from './phone-layout.js';
+import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, saveOwn, clonedList, PHONE_MAX } from './phone-layout.js';
 import { requestCard, typing } from './noticeboard.js';
 import { warmAgents } from './chat.js';
 import { unreadFromAgents } from './notify.js';
@@ -721,7 +721,17 @@ export async function homeView(root, rest, state) {
     }
     drawTray();
   }
+  // Mira, 1 Dec: an order set on the phone changed the desktop too (and back). The first change made on a phone gives it
+  // a layout of its own, from what it shows now; the desktop is left as it was. "Same as desktop" puts it back.
+  function ownFromNow() {
+    if (!phoneScreen.matches || phoneMode() === 'own') return;
+    saveOwn(clonedList());
+    setPref('phone_layout', 'own');
+    drawPhoneSeg();
+    phoneNote.textContent = 'This phone now keeps its own layout; the desktop is unchanged.';
+  }
   async function save(order) {
+    ownFromNow();
     if (phoneOwn()) return saveOwn(order.map((id) => ({ id, size: sizeOf(id) })));       // the phone's own list; the desktop's untouched
     await setPref('widgets', order);
     if (!getPref('widgets_v2', false)) await setPref('widgets_v2', true).catch(() => {});
@@ -768,6 +778,7 @@ export async function homeView(root, rest, state) {
     return h('div', { class: 'widget-size', role: 'group', 'aria-label': `${WIDGETS[id]} size` }, ...SIZES.map(([k, label]) => h('button', {
       type: 'button', class: k === now ? 'on' : '', 'aria-pressed': String(k === now), onclick: () => {
         if (k === sizeOf(id)) return;
+        ownFromNow();
         if (phoneOwn()) saveOwn(orderNow().map((x) => ({ id: x, size: x === id ? k : sizeOf(x) })));
         else setPref('widget_sizes', { ...(getPref('widget_sizes', {}) || {}), [id]: k });     // kept in the background; the page at once
         markSize(id); REDRAW[id]?.(); decorate();
@@ -810,6 +821,7 @@ export async function homeView(root, rest, state) {
           e.currentTarget.setAttribute('aria-expanded', String(!open));
         } }, 'Places') : null,
         h('button', { type: 'button', class: 'widget-remove', 'aria-label': `Take ${WIDGETS[id]} off Home`, title: 'Take off Home', onclick: async () => {
+          ownFromNow();
           if (phoneOwn()) { save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); return; }   // the phone's own list only
           grid.forget(id); save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); grid.apply(); grid.persist();   // the page first, the saving after
         } }, '✕')));
@@ -829,7 +841,9 @@ export async function homeView(root, rest, state) {
     h('span', { class: 'home-phone-label' }, 'Phone:'),
     h('span', { class: 'widget-size' }, ...[['same', 'Same as desktop'], ['own', 'Its own']].map(([k, label]) => h('button', {
       type: 'button', 'data-mode': k, title: k === 'own' ? 'The phone keeps its own widgets, order and sizes' : 'The phone shows the desktop\'s widgets, in its order',
-      onclick: () => { if (phoneMode() === k) return; setPhoneMode(k); drawPhoneSeg(); if (phoneScreen.matches) relayout(); } }, label))));
+      onclick: () => { if (phoneMode() === k) return; setPhoneMode(k); phoneNote.textContent = ''; drawPhoneSeg(); if (phoneScreen.matches) relayout(); } }, label))),
+    h('span', { class: 'home-phone-note', role: 'status' }));
+  const phoneNote = phoneSeg.querySelector('.home-phone-note');
   const drawPhoneSeg = () => {
     phoneSeg.hidden = !editing;
     for (const b of phoneSeg.querySelectorAll('button')) { const on = b.dataset.mode === phoneMode(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }

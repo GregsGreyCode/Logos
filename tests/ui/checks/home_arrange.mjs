@@ -39,7 +39,11 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
   }
   await page.mouse.up(); await page.waitForTimeout(300);
   ok((await order())[0] === 'lights', `${label}: Lights dragged to the top (${(await order()).join(',')})`);
-  ok(puts.some((p) => p.includes('"widgets":["lights"')), `${label}: new order saved`);
+  ok(label === 'phone'
+    ? puts.some((p) => p.includes('"widget_phone":[{"id":"lights"')) && puts.some((p) => p.includes('"phone_layout":"own"'))   // Mira, 1 Dec
+      && !puts.some((p) => p.includes('"widgets":'))
+    : puts.some((p) => p.includes('"widgets":["lights"')),
+    `${label}: new order saved${label === 'phone' ? ' as the phone\'s own, the desktop\'s left alone' : ''}`);
   // remove Coming up, then add it back from the tray
   await page.locator('.home-widget[data-widget="coming"] .widget-remove').click(); await page.waitForTimeout(300);
   ok(!(await order()).includes('coming') && await page.locator('.home-add', { hasText: 'Coming up' }).count() === 1, `${label}: ✕ takes it off, Add offers it`);
