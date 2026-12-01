@@ -181,6 +181,23 @@ def test_items_on_a_personal_list(tmp_path):
     assert fake.services() == []                                    # Home Assistant was never changed
 
 
+def test_move_item_on_a_personal_list(tmp_path):
+    svc, fake = make(tmp_path)
+    svc.create_list("bere", "Video games")
+    svc.add_items("bere", "video games", ["Zelda", "Celeste", "Hades", "Tetris"])
+    svc.tick_items("bere", "video games", ["tetris"])
+    got = svc.move_item("bere", "video games", "hades", to="top")
+    assert got == {"list": "Video games", "moved": "Hades", "where": "at the top", "open": ["Hades", "Zelda", "Celeste"]}
+    assert svc.move_item("bere", "video games", "hades", after="celeste")["open"] == ["Zelda", "Celeste", "Hades"]
+    assert svc.move_item("bere", "video games", "hades", before="zelda")["open"] == ["Hades", "Zelda", "Celeste"]
+    assert svc.move_item("bere", "video games", "hades", to="bottom")["open"] == ["Zelda", "Celeste", "Hades"]
+    assert [i["text"] for i in saved(tmp_path, "bere")["lists"][0]["items"]] == ["Zelda", "Celeste", "Hades", "Tetris"]
+    with pytest.raises(hs.Refused, match="ticked off"):
+        svc.move_item("bere", "video games", "tetris", to="top")
+    assert "move_item" in [t["name"] for t in hs.handle_rpc(svc, "bere", {"id": 1, "method": "tools/list"})["result"]["tools"]]
+    assert fake.services() == []                                    # Home Assistant was never changed
+
+
 def test_list_items_shows_both_kinds_and_finds_names_across_them(tmp_path):
     svc, fake = make(tmp_path)
     svc.create_list("bere", "Video games")

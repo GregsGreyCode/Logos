@@ -320,6 +320,16 @@ def lists_change(action, b):
     if action == 'tick': have[0]['done'] = True; return 200, {'list': l['name'], 'ticked': [have[0]['text']]}
     if action == 'remove': l['items'].remove(have[0]); return 200, {'list': l['name'], 'removed': [have[0]['text']]}
     if action == 'change': have[0]['text'] = b['new_title']; return 200, {'list': l['name'], 'changed': b['new_title']}
+    if action == 'reorder':                 # as the house service's move_item: just after another, or top / bottom
+        LISTS.setdefault('reorders', []).append({k: b[k] for k in ('list', 'item', 'to', 'after', 'before') if k in b})
+        it = have[0]; l['items'].remove(it)
+        if b.get('to') == 'top': at = 0
+        elif b.get('to') == 'bottom': at = len([i for i in l['items'] if not i['done']])
+        else:
+            near = [n for n, i in enumerate(l['items']) if i['text'] == (b.get('after') or b.get('before'))][0]
+            at = near + (1 if b.get('after') else 0)
+        l['items'].insert(at, it)
+        return 200, {'list': l['name'], 'moved': it['text']}
     if action == 'delete': LISTS['lists'].remove(l); return 200, {'deleted': l['name'], 'kind': 'personal'}
     if action == 'move':
         l['kind'] = b['to']

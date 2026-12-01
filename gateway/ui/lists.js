@@ -5,6 +5,9 @@
 // cards in columns, packed like Home's two columns, and the cards are dragged into your order by their handle (or the head
 // of the card, with a mouse), or moved with the arrow keys on the handle. The order is yours, kept with your login (the
 // "lists_order" pref) as Home keeps its widgets; a phone shows the lists in the same order, one under the other.
+// The items (Béré, 1 Dec: "drag or otherwise change the order of items in any list"): each item still to do has a grip
+// at its left, dragged up or down with a finger or a mouse, or moved a place with the arrow keys; the new place is kept
+// in the list itself (the house service's move_item, so the Home Assistant app and the agents see the same order).
 import { h, api, getJSON, loading, emptyState, ask, dialog, none, reveal, focusIfKeyboard, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
 
@@ -181,7 +184,68 @@ export async function listsView(root, rest, state) {
     if (yes) await change('delete', { name: l.name, kind: 'personal' }, `“${l.name}” deleted.`);
   }
 
-  function itemRow(l, i) {
+  // ── The order of the items ──
+  // Where an item now sits, for the house: just after the item above it, or at the top.
+  const placeOf = (li) => {
+    const above = li.previousElementSibling;
+    return above && above.dataset.text ? { after: above.dataset.text } : { to: 'top' };
+  };
+  async function reorder(l, li) {
+    const text = li.dataset.text;
+    await change('reorder', { ...base(l), item: text, ...placeOf(li) });
+    const again = [...root.querySelectorAll(`.list-card[data-key="${CSS.escape(keyOf(l))}"] .item-handle`)]
+      .find((b) => b.closest('.list-item')?.dataset.text === text);
+    return again;
+  }
+  function itemMoveBy(l, li, by) {
+    const sib = by < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!sib || !sib.dataset.text) return;
+    if (by < 0) sib.before(li); else sib.after(li);
+    li.querySelector('.item-handle')?.focus();
+    const rows = [...li.parentElement.children];
+    reorder(l, li).then((again) => {
+      if (again) { again.focus(); msg.textContent = `${li.dataset.text}: ${rows.indexOf(li) + 1} of ${rows.length}.`; }
+    });
+  }
+  // The row follows the pointer up and down and changes places with the row it passes the middle of; the page scrolls
+  // near the top or bottom. Only within its own list. Let go: the house is told, if it moved.
+  function itemDrag(l, li, e) {
+    const ul = li.parentElement, pid = e.pointerId, was = [...ul.children].indexOf(li);
+    const grab = e.clientY - li.getBoundingClientRect().top;          // where on the row it was picked up
+    let last = e.clientY;
+    li.classList.add('item-dragging');
+    document.documentElement.classList.add('widget-moving');
+    const place = () => {
+      li.style.transform = '';
+      li.style.transform = `translateY(${last - grab - li.getBoundingClientRect().top}px)`;
+    };
+    const move = (ev) => {
+      if (ev.pointerId !== pid) return;
+      ev.preventDefault();
+      last = ev.clientY;
+      for (const s of [...ul.children]) {
+        if (s === li || !s.dataset.text) continue;
+        const b = s.getBoundingClientRect(), mid = b.top + b.height / 2;
+        const kids = [...ul.children], below = kids.indexOf(s) > kids.indexOf(li);
+        if (below && last > mid) { s.after(li); } else if (!below && last < mid) { s.before(li); break; }
+      }
+      if (ev.clientY < 90) window.scrollBy(0, -12); else if (ev.clientY > window.innerHeight - 120) window.scrollBy(0, 12);
+      place();
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== pid) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      li.classList.remove('item-dragging'); li.style.transform = '';
+      document.documentElement.classList.remove('widget-moving');
+      const eat = (c) => { c.preventDefault(); c.stopPropagation(); };
+      window.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', eat, { capture: true }), 80);
+      if ([...ul.children].indexOf(li) !== was) reorder(l, li);
+    };
+    window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  }
+
+  function itemRow(l, i, movable = false) {
     const key = `${kindOf(l)}/${l.name}/${i.text}`;
     if (editing === key) {
       const input = h('input', { type: 'text', value: i.text, maxlength: 200, 'aria-label': 'Item', autocomplete: 'off' });
@@ -194,16 +258,28 @@ export async function listsView(root, rest, state) {
       h('button', { type: 'submit', class: 'btn small' }, 'Save'),
       h('button', { type: 'button', class: 'btn small quiet', onclick: () => { editing = null; draw(); } }, 'Cancel'));
       setTimeout(() => input.focus(), 0);
-      return h('li', { class: 'list-item editing' }, f);
+      return h('li', { class: 'list-item editing', 'data-text': i.done ? null : i.text }, f);
     }
     const box = h('button', { type: 'button', class: 'list-box', role: 'checkbox', 'aria-checked': String(!!i.done),
       'aria-label': i.done ? `Put back ${i.text}` : `Tick off ${i.text}` }, i.done ? icon(ICONS.check) : null);
-    const row = h('li', { class: `list-item${i.done ? ' done' : ''}` }, box,
+    const grip = movable ? h('button', { type: 'button', class: 'item-handle', 'aria-label': `Move ${i.text}`,
+      title: 'Drag to move · or the arrow keys', 'aria-describedby': 'lists-item-hint' }, '⠿')
+      : i.done ? null : h('span', { class: 'item-handle-space', 'aria-hidden': 'true' });   // the same place, alone on its list
+    const row = h('li', { class: `list-item${i.done ? ' done' : ''}`, 'data-text': i.done ? null : i.text }, grip, box,
       h('button', { type: 'button', class: 'list-text', title: 'Edit', onclick: () => { editing = key; msg.textContent = ''; draw(); } },
         h('span', {}, i.text),
         i.due || i.details ? h('span', { class: 'when block' }, [i.due && `Due ${i.due}`, i.details].filter(Boolean).join(' · ')) : null),
       h('button', { type: 'button', class: 'icon-btn list-remove', 'aria-label': `Remove ${i.text}`, title: 'Remove',
         onclick: (e) => { e.currentTarget.disabled = true; change('remove', { ...base(l), item: i.text }); } }, icon(ICONS.trash)));
+    if (grip) {
+      grip.addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); e.stopPropagation(); itemDrag(l, row, e); });
+      grip.addEventListener('keydown', (e) => {
+        const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        itemMoveBy(l, row, by);
+      });
+    }
     box.addEventListener('click', () => {
       box.disabled = true; row.classList.add('ticking'); box.setAttribute('aria-checked', String(!i.done));
       change(i.done ? 'untick' : 'tick', { ...base(l), item: i.text }, i.done ? `“${i.text}” is back on.` : '');
@@ -232,7 +308,7 @@ export async function listsView(root, rest, state) {
         h('span', { class: 'list-actions' },
           data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
           personal ? h('button', { type: 'button', class: 'btn small quiet danger list-delete', onclick: () => remove(l) }, 'Delete') : null)),
-      open.length ? h('ul', { class: 'list-items' }, ...open.map((i) => itemRow(l, i))) : none('Nothing on it.'),
+      open.length ? h('ul', { class: 'list-items' }, ...open.map((i) => itemRow(l, i, open.length > 1))) : none('Nothing on it.'),
       add,
       ticked.length ? h('details', { class: 'list-done' }, h('summary', {}, `Ticked (${ticked.length})`),
         h('ul', { class: 'list-items' }, ...ticked.map((i) => itemRow(l, i)))) : null);
@@ -273,7 +349,8 @@ export async function listsView(root, rest, state) {
       ...(data.note ? [h('p', { class: 'when lists-note' }, data.note)] : []),
       ...(ours.length ? board('shared', ours) : [emptyState({ icon: 'people', heading: 'No shared lists', text: 'Shopping, jobs around the house: lists you both see.' })]));
     body.replaceChildren(yours, shared,
-      h('p', { id: 'lists-move-hint', class: 'visually-hidden' }, 'Arrow keys move the list earlier or later.'));
+      h('p', { id: 'lists-move-hint', class: 'visually-hidden' }, 'Arrow keys move the list earlier or later.'),
+      h('p', { id: 'lists-item-hint', class: 'visually-hidden' }, 'Up and down arrow keys move the item.'));
     requestAnimationFrame(pack);
     if (!shown) { shown = true; reveal(body); }
   }

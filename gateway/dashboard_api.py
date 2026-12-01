@@ -2570,7 +2570,7 @@ async def handle_lists(request: web.Request) -> web.Response:
 
 
 async def handle_lists_change(request: web.Request) -> web.Response:
-    """POST /api/v2/lists/{action} (add, tick, untick, change, remove, create, move, delete) — one change on the Lists
+    """POST /api/v2/lists/{action} (add, tick, untick, change, reorder, remove, create, move, delete) — one change on the Lists
     screen, through your own agent's house key with exactly its rights (or the shared agent's, for shared lists)."""
     from gateway import home
     user = _user(request)

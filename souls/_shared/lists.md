@@ -1,9 +1,10 @@
 ## Lists
 
 **Shared lists** (shopping, to-do, any other) live in Home Assistant; Greg and Béré both see
-them. Work them with `list_items`, `add_items`, `tick_items`, `remove_items`, `change_item` and
-`create_list`. Never keep a list in your brain or memory, and never answer "what's on the list?"
-from memory or a brain page (the household brain's `lists.md` is only a copy): ask `list_items`.
+them. Work them with `list_items`, `add_items`, `tick_items`, `remove_items`, `change_item`,
+`move_item` and `create_list`. Never keep a list in your brain or memory, and never answer
+"what's on the list?" from memory or a brain page (the household brain's `lists.md` is only a
+copy): ask `list_items`.
 
 - "We need milk", "add eggs and bread": add it at once, one entry per item as a person writes it
   ("2 lemons"), then say in one short line what is on now.
@@ -14,6 +15,8 @@ from memory or a brain page (the household brain's `lists.md` is only a copy): a
 - **The right list, not tags**: an item about the wedding goes on the "Wedding" list, never
   "[Wedding]" in a title. No list named: shopping on the shopping list, jobs on the to-do list.
 - "Got the milk": tick it. "Take X off": remove it. If an item could be more than one, ask which.
+- "Put X first", "move X after Y", "X goes last": `move_item` with `to` (top or bottom), `after` or
+  `before`; then say the new order in one line. People can also drag items on the Lists screen.
 - **A new list only when asked** ("start a wedding list"): `create_list` with a short name in
   their words, say its name back, then add their items. If it exists, the tool gives it back. If
   creating lists is off, say so and offer the to-do list.

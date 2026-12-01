@@ -475,6 +475,7 @@ def tick_item(runtime: Any, agent: str, list_name: str, item: str, done: bool = 
 # the house service decides exactly as it does for the agent (yours only; never the other person's personal lists).
 
 LIST_ACTIONS = {"add": "add_items", "tick": "tick_items", "untick": "add_items", "change": "change_item",
+                "reorder": "move_item",
                 "remove": "remove_items", "create": "create_list", "move": "move_list", "delete": "delete_list"}
 
 
@@ -527,6 +528,15 @@ def list_args(action: str, body: Mapping[str, Any], personal: bool) -> Dict[str,
     item = text("item", 200)
     if not item:
         raise ValueError("Write the item.")
+    if action == "reorder":                # an item dragged to another place (Béré, 1 Dec)
+        args["item"] = item
+        where = [(k, text(k, 200)) for k in ("to", "after", "before") if text(k, 200)]
+        if len(where) != 1:
+            raise ValueError("Say where it goes.")
+        if where[0][0] == "to" and where[0][1] not in ("top", "bottom"):
+            raise ValueError("It goes to the top or the bottom.")
+        args[where[0][0]] = where[0][1]
+        return args
     if action == "change":
         args["item"] = item
         if body.get("new_title") is not None:

@@ -497,6 +497,19 @@ def test_prepared_lists_are_kept_by_logos(api):
     got = pl.get(rt, "kim")["lists"][0]
     assert got["name"] == "Shopping" and [(i["text"], i["done"]) for i in got["items"]] == [("Milk", True), ("Rye bread", False)]
     assert [i["text"] for i in pl.get(rt, "kim", done=False)["lists"][0]["items"]] == ["Rye bread"]   # Home's card
+    # in another order (Béré, 1 Dec): top, bottom, after or before another; a ticked one stays put
+    for t in ("Eggs", "Jam"):
+        pl.apply(rt, "kim", "add", {"list": "Shopping", "items": [t]})
+    texts = lambda: [i["text"] for i in pl.get(rt, "kim")["lists"][0]["items"]]
+    assert pl.apply(rt, "kim", "reorder", {"list": "Shopping", "item": "Jam", "to": "top"})["ok"]
+    assert texts() == ["Milk", "Jam", "Rye bread", "Eggs"]                # above the first item still to do
+    assert pl.apply(rt, "kim", "reorder", {"list": "Shopping", "item": "Jam", "after": "Eggs"})["ok"] and texts()[-1] == "Jam"
+    assert pl.apply(rt, "kim", "reorder", {"list": "Shopping", "item": "Jam", "before": "Rye bread"})["ok"]
+    assert texts() == ["Milk", "Jam", "Rye bread", "Eggs"]
+    assert pl.apply(rt, "kim", "reorder", {"list": "Shopping", "item": "Jam", "to": "bottom"})["ok"] and texts()[-1] == "Jam"
+    assert pl.apply(rt, "kim", "reorder", {"list": "Shopping", "item": "Milk", "to": "top"})["error"] == "refused"
+    for t in ("Eggs", "Jam"):
+        pl.apply(rt, "kim", "remove", {"list": "Shopping", "items": [t]})
     assert pl.apply(rt, "kim", "tick", {"list": "Shopping", "items": ["Eggs"]})["error"] == "refused"
     assert pl.apply(rt, "kim", "move", {"name": "Shopping", "to": "personal"})["error"] == "refused"
     assert pl.apply(rt, "kim", "create", {"name": "shopping"})["error"] == "refused"

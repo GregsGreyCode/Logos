@@ -33,6 +33,14 @@ def test_list_changes_are_checked_before_anything_is_sent():
         "list": "Shopping", "items": ["Milk"]}
     assert home.list_args("change", {"list": "Games", "item": "Zelda", "new_title": "Zelda TOTK"}, True) == {
         "list": "Games", "item": "Zelda", "new_title": "Zelda TOTK"}
+    assert home.list_args("reorder", {"list": "Games", "item": "Zelda", "after": "Hades", "kind": "personal"}, True) == {
+        "list": "Games", "item": "Zelda", "after": "Hades", "shared": False}
+    assert home.list_args("reorder", {"list": "Shopping", "item": "Eggs", "to": "top"}, False) == {
+        "list": "Shopping", "item": "Eggs", "to": "top"}
+    for body in ({"list": "a", "item": "b"}, {"list": "a", "item": "b", "to": "middle"},
+                 {"list": "a", "item": "b", "to": "top", "after": "c"}):
+        with pytest.raises(ValueError):
+            home.list_args("reorder", body, True)
     assert home.list_args("create", {"name": "Games"}, True) == {"name": "Games"}
     assert home.list_args("create", {"name": "Garden", "kind": "shared"}, True) == {"name": "Garden", "shared": True}
     assert home.list_args("create", {"name": "Garden"}, False) == {"name": "Garden", "shared": True}

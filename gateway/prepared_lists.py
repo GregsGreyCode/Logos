@@ -109,6 +109,20 @@ def change(lists: List[Dict[str, Any]], action: str, args: Mapping[str, Any]) ->
         for text in args["items"]:
             items.remove(_item(l, text))
         return ""
+    if action == "reorder":
+        i = _item(l, args["item"])
+        if i.get("done"):
+            raise ValueError(f"“{i['text']}” is ticked off; only items still to do can be moved.")
+        items.remove(i)
+        if args.get("to") == "top":
+            at = next((n for n, x in enumerate(items) if not x.get("done")), 0)
+        elif args.get("to") == "bottom":
+            at = max((n + 1 for n, x in enumerate(items) if not x.get("done")), default=0)
+        else:
+            near = _item(l, args.get("after") or args.get("before") or "")
+            at = items.index(near) + (1 if args.get("after") else 0)
+        items.insert(at, i)
+        return ""
     if action == "change":
         i = _item(l, args["item"])
         if args.get("new_title"):

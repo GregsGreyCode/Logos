@@ -367,6 +367,8 @@ class FakeTodoHA(FakeHA):
         if "/api/services/todo/get_items" in url:
             assert url.endswith("?return_response")
             eid = data["entity_id"]
+            for i in self.lists[eid]:
+                i.setdefault("uid", f"uid-{i['summary']}")
             return 200, json.dumps({"changed_states": [], "service_response": {eid: {"items": self.lists[eid]}}}).encode()
         if url.endswith("/api/services/todo/add_item"):
             new = {"summary": data["item"], "status": "needs_action"}
@@ -386,6 +388,21 @@ class FakeTodoHA(FakeHA):
         elif url.endswith("/api/services/todo/remove_item"):
             self.lists[data["entity_id"]] = [i for i in self.lists[data["entity_id"]] if i["summary"] not in data["item"]]
         return status, raw
+
+
+    def ws(self, url, token, commands):
+        """Home Assistant's websocket, for todo/item/move only (as Local To-do does it)."""
+        self.moves = getattr(self, "moves", []) + [c for c in commands]
+        out = []
+        for c in commands:
+            assert c["type"] == "todo/item/move"
+            items = self.lists[c["entity_id"]]
+            it = next(i for i in items if i.get("uid") == c["uid"])
+            items.remove(it)
+            at = next(n for n, i in enumerate(items) if i.get("uid") == c["previous_uid"]) + 1 if c.get("previous_uid") else 0
+            items.insert(at, it)
+            out.append(None)
+        return out
 
 
 def lists_service(lists=None, domains=("light", "scene", "todo")):
@@ -520,6 +537,59 @@ def test_change_item_renames_and_sets_details():
         svc.change_item("household", "to-do", "book appointment")
     with pytest.raises(hs.Refused, match="cannot hold details"):
         svc.change_item("household", "shopping", "peas", details="frozen")
+
+
+def test_move_item_puts_an_item_elsewhere_in_a_shared_list():
+    # Béré, 1 Dec: "drag or otherwise change the order of items in any list". Home Assistant moves items on its
+    # websocket only (todo/item/move: the uid, and the uid it goes after, or none for the top).
+    svc, fake = lists_service({"todo.shopping_list": ("Shopping list", [
+        {"summary": "Peas", "status": "needs_action"}, {"summary": "Lemons", "status": "completed"},
+        {"summary": "Bread", "status": "needs_action"}, {"summary": "Eggs", "status": "needs_action"}]),
+        "todo.to_do": ("To-do", [{"summary": "Shelf", "status": "needs_action"}])})
+    svc.ha.ws = fake.ws
+    order = lambda: [i["summary"] for i in fake.lists["todo.shopping_list"]]
+    got = svc.move_item("household", "shopping", "eggs", to="top")
+    assert got == {"list": "Shopping list", "moved": "Eggs", "where": "at the top", "open": ["Eggs", "Peas", "Bread"]}
+    assert fake.moves[-1] == {"type": "todo/item/move", "entity_id": "todo.shopping_list", "uid": "uid-Eggs"}
+    assert svc.move_item("household", "shopping", "eggs", after="bread")["open"] == ["Peas", "Bread", "Eggs"]
+    assert fake.moves[-1]["previous_uid"] == "uid-Bread"
+    # before an item: just after whatever is above it in the whole list (here a ticked one)
+    assert svc.move_item("household", "shopping", "eggs", before="bread")["where"] == "before Bread"
+    assert order() == ["Peas", "Lemons", "Eggs", "Bread"]
+    assert svc.move_item("household", "shopping", "peas", to="bottom")["open"] == ["Eggs", "Bread", "Peas"]
+    assert svc.move_item("household", "shopping", "eggs", before="bread")["open"] == ["Eggs", "Bread", "Peas"]
+    for bad, match in (({"item": "lemons", "to": "top"}, "ticked off"), ({"item": "milk", "to": "top"}, "not on the list"),
+                       ({"item": "eggs"}, "Say where"), ({"item": "eggs", "to": "top", "after": "peas"}, "Say where"),
+                       ({"item": "eggs", "to": "middle"}, "top' or 'bottom"), ({"item": "eggs", "after": "eggs"}, "not on the list")):
+        with pytest.raises(hs.Refused, match=match):
+            svc.move_item("household", "shopping", bad["item"], bad.get("to"), bad.get("after"), bad.get("before"))
+    assert svc.move_item("household", "to-do", "shelf", to="top")["where"] == "it is the only item to do"
+    # the tool, offered to the household agent and answered over MCP
+    names = [t["name"] for t in hs.handle_rpc(svc, "household", {"id": 1, "method": "tools/list"})["result"]["tools"]]
+    assert "move_item" in names
+    answer = hs.handle_rpc(svc, "household", {"id": 2, "method": "tools/call", "params": {
+        "name": "move_item", "arguments": {"list": "shopping", "item": "peas", "to": "top"}}})
+    assert json.loads(answer["result"]["content"][0]["text"])["open"] == ["Peas", "Eggs", "Bread"]
+
+
+def test_move_item_on_a_list_that_cannot_be_reordered_or_without_the_websocket():
+    svc, fake = lists_service({"todo.shopping_list": ("Shopping list", [
+        {"summary": "Peas", "status": "needs_action"}, {"summary": "Bread", "status": "needs_action"}])})
+    fake.states = [s if s["entity_id"] != "todo.shopping_list" else
+                   {**s, "attributes": {**s["attributes"], "supported_features": 7}} for s in fake.states]
+    svc.ha.ws = fake.ws
+    with pytest.raises(hs.Refused, match="cannot be put in another order"):
+        svc.move_item("household", "shopping", "bread", to="top")
+    svc, fake = lists_service({"todo.shopping_list": ("Shopping list", [
+        {"summary": "Peas", "status": "needs_action"}, {"summary": "Bread", "status": "needs_action"}])})
+    with pytest.raises(hs.Refused, match="cannot be moved here"):           # no websocket: nothing changed
+        svc.move_item("household", "shopping", "bread", to="top")
+    def broken(url, token, commands):
+        raise ValueError("Home Assistant refused todo/item/move")
+    svc.ha.ws = broken
+    with pytest.raises(hs.Refused, match="did not move it"):
+        svc.move_item("household", "shopping", "bread", to="top")
+    assert [i["summary"] for i in fake.lists["todo.shopping_list"]] == ["Peas", "Bread"]
 
 
 # ── creating lists (admin login, local_todo config flow) ─────────────────────
@@ -834,6 +904,7 @@ def test_the_websocket_reader_against_a_stand_in():
         send({"type": "auth_ok"})
         for result in ([1], big):
             m = recv()
+            seen.append(m)
             send({}, opcode=9)                       # a ping in between
             send({"id": m["id"], "type": "result", "success": True, "result": result})
         # Wait for the reader to hang up before closing: closing with its pong still unread makes the
@@ -846,9 +917,12 @@ def test_the_websocket_reader_against_a_stand_in():
             pass
         c.close()
 
+    seen = []
     t = threading.Thread(target=serve, daemon=True)
     t.start()
-    got = hs.ws_commands(f"http://127.0.0.1:{server.getsockname()[1]}", "t" * 200, ["a/list", "b/list"], timeout=5)
+    move = {"type": "todo/item/move", "entity_id": "todo.x", "uid": "u1"}     # a whole command, not only a type
+    got = hs.ws_commands(f"http://127.0.0.1:{server.getsockname()[1]}", "t" * 200, ["a/list", move], timeout=5)
     assert got == [[1], big]
+    assert seen == [{"id": 1, "type": "a/list"}, {**move, "id": 2}]
     t.join(5)
     server.close()

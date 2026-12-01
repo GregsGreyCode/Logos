@@ -76,7 +76,7 @@ SERVICES = {("light", "turn_on"), ("light", "turn_off"), ("scene", "turn_on"),
             ("todo", "add_item"), ("todo", "update_item"), ("todo", "remove_item")}
 MAX_ITEMS = 30                  # items in one call
 TITLE_MAX = 60                  # the Home Assistant app cuts longer titles in the list; the rest goes in details
-SET_DUE_DATE, SET_DESCRIPTION = 16, 64   # Home Assistant TodoListEntityFeature bits
+MOVE_ITEM, SET_DUE_DATE, SET_DESCRIPTION = 8, 16, 64   # Home Assistant TodoListEntityFeature bits
 #: Never, whatever the definition says: these need a confirmation step first.
 NEVER = ("lock", "alarm_control_panel", "climate", "cover", "camera", "siren", "valve", "water_heater")
 MAX_TARGETS = 40
@@ -110,9 +110,10 @@ def norm(text: Any) -> str:
 
 # ── Home Assistant ───────────────────────────────────────────────────────────
 
-def ws_commands(url: str, token: str, types: List[str], timeout: float = 10.0) -> List[Any]:
-    """The results of read commands on Home Assistant's websocket API (this image has no websocket
-    library). Raises OSError or ValueError when they cannot be had."""
+def ws_commands(url: str, token: str, types: List[Any], timeout: float = 10.0) -> List[Any]:
+    """The results of commands on Home Assistant's websocket API (this image has no websocket
+    library): each a type ("config/area_registry/list") or a whole command ({"type", ...}). Raises
+    OSError or ValueError when they cannot be had."""
     u = urllib.parse.urlsplit(url)
     secure = u.scheme == "https"
     port = u.port or (443 if secure else 80)
@@ -171,7 +172,9 @@ def ws_commands(url: str, token: str, types: List[str], timeout: float = 10.0) -
             raise OSError("Home Assistant refused the websocket login")
         results = []
         for i, kind in enumerate(types, 1):
-            frame(1, json.dumps({"id": i, "type": kind}).encode())
+            command = dict(kind) if isinstance(kind, dict) else {"type": kind}
+            kind = command["type"]
+            frame(1, json.dumps({**command, "id": i}).encode())
             reply = message()
             while reply.get("id") != i:
                 reply = message()
@@ -257,6 +260,21 @@ class HomeAssistant:
             raise Refused("That is not a list.")
         got = self._call("POST", "/api/services/todo/get_items?return_response", {"entity_id": entity_id}) or {}
         return list((((got.get("service_response") or {}).get(entity_id)) or {}).get("items") or [])
+
+    def todo_move(self, entity_id: str, uid: str, previous_uid: Optional[str]) -> None:
+        """Move one item to just after ``previous_uid`` (None: to the top). Home Assistant has this on its
+        websocket only (todo/item/move), not as a service."""
+        if not entity_id.startswith("todo."):
+            raise Refused("That is not a list.")
+        if self.ws is None:
+            raise Refused("Items on the shared lists cannot be moved here.")
+        command = {"type": "todo/item/move", "entity_id": entity_id, "uid": uid}
+        if previous_uid:
+            command["previous_uid"] = previous_uid
+        try:
+            self.ws(self.url, self.token, [command])
+        except (OSError, ValueError) as e:
+            raise Refused(f"Home Assistant did not move it ({e}), so nothing was changed.")
 
 
 class ListMaker:
@@ -1169,6 +1187,76 @@ class Service:
         self.log(f"{agent} change_item personal")
         return {"list": l["name"], "changed": it["text"]}
 
+    # ── the order of the items (Béré, 1 Dec: "drag or otherwise change the order of items in any list") ──
+
+    @staticmethod
+    def _open_one(order: List[str], open_: List[str], item: Any) -> str:
+        try:
+            return Service._pick(open_, [item])[0]
+        except Refused:
+            if order and any(t in order and t not in open_ for t in Service._pick(order, [item])):
+                raise Refused(f"'{item}' is ticked off; only items still to do can be moved.")
+            raise
+
+    @staticmethod
+    def _after_what(order: List[str], open_: List[str], moving: str, to: Any, after: Any,
+                    before: Any) -> Tuple[Optional[str], str]:
+        """Where ``moving`` goes: ``(the item it goes just after, or None for the very top; in words)``.
+        ``order`` is every item on the list now, ``open_`` the ones not ticked, both by title. Only the
+        open items count: "top" is above the first open one, "bottom" under the last."""
+        given = [k for k, v in (("to", to), ("after", after), ("before", before)) if v not in (None, "")]
+        if len(given) != 1:
+            raise Refused("Say where it goes: to 'top' or 'bottom', or after or before another item (one of them).")
+        if given == ["to"] and str(to).strip().lower() not in ("top", "bottom"):
+            raise Refused("to is 'top' or 'bottom'.")
+        rest = [t for t in open_ if t != moving]
+        if not rest:
+            return None, "it is the only item to do"
+        if given == ["to"] and str(to).strip().lower() == "bottom":
+            return rest[-1], "at the bottom"
+        if given == ["after"]:
+            anchor = Service._pick(rest, [after])[0]
+            return anchor, f"after {anchor}"
+        anchor = rest[0] if given == ["to"] else Service._pick(rest, [before])[0]
+        full = [t for t in order if t != moving]
+        at = full.index(anchor)
+        return (full[at - 1] if at else None), ("at the top" if given == ["to"] else f"before {anchor}")
+
+    def move_item(self, agent: str, list_name: str, item: Any, to: Any = None, after: Any = None,
+                  before: Any = None, shared: Optional[bool] = None) -> Dict[str, Any]:
+        """Put an item still to do somewhere else in its list: top, bottom, or after or before another."""
+        self._need(agent, "todo")
+        with self._lists_lock:
+            kind, where, which = self._find(agent, list_name, shared)
+            if kind == "personal":
+                items = which.setdefault("items", [])
+                order = [str(i.get("text") or "") for i in items]
+                open_ = [str(i.get("text") or "") for i in items if not i.get("done")]
+                name = self._open_one(order, open_, item)
+                prev, words = self._after_what(order, open_, name, to, after, before)
+                it = next(i for i in items if i.get("text") == name)
+                items.remove(it)
+                items.insert(next(n for n, i in enumerate(items) if i.get("text") == prev) + 1 if prev else 0, it)
+                self.personal.save(self._person(agent), where)
+                self.log(f"{agent} move_item personal")
+                return {"list": which["name"], "moved": name, "where": words,
+                        "open": [str(i.get("text") or "") for i in items if not i.get("done")]}
+            h, eid = where, which
+            if not self._features(h, eid) & MOVE_ITEM:
+                raise Refused("This list cannot be put in another order.")
+            got = self.ha.todo_items(eid)
+            order = [str(i.get("summary") or "") for i in got]
+            open_ = [str(i.get("summary") or "") for i in got if i.get("status") != "completed"]
+            name = self._open_one(order, open_, item)
+            prev, words = self._after_what(order, open_, name, to, after, before)
+            uid = {str(i.get("summary") or ""): str(i.get("uid") or "") for i in got}
+            if not uid.get(name) or (prev and not uid.get(prev)):
+                raise Refused("Home Assistant did not say which item is which, so nothing was moved.")
+            self.ha.todo_move(eid, uid[name], uid[prev] if prev else None)
+            self.log(f"{agent} move_item {eid}")
+            now = [str(i.get("summary") or "") for i in self.ha.todo_items(eid) if i.get("status") != "completed"]
+            return {"list": h.name(h.lists[eid]), "moved": name, "where": words, "open": now}
+
     def tick_items(self, agent: str, list_name: str, items: Any, shared: Optional[bool] = None) -> Dict[str, Any]:
         self._need(agent, "todo")
         with self._lists_lock:
@@ -1363,6 +1451,16 @@ TOOLS = [
          "details": {"type": "string"},
          "due": {"type": "string", "description": "YYYY-MM-DD, or '' to clear."}},
          "required": ["item"]}},
+    {"name": "move_item",
+     "description": ("Put an item somewhere else in a shared list's order: to the top or the bottom, or just "
+                     "after or before another item. Only items still to do. Give one of to, after, before."),
+     "inputSchema": {"type": "object", "properties": {
+         "list": {"type": "string"},
+         "item": {"type": "string", "description": "The item to move, as it is on the list."},
+         "to": {"type": "string", "enum": ["top", "bottom"]},
+         "after": {"type": "string", "description": "The item it goes just after."},
+         "before": {"type": "string", "description": "The item it goes just before."}},
+         "required": ["item"]}},
     {"name": "tick_items",
      "description": "Tick items off a shared list (bought, or done). They stay on it as done until removed.",
      "inputSchema": {"type": "object", "properties": {
@@ -1376,7 +1474,7 @@ TOOLS = [
          "items": {"type": "array", "items": {"type": "string"}}},
          "required": ["items"]}},
 ]
-LIST_TOOLS = {"list_items", "add_items", "change_item", "tick_items", "remove_items", "create_list"}
+LIST_TOOLS = {"list_items", "add_items", "change_item", "move_item", "tick_items", "remove_items", "create_list"}
 
 # A person's own agent sees the same list tools, told about their personal lists too (Greg, 28 Nov),
 # with a `shared` choice for when a name is both kinds, and two more tools.
@@ -1390,6 +1488,8 @@ PERSONAL_DESCRIPTIONS = {
                     "you pass shared: true, which makes a shared list in Home Assistant that both see. If a "
                     "list with that name exists, you get that one back instead. Then add the items with add_items."),
     "change_item": "Rename an item on a list, or set its details or due date ('' clears them).",
+    "move_item": ("Put an item somewhere else in a list's order, shared or personal: to the top or the bottom, "
+                  "or just after or before another item. Only items still to do. Give one of to, after, before."),
     "tick_items": "Tick items off a list (bought, or done). They stay on it as done until removed.",
     "remove_items": "Take items off a list altogether (added by mistake, no longer wanted).",
 }
@@ -1467,6 +1567,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "create_list": lambda: svc.create_list(agent, args.get("name"), shared),
             "change_item": lambda: svc.change_item(agent, args.get("list") or "", args.get("item"),
                                                    args.get("new_title"), args.get("details"), args.get("due"), shared),
+            "move_item": lambda: svc.move_item(agent, args.get("list") or "", args.get("item"), args.get("to"),
+                                               args.get("after"), args.get("before"), shared),
             "tick_items": lambda: svc.tick_items(agent, args.get("list") or "", args.get("items"), shared),
             "remove_items": lambda: svc.remove_items(agent, args.get("list") or "", args.get("items"), shared),
             "move_list": lambda: svc.move_list(agent, args.get("name") or args.get("list"), args.get("to")),

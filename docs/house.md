@@ -58,6 +58,7 @@ house:
 | `add_items` | Put items on a list; one already there is not added twice, a ticked one goes back on. An item is a short title, or `{item, details, due}` |
 | `create_list` | Make a new shared list (a Local To-do list), when a person asks; a name that exists gives that list back. Needs the optional admin login, see [Creating lists](#creating-lists) |
 | `change_item` | Rename an item, or set its details or due date |
+| `move_item` | Put an item still to do somewhere else in the list's order: `to` top or bottom, or `after` / `before` another item (Home Assistant's `todo/item/move`, on its websocket; the list must support moving items, as Local To-do does) |
 | `tick_items` | Tick items off (bought, done) |
 | `remove_items` | Take items off a list altogether |
 
@@ -282,7 +283,7 @@ shared. The person comes only from that config, never from anything the agent se
 | Tool | What it does with personal lists |
 | --- | --- |
 | `list_items(list?, done?, shared?)` | No name: every shared list and every personal one, each marked `kind: "shared"` or `"personal"`. With a name, that list, found across both kinds. |
-| `add_items`, `tick_items`, `remove_items`, `change_item` | Find the list by name across both kinds. When a shared and a personal list have the same name the tool asks which: `shared: true` or `false`, or "my ..." for the personal one. |
+| `add_items`, `tick_items`, `remove_items`, `change_item`, `move_item` | Find the list by name across both kinds. When a shared and a personal list have the same name the tool asks which: `shared: true` or `false`, or "my ..." for the personal one. |
 | `create_list(name, shared?)` | Personal by default for a person's agent; `shared: true` makes a Home Assistant list as before. The household agent makes shared lists only. |
 | `move_list(name, to)` | `to: "shared"`: a new Home Assistant list (as `create_list`, so it needs the admin login), the open items copied, then the personal list removed; ticked items are left out. `to: "personal"`: every item copied into a personal list, then the Home Assistant list removed (below). |
 | `delete_list(name)` | Deletes a personal list with everything on it. Shared lists are never deleted here. |
