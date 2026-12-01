@@ -278,3 +278,37 @@ def test_told_to_go_away_or_followed_up_too_long_the_speaker_waits_for_its_name(
     assert vc.keep_listening("tomorrow", "Morning or evening?", followups=1)
     assert not vc.keep_listening("Do you see me now?", "Could you clarify?", followups=2)
     assert vc.keep_listening("Talk to me about the bins", "Which bins?")   # "talk" alone is not a dismissal
+
+
+def test_speech_without_the_wake_word_is_answered_only_as_the_follow_up_asked_for(home, monkeypatch):
+    """Greg, 1 Dec: Home Assistant kept listening after an empty hearing and, seven minutes on, answered the TV."""
+    from gateway import wake_host
+    links = FakeLinks(FakeClient([ev("run_completed", "Which room?")]))
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(vc.time, "monotonic", lambda: clock["t"])
+    woke = {"at": None}
+    monkeypatch.setattr(wake_host, "in_use", lambda env=None: True)
+    monkeypatch.setattr(wake_host, "woken_since", lambda t: woke["at"] is not None and woke["at"] >= t)
+    monkeypatch.setattr(wake_host, "agent_for", lambda cid="", env=None, now=None: None)
+    auth = {"Authorization": f"Bearer {vc.token()}"}
+
+    async def run():
+        a = web.Application()
+        a["agent_links"] = links
+        vc.register(a)
+        async with TestClient(TestServer(a)) as client:
+            async def say(text, woken=False, after=0.0):
+                clock["t"] += after
+                woke["at"] = vc.time.time() + 5 if woken else None   # handed out during this request
+                r = await client.post(vc.PATH, json={"text": text, "device_id": "pe1"}, headers=auth)
+                return await r.json()
+            out = [await say("turn the lights on", woken=True)]
+            out.append(await say("kitchen", after=8))                # the follow-up it asked for
+            out.append(await say("and then the hall", after=8))      # a second one
+            out.append(await say("and the lounge", after=8))         # a third: the speaker waits for its name
+            out.append(await say("Hi, I'm on the telly", after=420)) # seven minutes on, no wake word
+            out.append(await say("lights on", woken=True, after=5))  # called by name again
+            return out
+    out = asyncio.run(run())
+    assert [bool(o["speech"]) for o in out] == [True, True, True, False, False, True]
+    assert out[3]["continue"] is False and out[4]["continue"] is False and out[5]["continue"] is True

@@ -256,8 +256,9 @@ DISMISSALS = re.compile(r"\b(shut up|be quiet|keep quiet|quiet now|stop (talking
                         r"(i|we) didn'?t (ask|call|talk to) you|not (talking|speaking) to you|tais[- ]toi|taisez[- ]vous|chut)\b", re.I)
 #: Follow-ups heard in a row without the wake word: after this many the speaker waits for its name again.
 MAX_FOLLOWUPS = 2
-#: A turn this long after the last one starts a new conversation even without a fresh wake word.
-CHAIN_GAP_S = 120.0
+#: A follow-up without the wake word is answered only this soon after the last answer (its speaking, Home
+#: Assistant listening again and the person answering fit well inside it).
+FOLLOW_WINDOW_S = 30.0
 
 
 def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
@@ -384,11 +385,20 @@ async def handle_converse(request: "Any") -> "Any":
     agent = woken or os.environ.get("LOGOS_VOICE_AGENT") or DEFAULT_AGENT
     session_id = session_for(agent, device)
     started = time.monotonic()
-    # Follow-ups in a row on this speaker without its wake word: a fresh one (or a long pause) starts over.
+    # Follow-ups in a row on this speaker without its wake word: a fresh one starts over. Where the speaker wakes
+    # to the agents' names, a turn without one is answered only as the follow-up the last answer asked for: soon
+    # after it, and not past MAX_FOLLOWUPS. Anything else is speech the mic caught while Home Assistant kept
+    # listening (Greg, 1 Dec: after an empty hearing it listens again, and seven minutes on it heard the TV): no
+    # answer, the mic closed, nothing posted.
     chains = request.app.setdefault("voice_chain", {})
-    count, last = chains.get(device, (0, 0.0))
-    followups = 0 if wake_host.woken_since(asked_at) or started - last > CHAIN_GAP_S else count + 1
-    chains[device] = (followups, started)
+    count, answered = chains.get(device, (0, -1e9))
+    fresh = wake_host.woken_since(asked_at)
+    followups = 0 if fresh else count + 1
+    if not fresh and wake_host.in_use() and (started - answered > FOLLOW_WINDOW_S or followups > MAX_FOLLOWUPS):
+        logger.info("voice: %s: speech without the wake word %.0fs after the last answer: not answered", device[:12],
+                    started - answered)
+        return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
+                                  "agent": agent, "continue": False})
 
     stats: Stats = request.app["voice_stats"]
     measured: dict = {}
@@ -413,6 +423,7 @@ async def handle_converse(request: "Any") -> "Any":
         if measured:
             stats.observe(agent, measured["model"], measured["turn"], outcome, time.monotonic() - started)
         logger.info("voice: %s via %s: %s in %.1fs (%s)", agent, device[:12], outcome, time.monotonic() - started, lang)
+        chains[device] = (followups, time.monotonic())          # when this answer was given: the follow-up window
         return web.json_response({"speech": speech, "conversation_id": session_id, "agent": agent,
                                   "continue": outcome == "ok" and keep_listening(text, said, followups)})
 
