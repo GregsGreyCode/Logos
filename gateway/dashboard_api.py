@@ -2385,6 +2385,69 @@ async def handle_calendar_change(request: web.Request) -> web.Response:
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 
+def _energy_status(out: Dict[str, Any]) -> int:
+    err = out.get("error")
+    return 200 if not err else 403 if err == "no_calendar" else 400 if err in ("refused", "bad_month", "bad_request") else 503
+
+
+async def handle_calendar_energy(request: web.Request) -> web.Response:
+    """F52 Energy budget, always with the person's own keys (the calendar service checks again):
+    GET /api/v2/calendar/energy?month=YYYY-MM — their load a week, for the Calendar screen's load bars;
+    POST /api/v2/calendar/energy/check {calendar, start, end, energy, who, id?} — what a change would break, saving
+    nothing (the form's warning before saving); POST /api/v2/calendar/energy/rest {start, end} — keep days free."""
+    from gateway import home
+    user = _user(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "calendar_unavailable"}, status=503)
+    if request.method == "GET":
+        out = await asyncio.to_thread(home.energy_month, runtime, user["username"], request.query.get("month", ""))
+        return web.json_response(out, status=_energy_status(out))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    what = request.match_info.get("what")
+    if what == "check":
+        try:
+            args = home.energy_check_args(body)
+        except ValueError as e:
+            return web.json_response({"error": "refused", "message": str(e)}, status=400)
+        out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "energy_check", args)
+    elif what == "rest":
+        args = {k: str(body[k])[:10] for k in ("start", "end") if body.get(k)}
+        out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "protect_rest", args)
+        request.app.setdefault("calendar_cache", {}).clear()
+    else:
+        return web.json_response({"error": "not_found"}, status=404)
+    return web.json_response(out, status=_energy_status(out))
+
+
+async def handle_my_energy(request: web.Request) -> web.Response:
+    """GET /api/v2/me/energy — your energy budget's rules (Settings › Calendar), the defaults, and any suggestion from
+    your agent. PUT {settings?, suggestion?: "use" | "dismiss"} — only you change them, with your own key."""
+    from gateway import home
+    user = _user(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "calendar_unavailable"}, status=503)
+    if request.method == "GET":
+        out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "energy_settings", {})
+        return web.json_response(out, status=_energy_status(out))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or not ({"settings", "suggestion"} & set(body)) or \
+            body.get("suggestion") not in (None, "use", "dismiss") or not isinstance(body.get("settings", {}), dict):
+        return web.json_response({"error": "bad_request", "message": "Send {settings} or {suggestion: use|dismiss}."}, status=400)
+    args = {k: body[k] for k in ("settings", "suggestion") if body.get(k) is not None}
+    out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "set_energy", args)
+    request.app.setdefault("calendar_cache", {}).clear()
+    return web.json_response(out, status=_energy_status(out))
+
+
 async def handle_calendar_drafts(request: web.Request) -> web.Response:
     """GET /api/v2/calendar/drafts — draft events waiting for you (C6), those added on their own this week, and the
     senders you trust. POST /api/v2/calendar/drafts/{id}/{accept|discard|undo} {calendar?}, and
@@ -2606,6 +2669,8 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/calendar/drafts", handle_calendar_drafts)
     app.router.add_post("/api/v2/calendar/drafts/{id}/{action}", require_csrf(handle_calendar_drafts))
     app.router.add_post("/api/v2/calendar/senders/forget", require_csrf(handle_calendar_drafts))
+    app.router.add_get("/api/v2/calendar/energy", handle_calendar_energy)                # F52
+    app.router.add_post("/api/v2/calendar/energy/{what}", require_csrf(handle_calendar_energy))
     app.router.add_post("/api/v2/calendar/{action}", require_csrf(handle_calendar_change))
     app.router.add_get("/api/v2/home/lights", handle_home_lights)
     app.router.add_post("/api/v2/home/lights", require_csrf(handle_home_lights))
@@ -2635,6 +2700,8 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/me", handle_me)
     app.router.add_put("/api/v2/me/look", require_csrf(handle_set_look))
     app.router.add_put("/api/v2/me/prefs", require_csrf(handle_set_prefs))
+    app.router.add_get("/api/v2/me/energy", handle_my_energy)                            # F52
+    app.router.add_put("/api/v2/me/energy", require_csrf(handle_my_energy))
     app.router.add_put("/api/v2/agents/{name}/colour", require_csrf(handle_agent_colour))
     app.router.add_get("/api/v2/agents", handle_agents)
     app.router.add_get("/api/v2/agents/{name}/conversations", handle_conversations)

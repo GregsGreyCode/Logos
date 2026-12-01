@@ -583,3 +583,46 @@ def test_drafts_on_the_calendar_screen_always_use_your_own_editor_key(monkeypatc
                     ("tok-edit", "undo_draft", {"id": "d1"}), ("tok-edit", "forget_sender", {"address": "a@x.example"})]
     assert home.drafts(object(), "greg", post=post) == {"error": "no_calendar"}
     assert home.draft_action(object(), "bere", "delete_all", "x", post=post)["error"] == "refused"
+
+
+
+# ── F52 Energy budget ──
+
+class _EnergyHost(_CalHost):
+    def reader_token(self, name, kind=""):
+        return {"edit:": "tok-editor", "": "tok-reader"}[kind] if name == "alex" else ""
+
+
+def test_energy_goes_with_the_persons_own_keys(monkeypatch):
+    from gateway import calendar_host
+    monkeypatch.setattr(calendar_host, "CalendarHost", _EnergyHost)
+    seen = []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        seen.append((token, req["params"]["name"], req["params"]["arguments"]))
+        if req["params"]["name"] == "set_energy":
+            return {"result": {"isError": True, "content": [{"type": "text", "text": "Not done: rule 'week': n is a whole number from 1 to 14."}]}}
+        return tool({"people": [{"key": "alex", "on": True, "weeks": [{"from": "2026-11-30", "outings": 3, "budget": 3}],
+                                 "months": [], "over": [], "rules": {"week": 3}}]})
+
+    got = home.energy_month(object(), "alex", "2026-12", post=post)
+    assert seen[-1] == ("tok-editor", "energy_load", {"start": "2026-12-01", "period": "month", "person": "alex"})
+    assert got["on"] and got["weeks"][0]["outings"] == 3 and got["rules"] == {"week": 3}
+    assert home.energy_month(object(), "alex", "2026-13", post=post) == {"error": "bad_month"}
+    assert home.energy_call(object(), "nobody", "energy_settings", {}, post=post)["error"] == "no_calendar"
+    refused = home.energy_call(object(), "alex", "set_energy", {"settings": {"rules": {"week": {"n": 99}}}}, post=post)
+    assert refused == {"error": "refused", "message": "rule 'week': n is a whole number from 1 to 14."}
+
+
+def test_energy_fields_in_a_change_are_checked():
+    args = home.change_args("add", {"calendar": "household", "title": "Dinner", "start": "2026-12-08 19:00",
+                                    "energy": "heavy", "who": ["alex"]})
+    assert args["energy"] == "heavy" and args["who"] == ["alex"]
+    assert home.change_args("update", {"id": "household/a.ics", "who": []})["who"] == []
+    for bad in ({"energy": "exhausting"}, {"who": "alex"}, {"who": ["Alex's"]}):
+        with pytest.raises(ValueError):
+            home.change_args("add", {"calendar": "personal", "title": "x", "start": "2026-12-08", **bad})
+    check = home.energy_check_args({"calendar": "personal", "start": "2026-12-08 19:00", "energy": "light", "id": "personal/a.ics",
+                                    "title": "", "notes": "secret"})
+    assert check == {"calendar": "personal", "start": "2026-12-08 19:00", "energy": "light", "id": "personal/a.ics"}

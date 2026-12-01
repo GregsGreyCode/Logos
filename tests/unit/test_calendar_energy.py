@@ -1,0 +1,382 @@
+"""F52 Energy budget: a calendar that protects your energy (gateway/calendar_service.py).
+
+Alex and Sam share a household; Zed lives in another one. December 2026 starts on a Tuesday: the week of 7 to 13
+December runs Monday to Sunday, its weekend is Saturday 12 and Sunday 13.
+"""
+import datetime as dt
+import json
+
+import pytest
+
+pytest.importorskip("vobject")
+
+from tests.unit.test_calendar_service import FakeDAV, cs     # noqa: E402  (the service, loaded from its file)
+
+NOW = dt.datetime(2026, 12, 1, 9, 0, tzinfo=dt.timezone.utc)   # Tuesday 1 December
+D = dt.date
+
+
+def people():
+    return {"alex": {"label": "Alex", "timezone": "Europe/London", "own": "/alex/personal/",
+                     "shared": ["/household/calendar/", "/household/other/"]},
+            "sam": {"label": "Sam", "timezone": "Europe/London", "own": "/sam/personal/",
+                    "shared": ["/household/calendar/", "/household/other/"]},
+            "zed": {"label": "Zed", "timezone": "Europe/London", "own": "/zed/personal/",
+                    "shared": ["/household-b/calendar/", "/household-b/other/"]}}
+
+
+def agents():
+    mine = lambda p: {"path": f"/{p}/personal/", "label": p.capitalize()}
+    shared = {"household": {"path": "/household/calendar/", "label": "Household"},
+              "other": {"path": "/household/other/", "label": "Other"}}
+    return {
+        "alex": {"token": "ta", "timezone": "Europe/London", "person": "alex",
+                 "full": {"personal": mine("alex"), **shared}, "read": {"sam": mine("sam")}, "busy": {}},
+        "sam": {"token": "ts", "timezone": "Europe/London", "person": "sam",
+                "full": {"personal": mine("sam"), **shared}, "read": {"alex": mine("alex")}, "busy": {}},
+        "household": {"token": "th", "timezone": "Europe/London", "full": dict(shared),
+                      "busy": {"alex": {"paths": ["/alex/personal/"], "label": "Alex"},
+                               "sam": {"paths": ["/sam/personal/"], "label": "Sam"}}},
+        "edit:alex": {"token": "ea", "timezone": "Europe/London", "person": "alex", "editor": True,
+                      "full": {"personal": mine("alex"), **shared, "sam": mine("sam")}, "read": {}, "busy": {}},
+        "edit:sam": {"token": "es", "timezone": "Europe/London", "person": "sam", "editor": True,
+                     "full": {"personal": mine("sam"), **shared, "alex": mine("alex")}, "read": {}, "busy": {}},
+        "person:alex": {"token": "ra", "timezone": "Europe/London", "read_only": True,
+                        "full": {"personal": mine("alex"), **shared, "sam": mine("sam")}, "read": {}, "busy": {}},
+        "zed": {"token": "tz", "timezone": "Europe/London", "person": "zed",
+                "full": {"personal": mine("zed"), "household": {"path": "/household-b/calendar/", "label": "Household"}},
+                "read": {}, "busy": {}},
+    }
+
+
+@pytest.fixture
+def svc():
+    dav = FakeDAV()
+    dav.cals = {p: {} for p in ("/alex/personal/", "/sam/personal/", "/zed/personal/", "/household/calendar/",
+                                "/household/other/", "/household-b/calendar/", "/household-b/other/")}
+    return cs.Service(dav, agents(), log=lambda m: None, clock=lambda: NOW, people=people())
+
+
+def turn_on(svc, who="alex", **rules):
+    svc.set_energy(f"edit:{who}" if f"edit:{who}" in svc.agents else who,
+                   {"on": True, "rules": {k: ({"n": v} if isinstance(v, int) else v) for k, v in rules.items()}})
+
+
+def out_ev(day, frm="19:00", to="22:00", tag="normal", tz=cs.ZoneInfo("Europe/London")):
+    return {"start": dt.datetime.combine(day, dt.time.fromisoformat(frm), tz),
+            "end": dt.datetime.combine(day, dt.time.fromisoformat(to), tz), "all_day": False, "energy": tag}
+
+
+RULES = cs.energy_defaults()["rules"]
+LON = cs.ZoneInfo("Europe/London")
+LO, HI = D(2026, 11, 23), D(2027, 1, 10)
+
+
+def outs(*days, tag="normal", **kw):
+    return [cs.outing(out_ev(d, tag=tag, **kw), LON, RULES) for d in days]
+
+
+def rules_of(found):
+    return sorted(b["rule"] for b in found)
+
+
+# ── the rules, one at a time ────────────────────────────────────────────────────────────────────────────────────
+
+def only(rule, **n):
+    r = {k: {"on": k == rule or k == "heavy", "n": v["n"]} for k, v in RULES.items()}
+    if n:
+        r[rule]["n"] = n["n"]
+    return r
+
+
+def test_outings_a_week():
+    found = cs.assess(only("week"), outs(D(2026, 12, 7), D(2026, 12, 9), D(2026, 12, 11)), LO, HI)
+    assert found == []                                                  # 3 of 3: full, not over
+    found = cs.assess(only("week"), outs(D(2026, 12, 7), D(2026, 12, 9), D(2026, 12, 11), D(2026, 12, 13)), LO, HI)
+    assert rules_of(found) == ["week"] and found[0]["total"] == 4
+    assert cs.breach_words(found[0]) == "4 this week (7–13 Dec), your budget is 3"
+    assert cs.breach_words(found[0], own=False) == "4 this week (7–13 Dec), budget 3"
+
+
+def test_heavy_counts_double_and_light_half():
+    big = cs.outing(out_ev(D(2026, 12, 12), "12:00", "23:00", "heavy"), LON, RULES)
+    found = cs.assess(only("week"), outs(D(2026, 12, 7), D(2026, 12, 9)) + [big], LO, HI)
+    assert found[0]["total"] == 4                                        # 1 + 1 + 2
+    light = outs(D(2026, 12, 8), D(2026, 12, 10), tag="light")
+    assert cs.assess(only("week"), outs(D(2026, 12, 7), D(2026, 12, 9)) + light, LO, HI) == []   # 3: within
+    found = cs.assess(only("week"), outs(D(2026, 12, 7), D(2026, 12, 9), D(2026, 12, 11)) + light[:1], LO, HI)
+    assert cs.breach_words(found[0]).startswith("3½ this week")
+    r = {**only("week"), "heavy": {"on": False, "n": 2}}                 # switched off: a big event counts 1
+    assert cs.assess(r, outs(D(2026, 12, 7), D(2026, 12, 9)) + [cs.outing(out_ev(D(2026, 12, 12), tag="heavy"), LON, r)], LO, HI) == []
+
+
+def test_days_in_a_row():
+    found = cs.assess(only("row"), outs(D(2026, 12, 10), D(2026, 12, 11), D(2026, 12, 12)), LO, HI)
+    assert rules_of(found) == ["row"]
+    assert cs.breach_words(found[0]) == "3 days out in a row, Thu–Sat"
+    assert cs.assess(only("row"), outs(D(2026, 12, 10), D(2026, 12, 11), D(2026, 12, 13)), LO, HI) == []
+
+
+def test_a_trip_over_several_days_is_days_out_but_one_outing():
+    trip = cs.outing({"start": D(2026, 12, 9), "end": D(2026, 12, 12), "all_day": True, "energy": "heavy"}, LON, RULES)
+    assert trip["days"] == [D(2026, 12, 9), D(2026, 12, 10), D(2026, 12, 11)] and trip["weight"] == 2
+    found = cs.assess(only("row"), [trip], LO, HI)
+    assert cs.breach_words(found[0]) == "3 days out in a row, Wed–Fri"
+    assert cs.assess(only("week"), [trip], LO, HI) == []                 # one trip counts 2, not 2 a day
+
+
+def test_free_weekday_evenings():
+    found = cs.assess(only("evenings"), outs(D(2026, 12, 7), D(2026, 12, 8), D(2026, 12, 9), D(2026, 12, 10)), LO, HI)
+    assert rules_of(found) == ["evenings"]
+    assert cs.breach_words(found[0]) == "only 1 weekday evening free in the week of 7–13 Dec, you keep 2"
+    lunches = outs(D(2026, 12, 7), D(2026, 12, 8), D(2026, 12, 9), D(2026, 12, 10), frm="12:00", to="13:00")
+    assert cs.assess(only("evenings"), lunches, LO, HI) == []            # a lunch out leaves the evening free
+
+
+def test_one_day_of_each_weekend_free():
+    found = cs.assess(only("weekend"), outs(D(2026, 12, 12), D(2026, 12, 13)), LO, HI)
+    assert rules_of(found) == ["weekend"]
+    assert cs.breach_words(found[0]) == "out both days of the weekend 12–13 Dec"
+    assert cs.assess(only("weekend"), outs(D(2026, 12, 12)), LO, HI) == []
+
+
+def test_a_quiet_weekend_a_month():
+    lo, hi = D(2026, 11, 23), D(2027, 1, 10)
+    busy = outs(D(2026, 12, 5), D(2026, 12, 12), D(2026, 12, 19), D(2026, 12, 26))
+    assert cs.assess(only("quiet"), busy[:3], lo, hi) == []             # 26–27 is still quiet
+    found = cs.assess(only("quiet"), busy, lo, hi)
+    assert rules_of(found) == ["quiet"] and cs.breach_words(found[0]) == "no quiet weekend left in December"
+    m = cs.month_quiet(RULES, busy[:3], D(2026, 12, 1), D(2026, 12, 1))
+    assert m["free_weekends"] == ["2026-12-26"] and m["suggest"] == "2026-12-26" and not m["short"]
+
+
+def test_recovery_after_a_big_event():
+    r = only("recovery")
+    big = cs.outing(out_ev(D(2026, 12, 12), "12:00", "23:00", "heavy"), LON, r)
+    found = cs.assess(r, [big] + outs(D(2026, 12, 13)), LO, HI)
+    assert rules_of(found) == ["recovery"]
+    assert cs.breach_words(found[0]) == "out on Sun 13 Dec, too soon after a big event (Sat 12)"
+    assert cs.assess(r, [big] + outs(D(2026, 12, 14)), LO, HI) == []
+
+
+def test_a_rest_day_kept_free():
+    rest = cs.outing({"start": D(2026, 12, 12), "end": D(2026, 12, 14), "all_day": True, "energy": "rest"}, LON, RULES)
+    assert rest["weight"] == 0 and rest["tag"] == "rest"
+    off = {k: {"on": False, "n": v["n"]} for k, v in RULES.items()}     # kept free even with every rule off
+    found = cs.assess(off, [rest] + outs(D(2026, 12, 13)), LO, HI)
+    assert [cs.breach_words(b) for b in found] == ["Sun 13 Dec is a rest day you kept free"]
+
+
+def test_what_counts_and_what_is_guessed():
+    assert cs.classify({"start": NOW, "end": NOW, "all_day": False}) == ("normal", True)     # untagged timed: a guess
+    assert cs.classify({"all_day": True, "start": D(2026, 12, 1), "end": D(2026, 12, 2)}) == ("", False)
+    assert cs.classify({"all_day": False, "transparent": True}) == ("", False)
+    assert cs.classify({"all_day": False, "energy": "home"}) == ("home", False)
+    assert cs.classify({"all_day": True, "energy": "heavy"}) == ("heavy", False)
+    assert cs.classify({"all_day": False, "cancelled": True, "energy": "heavy"}) == ("", False)
+    assert cs.outing({"start": NOW, "end": NOW + dt.timedelta(hours=1), "all_day": False, "energy": "home"}, LON, RULES) is None
+
+
+def test_settings_are_checked():
+    s = cs.clean_energy({"on": True, "rules": {"week": {"n": 2}, "row": {"on": False}}})
+    assert s["on"] and s["rules"]["week"] == {"on": True, "n": 2} and s["rules"]["row"]["on"] is False
+    assert s["rules"]["evenings"] == {"on": True, "n": 2}                # the rest from the defaults
+    for bad in ({"on": "yes"}, {"rules": {"week": {"n": 0}}}, {"rules": {"week": {"n": 99}}}, {"rules": {"nope": {}}},
+                {"rules": {"week": {"n": True}}}, [], {"rules": []}):
+        with pytest.raises(cs.Refused):
+            cs.clean_energy(bad)
+    assert cs.energy_defaults()["on"] is False                          # off until the person switches it on
+
+
+# ── through the service ─────────────────────────────────────────────────────────────────────────────────────────
+
+def test_off_by_default_nothing_is_said(svc):
+    for d in (10, 11, 12):
+        out = svc.add_event("alex", "personal", "Out", f"2026-12-{d:02d} 19:00", energy="normal")
+    assert "energy_warning" not in out
+    assert svc.energy_load("alex", "2026-12-10")["people"][0] == {"person": "Alex", "key": "alex", "on": False}
+
+
+def test_add_still_saves_and_says_the_warning(svc):
+    turn_on(svc)
+    for d, title in ((7, "Work drinks"), (10, "Cinema"), (11, "Dinner")):
+        assert "energy_warning" not in svc.add_event("alex", "personal", title, f"2026-12-{d:02d} 19:00", energy="normal")
+    out = svc.add_event("alex", "personal", "Party", "2026-12-12 20:00", energy="normal")
+    assert out["added"]["energy"] == "normal"
+    assert out["energy_warning"] == "4 this week (7–13 Dec), your budget is 3; 3 days out in a row, Thu–Sat"
+    assert "offer another date" in out["energy_note"] and "They decide" in out["energy_note"]
+    assert len(svc.list_events("alex", "2026-12-12")["events"]) == 1     # saved all the same
+
+
+def test_the_tag_lives_in_the_event_and_can_be_corrected(svc):
+    turn_on(svc)
+    added = svc.add_event("alex", "personal", "Wedding", "2026-12-12", energy="heavy")["added"]
+    ics = next(iter(svc.dav.cals["/alex/personal/"].values()))[0]
+    assert "X-LOGOS-ENERGY:heavy" in ics
+    ev = svc.list_events("alex", "2026-12-12")["events"][0]
+    assert ev["energy"] == "heavy" and "energy_guessed" not in ev
+    svc.update_event("alex", added["id"], energy="light")
+    assert svc.list_events("alex", "2026-12-12")["events"][0]["energy"] == "light"
+    svc.update_event("alex", added["id"], energy="")                     # '' takes the tag off
+    assert "energy" not in svc.list_events("alex", "2026-12-12")["events"][0]      # all day, untagged: nothing
+    with pytest.raises(cs.Refused):
+        svc.add_event("alex", "personal", "x", "2026-12-12", energy="exhausting")
+
+
+def test_a_phone_event_without_a_tag_is_a_guess_to_confirm(svc):
+    turn_on(svc)
+    svc.dav.cals["/alex/personal/"]["p.ics"] = (cs.build_event("p@phone", "Book club", dt.datetime(2026, 12, 8, 19, tzinfo=dt.timezone.utc),
+                                                              dt.datetime(2026, 12, 8, 21, tzinfo=dt.timezone.utc), False), '"1"')
+    svc.dav.n += 1
+    ev = svc.list_events("alex", "2026-12-08")["events"][0]
+    assert (ev["energy"], ev["energy_guessed"]) == ("normal", True)
+    week = svc.energy_load("alex", "2026-12-08")["people"][0]["weeks"][0]
+    assert (week["outings"], week["guessed"]) == (1, 1)
+
+
+def test_household_events_count_for_each_member_who_goes(svc):
+    turn_on(svc, "alex")
+    turn_on(svc, "sam")
+    svc.add_event("alex", "household", "Dinner at friends'", "2026-12-08 19:00", energy="normal")
+    svc.add_event("alex", "household", "Alex's work party", "2026-12-09 19:00", energy="normal", who=["alex"])
+    load = {p["key"]: p["weeks"][0]["outings"] for p in svc.energy_load("household", "2026-12-08")["people"]}
+    assert load == {"alex": 2, "sam": 1}
+    with pytest.raises(cs.Refused):
+        svc.add_event("alex", "household", "x", "2026-12-09 19:00", who=["zed"])     # not of this household
+
+
+def test_a_household_event_warns_for_each_member(svc):
+    turn_on(svc, "alex", week=1)
+    turn_on(svc, "sam", week=1)
+    svc.add_event("sam", "personal", "Sam's football", "2026-12-08 19:00", energy="normal")
+    out = svc.add_event("alex", "household", "Dinner", "2026-12-10 19:00", energy="normal")
+    assert out["energy_warning"] == "Sam: 2 this week (7–13 Dec), budget 1"
+    out = svc.add_event("household", "household", "Lunch", "2026-12-12 12:00", energy="normal")
+    assert out["energy_warning"] == ("Alex: 2 this week (7–13 Dec), budget 1; Sam: 3 this week (7–13 Dec), budget 1")
+
+
+def test_moving_an_event_does_not_count_it_twice(svc):
+    turn_on(svc, week=2)
+    a = svc.add_event("alex", "personal", "A", "2026-12-07 19:00", energy="normal")["added"]
+    svc.add_event("alex", "personal", "B", "2026-12-09 19:00", energy="normal")
+    assert "energy_warning" not in svc.update_event("alex", a["id"], start="2026-12-08 19:00")
+    assert svc.energy_check("alex", "personal", "2026-12-08 20:00", energy="normal", event_id=a["id"])["fine"]
+    assert not svc.energy_check("alex", "personal", "2026-12-10 19:00", energy="normal")["fine"]
+
+
+def test_energy_check_says_before_saving_and_saves_nothing(svc):
+    turn_on(svc, week=1)
+    svc.add_event("alex", "personal", "A", "2026-12-07 19:00", energy="normal")
+    got = svc.energy_check("alex", "personal", "2026-12-08 19:00")
+    assert got["warning"] == "2 this week (7–13 Dec), budget is 1".replace("budget is", "your budget is")
+    assert got["counts_as"] == "an outing (a guess: say which)"
+    assert svc.energy_check("alex", "personal", "2026-12-08 19:00", energy="home")["fine"]
+    assert len(svc.list_events("alex", "2026-12-07", "2026-12-13")["events"]) == 1
+
+
+def test_find_free_time_keeps_inside_the_budget_then_says_what_else(svc):
+    turn_on(svc, week=2, evenings={"on": False}, quiet={"on": False}, weekend={"on": False})
+    svc.add_event("alex", "personal", "A", "2026-12-08 19:00", energy="normal")
+    svc.add_event("alex", "personal", "B", "2026-12-09 19:00", energy="normal")
+    got = svc.find_free_time("alex", "2026-12-10", "2026-12-15", 60, "18:00", "22:00")
+    days = [s["from"][:10] for s in got["free"]]
+    assert days == ["2026-12-14", "2026-12-15"]                          # the week of 7–13 is full
+    assert [s["from"][:10] for s in got["also_possible"]][:2] == ["2026-12-10", "2026-12-11"]
+    assert "3 this week (7–13 Dec), your budget is 2" in got["also_possible"][0]["over"]
+    assert "energy budget of Alex" in got["energy"]
+    light = svc.find_free_time("alex", "2026-12-10", "2026-12-10", 60, "18:00", "22:00", energy="light")
+    assert "also_possible" in light and not light["free"]                # 2½ is still over 2
+
+
+def test_find_free_time_is_unchanged_without_a_budget(svc):
+    got = svc.find_free_time("alex", "2026-12-10", "2026-12-10", 60, "18:00", "22:00")
+    assert "also_possible" not in got and "energy" not in got and len(got["free"]) == 1
+
+
+def test_household_agent_plans_within_both_budgets_seeing_counts_only(svc):
+    turn_on(svc, "alex", week=1)
+    turn_on(svc, "sam")
+    svc.add_event("alex", "personal", "Secret surprise party planning", "2026-12-08 19:00", energy="normal")
+    got = svc.find_free_time("household", "2026-12-10", "2026-12-10", 60, "18:00", "22:00")
+    assert got["free"] == [] and got["also_possible"][0]["over"].startswith("Alex: 2 this week")
+    load = svc.energy_load("household", "2026-12-08")
+    text = json.dumps(load)
+    assert "Secret" not in text and "counted" not in text                # counts, never titles
+    assert {p["key"] for p in load["people"]} == {"alex", "sam"}
+    alex = next(p for p in load["people"] if p["key"] == "alex")
+    assert alex["weeks"][0]["outings"] == 1 and alex["weeks"][0]["full"]
+    own = svc.energy_load("alex", "2026-12-08", person="alex")["people"][0]
+    assert own["counted"][0]["title"] == "Secret surprise party planning"
+    other = svc.energy_load("sam", "2026-12-08", person="alex")["people"][0]
+    assert "counted" not in other                                       # Sam's agent: Alex's counts only
+
+
+def test_another_household_sees_nothing(svc):
+    turn_on(svc)
+    with pytest.raises(cs.Refused):
+        svc.energy_load("zed", "2026-12-08", person="alex")
+    assert [p["key"] for p in svc.energy_load("zed", "2026-12-08")["people"]] == ["zed"]
+
+
+def test_the_month_and_its_quiet_weekends(svc):
+    turn_on(svc)
+    for d in (5, 12, 19):
+        svc.add_event("alex", "personal", "Out", f"2026-12-{d:02d} 19:00", energy="normal")
+    month = svc.energy_load("alex", "2026-12-01", "month")["people"][0]
+    assert [w["from"] for w in month["weeks"]][:2] == ["2026-11-30", "2026-12-07"] and len(month["weeks"]) == 5
+    m = month["months"][0]
+    assert (m["name"], m["free_weekends"], m["suggest"]) == ("December", ["2026-12-26"], "2026-12-26")
+    kept = svc.protect_rest("alex", "2026-12-26", "2026-12-27")["kept_free"]
+    assert kept["energy"] == "rest" and kept["title"] == "Rest days"
+    m = svc.energy_load("alex", "2026-12-01", "month")["people"][0]["months"][0]
+    assert m["kept_weekends"] == ["2026-12-26"] and m["suggest"] == ""
+    out = svc.add_event("alex", "personal", "Boxing Day drinks", "2026-12-26 19:00", energy="normal")
+    assert "Sat 26 Dec is a rest day you kept free" in out["energy_warning"]
+    assert "no quiet weekend left in December" in out["energy_warning"]
+    with pytest.raises(cs.Refused):
+        svc.protect_rest("household", "2026-12-26")                      # a person's own calendar only
+
+
+def test_only_the_person_changes_their_numbers_and_an_agent_only_suggests(svc):
+    with pytest.raises(cs.Refused):
+        svc.set_energy("alex", {"on": True})                             # their agent: never
+    with pytest.raises(cs.Refused):
+        svc.set_energy("person:alex", {"on": True})                      # the read-only key: never
+    got = svc.set_energy("edit:alex", {"on": True, "rules": {"week": {"n": 4}}})
+    assert got["on"] and got["rules"]["week"]["n"] == 4 and got["by"] == "alex"
+    assert [m["key"] for m in got["members"]] == ["alex", "sam"]
+    sug = svc.suggest_energy("alex", {"week": {"n": 2}}, "Last week felt too full")
+    assert "Nothing changed" in sug["note"]
+    seen = svc.energy_settings("alex")
+    assert seen["rules"]["week"]["n"] == 4 and seen["suggestion"]["why"] == "Last week felt too full"
+    with pytest.raises(cs.Refused):
+        svc.suggest_energy("household", {"week": {"n": 2}})              # not a person's own agent
+    with pytest.raises(cs.Refused):
+        svc.suggest_energy("alex", {"week": {"n": 99}})
+    used = svc.set_energy("edit:alex", suggestion="use")
+    assert used["rules"]["week"]["n"] == 2 and used["suggestion"] is None
+    svc.suggest_energy("alex", {"week": {"n": 5}}, "Felt fine")
+    assert svc.set_energy("edit:alex", suggestion="dismiss")["rules"]["week"]["n"] == 2
+
+
+def test_drafts_keep_what_they_take(svc):
+    turn_on(svc, week=1)
+    svc.add_event("alex", "personal", "A", "2026-12-07 19:00", energy="normal")
+    d = svc.propose_event("alex", "personal", "Concert", "2026-12-10 20:00", source="your screenshot", energy="heavy")["draft"]
+    assert d["energy"] == "heavy"
+    added = svc.accept_draft("alex", d["id"])["added"]
+    assert added["energy"] == "heavy" and added["energy_warning"].startswith("3 this week")
+
+
+def test_the_new_tools_over_rpc(svc):
+    turn_on(svc)
+    call = lambda agent, name, args: json.loads(cs.handle_rpc(svc, agent, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                                           "params": {"name": name, "arguments": args}})["result"]["content"][0]["text"])
+    assert call("alex", "energy_load", {"start": "2026-12-08"})["people"][0]["on"]
+    assert call("alex", "energy_check", {"calendar": "personal", "start": "2026-12-08 19:00", "energy": "light"})["fine"]
+    assert call("alex", "protect_rest", {"start": "2026-12-19"})["kept_free"]["title"] == "Rest day"
+    res = cs.handle_rpc(svc, "alex", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                      "params": {"name": "set_energy", "arguments": {"settings": {"on": False}}}})["result"]
+    assert res["isError"]                                                 # an agent cannot, even by asking directly
+    names = {t["name"] for t in cs.TOOLS}
+    assert {"energy_settings", "set_energy"}.isdisjoint(names)           # the person's own, never an agent's tools

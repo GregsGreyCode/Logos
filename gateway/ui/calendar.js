@@ -10,6 +10,7 @@ import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, a
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
+import { energyMonth, forgetEnergy, loadBar, formPart, energySettings, TAG_WORDS, TAGS } from './energy.js';
 
 const MIN = 60000;
 const VIEWS = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['list', 'List']];
@@ -294,6 +295,22 @@ export async function calendarView(root, rest, state) {
   openId = openId ? decodeURIComponent(openId) : '';
   let selected = day;                   // the day whose events show beside (or under) the month
   let data = null, asked = 0;
+  let energy = null;                    // F52: your load a week this month, when your energy budget is on
+  const ym = (d) => iso(d).slice(0, 7);
+  // The weeks' load for the month shown; drawn again when it comes. Off: nothing shows.
+  async function loadEnergy(fresh = false) {
+    const month = ym(parse(day));
+    const d = await energyMonth(month, fresh);
+    if (!alive || month !== ym(parse(day))) return;
+    const next = d && d.on ? d : null;
+    if (next && !people.length) energySettings().then((st) => { people = (st && st.members) || []; });
+    if (JSON.stringify(next) !== JSON.stringify(energy)) { energy = next; draw(); }
+  }
+  let people = [];                      // who may go to a household event: its people
+  const members = () => people;
+  const weekOf = (key) => (energy ? (energy.weeks || []).find((w) => w.from <= key && key <= w.to) : null);
+  // Days kept free (an event that says "rest"), striped: yours, whether or not the budget is on.
+  const restDays = () => new Set((data && data.events || []).filter((e) => e.energy === 'rest' && e.calendar === 'personal').flatMap(daysOf));
   const hidden = loadHidden();
 
   // The period shown is the heading, and a button: it opens the date picker (Greg, 28 Nov: one control fewer in the bar).
@@ -497,8 +514,26 @@ export async function calendarView(root, rest, state) {
     plus.addEventListener('click', () => { close(); editor(null, key, opener); });
     const open = h('a', { class: 'linkish small', href: `#/calendar/day/${key}` }, 'Open day');
     panel.classList.add('cal-day-popup');
-    panel.append(h('div', { class: 'cal-side-acts cal-popup-acts' }, plus, open), list);
+    panel.append(h('div', { class: 'cal-side-acts cal-popup-acts' }, plus, open), weekLine(key) || '', list);
   }
+
+  // F52: a week's load as a strip along the bottom of its row: each day holds its seventh of the bar, so the seven make
+  // one; amber when over. Sunday's says "3/3" and carries the words for a screen reader.
+  const strip = (w, col) => {
+    if (!w || w.budget == null) return null;
+    const fill = Math.max(0, Math.min(1, Math.min(1, w.outings / Math.max(1, w.budget)) * 7 - col));
+    const last = col === 6;
+    const label = `This week: ${w.said} of ${w.budget} outings${w.over ? ', over your budget' : w.full ? ', full' : ''}`;
+    return h('span', { class: `en-strip${w.over ? ' over' : w.full ? ' full' : ''}`, ...(last ? { role: 'img', 'aria-label': label, title: label } : { 'aria-hidden': 'true' }) },
+      h('span', { class: 'en-strip-fill', style: `width:${Math.round(fill * 100)}%` }),
+      last ? h('span', { class: 'en-strip-words', 'aria-hidden': 'true' }, `${w.said}/${w.budget}`) : null);
+  };
+  const weekLine = (key) => {
+    const w = weekOf(key);
+    if (!w || w.budget == null) return null;
+    return h('p', { class: `en-week-line${w.over ? ' over' : w.full ? ' full' : ''}` },
+      `This week: ${w.said} of ${w.budget} outings${w.over ? ', over your budget' : w.full ? ', full' : ''}`);
+  };
 
   function drawMonth(map, pal) {
     const [a, b] = range(), month = parse(day).getMonth();
@@ -506,6 +541,7 @@ export async function calendarView(root, rest, state) {
     const heads = Array.from({ length: 7 }, (_, i) => h('span', { class: 'cal-dow', 'aria-hidden': 'true' },
       add(a, i).toLocaleDateString([], { weekday: 'short' })));
     const cells = [];
+    const rest = restDays();
     // Events over several days are one bar across them (Béré, 28 Nov: "so it's clear when someone is travelling or
     // friends are staying over"): each keeps one row ("lane") through a week, on top; the day's own events below.
     const lanesOf = new Map();          // week start -> Map(event -> lane)
@@ -576,12 +612,13 @@ export async function calendarView(root, rest, state) {
       // A day is a cell, not a button, so it can hold its "+" (Greg, 28 Nov: on a desktop, a click on a day opens it, its
       // "+" adds an event on it). Enter or Space on it does what a click does.
       const plus = h('button', { type: 'button', class: 'cal-day-add', 'aria-label': `Add an event on ${words}`, title: `Add on ${dayWords(d, { weekday: 'short', day: 'numeric', month: 'short' })}` }, icon(ICONS.plus));
-      const cell = h('div', { role: 'gridcell', tabindex: '0', class: `cal-day${d.getMonth() !== month ? ' other' : ''}${key === today ? ' today' : ''}${key === selected ? ' picked' : ''}`,
+      const wk = weekOf(key);
+      const cell = h('div', { role: 'gridcell', tabindex: '0', class: `cal-day${d.getMonth() !== month ? ' other' : ''}${key === today ? ' today' : ''}${key === selected ? ' picked' : ''}${rest.has(key) ? ' rest' : ''}`,
         'data-day': key, 'aria-label': `${words}: ${evs.length ? `${evs.length} event${evs.length > 1 ? 's' : ''}` : 'nothing on'}`,
         'aria-current': key === today ? 'date' : null, 'aria-selected': String(key === selected) },
       h('span', { class: 'cal-num' }, String(d.getDate())),
       h('span', { class: 'cal-dots', 'aria-hidden': 'true' }, evs.slice(0, 4).map((e) => h('span', { class: `dot ${(pal[e.calendar] || {}).cls || ''}`, style: `background:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` }))),
-      ...chipsOf(evs, key, weekStart, col), plus);
+      ...chipsOf(evs, key, weekStart, col), plus, wk ? strip(wk, col) : null);
       plus.addEventListener('click', (ev) => { ev.stopPropagation(); editor(null, key, plus); });
       plus.addEventListener('keydown', (ev) => ev.stopPropagation());
       // A desktop click picks the day: its events beside the month, which stays (Béré, 30 Nov: no more losing your
@@ -613,18 +650,18 @@ export async function calendarView(root, rest, state) {
     const side = h('section', { class: 'cal-side card', 'aria-label': dayWords(sd) },
       h('div', { class: 'cal-side-head' }, h('h3', {}, selected === today ? `Today · ${dayWords(sd, { day: 'numeric', month: 'long' })}` : dayWords(sd)),
         h('span', { class: 'cal-side-acts' }, onSel, h('a', { class: 'linkish small', href: `#/calendar/day/${selected}` }, 'Open day'))),
-      dayList(map.get(selected), pal, selected));
+      weekLine(selected), dayList(map.get(selected), pal, selected));
     swipe(grid);
     // The key under the month, above the day's list (Greg, 27 Nov).
     return h('div', { class: 'cal-month-wrap' }, h('div', { class: 'cal-month-main' }, grid, legend), side);
   }
 
   function drawDays(days, map, pal, { skipEmpty = false, cls = 'cal-week' } = {}) {
-    const out = [];
+    const out = [], rest = restDays();
     for (const d of days) {
       const key = iso(d), evs = map.get(key) || [];
       if (skipEmpty && !evs.length) continue;
-      out.push(h('section', { class: `cal-col${key === today ? ' today' : ''}`, 'data-day': key, 'aria-label': dayWords(d) },
+      out.push(h('section', { class: `cal-col${key === today ? ' today' : ''}${rest.has(key) ? ' rest' : ''}`, 'data-day': key, 'aria-label': dayWords(d) },
         h('a', { class: 'cal-col-head', href: `#/calendar/day/${key}` },
           h('span', { class: 'cal-col-dow' }, key === today ? 'Today' : d.toLocaleDateString([], { weekday: 'short' })),
           h('span', { class: 'cal-col-num' }, d.toLocaleDateString([], { day: 'numeric', month: cls === 'cal-agenda' ? 'long' : undefined }))),
@@ -633,6 +670,7 @@ export async function calendarView(root, rest, state) {
     if (!out.length) out.push(none(`Nothing in the ${LIST_DAYS} days from ${dayWords(parse(day), { day: 'numeric', month: 'long' })}.`));
     const box = h('div', { class: cls }, out);
     if (cls !== 'cal-week') return box;
+    const bar = loadBar(weekOf(iso(days[0])), { wide: true });
     swipe(box);
     // On a desktop, an arrow before Monday and after Sunday (Greg, 28 Nov): one week back or on, the new week sliding in
     // from the side it comes from. Left and Right do the same while the week has the focus; so does a sideways swipe
@@ -645,6 +683,7 @@ export async function calendarView(root, rest, state) {
       return b;
     };
     const wrap = h('div', { class: 'cal-week-wrap', tabindex: '-1', 'aria-label': `Week of ${dayWords(days[0], { day: 'numeric', month: 'long' })}` }, arrow(-1), box, arrow(1));
+    if (bar) return h('div', { class: 'cal-week-load' }, bar, wrap);
     wrap.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowLeft' ? -1 : 1);
@@ -740,7 +779,7 @@ export async function calendarView(root, rest, state) {
       openId = '';
       if (e) details(e, btn);
     }
-    if (data && !data.error) ahead();
+    if (data && !data.error) { ahead(); loadEnergy(fresh); }
   }
   // Two months either side of the one shown, if this device has no fresh copy of them: Earlier and Later, even
   // pressed quickly, and a day stepped over a month's end, are drawn from what is here.
@@ -789,7 +828,7 @@ export async function calendarView(root, rest, state) {
   // only on the phone.
   const canChange = (e) => !!(data && (data.can_change || []).includes(e.calendar) && !e.read_only && !e.busy && (!e.repeats || yearlyOf(e)));
   async function changed(what) {
-    forgetWhere('/api/v2/calendar?'); forget('/api/v2/home/coming');
+    forgetWhere('/api/v2/calendar?'); forget('/api/v2/home/coming'); forgetEnergy();
     note.textContent = what;
     await load(true);
   }
@@ -809,6 +848,19 @@ export async function calendarView(root, rest, state) {
     box.classList.add('cal-layer');
     return { panel, close };
   }
+  // F52: an event added on a phone has no word on what it takes, so it counts as an outing, a guess; one tap says.
+  function guessFix(e, msg, close) {
+    if (!energy || !e.energy_guessed || !canChange(e) || e.repeats) return null;
+    return h('div', { class: 'en-fix', role: 'group', 'aria-label': 'What it really is' },
+      h('p', { class: 'when' }, 'Counted as an outing: a guess. What is it?'),
+      h('div', { class: 'en-fix-row' }, TAGS.map(([v, words]) => h('button', { type: 'button', class: 'btn quiet small', 'data-tag': v, onclick: async () => {
+        const r = await send('update', { id: e.id, energy: v });
+        if (!r.ok) { msg.textContent = r.message; return; }
+        close();
+        changed(`“${e.title}”: ${TAG_WORDS[v].toLowerCase()}.${r.d && r.d.energy_warning ? ` Heads up: ${r.d.energy_warning}.` : ''}`);
+      } }, words))));
+  }
+
   function details(e, opener) {
     const pal = paletteFor(data, me), p = palOf(pal, e);
     const { panel, close } = layer(e.title || 'Event', opener,
@@ -849,10 +901,11 @@ export async function calendarView(root, rest, state) {
         // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; an anniversary since
         // when and how many years; without a year, neither.
         bornOf(e) ? [h('dt', {}, bornOf(e).label), h('dd', {}, bornOf(e).date), h('dt', {}, bornOf(e).ageLabel), h('dd', {}, bornOf(e).age)] : null,
+        energy && e.energy && !e.busy ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
         e.repeats && !yearlyOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Yes')] : null,
         yearlyOf(e) && !bornOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Every year')] : null,
         e.notes ? [h('dt', {}, 'Notes'), h('dd', { class: 'cal-notes' }, e.notes)] : null),
-      why ? h('p', { class: 'when' }, why) : null, msg,
+      why ? h('p', { class: 'when' }, why) : null, guessFix(e, msg, close), msg,
       btns.length ? h('div', { class: 'row' }, btns) : null].filter(Boolean));
     focusIfKeyboard(panel.querySelector('.row button, .row a') || panel.querySelector('.cal-x'));
   }
@@ -921,10 +974,31 @@ export async function calendarView(root, rest, state) {
       ends.hidden = b;
       endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
     };
+    // F52: with your energy budget on, how much it takes (kept in the event), who goes to a household one, and a warning
+    // before saving when it would go over. Never for a birthday or an anniversary; never stops a save.
+    const when = () => {
+      const all = f.allDay.checked;
+      const last = validDay(f.endDate.value) && f.endDate.value > f.date.value ? f.endDate.value : f.date.value;
+      const toDay = last === f.date.value && f.to.value && f.to.value <= (f.from.value || '') ? iso(add(parse(f.date.value), 1)) : last;
+      const out = { start: all ? f.date.value : `${f.date.value} ${f.from.value || '09:00'}`, end: all ? last : `${toDay} ${f.to.value || f.from.value}` };
+      if (!all && !f.to.value && last === f.date.value) delete out.end;
+      return out;
+    };
+    const part = energy && !bday0 ? formPart({ e, calendar: () => f.calendar.value, members: members(),
+      check: async (v) => {
+        if (isBday() || !validDay(f.date.value)) return null;
+        const body = { calendar: f.calendar.value, ...when(), energy: v.energy, who: v.who, ...(e ? { id: e.id } : {}) };
+        const r = await api('/api/v2/calendar/energy/check', { method: 'POST', body }).catch(() => null);
+        return r && r.ok ? r.json().catch(() => null) : null;
+      } }) : null;
     // Switching kind: a timed event starts and ends on its first day unless another end day is picked.
     f.allDay.addEventListener('change', () => { if (!f.allDay.checked) f.endDate.value = f.date.value; sync(); });
     f.calendar.addEventListener('change', sync);
     f.date.addEventListener('change', () => { if (!validDay(f.endDate.value) || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
+    if (part) {
+      for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday(); part.changed(); });
+      part.changed();
+    }
     sync();
     const msg = h('p', { class: 'when', role: 'status' });
     const save = h('button', { type: 'submit', class: 'btn' }, e ? 'Save' : 'Add');
@@ -938,13 +1012,13 @@ export async function calendarView(root, rest, state) {
       if (b) {
         payload = { title: f.title.value.trim(), start: f.noYear.checked ? f.date.value.slice(5) : f.date.value };
       } else {
-        const last = validDay(f.endDate.value) && f.endDate.value > f.date.value ? f.endDate.value : f.date.value;
         // Timed: a "To" at or before "From" on the same day is the next morning (a late evening out).
-        const toDay = last === f.date.value && f.to.value && f.to.value <= (f.from.value || '') ? iso(add(parse(f.date.value), 1)) : last;
-        payload = { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(),
-          start: all ? f.date.value : `${f.date.value} ${f.from.value || '09:00'}`,
-          end: all ? last : `${toDay} ${f.to.value || f.from.value}` };
-        if (!all && !f.to.value && last === f.date.value) delete payload.end;
+        payload = { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(), ...when() };
+        if (part) {
+          const v = part.value();
+          if (v.energy && (part.touched() || !e)) payload.energy = v.energy;
+          if (['household', 'other'].includes(f.calendar.value)) payload.who = v.who;
+        }
       }
       if (e) { payload.id = e.id; if (f.calendar.value !== e.calendar) payload.calendar = f.calendar.value; } else payload.calendar = f.calendar.value;
       save.disabled = true; msg.textContent = e ? 'Saving…' : 'Adding…';
@@ -953,16 +1027,17 @@ export async function calendarView(root, rest, state) {
       if (!r.ok) { msg.textContent = r.message; return; }
       close();
       if (!b) { day = f.date.value; selected = day; }
-      changed(b ? `${y.said(payload.title)} is in ${ownerOf(f.calendar.value)}.`
-        : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`);
+      const heads = r.d && r.d.energy_warning ? ` Heads up: ${r.d.energy_warning}.` : '';
+      changed((b ? `${y.said(payload.title)} is in ${ownerOf(f.calendar.value)}.`
+        : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`) + heads);
     } },
     titleLabel,
     h('div', { class: 'cal-form-row' },
       h('label', { class: 'field-label', for: 'cal-f-cal' }, 'Calendar', f.calendar),
       dayLabel),
     allDayRow, noYearRow,
-    times, ends, where, notes,
-    msg, h('div', { class: 'row' }, save));
+    times, ends, part ? part.el : null, where, notes,
+    part ? part.warn : null, msg, h('div', { class: 'row' }, save));
     panel.append(form);
     focusIfKeyboard(f.title);
   }

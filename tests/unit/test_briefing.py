@@ -45,6 +45,10 @@ def bt(monkeypatch):
             return {"today": state["weather"]}
         if state["events"] is None:
             raise OSError("calendar down")
+        if body["params"]["name"] == "energy_load":            # F52: the person's own load, when it is on
+            a = body["params"]["arguments"]
+            got = state.get("energy", {}).get((a["start"], a["period"]))
+            return {"result": {"content": [{"type": "text", "text": json.dumps({"people": got or []})}]}}
         return {"result": {"content": [{"type": "text", "text": json.dumps({"events": state["events"]})}]}}
 
     monkeypatch.setattr(mod, "get_json", fake)
@@ -64,7 +68,7 @@ def test_facts_list_the_day_in_order_with_others_marked(bt):
         "Other people's events today (read only; mention one only if it matters to your person's day):",
         "- 18:00 to 19:00: Pilates (bere)",
     ]
-    cal, ahead = [c for c in bt.state["calls"] if c[0] == ENV["LOGOS_CALENDAR_URL"]]
+    cal, ahead = [c for c in bt.state["calls"] if c[0] == ENV["LOGOS_CALENDAR_URL"] and c[2]["params"]["name"] == "list_events"]
     assert cal[1] == "ct" and cal[2]["params"] == {"name": "list_events", "arguments": {"start": "2026-11-19"}}
     assert ahead[2]["params"]["arguments"] == {"start": "2026-11-26"}          # a week ahead, for birthdays
 
@@ -192,3 +196,43 @@ def test_a_birthday_name_is_one_short_line(bt):
     wed = [{"calendar": "anniversaries", "anniversary": "Mum and Dad's wedding"}, {"calendar": "birthdays", "birthday": "Sam"}]
     assert bt.birthdays(wed, set(), "anniversary") == ["Mum and Dad's wedding"] and bt.birthdays(wed, set()) == ["Sam"]
     assert bt.birthdays(wed, {"anniversaries"}, "anniversary") == []
+
+
+# ── F52 Energy budget: what the briefing says of it ──
+
+def _me(weeks=(), months=(), checkin=False, on=True):
+    return [{"person": "Alex", "key": "alex", "on": on, "weeks": list(weeks), "months": list(months), "checkin": checkin,
+             "counted": []},
+            {"person": "Sam", "key": "sam", "on": True, "weeks": [{"from": "x", "over": True, "said": "9", "budget": 1}]}]
+
+
+def _wk(start, n, budget=3):
+    return {"from": start, "said": str(n), "outings": n, "budget": budget, "full": n >= budget, "over": n > budget}
+
+
+def test_energy_lines_say_a_full_week_and_a_month_without_a_quiet_weekend(bt):
+    friday, monday = datetime.date(2026, 12, 4), datetime.date(2026, 12, 7)
+    bt.state["energy"] = {
+        ("2026-12-04", "month"): _me([_wk("2026-11-30", 4), _wk("2026-12-07", 3)]),
+        ("2026-12-07", "month"): _me([_wk("2026-12-07", 2)], [{"name": "December", "suggest": "2026-12-12", "short": False}],
+                                     checkin=True),
+        ("2026-11-30", "week"): _me([_wk("2026-11-30", 4)]),
+    }
+    lines = bt.facts(friday)
+    assert "Energy budget: this week is over, 4 outings of 3." in lines
+    assert "Energy budget: next week is full (3 of 3)." in lines
+    assert not [l for l in lines if "quiet weekend" in l]                   # on Mondays (and the 1st) only
+    lines = bt.facts(monday)
+    assert ("Energy budget: December has no quiet weekend kept free yet; Saturday 12 December and Sunday 13 December are "
+            "still free (offer to keep them free with protect_rest).") in lines
+    assert any(l.startswith("Weekly check-in: ask in one line how last week felt (it had 4 outings; their budget is 3).")
+               for l in lines)
+    assert not [l for l in lines if "9 outings" in l or "of 1" in l]          # never anyone else's load
+
+
+def test_no_energy_lines_when_it_is_off_or_unreadable(bt):
+    friday = datetime.date(2026, 12, 4)
+    bt.state["energy"] = {("2026-12-04", "month"): _me([_wk("2026-11-30", 9)], on=False)}
+    assert not [l for l in bt.facts(friday) if "Energy" in l]
+    bt.state["energy"] = {}
+    assert not [l for l in bt.facts(friday) if "Energy" in l]
