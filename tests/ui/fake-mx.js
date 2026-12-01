@@ -36,7 +36,10 @@ window.__mx.addEvent = (roomId, content, sender) => { const r = client.getRoom(r
 window.__mx.addThread = (roomId, title, reply) => { const r = client.getRoom(roomId); const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, ME);
   const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: reply || 'Done.', 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, GA); ev.threadRootId = root.id;
   r.events.push(root, ev); emit('Room.timeline', root, r); emit('Room.timeline', ev, r); return root.id; };
-window.__mx.addMine = (roomId, body, status) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body }, ME); ev.status = status || null; r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
+// The library losing your newest message from the room (chat_sent_stays), and getting it back where it was.
+window.__mx.dropLastMine = (roomId) => { const r = client.getRoom(roomId); const i = r.events.map((e) => e.s).lastIndexOf(ME); if (i < 0) return -1; window.__mx.dropped = [i, r.events.splice(i, 1)[0]]; return i; };
+window.__mx.restoreMine = (roomId) => { const r = client.getRoom(roomId); const [i, ev] = window.__mx.dropped || []; if (!ev) return; r.events.splice(i, 0, ev); window.__mx.dropped = null; emit('Room.timeline', ev, r); };
+window.__mx.addMine =(roomId, body, status) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body }, ME); ev.status = status || null; r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 const client = {
   getUserId: () => ME, getRooms: () => rooms, getRoom: (id) => rooms.find((r) => r.roomId === id) || null,
   getCrypto: () => ({ getOwnDeviceKeys: async () => ({ curve25519: 'own' }), getUserDeviceInfo: async () => new Map() }),

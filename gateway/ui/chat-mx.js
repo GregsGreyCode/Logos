@@ -757,10 +757,39 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
 
   // The events of what is on screen: the main timeline, or one thread (its first message, then the replies).
   function eventsNow() {
-    const all = room.getLiveTimeline().getEvents();
+    const all = keepMine(room.getLiveTimeline().getEvents());
     if (!threadId || isNew) return all;
     const rootEv = all.find((e) => e.getId() === threadId) || room.findEventById(threadId);
     return [rootEv, ...all.filter((e) => e.threadRootId === threadId && e.getId() !== threadId)].filter(Boolean);
+  }
+  // What you sent from this page stays on it (Greg, 1 Dec: a message to Mira went from the chat as it was sent, and
+  // came back only after a refresh; the server had it, Mira answered it). The library's own copy of each one is kept
+  // for 30 minutes; one that is missing from the room's timeline (and not there under its id or its send id) is put
+  // back where its time puts it, and the server is told why (gateway.log: resynced=own-lost-…) to find the cause.
+  const mineSent = new Map();                // the send's id (txn) or event id -> the library's event
+  function keepSent(ev) {
+    if (!ev || !room || ev.getRoomId?.() !== room.roomId || ev.getSender?.() !== me || ev.getType?.() === 'm.room.redaction') return;
+    const k = ev.getTxnId?.() || ev.getUnsigned?.()?.transaction_id || ev.getId();
+    if (k && !mineSent.has(k)) mineSent.set(k, ev);
+  }
+  const lostNoted = new Set();
+  function keepMine(all) {
+    if (!mineSent.size) return all;
+    const ids = new Set(), txns = new Set();
+    for (const e of all) { ids.add(e.getId()); const t = e.getTxnId?.() || e.getUnsigned?.()?.transaction_id; if (t) txns.add(t); }
+    const back = [];
+    for (const [k, ev] of mineSent) {
+      if (Date.now() - ev.getTs() > 30 * 60000 || ev.status === 'cancelled' || ev.isRedacted?.()) { mineSent.delete(k); continue; }
+      if (all.includes(ev) || ids.has(ev.getId()) || txns.has(k)) continue;
+      back.push(ev);
+      if (!lostNoted.has(k)) {
+        lostNoted.add(k);
+        const why = `${room.findEventById?.(ev.getId()) ? 'other-timeline' : 'not-in-room'}-${String(ev.status || 'sent').replace(/[^a-z]/g, '')}`;
+        fetch(`/api/v2/me?resynced=own-lost-${why}`, { credentials: 'same-origin' }).catch(() => {});
+      }
+    }
+    if (!back.length) return all;
+    return [...all, ...back].sort((a, b) => a.getTs() - b.getTs());
   }
   // Replies per thread, from each message's thread mark (m.relates_to rel_type m.thread).
   function threadReplies() {
@@ -907,7 +936,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const redraw = () => { clearTimeout(timer); timer = setTimeout(() => draw(false), 60); };
   // A fresh answer from an agent: the AI computer is on, whatever the line said.
   const answered = (ev) => { if (!modelLine.hidden && ev && agentIds.has(ev.getSender?.()) && ev.getType?.() === 'm.room.message' && Date.now() - (ev.getTs?.() || 0) < 120000) showModel(true); };
-  const onTimeline = (ev, r) => { if (room && r && r.roomId === room.roomId) { answered(ev); redraw(); } };
+  const onTimeline = (ev, r) => { if (room && r && r.roomId === room.roomId) { if (ev?.status) keepSent(ev); answered(ev); redraw(); } };
   const onDecrypted = (ev) => { if (room && ev.getRoomId() === room.roomId) { answered(ev); redraw(); } };
   const onTyping = (ev, member) => {
     if (!room || member.roomId !== room.roomId || !(group ? agentIds.has(member.userId) : member.userId === agent.matrix_id)) return;
@@ -916,7 +945,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (typing === member.typing) return;
     typing = member.typing; thinkingRow.hidden = !typing && thinkingRow.hidden; syncWorking(); redraw();
   };
-  const onEcho = () => redraw();
+  const onEcho = (ev) => { keepSent(ev); redraw(); };
   c.on(m.RoomEvent.Timeline, onTimeline); off.push(() => c.off(m.RoomEvent.Timeline, onTimeline));
   c.on(m.MatrixEventEvent.Decrypted, onDecrypted); off.push(() => c.off(m.MatrixEventEvent.Decrypted, onDecrypted));
   c.on(m.RoomMemberEvent.Typing, onTyping); off.push(() => c.off(m.RoomMemberEvent.Typing, onTyping));
@@ -973,6 +1002,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         sent = await c.sendMessage(room.roomId, { ...g, ...extra });
       }
       else sent = await c.sendMessage(room.roomId, { msgtype: 'm.text', body: text, ...extra });
+      if (sent && sent.event_id) keepSent(room.findEventById?.(sent.event_id));
       tellMentions(sent && sent.event_id, text, quoting);
     } catch (e) {
       // The failed message stays in the chat with its ! (retried by itself, or held to retry), as in
