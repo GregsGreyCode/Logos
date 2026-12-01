@@ -63,6 +63,28 @@ const client = {
     (window.__mx.events ||= []).push([type, content]); emit('Room.timeline', ev, r); return { event_id: ev.id }; },
   redactEvent: async (roomId, id) => { (window.__mx.redacted ||= []).push(id); return {}; },
 };
+// The sync, as the library runs it, with mx.js's real watchdog on it (kick, restart, pushed; Greg, 1 Dec). It says
+// SYNCING every 10 s while well. window.__mx.stall('soft'): the poll hangs until the library is asked to retry (a kick);
+// stall('dead'): the loop itself is stuck until a fresh one is started (a restart). Meanwhile window.__mx.serverSend()
+// keeps a message on the "server"; it reaches the chat once the sync works again.
+import { watch as realWatch, pushed as realPushed, kick as realKick } from '/ui/mx.js?real';
+let syncMode = 'ok';
+const held = [];
+Object.assign(window.__mx, { retries: 0, restarts: 0 });
+const deliver = (roomId, content, sender) => window.__mx.addEvent(roomId, content, sender);
+function recovered() { syncMode = 'ok'; while (held.length) deliver(...held.shift()); emit('sync', 'SYNCING', 'RECONNECTING'); }
+class FakeSync {
+  constructor() { this.running = false; }
+  stop() { this.running = false; }
+  async doSync() { this.running = true; window.__mx.restarts += 1; recovered(); }
+}
+Object.assign(client, { clientRunning: true, clientOpts: {}, buildSyncApiOptions: () => ({}), syncApi: Object.assign(new FakeSync(), { running: true }),
+  retryImmediately: () => { window.__mx.retries += 1; if (syncMode === 'soft') recovered(); return true; } });
+window.__mx.stall = (mode) => { syncMode = mode || 'soft'; };
+window.__mx.serverSend = (roomId, body, sender) => { const c = [roomId, { msgtype: 'm.text', body }, sender || GA]; if (syncMode === 'ok') deliver(...c); else held.push(c); };
+setInterval(() => { if (syncMode === 'ok') emit('sync', 'SYNCING', 'SYNCING'); }, 10000);
+realWatch(client, { ClientEvent: { Sync: 'sync' }, RoomEvent: { Timeline: 'Room.timeline' } });
+export const pushed = realPushed; export const kick = realKick;
 export const saved = () => true;
 export const get = async () => client;
 export const bind = () => {}; export const isVerified = async () => true;

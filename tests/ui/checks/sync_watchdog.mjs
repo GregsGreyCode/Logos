@@ -1,5 +1,7 @@
 // A Matrix sync that stopped by itself is noticed (23 Nov: after a dashboard restart Greg's phone
 // caught up once and never synced again). The real mx.js watchdog, with a stand-in client and clock.
+// Recovered in steps (Greg, 1 Dec): a kick (cut the poll, retry now), then a fresh sync loop, and a reload only as the
+// last resort, and never while something is typed.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -11,13 +13,16 @@ async function setup(typed = '') {
   await page.clock.install();
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(500);
   await page.evaluate(async (typed) => {
-    // '?real': past the import map, which hands the screens the fake Matrix client.
-    const mx = await import('/ui/mx.js?real');
-    window.__w = { retries: 0, reloads: 0, handlers: [] };
-    const c = { on: (ev, f) => window.__w.handlers.push([ev, f]), retryImmediately: () => { window.__w.retries += 1; } };
+    // '?real': past the import map, which hands the screens the fake Matrix client. A second copy (?watchdog), so the
+    // fake client's own watchdog (fake-mx.js) is not the one being checked.
+    const mx = await import('/ui/mx.js?real&watchdog');
+    window.__w = { retries: [], restarts: 0, reloads: 0, handlers: [] };
+    class Sync { constructor() { this.running = false; } stop() { this.running = false; } async doSync() { this.running = true; window.__w.restarts += 1; } }
+    const c = { on: (ev, f) => window.__w.handlers.push([ev, f]), retryImmediately: () => { window.__w.retries.push(Date.now()); },
+      clientRunning: true, clientOpts: {}, buildSyncApiOptions: () => ({}), syncApi: Object.assign(new Sync(), { running: true }) };
     window.__sync = (state) => window.__w.handlers.filter(([ev]) => ev === 'sync').forEach(([, f]) => f(state));
-    window.__timeline = () => window.__w.handlers.filter(([ev]) => ev === 'timeline').forEach(([, f]) => f());
-    window.__pushed = () => mx.pushed();
+    window.__timeline = (room) => window.__w.handlers.filter(([ev]) => ev === 'timeline').forEach(([, f]) => f({ getRoomId: () => room }, { roomId: room }));
+    window.__pushed = (room) => mx.pushed(room);
     if (typed) document.body.append(Object.assign(document.createElement('textarea'), { value: typed }));
     mx.watch(c, { ClientEvent: { Sync: 'sync' }, RoomEvent: { Timeline: 'timeline' } });
   }, typed);
@@ -25,60 +30,88 @@ async function setup(typed = '') {
   await page.evaluate(() => { window.addEventListener('beforeunload', () => { window.__w.reloads += 1; }); });
   return page;
 }
-const w = (page) => page.evaluate(() => window.__w);
+// Kicks: retries asked in one go (a kick asks at once, after 0.1 s and after 1 s) count once.
+const w = (page) => page.evaluate(() => {
+  const k = window.__w.retries.filter((t, i, a) => i === 0 || t - a[i - 1] > 1500).length;
+  return { kicks: k, restarts: window.__w.restarts };
+});
 // Waits for the page to load again (a real reload, which takes a while on a busy machine; a fixed
 // pause after the clock jump was flaky under load). Start it before the step that should reload.
 const reloaded = (page) => page.waitForEvent('load', { timeout: 20000 }).then(() => true, () => false);
 
 let page = await setup();
 for (let i = 0; i < 6; i++) { await page.clock.runFor(15000); await page.evaluate(() => window.__sync('SYNCING')); }
-ok((await w(page)).retries === 0, 'a sync that keeps finishing is left alone');
+ok((await w(page)).kicks === 0, 'a sync that keeps finishing is left alone');
 await page.clock.runFor(76000 + 15000);
-ok((await w(page)).retries === 1, 'stalled for 75 s: the library is asked to retry now');
+ok((await w(page)).kicks === 1, 'stalled for 75 s: kicked (its poll cut, the library asked to retry now)');
 await page.evaluate(() => window.__sync('SYNCING'));
 await page.clock.runFor(60000);
-ok((await w(page)).retries === 1, 'and once it syncs again nothing more is done');
+ok((await w(page)).kicks === 1 && (await w(page)).restarts === 0, 'and once it syncs again nothing more is done');
 await page.close();
 
 page = await setup();
 let loads = 0; page.on('load', () => { loads += 1; });
-await page.clock.runFor(75000 * 3 + 45000);
-await page.waitForTimeout(500);
-ok(loads === 0 && (await w(page)).retries === 3, 'still stuck: asked again every 75 s, no reload yet (Greg, 30 Nov: fewer reloads)');
+await page.clock.runFor(75000 * 2 + 30000);
+let s = await w(page);
+ok(s.kicks === 1 && s.restarts === 1 && loads === 0, `still stuck 75 s after the kick: a fresh sync loop, no reload (${JSON.stringify(s)})`);
+await page.clock.runFor(75000);
+s = await w(page);
+ok(s.kicks === 2 && s.restarts === 1 && loads === 0, 'still stuck: kicked again, still no reload');
 let reload = reloaded(page);
 await page.clock.runFor(75000 + 30000);
-ok(await reload, 'stuck about five minutes: the page reloads, and syncs from scratch');
+ok(await reload, 'stuck about five minutes in all: the page reloads, as the last resort');
 await page.close();
 
 page = await setup('half a message');
 await page.clock.runFor(75000 * 5 + 45000);
-ok((await w(page)).retries === 3 && page.url().includes('#/home'), 'still stuck while typing: no reload that would lose it');
+s = await w(page);
+ok(s.restarts === 1 && s.kicks >= 2 && page.url().includes('#/home'), 'still stuck while typing: kicked and restarted, but no reload that would lose it');
 await page.close();
-// An alert arrives for a message the chat does not show (Béré, 23 Nov): ask again after 20 s, start over 20 s later.
+
+// An alert arrives for a message the chat does not show (Béré, 23 Nov): kick after 4 s, a fresh loop 15 s later,
+// a reload 15 s after that.
 page = await setup();
-loads = 0; page.on('load', () => { loads += 1; });
-await page.evaluate(() => window.__pushed());
-await page.clock.runFor(19000);
-ok((await w(page)).retries === 0, 'an alert, and the chat has 20 s to show it');
-await page.clock.runFor(2000);
-ok((await w(page)).retries === 1, 'nothing came: the library is asked to try again');
+await page.evaluate(() => window.__pushed('!dm:test'));
+await page.clock.runFor(3500);
+ok((await w(page)).kicks === 0, 'an alert, and the chat has a few seconds to show it');
+await page.clock.runFor(1500);
+ok((await w(page)).kicks === 1, 'nothing came: kicked');
+await page.clock.runFor(15000);
+ok((await w(page)).restarts === 1, 'still nothing 15 s later: a fresh sync loop');
 reload = reloaded(page);
-await page.clock.runFor(21000);
+await page.clock.runFor(16000);
 ok(await reload, 'still nothing: the page starts over');
 await page.close();
 
 page = await setup();
 loads = 0; page.on('load', () => { loads += 1; });
-await page.evaluate(() => window.__pushed());
-await page.clock.runFor(8000);
-await page.evaluate(() => window.__timeline());                    // the message arrived in time
+await page.evaluate(() => window.__pushed('!dm:test'));
+await page.clock.runFor(2000);
+await page.evaluate(() => window.__timeline('!dm:test'));           // the message arrived in time
 await page.clock.runFor(60000); await page.waitForTimeout(500);
-ok((await w(page)).retries === 0 && loads === 0, 'the message arrives in time: nothing is done');
+ok((await w(page)).kicks === 0 && loads === 0, 'the message arrives in time: nothing is done');
+await page.close();
+
+page = await setup();
+await page.clock.runFor(1000);
+await page.evaluate(() => window.__timeline('!dm:test'));           // it came just before the alert
+await page.evaluate(() => window.__pushed('!dm:test'));
+await page.clock.runFor(60000); await page.waitForTimeout(500);
+ok((await w(page)).kicks === 0, 'its message was already there when the alert came: nothing is done');
+await page.close();
+
+page = await setup();
+await page.evaluate(() => window.__pushed('!dm:test'));
+await page.clock.runFor(2000);
+await page.evaluate(() => window.__sync('SYNCING'));                 // the sync is alive (the message is on its way)
+await page.clock.runFor(60000);
+ok((await w(page)).kicks === 0, 'a sync finishes after the alert: it is alive, nothing is done');
 await page.close();
 
 page = await setup('half a message');
-await page.evaluate(() => window.__pushed());
+await page.evaluate(() => window.__pushed('!dm:test'));
 await page.clock.runFor(60000);
-ok((await w(page)).retries === 1 && page.url().includes('#/home'), 'stuck while typing: asked again, but no reload that would lose it');
+s = await w(page);
+ok(s.kicks === 1 && s.restarts === 1 && page.url().includes('#/home'), 'stuck while typing: kicked and restarted, but no reload that would lose it');
 await page.close();
 await browser.close();
