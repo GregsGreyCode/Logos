@@ -98,6 +98,77 @@ Home Assistant's logbook shows each change as made by "Logos household agent".
 The token file is not in the nightly export; it is in the VM archive. If it is lost, make a new
 token for the `logos-household` user and write the file again.
 
+## Quick commands
+
+Greg, 1 Dec: turning lights on and off must be really fast. Simple light commands are done by Logos itself,
+without a model, before the agent sees them. Code: `gateway/fast_home.py` (the matcher and the library, pure),
+`gateway/fast_home_api.py` (running it), `infra/agent-plugins/logos-fast-home` (the chat side),
+`gateway/ui/quick-commands.js` (Settings › Quick commands). Tests: `tests/unit/test_fast_home.py`,
+`tests/ui/checks/quick_commands.mjs`.
+
+**What a person sees and hears.** "Turn off the kitchen lights" at the speaker: the lights go off and the speaker
+says "Done: kitchen lights off.", then stops listening (a one-time command, no offer of more help). In the chat
+the reply "Done: kitchen lights off." comes at once. "Is the hall light on?" gets "The hall light is on at 80%."
+Nothing else changes: anything Logos is not sure of goes to the agent, as before.
+
+**What it understands.** On, off, toggle, a brightness ("dim the lounge" 30%, "set the lounge to 40%", "half",
+"full", "brighter", "dimmer"), and "is X on?", for lights; French on and off ("allume", "éteins"). Targets are
+Home Assistant's own names: rooms (areas), lights, "everything"; "the lights in the kitchen" is the room, "the
+lamp in the lounge" its one lamp, "kitchen and hall" both. A misspelt long word ("kitchn", "bedrom": one letter,
+words of five letters or more) is tolerated. Household words (Settings › Household words) are aliases when the
+note names a light or room: the word "big lamp" with the note "Lounge floor lamp".
+
+It falls through to the agent, untouched, when: two lights or rooms could be meant ("the desk lamp" with two of
+them), a word is unknown, there is more than a command ("…and remind me", "…in 10 minutes"), there is no room
+("turn off the lights"), or it is not a light: locks, alarms, covers and garage doors, heating, and (until the
+house service allows them) switches and fans always go to the agent.
+
+**Permissions.** Logos calls the house service **as the agent** (its own token): the same domains, `exclude`
+list and checks as the agent's own `set_lights`. The index it matches against is the service's `fast_index` (not
+in the agents' tool list, and refused to an agent without the `light` domain). A household whose Home Assistant
+add-on is off (F50) has none: its agents' definitions have `house.enabled: false`. A personal agent at the speaker
+refuses someone else before any quick command (voice prints, as before). In the chat, only messages hermes
+already let in are looked at.
+
+**Learnt phrases (the library).** Per household, on the server only: `~/.logos/fast-home/<household>.json`
+(0600, folder 0700). The matcher's grammar is the seed; on top of it, when the agent does a home request itself
+with exactly one `set_lights` call that worked (and the words were short, one request, no time), the plugin sends
+the words and that call, and the same words (or the same with a typo) are instant next time. A learnt phrase
+is forgotten when a light it names is renamed or gone (then the agent handles it and may teach it again), and
+after 180 days unused.
+
+**Undo and corrections (Greg, 1 Dec: "is there a corrective path?").** Within two minutes of a quick command:
+
+- "undo", "put it back", "revert", "annule": puts back exactly what that command changed (on/off and brightness
+  of each light), and says "Put back: kitchen lights on." At the speaker this is with the wake word again
+  ("Hey Home, undo"), from the same speaker; in the chat, from the same chat, even after other messages.
+- "no", "wrong one", "not that light", "non": the same, but only straight after (nothing else said since).
+- "no, the lounge", "I meant the bedroom": put back, then the same command on what they meant, when that is
+  certain ("Put back: hall light on. Done: bedroom lights off."). Otherwise it is put back and the agent gets
+  the words with a note saying what was asked, done and put back.
+- The agent's tool `undo_quick_command` (`instead`: what they meant) for when they say it in other words; the
+  soul tells it to use it rather than guess.
+- Settings › Quick commands: the last ten, when, the words, what it did and by whom, with **Undo** while it can.
+
+Learning from it: an undone learnt phrase is forgotten; a corrected one is replaced by the correction; a
+built-in match undone twice for the same words goes to the agent from then on (listed as "Undone twice";
+Remove lets it be quick again).
+
+**Settings › Quick commands** (anyone in the household): a switch to turn quick commands off for the household
+(then the agent does everything), the last quick commands, and the learnt phrases with **Remove**.
+
+**How it reaches the chat.** The `logos-fast-home` plugin (hook `post_gateway_admission`: after hermes checked
+who sent the message, before the model) posts each short message to `POST /api/v2/fast-home` (sandbox rule
+`fast_home`, one path, the agent's own token `LOGOS_FAST_HOME_TOKEN`). A quick command is answered there and
+the chat conversation is told (a note in it), so the agent knows what happened. A quick command at the speaker
+is handed to the same plugin (a long poll) and posted in the agent's home room like any speaker exchange.
+
+**Speed.** The target is under a second from the words to the Home Assistant call. `tests/unit/test_fast_home.py`
+measures it over HTTP against the real house service and a stub Home Assistant: about 2 ms (16 ms for the first
+call), all of it Logos; on the LAN add Home Assistant's own state read and call. The log says `voice: fast-home
+off by household via … in 0.05s` or `chat: fast-home off by household (3 ms to Home Assistant)`: the intent, never
+the words.
+
 ## The shared lists
 
 The shopping list and the to-do lists live in **Home Assistant** (decided 20 Nov): one copy, which

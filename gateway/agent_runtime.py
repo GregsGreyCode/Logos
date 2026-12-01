@@ -60,7 +60,7 @@ MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
-                 "logos-prefs", "logos-homelab", "logos-skills-library")
+                 "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
@@ -1025,6 +1025,10 @@ class AgentRuntime:
         """Where an agent asks Logos for a new name (gateway/agent_rename.py): the dashboard, like the alerts."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_rename").PATH)
 
+    def fast_home_url(self) -> str:
+        """Where an agent's quick commands go first (gateway/fast_home_api.py): the dashboard, like the alerts."""
+        return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("fast_home_api").PATH)
+
     def prefs_url(self) -> str:
         """Where a person's own agent reads and sets their morning (gateway/agent_prefs.py): the dashboard."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_prefs").PATH)
@@ -1096,6 +1100,15 @@ class AgentRuntime:
         else:
             cur.pop(rn.TOKEN_ENV, None)
             cur.pop(rn.URL_ENV, None)
+        fq = _sibling("fast_home_api")
+        if fq.uses_fast_home(agent):
+            # Quick commands (1 Dec): lights at once, with the agent's own house permissions (gateway/fast_home_api.py).
+            cur[fq.TOKEN_ENV] = fq.token_for(agent["name"], key=at.key(self.env))
+            cur[fq.URL_ENV] = self.fast_home_url()
+            cur["LOGOS_AGENT_NAME"] = agent["name"]
+        else:
+            cur.pop(fq.TOKEN_ENV, None)
+            cur.pop(fq.URL_ENV, None)
         ap = _sibling("agent_prefs")
         if ap.uses_prefs(agent):
             # One person's own agent reads and sets when their morning starts (gateway/agent_prefs.py).
@@ -1536,6 +1549,11 @@ class AgentRuntime:
             point("agent_rename", self.rename_url(), rest_rules=[("POST", rn.PATH)])
         else:
             rules.pop("agent_rename", None)
+        fq = _sibling("fast_home_api")
+        if fq.uses_fast_home(agent) and "fast_home" in rules:    # quick commands: that one path only
+            point("fast_home", self.fast_home_url(), rest_rules=[("POST", fq.PATH)])
+        else:
+            rules.pop("fast_home", None)
         ap = _sibling("agent_prefs")
         if ap.uses_prefs(agent) and "agent_prefs" in rules:      # its person's morning: that one path only
             point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH)])
