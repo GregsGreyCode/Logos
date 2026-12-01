@@ -255,7 +255,7 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
 
 def in_use(env: Optional[Mapping[str, str]] = None) -> bool:
     """The speaker wakes to the agents' names here (the wake service has heard one at least once)."""
-    return bool(_last_woken) or bool(_heard(env))
+    return bool(_heard(env))
 
 
 def woken_since(t: float) -> bool:

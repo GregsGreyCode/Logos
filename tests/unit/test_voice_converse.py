@@ -285,6 +285,7 @@ def test_speech_without_the_wake_word_is_answered_only_as_the_follow_up_asked_fo
     from gateway import wake_host
     links = FakeLinks(FakeClient([ev("run_completed", "Which room?")]))
     clock = {"t": 1000.0}
+    vc._chains.clear()
     monkeypatch.setattr(vc.time, "monotonic", lambda: clock["t"])
     woke = {"at": None}
     monkeypatch.setattr(wake_host, "in_use", lambda env=None: True)

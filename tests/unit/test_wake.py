@@ -262,6 +262,7 @@ def test_voice_converse_answers_with_the_agent_called(heard, monkeypatch, tmp_pa
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
     monkeypatch.delenv("LOGOS_VOICE_AGENT", raising=False)
     links = FakeLinks(FakeClient([ev("run_completed", "Ten past four.")]))
+    vc._chains.clear()
 
     def app():
         a = web.Application()
@@ -277,6 +278,9 @@ def test_voice_converse_answers_with_the_agent_called(heard, monkeypatch, tmp_pa
     assert out["agent"] == "greg"                                        # the follow-up stays with Finn
     status, out = _post(app, auth, {"text": "lights off", "device_id": "pe1", "conversation_id": "c2"})
     assert out["agent"] == "household"                                   # nobody named: Home
+    assert links.asked == ["greg", "greg", "household"]
+    status, out = _post(app, auth, {"text": "and the hall", "device_id": "pe1", "conversation_id": "c2"})
+    assert out["speech"] == "" and out["continue"] is False   # a third in a row without a name: not answered (1 Dec)
     assert links.asked == ["greg", "greg", "household"]
 
 

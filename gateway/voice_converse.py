@@ -259,6 +259,7 @@ MAX_FOLLOWUPS = 2
 #: A follow-up without the wake word is answered only this soon after the last answer (its speaking, Home
 #: Assistant listening again and the person answering fit well inside it).
 FOLLOW_WINDOW_S = 30.0
+_chains: dict = {}          # speaker -> (follow-ups in a row, when the last answer was given), like wake_host's state
 
 
 def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
@@ -390,7 +391,7 @@ async def handle_converse(request: "Any") -> "Any":
     # after it, and not past MAX_FOLLOWUPS. Anything else is speech the mic caught while Home Assistant kept
     # listening (Greg, 1 Dec: after an empty hearing it listens again, and seven minutes on it heard the TV): no
     # answer, the mic closed, nothing posted.
-    chains = request.app.setdefault("voice_chain", {})
+    chains = _chains
     count, answered = chains.get(device, (0, -1e9))
     fresh = wake_host.woken_since(asked_at)
     followups = 0 if fresh else count + 1
