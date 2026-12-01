@@ -406,7 +406,10 @@ export async function calendarView(root, rest, state) {
       : view === 'day' ? dayWords(d, { weekday: 'long', day: 'numeric', month: 'short', ...yr(d) }) : span();
     for (const [btn, word] of [[prev, 'Previous'], [next, 'Next']]) { btn.setAttribute('aria-label', `${word} ${unit()}`); btn.title = `${word} ${unit()}`; }
     for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.view === view));
-    todayBtn.disabled = iso(range()[0]) <= today && today <= iso(range()[1]) && (view !== 'day' || day === today);
+    // A month has today in it when it is today's month: not when today is only one of next month's first days at the
+    // foot of the grid (on 1 December, November's grid ends on 6 December, and Today was hidden there).
+    todayBtn.disabled = view === 'month' ? day.slice(0, 7) === today.slice(0, 7)
+      : iso(range()[0]) <= today && today <= iso(range()[1]) && (view !== 'day' || day === today);
     todayBtn.title = todayBtn.disabled ? `This ${view === 'list' ? 'list' : view} has today in it` : 'Go to today';
   }
 
