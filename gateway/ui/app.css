@@ -2257,6 +2257,11 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 /* On a phone the top bar names the screen (and holds Notifications' ⋯), so the band is not shown. */
 @media (max-width: 599px) {
   .notifications > .page-band > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* ".page > header" (flex) outranks ".page-band" (none), so the band came back with no height but still took one of the
+     page's gaps: Lists and Notifications started 24 px lower than every other page (Greg, 1 Dec). Out of the layout, still
+     read out (its h1 names the page for screen readers). */
+  .page > header.page-band { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; overflow: hidden;
+    clip: rect(0 0 0 0); border: 0; }
 }
 @media (min-width: 600px) {
   .page > header.page-band { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; min-height: 68px;

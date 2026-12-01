@@ -21,7 +21,7 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
     ok(await page.locator('.topbar .nb-more-btn').count() === 1, `${tag}: in the top bar`);
     const bell = await page.locator('.topbar-bell').boundingBox();
     ok(b.x + b.width <= bell.x + 1 && Math.abs((b.y + b.height / 2) - (bell.y + bell.height / 2)) < 4, `${tag}: just left of the bell, on its line`);
-    ok(!(await page.locator('.notifications > .page-band').isVisible()), `${tag}: no band under the top bar`);
+    ok(((await page.locator('.notifications > .page-band').boundingBox())?.height ?? 0) <= 1, `${tag}: no band under the top bar (only its title, for screen readers)`);
   } else {
     // Just left of the first day's heading, "Today" (Greg, 30 Nov), not in the title band.
     const today = await page.locator('.feed-days section').first().locator('h2.label').boundingBox();
