@@ -47,7 +47,10 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
       // (on an 800 px tall screen a busy week may push the key a little below)
       const room = hgt >= 900 ? 1 : 120;
       ok(k.y + k.height <= hgt + room, `${w} month: six weeks and the key fit the screen (${Math.round(k.y + k.height)} ≤ ${hgt}${room > 1 ? ' + ' + room : ''})`);
-      ok(g.height >= hgt - 360, `${w} month: the grid uses the screen's height (${Math.round(g.height)} px)`);
+      // A week's row is a sixth of the room whatever the month, so a month of five weeks (December 2026) is a row
+      // shorter than one of six (November): compared with the weeks shown, not the date the check runs ("671 px").
+      const weeks = (await page.locator('.cal-month .cal-day').count()) / 7;
+      ok(g.height >= (hgt - 360) * weeks / 6, `${w} month: the grid uses the screen's height (${Math.round(g.height)} px for ${weeks} weeks)`);
       // (a bar over several days writes its title across the bar, on purpose)
       const cut = await page.$$eval('.cal-pill:not(.span)', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
       ok(cut === 0, `${w} month: no event name runs out of its cell sideways (${cut})`);
