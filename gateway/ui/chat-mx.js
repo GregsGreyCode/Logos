@@ -17,6 +17,7 @@ import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark } from './agents-void.js';
 import { getPref } from './prefs.js';
 import { keepDraft } from './drafts.js';
+import { muteButton, closeMuteMenu } from './chat-mute.js';
 
 const ARCHIVE_DAYS = 30;
 const THREAD_DAYS = 30;
@@ -93,9 +94,9 @@ export function conversationsOf(c, agents) {
   };
   for (const a of agents.filter((x) => x.matrix_id)) {
     const room = pickRoom(c, a.matrix_id);
-    if (room && room.getJoinedMemberCount() <= 2) rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, ...summary(room) });
+    if (room && room.getJoinedMemberCount() <= 2) rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, roomId: room.roomId, ...summary(room) });
   }
-  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, ...summary(g.room) });
+  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, roomId: g.room.roomId, ...summary(g.room) });
   // A chat with a reply you have not seen comes first, the newest reply on top; then the rest by their last message
   // (Greg, 23 Nov: "most recently responded to and not checked").
   return rows.sort((x, y) => (!!y.unread - !!x.unread) || y.ts - x.ts);
@@ -320,8 +321,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // The chat's own buttons (≡: the chats panel) sit in the bar, just before the view pill (UI review, 28 Nov).
   // An agent's chat (not a group): Chat in the view pill shows or hides the Chats list, so no ≡ of its own (Greg, 30 Nov).
   const pillChats = !group && !threadId && sideBits.chats ? sideBits.chats : null;
-  const tools = pillChats ? [sideBits.viewMenu, ...(sideBits.extraTools || [])]
-    : [sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
+  // The chat's bell (Greg, 1 Dec): mute this chat, or unmute it (chat-mute.js); filled in once the room is known.
+  const muteSlot = h('span', { class: 'chat-mute-slot' });
+  const tools = pillChats ? [muteSlot, sideBits.viewMenu, ...(sideBits.extraTools || [])]
+    : [muteSlot, sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
   const beside = sideBits.openBeside || null;
   const headBar = threadId ? null : group
     ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside })
@@ -357,7 +360,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       h('header', { class: `chat-head${group ? ' group-head' : ''}${headBar ? ' with-bar' : ''}` },
         // The one agent bar (UI review, 28 Nov); inside a thread, its title with a way back.
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, convTitle) : pageTitle,
-        ...(headBar ? [] : [sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null, ...(sideBits.extraTools || [])])),
+        ...(headBar ? [] : [muteSlot, sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null, ...(sideBits.extraTools || [])])),
       group ? null : chipsRow, log, thinkingRow, note, modelLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
@@ -430,6 +433,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // This chat is on screen: the service worker shows no notification for it while it is in front (push.js showing),
   // and coming back to it (the app reopened, the window focused) takes away any that came meanwhile (Greg, 1 Dec).
   if (room) {
+    const bell = muteButton(room.roomId);
+    muteSlot.replaceChildren(bell.el); off.push(bell.stop, closeMuteMenu);
     off.push(viewingRoom(room.roomId));
     const backToIt = () => { if (alive && document.visibilityState === 'visible') clearRoom(room.roomId); };
     document.addEventListener('visibilitychange', backToIt); off.push(() => document.removeEventListener('visibilitychange', backToIt));
@@ -954,14 +959,16 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         go(`${main}/thread/${encodeURIComponent(r.event_id)}`);
         return;
       }
-      if (threadId) await c.sendMessage(room.roomId, threadId, { msgtype: 'm.text', body: text, ...extra });
+      let sent = null;
+      if (threadId) sent = await c.sendMessage(room.roomId, threadId, { msgtype: 'm.text', body: text, ...extra });
       else if (group) {
         // The quote goes before the names in a group, so the agents' "@Name:" prefix stays first after it.
         const g = groupMessage(quoting ? stripReplyFallback(text) : text);
         if (quoting) g.body = `${fallback(quoting)}\n\n${g.body}`;
-        await c.sendMessage(room.roomId, { ...g, ...extra });
+        sent = await c.sendMessage(room.roomId, { ...g, ...extra });
       }
-      else await c.sendMessage(room.roomId, { msgtype: 'm.text', body: text, ...extra });
+      else sent = await c.sendMessage(room.roomId, { msgtype: 'm.text', body: text, ...extra });
+      tellMentions(sent && sent.event_id, text, quoting);
     } catch (e) {
       // The failed message stays in the chat with its ! (retried by itself, or held to retry), as in
       // Element X (Greg, 23 Nov: a line of text and the words back in the box took the screen). Only if
@@ -969,6 +976,20 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       if (!failedNow().some((ev) => String(ev.getContent().body || '') === text)) { note.textContent = `Not sent: ${e.message}`; if (fromBox || !input.value.trim()) { input.value = text; grow(); draft.save(); } }
     }
     draw(true);
+  }
+  // A chat someone muted but for mentions (chat-mute.js) still alerts them when this message names or answers them.
+  // The message is encrypted, so Logos cannot read it: this page tells Logos whom it names (push.py handle_mentions),
+  // only the people in this chat (not agents), never the words.
+  function tellMentions(eventId, text, quoting) {
+    if (!eventId || !room) return;
+    const people = room.getMembers().filter((mb) => mb.membership === 'join' && mb.userId !== me && !agentIds.has(mb.userId));
+    if (!people.length) return;
+    const said = stripReplyFallback(String(text || ''));
+    const esc = (n) => n.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+    const named = (n) => !!n && n.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}_])@?${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(said);
+    const users = people.filter((mb) => (quoting && quoting.sender === mb.userId) || named(mb.name) || named(mb.userId.slice(1).split(':')[0]))
+      .map((mb) => mb.userId);
+    if (users.length) api('/api/v2/push/mentions', { method: 'POST', body: { event_id: eventId, users } }).catch(() => {});
   }
   // ── messages that did not go: retry and delete ─────────────────────────────────────────────
   function failedNow() {

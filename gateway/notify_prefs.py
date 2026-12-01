@@ -16,6 +16,12 @@ switches, per noticeboard message kind: ``show`` or ``off``. A request waiting o
 A do-not-disturb (``notify_mute_until``) holds back every phone alert until then, apart from the kinds that
 cannot be switched off.
 
+One chat can be muted on its own (Greg, 1 Dec; ``chat_mutes``): ``{room id: {"mode": "all"|"mentions", "until": t}}``,
+``until`` 0 meaning until the person turns it back on. ``mentions``: only a message that names them or answers them
+still alerts (chat_allows). It holds back only that chat's message alerts (push.py handle_notify): what reaches
+Notifications (a request waiting on them, say) follows the kinds above. A timed mute ends by itself (an entry past
+its time is ignored, and dropped the next time the list is saved).
+
 Everything is kept with the person's login, in ``user_settings.ui_prefs`` (dashboard_api.prefs_of), so it
 follows them between devices; the server filters the feeds and the phone alerts, so every screen agrees.
 """
@@ -100,6 +106,11 @@ CONVERSATIONS: List[Dict[str, str]] = [
 CONVERSATION_KINDS = tuple(c["id"] for c in CONVERSATIONS)
 
 MUTE_MAX_SECONDS = 2 * 86400          # a do-not-disturb ends within two days
+CHAT_MUTES = "chat_mutes"
+CHAT_MUTE_MODES = ("all", "mentions")
+CHAT_MUTE_MAX = 300                   # chats muted at once
+CHAT_MUTE_MAX_SECONDS = 8 * 86400     # a timed chat mute (the longest offered is "until tomorrow morning")
+_ROOM_ID = re.compile(r"^![!-~]{1,254}$")
 MORNING_DEFAULT = "07:00"             # "Until tomorrow morning", and when birthday alerts may arrive
 # When the person's morning starts (Greg, 30 Nov): weekdays (Mon-Fri) and weekends (Sat-Sun) apart.
 MORNING_KEYS = {"weekday": "morning_time", "weekend": "morning_time_weekend"}
@@ -143,12 +154,55 @@ def valid(key: str, value: Any) -> Optional[bool]:
     if key == "conversations_off":
         return (isinstance(value, list) and len(set(value)) == len(value)
                 and all(isinstance(k, str) and k in CONVERSATION_KINDS for k in value))
+    if key == CHAT_MUTES:
+        return (isinstance(value, dict) and len(value) <= CHAT_MUTE_MAX
+                and all(isinstance(k, str) and bool(_ROOM_ID.match(k)) and _chat_mute_ok(v) for k, v in value.items()))
     if key == "notify_mute_until":
         return (isinstance(value, (int, float)) and not isinstance(value, bool)
                 and 0 <= value <= time.time() + MUTE_MAX_SECONDS)
     if key in MORNING_KEYS.values():
         return isinstance(value, str) and bool(_HHMM.match(value))
     return None
+
+
+def _chat_mute_ok(v: Any) -> bool:
+    if not isinstance(v, dict) or set(v) != {"mode", "until"} or v["mode"] not in CHAT_MUTE_MODES:
+        return False
+    u = v["until"]
+    return (isinstance(u, (int, float)) and not isinstance(u, bool)
+            and (u == 0 or 0 < u <= time.time() + CHAT_MUTE_MAX_SECONDS))
+
+
+def chat_mute(prefs: Mapping[str, Any], room: str, now: Optional[float] = None) -> Optional[str]:
+    """How the chat ``room`` is muted for this person now: "all", "mentions", or None (not muted, or its time is up)."""
+    mutes = prefs.get(CHAT_MUTES)
+    v = mutes.get(room) if isinstance(mutes, dict) and room else None
+    if not isinstance(v, dict) or v.get("mode") not in CHAT_MUTE_MODES:
+        return None
+    until = v.get("until") or 0
+    if isinstance(until, (int, float)) and until and until <= (now or time.time()):
+        return None
+    return v["mode"]
+
+
+def chat_allows(prefs: Mapping[str, Any], room: str, mentioned: bool, now: Optional[float] = None) -> bool:
+    """Whether a message alert from chat ``room`` may reach this person's phone, as far as muting that chat goes."""
+    mode = chat_mute(prefs, room, now)
+    return mode is None or (mode == "mentions" and mentioned)
+
+
+def names_person(text: str, names: Iterable[str]) -> bool:
+    """Whether ``text`` names the person: one of ``names`` (their display name, login, Matrix ID) as a whole word,
+    with or without an @, whatever the case."""
+    if not text:
+        return False
+    for n in names:
+        n = str(n or "").strip().lstrip("@")
+        if len(n) < 2:
+            continue
+        if re.search(r"(?<!\w)@?" + re.escape(n) + r"(?!\w)", text, re.IGNORECASE):
+            return True
+    return False
 
 
 def morning_time(prefs: Mapping[str, Any], weekend: bool = False) -> str:
