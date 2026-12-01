@@ -265,3 +265,15 @@ def test_a_closed_conversation_stays_closed_even_if_the_goodbye_asks():
 def test_an_offer_of_more_help_is_spotted():
     from gateway import voice_converse as vc
     assert vc.has_offer("Done. Anything else?") and not vc.has_offer("Which list?")
+
+
+def test_told_to_go_away_or_followed_up_too_long_the_speaker_waits_for_its_name():
+    """Greg, 1 Dec: a TV show kept the household speaker talking for ten minutes, "shut up" included."""
+    from gateway import voice_converse as vc
+    for heard in ("no one's talking to you. So shut up.", "I'm not talking to you!", "Be quiet",
+                  "I didn't ask you to do anything.", "I'm not talking to you! Why are you talking?", "tais-toi"):
+        assert vc.keep_listening(heard, "Understood.") is False, heard
+    assert vc.keep_listening("what's on tomorrow?", "Nothing.", followups=0)
+    assert vc.keep_listening("and the day after?", "Nothing.", followups=1)
+    assert not vc.keep_listening("Do you see me now?", "No.", followups=2)
+    assert vc.keep_listening("Talk to me about the bins", "Tuesday.")      # "talk" alone is not a dismissal

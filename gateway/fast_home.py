@@ -89,6 +89,34 @@ def skeleton(text: Any) -> str:
     return " ".join("light" if w == "lights" else "lamp" if w == "lamps" else w for w in words)
 
 
+#: A reply to something the agent asked ("yes", "ok, do it"): it means nothing on its own, so it is never learnt or
+#: replayed as a quick command (Greg, 1 Dec: "Yes" to a calendar question set a kitchen light to 80%, because an
+#: earlier "Yes." to the agent's offer about that light had been learnt).
+_REPLY = re.compile(r"^(?:yes|yeah|yep|yup|ya|aye|ok|okay|sure|please|go ahead|do it|do that|go on|right|correct|"
+                    r"absolutely|definitely|of course|fine|alright|all right|oui|ouais|d accord|vas y|bien sur)\b")
+#: Words that lean on what was said before ("increase the brightness", "turn it up"): learnt only when the phrase
+#: also names one of the lights or their room.
+_CONTEXT = re.compile(r"\b(it|them|that|those|this|these|again|same|too|more|less|brightness|brighter|dimmer|"
+                      r"darker|lighter|up|down)\b")
+
+
+def reply_like(text: Any) -> bool:
+    return bool(_REPLY.match(normalise(text)))
+
+
+def learnable(text: Any, names: Iterable[str] = ()) -> bool:
+    """A phrase that says what to do by itself: not a reply, and not leaning on the conversation unless it names
+    one of the lights (or their room) it was used for."""
+    s = normalise(text)
+    if not s or reply_like(s):
+        return False
+    if not _CONTEXT.search(s):
+        return True
+    words = set(s.split())
+    named = {w for n in names for w in normalise(n).split() if len(w) >= 3 and not w.isdigit()}
+    return bool(words & named)
+
+
 def homeish(text: Any) -> bool:
     return bool(_HOMEISH.search(normalise(text)))
 
@@ -531,8 +559,8 @@ class Library:
     def lookup(self, text: Any) -> Optional[Tuple[str, Dict[str, Any]]]:
         """A learnt phrase: the same words, or the same with a light typo in a long word."""
         key = skeleton(text)
-        if not key:
-            return None
+        if not key or reply_like(text):
+            return None                                     # never a reply, even one learnt before 1 Dec
         got = self.data["phrases"].get(key)
         if got:
             return key, got
@@ -544,7 +572,7 @@ class Library:
               allow_blocked: bool = False) -> Optional[str]:
         """Remember a phrase -> call. A correction (``allow_blocked``) replaces whatever the phrase did."""
         key = skeleton(text)
-        if not key or len(key.split()) > MAX_WORDS or (self.blocked(key) and not allow_blocked):
+        if not key or len(key.split()) > MAX_WORDS or reply_like(text) or (self.blocked(key) and not allow_blocked):
             return None
         now = self.clock()
         self.data["phrases"][key] = {**{k: v for k, v in entry.items() if v is not None}, "source": source,

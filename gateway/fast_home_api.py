@@ -468,6 +468,11 @@ class FastHome:
         if fh.match(phrase, cat) is not None and not lib.blocked(fh.skeleton(phrase)):
             return False                                  # the built-in words have it already
         entry = fh.entry_from_call(call, cat)
+        if entry is not None:
+            lit = {l for t in cat.targets if t.id in entry["entities"] for l in t.lights}
+            rooms = [t.name for t in cat.targets if t.kind == "room" and lit & set(t.lights)]
+            if not fh.learnable(phrase, [*(entry.get("names") or {}).values(), *rooms]):
+                return False                              # "yes", "increase the brightness": only meant something then
         if entry is None or any(not l.startswith("light.") for e in entry["entities"]
                                 for t in cat.targets if t.id == e for l in t.lights):
             return False

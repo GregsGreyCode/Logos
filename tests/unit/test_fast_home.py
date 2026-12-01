@@ -396,6 +396,21 @@ def test_learning_from_the_agent_and_replaying_it(tmp_path):
     assert listing["phrases"][0]["phrase"] == "make it dark in the lounge" and listing["phrases"][0]["uses"] == 1
 
 
+def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_replayed(tmp_path):
+    # Greg, 1 Dec: "Yes." to the agent's offer about a light was learnt, and a later "Yes" to a calendar
+    # question set that light to 80%.
+    f, svc = fast(tmp_path)
+    assert not f.learn("household", "Yes.", {"targets": ["Lounge"], "on": False})
+    assert not f.learn("household", "Yes, increase the brightness.", {"targets": ["Lounge"], "on": True})
+    assert not f.learn("household", "ok do it", {"targets": ["Lounge"], "on": True})
+    assert not f.learn("household", "turn it up a bit", {"targets": ["Lounge"], "on": True})   # names nothing
+    assert f.learn("household", "make it dark in the lounge", {"targets": ["Lounge"], "on": False})
+    lib = f.library("household")
+    lib.data["phrases"]["yes"] = dict(lib.lookup("make it dark in the lounge")[1], phrase="Yes.")  # learnt before
+    assert lib.lookup("Yes") is None and not f.attempt("household", "Yes", "c").handled
+    assert fh.learnable("brighter in the lounge", ["Lounge"]) and not fh.learnable("brighter please", ["Lounge"])
+
+
 def test_a_learnt_phrase_whose_light_was_renamed_goes_to_the_agent_and_is_forgotten(tmp_path):
     f, svc = fast(tmp_path)
     assert f.learn("household", "top one on", {"targets": ["Lounge ceiling"], "on": True})

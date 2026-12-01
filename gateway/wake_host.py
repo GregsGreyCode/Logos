@@ -71,6 +71,7 @@ CONVERSATION_S = 600.0                  # a follow-up keeps the agent it started
 _lock = threading.Lock()
 _used: set = set()                      # detections already given to a request ("at" values)
 _conversations: Dict[str, tuple] = {}   # Home Assistant conversation id -> (agent, until)
+_last_woken = 0.0                       # when a request last came with a fresh wake word detection
 
 
 class WakeError(Exception):
@@ -237,6 +238,8 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
                 if len(_used) > 200:
                     _used.difference_update(sorted(_used)[:100])
                 agent = str(row["agent"])
+                global _last_woken
+                _last_woken = now
                 logger.info("voice: woken by %r -> %s", str(row.get("phrase") or "")[:40], agent)
                 if conversation_id:
                     _conversations[conversation_id] = (agent, now + CONVERSATION_S)
@@ -248,6 +251,11 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
     except Exception as e:
         logger.warning("voice: could not tell which agent was called: %s", e)
     return None
+
+
+def woken_since(t: float) -> bool:
+    """A fresh wake word detection was handed out at or after ``t`` (wall clock)."""
+    return _last_woken >= t
 
 
 def forget() -> None:

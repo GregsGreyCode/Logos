@@ -248,13 +248,27 @@ def drop_offers(said: str) -> str:
     return out or str(said or "")
 
 
-def keep_listening(heard: str, said: str) -> bool:
+#: Told to go away: the mic is not opened again (Greg, 1 Dec: the TV kept a conversation going for ten minutes;
+#: "shut up", "I'm not talking to you" were each answered and the speaker went on listening).
+DISMISSALS = re.compile(r"\b(shut up|be quiet|keep quiet|quiet now|stop (talking|listening)|go away|leave (me|us) alone|"
+                        r"(i'?m|we'?re|i am|we are|no ?one'?s|nobody'?s|no one is|nobody is) not? ?talking to you|"
+                        r"(i was|we were)n'?t talking to you|(i|we) (wasn'?t|weren'?t|was not|were not) talking to you|"
+                        r"(i|we) didn'?t (ask|call|talk to) you|not (talking|speaking) to you|tais[- ]toi|taisez[- ]vous|chut)\b", re.I)
+#: Follow-ups heard in a row without the wake word: after this many the speaker waits for its name again.
+MAX_FOLLOWUPS = 2
+#: A turn this long after the last one starts a new conversation even without a fresh wake word.
+CHAIN_GAP_S = 120.0
+
+
+def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
     """Listen again after an answer (Greg, 28 Nov: Béré could not say "no, Clacton" after Mira heard
-    "Clapham"): after every answer, so a person can correct it or go on, unless they have just closed
-    the conversation ("thanks", "that's all"). Silence then ends it by itself."""
-    if CLOSINGS.match(str(heard or "").strip()):
-        return False   # they closed it: a goodbye that ends in a question must not open the mic again
-    return True
+    "Clapham"), so a person can correct it or go on, unless they have just closed the conversation
+    ("thanks", "that's all") or told it to go away, or it has already listened again ``MAX_FOLLOWUPS``
+    times in a row without being called by name (Greg, 1 Dec: a TV show kept it talking). Silence ends it too."""
+    heard = str(heard or "").strip()
+    if CLOSINGS.match(heard) or DISMISSALS.search(heard):
+        return False   # closed, or sent away: a goodbye that ends in a question must not open the mic again
+    return followups < MAX_FOLLOWUPS
 
 
 class Stats:
@@ -361,10 +375,16 @@ async def handle_converse(request: "Any") -> "Any":
         raise web.HTTPBadRequest(text='{"error":"text is required"}', content_type="application/json")
 
     # The agent whose name woke the speaker (VW.1), else the one this conversation started with.
+    asked_at = time.time()
     woken = wake_host.agent_for(str(body.get("conversation_id") or ""))
     agent = woken or os.environ.get("LOGOS_VOICE_AGENT") or DEFAULT_AGENT
     session_id = session_for(agent, device)
     started = time.monotonic()
+    # Follow-ups in a row on this speaker without its wake word: a fresh one (or a long pause) starts over.
+    chains = request.app.setdefault("voice_chain", {})
+    count, last = chains.get(device, (0, 0.0))
+    followups = 0 if wake_host.woken_since(asked_at) or started - last > CHAIN_GAP_S else count + 1
+    chains[device] = (followups, started)
 
     stats: Stats = request.app["voice_stats"]
     measured: dict = {}
@@ -390,7 +410,7 @@ async def handle_converse(request: "Any") -> "Any":
             stats.observe(agent, measured["model"], measured["turn"], outcome, time.monotonic() - started)
         logger.info("voice: %s via %s: %s in %.1fs (%s)", agent, device[:12], outcome, time.monotonic() - started, lang)
         return web.json_response({"speech": speech, "conversation_id": session_id, "agent": agent,
-                                  "continue": outcome == "ok" and keep_listening(text, said)})
+                                  "continue": outcome == "ok" and keep_listening(text, said, followups)})
 
     links = request.app.get("agent_links")
     if links is None:
