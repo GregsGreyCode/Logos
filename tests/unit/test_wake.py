@@ -15,6 +15,15 @@ REPO = Path(__file__).resolve().parents[2]
 
 # ── The image ───────────────────────────────────────────────────────────────
 
+
+@pytest.fixture(autouse=True)
+def _fresh_follow_ups():
+    """voice_converse remembers follow-ups per speaker across requests: each test starts with none."""
+    from gateway import voice_converse
+    voice_converse._chains.clear()
+    yield
+    voice_converse._chains.clear()
+
 def test_the_image_is_pinned_and_checks_the_model():
     text = (REPO / "infra/wake/Dockerfile").read_text()
     assert re.search(r"^FROM python@sha256:[0-9a-f]{64}$", text, re.M)

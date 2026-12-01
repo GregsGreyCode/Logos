@@ -13,6 +13,15 @@ from gateway import voice_converse as vc
 from gateway.hermes_client import HermesHTTPError
 
 
+
+@pytest.fixture(autouse=True)
+def _fresh_follow_ups():
+    """voice_converse remembers follow-ups per speaker across requests: each test starts with none."""
+    from gateway import voice_converse
+    voice_converse._chains.clear()
+    yield
+    voice_converse._chains.clear()
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))

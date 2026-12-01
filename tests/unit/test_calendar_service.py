@@ -602,6 +602,18 @@ def test_a_draft_waits_for_a_yes_and_is_added_when_given(dsvc):
     assert _events(dsvc) == []
 
 
+def test_an_event_added_for_a_waiting_draft_takes_it_out_of_the_drafts(dsvc):
+    """Greg, 1 Dec: told yes, the agent used add_event; the drafts stayed in his notifications."""
+    d = dsvc.propose_event("greg", "personal", "Shop parcel delivery (part 1)", "2026-12-04", source="email from a shop")["draft"]
+    other = dsvc.propose_event("greg", "personal", "Dentist check-up", "2026-12-04 10:00", source="email")["draft"]
+    assert d["day"] == "Friday 4 December" and "accept_draft" in dsvc.propose_event(
+        "greg", "personal", "Club night", "2026-12-08 19:00", source="email")["note"]
+    out = dsvc.add_event("greg", "personal", "Shop curtain tracks delivery", "2026-12-04 09:00")
+    assert out["drafts_closed"] == [d["id"]] and "accept_draft" in out["note"]
+    waiting = [x["id"] for x in dsvc.list_drafts("greg")["drafts"]]
+    assert d["id"] not in waiting and other["id"] in waiting               # a different event's draft stays
+
+
 def test_three_of_your_own_yeses_trust_a_sender_and_an_undo_ends_it(dsvc):
     for day in (2, 3, 4):
         d = dsvc.propose_event("greg", "personal", f"Class {day}", f"2026-12-0{day} 18:00", source="email", sender="club@x.example")["draft"]

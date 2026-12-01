@@ -527,6 +527,11 @@ class EventCache:
 
 # ── draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email ─────────
 
+#: Words too common to tie an event to a draft.
+_COMMON_WORDS = {"with", "from", "your", "event", "meeting", "appointment", "call", "today", "tomorrow", "part",
+                 "delivery", "parcel", "order", "booking", "reminder", "the", "and", "for"}
+
+
 class Drafts:
     """Draft events and the senders each person trusts, in SQLite in the service's own state volume: no agent can
     reach it except through the tools below. Only a person's own Add (their editor key, the Calendar screen) counts
@@ -1033,7 +1038,7 @@ class Service:
     def add_event(self, agent: str, calendar: str, title: str, start: str, end: str = "",
                   location: str = "", notes: str = "", energy: str = "", who: Any = None,
                   repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
-                  days: Any = None) -> Dict[str, Any]:
+                  days: Any = None, close_drafts: bool = True) -> Dict[str, Any]:
         cal = self._full(agent, calendar)
         self._not_birthdays(calendar)
         title = str(title or "").strip()
@@ -1068,7 +1073,31 @@ class Service:
         if rule:
             out["added"]["repeats"] = rule_words
             out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the phone."
+        elif close_drafts:
+            closed = self._close_matching_drafts(agent, show(s, tz)[:10], title, out["added"]["id"])
+            if closed:
+                out["drafts_closed"] = closed
+                out["note"] = ("This was already a draft waiting for your person: it is marked added. Next time use "
+                               "accept_draft on the draft instead of add_event.")
         return {**out, **warned}
+
+    def _close_matching_drafts(self, agent: str, day: str, title: str, event_id: str) -> List[str]:
+        """Open drafts this event stands for: same person, same day, a word of the title in common (Greg, 1 Dec:
+        told yes, the agent added the deliveries anew and the drafts stayed waiting in his notifications)."""
+        try:
+            person = self._owner(agent)
+        except Refused:
+            return []
+        words = {w for w in re.findall(r"[a-z0-9]{4,}", title.lower()) if w not in _COMMON_WORDS}
+        rows = self.drafts.run("SELECT * FROM drafts WHERE person = ? AND status = 'open' AND substr(start, 1, 10) = ?",
+                               (person, day))
+        closed = []
+        for r in rows:
+            if words & {w for w in re.findall(r"[a-z0-9]{4,}", str(r["title"]).lower()) if w not in _COMMON_WORDS}:
+                self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = 0, decided = ? WHERE id = ?",
+                                (event_id, self.clock().timestamp(), r["id"]))
+                closed.append(r["id"])
+        return closed
 
     def _load_single(self, path: str):
         import vobject
@@ -1318,6 +1347,11 @@ class Service:
     def _draft_out(self, r: Any, tz: ZoneInfo) -> Dict[str, Any]:
         out = {"id": r["id"], "calendar": r["calendar"], "title": r["title"], "start": r["start"],
                "end": r["end_"], "all_day": len(r["start"]) == 10, "status": r["status"]}
+        try:                                 # say the day as this (Greg, 1 Dec: "Thursday 4 December" was a Friday)
+            d = dt.date.fromisoformat(r["start"][:10])
+            out["day"] = f"{d:%A} {d.day} {d:%B}"
+        except ValueError:
+            pass
         for k in ("location", "notes", "source", "sender", "event_id", "energy"):
             if r[k]:
                 out[k] = r[k]
@@ -1367,7 +1401,8 @@ class Service:
                     "note": (f"Added straight away: {person} trusts {address}. Tell them in one line what was "
                              f"added and from whom, and that they can undo it (undo_draft '{did}').")}
         return {"draft": self._draft_out(self.drafts.get(person, did), tz),
-                "note": "Saved as a draft. Ask your person in one line; they can also add it on the Calendar screen."}
+                "note": (f"Saved as a draft. Ask your person in one line, giving the day as `day` says it; they can "
+                         f"also add it on the Calendar screen. If they say yes, accept_draft '{did}' (not add_event).")}
 
     def _add_draft(self, agent: str, did: str, calendar: str = "", automatic: bool = False) -> Dict[str, Any]:
         person = self._owner(agent)
@@ -1375,7 +1410,8 @@ class Service:
         if r["status"] != "open":
             raise Refused(f"That draft is {r['status']} already.")
         cal = calendar or r["calendar"]
-        got = self.add_event(agent, cal, r["title"], r["start"], r["end_"], r["location"], r["notes"], r["energy"] or "")
+        got = self.add_event(agent, cal, r["title"], r["start"], r["end_"], r["location"], r["notes"], r["energy"] or "",
+                             close_drafts=False)
         added = {**got["added"], **{k: v for k, v in got.items() if k.startswith("energy_")}}
         self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = ?, decided = ?, calendar = ? "
                         "WHERE id = ?", (added["id"], 1 if automatic else 0, self.clock().timestamp(), cal, did))
@@ -1995,7 +2031,9 @@ TOOLS = [
      "description": "The drafts waiting for your person, the events added on their own this week, and the trusted senders.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "accept_draft",
-     "description": "Add a draft to the calendar, only after your person has said yes to it.",
+     "description": ("Add a draft to the calendar, only after your person has said yes to it. When they say yes to "
+                     "drafts you proposed, use this with each draft's id (list_drafts gives them), never add_event: "
+                     "the draft keeps its own day and time, and leaves their notifications."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string"}, "calendar": {"type": "string", "description": "Another calendar than proposed."}},
          "required": ["id"]}},

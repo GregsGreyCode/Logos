@@ -42,6 +42,15 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok((await box.locator('[data-draft="d2"]').innerText()).includes('Household'), `${n}: and which calendar`);
   const [b1, bx] = [await d1.locator('button', { hasText: 'Add' }).boundingBox(), await box.boundingBox()];
   ok(b1 && bx && b1.x + b1.width <= bx.x + bx.width + 1, `${n}: its buttons fit the screen`);
+  // Greg, 1 Dec: on a phone the card stood ~400 px tall, its lines spread apart (.card is a column, so the text's
+  // 16rem basis became its height). The lines sit together and the card is no taller than its content needs.
+  const geo = await d1.evaluate((el) => {
+    const r = el.getBoundingClientRect(), what = el.querySelector('.cal-draft-what');
+    const lines = [...what.children].map((c) => c.getBoundingClientRect());
+    const gaps = lines.slice(1).map((l, i) => l.top - lines[i].bottom);
+    return { h: Math.round(r.height), gap: Math.round(Math.max(0, ...gaps)) };
+  });
+  ok(geo.gap <= 8 && geo.h <= 220, `${n}: a draft card is compact, its lines together (${geo.h} px tall, widest gap ${geo.gap} px)`);
   ok(await box.locator('details', { hasText: 'Added on their own this week (1)' }).count() === 1
     && await box.locator('details', { hasText: 'Added without asking, from one sender' }).count() === 1, `${n}: the automatic adds and trusted senders fold away`);
 
