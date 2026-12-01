@@ -8,6 +8,7 @@ import { createRecorder } from './voice.js';
 import { handOver } from './home.js';
 import { h, getJSON, icon, ICONS, when, loading, reveal, focusIfKeyboard } from './util.js';
 import * as mx from './mx.js';
+import { mutedMark, muteOnHold, onMuteChange } from './chat-mute.js';
 
 // Moods (Greg, 21 Nov): unplugged when the AI computer (LM Studio) is off; asleep when it is on but the
 // agent's model is not loaded; waking while it loads (words that suit the Motion setting, rotating);
@@ -392,13 +393,15 @@ export async function voidView(root, agents, others = []) {
           h('span', { class: 'row void-invite-actions' },
             h('button', { type: 'button', class: 'btn small', onclick: async (e) => { e.target.disabled = true; try { await c.joinRoom(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(showConvs, 800); } }, 'Join'),
             h('button', { type: 'button', class: 'btn quiet small', onclick: async (e) => { e.target.disabled = true; try { await c.leave(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(showConvs, 800); } }, 'Decline')))),
-        ...visible.map((r) => h('a', { href: r.link, class: `void-group with-pic${r.unread ? ' unread' : ''}`, 'data-kind': r.kind },
+        ...visible.map((r) => { const row = h('a', { href: r.link, class: `void-group with-pic${r.unread ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '' },
           h('span', { class: 'void-pic' }, picture(r), r.unread ? h('span', { class: 'void-dot', 'aria-hidden': 'true' }) : null),
           h('span', { class: 'void-group-body' },
-            h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name),
+            // A muted chat: the bell with a line through it after its name; hold it (right click) to mute or unmute.
+            h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name), mutedMark(r.roomId),
               h('span', { class: 'when' }, r.ts ? short(r.ts) : ''),
               r.unread ? h('span', { class: 'void-unread', 'aria-label': `${r.unread} unread` }, String(r.unread)) : null),
-            h('span', { class: 'void-group-last' }, r.text ? `${r.kind === 'group' && r.who ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')))),
+            h('span', { class: 'void-group-last' }, r.text ? `${r.kind === 'group' && r.who ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')));
+          muteOnHold(row, r.roomId); return row; }),
         ...(!matching.length && list.length ? [h('p', { class: 'none' }, q ? 'No chat matches.' : 'Nothing here.')] : []),
         ...(visible.length < matching.length ? [h('button', { type: 'button', class: 'linkish void-more', onclick: () => { convView.all = true; showConvs(); } },
           `Show ${matching.length - visible.length} more`)] : []));
@@ -406,12 +409,13 @@ export async function voidView(root, agents, others = []) {
     } catch (e) { convBox.hidden = true; /* no Matrix in this browser: no list to show */ }
   };
   showConvs();
+  const muteOff = onMuteChange(() => showConvs());
   const convTimer = setInterval(() => { if (document.visibilityState === 'visible') showConvs(); }, 15000);
   draw(lastMoods);
   const tick = async () => { const m = await moods(agents); if (alive) draw(m); };
   await tick();
   const t = setInterval(tick, 8000);
-  return () => { alive = false; clearInterval(t); clearInterval(convTimer); sheet.remove(); document.removeEventListener('keydown', onKey); for (const r of Object.values(recorders)) r.destroy();
+  return () => { alive = false; clearInterval(t); clearInterval(convTimer); muteOff(); sheet.remove(); document.removeEventListener('keydown', onKey); for (const r of Object.values(recorders)) r.destroy();
     document.documentElement.classList.remove('sheet-open'); if (g) finish(); };
 }
 

@@ -190,6 +190,9 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
       'The AI computer is off: no replies until it\'s back on.');
   const modelOff = (off) => { modelStatus.hidden = !off; };
   modelOff(agent.model_up === false);
+  // Kept current by the logo's own check (aiState, every 10 s on screen and on coming back): Greg, 1 Dec.
+  const onAi = (e) => { if (!alive) { window.removeEventListener('logos-ai', onAi); return; } const up = e.detail && e.detail.up; if (up === true || up === false) modelOff(!up); };
+  window.addEventListener('logos-ai', onAi);
   const scroll = () => { log.scrollTop = log.scrollHeight; };
   const bubble = (role, text) => {
     const el = h('div', { class: `msg ${role}` });

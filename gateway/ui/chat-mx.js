@@ -7,15 +7,17 @@
 // (agents ignore notices) and the first message inside the thread, so the agent answers there, as its own
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (Greg, 21 Nov).
 // On a phone the conversations are chips above the chat (Greg chose K2).
-import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS } from './util.js';
+import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload } from './util.js';
 import * as mx from './mx.js';
-import { clearRoom } from './push.js';
+import { clearRoom, viewingRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
 import { stepsView } from './chat.js';
 import { takeAskFull, takeDraft } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark } from './agents-void.js';
 import { getPref } from './prefs.js';
+import { keepDraft } from './drafts.js';
+import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
 
 const ARCHIVE_DAYS = 30;
 const THREAD_DAYS = 30;
@@ -92,9 +94,9 @@ export function conversationsOf(c, agents) {
   };
   for (const a of agents.filter((x) => x.matrix_id)) {
     const room = pickRoom(c, a.matrix_id);
-    if (room && room.getJoinedMemberCount() <= 2) rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, ...summary(room) });
+    if (room && room.getJoinedMemberCount() <= 2) rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, roomId: room.roomId, ...summary(room) });
   }
-  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, ...summary(g.room) });
+  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, roomId: g.room.roomId, ...summary(g.room) });
   // A chat with a reply you have not seen comes first, the newest reply on top; then the rest by their last message
   // (Greg, 23 Nov: "most recently responded to and not checked").
   return rows.sort((x, y) => (!!y.unread - !!x.unread) || y.ts - x.ts);
@@ -174,6 +176,33 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     h('span', { class: 'mx-thinking-text' }, `${agent.display_name} is thinking`, h('span', { class: 'dots', 'aria-hidden': 'true' }, '…'), ' ', thinkingMore));
   const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: agent.model_up !== false },
     'AI computer off · your message will queue');
+  // The line goes as soon as the AI computer is back (Greg, 1 Dec: on his phone it stayed until he closed the app; it
+  // was only ever set when the chat opened). Asked again every 15 s while it shows (slower the longer it lasts, at most
+  // a minute), at once when the app comes back to the screen (a phone asleep pauses timers), when the connection comes
+  // back, when the logo's own check says so (aiState's logos-ai), and an answer from the agent hides it outright.
+  let modelWait = 15000, modelTimer = null;
+  const showModel = (up) => {
+    if (up !== true && up !== false) return;
+    modelLine.hidden = up !== false;
+    if (modelLine.hidden) { modelWait = 15000; clearTimeout(modelTimer); modelTimer = null; } else if (!modelTimer) nextModel();
+  };
+  const checkModel = async () => {
+    clearTimeout(modelTimer); modelTimer = null;
+    if (!alive) return;
+    if (document.visibilityState === 'visible') {
+      try { showModel((await getJSON(`/api/v2/model?agent=${encodeURIComponent(agent.name)}`)).model_up); } catch (e) { /* asked again below */ }
+    }
+    if (alive && !modelLine.hidden && !modelTimer) nextModel();
+  };
+  function nextModel() { modelTimer = setTimeout(checkModel, modelWait); modelWait = Math.min(Math.round(modelWait * 1.5), 60000); }
+  const modelBack = () => { if (document.visibilityState === 'visible') { modelWait = 15000; checkModel(); } };
+  const onAi = (e) => { const up = e.detail && e.detail.up; if (up === false || (up === true && !modelLine.hidden)) checkModel(); };
+  document.addEventListener('visibilitychange', modelBack); off.push(() => document.removeEventListener('visibilitychange', modelBack));
+  window.addEventListener('online', modelBack); off.push(() => window.removeEventListener('online', modelBack));
+  window.addEventListener('pageshow', modelBack); off.push(() => window.removeEventListener('pageshow', modelBack));
+  window.addEventListener('logos-ai', onAi); off.push(() => window.removeEventListener('logos-ai', onAi));
+  off.push(() => clearTimeout(modelTimer));
+  if (!modelLine.hidden) nextModel();
   // 📎 (Greg, 22 Nov; several at once 23 Nov): photos and files wait in a strip above the box, each with
   // ✕, while you type the message that goes with them; Send sends them all, then the message, so the agent
   // answers them together (the logos-media-batch plugin makes them one turn). The phone's picker offers
@@ -198,6 +227,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
   const snippet = (t) => { const one = stripReplyFallback(String(t || '')).replace(/\s+/g, ' ').trim(); return one.length > 120 ? `${one.slice(0, 117)}…` : one; };
   let files = [];
+  let draft = null;                           // the words in the box, kept in this browser (drafts.js), set below
   function drawPending() {
     pending.hidden = !files.length;
     pending.replaceChildren(...files.map((f, i) => h('span', { class: 'mx-pending-item', title: f.name },
@@ -206,6 +236,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       h('button', { type: 'button', class: 'mx-pending-x', 'aria-label': `Leave out ${f.name}`, onclick: () => { files.splice(i, 1); drawPending(); idle(); } }, '✕'))),
     files.length < MAX_FILES ? h('button', { type: 'button', class: 'mx-pending-add', 'aria-label': 'Add more', onclick: () => picker.click() }, '+') : '',
     h('span', { class: 'when mx-pending-hint' }, `${files.length} ${files.length === 1 ? 'file' : 'files'} · add a message, then send`));
+    if (draft) draft.save();
   }
   picker.addEventListener('change', () => {
     const picked = [...(picker.files || [])];
@@ -261,6 +292,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
   const idle = syncSend;                                   // its old name, used where files are added or removed
   input.addEventListener('input', syncSend);
+  // What is typed here is kept per conversation (Greg, 1 Dec: a reload lost what he was typing): put back when this
+  // conversation opens again, forgotten when it is sent. Files waiting cannot be kept, only their names, to say so.
+  draft = keepDraft(input, `chat:${agent.name}:${group ? `g:${group}` : threadId ? `t:${threadId}` : 'main'}`, { files: () => files.map((f) => f.name) });
+  off.push(() => draft.stop());
+  if (draft.restored) syncSend();
+  if (draft.restoredFiles.length) {
+    note.textContent = `${draft.restoredFiles.join(', ')} ${draft.restoredFiles.length === 1 ? 'was' : 'were'} waiting to be sent when the page started over: add ${draft.restoredFiles.length === 1 ? 'it' : 'them'} again.`;
+    draft.save();                             // said once: the names go, the words stay
+  }
   // Stop: hermes stops the running answer for /stop whatever its settings (it is sent as a message).
   async function stopAgent() {
     send.disabled = true;
@@ -281,8 +321,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // The chat's own buttons (≡: the chats panel) sit in the bar, just before the view pill (UI review, 28 Nov).
   // An agent's chat (not a group): Chat in the view pill shows or hides the Chats list, so no ≡ of its own (Greg, 30 Nov).
   const pillChats = !group && !threadId && sideBits.chats ? sideBits.chats : null;
-  const tools = pillChats ? [sideBits.viewMenu, ...(sideBits.extraTools || [])]
-    : [sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
+  // The chat's bell (Greg, 1 Dec): mute this chat, or unmute it (chat-mute.js); filled in once the room is known.
+  const muteSlot = h('span', { class: 'chat-mute-slot' });
+  const tools = pillChats ? [muteSlot, sideBits.viewMenu, ...(sideBits.extraTools || [])]
+    : [muteSlot, sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
   const beside = sideBits.openBeside || null;
   const headBar = threadId ? null : group
     ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside })
@@ -318,7 +360,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       h('header', { class: `chat-head${group ? ' group-head' : ''}${headBar ? ' with-bar' : ''}` },
         // The one agent bar (UI review, 28 Nov); inside a thread, its title with a way back.
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, convTitle) : pageTitle,
-        ...(headBar ? [] : [sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null, ...(sideBits.extraTools || [])])),
+        ...(headBar ? [] : [muteSlot, sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null, ...(sideBits.extraTools || [])])),
       group ? null : chipsRow, log, thinkingRow, note, modelLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
@@ -384,6 +426,23 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   };
 
   room = group ? c.getRoom(group) : pickRoom(c, agent.matrix_id);
+  // A message still on its way (not yet sent, not yet failed) is not thrown away by a reload the page makes by itself;
+  // two minutes at most, so a send that hangs does not stop a stuck chat from starting over for good.
+  off.push(holdReload(() => !!room && [...(room.getPendingEvents?.() || []), ...room.getLiveTimeline().getEvents().slice(-20)]
+    .some((ev) => ev.status && ev.status !== 'sent' && ev.status !== 'not_sent' && ev.status !== 'cancelled' && Date.now() - (ev.getTs?.() || 0) < 120000)));
+  // This chat is on screen: the service worker shows no notification for it while it is in front (push.js showing),
+  // and coming back to it (the app reopened, the window focused) takes away any that came meanwhile (Greg, 1 Dec).
+  if (room) {
+    // A group's header has no room for a bell on a phone (its name and who is in it): there only the struck-through bell
+    // shows while it is muted (a tap opens the menu), and the menu is in the group's panel (≡) and the Chats list.
+    const bell = muteButton(room.roomId, { onlyWhenMuted: !!group });
+    muteSlot.replaceChildren(bell.el); off.push(bell.stop, closeMuteMenu);
+    off.push(viewingRoom(room.roomId));
+    const backToIt = () => { if (alive && document.visibilityState === 'visible') clearRoom(room.roomId); };
+    document.addEventListener('visibilitychange', backToIt); off.push(() => document.removeEventListener('visibilitychange', backToIt));
+    window.addEventListener('focus', backToIt); off.push(() => window.removeEventListener('focus', backToIt));
+    backToIt();
+  }
   const allAgents = [...agents, ...(sideBits.others || [])].filter((a) => a.matrix_id);
   const agentIds = new Set(allAgents.map((a) => a.matrix_id));
   const inRoom = () => allAgents.filter((a) => ['join', 'invite'].includes(room?.getMember(a.matrix_id)?.membership));
@@ -846,8 +905,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // ── live ───────────────────────────────────────────────────────────────────────────────────
   let typing = false, timer = null;
   const redraw = () => { clearTimeout(timer); timer = setTimeout(() => draw(false), 60); };
-  const onTimeline = (ev, r) => { if (room && r && r.roomId === room.roomId) redraw(); };
-  const onDecrypted = (ev) => { if (room && ev.getRoomId() === room.roomId) redraw(); };
+  // A fresh answer from an agent: the AI computer is on, whatever the line said.
+  const answered = (ev) => { if (!modelLine.hidden && ev && agentIds.has(ev.getSender?.()) && ev.getType?.() === 'm.room.message' && Date.now() - (ev.getTs?.() || 0) < 120000) showModel(true); };
+  const onTimeline = (ev, r) => { if (room && r && r.roomId === room.roomId) { answered(ev); redraw(); } };
+  const onDecrypted = (ev) => { if (room && ev.getRoomId() === room.roomId) { answered(ev); redraw(); } };
   const onTyping = (ev, member) => {
     if (!room || member.roomId !== room.roomId || !(group ? agentIds.has(member.userId) : member.userId === agent.matrix_id)) return;
     // Agents repeat "typing" every few seconds while they work: redraw only when it changes, or the chat
@@ -874,6 +935,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
 
   async function sendText(text, spoken) {
     text = String(text || '').trim();
+    // Only words that came from the box empty it (a voice message, or a question from Home, leaves what is typed there).
+    const fromBox = !!text && text === input.value.trim();
     if (!text || !room) return;
     // A voice message carries its length and shape beside the words (agents ignore it; Element X shows plain text).
     const extra = spoken && spoken.seconds > 0 ? { 'org.logos.voice': { seconds: spoken.seconds, wave: spoken.wave || [] } } : {};
@@ -887,7 +950,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       text = `${fallback(quoting)}\n\n${text}`;
       setReply(null);
     }
-    input.value = ''; grow();
+    if (fromBox) { input.value = ''; grow(); draft.clear(); }
     idle();
     note.textContent = '';
     try {
@@ -898,21 +961,37 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         go(`${main}/thread/${encodeURIComponent(r.event_id)}`);
         return;
       }
-      if (threadId) await c.sendMessage(room.roomId, threadId, { msgtype: 'm.text', body: text, ...extra });
+      let sent = null;
+      if (threadId) sent = await c.sendMessage(room.roomId, threadId, { msgtype: 'm.text', body: text, ...extra });
       else if (group) {
         // The quote goes before the names in a group, so the agents' "@Name:" prefix stays first after it.
         const g = groupMessage(quoting ? stripReplyFallback(text) : text);
         if (quoting) g.body = `${fallback(quoting)}\n\n${g.body}`;
-        await c.sendMessage(room.roomId, { ...g, ...extra });
+        sent = await c.sendMessage(room.roomId, { ...g, ...extra });
       }
-      else await c.sendMessage(room.roomId, { msgtype: 'm.text', body: text, ...extra });
+      else sent = await c.sendMessage(room.roomId, { msgtype: 'm.text', body: text, ...extra });
+      tellMentions(sent && sent.event_id, text, quoting);
     } catch (e) {
       // The failed message stays in the chat with its ! (retried by itself, or held to retry), as in
       // Element X (Greg, 23 Nov: a line of text and the words back in the box took the screen). Only if
       // it is not there is the text given back.
-      if (!failedNow().some((ev) => String(ev.getContent().body || '') === text)) { note.textContent = `Not sent: ${e.message}`; input.value = text; grow(); }
+      if (!failedNow().some((ev) => String(ev.getContent().body || '') === text)) { note.textContent = `Not sent: ${e.message}`; if (fromBox || !input.value.trim()) { input.value = text; grow(); draft.save(); } }
     }
     draw(true);
+  }
+  // A chat someone muted but for mentions (chat-mute.js) still alerts them when this message names or answers them.
+  // The message is encrypted, so Logos cannot read it: this page tells Logos whom it names (push.py handle_mentions),
+  // only the people in this chat (not agents), never the words.
+  function tellMentions(eventId, text, quoting) {
+    if (!eventId || !room) return;
+    const people = room.getMembers().filter((mb) => mb.membership === 'join' && mb.userId !== me && !agentIds.has(mb.userId));
+    if (!people.length) return;
+    const said = stripReplyFallback(String(text || ''));
+    const esc = (n) => n.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+    const named = (n) => !!n && n.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}_])@?${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(said);
+    const users = people.filter((mb) => (quoting && quoting.sender === mb.userId) || named(mb.name) || named(mb.userId.slice(1).split(':')[0]))
+      .map((mb) => mb.userId);
+    if (users.length) api('/api/v2/push/mentions', { method: 'POST', body: { event_id: eventId, users } }).catch(() => {});
   }
   // ── messages that did not go: retry and delete ─────────────────────────────────────────────
   function failedNow() {
@@ -978,7 +1057,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       catch (err) { groupNote.textContent = `Could not leave: ${err.message}`; leaveBtn.disabled = false; }
     } }, 'Leave group');
     sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox,
-      h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote, leaveBtn));
+      h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote,
+        h('button', { type: 'button', class: 'btn quiet small group-mute', 'aria-haspopup': 'menu',
+          onclick: (e) => openMuteMenu(e.currentTarget, room.roomId) }, icon(ICONS.bell), ' Notifications for this group…'),
+        leaveBtn));
   } else sideBits.side.replaceChildren(sideBits.sideTop || '',
     // The column's head lines up with the chat's (Greg, 28 Nov: "the alignment sucks"): "Chats" and "+ New" on the
     // row the chat's name is on, the same line under both.
@@ -1003,12 +1085,17 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       try { await c.scrollback(room, 50); } catch (e) { break; }
     }
   }
+  if (input.value) grow();                    // kept words put back: the box at their height before the chat scrolls to its end
   draw(true);
   if (isBeside) return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };
   const asked = group ? null : takeAskFull(agent.name);       // a question asked on Home (spoken or typed)
   if (asked) sendText(asked.text, asked.voice);
   const drafted = group ? null : takeDraft(agent.name);       // words to finish, from the Calendar
-  if (drafted) { input.value = drafted; grow(); input.focus(); input.setSelectionRange(drafted.length, drafted.length); }
+  if (drafted) {
+    // After any words already kept for this chat, not over them.
+    input.value = input.value.trim() ? `${input.value.trimEnd()}\n\n${drafted}` : drafted;
+    grow(); syncSend(); draft.save(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  }
   voice.resume();                                              // words from a recording made before a reload
   focusIfKeyboard(input);
   return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };

@@ -3536,3 +3536,25 @@ button.run-row { cursor: pointer; }
 .agent-tab-hint { margin-left: auto; font-size: var(--t-sm); font-weight: 400; color: var(--muted); white-space: nowrap; }
 .agent-tab-caret { font-size: 11px; opacity: .8; transition: transform .15s; }
 .agent-tab-chats[aria-expanded="true"] .agent-tab-caret { transform: rotate(180deg); }
+
+/* Muting one chat (Greg, 1 Dec): the bell in a chat's header, its menu, and the struck-through bell on a muted chat. */
+.chat-mute-slot { display: inline-flex; align-items: center; }
+.chat-mute-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0 8px; }
+.chat-mute-btn svg, .chat-muted svg, .mute-now svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-mute-btn svg { width: 18px; height: 18px; }
+.chat-mute-btn.muted { color: var(--muted); }
+.chat-muted { display: inline-flex; align-items: center; color: var(--muted); margin-left: 4px; }
+.chat-muted svg { width: 14px; height: 14px; }
+.mute-pop { position: fixed; z-index: 60; }
+.mute-menu { display: flex; flex-direction: column; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface); box-shadow: 0 6px 20px rgb(0 0 0 / 0.2); }
+.mute-menu .label { margin: 2px 8px 4px; }
+.mute-item { text-align: left; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink);
+  font: inherit; cursor: pointer; }
+.mute-item:hover, .mute-item:focus-visible { background: var(--accent-soft); }
+.mute-mentions { border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; margin-top: 2px; }
+.mute-now { display: flex; gap: 8px; align-items: center; margin: 2px 8px 6px; font-weight: 600; }
+.mute-now svg { width: 16px; height: 16px; }
+.mute-small { margin: 4px 10px 2px; font-size: var(--t-xs, 12px); }
+.group-mute svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; vertical-align: -3px; }
+.chat-mute-btn[hidden] { display: none; }

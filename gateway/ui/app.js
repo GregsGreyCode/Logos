@@ -272,7 +272,8 @@ state.me = await getJSON('/api/v2/me').catch((e) => {
 });
 // Back after being out of reach: draw the screen again with fresh data (a chat keeps itself current,
 // and redrawing it would lose what is being typed).
-reach.onBack(() => { badge(); if (!location.hash.startsWith('#/chat')) route(); });
+// Nor is a screen with something typed in it drawn again (its words would be put back, but not the cursor).
+reach.onBack(() => { badge(); if (!location.hash.startsWith('#/chat') && !wouldLose()) route(); });
 cacheOwner(state.me.username);
 setViewer(state.me);
 // The Calendar's months (this one and those either side) quietly, once the first screen has had its turn, so it opens at once.
@@ -344,6 +345,10 @@ const activity = async () => {
 activity();
 setInterval(activity, 10000);
 document.addEventListener('visibilitychange', activity);
+// A phone that slept (timers paused) or lost its connection asks again as soon as it is back (Greg, 1 Dec: the
+// "AI computer off" line stayed after the computer was on again).
+window.addEventListener('online', activity);
+window.addEventListener('pageshow', (e) => { if (e.persisted) activity(); });
 window.addEventListener('hashchange', route);
 // The menu remembers where you were in each section (Greg, 23 Nov: going back and forth between menus on a desktop was poor):
 // from Brain, Agents takes you back into the chat you left; pressing the section you are already in goes to its start.

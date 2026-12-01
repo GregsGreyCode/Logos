@@ -29,7 +29,7 @@ import secrets
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -226,6 +226,70 @@ async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) 
     return sent
 
 
+# ── a chat muted but for mentions ────────────────────────────────────────────────────────────
+# Messages are end-to-end encrypted, so the Matrix server cannot tell whether one names you (its own mention rules
+# see only ciphertext). Logos knows it three ways: the server's own highlight (an unencrypted room), an agent's words
+# (alert_text.py: the first words it sent), and, for a person's message, a note from the sender's own Logos page
+# (POST /api/v2/push/mentions) naming who it mentions or answers: kept in memory for two minutes, used only when the
+# Matrix server says the message is from that very person.
+MENTION_WAIT_S = 2.5
+
+
+def person_names(username: str) -> list:
+    """What names this person in a message: their display name and login."""
+    names = [username]
+    try:
+        from gateway.auth import db as auth_db
+        user = auth_db.get_user_by_username(username) if username else None
+        if user and user.get("display_name"):
+            names.append(str(user["display_name"]))
+    except Exception:                                    # pragma: no cover - the login alone still counts
+        logger.warning("push: could not read %s's name", username, exc_info=True)
+    return names
+
+
+def mentions_person(who: str, highlight: bool, said: Optional[str], hinted: set) -> bool:
+    """Whether this message names or answers ``who``: the Matrix server's highlight for their device, their name in
+    an agent's words, or the sender's page's note."""
+    from gateway import notify_prefs
+    return bool(highlight) or who.lower() in hinted or notify_prefs.names_person(said or "", person_names(who))
+
+
+def _localpart(mxid: str) -> str:
+    return str(mxid or "").lstrip("@").split(":", 1)[0].lower()
+
+
+async def mentioned_by_sender(app: Any, notification: Mapping[str, Any]) -> set:
+    """The logins a person's message mentions or answers, from their own page's note (handle_mentions)."""
+    kept = app.get("push_mentions")
+    event_id = str(notification.get("event_id") or "")
+    if kept is None or not event_id:
+        return set()
+    got = await kept.wait(event_id, MENTION_WAIT_S)
+    if not got or got[0] != _localpart(str(notification.get("sender") or "")):
+        return set()
+    return {u for u in got[1].split(",") if u}
+
+
+async def handle_mentions(request: web.Request) -> web.Response:
+    """POST /api/v2/push/mentions {event_id, users: [Matrix IDs or logins]} — from the sender's page, just after it
+    sent a message that names or answers those people (chat-mx.js)."""
+    from gateway.dashboard_api import _user
+    user = _user(request)
+    try:
+        body = await request.json()
+        event_id = str(body["event_id"])
+        users = [_localpart(str(u)) for u in body.get("users") or []][:20]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return web.json_response({"error": "bad_request"}, status=400)
+    if not event_id.startswith("$") or len(event_id) > 255:
+        return web.json_response({"error": "bad_request"}, status=400)
+    users = [u for u in users if u and len(u) <= 64 and u != str(user["username"]).lower()]
+    if users:
+        request.app["push_mentions"].put(event_id, str(user["username"]).lower(), ",".join(users))
+    return web.json_response({"kept": len(users)})
+
+
 def trusted(remote: Optional[str]) -> bool:
     try:
         ip = ipaddress.ip_address(remote or "")
@@ -334,13 +398,21 @@ async def handle_notify(request: web.Request) -> web.Response:
     wanted: Dict[str, bool] = {}
     said: Optional[str] = None
     ours = [d for d in devices if d.get("app_id") == APP_ID and store.get(str(d.get("pushkey") or ""))]
-    if any(not alerts_private(store.get(str(d["pushkey"]))["username"]) for d in ours):
+    # A chat muted on its own (notify_prefs chat_mutes, Greg 1 Dec): all of it, or all but what names or answers you.
+    room = str(notification.get("room_id") or "")
+    people = {store.get(str(d["pushkey"]))["username"] for d in ours}
+    muted = {who: notify_prefs.chat_mute(notify_prefs.prefs_of_username(who), room) for who in people}
+    mentions_only = any(m == "mentions" for m in muted.values())
+    if mentions_only or any(not alerts_private(who) for who in people):
         # An agent's reply: its first words, if its plugin handed them over (alert_text.py).
         from gateway import alert_text
         kept = request.app.get("alert_text")
         if kept is not None:
             said = await alert_text.wait_words(kept, str(notification.get("event_id") or ""),
                                                str(notification.get("sender") or ""))
+    hinted: set = set()
+    if mentions_only and not from_agent(notification):
+        hinted = await mentioned_by_sender(request.app, notification)
     message = message_for(notification, said=said)
     if from_agent(notification):
         logger.info("push: an agent's reply, alert %s", "with its first words" if said else "says New message")
@@ -357,6 +429,8 @@ async def handle_notify(request: web.Request) -> web.Response:
             wanted[who] = notify_prefs.wants_push(who, group)
         if not wanted[who]:
             continue                                     # quiet, off or paused in Settings › Notifications
+        if muted.get(who) == "all" or (muted.get(who) == "mentions" and not mentions_person(who, bool((d.get("tweaks") or {}).get("highlight")), said, hinted)):
+            continue                                     # this chat is muted (the chat's menu)
         if who not in hidden:
             hidden[who] = alerts_private(who)
         status = await send(request.app["push_session"], sub, message_for(notification, True) if hidden[who] else message, key)
@@ -377,9 +451,12 @@ def register(app: web.Application, folder: Path) -> None:
     """Routes; call before the Matrix pass-through's catch-all /_matrix/ route."""
     from gateway.auth.middleware import require_csrf
     app["push_store"] = Store(folder)
+    from gateway.alert_text import Kept
+    app["push_mentions"] = Kept()                   # event id -> (sender's login, who it mentions), two minutes
     app.cleanup_ctx.append(_session)
     app.router.add_post(NOTIFY_PATH, handle_notify)
     app.router.add_get("/api/v2/push", handle_key)
     app.router.add_post("/api/v2/push/subscribe", require_csrf(handle_subscribe))
     app.router.add_post("/api/v2/push/unsubscribe", require_csrf(handle_unsubscribe))
     app.router.add_post("/api/v2/push/test", require_csrf(handle_test))
+    app.router.add_post("/api/v2/push/mentions", require_csrf(handle_mentions))

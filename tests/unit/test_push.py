@@ -152,3 +152,87 @@ def test_notify_uses_each_persons_choice(app, monkeypatch):
                                 "devices": [{"app_id": "logos.web", "pushkey": g}, {"app_id": "logos.web", "pushkey": b}]}})
     by = dict(app["sent"])
     assert by[g]["title"] == "Greg's agent" and by[b]["title"] == "Logos"
+
+
+# ── one chat muted (Greg, 1 Dec) ─────────────────────────────────────────────────────────────
+
+def _muted_app(app, monkeypatch, mutes):
+    store = app["push_store"]
+    g = store.add("greg", "https://push.example/1", "p", "a", "Pixel")
+    from gateway import notify_prefs
+    monkeypatch.setattr(notify_prefs, "prefs_of_username", lambda who: {"chat_mutes": mutes} if who == "greg" else {})
+    monkeypatch.setattr(push, "alerts_private", lambda who: False)
+    monkeypatch.setattr(push, "person_names", lambda who: [who, "Greg"])
+    monkeypatch.setattr(push, "MENTION_WAIT_S", 0.05)
+    return g
+
+
+def _note(event_id="$e", sender="@bere:x", room="!g", key="", tweaks=None):
+    d = {"app_id": "logos.web", "pushkey": key}
+    if tweaks:
+        d["tweaks"] = tweaks
+    return {"notification": {"event_id": event_id, "room_id": room, "sender": sender, "sender_display_name": "Béré",
+                             "counts": {"unread": 1}, "devices": [d]}}
+
+
+def post_all(app, steps):
+    """Several notifications through one running app (an app runs on one event loop): each step is a body, or a
+    function to call between them; returns how many were sent after each body."""
+    async def run():
+        counts = []
+        async with TestClient(TestServer(app)) as client:
+            for step in steps:
+                if callable(step):
+                    step()
+                    continue
+                await client.post(push.NOTIFY_PATH, json=step)
+                counts.append(len(app["sent"]))
+        return counts
+    return asyncio.run(run())
+
+
+def test_a_muted_chat_sends_nothing_and_others_still_do(app, monkeypatch):
+    g = _muted_app(app, monkeypatch, {"!g": {"mode": "all", "until": 0}})
+    assert post_all(app, [_note(key=g), _note(key=g, room="!other")]) == [0, 1]
+
+
+def test_a_timed_mute_ends_by_itself(app, monkeypatch):
+    import time as _t
+    g = _muted_app(app, monkeypatch, {"!g": {"mode": "all", "until": _t.time() - 5}})
+    post(app, _note(key=g))
+    assert len(app["sent"]) == 1
+
+
+def test_mentions_only_lets_through_a_highlight_a_named_agent_and_a_senders_note(app, monkeypatch):
+    g = _muted_app(app, monkeypatch, {"!g": {"mode": "mentions", "until": 0}})
+    from gateway import alert_text
+    kept = alert_text.Kept()
+    app["alert_text"] = kept
+    counts = post_all(app, [
+        _note(key=g),                                                 # a person's message, no mention: held back
+        _note(key=g, tweaks={"highlight": True}),                     # the Matrix server saw a mention
+        lambda: kept.put("$a", "household", "Greg, the bins go out tonight"),
+        _note(event_id="$a", key=g, sender="@household-agent:x"),     # an agent's words name him
+        lambda: kept.put("$b", "household", "The bins go out tonight"),
+        _note(event_id="$b", key=g, sender="@household-agent:x"),     # ...and these do not
+        lambda: app["push_mentions"].put("$c", "bere", "greg"),
+        _note(event_id="$c", key=g),                                  # Béré's page: her message answers Greg
+        lambda: app["push_mentions"].put("$d", "mallory", "greg"),
+        _note(event_id="$d", key=g),                                  # a note from someone other than the sender
+    ])
+    assert counts == [0, 1, 2, 2, 3, 3]
+
+
+def test_the_senders_note_is_kept_for_its_own_messages_only(app, monkeypatch):
+    from gateway import dashboard_api
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: {"username": "bere"})
+
+    async def run():
+        async with TestClient(TestServer(app)) as client:
+            headers = {"X-CSRF-Token": "t", "Cookie": "csrf_token=t"}
+            r = await client.post("/api/v2/push/mentions", json={"event_id": "$x", "users": ["@greg:x", "@bere:x"]}, headers=headers)
+            bad = await client.post("/api/v2/push/mentions", json={"event_id": "nope", "users": ["greg"]}, headers=headers)
+            return r.status, await r.json(), bad.status
+    status, out, bad = asyncio.run(run())
+    assert status == 200 and out == {"kept": 1} and bad == 400
+    assert app["push_mentions"].get("$x") == ("bere", "greg")

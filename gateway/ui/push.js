@@ -118,13 +118,41 @@ export async function test() {
   return !!d.sent;
 }
 
-// Opening a chat takes its notification away (Logos sends no push when a chat is read).
+// Opening a chat takes its notification away (Logos sends no push when a chat is read); so does coming back to it.
+// Chrome's own "updated in the background" notice (sw.js), if it ever showed one, goes too.
+const AUTO_TAG = 'user_visible_auto_notification';
 export async function clearRoom(roomId) {
   if (!supported() || !roomId) return;
   try {
     const reg = await navigator.serviceWorker.getRegistration('/');
-    for (const n of (reg ? await reg.getNotifications({ tag: roomId }) : [])) n.close();
+    if (!reg) return;
+    for (const tag of [roomId, AUTO_TAG]) for (const n of await reg.getNotifications({ tag })) n.close();
   } catch (e) { /* nothing to clear */ }
+}
+// Opening Notifications takes away the phone notifications that lead there (requests, network, renames, …).
+export async function clearLinked(prefix) {
+  if (!supported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    for (const n of (reg ? await reg.getNotifications() : [])) {
+      const link = String((n.data && n.data.link) || '');
+      if (link.startsWith(prefix) || n.tag === AUTO_TAG) n.close();
+    }
+  } catch (e) { /* nothing to clear */ }
+}
+
+// The chats on screen now (chat-mx.js adds each one it shows), for the service worker's question "are you showing
+// this chat?" (sw.js): yes only while this page is on screen and has the focus. And Notifications for its own items.
+const viewing = new Map();                    // room id -> how many panes show it
+export function viewingRoom(roomId) {
+  if (!roomId) return () => {};
+  viewing.set(roomId, (viewing.get(roomId) || 0) + 1);
+  return () => { const n = (viewing.get(roomId) || 1) - 1; if (n > 0) viewing.set(roomId, n); else viewing.delete(roomId); };
+}
+export function showing(room, link) {
+  if (document.visibilityState !== 'visible' || !document.hasFocus()) return false;
+  if (room && viewing.has(room)) return true;
+  return !!link && String(link).startsWith('#/noticeboard') && location.hash.startsWith('#/noticeboard');
 }
 
 // A tapped notification while the app is open: go to its chat.
@@ -133,5 +161,6 @@ export function listen() {
   navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data && e.data.type === 'logos-open' && typeof e.data.link === 'string' && e.data.link.startsWith('#/')) location.hash = e.data.link;
     if (e.data && e.data.type === 'logos-push') mx.pushed();
+    if (e.data && e.data.type === 'logos-showing' && e.ports && e.ports[0]) e.ports[0].postMessage({ showing: showing(e.data.room, e.data.link) });
   });
 }

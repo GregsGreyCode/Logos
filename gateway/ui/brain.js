@@ -1,6 +1,7 @@
 // Brain screen: browse what an agent has written down, add to it by asking, and edit pages by hand.
 import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard } from './util.js';
 import { agentBar } from './agents-void.js';
+import { keepDraft } from './drafts.js';
 
 const FOLDERS = [['projects', 'Projects'], ['people', 'People'], ['topics', 'Topics'], ['daily', 'Daily'],
   ['inbox', 'Inbox'], ['', 'General']];
@@ -136,6 +137,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     const out = h('div', { class: 'result' });
     const go = h('button', { type: 'submit', class: 'btn ask-go', 'aria-label': 'Add to brain', title: 'Add to brain' }, h('span', { class: 'btn-words' }, 'Add to brain'), icon(ICONS.send));
     input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight + 2, 160)}px`; });
+    const kept = keepDraft(input, `brain:${agent.name}`);       // kept as it is typed (drafts.js)
     return h('form', { class: 'ask', onsubmit: async (e) => {
       e.preventDefault();
       const text = input.value.trim();
@@ -148,7 +150,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
           `Please file this in my brain now. ${where}Then tell me in one or two lines exactly which page you changed and what you wrote. Do not ask me questions.\n\n${text}`,
           (t) => { if (t) out.replaceChildren(...markdown(t)); });
         out.replaceChildren(...markdown(reply || 'Done.'));
-        input.value = '';
+        input.value = ''; kept.clear();
         await refresh();
         if (page) await showPage(pages.find((p) => p.path === page.path) || page, true);
       } catch (err) {

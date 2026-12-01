@@ -236,3 +236,27 @@ def test_the_noticeboard_log_comes_in_pages_and_still_leaves_out_what_is_off(db,
     everything = asyncio.run(run(""))
     assert len(everything["log"]) == 108 and "more" not in everything
     assert asyncio.run(run("?before=abc"))["log"] == everything["log"]       # a bad number: as if not given
+
+
+def test_chat_mutes_are_checked_and_end_on_time():
+    import time as _t
+    from gateway import notify_prefs as np
+    now = _t.time()
+    ok = {"!g:x": {"mode": "mentions", "until": 0}, "!d:x": {"mode": "all", "until": now + 3600}}
+    assert np.valid("chat_mutes", ok) is True
+    assert np.valid("chat_mutes", {"!g:x": {"mode": "loud", "until": 0}}) is False
+    assert np.valid("chat_mutes", {"not-a-room": {"mode": "all", "until": 0}}) is False
+    assert np.valid("chat_mutes", {"!g:x": {"mode": "all", "until": now + 30 * 86400}}) is False
+    assert np.valid("chat_mutes", {"!g:x": {"mode": "all"}}) is False
+    prefs = {"chat_mutes": ok}
+    assert np.chat_mute(prefs, "!g:x") == "mentions" and np.chat_mute(prefs, "!d:x") == "all"
+    assert np.chat_mute(prefs, "!d:x", now=now + 7200) is None              # its hour is over
+    assert np.chat_mute(prefs, "!other:x") is None and np.chat_mute({}, "!g:x") is None
+    assert np.chat_allows(prefs, "!g:x", mentioned=True) and not np.chat_allows(prefs, "!g:x", mentioned=False)
+    assert not np.chat_allows(prefs, "!d:x", mentioned=True) and np.chat_allows(prefs, "!other:x", mentioned=False)
+
+
+def test_names_person():
+    from gateway.notify_prefs import names_person
+    assert names_person("Greg, the bins", ["greg", "Greg"]) and names_person("ask @greg", ["greg"])
+    assert not names_person("Gregory said", ["greg"]) and not names_person("", ["greg"]) and not names_person("hi", ["g"])

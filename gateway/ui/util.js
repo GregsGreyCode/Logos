@@ -1,5 +1,6 @@
 // Small helpers shared by every screen.
 import * as reach from './reach.js';
+import { flushDrafts } from './drafts.js';
 
 // "Greg's agent" -> "Greg's", "Household agent" -> "Household": for a phone's narrow switches.
 export const shortName = (name) => String(name || '').replace(/\s+agent$/i, '') || name;
@@ -102,6 +103,8 @@ export function aiState(up, offSince = null) {
     if (!el.classList.contains('busy')) el.title = words;
   }
   for (const a of document.querySelectorAll('.logo-link')) a.title = `Logos · Home · ${words}`;
+  // A chat's "AI computer off" line listens (chat-mx.js), so it goes when the logo's own check says the computer is back.
+  try { window.dispatchEvent(new CustomEvent('logos-ai', { detail: { up } })); } catch (e) { /* an old browser: the line asks by itself */ }
 }
 // "Nothing here" is always the same quiet line: no box, no table, no logo.
 export const none = (text) => h('p', { class: 'none' }, text);
@@ -161,9 +164,36 @@ function csrf() {
 // request log says which kind it was: update, chat-stall, chat-push or back-online.
 const RELOAD_KEY = 'logos-reloaded';
 export function reloadFor(reason) {
+  flushDrafts();                                  // whatever is typed is kept (drafts.js), even when the person asked for it
   try { localStorage.setItem(RELOAD_KEY, JSON.stringify({ reason, at: Date.now() })); } catch (e) { /* private mode */ }
   location.reload();
 }
+
+// A reload the page wants by itself, put off while it would lose anything (Greg, 1 Dec: the page started over while he
+// was typing): it happens once the words are sent or cleared and nothing has focus, checked whenever that may have
+// changed and every 5 s. `still()` says whether it is still wanted by then (e.g. the chat caught up meanwhile).
+// Returns true if it reloaded at once.
+let pendingReload = null;
+export function reloadWhenSafe(reason, still = () => true) {
+  if (!wouldLose()) { reloadFor(reason); return true; }
+  if (pendingReload) { pendingReload.reason = reason; pendingReload.still = still; return false; }
+  const p = pendingReload = { reason, still };
+  const check = () => setTimeout(() => {
+    if (pendingReload !== p) return;
+    if (!p.still()) { done(); return; }
+    if (!wouldLose()) { done(); reloadFor(p.reason); }
+  }, 0);
+  const EVENTS = [['focusout', document], ['input', document], ['submit', document], ['visibilitychange', document], ['hashchange', window]];
+  const timer = setInterval(check, 5000);
+  function done() { pendingReload = null; clearInterval(timer); for (const [ev, t] of EVENTS) t.removeEventListener(ev, check, true); }
+  for (const [ev, t] of EVENTS) t.addEventListener(ev, check, true);
+  return false;
+}
+export const reloadPending = () => (pendingReload ? pendingReload.reason : '');
+
+// Screens may add their own "something would be lost" (a chat: a message still sending).
+const holds = new Set();
+export function holdReload(f) { holds.add(f); return () => holds.delete(f); }
 export function reloadedBecause() {
   try {
     const r = JSON.parse(localStorage.getItem(RELOAD_KEY) || 'null');
@@ -172,9 +202,20 @@ export function reloadedBecause() {
   } catch (e) { return ''; }
 }
 
+let lastKey = 0;
+if (typeof document !== 'undefined') for (const ev of ['keydown', 'input', 'compositionupdate']) document.addEventListener(ev, () => { lastKey = Date.now(); }, true);
+const touchOnly = () => { try { return !window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch (e) { return true; } };
+const TEXTY = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"], input[type="number"], input[type="password"], [contenteditable=""], [contenteditable="true"]';
 export function wouldLose() {
   const typed = [...document.querySelectorAll('textarea, input[type="text"], input[type="search"]')].some((el) => el.value && el.value.trim());
-  return typed || !!document.querySelector('.mx-pending-item, .msg.failed, .ask-layer, .w-setup');
+  // In the middle of typing, even before the first letter (on a phone the keyboard is up): not now. On a computer a chat's
+  // box has the cursor all the time (it is put there for you), so there it counts only within two minutes of a key.
+  const a = document.activeElement;
+  const focused = !!a && a !== document.body && !!a.matches && a.matches(TEXTY) && !a.disabled && !a.readOnly
+    && (touchOnly() || Date.now() - lastKey < 120000);
+  let held = false;
+  for (const f of holds) { try { if (f()) { held = true; break; } } catch (e) { /* a screen's trouble stays its own */ } }
+  return typed || focused || held || !!document.querySelector('.mx-pending-item, .msg.failed, .ask-layer, .w-setup');
 }
 
 // One refresh at a time (F34). The dashboard asks for several things at once, so when the 15-minute

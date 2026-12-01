@@ -93,6 +93,28 @@ If built, the safe shape is likely: the worker decrypts **read-only** (never wri
 a key it lacks means "New message"), with a hard time limit, and only when no tab is open. Option 1
 would stay for agents, since it needs no keys on the phone.
 
+## Not for the chat you are reading; muting one chat (1 Dec 2026)
+
+- **The chat on screen gets no notification.** When a push arrives, the service worker (`gateway/ui/sw.js`)
+  asks each Logos window that is on screen, over a `MessageChannel` with a 450 ms limit, whether it shows
+  that very chat and has the focus (`push.js` `showing`). If one says yes, nothing is shown. Chrome asks a
+  `userVisibleOnly` push for a notification only when no window of the site is in the foreground, so this
+  is allowed; "show it and close it at once" is not used, because Chrome counts the notifications still
+  open when the push is handled. If Chrome ever shows its own "updated in the background" notice
+  (tag `user_visible_auto_notification`), the page closes it along with the chat's own.
+- **Opening a chat clears it.** Notifications are tagged by room, so a newer one replaces the last one.
+  Opening a chat, or coming back to it, closes that room's notifications. Opening Notifications
+  closes the ones that link there. No app badge is set.
+- **Muting one chat** (the bell in a chat's header, or a long press on it in the Chats list): for 1 or 8
+  hours, until your morning, until you turn it back on, or only when you are mentioned. This is kept
+  with your login (`chat_mutes`, `gateway/notify_prefs.py`), and `handle_notify` follows it. Messages are
+  end-to-end encrypted, so "mentioned" comes from three places: the Matrix server's highlight (in
+  unencrypted rooms only), an agent's own words (above), or a note from the sender's Logos page
+  (`POST /api/v2/push/mentions`) naming the people a message names or answers. The note never holds
+  the words. It is used only when the Matrix server says the message came from that same person.
+  Notifications items, such as requests waiting on you, follow Settings › Notifications and not the
+  chat's mute.
+
 ## The Matrix server's setting
 
 Continuwuity refuses to call private addresses by default (`ip_range_denylist`). Logos keeps that
