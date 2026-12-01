@@ -42,6 +42,10 @@ export const fetchFn = (url, opts = {}) => {
     if (opts.signal) { if (opts.signal.aborted) ctl.abort(); else opts.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
     o = { ...opts, signal: ctl.signal };
     inflight.add(ctl);
+    const f = String(url).match(/[?&]filter=([^&]+)/);           // kept for a restarted loop (restartSync)
+    if (f && /[?&]since=/.test(String(url))) { try { lastFilter = decodeURIComponent(f[1]); } catch (e) { /* as it was */ } }
+    const since = String(url).match(/[?&]since=([^&]+)/);
+    if (since) { try { lastSince = decodeURIComponent(since[1]); } catch (e) { /* as it was */ } }
     // Only a poll that goes on from an earlier sync (has `since`): the very first one on a new device
     // can be large and slow, and must not be cut.
     if (/[?&]since=/.test(String(url))) {
@@ -98,47 +102,140 @@ export async function get() {
 
 // A sync that stopped by itself (23 Nov: after a dashboard restart the library caught up once, then
 // never asked again, so Greg's message stayed "sending…" and the reply never showed). While the app
-// is on screen, a working sync finishes at least every 30 s. Stalled for 75 s: ask the library to
-// retry now, and again every 75 s. Still stalled three times that after the first ask (about five minutes in
-// all; Greg, 30 Nov: it reloaded too often at two and a half): reload the page (a restart of the client itself
-// would stop its encryption), unless something is being typed, or the server is out of reach (reach.js says so).
+// is on screen, a working sync finishes at least every 30 s.
+// Recovered without reloading the page (Greg, 1 Dec: on the phone a message only showed after restarting the app,
+// though its alert came; the reload that should have fixed it waited, rightly, as the chat's box had the cursor).
+// In steps, each only if the one before did not help:
+//   kick:    the poll in flight may hang on a dead connection: cut it, and have the library try again at once;
+//   restart: the library's sync loop itself has stopped or hangs: a fresh loop from where it was (its sync token),
+//            the same client, its encryption and every screen's listeners kept;
+//   reload:  the last resort, only once nothing is typed and no box has the cursor (util.js reloadWhenSafe).
+// Stalled for 75 s: kick; 75 s later restart; 75 s later kick again; three times 75 s after the first kick (about five
+// minutes in all; Greg, 30 Nov: it reloaded too often at two and a half) the reload, unless the server is out of
+// reach (reach.js says so). Coming back to the app (on screen again, focus, online, back from the browser's cache),
+// the server answering again, or a phone alert (pushed) kick it too: the phone may have frozen the page or dropped
+// its connection meanwhile. Each recovery is logged, once a minute at most: /api/v2/me?resynced=<why>.
 export const SYNC_STALL_MS = 75000;
-export const STALL_RELOAD_AFTER = 3;        // asks (75 s apart) before the page starts over
-export const PUSH_WAIT_MS = 20000;
+export const STALL_RELOAD_AFTER = 3;        // stall periods after the first kick before the page may start over
+export const PUSH_CHECK_MS = 4000;          // an alert: the chat has this long to get its message before a kick
+export const PUSH_WAIT_MS = 15000;          // then this long before a restart, and this again before a reload
+const AWAY_MS = 10000;                      // back after this long hidden: kick anyway (the poll may be dead)
+const STALE_MS = 35000;                     // no sync for this long (a working one answers within 30 s): stale
 let news = Date.now();                      // when the chat last received anything at all
-let watched = null;                         // the client being watched, for pushed()
+const roomNews = new Map();                 // and each room
+let lastSync = Date.now();                  // when the library last finished a sync
+let lastFilter = null;                      // the filter its polls use, for a restarted loop (fetchFn)
+let lastSince = null;                       // and where the last poll asked from
+let watched = null;                         // the client being watched
+let lastKick = 0;
+const noted = new Map();
+function note(why) {
+  const k = String(why).replace(/[^a-z-]/g, '');
+  if (Date.now() - (noted.get(k) || 0) < 60000) return;
+  noted.set(k, Date.now());
+  fetch(`/api/v2/me?resynced=${k}`, { credentials: 'same-origin' }).catch(() => {});
+}
+const stale = () => Date.now() - lastSync >= STALE_MS;
+
+// Kick: cut a poll in flight and ask the library to retry now. Its retry waits for the cut poll's error to reach
+// it (asynchronously: asked at once, it found nothing to retry and waited its own 2–7 s), so it is asked again.
+export function kick(why = 'kick') {
+  const c = watched;
+  if (!c || Date.now() - lastKick < 2000) return false;
+  lastKick = Date.now();
+  if (stale() || why === 'push' || why === 'stall') note(why);
+  dropSyncs();
+  const retry = () => { try { c.retryImmediately(); } catch (e) { /* restarted later if it stays stuck */ } };
+  retry(); setTimeout(retry, 100); setTimeout(retry, 1000);
+  return true;
+}
+
+// Restart: a new sync loop in place of one that stopped or hangs. matrix-js-sdk 45 (vendor/matrix, pinned) has no
+// call for this short of stopClient, which stops the encryption too; so the loop is made as startClient makes it
+// (the same SyncApi class, the client's options) and run on from the client's sync token (not a first sync). A loop
+// that hung while handling an answer had already moved its token past it: the fresh one asks again from where the
+// last poll asked (the library drops events it already has), so nothing in that answer is lost.
+export function restartSync(why = 'restart') {
+  const c = watched, old = c && c.syncApi;
+  note(`${why}-restart`);
+  const Sync = old && old.constructor;
+  const kickInstead = () => { lastKick = 0; return kick(why); };
+  if (!Sync || !c.clientRunning || typeof c.buildSyncApiOptions !== 'function' || (c.clientOpts && c.clientOpts.slidingSync)) return kickInstead();
+  let fresh;
+  try { fresh = new Sync(c, c.clientOpts || {}, c.buildSyncApiOptions()); } catch (e) { return kickInstead(); }
+  try { old.stop(); } catch (e) { /* stopped already */ }
+  try { if (lastSince && c.store && c.store.getSyncToken() !== lastSince) c.store.setSyncToken(lastSince); } catch (e) { /* its own token */ }
+  c.syncApi = fresh;
+  fresh.running = true;
+  fresh.abortController = new AbortController();
+  if (fresh.onOnline) window.addEventListener('online', fresh.onOnline, false);
+  (async () => {
+    let filter = lastFilter;
+    if (!filter && typeof fresh.getFilter === 'function') filter = (await fresh.getFilter()).filterId;
+    await fresh.doSync({ filter, hasSyncedBefore: true });
+  })().catch(() => { /* the watchdog notices if it stays stuck */ });
+  return true;
+}
+
 export function watch(c, m) {
-  let lastSync = Date.now(), visibleSince = Date.now(), nudged = 0, asked = 0;
-  watched = c;
+  let visibleSince = Date.now(), hiddenAt = 0, nudged = 0, asked = 0;
+  watched = c; lastSync = Date.now();
   const OK = new Set(['PREPARED', 'SYNCING', 'CATCHUP']);
-  c.on(m.ClientEvent.Sync, (state) => { if (OK.has(String(state))) { lastSync = Date.now(); nudged = 0; asked = 0; } });
-  if (m.RoomEvent && m.RoomEvent.Timeline) c.on(m.RoomEvent.Timeline, () => { news = Date.now(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') visibleSince = Date.now(); });
+  // (A loop that was replaced may still say SYNCING once on its way out: only the running one counts.)
+  c.on(m.ClientEvent.Sync, (state) => {
+    if (OK.has(String(state)) && !(c.syncApi && c.syncApi.running === false)) { lastSync = Date.now(); nudged = 0; asked = 0; }
+  });
+  if (m.RoomEvent && m.RoomEvent.Timeline) {
+    c.on(m.RoomEvent.Timeline, (ev, room) => {
+      news = Date.now();
+      const id = (room && room.roomId) || (ev && ev.getRoomId && ev.getRoomId());
+      if (id) roomNews.set(id, news);
+    });
+  }
+  // Back to the app: kick at once after a while away, or when the sync has been quiet too long.
+  const wake = (why, away = false) => {
+    if (watched !== c || document.visibilityState !== 'visible') return;
+    if (away || stale()) kick(why);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') { hiddenAt = Date.now(); return; }
+    visibleSince = Date.now();
+    wake('visible', !!hiddenAt && Date.now() - hiddenAt >= AWAY_MS);
+  });
+  window.addEventListener('focus', () => wake('focus'));
+  window.addEventListener('online', () => wake('online', true));
+  window.addEventListener('pageshow', (e) => { if (e.persisted) wake('pageshow', true); });
+  reach.onBack(() => wake('back', true));
   setInterval(() => {
-    if (document.visibilityState !== 'visible' || reach.isDown() || (client && client !== c)) return;
+    if (document.visibilityState !== 'visible' || reach.isDown() || watched !== c) return;
     const stalled = Date.now() - Math.max(lastSync, visibleSince);
     if (stalled < SYNC_STALL_MS) return;
-    const ask = () => { asked += 1; dropSyncs(); try { c.retryImmediately(); } catch (e) { /* reloaded below if it stays stuck */ } };
-    if (!nudged) { nudged = Date.now(); ask(); return; }
+    if (!nudged) { nudged = Date.now(); asked = 1; lastKick = 0; kick('stall'); return; }
     const since = Date.now() - nudged;
     // Put off while something is typed or a box has the cursor (util.js), and dropped if the sync recovers meanwhile.
     if (since >= STALL_RELOAD_AFTER * SYNC_STALL_MS) { reloadWhenSafe('chat-stall', () => Date.now() - lastSync >= SYNC_STALL_MS); return; }
-    if (since >= asked * SYNC_STALL_MS) ask();
+    if (since >= asked * SYNC_STALL_MS) { asked += 1; if (asked === 2) restartSync('stall'); else { lastKick = 0; kick('stall'); } }
   }, 15000);
 }
 
-// A phone alert just arrived while this page is open (sw.js tells it). The chat should be getting that very
-// message: if nothing at all has come through within 20 s, its connection has stopped even though it looks
-// fine (Béré, 23 Nov: the alert came, the chat stayed on "sending…"). Ask the library to try again; if still
-// nothing 20 s later, start over (unless something would be lost).
-export function pushed(wait = PUSH_WAIT_MS) {
+// A phone alert just arrived while this page is open (sw.js tells it, also when it shows no notification because
+// that chat is on screen). The chat should be getting that very message (Béré, 23 Nov: the alert came, the chat
+// stayed on "sending…"): if neither it (that room's, or any message when the alert names no room) nor any sync at all
+// has come through within 4 s, kick; still nothing 15 s later, restart the loop; 15 s after that, start over
+// (once nothing would be lost).
+export function pushed(room = '') {
   const at = Date.now();
+  const came = () => lastSync >= at || (room ? (roomNews.get(room) || 0) >= at - PUSH_WAIT_MS : news >= at);
+  const still = () => !came() && !!watched && document.visibilityState === 'visible';
   setTimeout(() => {
-    if (news >= at || !watched || document.visibilityState !== 'visible') return;
-    dropSyncs();                                // a poll still waiting is probably on a dead connection
-    try { watched.retryImmediately(); } catch (e) { /* the reload below covers it */ }
-    setTimeout(() => { if (news < at && document.visibilityState === 'visible') reloadWhenSafe('chat-push', () => news < at); }, wait);
-  }, wait);
+    if (!still()) return;
+    lastKick = 0; kick('push');
+    setTimeout(() => {
+      if (!still()) return;
+      restartSync('push');
+      setTimeout(() => { if (still()) reloadWhenSafe('chat-push', () => !came()); }, PUSH_WAIT_MS);
+    }, PUSH_WAIT_MS);
+  }, PUSH_CHECK_MS);
 }
 
 // Step 1: sign in with the Matrix password (used once) and become a new device.

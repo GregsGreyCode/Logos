@@ -921,6 +921,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   c.on(m.MatrixEventEvent.Decrypted, onDecrypted); off.push(() => c.off(m.MatrixEventEvent.Decrypted, onDecrypted));
   c.on(m.RoomMemberEvent.Typing, onTyping); off.push(() => c.off(m.RoomMemberEvent.Typing, onTyping));
   c.on(m.RoomEvent.LocalEchoUpdated, onEcho); off.push(() => c.off(m.RoomEvent.LocalEchoUpdated, onEcho));
+  // A sync after a long gap starts the room's timeline afresh (the library's "limited" sync): draw the new one.
+  const onReset = (r) => { if (room && r && r.roomId === room.roomId) redraw(); };
+  if (m.RoomEvent.TimelineReset) { c.on(m.RoomEvent.TimelineReset, onReset); off.push(() => c.off(m.RoomEvent.TimelineReset, onReset)); }
 
   // A group message for the agents picked above: their names first (as Element writes a mention) and
   // m.mentions, which is what hermes goes by. With none picked, only the people read it.
@@ -1008,7 +1011,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
   // By itself: when the connection comes back, and every 10 s while something waits (5 tries each).
   const retryAll = () => { for (const ev of failedNow()) if ((tries.get(ev) || 0) < 5) resend(ev); };
-  const onSync = (state, prev) => { if ((state === 'SYNCING' || state === 'PREPARED') && prev && prev !== state && prev !== 'SYNCING') retryAll(); };
+  // Syncing again after a break (mx.js kick or restart): redraw from the timeline as it now is (Greg, 1 Dec: a message
+  // that came in meanwhile must show without restarting the app), then retry what did not go.
+  const onSync = (state, prev) => { if ((state === 'SYNCING' || state === 'PREPARED') && prev !== state && prev !== 'SYNCING') { redraw(); if (prev) retryAll(); } };
   if (m.ClientEvent?.Sync) { c.on(m.ClientEvent.Sync, onSync); off.push(() => c.off(m.ClientEvent.Sync, onSync)); }
   const retryTimer = setInterval(() => { if (navigator.onLine !== false && failedNow().length) retryAll(); }, 10000);
   off.push(() => clearInterval(retryTimer));
