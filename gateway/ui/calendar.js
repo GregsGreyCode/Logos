@@ -114,9 +114,11 @@ const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matche
 // A new event's time: the next whole hour today, else 09:00; an hour long.
 // The words of the event form (Mira, 2 Dec): "Every year on the 10th of Dec", "30 mins before", "1 hour before".
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTH3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function repeatWords(kind, day) {
-  const [, m, d] = String(day || '').split('-').map(Number);
+  const [y, m, d] = String(day || '').split('-').map(Number);
+  if (kind === 'weekly') return d && m ? `Every week on ${WEEKDAY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}` : 'Every week';
   if (kind === 'monthly') return d ? `Every month on the ${ordinal(d)}` : 'Every month';
   if (kind === 'yearly') return d && m ? `Every year on the ${ordinal(d)} of ${MONTH3[m - 1]}` : 'Every year';
   return "Don't repeat";
@@ -1028,10 +1030,11 @@ export async function calendarView(root, rest, state) {
       endDate: h('input', { type: 'date', id: 'cal-f-enddate', value: endDay, 'aria-label': 'Ends on' }),
       location: h('input', { type: 'text', id: 'cal-f-where', maxlength: '300', value: e ? e.location || '' : '', autocomplete: 'off', placeholder: 'Location', 'aria-label': 'Location' }),
       notes: h('textarea', { id: 'cal-f-notes', rows: '3', maxlength: '1000', placeholder: 'Notes', 'aria-label': 'Notes' }, e ? e.notes || '' : ''),
-      // Any event, in any calendar you may change, can repeat every month or every year (Greg, 1 Dec). Once it repeats
+      // Any event, in any calendar you may change, can repeat every week (Greg, 2 Dec), month or year (Greg, 1 Dec). Once it repeats
       // it is changed on the phone, as every repeating event (a birthday or anniversary has its own calendar instead).
       repeat: h('select', { id: 'cal-f-repeat', 'aria-label': 'Repeat' },
-        h('option', { value: '' }, "Don't repeat"), h('option', { value: 'monthly' }, 'Every month'),
+        h('option', { value: '' }, "Don't repeat"), h('option', { value: 'weekly' }, 'Every week'),
+        h('option', { value: 'monthly' }, 'Every month'),
         h('option', { value: 'yearly' }, 'Every year')),
       // An alert on the phone before it starts (Mira, 2 Dec): off by default; 10 min, 30 min, 1 hour or your own.
       alert: h('input', { type: 'checkbox', id: 'cal-f-alert', role: 'switch', checked: e && e.alert != null ? true : null }),

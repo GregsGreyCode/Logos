@@ -122,6 +122,8 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.selectOption('#cal-f-cal', 'other'); await page.waitForTimeout(100);
   ok(await page.isVisible('#cal-f-repeat') && !(await page.isVisible('.cal-repeat-note')), `${n}: the form has Repeats, nothing said until one is picked`);
   await page.fill('#cal-f-title', 'Wedding anniversary dinner'); await page.locator('#cal-f-allday').check();
+  const weekly = await page.locator('#cal-f-repeat option[value=weekly]').innerText();
+  ok(/^Every week on (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$/.test(weekly), `${n}: repeat offers "${weekly}"`);
   await page.selectOption('#cal-f-repeat', 'yearly'); await page.waitForTimeout(100);
   ok(await page.isVisible('.cal-repeat-note') && /phone/.test(await page.locator('.cal-repeat-note').innerText()), `${n}: picked, it says it is changed on the phone after`);
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
