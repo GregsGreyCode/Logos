@@ -272,3 +272,16 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
     run()
     assert not (top / "bere" / "birthdays").exists() and (top / "greg" / "birthdays").is_symlink()
     assert not (top / "bere" / "anniversaries").exists() and (top / "greg" / "anniversaries").is_symlink()
+
+
+def test_a_person_is_named_by_their_login_never_their_agents_own_name(monkeypatch):
+    # Greg, 2 Dec: the agents are called Finn and Mira now; the calendar and "who goes" say Greg and Béré.
+    import gateway.auth.db as auth_db
+    named = {"bere": {"display_name": "Béré"}}
+    monkeypatch.setattr(auth_db, "get_user_by_username", lambda u: named.get(u))
+    agents = {"bere": {"display_name": "Mira", "calendar": {"person": "bere"}},
+              "greg": {"display_name": "Finn", "calendar": {"person": "greg"}},
+              "sam": {"display_name": "Sam's agent", "calendar": {"person": "sam"}}}
+    assert ch.person_label("bere", agents) == "Béré"
+    assert ch.person_label("greg", agents) == "Greg"          # no login name: the username, never "Finn"
+    assert ch.person_label("sam", agents) == "Sam"

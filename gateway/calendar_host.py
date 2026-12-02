@@ -399,11 +399,21 @@ EDITOR = "edit:"            # a person's own key for changes they make themselve
 
 
 def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
-    """A person's name as people see it: "bere" -> "Béré", from their agent's display name."""
+    """A person's name as people see it: "bere" -> "Béré". Their login's name first (Greg, 2 Dec: agents have
+    their own names now, Finn and Mira, and the calendar says the person's); else "Béré's agent" without "'s agent";
+    else the username. Never an agent's own name."""
+    try:
+        import gateway.auth.db as auth_db
+        shown = str((auth_db.get_user_by_username(name) or {}).get("display_name") or "").strip()
+        if shown:
+            return shown
+    except Exception:
+        pass
     for a in agents.values():
         if (a.get("calendar") or {}).get("person") == name:
-            shown = re.sub(r"(?i)['’]s agent$", "", str(a.get("display_name") or "")).strip()
-            if shown:
+            raw = str(a.get("display_name") or "")
+            shown = re.sub(r"(?i)['’]s agent$", "", raw).strip()
+            if shown and shown != raw.strip():
                 return shown
     return name.capitalize()
 
