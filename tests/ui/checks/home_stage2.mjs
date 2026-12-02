@@ -34,6 +34,9 @@ const clear = (rs) => { const v = Object.values(rs); return v.every((a, i) => v.
 // Where to press for a drag, scrolled into the window first: on a runner whose fonts make the widgets taller, Network's
 // corner was below the window and the drag started on nothing (flaky in CI: "minimum in columns", "Compact Network may
 // be narrower").
+// Where a size is kept: on a phone, in its own list (its own layout by default since 2 Dec; Mira, 1 Dec: a phone's change
+// never moves the desktop), on a desktop in widget_sizes.
+const sizeKept = (st, n, id) => (n === 'phone' ? (st.prefs.widget_phone || []).find((i) => i.id === id)?.size : (st.prefs.widget_sizes || {})[id]);
 const inView = async (loc) => { await loc.scrollIntoViewIfNeeded(); return loc.boundingBox(); };
 const edit = async (page) => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').evaluate((b) => b.click()); await page.waitForTimeout(500); };
 
@@ -46,7 +49,7 @@ async function monthSizes(page, st, n) {
   await mw.locator('.widget-size').getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(300);
   ok(await mw.locator('.cal-mini .cal-dots .dot').count() >= 2 && await mw.locator('.home-agenda, .sub-label').count() === 0 && await mw.evaluate((e) => e.classList.contains('size-compact') && !/null|undefined/.test(e.textContent)),
     `${n}: Compact Month: the month with its dots, no list`);
-  ok(st.prefs.widget_sizes.month === 'compact', `${n}: Month's size kept`);
+  ok(sizeKept(st, n, 'month') === 'compact', `${n}: Month's size kept`);
   await page.screenshot({ path: `${OUT}/stage2-month-compact-${n}.png` });
   await mw.locator('.widget-size').getByRole('button', { name: 'Full' }).click(); await page.waitForTimeout(300);
   ok(await mw.locator('.home-agenda .home-line').count() >= 1 && calCalls === 0, `${n}: Full again, redrawn from what was there (${calCalls} calls)`);
@@ -93,7 +96,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await page.locator('[data-widget="network"] .w-fig').count() === 2, `${n}: Compact Network: down and up only`);
   ok(/6 today/.test(await page.locator('[data-widget="agents"] .w-agent').first().textContent()), `${n}: Compact Agents today: how many today`);
   if (mob) await monthSizes(page, st, n);
-  ok(['weather', 'lights', 'network', 'agents'].every((id) => st.prefs.widget_sizes[id] === 'compact'), `${n}: each choice kept with your login (${JSON.stringify(st.prefs.widget_sizes)})`);
+  ok(['weather', 'lights', 'network', 'agents'].every((id) => sizeKept(st, n, id) === 'compact'), `${n}: each choice kept with your login (${JSON.stringify(n === 'phone' ? st.prefs.widget_phone : st.prefs.widget_sizes)})`);
   await page.screenshot({ path: `${OUT}/stage2-compact-${n}.png`, fullPage: true });
 
   // ── (agents) each agent opens its chat; not while arranging ──
@@ -108,6 +111,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // Full again (agents), then the keyboard: Tab to an agent, Enter
   st.prefs.widget_sizes = { ...st.prefs.widget_sizes, agents: 'full', network: 'full' };
+  if (st.prefs.widget_phone) st.prefs.widget_phone = st.prefs.widget_phone.map((i) => (i.id === 'agents' || i.id === 'network' ? { ...i, size: 'full' } : i));
   await page.reload(); await page.waitForTimeout(2500);
   ok(/messages today · last/.test(await page.locator('[data-widget="agents"] .w-agent').first().textContent()), `${n}: Full Agents today says when the last went`);
   await page.locator('[data-widget="agents"] a.w-agent').nth(1).focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(500);

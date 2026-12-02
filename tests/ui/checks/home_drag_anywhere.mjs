@@ -116,7 +116,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.route('**/api/v2/me/prefs', async (route) => { const b = JSON.parse(route.request().postData() || '{}'); if (b.widgets) order = b.widgets; await route.fulfill({ json: { ok: true } }); });
+  // a phone keeps its own order (its own layout by default since 2 Dec): widget_phone, not the desktop's widgets
+  await page.route('**/api/v2/me/prefs', async (route) => { const b = JSON.parse(route.request().postData() || '{}'); if (b.widget_phone) order = b.widget_phone.map((i) => i.id); else if (b.widgets) order = b.widgets; await route.fulfill({ json: { ok: true } }); });
   await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.tips_seen = TIPS; await route.fulfill({ json: d }); });
   await page.goto(URL_HOME); await page.waitForTimeout(2500);
   const cdp = await ctx.newCDPSession(page);

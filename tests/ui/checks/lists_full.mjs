@@ -23,6 +23,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const page = await browser.newPage({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   let put = null, saved = null;
+  // where the choice is kept: on a phone its own list (its own layout by default since 2 Dec), on a desktop widget_sizes
+  const kept = () => (n === 'phone' ? (put?.widget_phone || []).find((i) => i.id === 'lists')?.size : put?.widget_sizes?.lists);
   await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
     me.prefs.widgets = ['lists', 'weather']; me.prefs.widgets_v2 = true; if (saved) me.prefs.widget_sizes = saved; await r.fulfill({ json: me }); });
   await page.route('**/api/v2/agents/household/brain/page*', (r) => r.fulfill({ json: { path: 'lists.md', title: 'Shared lists', text: TEXT } }));
@@ -40,7 +42,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await bar.count() === 1 && await bar.locator('button.on').textContent() === 'Compact', `${n}: Edit has Compact / Full on Lists, Compact chosen`);
   ok(await page.locator('section[data-widget="weather"] .widget-size button.on').textContent() === 'Full', `${n}: every widget has the switch now (24 Nov); Weather starts Full, as it always looked`);
   await bar.getByRole('button', { name: 'Full' }).click(); await page.waitForTimeout(600);
-  ok(put && put.widget_sizes && put.widget_sizes.lists === 'full', `${n}: choosing Full is kept with your login`);
+  ok(kept() === 'full', `${n}: choosing Full is kept with your login`);
   ok(await page.locator('.home-list-card.full').count() === 2, `${n}: and the lists redraw as cards at once`);
   const items = await page.locator('.home-list-card.full').nth(1).locator('li').count();
   ok(items === 12 && /\+2 more/.test(await page.locator('.home-list-card.full').nth(1).textContent()), `${n}: each shows its things (up to 12, then how many more): ${items}`);
@@ -49,7 +51,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(fits, `${n}: it fits the screen`);
   await page.screenshot({ path: `${OUT}/lists-full-${n}.png`, fullPage: true });
   await bar.getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(500);
-  ok(await page.locator('.home-list-card.full').count() === 0 && put.widget_sizes.lists === 'compact', `${n}: and back to Compact`);
+  ok(await page.locator('.home-list-card.full').count() === 0 && kept() === 'compact', `${n}: and back to Compact`);
 
   // Someone whose choice is already Full opens Home on it
   saved = { lists: 'full' };
