@@ -1943,6 +1943,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .home-widgets.editing > .home-widget { position: relative; outline: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--line)); outline-offset: 6px; border-radius: 0; }   /* square (Greg, 2 Dec: "it doesn't need to be" rounded): it lines up with the grid and its resize corner */
 /* The whole widget picks up while arranging (Greg, 28 Nov): a hand to grab it with, a solid outline under the pointer; its
    own controls keep their pointer. No text selected and no callout menu by a press. */
+/* One Set up… per widget while arranging (Greg, 2 Dec: "should there be set up button twice on a widget"): the widget's
+   own "Set it up" / "Check its setup" steps aside, keeping its room so the preview stays the size it will be. */
+.home-widgets.editing .w-own-setup, .home-band-widget:has(> .widget-bar) .w-own-setup { visibility: hidden; }
 .home-widgets.editing > .home-widget { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .home-widgets.editing > .home-widget :is(button, a, label, .widget-size) { cursor: pointer; }
 .home-widgets.editing > .home-widget :is(input, textarea, select) { cursor: auto; -webkit-user-select: text; user-select: text; }

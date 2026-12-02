@@ -355,7 +355,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
     if (BAND.has(kind.id) && !kind.can_set_up) { body.replaceChildren(); return; }       // nothing for anyone who cannot set it up
     body.replaceChildren(h('div', { class: 'w-card setup' },
       h('p', {}, kind.about || `${kind.name} is not set up yet.`),
-      kind.can_set_up ? h('button', { type: 'button', class: 'btn quiet', onclick: () => setupSheet(kind, () => { forget(url); show(); onChange?.(); }) }, 'Set it up')
+      kind.can_set_up ? h('button', { type: 'button', class: 'btn quiet w-own-setup', onclick: () => setupSheet(kind, () => { forget(url); show(); onChange?.(); }) }, 'Set it up')
         : h('p', { class: 'when' }, 'Whoever manages Logos can set it up.')));
   }
 
@@ -369,7 +369,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
       summary.textContent = '';
       body.replaceChildren(h('div', { class: 'w-card' }, h('p', {}, d.error || 'It could not be asked just now.'),
         h('p', { class: 'when' }, 'Trying again in a minute.'),
-        kind.can_set_up ? h('button', { type: 'button', class: 'linkish small', onclick: () => setupSheet(kind, () => { forget(url); show(); }) }, 'Check its setup') : ''));
+        kind.can_set_up ? h('button', { type: 'button', class: 'linkish small w-own-setup', onclick: () => setupSheet(kind, () => { forget(url); show(); }) }, 'Check its setup') : ''));
       return;
     }
     summary.textContent = d.stale ? `as of ${when(d.at)}` : d.summary || '';

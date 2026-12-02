@@ -81,6 +81,9 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const setups = await page.$$eval('.home-widget:not(.off), .home-band-widget', (els) => els.map((e) => [e.dataset.widget || e.dataset.band || '', !!e.querySelector(':scope > .widget-bar .widget-setup')]));
   const wrongSetup = setups.filter(([id, has]) => id && has !== settable.has(id));
   ok(setups.some(([id, has]) => has && id !== 'weather') && wrongSetup.length === 0, `${n}: Set up… on exactly the widgets that can be set up (${setups.filter(([, x]) => x).map(([id]) => id).join(', ')}${wrongSetup.length ? `; wrong: ${wrongSetup.map(([id]) => id).join(', ')}` : ''})`);
+  const twice = await page.$$eval('.home-widget:not(.off), .home-band-widget', (els) => els.filter((e) => e.querySelector(':scope > .widget-bar .widget-setup'))
+    .filter((e) => [...e.querySelectorAll('.w-own-setup')].some((b) => getComputedStyle(b).visibility !== 'hidden')).map((e) => e.dataset.widget));
+  ok(twice.length === 0, `${n}: in Edit, only the one Set up… on a widget (its own "Set it up" steps aside) ${twice.join(', ')}`);
   // Places: add a third (found by name), move it to the top, take Testburg off
   await page.locator('[data-widget="weather"] .widget-bar').getByRole('button', { name: 'Set up…' }).click(); await page.waitForTimeout(300);
   const ed = page.locator('.home-places-edit');
