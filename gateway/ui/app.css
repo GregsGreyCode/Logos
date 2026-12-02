@@ -2117,6 +2117,8 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
    as rows with Pause and Delete; the rest folded away. */
 .routines { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
 .routines-intro { margin: 0; color: var(--muted); }
+/* One right edge (Greg, 2 Dec: the warning ended 40 px short of the cards and buttons above it): as wide as the column. */
+.routines .notice { max-width: none; }
 .routines-intro em { color: var(--ink); font-style: normal; }
 .routines .label { margin: 8px 0 0; }
 .routine-cards { display: flex; flex-direction: column; gap: 10px; }
@@ -2504,6 +2506,10 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ba3b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 18px center; background-size: 16px 16px; }
 .advisor-log { display: flex; flex-direction: column; gap: 8px; }
+/* One height, centred (Greg, 2 Dec: Decline sat taller and 4 px lower than Send): a ghost button's margin-top is for
+   when it stands alone; in these rows the picker and buttons share the control height and the row centres them. */
+.advisor-actions > select, .advisor-actions > .btn { height: var(--ctl); min-height: var(--ctl); margin: 0; box-sizing: border-box; }
+.budget-row .btn { margin-top: 0; box-sizing: border-box; }
 .advisor-log > details.card { margin: 0; }
 @media (max-width: 599px) {
   .card.budget-row { grid-template-columns: minmax(0, 1fr); }
@@ -3185,9 +3191,14 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 @media (min-width: 1280px) {
   .people-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px 32px; align-items: start; }
   .people-groups .set-group { max-width: none; }
-  /* Sites has no title of its own: an empty line as tall as one, so its row lines up with the first person's */
-  .people-groups > .people-sites > .set-group::before { content: '\00a0'; margin: 0; font: 600 var(--t-sm) var(--font-body); }
+  /* Sites under them, as wide as the People column (Greg, 2 Dec) */
+  .people-page > .people-sites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .people-page > .people-sites .set-group { max-width: none; }
 }
+/* One left edge (Greg, 2 Dec: the headings started 12 px right of "Add a person" and the intro): the headings sit on the
+   page's edge, and the rows are pulled out by their own padding so their icons do too (the hover fill uses the gutter). */
+.people-page .set-group-title { padding-left: 0; }
+.people-page .set-group > .set-row { margin-left: -12px; width: calc(100% + 12px); }
 .people-add { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
 .people-add form { align-self: stretch; }
 

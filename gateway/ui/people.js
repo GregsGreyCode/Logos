@@ -93,11 +93,12 @@ export async function peopleView(root, [who], state) {
     if (!log.children.length) log.replaceChildren(auditCard());
   }
 
-  // E6: what the agents may reach beyond Logos, as one row (28 Nov): its own page in Settings has the list.
+  // E6: what the agents may reach beyond Logos, as one row (28 Nov): its own page in Settings has the list. Its own
+  // small section with a heading, under People and Invited (Greg, 2 Dec: it sat alone in a third column with no heading).
   sitesSummary().then((v) => {
     if (!alive || !v) return;
-    sites.replaceChildren(h('section', { class: 'set-group', 'aria-label': 'Sites' },
-      personRow('#/settings/sites', 'Sites', `${v} · what the agents may reach beyond Logos`, false, 'globe')));
+    sites.replaceChildren(h('section', { class: 'set-group', 'aria-label': 'Sites' }, h('h2', { class: 'set-group-title' }, 'Sites'),
+      personRow('#/settings/sites', 'What the agents may reach beyond Logos', v, false, 'globe')));
   }).catch(() => {});
 
   function field(id, label, type, extra = {}) {
@@ -188,7 +189,7 @@ export async function peopleView(root, [who], state) {
   root.replaceChildren(h('div', { class: 'page people-page' },
     h('header', {}, h('h1', {}, 'People', h('span', { class: 'beta-tag' }, 'Beta')),
       h('p', { class: 'when lead' }, 'Who can sign in, and which agents each one uses.')),
-    addBox, h('div', { class: 'people-groups' }, everyone, pending, sites),
+    addBox, h('div', { class: 'people-groups' }, everyone, pending), sites,
     h('div', { class: 'two-col' }, log, admin)));
   await load();
   return () => { alive = false; };
