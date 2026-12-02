@@ -82,7 +82,7 @@ Household, Other and the other household people's own calendars. Both keys are k
 | `change_birthday`, `remove_birthday` | Change the name or date, or remove it; only an event the service finds its own marker on |
 | `add_anniversary`, `change_anniversary`, `remove_anniversary` | The same in `anniversaries`: a wedding, the day two people met, anything yearly that is not a birthday |
 
-**Repeating events are read-only for agents.** They are changed on the phone, so an agent can never move or delete a whole series by mistake. Birthdays and anniversaries are the only exception: the service writes the marker itself and checks it (one yearly all-day event in `birthdays`) before any change, so a series made on a phone is never touched.
+**Repeating events are read-only for agents.** The person changes or cancels a whole series on the Calendar screen (with their own editor key; the screen sends which one they opened as `occurrence`, and the series moves by as many days as that one did; `repeat: "none"` stops it repeating), so an agent can never move or delete a whole series by mistake. Birthdays and anniversaries are the only exception: the service writes the marker itself and checks it (one yearly all-day event in `birthdays`) before any change, so a series made on a phone is never touched.
 
 **Morning briefing** (story C4): each person's agent sends the day's events and weather in
 Element X at 07:00 on weekdays and 09:00 at weekends. See `docs/briefing.md`.
@@ -153,7 +153,7 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 - **Whose it is** is said the same way everywhere (the day's list, Day, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them (30 Nov). The key keeps the plain names.
 - **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
 - **Adding, changing, cancelling:** these use your own editor key (30 Nov): your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
-  - never a repeating event (change those on the phone), except a birthday, which goes through the birthday tools
+  - a repeating event as a whole series (Mira, 2 Dec), and a birthday or anniversary through their own tools
   - "All day" can be ticked or unticked when changing an event; a timed event may end on a later day ("Ends on")
   - The calendar service checks all of this. Changes show in Radicale's history as the service's.
   - Without an editor key yet, changes go through your own agent (yours alone, with `calendar: {person: <you>}`), with its rights.
@@ -173,14 +173,25 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 energy is not there. Each person may set their own limits; the calendar and the agents then say when a plan goes over
 them. **Nothing is ever refused**: a change is saved and the warning said; the person decides.
 
-- **What counts.** Anything outside the house is an outing, a work evening too. Each event can say how much it takes,
-  in the event itself (`X-LOGOS-ENERGY`, so it travels with it): `home` (not out, counts 0), `light` (½), `normal`
-  (1), `heavy` (a wedding, a trip: counts 2 by default), or `rest` (a day kept free). An event added on a phone with
-  no tag counts as a normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in
-  `list_events`); all-day, free, birthday and anniversary entries without a tag count for nothing.
-- **Whose budget.** An event in someone's own calendar counts for them. A Household or Other event counts for each
-  person of that household, or only those in `X-LOGOS-ENERGY-WHO` ("who goes"). An event over several days is a day
-  out each day but one outing (its weight once a week it touches).
+- **What counts** (Greg, 2 Dec: social energy). Each event says what kind of plan it is, in the event itself
+  (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `date` (the couple on their
+  own: a dinner, an exhibition; light by default), `call` (a planned call),
+  `work`, `errand` (an errand or appointment), `big` (a trip, a wedding, a weekend away), or `rest` (a day kept free).
+  Each person sets what each kind costs them (Settings › Calendar › What each plan costs you: nothing, light ½, an
+  outing 1, big); the defaults: errands nothing, big days big, the rest an outing. Time with friends of 4 hours or
+  more (the "long" rule, its own number) counts as big, out or at home. The older tags `home` (0), `light` (½),
+  `normal` (1) and `heavy` are still read as the weight itself. An event added on a phone with no tag counts as a
+  normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in `list_events`); all-day, free,
+  yearly, birthday and anniversary entries without a tag count for nothing.
+- **Filled in for you** (Greg, 2 Dec). An event saved without a kind (in the form, or on a phone) gets one from its
+  agent, from the title and location: the `plan-kinds` job looks every quarter of an hour (`plan_kinds_state.py`
+  asks `untagged_events` with `peek`; the model runs only when a new one appears) and calls `set_kind`. A person's
+  agent fills in their own calendar, the household agent Household; Other is left alone. `set_kind` writes only
+  `X-LOGOS-ENERGY`, on a repeating event too, and never over a kind already there. An event it cannot tell stays a
+  guess.
+- **Whose budget.** An event in someone's own calendar counts for them; a Household event for everyone in that
+  household; an Other event for no one (Greg, 2 Dec: no "who goes"; `X-LOGOS-ENERGY-WHO` on older events is ignored).
+  An event over several days is a day out each day but one outing (its weight once a week it touches).
 - **The rules**, each the person's own, each can be switched off (defaults in brackets): at most n outings a week,
   Monday to Sunday (3); at most n days out in a row (2); at least n weekday evenings free, from 17:00 (2); at least n
   days of each weekend free (1); at least n quiet weekends a month, nothing out on the Saturday or Sunday (1); what a
@@ -188,7 +199,8 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   always protected.
 - **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
   right, what is needed after a big day). The rules then show with a switch and − / + each, a weekly check-in switch
-  (off), "Keep days free", and an agent's suggestion to accept or not. *Open question for Greg: off by default was
+  (off), and an agent's suggestion to accept or not. Days are kept free from the Calendar's + (a third kind,
+  "Keep free", beside Event and Reminder, while the budget is on; Mira, 2 Dec). *Open question for Greg: off by default was
   chosen; on with defaults for everyone is one line in `energy_defaults`.*
 - **Where they are kept.** In the calendar service's own state (`logos-calendar-drafts` volume, table `energy`), one
   row per person, next to the drafts: the service is what checks them, for every agent, and no sandbox can reach it.

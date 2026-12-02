@@ -193,9 +193,9 @@ def test_energy_budget_people_follow_the_household_walls():
                             {"alex": "household", "sam": "household", "zed": "b2"}, {})
     p = cfg["people"]
     assert p["alex"] == {"label": "Alex", "timezone": "Europe/Paris", "own": "/alex/personal/",
-                         "shared": ["/household/calendar/", "/household/other/"]}
+                         "shared": ["/household/calendar/"]}
     assert p["sam"]["shared"] == p["alex"]["shared"]
-    assert p["zed"]["shared"] == ["/household-b2/calendar/", "/household-b2/other/"]
+    assert p["zed"]["shared"] == ["/household-b2/calendar/"]
     assert p["lone"]["shared"] == []
 
 
@@ -272,3 +272,28 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
     run()
     assert not (top / "bere" / "birthdays").exists() and (top / "greg" / "birthdays").is_symlink()
     assert not (top / "bere" / "anniversaries").exists() and (top / "greg" / "anniversaries").is_symlink()
+
+
+def test_a_person_is_named_by_their_login_never_their_agents_own_name(monkeypatch):
+    # Greg, 2 Dec: the agents are called Finn and Mira now; the calendar and "who goes" say Greg and Béré.
+    import gateway.auth.db as auth_db
+    named = {"bere": {"display_name": "Béré"}}
+    monkeypatch.setattr(auth_db, "_DB_PATH", Path("/nowhere/auth.db"))
+    monkeypatch.setattr(auth_db, "get_user_by_username", lambda u: named.get(u))
+    agents = {"bere": {"display_name": "Mira", "calendar": {"person": "bere"}},
+              "greg": {"display_name": "Finn", "calendar": {"person": "greg"}},
+              "sam": {"display_name": "Sam's agent", "calendar": {"person": "sam"}}}
+    assert ch.person_label("bere", agents) == "Béré"
+    assert ch.person_label("greg", agents) == "Greg"          # no login name: the username, never "Finn"
+    assert ch.person_label("sam", agents) == "Sam"
+
+
+def test_without_the_gateway_the_login_name_is_read_from_the_auth_db(monkeypatch, tmp_path):
+    import sqlite3
+    import gateway.auth.db as auth_db
+    monkeypatch.setattr(auth_db, "_DB_PATH", None)
+    monkeypatch.setenv("LOGOS_HOME", str(tmp_path))
+    with sqlite3.connect(tmp_path / "auth.db") as c:
+        c.execute("CREATE TABLE users (username TEXT, display_name TEXT)")
+        c.execute("INSERT INTO users VALUES ('bere', 'Béré')")
+    assert ch.person_label("bere", {"bere": {"display_name": "Mira", "calendar": {"person": "bere"}}}) == "Béré"

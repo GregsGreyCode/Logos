@@ -18,11 +18,11 @@ D = dt.date
 
 def people():
     return {"alex": {"label": "Alex", "timezone": "Europe/London", "own": "/alex/personal/",
-                     "shared": ["/household/calendar/", "/household/other/"]},
+                     "shared": ["/household/calendar/"]},
             "sam": {"label": "Sam", "timezone": "Europe/London", "own": "/sam/personal/",
-                    "shared": ["/household/calendar/", "/household/other/"]},
+                    "shared": ["/household/calendar/"]},
             "zed": {"label": "Zed", "timezone": "Europe/London", "own": "/zed/personal/",
-                    "shared": ["/household-b/calendar/", "/household-b/other/"]}}
+                    "shared": ["/household-b/calendar/"]}}
 
 
 def agents():
@@ -234,15 +234,39 @@ def test_a_phone_event_without_a_tag_is_a_guess_to_confirm(svc):
     assert (week["outings"], week["guessed"]) == (1, 1)
 
 
-def test_household_events_count_for_each_member_who_goes(svc):
+def test_household_counts_for_everyone_in_it_and_other_for_no_one(svc):
+    # Greg, 2 Dec: no "who goes". Household is both of you; your own calendar is you; Other is no one.
     turn_on(svc, "alex")
     turn_on(svc, "sam")
-    svc.add_event("alex", "household", "Dinner at friends'", "2026-12-08 19:00", energy="normal")
-    svc.add_event("alex", "household", "Alex's work party", "2026-12-09 19:00", energy="normal", who=["alex"])
+    svc.add_event("alex", "household", "Dinner at friends'", "2026-12-08 19:00", energy="friends_out")
+    svc.add_event("alex", "household", "Party", "2026-12-09 19:00", energy="friends_out", who=["alex"])  # who: left out
+    svc.add_event("alex", "other", "Cousin's recital", "2026-12-10 19:00", energy="friends_out")
+    svc.add_event("alex", "personal", "Drinks", "2026-12-11 19:00", energy="friends_out")
     load = {p["key"]: p["weeks"][0]["outings"] for p in svc.energy_load("household", "2026-12-08")["people"]}
-    assert load == {"alex": 2, "sam": 1}
+    assert load == {"alex": 3, "sam": 2}
+
+
+def test_each_kind_is_weighed_by_each_persons_own_weights(svc):
+    turn_on(svc, "alex")
+    svc.set_energy("edit:alex", {"weights": {"call": "light", "work": "none"}})
+    turn_on(svc, "sam")
+    for title, kind, day in (("Parcel", "errand", "08"), ("Call mum", "call", "09"), ("Work drinks", "work", "10")):
+        svc.add_event("alex", "household", title, f"2026-12-{day} 18:00", f"2026-12-{day} 19:00", energy=kind)
+    load = {p["key"]: p["weeks"][0]["outings"] for p in svc.energy_load("household", "2026-12-08")["people"]}
+    assert load == {"alex": 0.5, "sam": 2}          # an errand is nothing; alex: a call is light, work nothing
     with pytest.raises(cs.Refused):
-        svc.add_event("alex", "household", "x", "2026-12-09 19:00", who=["zed"])     # not of this household
+        svc.set_energy("edit:alex", {"weights": {"call": "huge"}})
+    assert svc.energy_settings("alex")["weights"]["errand"] == "none"
+
+
+def test_a_long_time_with_friends_counts_as_a_big_event(svc):
+    turn_on(svc, "alex", heavy=2)
+    svc.add_event("alex", "personal", "Friends over", "2026-12-08 18:00", "2026-12-08 23:30", energy="friends_home")
+    svc.add_event("alex", "personal", "Coffee", "2026-12-09 10:00", "2026-12-09 11:30", energy="friends_out")
+    load = svc.energy_load("alex", "2026-12-08")["people"][0]
+    assert load["weeks"][0]["outings"] == 3          # 5½ hours at ours: big (2), coffee: an outing (1)
+    svc.set_energy("edit:alex", {"rules": {"long": {"n": 6}}})
+    assert svc.energy_load("alex", "2026-12-08")["people"][0]["weeks"][0]["outings"] == 2
 
 
 def test_a_household_event_warns_for_each_member(svc):
@@ -380,3 +404,31 @@ def test_the_new_tools_over_rpc(svc):
     assert res["isError"]                                                 # an agent cannot, even by asking directly
     names = {t["name"] for t in cs.TOOLS}
     assert {"energy_settings", "set_energy"}.isdisjoint(names)           # the person's own, never an agent's tools
+
+
+def test_an_agent_fills_in_what_kind_of_plan_only_where_nothing_is_said(svc):
+    # Greg, 2 Dec: saved without a kind, the agent fills it in from the title and location; never over a choice.
+    a = svc.add_event("alex", "personal", "Dinner with Jo", "2026-12-08 19:00", location="Bistro")["added"]
+    svc.add_event("alex", "personal", "Gym", "2026-12-09 07:00", energy="errand")
+    svc.add_event("alex", "household", "Friends over", "2026-12-10 19:00")
+    svc.add_event("alex", "other", "Cousin's recital", "2026-12-11 19:00")
+    peek = svc.untagged_events("alex", peek=True)
+    assert peek["waiting"] == 1 and peek["fingerprint"]
+    (one,) = svc.untagged_events("alex")["events"]
+    assert (one["id"], one["title"], one["location"]) == (a["id"], "Dinner with Jo", "Bistro")
+    assert [e["title"] for e in svc.untagged_events("household")["events"]] == ["Friends over"]
+    assert svc.set_kind("alex", a["id"], "date")["kind"] == "date"
+    assert svc.untagged_events("alex", peek=True) == {"waiting": 0, "fingerprint": ""}
+    with pytest.raises(cs.Refused, match="already"):
+        svc.set_kind("alex", a["id"], "work")                           # never over what is said
+    with pytest.raises(cs.Refused):
+        svc.set_kind("alex", a["id"].replace("personal", "household"), "date")   # not a calendar it fills in
+    with pytest.raises(cs.Refused):
+        svc.set_kind("alex", a["id"], "party")
+
+
+def test_a_repeating_event_gets_its_kind_as_a_whole(svc):
+    r = svc.add_event("alex", "personal", "Pottery class", "2026-12-07 18:00", repeat="weekly", until="2027-01-31")["added"]
+    svc.set_kind("alex", r["id"], "friends_out")
+    week = [e for e in svc.list_events("alex", "2026-12-07", "2026-12-20")["events"] if e["title"] == "Pottery class"]
+    assert len(week) == 2 and all(e["energy"] == "friends_out" and not e.get("energy_guessed") for e in week)

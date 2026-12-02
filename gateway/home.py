@@ -160,15 +160,17 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 
 # Adding, changing and cancelling from the Calendar screen (Greg, 27 Nov). The reader key changes nothing, so a
 # change goes through the person's own editor key (Greg, 30 Nov): their calendar, the household's and the own
-# calendars of the other people in their household, checked again by the calendar service (never a repeating
-# event; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
+# calendars of the other people in their household, checked again by the calendar service (a repeating event as a
+# whole series, Mira 2 Dec; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
 CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert", "reminder"),
-                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert"),
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert",
+                            "occurrence"),
                  "cancel": ("id",)}
-REPEATS = ("", "daily", "weekly", "monthly", "yearly")      # calendar_service.REPEATS (Greg, 1 Dec: any event, any calendar)
-ENERGY_TAGS = ("", "home", "light", "normal", "heavy", "rest")       # F52: what an event takes (calendar_service.ENERGY)
+REPEATS = ("", "none", "daily", "weekly", "monthly", "yearly")  # "none": a series stops (Mira, 2 Dec)      # calendar_service.REPEATS (Greg, 1 Dec: any event, any calendar)
+ENERGY_TAGS = ("", "friends_out", "friends_home", "call", "work", "errand", "big", "rest",   # calendar_service.ENERGY
+               "home", "light", "normal", "heavy")
 PERSON_KEY = re.compile(r"^[a-z0-9._-]{1,40}$")
 CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
@@ -269,6 +271,8 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     if not args.get("repeat"):
         args.pop("repeat", None)
     # An alert (Mira, 2 Dec): minutes before the start, or "none" to take it off; the calendar service checks the range.
+    if "occurrence" in args and not re.fullmatch(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?", args["occurrence"]):
+        raise ValueError("That is not which one of a repeating event.")
     if "alert" in args and not re.fullmatch(r"none|\d{1,5}", args["alert"]):
         raise ValueError("An alert is how many minutes before.")
     if "reminder" in args:                          # Mira, 2 Dec: a reminder, not an event (add only)

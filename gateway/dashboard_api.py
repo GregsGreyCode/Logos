@@ -800,6 +800,7 @@ JOB_LABELS = {
     "vault-digest": "Write notes on the files you sent",
     "noticeboard-check": "Check messages from the other agents",
     "mail-calendar": "Look for dates in new email",
+    "plan-kinds": "Fill in what kind of plan",
     "noticeboard-urgent": "Watch for urgent messages",
     "weekly-digest": "Sunday summary of the week",
     "morning-briefing": "Morning briefing (weekdays)",
@@ -2400,7 +2401,7 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
     """F52 Energy budget, always with the person's own keys (the calendar service checks again):
     GET /api/v2/calendar/energy?month=YYYY-MM — their load a week, for the Calendar screen's load bars;
     POST /api/v2/calendar/energy/check {calendar, start, end, energy, who, id?} — what a change would break, saving
-    nothing (the form's warning before saving); POST /api/v2/calendar/energy/rest {start, end} — keep days free."""
+    nothing (the form's warning before saving); POST /api/v2/calendar/energy/rest {start, end, title?} — keep days free."""
     from gateway import home
     user = _user(request)
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
@@ -2423,6 +2424,8 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
         out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "energy_check", args)
     elif what == "rest":
         args = {k: str(body[k])[:10] for k in ("start", "end") if body.get(k)}
+        if body.get("title"):                       # the + screen's "Keep free" (Mira, 2 Dec): its own words
+            args["title"] = str(body["title"]).strip()[:80]
         out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "protect_rest", args)
         request.app.setdefault("calendar_cache", {}).clear()
     else:
@@ -2660,6 +2663,8 @@ def register(app: web.Application) -> None:
     app.on_startup.append(_watch_ai)
     from gateway import notify_watch          # phone alerts for calendar suggestions, birthdays, problems (30 Nov)
     app.on_startup.append(notify_watch.start)
+    from gateway import calendar_alerts       # event alerts and reminders, at their time (Mira, 2 Dec)
+    app.on_startup.append(calendar_alerts.start)
     app.router.add_post("/api/v2/agents/{name}/voice", require_csrf(handle_voice))
     app.router.add_get("/api/v2/agents/{name}/voice/{job}", handle_voice_job)
     app.router.add_get("/api/v2/agents/{name}/status", handle_agent_status)

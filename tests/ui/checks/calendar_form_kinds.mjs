@@ -25,6 +25,8 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
       { key: 'anniversaries', name: 'Anniversaries', busy_only: false }];
     d.events = [...(d.events || []),
       { id: 'personal/trip.ics', calendar: 'personal', title: 'Trip day', start: d.today, end: next(d.today), all_day: true },
+      { id: 'other/open-day.ics', calendar: 'other', title: "Allotment open day", start: d.today, end: next(next(d.today)), all_day: true,
+        repeats: true, rule: 'yearly' },
       { id: 'birthdays/jo.ics', calendar: 'birthdays', title: "Jo's birthday", start: d.today, end: next(d.today), all_day: true,
         repeats: true, birthday: 'Jo', born: 1990 },
       { id: 'birthdays/kim.ics', calendar: 'birthdays', title: "Kim's birthday", start: d.today, end: next(d.today), all_day: true,
@@ -82,6 +84,9 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     && !(await page.isVisible('#cal-f-where')) && !(await page.isVisible('#cal-f-notes')) && !(await page.isVisible('#cal-f-alert'))
     && await page.isVisible('#cal-f-repeat') && await page.isVisible('#cal-f-cal'),
     `${n}: a reminder has a title, its day and time, repeat and the calendar`);
+  const offered = await page.locator('#cal-f-cal option:not([disabled])').evaluateAll((os) => os.map((o) => o.value));
+  ok(!offered.includes('birthdays') && !offered.includes('anniversaries') && offered.includes('personal') && offered.includes('household')
+    && offered.includes('other'), `${n}: a reminder goes in your calendar, Household or Other, never Birthdays or Anniversaries (${offered})`);
   await page.fill('#cal-f-title', 'Call the school'); await page.fill('#cal-f-from', '09:00');
   await page.selectOption('#cal-f-cal', 'household');
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
@@ -89,7 +94,10 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(ra === 'add' && rp.reminder === 'true' && rp.start === `${today} 09:00` && !('end' in rp) && !('energy' in rp) && !('alert' in rp)
     && rp.calendar === 'household', `${n}: sent as a reminder at 09:00 in Household (${JSON.stringify(rp)})`);
   await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
-  await tap(page.locator('.cal-kind-btn[data-kind=reminder]')); await tap(page.locator('.cal-kind-btn[data-kind=event]')); await page.waitForTimeout(150);
+  await page.selectOption('#cal-f-cal', 'birthdays'); await page.waitForTimeout(100);
+  await tap(page.locator('.cal-kind-btn[data-kind=reminder]')); await page.waitForTimeout(150);
+  ok(await page.inputValue('#cal-f-cal') === 'personal' && await page.isVisible('#cal-f-from'), `${n}: Birthdays picked, then Reminder: back to your calendar`);
+  await tap(page.locator('.cal-kind-btn[data-kind=event]')); await page.waitForTimeout(150);
   ok(await page.isVisible('#cal-f-to') && await page.isVisible('#cal-f-where') && await page.isVisible('#cal-f-alert')
     && (await page.locator('.cal-panel h2').first().innerText()) === 'Add an event', `${n}: back to an event, everything is there again`);
   await close();
@@ -122,8 +130,10 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.selectOption('#cal-f-cal', 'other'); await page.waitForTimeout(100);
   ok(await page.isVisible('#cal-f-repeat') && !(await page.isVisible('.cal-repeat-note')), `${n}: the form has Repeats, nothing said until one is picked`);
   await page.fill('#cal-f-title', 'Wedding anniversary dinner'); await page.locator('#cal-f-allday').check();
+  const weekly = await page.locator('#cal-f-repeat option[value=weekly]').innerText();
+  ok(/^Every week on (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$/.test(weekly), `${n}: repeat offers "${weekly}"`);
   await page.selectOption('#cal-f-repeat', 'yearly'); await page.waitForTimeout(100);
-  ok(await page.isVisible('.cal-repeat-note') && /phone/.test(await page.locator('.cal-repeat-note').innerText()), `${n}: picked, it says it is changed on the phone after`);
+  ok(!(await page.isVisible('.cal-repeat-note')), `${n}: a new one says nothing of changing it on a phone`);
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
   const [ar1, pr1] = sent.at(-1) || [];
   ok(ar1 === 'add' && pr1.calendar === 'other' && pr1.repeat === 'yearly', `${n}: sent every year, in Other (${JSON.stringify(pr1)})`);
@@ -133,6 +143,31 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
   const [ar2, pr2] = sent.at(-1) || [];
   ok(ar2 === 'update' && pr2.id === 'personal/trip.ics' && pr2.repeat === 'monthly', `${n}: a one-off event changed to every month (${JSON.stringify(pr2)})`);
+
+  // 2c. A repeating event is changed or cancelled here, as a whole (Mira, 2 Dec: one made two days long by mistake).
+  await tap(page.locator('.cal-side .cal-event', { hasText: "Allotment open day" }).first()); await page.waitForTimeout(300);
+  const nd = page.locator('.cal-panel').last();
+  ok(await nd.locator('button', { hasText: /^Change$/ }).isVisible() && await nd.locator('button', { hasText: /^Cancel event$/ }).isVisible()
+    && !/on your phone/i.test(await nd.innerText()) && /Every year/.test(await nd.innerText()),
+    `${n}: a repeating event has Change and Cancel, says Every year, and nothing about a phone`);
+  await nd.locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  ok(await page.inputValue('#cal-f-repeat') === 'yearly' && await page.isVisible('.cal-repeat-note'),
+    `${n}: its form says Every year, and that a change is made to every one`);
+  await page.fill('#cal-f-enddate', today); await page.waitForTimeout(100);
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [an, pn] = sent.at(-1) || [];
+  ok(an === 'update' && pn.id === 'other/open-day.ics' && pn.occurrence === today && !('repeat' in pn) && pn.start === today && pn.end === today,
+    `${n}: sent for the series, from the one opened, its rule kept (${JSON.stringify(pn)})`);
+  await tap(page.locator('.cal-side .cal-event', { hasText: "Allotment open day" }).first()); await page.waitForTimeout(300);
+  await page.locator('.cal-panel').last().locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  await page.selectOption('#cal-f-repeat', ''); await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  ok((sent.at(-1) || [])[1].repeat === 'none', `${n}: Don't repeat stops the series`);
+  await tap(page.locator('.cal-side .cal-event', { hasText: "Allotment open day" }).first()); await page.waitForTimeout(300);
+  await page.locator('.cal-panel').last().locator('button', { hasText: /^Cancel event$/ }).click(); await page.waitForTimeout(300);
+  ok(await page.getByText(/every time it repeats/).isVisible(),
+    `${n}: cancelling says it goes every time it repeats`);
+  await page.locator('button', { hasText: /^Cancel them all$/ }).click(); await page.waitForTimeout(400);
+  ok((sent.at(-1) || [])[0] === 'cancel' && (sent.at(-1) || [])[1].id === 'other/open-day.ics', `${n}: and the series is cancelled`);
 
   // 3. A birthday added from the Calendar screen.
   await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);

@@ -216,7 +216,8 @@ def test_rpc(svc):
                                           "cancel_event", "find_free_time",
                                           "add_birthday", "change_birthday", "remove_birthday", "add_anniversary", "change_anniversary", "remove_anniversary",
                                           "propose_event", "list_drafts", "accept_draft", "discard_draft", "undo_draft",
-                                          "energy_load", "energy_check", "protect_rest", "suggest_energy_rules"}
+                                          "energy_load", "energy_check", "protect_rest", "suggest_energy_rules",
+                                          "untagged_events", "set_kind"}
     bad = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                       "params": {"name": "add_event", "arguments": {"calendar": "work", "title": "x",
                                                                                      "start": "2026-11-21"}}})
@@ -748,22 +749,22 @@ def test_the_calendar_screen_passes_a_repeat_through():
         home.change_args("add", {"calendar": "other", "title": "Rent", "start": "2026-12-01", "repeat": "hourly"})
 
 
-def test_an_event_alert_is_a_phone_alarm_kept_changed_and_taken_off(svc):
-    # Mira, 2 Dec: an alert chosen when adding or changing an event; phones ring the VALARM themselves.
+def test_an_event_alert_is_kept_changed_and_taken_off(svc):
+    # Mira, 2 Dec: an alert chosen when adding or changing an event; Logos sends it (calendar_alerts.py).
     added = svc.add_event("greg", "personal", "Dentist", "2026-11-21 10:00", alert="30")["added"]
     assert added["alert"] == 30
     (path,) = [p for p in svc.dav.cals["/greg/personal/"]]
     ics = svc.dav.cals["/greg/personal/"][path][0]
-    assert "BEGIN:VALARM" in ics and "TRIGGER:-PT30M" in ics and "DESCRIPTION:Dentist" in ics
+    assert "X-LOGOS-ALERT:30" in ics and "VALARM" not in ics          # Logos sends it; the phone does not ring it too
     assert svc.list_events("greg", "2026-11-21")["events"][0]["alert"] == 30
     svc.update_event("greg", added["id"], title="Dentist (check-up)")                  # left out: kept
     assert svc.list_events("greg", "2026-11-21")["events"][0]["alert"] == 30
     svc.update_event("greg", added["id"], alert=60)
     ics = svc.dav.cals["/greg/personal/"][path][0]
-    assert ics.count("BEGIN:VALARM") == 1 and "-PT1H" in ics.replace("-PT60M", "-PT1H")
+    assert ics.count("X-LOGOS-ALERT") == 1 and "X-LOGOS-ALERT:60" in ics
     assert svc.list_events("greg", "2026-11-21")["events"][0]["alert"] == 60
     svc.update_event("greg", added["id"], alert="none")
-    assert "VALARM" not in svc.dav.cals["/greg/personal/"][path][0]
+    assert "X-LOGOS-ALERT" not in svc.dav.cals["/greg/personal/"][path][0]
     assert "alert" not in svc.list_events("greg", "2026-11-21")["events"][0]
     assert "alert" not in svc.add_event("greg", "personal", "Walk", "2026-11-22 10:00")["added"]
     assert svc.add_event("greg", "personal", "Call", "2026-11-22 12:00", alert=0)["added"]["alert"] == 0
@@ -784,7 +785,7 @@ def test_a_reminder_is_a_timed_note_never_busy_never_counted_and_rung_at_its_tim
                           energy="heavy", end="2026-11-21 23:00")["added"]
     assert added["reminder"] is True and added["alert"] == 0 and "energy" not in added and "end" not in added
     (ics, _), = svc.dav.cals["/household/calendar/"].values()
-    assert "X-LOGOS-REMINDER:1" in ics and "TRANSP:TRANSPARENT" in ics and "TRIGGER:PT0S" in ics
+    assert "X-LOGOS-REMINDER:1" in ics and "TRANSP:TRANSPARENT" in ics and "X-LOGOS-ALERT:0" in ics and "VALARM" not in ics
     assert "X-LOGOS-ENERGY" not in ics
     (ev,) = svc.list_events("greg", "2026-11-21")["events"]
     assert ev["reminder"] is True and ev["start"] == "2026-11-21 19:00"
@@ -799,3 +800,45 @@ def test_a_reminder_is_a_timed_note_never_busy_never_counted_and_rung_at_its_tim
     with pytest.raises(cs.Refused, match="time"):
         svc.add_event("greg", "personal", "Call school", "2026-11-22", reminder=True)
     assert svc.add_event("greg", "personal", "Call school", "2026-11-22 09:00", reminder=True, alert=10)["added"]["alert"] == 10
+
+
+# ── a whole series, changed or deleted by the person on the Calendar screen (Mira, 2 Dec) ─────────────────────────
+
+def test_the_person_fixes_a_yearly_event_made_too_long_and_an_agent_still_cannot(dsvc):
+    # Mira, 2 Dec: a yearly event meant as one day, made from 11 May to 11 July by mistake.
+    added = dsvc.add_event("edit:greg", "personal", "Allotment open day", "2026-05-11", "2026-07-11", repeat="yearly")["added"]
+    seen = [e for e in dsvc.list_events("greg", "2027-05-01", "2027-07-31")["events"] if e["title"] == "Allotment open day"]
+    assert [(e["start"], e["end"], e["rule"]) for e in seen] == [("2027-05-11", "2027-07-12", "yearly")]   # (an all-day end: the day after)
+    with pytest.raises(cs.Refused, match="Calendar screen"):
+        dsvc.update_event("greg", added["id"], end="2027-05-11")              # an agent: not a series
+    # The 2027 one opened on the screen, its end set to its start: every year is one day now, from 2026.
+    dsvc.update_event("edit:greg", added["id"], start="2027-05-11", end="2027-05-11", occurrence="2027-05-11")
+    years = [(e["start"], e["end"]) for y in (2026, 2027, 2028)
+             for e in dsvc.list_events("greg", f"{y}-05-01", f"{y}-07-31")["events"] if e["title"] == "Allotment open day"]
+    assert years == [("2026-05-11", "2026-05-12"), ("2027-05-11", "2027-05-12"), ("2028-05-11", "2028-05-12")]
+
+
+def test_a_series_moves_by_the_one_opened_and_drops_its_odd_dates(dsvc):
+    ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:r1\r\nDTSTAMP:20261101T000000Z\r\n"
+           "DTSTART:20261102T180000Z\r\nDTEND:20261102T190000Z\r\nRRULE:FREQ=WEEKLY\r\nEXDATE:20261109T180000Z\r\n"
+           "SUMMARY:Gym\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:r1\r\nDTSTAMP:20261101T000000Z\r\n"
+           "RECURRENCE-ID:20261116T180000Z\r\nDTSTART:20261117T180000Z\r\nDTEND:20261117T190000Z\r\nSUMMARY:Gym\r\n"
+           "END:VEVENT\r\nEND:VCALENDAR\r\n")
+    dsvc.dav.put("/greg/personal/r1.ics", ics)
+    # Monday 23 Nov 18:00 opened, moved to Tuesday 24 Nov 19:30: every Monday becomes a Tuesday at 19:30.
+    dsvc.update_event("edit:greg", "personal/r1.ics", start="2026-11-24 19:30", end="2026-11-24 20:30",
+                      occurrence="2026-11-23 18:00", title="Gym class")
+    got = [(e["start"], e["title"]) for e in dsvc.list_events("greg", "2026-11-01", "2026-11-30")["events"]]
+    assert got == [("2026-11-03 19:30", "Gym class"), ("2026-11-10 19:30", "Gym class"),
+                   ("2026-11-17 19:30", "Gym class"), ("2026-11-24 19:30", "Gym class")]
+    # Only the title changed: nothing moves.
+    dsvc.update_event("edit:greg", "personal/r1.ics", title="Gym", start="2026-11-24 19:30", occurrence="2026-11-24 19:30")
+    assert [e["start"] for e in dsvc.list_events("greg", "2026-11-01", "2026-11-30")["events"]][0] == "2026-11-03 19:30"
+
+
+def test_the_person_deletes_a_whole_series_and_an_agent_cannot(dsvc):
+    added = dsvc.add_event("edit:greg", "household", "Bins", "2026-12-08", repeat="weekly")["added"]
+    with pytest.raises(cs.Refused, match="repeating"):
+        dsvc.cancel_event("greg", added["id"])
+    dsvc.cancel_event("edit:greg", added["id"])
+    assert dsvc.list_events("greg", "2026-12-01", "2026-12-31")["events"] == []

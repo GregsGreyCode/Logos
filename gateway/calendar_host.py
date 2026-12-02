@@ -372,7 +372,7 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
     if person:
         if person not in people:
             raise CalendarError(f"agent {agent.get('name')}: calendar.person {person!r} has no calendar account")
-        full = {"personal": {"path": f"/{person}/personal/", "label": f"{person.capitalize()}'s own calendar"},
+        full = {"personal": {"path": f"/{person}/personal/", "label": f"{person_label(person, agents or {})}'s own calendar"},
                 **full}
     read = {}
     viewer = person or (None if agent.get("role") == "household" else "")
@@ -398,12 +398,36 @@ READER = "person:"          # a person's read-only key, for the dashboard's Home
 EDITOR = "edit:"            # a person's own key for changes they make themselves on the Calendar screen
 
 
+def login_name(name: str) -> str:
+    """The display name of a login, or "". Through the gateway's auth DB when it is open, else read straight
+    from $LOGOS_HOME/auth.db, read only (a deploy builds the calendar config before any gateway opens it)."""
+    try:
+        import gateway.auth.db as auth_db
+        if auth_db._DB_PATH is not None:
+            return str((auth_db.get_user_by_username(name) or {}).get("display_name") or "").strip()
+        import sqlite3
+        db = Path(os.getenv("LOGOS_HOME") or str(Path.home() / ".logos")) / "auth.db"
+        if not db.exists():
+            return ""
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as conn:
+            row = conn.execute("SELECT display_name FROM users WHERE username = ?", (name,)).fetchone()
+        return str((row or [""])[0] or "").strip()
+    except Exception:
+        return ""
+
+
 def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
-    """A person's name as people see it: "bere" -> "Béré", from their agent's display name."""
+    """A person's name as people see it: "bere" -> "Béré". Their login's name first (Greg, 2 Dec: agents have
+    their own names now, Finn and Mira, and the calendar says the person's); else "Béré's agent" without "'s agent";
+    else the username. Never an agent's own name."""
+    shown = login_name(name)
+    if shown:
+        return shown
     for a in agents.values():
         if (a.get("calendar") or {}).get("person") == name:
-            shown = re.sub(r"(?i)['’]s agent$", "", str(a.get("display_name") or "")).strip()
-            if shown:
+            raw = str(a.get("display_name") or "")
+            shown = re.sub(r"(?i)['’]s agent$", "", raw).strip()
+            if shown and shown != raw.strip():
                 return shown
     return name.capitalize()
 
@@ -462,15 +486,15 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
 
 def energy_people(people: List[str], agents: Mapping[str, Mapping[str, Any]], household: Any,
                   tz_of: Mapping[Any, str]) -> Dict[str, dict]:
-    """Whose energy budget an event counts against (F52): each person's own calendar, and the Household and Other
-    calendars of their household (F50: none when they are in no household)."""
+    """Whose energy budget an event counts against (F52): each person's own calendar, and the Household calendar of
+    their household (F50: none when they are in no household). Other counts for no one (Greg, 2 Dec)."""
     homes = homes_map(household)
     out = {}
     for name in people:
         home = FIRST_HOUSEHOLD if homes is None else homes.get(name)
         shared = shared_calendars(home, SHORT_LABELS) if home else {}
         out[name] = {"label": person_label(name, agents), "timezone": tz_of.get(name) or "UTC",
-                     "own": f"/{name}/personal/", "shared": [shared[k]["path"] for k in ("household", "other") if k in shared]}
+                     "own": f"/{name}/personal/", "shared": [shared[k]["path"] for k in ("household",) if k in shared]}
     return out
 
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import hashlib
 import email.utils
 import hmac
 import json
@@ -177,17 +178,20 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
     if reminder:
         lines += [f"{REMINDER_MARK.upper()}:1", "TRANSP:TRANSPARENT"]      # a reminder is never busy
     if alert is not None:
-        lines += alarm_lines(title, alert)
+        lines.append(f"{ALERT_MARK.upper()}:{alert}")
     lines += ["END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
 
 
-# Alerts (Mira, 2 Dec): how long before an event the phone says so. A plain VALARM, which every phone calendar
-# (DAVx5 into Android's calendar, iOS) rings by itself; Logos keeps no timer of its own. One alert per event.
+# Alerts (Mira, 2 Dec): how long before an event the phone says so. Logos sends it itself, as a phone alert through
+# its app (gateway/calendar_alerts.py), from X-LOGOS-ALERT (minutes before the start). Not a VALARM: the phones' own
+# calendars ring those only once they have synced, every few hours (Greg, 2 Dec: two reminders set minutes ahead never
+# rang), and both would ring for one planned well ahead. An alarm set on a phone is the phone's own; Logos leaves it.
+ALERT_MARK = "x-logos-alert"
 MAX_ALERT = 7 * 24 * 60                 # a week before, at most
 # Reminders (Mira, 2 Dec): a time to be told something, in any calendar you may change, not an event: never busy,
 # never counted in the energy budget, an alert at its time unless another is picked. Written as a short VEVENT
-# (REMINDER_LENGTH) marked X-LOGOS-REMINDER, so every phone calendar shows and rings it.
+# (REMINDER_LENGTH) marked X-LOGOS-REMINDER, so every phone calendar shows it; Logos sends its alert.
 REMINDER_MARK = "x-logos-reminder"
 REMINDER_LENGTH = dt.timedelta(minutes=15)
 
@@ -205,22 +209,15 @@ def parse_alert(value: Any) -> Optional[int]:
     return n
 
 
-def alarm_lines(title: str, minutes: int) -> List[str]:
-    return ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{esc(title or 'Event')}",
-            f"TRIGGER:-PT{minutes}M" if minutes else "TRIGGER:PT0S", "END:VALARM"]
-
-
 def alert_of(ev) -> Optional[int]:
-    """The first alert of a VEVENT before its start, in minutes; None when it has none (or only odd ones)."""
-    for alarm in ev.contents.get("valarm", []):
-        trig = alarm.contents.get("trigger")
-        if not trig:
-            continue
-        value = trig[0].value
-        if isinstance(value, dt.timedelta) and value <= dt.timedelta(0) and \
-                str(trig[0].params.get("RELATED", ["START"])[0]).upper() == "START":
-            return int(-value.total_seconds() // 60)
-    return None
+    """The Logos alert of a VEVENT, in minutes before its start; None when it has none."""
+    if ALERT_MARK not in ev.contents:
+        return None
+    try:
+        n = int(str(ev.contents[ALERT_MARK][0].value).strip())
+    except ValueError:
+        return None
+    return n if 0 <= n <= MAX_ALERT else None
 
 
 REPEATS = {"daily": ("DAILY", "day"), "weekly": ("WEEKLY", "week"), "monthly": ("MONTHLY", "month"),
@@ -355,6 +352,7 @@ def _fields(ev) -> Dict[str, Any]:
             "all_day": not isinstance(start, dt.datetime),
             "location": val("location", "") or "", "notes": val("description", "") or "",
             "repeats": "rrule" in ev.contents or "rdate" in ev.contents or "recurrence-id" in ev.contents,
+            "rule": (re.search(r"FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)", str(val("rrule", "")).upper()) or [None, ""])[1].lower(),
             "transparent": str(val("transp", "")).upper() == "TRANSPARENT",
             "cancelled": str(val("status", "")).upper() == "CANCELLED",
             "birthday": str(val("x-logos-birthday", "") or ""),
@@ -364,7 +362,8 @@ def _fields(ev) -> Dict[str, Any]:
             "energy": str(val("x-logos-energy", "") or "").strip().lower(),
             "who": [w for w in str(val("x-logos-energy-who", "") or "").lower().replace(" ", "").split(",") if w],
             "alert": alert_of(ev),
-            "reminder": REMINDER_MARK in ev.contents}
+            "reminder": REMINDER_MARK in ev.contents,
+            "yearly": "rrule" in ev.contents and "FREQ=YEARLY" in str(val("rrule", "")).upper()}
 
 
 def events_in(ics: str) -> List[Dict[str, Any]]:
@@ -425,7 +424,7 @@ def instances(ics: str, a: dt.datetime, b: dt.datetime) -> List[Dict[str, Any]]:
                 continue                            # moved or cancelled: its own VEVENT says how
             start = when if isinstance(base["start"], dt.datetime) else when.date()
             out.append({**base, "start": start, "end": start + length, "repeats": True})
-        out += [{**_fields(v), "repeats": True} for v in moved]
+        out += [{**_fields(v), "repeats": True, "yearly": base["yearly"], "rule": base["rule"]} for v in moved]
     return out
 
 
@@ -646,14 +645,27 @@ def sender_address(text: Any) -> str:
 # ── energy (F52): a calendar that protects your energy ──────────────────────────────────────────────────────────
 # Greg, 29 Nov: "we add too many people into our calendar because there is space but in reality we're low on energy".
 # Anything outside the house is an outing (a work evening too). Each event may say how much it takes, in the event
-# itself (X-LOGOS-ENERGY: home, light, normal, heavy, or rest for a day kept free); an untagged timed event counts as
-# a normal outing, marked as guessed. Household and Other events count for each member who goes (X-LOGOS-ENERGY-WHO,
-# else everyone in that household). Each person's rules are their own, off until they switch them on; nothing is
-# ever refused because of them: a change is saved and the warning said.
+# itself (X-LOGOS-ENERGY); an untagged timed event counts as a normal outing, marked as guessed.
+# Greg, 2 Dec: it is social energy, so an event says what KIND of plan it is (friends out, friends at ours, a call,
+# work, an errand, a trip or big day, a rest day) and each person says what each kind costs them (their "weights");
+# time with friends that runs long counts as a big event (hosting a whole evening drains as much as going out).
+# The older tags (home, light, normal, heavy) are still read as the weight itself. Whose budget: someone's own
+# calendar counts for them; Household for everyone in the household; Other for no one (Greg, 2 Dec: no "who goes").
+# Each person's rules are their own, off until they switch them on; nothing is ever refused because of them: a
+# change is saved and the warning said.
 
-ENERGY = ("home", "light", "normal", "heavy", "rest")
-ENERGY_WORDS = {"home": "not out", "light": "a light outing", "normal": "an outing", "heavy": "a big event",
-                "rest": "a rest day"}
+KINDS = ("friends_out", "friends_home", "date", "call", "work", "errand", "big")   # date: the two of them (Greg, 2 Dec)
+FRIENDS = ("friends_out", "friends_home")
+LEVELS = ("none", "light", "normal", "heavy")             # what a kind may cost
+OLD_TAGS = ("home", "light", "normal", "heavy")           # the weight itself (before 2 Dec, and still accepted)
+ENERGY = KINDS + ("rest",) + OLD_TAGS
+KIND_WORDS = {"friends_out": "friends, out", "friends_home": "friends at ours", "date": "a date, the two of you",
+              "call": "a call", "work": "work",
+              "errand": "an errand or appointment", "big": "a trip or big day"}
+ENERGY_WORDS = {"home": "nothing", "none": "nothing", "light": "a light outing", "normal": "an outing",
+                "heavy": "a big event", "rest": "a rest day"}
+WEIGHTS = {"friends_out": "normal", "friends_home": "normal", "date": "light", "call": "normal", "work": "normal",
+           "errand": "none", "big": "heavy"}
 EVENING = dt.time(17, 0)                # a weekday evening is from 17:00
 # name: (on by default, number by default, lowest, highest)
 RULES = {
@@ -664,12 +676,14 @@ RULES = {
     "quiet": (True, 1, 1, 4),           # at least n quiet weekends (nothing out) a month
     "heavy": (True, 2, 1, 4),           # a big event (a wedding, a trip) counts n
     "recovery": (False, 1, 1, 3),       # n days with nothing out after a big event (asked when switched on)
+    "long": (True, 4, 2, 10),           # time with friends of n hours or more counts as a big event
 }
 MAX_WHY = 300
 
 
 def energy_defaults() -> Dict[str, Any]:
-    return {"on": False, "checkin": False, "rules": {k: {"on": on, "n": n} for k, (on, n, _, _) in RULES.items()}}
+    return {"on": False, "checkin": False, "rules": {k: {"on": on, "n": n} for k, (on, n, _, _) in RULES.items()},
+            "weights": dict(WEIGHTS)}
 
 
 def clean_energy(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -677,9 +691,20 @@ def clean_energy(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, A
     out stays as in ``base`` (the defaults when none)."""
     base = base or energy_defaults()
     out = {"on": bool(base.get("on")), "checkin": bool(base.get("checkin")),
-           "rules": {k: dict((base.get("rules") or {}).get(k) or energy_defaults()["rules"][k]) for k in RULES}}
+           "rules": {k: dict((base.get("rules") or {}).get(k) or energy_defaults()["rules"][k]) for k in RULES},
+           "weights": {k: v for k, v in {**WEIGHTS, **(base.get("weights") or {})}.items() if k in KINDS and v in LEVELS}}
     if not isinstance(raw, dict):
-        raise Refused("The energy settings are {on, checkin, rules: {name: {on, n}}}.")
+        raise Refused("The energy settings are {on, checkin, rules: {name: {on, n}}, weights: {kind: level}}.")
+    weights = raw.get("weights")
+    if weights is not None:
+        if not isinstance(weights, dict):
+            raise Refused("'weights' is {kind: level}.")
+        for k, v in weights.items():
+            if k not in KINDS:
+                raise Refused(f"There is no kind '{k}'. The kinds: {', '.join(KINDS)}.")
+            if v not in LEVELS:
+                raise Refused(f"Kind '{k}' costs one of: {', '.join(LEVELS)}.")
+            out["weights"][k] = v
     for flag in ("on", "checkin"):
         if flag in raw:
             if not isinstance(raw[flag], bool):
@@ -718,11 +743,13 @@ def classify(ev: Dict[str, Any]) -> Tuple[str, bool]:
     """(tag, guessed): the event's own tag; else an untagged timed (busy) event is a normal outing, guessed; anything
     else ("", False) counts for nothing."""
     tag = str(ev.get("energy") or "").strip().lower()
-    if ev.get("cancelled") or ev.get("reminder"):
-        return "", False                    # a reminder takes nothing out of anyone (Mira, 2 Dec)
+    if ev.get("cancelled") or ev.get("reminder") or ev.get("birthday") or ev.get("anniversary"):
+        return "", False                    # a reminder, a birthday or an anniversary takes nothing (Mira, 2 Dec)
     if tag in ENERGY:
         return tag, False
-    if ev.get("all_day") or ev.get("transparent") or ev.get("birthday") or ev.get("anniversary"):
+    # A yearly event is a day to remember, not an outing (Mira, 2 Dec): birthdays and anniversaries imported from
+    # Google came in as timed events (02:00 to 16:00) and counted as guessed outings. Only a tag makes one count.
+    if ev.get("all_day") or ev.get("transparent") or ev.get("yearly"):
         return "", False
     return "normal", True
 
@@ -753,17 +780,40 @@ def evenings_of(ev: Dict[str, Any], tz: Any, days: List[dt.date]) -> set:
     return out
 
 
-def outing(ev: Dict[str, Any], tz: Any, rules: Dict[str, Any], title: str = "", ref: str = "") -> Optional[Dict[str, Any]]:
+def level_of(ev: Dict[str, Any], tag: str, rules: Dict[str, Any], weights: Optional[Dict[str, str]] = None) -> str:
+    """What a tag costs this person: none, light, normal, heavy or rest. A kind is weighed by their weights; time
+    with friends of the 'long' rule's hours or more (or all day) is heavy."""
+    if tag in ("rest",) + OLD_TAGS:
+        return "none" if tag == "home" else tag
+    level = ({**WEIGHTS, **(weights or {})}).get(tag, "normal")
+    long_ = (rules.get("long") or {"on": False})
+    if tag in FRIENDS and level in ("light", "normal") and long_.get("on"):
+        if ev.get("all_day"):
+            return "heavy"
+        try:
+            s, e = _instant(ev["start"], dt.timezone.utc), _instant(ev["end"], dt.timezone.utc)
+            if (e - s) >= dt.timedelta(hours=int(long_.get("n") or 4)):
+                return "heavy"
+        except Exception:
+            pass
+    return level
+
+
+def outing(ev: Dict[str, Any], tz: Any, rules: Dict[str, Any], title: str = "", ref: str = "",
+           weights: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
     """What an event takes out of a person: {"days", "evenings", "weight", "heavy", "guessed", "tag", "title", "id"},
     or None when it is not an outing. A rest day is one too, with weight 0 and "tag": "rest"."""
     tag, guessed = classify(ev)
-    if tag not in ("light", "normal", "heavy", "rest"):
+    if not tag:
+        return None
+    level = level_of(ev, tag, rules, weights)
+    if level not in ("light", "normal", "heavy", "rest"):
         return None
     days = local_days(ev, tz)
     heavy = rules["heavy"]["n"] if rules["heavy"]["on"] else 1
-    weight = {"light": 0.5, "normal": 1.0, "heavy": float(heavy), "rest": 0.0}[tag]
-    return {"days": days, "evenings": evenings_of(ev, tz, days) if tag != "rest" else set(), "weight": weight,
-            "heavy": tag == "heavy", "guessed": guessed, "tag": tag, "title": title or ev.get("title") or "",
+    weight = {"light": 0.5, "normal": 1.0, "heavy": float(heavy), "rest": 0.0}[level]
+    return {"days": days, "evenings": evenings_of(ev, tz, days) if level != "rest" else set(), "weight": weight,
+            "heavy": level == "heavy", "level": level, "guessed": guessed, "tag": tag, "title": title or ev.get("title") or "",
             "id": ref or ev.get("name") or ""}
 
 
@@ -1039,6 +1089,8 @@ class Service:
                         "start": show(ev["start"], tz), "end": show(ev["end"], tz),
                         "all_day": ev["all_day"], "location": ev["location"],
                         "notes": ev["notes"][:300], "repeats": ev["repeats"]}
+                if ev.get("rule"):
+                    item["rule"] = ev["rule"]       # daily, weekly, monthly or yearly: the form shows it
                 if ev.get("alert") is not None:
                     item["alert"] = ev["alert"]
                 if ev.get("reminder"):
@@ -1137,7 +1189,7 @@ class Service:
             out["added"].pop("end", None)
         if rule:
             out["added"]["repeats"] = rule_words
-            out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the phone."
+            out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the Calendar screen."
         elif close_drafts:
             closed = self._close_matching_drafts(agent, show(s, tz)[:10], title, out["added"]["id"])
             if closed:
@@ -1164,7 +1216,9 @@ class Service:
                 closed.append(r["id"])
         return closed
 
-    def _load_single(self, path: str):
+    def _load_single(self, path: str, series: bool = False):
+        """The calendar object and its one event. A repeating one only with ``series`` (Mira, 2 Dec: the person
+        changes or deletes a whole series themselves, on the Calendar screen): then its main event, the rule's."""
         import vobject
         ics, etag = self.dav.get(path)
         cal = vobject.readOne(ics)
@@ -1172,15 +1226,21 @@ class Service:
         for y in YEARLY.values():
             if any(y.marker in ev.contents for ev in events):
                 raise Refused(f"This is a{'n' if y.kind[0] in 'aeiou' else ''} {y.kind}: use {y.change} or {y.remove}.")
+        masters = [e for e in events if "recurrence-id" not in e.contents]
+        if series and len(masters) == 1:
+            return cal, masters[0], etag
         if len(events) != 1 or "rrule" in events[0].contents or "recurrence-id" in events[0].contents:
-            raise Refused("This is a repeating event. Change or cancel it on the phone; tell your person so.")
+            raise Refused("This is a repeating event. Only your person can change or cancel it, on the Calendar "
+                          "screen; tell them so.")
         return cal, events[0], etag
 
     def update_event(self, agent: str, event_id: str, title: str = "", start: str = "", end: str = "",
                      location: Optional[str] = None, notes: Optional[str] = None,
                      calendar: str = "", energy: Optional[str] = None, who: Any = None,
                      repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
-                     days: Any = None, alert: Any = "keep") -> Dict[str, Any]:
+                     days: Any = None, alert: Any = "keep", occurrence: str = "") -> Dict[str, Any]:
+        """``occurrence`` (a repeating event, the person's own key only): the start of the one they opened, as
+        list_events gave it; the new start and end are for it, and the whole series moves the same way."""
         key, path = self._target(agent, event_id)
         alert_min = None if alert == "keep" else parse_alert(alert)
         tag = energy_tag(energy) if energy is not None else None
@@ -1189,8 +1249,9 @@ class Service:
         dest = self._full(agent, calendar) if calendar and calendar != key else None
         if dest is not None:
             self._not_birthdays(calendar)
-        cal, ev, etag = self._load_single(path)
+        cal, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
         tz = self.tz(agent)
+        series = "rrule" in ev.contents or "rdate" in ev.contents
         is_reminder = REMINDER_MARK in ev.contents
         if is_reminder:
             tag, who, end = None, None, ""          # a reminder has no energy, nobody going, and no end of its own
@@ -1219,6 +1280,28 @@ class Service:
             e = s + length
         if e <= s:
             raise Refused("The end must be after the start.")
+        if series and start and occurrence:
+            # The one opened is moved by as many days as asked (at the new time); every other one with it.
+            occ, _ = parse_when(occurrence, tz)
+            day = lambda w: w.astimezone(tz).date() if isinstance(w, dt.datetime) else w
+            first = day(old_s) + (day(s) - day(occ))
+            span = e - s
+            s = first if all_day else dt.datetime.combine(first, s.astimezone(tz).time(), tz)
+            e = s + span
+        if series and (s != old_s or switched):
+            # Moved: the single changed or skipped dates no longer line up with it (Mira, 2 Dec).
+            for extra in [x for x in cal.contents.get("vevent", []) if x is not ev]:
+                cal.remove(extra)
+            ev.contents.pop("exdate", None)
+        stopped = series and str(repeat).lower() == "none"
+        if stopped:                                 # the person stops it repeating: the one it started with is kept
+            repeat = ""
+            for extra in [x for x in cal.contents.get("vevent", []) if x is not ev]:
+                cal.remove(extra)
+            for prop in ("rrule", "rdate", "exdate"):
+                ev.contents.pop(prop, None)
+        elif series and repeat:
+            ev.contents.pop("rrule", None)          # a new rule for the series, from its (new) start
         # A one-off event made to repeat (it can only be one: _load_single refuses a series): the rule starts at its
         # (new) start. After this it is a series, changed on the phone only.
         rule, rule_words = parse_repeat(repeat, s.date() if all_day and isinstance(s, dt.datetime) else s,
@@ -1263,11 +1346,9 @@ class Service:
         if tag == "rest" and "transp" not in ev.contents:
             ev.add("transp").value = "TRANSPARENT"
         if alert != "keep":                         # replaced (or removed): one alert per event
-            import vobject
-            ev.contents.pop("valarm", None)
+            ev.contents.pop(ALERT_MARK, None)
             if alert_min is not None:
-                ev.add(vobject.readOne("\r\n".join(alarm_lines(ev.summary.value if "summary" in ev.contents else "",
-                                                                  alert_min)) + "\r\n"))
+                ev.add(ALERT_MARK).value = str(alert_min)
         if rule:
             ev.add("rrule").value = rule
         if "dtstamp" in ev.contents:
@@ -1301,12 +1382,13 @@ class Service:
             out["updated"]["energy"] = now_tag
         if rule:
             out["updated"]["repeats"] = rule_words
-            out["updated"]["note"] = "It repeats now: from here on only your person can change or cancel it, on the phone."
+            out["updated"]["note"] = "It repeats now: from here on only your person can change or cancel it, on the Calendar screen."
         return {**out, **warned}
 
     def cancel_event(self, agent: str, event_id: str) -> Dict[str, Any]:
+        """A repeating event goes as a whole series, and only with the person's own key (Mira, 2 Dec)."""
         key, path = self._target(agent, event_id)
-        _, ev, etag = self._load_single(path)
+        _, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
         title = str(ev.summary.value) if "summary" in ev.contents else ""
         try:
             self.dav.delete(path, etag)
@@ -1579,9 +1661,9 @@ class Service:
         return [p for p in self.people if p in seen]
 
     def _who(self, key: str, cal: Dict[str, Any], who: Any) -> List[str]:
-        """Who goes to a shared calendar's event (F52): people of that household, checked; [] for everyone, and
-        always [] for someone's own calendar."""
-        if who in (None, "", []):
+        """Who goes (F52): always [] now (Greg, 2 Dec): Household is everyone in it, someone's own calendar is them,
+        Other is no one. ``who`` is still taken from older agents, and left out."""
+        if True:
             return []
         names = who if isinstance(who, list) else str(who).split(",")
         names = [str(n).strip().lower() for n in names if str(n).strip()]
@@ -1615,7 +1697,8 @@ class Service:
         """Everything that counts for ``person`` from ``lo`` to ``hi`` (their days): their own calendar's events and
         their household's that they go to. ``skip``: an event's file name to leave out (the one being changed)."""
         c, tz = self.people[person], self._ptz(person)
-        rules = self._settings(person)["rules"]
+        st = self._settings(person)
+        rules, weights = st["rules"], st["weights"]
         a = dt.datetime.combine(lo, dt.time(), tz).astimezone(dt.timezone.utc)
         b = dt.datetime.combine(hi + DAY, dt.time(), tz).astimezone(dt.timezone.utc)
         paths = [c["own"]] + list(c.get("shared") or [])
@@ -1625,13 +1708,11 @@ class Service:
             for ev in got[p]:
                 if ev.get("cancelled") or not overlaps(ev, a, b, tz) or (skip and ev.get("name") == skip):
                     continue
-                if p != c["own"] and ev.get("who") and person not in ev["who"]:
-                    continue                        # a household event this person does not go to
                 key = (ev.get("name"), str(ev["start"]))
                 if key in seen:
                     continue
                 seen.add(key)
-                o = outing(ev, tz, rules, ref=f"{p}{ev.get('name', '')}")
+                o = outing(ev, tz, rules, ref=f"{p}{ev.get('name', '')}", weights=weights)
                 if o:
                     out.append(o)
         return out
@@ -1652,7 +1733,7 @@ class Service:
                 continue
             tz = self._ptz(person)
             ev = {"start": s, "end": e, "all_day": all_day, "energy": tag, "title": ""}
-            new = outing(ev, tz, st["rules"])
+            new = outing(ev, tz, st["rules"], weights=st["weights"])
             if not new or new["tag"] == "rest":
                 continue
             first, last = min(new["days"]), max(new["days"])
@@ -1710,7 +1791,10 @@ class Service:
             if not NAME_RE.match(skip):
                 raise Refused(f"'{event_id}' is not an event id.")
         found = self._warnings(agent, calendar, s, e, s_day, tag, who, skip)
-        counts = tag or ("normal" if not s_day else "")
+        me = self._me(agent)
+        st = self._settings(me) if me in self.people else energy_defaults()
+        counts = level_of({"start": s, "end": e, "all_day": s_day}, tag, st["rules"], st["weights"]) if tag else (
+            "normal" if not s_day else "")
         return {"warning": self._warning_text(found), "fine": not found,
                 "counts_as": ENERGY_WORDS.get(counts, "nothing") + (" (a guess: say which)" if not tag and counts else ""),
                 "people": [{"person": f["label"], "over": [breach_words(b, f["own"]) for b in f["breaches"]]} for f in found]}
@@ -1820,7 +1904,7 @@ class Service:
                 "limits": {k: [lo, hi] for k, (_, _, lo, hi) in RULES.items()},
                 "suggestion": sug, "changed": rows[0]["changed"] if rows else None, "by": rows[0]["by"] if rows else None,
                 "members": [{"key": p, "name": self.people[p].get("label") or p.capitalize()} for p in members],
-                "person": person}
+                "kinds": list(KINDS), "levels": list(LEVELS), "person": person}
 
     def set_energy(self, agent: str, settings: Any = None, suggestion: str = "") -> Dict[str, Any]:
         """Change a person's own settings: only with their own editor key (the Settings screen), never by an agent."""
@@ -1845,6 +1929,68 @@ class Service:
         self.log(f"{agent} set_energy on={st['on']}")
         return self.energy_settings(agent)
 
+    # ── filling in what kind of plan (Greg, 2 Dec): an event saved without one gets it from its agent ──────────────
+    FILL_DAYS = 42
+
+    def _fill_keys(self, agent: str) -> List[str]:
+        """The calendars this agent fills in: a person's agent its person's own; the household agent Household.
+        Other counts for no one, so it is left alone."""
+        full = self.agents[agent].get("full") or {}
+        if self.agents[agent].get("read_only") or self.agents[agent].get("editor") or agent.startswith(("person:", "edit:")):
+            return []
+        if self._me(agent):
+            return ["personal"] if "personal" in full else []
+        return ["household"] if "household" in full else []
+
+    def untagged_events(self, agent: str, peek: Any = False) -> Dict[str, Any]:
+        """The coming events (six weeks) in the calendars this agent fills in that say nothing about what kind of
+        plan they are and would be counted as a guessed outing. ``peek``: only how many, and a fingerprint."""
+        keys = self._fill_keys(agent)
+        tz = self.tz(agent)
+        a = self.clock().astimezone(dt.timezone.utc)
+        b = a + dt.timedelta(days=self.FILL_DAYS)
+        full = self.agents[agent].get("full") or {}
+        got = self._read([full[k]["path"] for k in keys], a, b)
+        out, seen = [], set()
+        for k in keys:
+            for ev in got[full[k]["path"]]:
+                if ev.get("cancelled") or ev.get("name") in seen or not overlaps(ev, a, b, tz):
+                    continue
+                tag, guessed = classify(ev)
+                if not guessed:
+                    continue
+                seen.add(ev.get("name"))
+                out.append({"id": f"{k}/{ev['name']}", "title": ev["title"], "location": ev["location"],
+                            "start": show(ev["start"], tz), "end": show(ev["end"], tz), "repeats": ev["repeats"]})
+        out.sort(key=lambda e: e["start"])
+        if str(peek).strip().lower() in ("1", "true", "yes"):
+            ids = ",".join(sorted(e["id"] for e in out))
+            return {"waiting": len(out), "fingerprint": hashlib.sha256(ids.encode()).hexdigest()[:16] if out else ""}
+        return {"events": out[:40], "kinds": {k: KIND_WORDS[k] for k in KINDS}}
+
+    def set_kind(self, agent: str, event_id: str, kind: str) -> Dict[str, Any]:
+        """Say what kind of plan an event is (X-LOGOS-ENERGY), only where nothing is said yet: a person's own
+        choice is never changed. Works on a repeating event too (the whole series): nothing else about it changes."""
+        import vobject
+        kind = str(kind or "").strip().lower()
+        if kind not in KINDS:
+            raise Refused(f"kind is one of: {', '.join(KINDS)}.")
+        key, path = self._target(agent, event_id)
+        if key not in self._fill_keys(agent):
+            raise Refused(f"You fill in only {', '.join(self._fill_keys(agent)) or 'no calendar'}.")
+        ics, etag = self.dav.get(path)
+        cal = vobject.readOne(ics)
+        events = cal.contents.get("vevent", [])
+        if not events or any(y.marker in ev.contents for ev in events for y in YEARLY.values()):
+            raise Refused("Not an event to fill in.")
+        if any("x-logos-energy" in ev.contents and str(ev.contents["x-logos-energy"][0].value).strip() for ev in events):
+            raise Refused("It already says what kind of plan it is: leave it.")
+        for ev in events:
+            ev.add("x-logos-energy").value = kind
+        self._put(path, cal.serialize(), etag)
+        self.log(f"{agent} set_kind {kind}")
+        return {"id": event_id, "kind": kind, "words": KIND_WORDS[kind]}
+
     def find_free_time(self, agent: str, start: str, end: str, minutes: int = 60,
                        earliest: str = "08:00", latest: str = "21:00", energy: str = "normal") -> Dict[str, Any]:
         """Times in the window when everyone this agent can see is free, within earliest..latest each day. With an
@@ -1863,7 +2009,7 @@ class Service:
                  + [p for cal in (me.get("busy") or {}).values() for p in cal["paths"]])
         got = self._read(paths, a, b)
         busy = self._busy([ev for p in dict.fromkeys(paths) for ev in got[p]], a, b, tz)
-        budget = self._budget_check(agent, a, b, tag) if tag in ("light", "normal", "heavy") else None
+        budget = self._budget_check(agent, a, b, tag) if tag not in ("rest", "home") else None
         slots, also, day = [], [], a.astimezone(tz).date()
         while dt.datetime.combine(day, dt.time(), tz) < b and len(slots) < 12:
             s = max(as_utc(dt.datetime.combine(day, lo, tz), tz), a, self.clock())
@@ -1909,7 +2055,9 @@ class Service:
         def check(s: dt.datetime, e: dt.datetime) -> str:
             words = []
             for p, st, tz, lo, hi, outs in ready:
-                new = outing({"start": s, "end": e, "all_day": False, "energy": tag}, tz, st["rules"])
+                new = outing({"start": s, "end": e, "all_day": False, "energy": tag}, tz, st["rules"], weights=st["weights"])
+                if not new:
+                    continue
                 mine = [x for x in assess(st["rules"], outs + [new], lo, hi) if x["days"] & set(new["days"])]
                 if mine:
                     text = "; ".join(breach_words(x, p == me) for x in mine)
@@ -1947,15 +2095,17 @@ def gaps(busy: List[Tuple[dt.datetime, dt.datetime]], start: dt.datetime, end: d
 
 WHEN = ("A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'. Give a time only when one was said or "
         "written; with no confirmed time, give the date alone (all day), never a guessed time (Greg, 1 Dec).")
-ENERGY_HELP = ("For the energy budget: does it take them out of the house, and how much? home (not out), light (a quick "
-               "coffee), normal (an evening out, a work dinner), heavy (a wedding, a trip: counts double), rest (a day "
-               "kept free). Always give it.")
+ENERGY_HELP = ("For the energy budget (social energy): what kind of plan it is. friends_out (seeing friends out: "
+               "dinner, drinks), friends_home (friends at theirs: hosting), date (the couple on their own: a dinner, "
+               "an exhibition, a film), call (a planned phone or video call), work "
+               "(a work event, a work dinner), errand (an errand, an appointment or a chore: a parcel, the dentist, rotate the mattress), big (a trip, a "
+               "wedding, a party, a weekend away), rest (a day kept free). Each person weighs each kind themselves; "
+               "long time with friends counts as big on its own. Always give it.")
 REMINDER_HELP = ("true for a reminder, not an event: a time to tell your person something ('remind me to call the "
                  "school at 9'). Give the start with a time; no end. Never busy, never counted in the energy budget; "
                  "the phone alerts at its time unless `alert` says otherwise.")
-ALERT_HELP = ("An alert on the phone this many minutes before it starts (10, 30, 60, ...; 0 is at the start). Only "
+ALERT_HELP = ("A Logos phone alert this many minutes before it starts (10, 30, 60, ...; 0 is at the start). Only "
               "when your person asks for one.")
-WHO_HELP = "For a household event: who goes (their names from list_calendars). Leave out when everyone goes."
 REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yearly day that is not a birthday or "
                "anniversary: those have their own tools). Once it repeats, only your person can change or cancel it, "
                "on the phone, so get it right first.")
@@ -1981,7 +2131,6 @@ TOOLS = [
          "end": {"type": "string", "description": WHEN + " Default: one hour after the start, or the same day."},
          "location": {"type": "string"}, "notes": {"type": "string"},
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
-         "who": {"type": "array", "items": {"type": "string"}, "description": WHO_HELP},
          "repeat": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"], "description": REPEAT_HELP},
          "every": {"type": "integer", "description": "With repeat: every this many days/weeks/months/years. Default 1."},
          "until": {"type": "string", "description": "With repeat: the last day it may happen, e.g. '2027-06-30'. Default: no end."},
@@ -2005,7 +2154,6 @@ TOOLS = [
          "location": {"type": "string", "description": "'' removes it."},
          "notes": {"type": "string", "description": "'' removes them."},
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
-         "who": {"type": "array", "items": {"type": "string"}, "description": WHO_HELP + " [] for everyone."},
          "repeat": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"], "description": REPEAT_HELP},
          "every": {"type": "integer", "description": "With repeat: every this many days/weeks/months/years. Default 1."},
          "until": {"type": "string", "description": "With repeat: the last day it may happen, e.g. '2027-06-30'. Default: no end."},
@@ -2026,8 +2174,8 @@ TOOLS = [
          "minutes": {"type": "integer", "description": "How long, in minutes. Default 60."},
          "earliest": {"type": "string", "description": "HH:MM, default 08:00."},
          "latest": {"type": "string", "description": "HH:MM, default 21:00."},
-         "energy": {"type": "string", "enum": ["light", "normal", "heavy"],
-                    "description": "What the plan would take, for the energy budget. Default normal."}},
+         "energy": {"type": "string", "enum": [k for k in ENERGY if k not in ("rest", "home")],
+                    "description": "What kind of plan it is, for the energy budget (as add_event). Default normal."}},
          "required": ["start", "end"]}},
     {"name": "energy_load",
      "description": ("The energy budget (F52): how full a week or a month is for each person you can see, against "
@@ -2044,9 +2192,18 @@ TOOLS = [
          "calendar": {"type": "string"}, "start": {"type": "string", "description": WHEN},
          "end": {"type": "string", "description": WHEN},
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
-         "who": {"type": "array", "items": {"type": "string"}, "description": WHO_HELP},
          "id": {"type": "string", "description": "When moving an event: its id, so it is not counted twice."}},
          "required": ["calendar", "start"]}},
+    {"name": "untagged_events",
+     "description": ("The coming events (six weeks) in the calendar you fill in that do not say what kind of plan they "
+                     "are, with their title and location. Then set_kind for each you can tell."),
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "set_kind",
+     "description": ("Say what kind of plan an event is, from its title and location. Only for an event untagged_events "
+                     "gave; never changes anything else, and never a kind your person already chose."),
+     "inputSchema": {"type": "object", "required": ["id", "kind"], "properties": {
+         "id": {"type": "string"},
+         "kind": {"type": "string", "enum": list(KINDS), "description": ENERGY_HELP}}}},
     {"name": "protect_rest",
      "description": ("Keep a day or a few days free for your person (a rest day, a quiet weekend), only when they "
                      "asked or said yes: an all-day 'Rest' entry in their own calendar that the budget protects."),
@@ -2162,7 +2319,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                      args.get("calendar") or "", args.get("energy"), args.get("who"),
                                                      args.get("repeat") or "", args.get("every"), args.get("until") or "",
                                                      args.get("times"), args.get("days"),
-                                                     alert=args["alert"] if "alert" in args else "keep"),
+                                                     alert=args["alert"] if "alert" in args else "keep",
+                                                     occurrence=str(args.get("occurrence") or "")),
             "cancel_event": lambda: svc.cancel_event(agent, args.get("id")),
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",
@@ -2171,6 +2329,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                    args.get("person") or ""),
             "energy_check": lambda: svc.energy_check(agent, args.get("calendar"), args.get("start"), args.get("end") or "",
                                                      args.get("energy") or "", args.get("who"), args.get("id") or ""),
+            "untagged_events": lambda: svc.untagged_events(agent, args.get("peek") or False),
+            "set_kind": lambda: svc.set_kind(agent, args.get("id"), args.get("kind") or ""),
             "protect_rest": lambda: svc.protect_rest(agent, args.get("start"), args.get("end") or "", args.get("title") or ""),
             "suggest_energy_rules": lambda: svc.suggest_energy(agent, args.get("rules"), args.get("why") or ""),
             # The person's own, from Settings › Calendar only (not in TOOLS: no agent's sandbox lets them through).
