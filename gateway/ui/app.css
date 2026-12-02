@@ -2852,7 +2852,22 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
   .home-band { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; }
   .home-band-widget { flex: 1; min-width: 0; max-width: 820px; margin: 0 auto; }
   .home-band-widget[hidden] { display: none; }
+  /* Placed where you put it (Greg, 2 Dec): its centre and width in the free space, set by home.js (bandPlace) */
+  .home-band:has(> .home-band-widget.placed) { justify-content: flex-start; }
+  .home-band-widget.placed { flex: none; max-width: none; margin-right: 0; }
 }
+/* Arranging: the sign moves left and right when dragged, and an edge on each side opens or closes it, both sides alike */
+.home-band-widget[tabindex] { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; border-radius: 999px; }
+.home-band-widget[tabindex]:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.home-band-widget.moving { cursor: grabbing; }
+.home-band-widget[tabindex] > .w-body { pointer-events: none; }
+.home-band-widget > .band-edge { position: absolute; top: 50%; z-index: 4; width: 14px; height: 30px; transform: translateY(-50%); cursor: ew-resize; touch-action: none; }
+.home-band-widget > .band-edge.left { left: -7px; }
+.home-band-widget > .band-edge.right { right: -7px; }
+.home-band-widget > .band-edge::before { content: ''; position: absolute; left: 4px; top: 3px; bottom: 3px; width: 6px; border-radius: 3px; background: var(--accent);
+  box-shadow: 0 0 0 2px var(--ground); }
+.home-band-widget.sizing > .band-edge::before, .home-band-widget > .band-edge:hover::before { background: var(--accent-text); }
+.home-band-widget[tabindex] .mq { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); border-style: dashed; }
 .home-band-widget .w-top { display: none; }
 .home-band-widget .w-body { gap: 0; }
 .mq { overflow: hidden; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 7px 0; white-space: nowrap;

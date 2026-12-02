@@ -746,7 +746,7 @@ export async function homeView(root, rest, state) {
 
   function applyWidgets() {
     const order = chosen();
-    for (const [id, w] of Object.entries(BANDS)) w.el.hidden = !order.includes(id);        // the sign: on or off
+    for (const [id, w] of Object.entries(BANDS)) { w.el.hidden = !order.includes(id); bandPlace.draw(id); }       // the sign: on or off, in its place
     // In your order, then the ones not on Home, kept out of sight after the rest. Only what is out of place is moved: a
     // moved element loses its focus (Ask's box while you type, when Home is drawn again every minute).
     const want = [...order.filter((id) => SECS[id]), ...Object.keys(SECS).filter((id) => !order.includes(id))].map((id) => SECS[id]);
@@ -780,6 +780,105 @@ export async function homeView(root, rest, state) {
   // The Las Vegas sign lives in the title band, between the date and the pencil (wide screens), not on the board.
   const bandSlot = h('div', { class: 'home-band' });
   const BANDS = {};
+  // Where the sign sits and how wide it is (Greg, 2 Dec: "choose where the centre is in that section between the date and the
+  // Edit button, and how wide it is, by pulling on either side and it opening equally"). Kept per person as fractions of the
+  // free space (`band_place`: {id: {c: centre, w: width}}), so a narrower or wider window keeps it in proportion. Never over
+  // the date or the buttons, never narrower than a readable stretch of its text (with its Set up… and ✕ while arranging);
+  // near one end the nearer side limits the width. Not set: as before, centred, at most 820 px.
+  const bandPlace = (() => {
+    const KEY = 'band_place';
+    const all = () => { const v = getPref(KEY, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+    const saved = (id) => { const p = all()[id]; return p && Number.isFinite(p.c) && Number.isFinite(p.w) ? p : null; };
+    const now = {};                 // id → {c, w}: what is shown (the saved place, or where it is being moved to)
+    const W = () => bandSlot.clientWidth;
+    // The narrowest it may be: about 12 letters of its text, and its controls while arranging
+    const minPx = (el) => {
+      const em = parseFloat(getComputedStyle(el.querySelector('.mq-item') || el).fontSize) || 15;
+      const bar = el.querySelector(':scope > .band-bar');
+      return Math.round(em * 12 + (bar ? bar.getBoundingClientRect().width : 0));
+    };
+    // Fractions → pixels in the free space, clamped
+    function fit(el, c, w) {
+      const total = W(), min = Math.min(total, minPx(el));
+      c = Math.min(1 - min / 2 / total, Math.max(min / 2 / total, c));
+      const half = Math.max(min / 2, Math.min((w * total) / 2, c * total, (1 - c) * total));
+      return { left: c * total - half, width: 2 * half, c, w: (2 * half) / total };
+    }
+    function draw(id) {
+      const el = BANDS[id]?.el, p = now[id] || saved(id);
+      if (!el) return;
+      if (!p || !W()) { el.classList.remove('placed'); el.style.marginLeft = el.style.width = ''; return; }
+      const f = fit(el, p.c, p.w);
+      el.classList.add('placed');
+      el.style.marginLeft = `${f.left.toFixed(1)}px`; el.style.width = `${f.width.toFixed(1)}px`;
+    }
+    // Where it is now, as fractions (also when nothing is saved: its default place)
+    function current(el) {
+      const s = bandSlot.getBoundingClientRect(), r = el.getBoundingClientRect();
+      return { c: (r.left + r.width / 2 - s.left) / s.width, w: r.width / s.width };
+    }
+    let saveT = 0;
+    function keep(id, el, p, later = false) {
+      const f = fit(el, p.c, p.w), v = { c: +f.c.toFixed(4), w: +Math.min(1, f.w).toFixed(4) };
+      now[id] = v; draw(id);
+      clearTimeout(saveT);
+      const go = () => setPref(KEY, { ...all(), [id]: v }).catch(() => {});
+      if (later) saveT = setTimeout(go, 300); else go();
+    }
+    // Dragging the sign moves its centre; dragging one of its edges opens or closes both sides alike, about the centre.
+    function press(id, el, e, edge) {
+      if (e.button > 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const pid = e.pointerId, x0 = e.clientX, start = current(el), total = W(), s = bandSlot.getBoundingClientRect();
+      el.classList.add(edge ? 'sizing' : 'moving');
+      const move = (m) => {
+        if (m.pointerId !== pid) return;
+        m.preventDefault();
+        if (edge) { const half = Math.abs(m.clientX - (s.left + start.c * total)); now[id] = { c: start.c, w: (2 * half) / total }; }
+        else now[id] = { c: start.c + (m.clientX - x0) / total, w: start.w };
+        draw(id);
+      };
+      const up = (u) => {
+        if (u.pointerId !== pid) return;
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        el.classList.remove('sizing', 'moving');
+        if (now[id]) keep(id, el, now[id]);
+      };
+      window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    }
+    // The keyboard: ←/→ move it, Alt+←/→ (or −/+) make it narrower or wider
+    function key(id, el, e) {
+      if (e.target !== el) return;
+      const total = W(), p = current(el);
+      const wider = e.key === '+' || e.key === '=' || (e.altKey && e.key === 'ArrowRight');
+      const narrower = e.key === '-' || e.key === '_' || (e.altKey && e.key === 'ArrowLeft');
+      if (wider || narrower) p.w += ((wider ? 1 : -1) * 40) / total;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') p.c += ((e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 80 : 20)) / total;
+      else return;
+      e.preventDefault();
+      keep(id, el, p, true);
+    }
+    // While arranging: an edge to pull on each side, the sign itself to move, and the keys
+    function arrange(id, el, on) {
+      el.querySelectorAll(':scope > .band-edge').forEach((x) => x.remove());
+      el.onpointerdown = el.onkeydown = null;
+      if (!on) { el.removeAttribute('tabindex'); el.removeAttribute('aria-label'); el.removeAttribute('role'); el.title = ''; return; }
+      const edge = (side) => {
+        const g = h('span', { class: `band-edge ${side}`, 'aria-hidden': 'true', title: 'Drag to make it wider or narrower (both sides alike)' });
+        g.addEventListener('pointerdown', (e) => press(id, el, e, side));
+        return g;
+      };
+      el.append(edge('left'), edge('right'));
+      el.tabIndex = 0;
+      el.setAttribute('role', 'group');
+      el.setAttribute('aria-label', `${WIDGETS[id]}: arrow keys move it, Alt+arrow keys or plus and minus make it wider or narrower`);
+      el.title = 'Drag to move · pull either side to make it wider or narrower';
+      el.onpointerdown = (e) => { if (!e.target.closest('button, a, input, .band-bar, .band-edge')) press(id, el, e, null); };
+      el.onkeydown = (e) => key(id, el, e);
+    }
+    new ResizeObserver(() => { for (const id of Object.keys(BANDS)) draw(id); }).observe(bandSlot);
+    return { draw, arrange };
+  })();
   function addKinds(list) {
     for (const k of list || []) {
       KINDS[k.id] = k;
@@ -834,13 +933,14 @@ export async function homeView(root, rest, state) {
   function decorate() {
     for (const [id, w] of Object.entries(BANDS)) {
       w.el.querySelector(':scope > .widget-bar')?.remove();
-      if (!editing || !on(id)) continue;
-      const k = KINDS[id];
+      bandPlace.arrange(id, w.el, editing && on(id));
+      if (!editing || !on(id)) { bandPlace.draw(id); continue; }
       w.el.prepend(h('div', { class: 'widget-bar band-bar' },
         setUp(id),
         h('button', { type: 'button', class: 'widget-remove', 'aria-label': `Take ${WIDGETS[id]} off Home`, title: 'Take off Home', onclick: async () => {
           save(orderNow().filter((x) => x !== id)); applyWidgets(); decorate();      // at once; kept in the background (Greg, 24 Nov: it took a second)
         } }, '✕')));
+      bandPlace.draw(id);                              // its controls may need it a little wider
     }
     for (const [id, el] of Object.entries(SECS)) {
       el.querySelector(':scope > .widget-bar')?.remove();

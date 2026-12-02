@@ -182,6 +182,9 @@ def _place_ok(value: Any) -> bool:
         return False
 
 
+BAND_WIDGETS = {"marquee"}           # the widgets in Home's title band, not on the board (widgets.js BAND)
+
+
 def _pref_ok(key: str, value: Any) -> bool:
     if key == "widgets":
         from gateway.widgets import KINDS          # F42: the homelab widgets too
@@ -215,6 +218,14 @@ def _pref_ok(key: str, value: Any) -> bool:
     if key == "widget_grid_width":
         # The board width (px) the desktop layout was arranged at: Home re-tidies it for a different width (Greg, 30 Nov)
         return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20_000
+    if key == "band_place":
+        # Where the Las Vegas sign sits in the title band and how wide it is (Greg, 2 Dec): {widget: {c, w}}, the centre and
+        # the width as fractions of the free space between the date and the buttons
+        def place(p: Any) -> bool:
+            return (isinstance(p, dict) and set(p) == {"c", "w"}
+                    and all(isinstance(p[k], (int, float)) and not isinstance(p[k], bool) and p[k] == p[k] for k in p)
+                    and 0 <= p["c"] <= 1 and 0 < p["w"] <= 1)
+        return isinstance(value, dict) and all(w in BAND_WIDGETS and place(p) for w, p in value.items())
     if key == "widgets_offered":
         # The household widgets already put on this person's Home once (offer_widgets): never again, even if taken off
         from gateway.widgets import KINDS

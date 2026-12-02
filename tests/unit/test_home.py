@@ -194,6 +194,17 @@ def test_widget_and_place_preferences_are_checked():
     assert not d._pref_ok("weather_place", {"name": "x", "lat": 1, "lon": 2, "extra": 1})
 
 
+def test_the_signs_place_in_the_band_is_checked():
+    # The Las Vegas sign's centre and width (Greg, 2 Dec), fractions of the free space between the date and the buttons
+    from gateway import dashboard_api as d
+    assert d._pref_ok("band_place", {"marquee": {"c": 0.5, "w": 0.4}}) and d._pref_ok("band_place", {"marquee": {"c": 0, "w": 1}})
+    assert d._pref_ok("band_place", {})
+    assert not d._pref_ok("band_place", {"marquee": {"c": 1.2, "w": 0.4}}) and not d._pref_ok("band_place", {"marquee": {"c": 0.5, "w": 0}})
+    assert not d._pref_ok("band_place", {"marquee": {"c": 0.5, "w": 0.4, "x": 1}}) and not d._pref_ok("band_place", {"marquee": {"c": True, "w": 0.4}})
+    assert not d._pref_ok("band_place", {"weather": {"c": 0.5, "w": 0.4}}) and not d._pref_ok("band_place", {"marquee": {"c": float("nan"), "w": 0.4}})
+    assert not d._pref_ok("band_place", [0.5, 0.4]) and not d._pref_ok("band_place", {"marquee": {"c": "0.5", "w": 0.4}})
+
+
 def test_weather_has_a_list_of_places_in_your_order():
     import asyncio
     from gateway import dashboard_api as d
