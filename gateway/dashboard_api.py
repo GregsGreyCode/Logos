@@ -2660,6 +2660,8 @@ def register(app: web.Application) -> None:
     app.on_startup.append(_watch_ai)
     from gateway import notify_watch          # phone alerts for calendar suggestions, birthdays, problems (30 Nov)
     app.on_startup.append(notify_watch.start)
+    from gateway import calendar_alerts       # event alerts and reminders, at their time (Mira, 2 Dec)
+    app.on_startup.append(calendar_alerts.start)
     app.router.add_post("/api/v2/agents/{name}/voice", require_csrf(handle_voice))
     app.router.add_get("/api/v2/agents/{name}/voice/{job}", handle_voice_job)
     app.router.add_get("/api/v2/agents/{name}/status", handle_agent_status)

@@ -1119,7 +1119,10 @@ export async function calendarView(root, rest, state) {
       dayLabel.hidden = !b;
       noYearRow.hidden = !b;
       times.hidden = b || f.allDay.checked;
-      // A reminder: its day and time only; no end, all day, place, notes or alert (it rings at its time).
+      // A reminder: its day and time only; no end, all day, place, notes or alert (it rings at its time). Its calendar
+      // is yours, another person's of the household, Household or Other: never Birthdays or Anniversaries (Greg, 2 Dec).
+      for (const o of f.calendar.options) { const no = rem && !!YEARLY[o.value]; o.hidden = no; o.disabled = no; }
+      if (rem && YEARLY[f.calendar.value]) { f.calendar.value = can.includes('personal') ? 'personal' : can.find((k) => !YEARLY[k]) || ''; return sync(); }
       const r = rem && !b;
       if (r) { f.from.hidden = false; f.to.hidden = true; }
       endCol.hidden = r; arrow.hidden = r;

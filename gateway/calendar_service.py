@@ -177,17 +177,20 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
     if reminder:
         lines += [f"{REMINDER_MARK.upper()}:1", "TRANSP:TRANSPARENT"]      # a reminder is never busy
     if alert is not None:
-        lines += alarm_lines(title, alert)
+        lines.append(f"{ALERT_MARK.upper()}:{alert}")
     lines += ["END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
 
 
-# Alerts (Mira, 2 Dec): how long before an event the phone says so. A plain VALARM, which every phone calendar
-# (DAVx5 into Android's calendar, iOS) rings by itself; Logos keeps no timer of its own. One alert per event.
+# Alerts (Mira, 2 Dec): how long before an event the phone says so. Logos sends it itself, as a phone alert through
+# its app (gateway/calendar_alerts.py), from X-LOGOS-ALERT (minutes before the start). Not a VALARM: the phones' own
+# calendars ring those only once they have synced, every few hours (Greg, 2 Dec: two reminders set minutes ahead never
+# rang), and both would ring for one planned well ahead. An alarm set on a phone is the phone's own; Logos leaves it.
+ALERT_MARK = "x-logos-alert"
 MAX_ALERT = 7 * 24 * 60                 # a week before, at most
 # Reminders (Mira, 2 Dec): a time to be told something, in any calendar you may change, not an event: never busy,
 # never counted in the energy budget, an alert at its time unless another is picked. Written as a short VEVENT
-# (REMINDER_LENGTH) marked X-LOGOS-REMINDER, so every phone calendar shows and rings it.
+# (REMINDER_LENGTH) marked X-LOGOS-REMINDER, so every phone calendar shows it; Logos sends its alert.
 REMINDER_MARK = "x-logos-reminder"
 REMINDER_LENGTH = dt.timedelta(minutes=15)
 
@@ -205,22 +208,15 @@ def parse_alert(value: Any) -> Optional[int]:
     return n
 
 
-def alarm_lines(title: str, minutes: int) -> List[str]:
-    return ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{esc(title or 'Event')}",
-            f"TRIGGER:-PT{minutes}M" if minutes else "TRIGGER:PT0S", "END:VALARM"]
-
-
 def alert_of(ev) -> Optional[int]:
-    """The first alert of a VEVENT before its start, in minutes; None when it has none (or only odd ones)."""
-    for alarm in ev.contents.get("valarm", []):
-        trig = alarm.contents.get("trigger")
-        if not trig:
-            continue
-        value = trig[0].value
-        if isinstance(value, dt.timedelta) and value <= dt.timedelta(0) and \
-                str(trig[0].params.get("RELATED", ["START"])[0]).upper() == "START":
-            return int(-value.total_seconds() // 60)
-    return None
+    """The Logos alert of a VEVENT, in minutes before its start; None when it has none."""
+    if ALERT_MARK not in ev.contents:
+        return None
+    try:
+        n = int(str(ev.contents[ALERT_MARK][0].value).strip())
+    except ValueError:
+        return None
+    return n if 0 <= n <= MAX_ALERT else None
 
 
 REPEATS = {"daily": ("DAILY", "day"), "weekly": ("WEEKLY", "week"), "monthly": ("MONTHLY", "month"),
@@ -1263,11 +1259,9 @@ class Service:
         if tag == "rest" and "transp" not in ev.contents:
             ev.add("transp").value = "TRANSPARENT"
         if alert != "keep":                         # replaced (or removed): one alert per event
-            import vobject
-            ev.contents.pop("valarm", None)
+            ev.contents.pop(ALERT_MARK, None)
             if alert_min is not None:
-                ev.add(vobject.readOne("\r\n".join(alarm_lines(ev.summary.value if "summary" in ev.contents else "",
-                                                                  alert_min)) + "\r\n"))
+                ev.add(ALERT_MARK).value = str(alert_min)
         if rule:
             ev.add("rrule").value = rule
         if "dtstamp" in ev.contents:
@@ -1953,7 +1947,7 @@ ENERGY_HELP = ("For the energy budget: does it take them out of the house, and h
 REMINDER_HELP = ("true for a reminder, not an event: a time to tell your person something ('remind me to call the "
                  "school at 9'). Give the start with a time; no end. Never busy, never counted in the energy budget; "
                  "the phone alerts at its time unless `alert` says otherwise.")
-ALERT_HELP = ("An alert on the phone this many minutes before it starts (10, 30, 60, ...; 0 is at the start). Only "
+ALERT_HELP = ("A Logos phone alert this many minutes before it starts (10, 30, 60, ...; 0 is at the start). Only "
               "when your person asks for one.")
 WHO_HELP = "For a household event: who goes (their names from list_calendars). Leave out when everyone goes."
 REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yearly day that is not a birthday or "

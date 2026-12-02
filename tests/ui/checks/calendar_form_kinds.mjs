@@ -82,6 +82,9 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     && !(await page.isVisible('#cal-f-where')) && !(await page.isVisible('#cal-f-notes')) && !(await page.isVisible('#cal-f-alert'))
     && await page.isVisible('#cal-f-repeat') && await page.isVisible('#cal-f-cal'),
     `${n}: a reminder has a title, its day and time, repeat and the calendar`);
+  const offered = await page.locator('#cal-f-cal option:not([disabled])').evaluateAll((os) => os.map((o) => o.value));
+  ok(!offered.includes('birthdays') && !offered.includes('anniversaries') && offered.includes('personal') && offered.includes('household')
+    && offered.includes('other'), `${n}: a reminder goes in your calendar, Household or Other, never Birthdays or Anniversaries (${offered})`);
   await page.fill('#cal-f-title', 'Call the school'); await page.fill('#cal-f-from', '09:00');
   await page.selectOption('#cal-f-cal', 'household');
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
@@ -89,7 +92,10 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(ra === 'add' && rp.reminder === 'true' && rp.start === `${today} 09:00` && !('end' in rp) && !('energy' in rp) && !('alert' in rp)
     && rp.calendar === 'household', `${n}: sent as a reminder at 09:00 in Household (${JSON.stringify(rp)})`);
   await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
-  await tap(page.locator('.cal-kind-btn[data-kind=reminder]')); await tap(page.locator('.cal-kind-btn[data-kind=event]')); await page.waitForTimeout(150);
+  await page.selectOption('#cal-f-cal', 'birthdays'); await page.waitForTimeout(100);
+  await tap(page.locator('.cal-kind-btn[data-kind=reminder]')); await page.waitForTimeout(150);
+  ok(await page.inputValue('#cal-f-cal') === 'personal' && await page.isVisible('#cal-f-from'), `${n}: Birthdays picked, then Reminder: back to your calendar`);
+  await tap(page.locator('.cal-kind-btn[data-kind=event]')); await page.waitForTimeout(150);
   ok(await page.isVisible('#cal-f-to') && await page.isVisible('#cal-f-where') && await page.isVisible('#cal-f-alert')
     && (await page.locator('.cal-panel h2').first().innerText()) === 'Add an event', `${n}: back to an event, everything is there again`);
   await close();
