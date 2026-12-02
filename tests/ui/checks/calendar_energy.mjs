@@ -132,6 +132,8 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   ok(await page.locator('.en-warn').isHidden(), `${n}: an errand: no warning`);
   await tap(page.locator('.en-tag', { hasText: 'Big day' })); await page.waitForTimeout(600);
   ok(state.checks.at(-1).energy === 'big' && !('who' in state.checks.at(-1)), `${n}: the check follows the kind, no "who"`);
+  await page.selectOption('#cal-f-cal', 'other'); await page.waitForTimeout(300);
+  ok(!(await page.isVisible('.en-form')), `${n}: Other: no "What kind of plan?" (Greg, 2 Dec: it never counts)`);
   await page.selectOption('#cal-f-cal', 'household'); await page.waitForTimeout(300);
   ok(await page.locator('.en-who').count() === 0, `${n}: no "who goes": Household is everyone in it (Greg, 2 Dec)`);
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(600);

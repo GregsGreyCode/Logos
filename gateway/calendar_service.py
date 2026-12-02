@@ -659,6 +659,8 @@ FRIENDS = ("friends_out", "friends_home")
 LEVELS = ("none", "light", "normal", "heavy")             # what a kind may cost
 OLD_TAGS = ("home", "light", "normal", "heavy")           # the weight itself (before 2 Dec, and still accepted)
 ENERGY = KINDS + ("rest",) + OLD_TAGS
+# Calendars whose events never count, so never show or ask what kind of plan they are (Greg, 2 Dec: no energy for Other).
+NO_ENERGY = ("other", "birthdays", "anniversaries")
 KIND_WORDS = {"friends_out": "friends, out", "friends_home": "friends at ours", "date": "a date, the two of you",
               "call": "a call", "work": "work",
               "errand": "an errand or appointment", "big": "a trip or big day"}
@@ -1097,7 +1099,7 @@ class Service:
                     item["reminder"] = True
                 if read_only:
                     item["read_only"] = True        # someone else's: never change it
-                tag, guessed = classify(ev)
+                tag, guessed = classify(ev) if key not in NO_ENERGY else ("", False)
                 if tag:
                     item["energy"] = tag            # F52: how much it takes; a guess for an untagged timed event
                     if guessed:

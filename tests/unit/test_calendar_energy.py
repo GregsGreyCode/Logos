@@ -432,3 +432,14 @@ def test_a_repeating_event_gets_its_kind_as_a_whole(svc):
     svc.set_kind("alex", r["id"], "friends_out")
     week = [e for e in svc.list_events("alex", "2026-12-07", "2026-12-20")["events"] if e["title"] == "Pottery class"]
     assert len(week) == 2 and all(e["energy"] == "friends_out" and not e.get("energy_guessed") for e in week)
+
+
+def test_other_shows_no_kind_of_plan_and_never_warns(svc):
+    # Greg, 2 Dec: no energy line for Other: its events are not counted, guessed or asked about.
+    turn_on(svc, "alex", week=1)
+    svc.add_event("alex", "personal", "Dinner", "2026-12-08 19:00", energy="friends_out")
+    svc.add_event("alex", "other", "Train tickets", "2026-12-09 19:00")
+    got = {e["title"]: e for e in svc.list_events("alex", "2026-12-07", "2026-12-13")["events"]}
+    assert "energy" not in got["Train tickets"] and "energy_guessed" not in got["Train tickets"]
+    assert got["Dinner"]["energy"] == "friends_out"
+    assert not svc.energy_check("alex", "other", "2026-12-10 19:00").get("warning")

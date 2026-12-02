@@ -214,6 +214,8 @@ const YEARLY = {
     noYear: 'Year not known', empty: 'Say what the anniversary is.', said: (n) => `“${n}”`, hint: "e.g. Mum and Dad's wedding" },
 };
 // The yearly kind an event is (its calendar's, when this service marked it), else null.
+// Never counted in the energy budget, so no kind of plan asked or shown (Greg, 2 Dec): Other, birthdays, anniversaries.
+const NO_ENERGY = ['other', 'birthdays', 'anniversaries'];
 const RULE_WORDS = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' };
 const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.field] ? y : null; };
 // Its year: a birthday's "Born 6 December 1986" and "40 that day"; an anniversary's "Since 6 December 1986" and
@@ -929,7 +931,7 @@ export async function calendarView(root, rest, state) {
   }
   // F52: an event added on a phone has no word on what it takes, so it counts as an outing, a guess; one tap says.
   function guessFix(e, msg, close) {
-    if (!energy || !e.energy_guessed || !canChange(e) || e.repeats) return null;
+    if (!energy || !e.energy_guessed || !canChange(e) || e.repeats || NO_ENERGY.includes(e.calendar)) return null;
     return h('div', { class: 'en-fix', role: 'group', 'aria-label': 'What it really is' },
       h('p', { class: 'when' }, 'Counted as an outing: a guess. What kind of plan is it?'),
       h('div', { class: 'en-fix-row' }, TAGS.map(([v, words]) => h('button', { type: 'button', class: 'btn quiet small', 'data-tag': v, onclick: async () => {
@@ -982,7 +984,7 @@ export async function calendarView(root, rest, state) {
         // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; an anniversary since
         // when and how many years; without a year, neither.
         bornOf(e) ? [h('dt', {}, bornOf(e).label), h('dd', {}, bornOf(e).date), h('dt', {}, bornOf(e).ageLabel), h('dd', {}, bornOf(e).age)] : null,
-        energy && e.energy && !e.busy ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
+        energy && e.energy && !e.busy && !NO_ENERGY.includes(e.calendar) ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
         series(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, RULE_WORDS[e.rule] || 'Yes')] : null,
         yearlyOf(e) && !bornOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Every year')] : null,
         e.notes ? [h('dt', {}, 'Notes'), h('dd', { class: 'cal-notes' }, e.notes)] : null),
@@ -1137,7 +1139,7 @@ export async function calendarView(root, rest, state) {
       if (r) { f.from.hidden = false; f.to.hidden = true; }
       endCol.hidden = r; arrow.hidden = r;
       for (const el of [allDayRow, where, notes, alerts]) if (r) el.hidden = true;
-      if (part) part.el.hidden = b || r;
+      if (part) part.el.hidden = b || r || NO_ENERGY.includes(f.calendar.value);
       // Keep free: a title (Rest day unless given), its first and last day; nothing else, in your own calendar.
       restSaid.hidden = !rest;
       if (rest) {
@@ -1186,7 +1188,7 @@ export async function calendarView(root, rest, state) {
       if (f.from.value) fromWas = f.from.value;
     });
     if (part) {
-      for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday() || rem; part.changed(); });
+      for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday() || rem || rest || NO_ENERGY.includes(f.calendar.value); part.changed(); });
       part.changed();
     }
     const msg = h('p', { class: 'when', role: 'status' });
@@ -1226,7 +1228,7 @@ export async function calendarView(root, rest, state) {
         // Sent only when it changed: an alert set on a phone (one Logos does not read) is never wiped by a save here.
         const al = alertValue();
         if (!rem && al !== (e ? alert0 : null)) payload.alert = al === null ? 'none' : String(al);
-        if (part && !rem) {
+        if (part && !rem && !NO_ENERGY.includes(f.calendar.value)) {
           const v = part.value();
           if (v.energy && (part.touched() || !e)) payload.energy = v.energy;
         }
