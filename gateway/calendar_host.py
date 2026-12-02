@@ -372,7 +372,7 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
     if person:
         if person not in people:
             raise CalendarError(f"agent {agent.get('name')}: calendar.person {person!r} has no calendar account")
-        full = {"personal": {"path": f"/{person}/personal/", "label": f"{person.capitalize()}'s own calendar"},
+        full = {"personal": {"path": f"/{person}/personal/", "label": f"{person_label(person, agents or {})}'s own calendar"},
                 **full}
     read = {}
     viewer = person or (None if agent.get("role") == "household" else "")
