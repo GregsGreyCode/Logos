@@ -1944,7 +1944,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 /* Home is yours to arrange (Greg, 22 Nov): Edit Home, drag by the handle, ✕ to take off, Add to put back. */
 .home-widgets { display: flex; flex-direction: column; gap: 22px; }
 .home-widget.off { display: none !important; }
-.home-widgets.editing > .home-widget { position: relative; outline: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--line)); outline-offset: 6px; border-radius: var(--r-card); }
+.home-widgets.editing > .home-widget { position: relative; outline: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--line)); outline-offset: 6px; border-radius: 0; }   /* square (Greg, 2 Dec: "it doesn't need to be" rounded): it lines up with the grid and its resize corner */
 /* The whole widget picks up while arranging (Greg, 28 Nov): a hand to grab it with, a solid outline under the pointer; its
    own controls keep their pointer. No text selected and no callout menu by a press. */
 .home-widgets.editing > .home-widget { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
