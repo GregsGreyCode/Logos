@@ -2877,6 +2877,34 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
   .home-widgets.free { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; row-gap: 0; grid-auto-rows: 8px; align-items: start; }
   .home-widgets.free > .home-widget { align-self: start; min-width: 0; box-sizing: border-box; }
   .home-widgets.free.editing > .home-widget { transition: none; }
+  /* Edit is a true preview on a desktop (Greg, 2 Dec: "the preview needs to show the 6 button movement bar and the name and
+     compact and full; it stops the user actually being able to preview what it will look like"): each widget shows exactly as
+     it will after Done, its own heading and full colour, at the same size. Its name is a small tag on its outline, in the gap
+     between widgets; its controls float over the top of the outline while the pointer is on it (or a control has focus). */
+  .home-widgets.free.editing > .home-widget > :not(.widget-bar):not(.home-place):not(.widget-grip) { opacity: 1; }
+  .home-widgets.free.editing > .home-widget > h2.label, .home-widgets.free.editing > .home-widget > .home-sec-head > h2.label { display: revert; }
+  .home-widgets.free.editing > .home-widget > .widget-bar { position: absolute; left: 8px; right: 8px; top: -26px; z-index: 6; margin: 0; height: 30px;
+    flex-wrap: nowrap; gap: 4px; pointer-events: none; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > * { pointer-events: auto; }
+  /* A widget of fixed height scrolls in itself, which would cut off its controls above it: while editing it is cut just
+     outside its outline instead (it shows its top as it will; no scrolling is needed to arrange it). */
+  .home-widgets.free.editing > .home-widget[style*="height"] { overflow: visible !important; clip-path: inset(-40px -14px -9px -14px); }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-name { flex: 0 1 auto; order: 1; padding: 2px 8px; border-radius: 999px; background: var(--ground);
+    font-size: var(--t-xs, 12px); font-weight: 600; color: color-mix(in srgb, var(--accent) 70%, var(--ink)); line-height: 18px; pointer-events: none; }
+  /* A widget with a heading of its own (Lists, Coming up…) is named by it; the tag is for the others (Weather, Next…) */
+  .home-widgets.free.editing > .home-widget:not([hidden]):has(> h2.label, > .home-sec-head > h2.label) > .widget-bar > .widget-name { visibility: hidden; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > :not(.widget-name) { order: 2; opacity: 0; transition: opacity .12s; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-name + * { margin-left: auto; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-handle { order: 2; margin-left: auto; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-handle + .widget-name + * { margin-left: 0; }
+  .home-widgets.free.editing > .home-widget:is(:hover, :focus-within):not(.dragging) > .widget-bar > :not(.widget-name) { opacity: 1; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > :is(.widget-handle, .widget-size, .linkish, .widget-remove) {
+    background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 4px 12px rgb(0 0 0 / .35); }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-handle { min-width: 30px; min-height: 30px; height: 30px; font-size: 16px; border-radius: 999px; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-size { border-radius: 999px; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-size button { min-height: 28px; padding-block: 0; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .linkish { padding: 4px 10px; border-radius: 999px; }
+  .home-widgets.free.editing > .home-widget > .widget-bar > .widget-remove { min-width: 30px; min-height: 30px; height: 30px; }
   .home-widgets.free > .home-widget.dragging { z-index: 20; box-shadow: 0 16px 40px rgb(0 0 0 / .4); pointer-events: none; }
   .home-widgets.free > .home-widget.resizing { outline-color: var(--accent); }
   /* The corner sits ON the dashed outline, outside the widget's own content, so it never covers a word or a pill (Greg, 24 Nov). */

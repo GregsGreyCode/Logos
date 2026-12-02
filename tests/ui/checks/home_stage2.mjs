@@ -207,7 +207,9 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     return { weeks: days.length / 7, pitch: days.length > 7 ? days[7].getBoundingClientRect().top - days[0].getBoundingClientRect().top : 0 };
   });
   const ch = Math.round(minH - (6 - weeks) * pitch);
-  ok(r && r.w >= cw - 1 && r.h >= ch - 1, `desktop: Compact Month is at least its minimum ${cw}×${ch} px for ${weeks} weeks (${r && Math.round(r.w)}×${r && Math.round(r.h)})`);
+  // (Edit shows it as tall as after Done since 2 Dec, with no edit bar of its own: as tall as its whole month, nothing cut off)
+  const cut = await page.locator('.home-widgets > [data-widget="month"]').evaluate((e) => e.scrollHeight - e.clientHeight);
+  ok(r && r.w >= cw - 1 && cut <= 1, `desktop: Compact Month is at least its minimum width ${cw} px and shows all ${weeks} weeks (${r && Math.round(r.w)}×${r && Math.round(r.h)}, ${cut} px cut off; ${ch} px measured with the old edit bar)`);
   ok(errs.length === 0, `desktop Month: no page errors ${errs.slice(0, 2).join('; ')}`);
   await page.close();
 }

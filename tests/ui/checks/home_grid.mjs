@@ -50,7 +50,7 @@ rs = await rects(); const before = rs.lists;
 const handle = page.locator('.home-widget[data-widget="lists"] .widget-handle');
 const hb = await handle.boundingBox();
 await page.mouse.move(hb.x + 10, hb.y + 10); await page.mouse.down();
-const toRight = before.x < 700, tx = toRight ? 1000 : 420;                  // to the other column
+const toRight = before.x < 700, tx = (toRight ? 1000 : 420) + (hb.x - before.x);   // to the other column (held where its handle is: at its right since 2 Dec)
 await page.mouse.move(hb.x + (toRight ? 200 : -200), hb.y - 40, { steps: 6 }); await page.mouse.move(tx, 140, { steps: 10 }); await page.waitForTimeout(250);
 await page.mouse.up(); await page.waitForTimeout(700);
 rs = await rects();
