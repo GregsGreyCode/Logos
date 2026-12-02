@@ -2095,8 +2095,8 @@ def gaps(busy: List[Tuple[dt.datetime, dt.datetime]], start: dt.datetime, end: d
 
 WHEN = ("A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'. Give a time only when one was said or "
         "written; with no confirmed time, give the date alone (all day), never a guessed time (Greg, 1 Dec).")
-ENERGY_HELP = ("For the energy budget (social energy): what kind of plan it is. friends_out (seeing friends out: "
-               "dinner, drinks), friends_home (friends at theirs: hosting), date (the couple on their own: a dinner, "
+ENERGY_HELP = ("For the energy budget (social energy): what kind of plan it is. friends_out (seeing friends or "
+               "family out: dinner, drinks), friends_home (friends or family at theirs: hosting), date (the couple on their own: a dinner, "
                "an exhibition, a film), call (a planned phone or video call), work "
                "(a work event, a work dinner), errand (an errand, an appointment or a chore: a parcel, the dentist, rotate the mattress), big (a trip, a "
                "wedding, a party, a weekend away), rest (a day kept free). Each person weighs each kind themselves; "

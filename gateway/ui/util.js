@@ -140,10 +140,25 @@ export function focusIfKeyboard(el) {
 }
 
 // Enter sends a chat message only where there is a real keyboard (Béré, 1 Dec, via Mira: on the phone Enter sent
-// half-written messages): on a touch screen Enter makes a new line and only the Send button sends. Shift+Enter is
-// always a new line; Enter while a word is still being composed (IME) never sends.
+// half-written messages): on a touch screen Enter makes a new line and only the Send button sends. Shift+Enter and
+// Alt+Enter are always a new line (Greg, 2 Dec); Enter while a word is still being composed (IME) never sends.
 export const enterSends = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-export const isSendKey = (e) => e.key === 'Enter' && !e.shiftKey && !e.isComposing && enterSends();
+export const isSendKey = (e) => e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing && enterSends();
+// The keydown of a message box: Alt+Enter puts a new line in (browsers do not, as they do for Shift+Enter); a send
+// key calls send. True when it handled the key.
+export function newLineKey(e) {
+  if (e.key !== 'Enter' || e.isComposing || !e.altKey || e.ctrlKey || e.metaKey) return false;
+  e.preventDefault();
+  const t = e.target;
+  t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end');
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+export function messageKey(e, send) {
+  if (newLineKey(e)) return true;
+  if (isSendKey(e)) { e.preventDefault(); send(); return true; }
+  return false;
+}
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);

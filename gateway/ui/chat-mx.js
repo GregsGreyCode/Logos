@@ -7,7 +7,7 @@
 // (agents ignore notices) and the first message inside the thread, so the agent answers there, as its own
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (Greg, 21 Nov).
 // On a phone the conversations are chips above the chat (Greg chose K2).
-import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, isSendKey, enterSends } from './util.js';
+import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends } from './util.js';
 import * as mx from './mx.js';
 import { clearRoom, viewingRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
@@ -279,7 +279,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   };
   const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); submit(); } },
     h('label', { for: inputId, class: 'sr' }, 'Message'), attach, picker, input, voice.mic, send, voice.bar);
-  input.addEventListener('keydown', (e) => { if (isSendKey(e)) { e.preventDefault(); submit(); } });
+  input.addEventListener('keydown', (e) => { messageKey(e, submit); });
   if (!enterSends()) input.setAttribute('enterkeyhint', 'enter');      // the phone keyboard shows a return key, not Send
   // Send, Stop or resting, from what is in the box and whether the agent is working (thinkingRow shows it).
   function syncSend() {

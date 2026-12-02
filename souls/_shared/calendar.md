@@ -78,8 +78,8 @@ limits on how much is planned, such as at most 3 outings a week, at most 2 days 
 weekday evenings free, one day of each weekend free, a quiet weekend each month. It is their
 social energy.
 - When you add or change an event, always give `energy`: what kind of plan it is.
-  `friends_out` (seeing friends out: dinner, drinks), `friends_home` (friends at theirs:
-  hosting), `date` (the couple on their own: a dinner, an exhibition), `call` (a planned phone or video call), `work` (a work event or dinner), `errand`
+  `friends_out` (seeing friends or family out: dinner, drinks), `friends_home` (friends or
+  family at theirs: hosting), `date` (the couple on their own: a dinner, an exhibition), `call` (a planned phone or video call), `work` (a work event or dinner), `errand`
   (an errand or appointment: a parcel, the dentist), `big` (a trip, a wedding, a party, a
   weekend away), or `rest` (a day kept free). Each person decides what each kind costs them;
   long time with friends counts as big on its own. Pick from the title; if unsure, ask.

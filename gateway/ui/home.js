@@ -5,7 +5,7 @@ import { swr, forget, peek, clearAll } from './cache.js';
 import { widget as homelabWidget, BAND, setupSheet } from './widgets.js';
 import { createRecorder } from './voice.js';
 import * as mx from './mx.js';
-import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS } from './util.js';
+import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS, newLineKey } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList, saveOwn, clonedList, PHONE_MAX } from './phone-layout.js';
 import { requestCard, typing } from './noticeboard.js';
@@ -1084,7 +1084,8 @@ export async function homeView(root, rest, state) {
     h('button', { type: 'button', class: 'ask-done', onclick: () => setEditing(false) }, 'Done'));
   ask.addEventListener('input', askGrow);
   const askDraft = keepDraft(ask, 'home-ask');                 // kept as it is typed (drafts.js), put back on the next Home
-  ask.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk(); } });
+  // Shift+Enter or Alt+Enter: a new line (Greg, 2 Dec); Enter asks.
+  ask.addEventListener('keydown', (e) => { if (!newLineKey(e) && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAsk(); } });
   voice.resume();
 
   root.replaceChildren(h('div', { class: 'page home' },

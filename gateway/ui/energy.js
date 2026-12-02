@@ -20,12 +20,12 @@ export const RULE_WORDS = {
 // each kind costs them, in Settings). The event keeps it: X-LOGOS-ENERGY. The older tags are still shown.
 export const TAGS = [['friends_out', 'Friends, out'], ['friends_home', 'Friends at ours'], ['date', 'A date'],
   ['call', 'A call'], ['work', 'Work'], ['errand', 'Errand'], ['big', 'Big day']];
-export const TAG_WORDS = { friends_out: 'Seeing friends, out', friends_home: 'Friends at ours', date: 'A date, the two of you', call: 'A call',
+export const TAG_WORDS = { friends_out: 'Seeing friends or family, out', friends_home: 'Friends or family at ours', date: 'A date, the two of you', call: 'A call',
   work: 'Work', errand: 'An errand or appointment', big: 'A trip or big day', rest: 'A day kept free',
   home: 'Counts for nothing', light: 'A light outing (counts half)', normal: 'An outing', heavy: 'A big event' };
 // What a kind may cost, in Settings.
 const LEVEL_WORDS = [['none', 'Nothing'], ['light', 'Light (half)'], ['normal', 'An outing'], ['heavy', 'Big']];
-const KIND_HINTS = { friends_out: 'Dinner, drinks, a party out', friends_home: 'Having people over',
+const KIND_HINTS = { friends_out: 'Friends or family: dinner, drinks, a party out', friends_home: 'Friends or family over',
   date: 'The two of you: a dinner, an exhibition', call: 'A planned phone or video call',
   work: 'A work event or dinner', errand: 'A parcel, the dentist', big: 'A trip, a wedding, a weekend away' };
 

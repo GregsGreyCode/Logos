@@ -1,5 +1,5 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
-import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, isSendKey, enterSends } from './util.js';
+import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import * as mx from './mx.js';
 import { matrixChat } from './chat-mx.js';
@@ -513,9 +513,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     input.style.height = 'auto';
     sendMessage(text);
   } }, h('label', { for: 'msg', class: 'sr' }, 'Message'), input, mic, stop, send);
-  input.addEventListener('keydown', (e) => {
-    if (isSendKey(e)) { e.preventDefault(); form.requestSubmit(); }
-  });
+  input.addEventListener('keydown', (e) => { messageKey(e, () => form.requestSubmit()); });
   if (!enterSends()) input.setAttribute('enterkeyhint', 'enter');
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 200)}px`; });
   stop.addEventListener('click', () => {

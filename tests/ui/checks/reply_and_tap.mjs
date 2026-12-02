@@ -37,6 +37,14 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     ok(await page.evaluate(() => window.__mx.sent.length) === before && await box.inputValue() === 'two\nlines', `${tag}: Enter makes a new line, nothing sent`);
     ok(await box.getAttribute('enterkeyhint') === 'enter', `${tag}: the keyboard shows a return key, not Send`);
     await box.fill('');
+  } else {
+    // Shift+Enter and Alt+Enter make a new line and send nothing (Greg, 2 Dec).
+    const before = (await page.evaluate(() => window.__mx.sent.length));
+    await box.fill('one'); await box.press('Shift+Enter'); await box.pressSequentially('two');
+    await box.press('Alt+Enter'); await box.pressSequentially('three'); await page.waitForTimeout(400);
+    ok(await page.evaluate(() => window.__mx.sent.length) === before && await box.inputValue() === 'one\ntwo\nthree',
+      `${tag}: Shift+Enter and Alt+Enter make new lines, nothing sent (${JSON.stringify(await box.inputValue())})`);
+    await box.fill('');
   }
   // Send a reply to an earlier message (not the one just above) and see its quote.
   const earlier = page.locator('.log .msg.user').first();
