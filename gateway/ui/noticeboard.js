@@ -498,8 +498,9 @@ function logColumn() {
   return { el, load: log.load, drop: log.drop };
 }
 
-// Notifications' "⋯" (Greg, 30 Nov): Mark all read and Notification settings in a small menu, just left of the first day's
-// heading on a desktop and at the right of the top bar on a phone (as the Calendar puts its month there).
+// Notifications' "⋯" (Greg, 30 Nov): Mark all read and Notification settings in a small menu, at the right end of the
+// first day's heading row on a desktop (Greg, 2 Dec: left of it, it pushed "Today" off the list's left edge) and at the
+// right of the top bar on a phone (as the Calendar puts its month there).
 function moreMenu(items) {
   const btn = h('button', { type: 'button', class: 'nb-more-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     'aria-label': 'More', title: 'More' }, '⋯');
@@ -599,15 +600,17 @@ export async function noticeboardView(root, rest, state) {
     h('div', { class: 'nb-main' }, error, h('div', { class: 'feed-head' }, caught,
       h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Agent conversations ›')), waitSec, days));
   root.replaceChildren(page);
-  // ⋯: at the right of the top bar on a phone; on a wider screen just left of the first day's heading ("Today"), put back
-  // there each time the list is drawn (Greg, 30 Nov: not at the end of the title band, where the column covered its menu).
+  // ⋯: at the right of the top bar on a phone; on a wider screen at the right end of the first day's heading row ("Today"),
+  // put back there each time the list is drawn (Greg, 30 Nov: not at the end of the title band, where the column covered
+  // its menu; 2 Dec: not before "Today" either, so every heading starts on the list's one left edge).
   const phone = matchMedia('(max-width: 599px)');
   const placeMore = (closing = true) => {
     const top = document.querySelector('.topbar'), bell = top && top.querySelector('.topbar-bell');
     if (closing) more.close();
     if (alive && phone.matches && top) { if (more.el.parentElement !== top) top.insertBefore(more.el, bell); return; }
-    const spot = days.querySelector('.feed-day-head') || days;
-    if (spot.firstChild !== more.el) spot.prepend(more.el);
+    const head = days.querySelector('.feed-day-head');
+    if (head) { if (head.lastChild !== more.el) head.append(more.el); }
+    else if (days.firstChild !== more.el) days.prepend(more.el);
   };
   afterDraw = () => placeMore(false);
   placeMore();
