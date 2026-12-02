@@ -320,6 +320,29 @@ def test_quiet_speech_is_raised_and_silence_is_left_alone():
     assert g4(x, rate, 0.0) is x
 
 
+
+def test_a_loud_name_after_a_murmuring_room_is_not_clipped():
+    """Greg, 2 Dec: "Hey Home" said loudly was missed; at room level it was fine. The room's murmur had the gain at its
+    top, and the loud name came in raised by up to 18 dB and clipped."""
+    import array, math
+    from gateway import wake
+    rate, chunk = 16000, 1024                            # Wyoming's usual chunk: 64 ms
+
+    def tone(db, n):
+        a = 10 ** (db / 20) * math.sqrt(2)
+        return array.array("f", (a * math.sin(2 * math.pi * 300 * i / rate) for i in range(n)))
+    g, t = wake.Gain(), 0.0
+    for _ in range(60):                                  # four seconds of a murmuring room (-50 dBFS): raised
+        g(tone(-50, chunk), rate, t); t += chunk / rate
+    assert g.db > 15
+    loud = tone(-8, chunk)                               # then the name, loud
+    out = g(loud, rate, t)
+    assert max(abs(x) for x in out) < 0.95               # nothing clipped
+    assert g.db < 1.0                                    # the gain came down at once
+    for _ in range(3):                                   # and goes back up slowly afterwards
+        t += chunk / rate; g(tone(-50, chunk), rate, t)
+    assert g.db <= 3 * wake.Gain.STEP_DB + 0.01
+
 # ── the second check (28 Nov) ───────────────────────────────────────────────
 
 def test_the_name_is_found_in_what_speech_to_text_heard():

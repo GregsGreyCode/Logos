@@ -246,11 +246,12 @@ class Gain:
 
     The keyword model was trained on speech at ordinary loudness; a name said a few metres from the speaker
     reaches it 15-25 dB quieter. Each chunk is scaled so that the loudest 100 ms of the last two seconds
-    sits near ``TARGET_DB``, by at most ``MAX_DB`` and never down; silence (below ``FLOOR_DB``) is left as it is,
-    so a quiet room is not turned into hiss. The gain moves at most ``STEP_DB`` per chunk, so speech is not
-    pumped. It also reports the loudest speech of each stretch of sound (levels only, never sound)."""
+    sits near ``TARGET_DB``, by at most ``MAX_DB`` and never down (and never so far that a peak clips); silence (below ``FLOOR_DB``) is left as it is,
+    so a quiet room is not turned into hiss. The gain rises at most ``STEP_DB`` per chunk, so speech is not
+    pumped, and falls at once when the sound gets loud. It also reports the loudest speech of each stretch of sound (levels only, never sound)."""
 
     TARGET_DB, MAX_DB, FLOOR_DB, STEP_DB = -24.0, 18.0, -58.0, 3.0
+    PEAK = 0.9                  # a raised chunk's loudest sample stays under this (no clipping)
     WINDOW_S, ROOM_S = 2.0, 10.0
 
     def __init__(self, on: bool = True) -> None:
@@ -283,7 +284,15 @@ class Gain:
         if not self.on:
             return samples
         want = 0.0 if loud < self.FLOOR_DB else min(max(self.TARGET_DB - loud, 0.0), self.MAX_DB)
-        self.db += max(-self.STEP_DB, min(self.STEP_DB, want - self.db))
+        # Down at once, up slowly (Greg, 2 Dec: "if I said hey home loudly it wouldn't understand, but at room level, maybe a
+        # 3/10 loudness, it was fine"). A room's own murmur keeps the gain near its top between conversations; a loud name
+        # then came in raised by up to 18 dB and was clipped to a square wave for its first few hundred ms, while the gain
+        # came down 3 dB a chunk. Now it drops the moment the sound is loud, and never so far that a chunk's peak clips.
+        self.db = want if want < self.db else self.db + min(self.STEP_DB, want - self.db)
+        peak = max((abs(x) for x in samples), default=0.0)
+        if peak > 1e-6:
+            import math
+            self.db = max(0.0, min(self.db, 20 * math.log10(self.PEAK / peak)))
         if self.db < 0.05:
             return samples
         g = 10 ** (self.db / 20)
