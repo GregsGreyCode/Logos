@@ -351,6 +351,7 @@ def _fields(ev) -> Dict[str, Any]:
             "all_day": not isinstance(start, dt.datetime),
             "location": val("location", "") or "", "notes": val("description", "") or "",
             "repeats": "rrule" in ev.contents or "rdate" in ev.contents or "recurrence-id" in ev.contents,
+            "rule": (re.search(r"FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)", str(val("rrule", "")).upper()) or [None, ""])[1].lower(),
             "transparent": str(val("transp", "")).upper() == "TRANSPARENT",
             "cancelled": str(val("status", "")).upper() == "CANCELLED",
             "birthday": str(val("x-logos-birthday", "") or ""),
@@ -422,7 +423,7 @@ def instances(ics: str, a: dt.datetime, b: dt.datetime) -> List[Dict[str, Any]]:
                 continue                            # moved or cancelled: its own VEVENT says how
             start = when if isinstance(base["start"], dt.datetime) else when.date()
             out.append({**base, "start": start, "end": start + length, "repeats": True})
-        out += [{**_fields(v), "repeats": True, "yearly": base["yearly"]} for v in moved]
+        out += [{**_fields(v), "repeats": True, "yearly": base["yearly"], "rule": base["rule"]} for v in moved]
     return out
 
 
@@ -1086,6 +1087,8 @@ class Service:
                         "start": show(ev["start"], tz), "end": show(ev["end"], tz),
                         "all_day": ev["all_day"], "location": ev["location"],
                         "notes": ev["notes"][:300], "repeats": ev["repeats"]}
+                if ev.get("rule"):
+                    item["rule"] = ev["rule"]       # daily, weekly, monthly or yearly: the form shows it
                 if ev.get("alert") is not None:
                     item["alert"] = ev["alert"]
                 if ev.get("reminder"):
@@ -1184,7 +1187,7 @@ class Service:
             out["added"].pop("end", None)
         if rule:
             out["added"]["repeats"] = rule_words
-            out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the phone."
+            out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the Calendar screen."
         elif close_drafts:
             closed = self._close_matching_drafts(agent, show(s, tz)[:10], title, out["added"]["id"])
             if closed:
@@ -1211,7 +1214,9 @@ class Service:
                 closed.append(r["id"])
         return closed
 
-    def _load_single(self, path: str):
+    def _load_single(self, path: str, series: bool = False):
+        """The calendar object and its one event. A repeating one only with ``series`` (Mira, 2 Dec: the person
+        changes or deletes a whole series themselves, on the Calendar screen): then its main event, the rule's."""
         import vobject
         ics, etag = self.dav.get(path)
         cal = vobject.readOne(ics)
@@ -1219,15 +1224,21 @@ class Service:
         for y in YEARLY.values():
             if any(y.marker in ev.contents for ev in events):
                 raise Refused(f"This is a{'n' if y.kind[0] in 'aeiou' else ''} {y.kind}: use {y.change} or {y.remove}.")
+        masters = [e for e in events if "recurrence-id" not in e.contents]
+        if series and len(masters) == 1:
+            return cal, masters[0], etag
         if len(events) != 1 or "rrule" in events[0].contents or "recurrence-id" in events[0].contents:
-            raise Refused("This is a repeating event. Change or cancel it on the phone; tell your person so.")
+            raise Refused("This is a repeating event. Only your person can change or cancel it, on the Calendar "
+                          "screen; tell them so.")
         return cal, events[0], etag
 
     def update_event(self, agent: str, event_id: str, title: str = "", start: str = "", end: str = "",
                      location: Optional[str] = None, notes: Optional[str] = None,
                      calendar: str = "", energy: Optional[str] = None, who: Any = None,
                      repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
-                     days: Any = None, alert: Any = "keep") -> Dict[str, Any]:
+                     days: Any = None, alert: Any = "keep", occurrence: str = "") -> Dict[str, Any]:
+        """``occurrence`` (a repeating event, the person's own key only): the start of the one they opened, as
+        list_events gave it; the new start and end are for it, and the whole series moves the same way."""
         key, path = self._target(agent, event_id)
         alert_min = None if alert == "keep" else parse_alert(alert)
         tag = energy_tag(energy) if energy is not None else None
@@ -1236,8 +1247,9 @@ class Service:
         dest = self._full(agent, calendar) if calendar and calendar != key else None
         if dest is not None:
             self._not_birthdays(calendar)
-        cal, ev, etag = self._load_single(path)
+        cal, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
         tz = self.tz(agent)
+        series = "rrule" in ev.contents or "rdate" in ev.contents
         is_reminder = REMINDER_MARK in ev.contents
         if is_reminder:
             tag, who, end = None, None, ""          # a reminder has no energy, nobody going, and no end of its own
@@ -1266,6 +1278,28 @@ class Service:
             e = s + length
         if e <= s:
             raise Refused("The end must be after the start.")
+        if series and start and occurrence:
+            # The one opened is moved by as many days as asked (at the new time); every other one with it.
+            occ, _ = parse_when(occurrence, tz)
+            day = lambda w: w.astimezone(tz).date() if isinstance(w, dt.datetime) else w
+            first = day(old_s) + (day(s) - day(occ))
+            span = e - s
+            s = first if all_day else dt.datetime.combine(first, s.astimezone(tz).time(), tz)
+            e = s + span
+        if series and (s != old_s or switched):
+            # Moved: the single changed or skipped dates no longer line up with it (Mira, 2 Dec).
+            for extra in [x for x in cal.contents.get("vevent", []) if x is not ev]:
+                cal.remove(extra)
+            ev.contents.pop("exdate", None)
+        stopped = series and str(repeat).lower() == "none"
+        if stopped:                                 # the person stops it repeating: the one it started with is kept
+            repeat = ""
+            for extra in [x for x in cal.contents.get("vevent", []) if x is not ev]:
+                cal.remove(extra)
+            for prop in ("rrule", "rdate", "exdate"):
+                ev.contents.pop(prop, None)
+        elif series and repeat:
+            ev.contents.pop("rrule", None)          # a new rule for the series, from its (new) start
         # A one-off event made to repeat (it can only be one: _load_single refuses a series): the rule starts at its
         # (new) start. After this it is a series, changed on the phone only.
         rule, rule_words = parse_repeat(repeat, s.date() if all_day and isinstance(s, dt.datetime) else s,
@@ -1346,12 +1380,13 @@ class Service:
             out["updated"]["energy"] = now_tag
         if rule:
             out["updated"]["repeats"] = rule_words
-            out["updated"]["note"] = "It repeats now: from here on only your person can change or cancel it, on the phone."
+            out["updated"]["note"] = "It repeats now: from here on only your person can change or cancel it, on the Calendar screen."
         return {**out, **warned}
 
     def cancel_event(self, agent: str, event_id: str) -> Dict[str, Any]:
+        """A repeating event goes as a whole series, and only with the person's own key (Mira, 2 Dec)."""
         key, path = self._target(agent, event_id)
-        _, ev, etag = self._load_single(path)
+        _, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
         title = str(ev.summary.value) if "summary" in ev.contents else ""
         try:
             self.dav.delete(path, etag)
@@ -2209,7 +2244,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                      args.get("calendar") or "", args.get("energy"), args.get("who"),
                                                      args.get("repeat") or "", args.get("every"), args.get("until") or "",
                                                      args.get("times"), args.get("days"),
-                                                     alert=args["alert"] if "alert" in args else "keep"),
+                                                     alert=args["alert"] if "alert" in args else "keep",
+                                                     occurrence=str(args.get("occurrence") or "")),
             "cancel_event": lambda: svc.cancel_event(agent, args.get("id")),
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",

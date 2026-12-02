@@ -102,9 +102,9 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), 'and the phone stays on the month');
   ok(await page.locator('.cal-day-add').first().isVisible() === false, 'no "+" in the cells on a phone');
 
-  // A repeating one says where to change it.
+  // A repeating one is changed right here, on the phone too (Mira, 2 Dec: "change it on your phone" said on a phone).
   await page.locator('.cal-side .cal-event', { hasText: 'Rubbish bins' }).tap(); await page.waitForTimeout(250);
-  ok(/repeating event/i.test(await page.locator('.cal-panel').innerText()) && await page.locator('.cal-panel button', { hasText: 'Change' }).count() === 0, 'a repeating event is changed on the phone');
+  ok(!/on your phone/i.test(await page.locator('.cal-panel').innerText()) && await page.locator('.cal-panel button', { hasText: 'Change' }).count() === 1, 'a repeating event has Change, and no word of another phone');
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);
 
   // Week: the days one under another.

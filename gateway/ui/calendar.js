@@ -118,6 +118,7 @@ const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday
 const MONTH3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function repeatWords(kind, day) {
   const [y, m, d] = String(day || '').split('-').map(Number);
+  if (kind === 'daily') return 'Every day';
   if (kind === 'weekly') return d && m ? `Every week on ${WEEKDAY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}` : 'Every week';
   if (kind === 'monthly') return d ? `Every month on the ${ordinal(d)}` : 'Every month';
   if (kind === 'yearly') return d && m ? `Every year on the ${ordinal(d)} of ${MONTH3[m - 1]}` : 'Every year';
@@ -213,6 +214,7 @@ const YEARLY = {
     noYear: 'Year not known', empty: 'Say what the anniversary is.', said: (n) => `“${n}”`, hint: "e.g. Mum and Dad's wedding" },
 };
 // The yearly kind an event is (its calendar's, when this service marked it), else null.
+const RULE_WORDS = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' };
 const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.field] ? y : null; };
 // Its year: a birthday's "Born 6 December 1986" and "40 that day"; an anniversary's "Since 6 December 1986" and
 // "40 years that day".
@@ -900,9 +902,10 @@ export async function calendarView(root, rest, state) {
   };
   document.addEventListener('keydown', onKey);
 
-  // A birthday or anniversary repeats every year but is changed as one (Béré, 30 Nov); any other repeating event
-  // only on the phone.
-  const canChange = (e) => !!(data && (data.can_change || []).includes(e.calendar) && !e.read_only && !e.busy && (!e.repeats || yearlyOf(e)));
+  // A birthday or anniversary repeats every year but is changed as one (Béré, 30 Nov); any other repeating event is
+  // changed or cancelled here as a whole series (Mira, 2 Dec: one made wrongly could not be fixed at all).
+  const canChange = (e) => !!(data && (data.can_change || []).includes(e.calendar) && !e.read_only && !e.busy);
+  const series = (e) => !!(e && e.repeats && !yearlyOf(e));
   async function changed(what) {
     forgetWhere('/api/v2/calendar?'); forget('/api/v2/home/coming'); forgetEnergy();
     note.textContent = what;
@@ -943,8 +946,7 @@ export async function calendarView(root, rest, state) {
       h('span', { class: `dot ${p.cls}`, style: `background:${p.colour}`, 'aria-hidden': 'true' }), h('h2', {}, e.busy ? 'Busy' : e.title || '(no title)'));
     // Someone else's calendar needs no saying more than whose it is: it simply has no Change or Cancel.
     const why = e.busy ? `Only the time ${e.who} is busy is shared.`
-      : e.repeats && !canChange(e) && canChange({ ...e, repeats: false }) ? 'A repeating event: change it on your phone.'
-        : CHANGEABLE_KEYS.includes(e.calendar) && !canChange(e) && !e.repeats ? 'To change it, ask your agent.' : '';
+      : CHANGEABLE_KEYS.includes(e.calendar) && !canChange(e) ? 'To change it, ask your agent.' : '';
     const msg = h('p', { class: 'when', role: 'status' });
     const btns = [];
     if (canChange(e)) {
@@ -952,6 +954,7 @@ export async function calendarView(root, rest, state) {
       const bd = yearlyOf(e), nm = bd ? e[bd.field] : '';
       btns.push(h('button', { type: 'button', class: 'btn danger', onclick: async () => {
         if (!(await ask(bd ? { title: `Remove this ${bd.one}?`, text: `${bd.said(nm)} comes off ${ownerOf(e.calendar)} for everyone, every year.`, yes: `Remove ${bd.one}`, danger: true }
+          : series(e) ? { title: 'Cancel every one?', text: `“${e.title}” comes off ${e.calendar === 'personal' ? 'your calendar' : p.owner} for everyone, every time it repeats.`, yes: 'Cancel them all', danger: true }
           : { title: e.reminder ? 'Delete this reminder?' : 'Cancel this event?', text: `“${e.title}” comes off ${e.calendar === 'personal' ? 'your calendar' : p.owner} for everyone.`, yes: e.reminder ? 'Delete reminder' : 'Cancel event', danger: true }))) return;
         const r = await send('cancel', { id: e.id });
         if (!r.ok) { msg.textContent = r.message; return; }
@@ -980,7 +983,7 @@ export async function calendarView(root, rest, state) {
         // when and how many years; without a year, neither.
         bornOf(e) ? [h('dt', {}, bornOf(e).label), h('dd', {}, bornOf(e).date), h('dt', {}, bornOf(e).ageLabel), h('dd', {}, bornOf(e).age)] : null,
         energy && e.energy && !e.busy ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
-        e.repeats && !yearlyOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Yes')] : null,
+        series(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, RULE_WORDS[e.rule] || 'Yes')] : null,
         yearlyOf(e) && !bornOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Every year')] : null,
         e.notes ? [h('dt', {}, 'Notes'), h('dd', { class: 'cal-notes' }, e.notes)] : null),
       why ? h('p', { class: 'when' }, why) : null, guessFix(e, msg, close), msg,
@@ -1030,10 +1033,11 @@ export async function calendarView(root, rest, state) {
       endDate: h('input', { type: 'date', id: 'cal-f-enddate', value: endDay, 'aria-label': 'Ends on' }),
       location: h('input', { type: 'text', id: 'cal-f-where', maxlength: '300', value: e ? e.location || '' : '', autocomplete: 'off', placeholder: 'Location', 'aria-label': 'Location' }),
       notes: h('textarea', { id: 'cal-f-notes', rows: '3', maxlength: '1000', placeholder: 'Notes', 'aria-label': 'Notes' }, e ? e.notes || '' : ''),
-      // Any event, in any calendar you may change, can repeat every week (Greg, 2 Dec), month or year (Greg, 1 Dec). Once it repeats
-      // it is changed on the phone, as every repeating event (a birthday or anniversary has its own calendar instead).
+      // Any event, in any calendar you may change, can repeat every week (Greg, 2 Dec), month or year (Greg, 1 Dec). A
+      // repeating one is changed here as a whole (Mira, 2 Dec); a birthday or anniversary has its own calendar instead.
       repeat: h('select', { id: 'cal-f-repeat', 'aria-label': 'Repeat' },
-        h('option', { value: '' }, "Don't repeat"), h('option', { value: 'weekly' }, 'Every week'),
+        h('option', { value: '' }, "Don't repeat"),
+        series(e) && e.rule === 'daily' ? h('option', { value: 'daily' }, 'Every day') : null, h('option', { value: 'weekly' }, 'Every week'),
         h('option', { value: 'monthly' }, 'Every month'),
         h('option', { value: 'yearly' }, 'Every year')),
       // An alert on the phone before it starts (Mira, 2 Dec): off by default; 10 min, 30 min, 1 hour or your own.
@@ -1097,9 +1101,10 @@ export async function calendarView(root, rest, state) {
     const allDayRow = h('label', { class: 'cal-check', for: 'cal-f-allday' }, f.allDay, 'All day');
     const noYearWord = h('span', {}, 'Year of birth not known');
     const noYearRow = h('label', { class: 'cal-check', for: 'cal-f-noyear' }, f.noYear, noYearWord);
-    const repeatNote = h('span', { class: 'when cal-repeat-note', hidden: true }, 'Once it repeats, change or cancel it on your phone.');
+    if (series(e)) f.repeat.value = e.rule || '';
+    const rule0 = series(e) ? f.repeat.value : '';
+    const repeatNote = h('span', { class: 'when cal-repeat-note', hidden: !series(e) }, 'A change here is made to every one.');
     const repeats = line(FORM_ICONS.repeat, h('div', { class: 'cal-line-body' }, f.repeat, repeatNote));
-    f.repeat.addEventListener('change', () => { repeatNote.hidden = !f.repeat.value; });
     const alerts = line(ICONS.bell, h('div', { class: 'cal-line-body' },
       h('label', { class: 'cal-check cal-alert-toggle', for: 'cal-f-alert' }, f.alert, alertSaid), alertPick, custom));
     const where = line(FORM_ICONS.pin, f.location);
@@ -1183,7 +1188,12 @@ export async function calendarView(root, rest, state) {
         // Timed: a "To" at or before "From" on the same day is the next morning (a late evening out).
         payload = rem ? { title: f.title.value.trim(), ...when(), ...(e ? {} : { reminder: 'true' }) }
           : { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(), ...when() };
-        if (f.repeat.value) payload.repeat = f.repeat.value;
+        // A series: its rule is sent only when changed (so its days and end are kept), "none" to stop it repeating,
+        // and which one was opened, so the others move with it (Mira, 2 Dec).
+        if (series(e)) {
+          if (f.repeat.value !== rule0) payload.repeat = f.repeat.value || 'none';
+          payload.occurrence = e.start;
+        } else if (f.repeat.value) payload.repeat = f.repeat.value;
         // Sent only when it changed: an alert set on a phone (one Logos does not read) is never wiped by a save here.
         const al = alertValue();
         if (!rem && al !== (e ? alert0 : null)) payload.alert = al === null ? 'none' : String(al);

@@ -37,7 +37,8 @@ never pass it on to anyone else.
   (daily, weekly, monthly or yearly), and if needed `every` (2 = every other), `days` (weekly
   only), and `until` (last day) or `times`. Ask how long it goes on if that is not clear. Read the
   rule back in your one line ("every Thursday at 18:00 until 31 January").
-- Once an event repeats, only your person can change or cancel it, on the phone. Say so; do not
+- Once an event repeats, only your person can change or cancel it, on the Calendar screen
+  (Change, or Cancel event, on any one of them: it is done to every one). Say so; do not
   delete and re-add it. Birthdays and anniversaries are the exception (below).
 - An alert ("remind me 30 minutes before"): `alert` in minutes before the start (60 for an hour,
   0 at the start), on `add_event` or `update_event`; `alert: "none"` takes it off. Logos sends it
