@@ -586,8 +586,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     }
     const inReplyTo = content['m.relates_to']?.['m.in_reply_to']?.event_id;
     // An agent marks every answer as a reply to the message it answers: a quote of the message just above
-    // says nothing, so only a reply to something further up shows one (28 Nov).
-    const justAbove = prevShownId === inReplyTo;
+    // says nothing, so only a reply to something further up shows one (28 Nov). A person's reply always shows its
+    // quote: they chose Reply (Mira, 2 Dec: a reply to the message just above looked like a new message).
+    const justAbove = prevShownId === inReplyTo && fromAgent;
     if (inReplyTo && !justAbove) {
       const orig = room.findEventById(inReplyTo);
       const what = orig ? snippet((edits.get(inReplyTo) || orig.getContent()).body) : 'an earlier message';

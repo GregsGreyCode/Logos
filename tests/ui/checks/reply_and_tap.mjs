@@ -53,12 +53,13 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   ok(/^> [^<\n][^\n]*: /.test(sent.body) && sent.body.endsWith('\n\nanswering that one') && !sent.body.includes('…'),
     `${tag}: sent with the author's name and the whole quote (${JSON.stringify(sent.body).slice(0, 80)})`);
   ok(sent['m.relates_to']?.['m.in_reply_to']?.event_id, `${tag}: and m.in_reply_to`);
-  // A reply to the message just above (an agent marks every answer so) shows no quote: it would say nothing.
+  // A person's reply to the message just above shows its quote too (Mira, 2 Dec: it looked like a new message). Only
+  // an agent's answer to the message just above (it marks every answer so) shows none.
   await page.locator('.log .msg.user').last().click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);
   await page.locator('.mx-picker .mx-reply').click(); await page.waitForTimeout(200);
   await page.locator('.composer textarea').first().fill('and this one');
   await sendIt(); await page.waitForTimeout(1200);
-  ok(!(await page.locator('.log .msg.user').last().locator('.mx-quote').count()), `${tag}: no quote of the message just above`);
+  ok(await page.locator('.log .msg.user').last().locator('.mx-quote').isVisible(), `${tag}: a reply to the message just above shows its quote`);
   if (tag === 'desktop') await page.screenshot({ path: `${out}/desk/reply_and_tap.png` });
   ok(!errs.length, `${tag}: no page errors (${errs.join('; ').slice(0, 120)})`);
 }
