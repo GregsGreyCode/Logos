@@ -8,7 +8,8 @@ Call untagged_events once. For each event it gives, decide the kind from its tit
 - date: the couple on their own (a dinner for two, an exhibition, a film, a walk together)
 - call: a planned phone or video call
 - work: a work event, a work dinner, a meeting outside work hours
-- errand: an errand or an appointment (a parcel, the dentist, the bank, a haircut, a delivery)
+- errand: an errand, an appointment, or a chore or reminder that is not a plan at all (a parcel, the
+  dentist, the bank, a haircut, a delivery, rotate the mattress, pay a bill, water the plants)
 - big: a trip, a wedding, a big party, a weekend away, a festival
 
 Only when you can tell. If the title is a name alone, a code, or could be several things, leave it

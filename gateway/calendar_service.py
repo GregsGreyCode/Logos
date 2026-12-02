@@ -2098,7 +2098,7 @@ WHEN = ("A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'. Give 
 ENERGY_HELP = ("For the energy budget (social energy): what kind of plan it is. friends_out (seeing friends out: "
                "dinner, drinks), friends_home (friends at theirs: hosting), date (the couple on their own: a dinner, "
                "an exhibition, a film), call (a planned phone or video call), work "
-               "(a work event, a work dinner), errand (an errand or appointment: a parcel, the dentist), big (a trip, a "
+               "(a work event, a work dinner), errand (an errand, an appointment or a chore: a parcel, the dentist, rotate the mattress), big (a trip, a "
                "wedding, a party, a weekend away), rest (a day kept free). Each person weighs each kind themselves; "
                "long time with friends counts as big on its own. Always give it.")
 REMINDER_HELP = ("true for a reminder, not an event: a time to tell your person something ('remind me to call the "
