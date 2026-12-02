@@ -23,6 +23,10 @@ told (a note in it, as for scheduled messages), so "did you turn the kitchen off
   exchange here (a long poll) and it is posted in the agent's home room like any speaker exchange
   (the logos-speaker-chat plugin's post).
 
+- **Timers** (2 Dec, gateway/timers_api.py), for every agent, lights or not: "set a timer for 10 minutes" in the
+  chat is answered by Logos the same way (``op: try``), without the model; the tools ``set_timer``, ``list_timers``
+  and ``cancel_timer`` (``op: timer``) let the agent set one itself. They ring on the house speaker and on the phone.
+
 Anything Logos does not recognise, or any trouble reaching it, and the message goes on to the agent as
 before. Nothing here logs the words.
 """
@@ -69,6 +73,42 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {"instead": {"type": "string", "description": "The light or room they meant, if they said."}},
+        "additionalProperties": False,
+    },
+}
+
+
+SET_TIMER = {
+    "name": "set_timer",
+    "description": (
+        "Start a timer (cooking, a break, the washing) or an alarm. Logos counts it down, rings on the house speaker "
+        "and alerts the person's phone when it ends; no need to remember it yourself. Give `duration` in words "
+        "('10 minutes', 'an hour and a half') or `seconds`; `label` names it ('pasta'). For a time of day, `at` "
+        "('07:30') instead. Then tell them in a few words what was set."),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "duration": {"type": "string", "description": "How long, in words: '8 minutes', '1 hour 20 minutes'."},
+            "seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+            "label": {"type": "string", "description": "A short name, e.g. 'pasta' or 'eggs'. Optional."},
+            "at": {"type": "string", "description": "An alarm at this time of day, 24-hour HH:MM. Instead of a duration."},
+        },
+        "additionalProperties": False,
+    },
+}
+LIST_TIMERS = {
+    "name": "list_timers",
+    "description": "The timers and alarms running now in this household, with how long each has left.",
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+CANCEL_TIMER = {
+    "name": "cancel_timer",
+    "description": (
+        "Cancel (or stop the ringing of) a timer or alarm: by `label`, by `id` from list_timers, or `all`. With more "
+        "than one and nothing to tell them apart it says so: ask which."),
+    "parameters": {
+        "type": "object",
+        "properties": {"label": {"type": "string"}, "id": {"type": "string"}, "all": {"type": "boolean"}},
         "additionalProperties": False,
     },
 }
@@ -270,6 +310,26 @@ def undo(args, **_kw) -> str:
                        "Tell them there was nothing to put back."})
 
 
+def _timer(action: str, args) -> str:
+    args = {k: v for k, v in (args or {}).items() if k in ("duration", "seconds", "label", "at", "id", "all")}
+    out = _post({"op": "timer", "action": action, **args})
+    if not out:
+        return json.dumps({"done": False, "tell": "Logos did not answer, so no timer was changed. Say so."})
+    return json.dumps(out)
+
+
+def set_timer(args, **_kw) -> str:
+    return _timer("set", args)
+
+
+def list_timers(args, **_kw) -> str:
+    return _timer("list", args)
+
+
+def cancel_timer(args, **_kw) -> str:
+    return _timer("cancel", args)
+
+
 # ── the speaker's quick commands, posted in the home room ───────────────────────────────────
 
 def _speaker_chat():
@@ -316,6 +376,10 @@ def register(ctx):
     ctx.register_hook("post_llm_call", turn_done)
     ctx.register_tool(name="undo_quick_command", toolset="logos_house", schema=SCHEMA, handler=undo,
                       check_fn=available, emoji="↩️")
+    for schema, handler, emoji in ((SET_TIMER, set_timer, "⏲️"), (LIST_TIMERS, list_timers, "⏲️"),
+                                   (CANCEL_TIMER, cancel_timer, "⏹️")):
+        ctx.register_tool(name=schema["name"], toolset="logos_timers", schema=schema, handler=handler,
+                          check_fn=available, emoji=emoji)
     if available() and not _poller["started"]:
         _poller["started"] = True
         threading.Thread(target=_poll_forever, daemon=True, name="logos-fast-home-poll").start()

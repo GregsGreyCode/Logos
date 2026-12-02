@@ -775,7 +775,9 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _speaker_say.register(app)
     from gateway import fast_home_api as _fast_home      # quick commands: lights at once, with undo (1 Dec)
     _fast_home.register(app)
-    from gateway import voice_id as _voice_id            # Voice VO.2: who is speaking; Settings › Your voice
+    from gateway import timers_api as _timers_api        # timers and alarms, without a model; they ring on the speaker
+    _timers_api.register(app)
+    from gateway import voice_id as _voice_id           # Voice VO.2: who is speaking; Settings › Your voice
     _voice_id.register(app)
     from gateway import wake_host as _wake_host  # Voice VW.1: the speaker wakes to each agent's name
     _wake_host.register(app)

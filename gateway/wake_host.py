@@ -63,7 +63,8 @@ QUIET_AFTER_S = 4.0      # after it stops: the speaker has heard the end of it b
 SERVER_FILE = Path(__file__).with_name("wake.py")
 BUILD_DIR = Path(__file__).resolve().parent.parent / "infra" / "wake"
 
-HEY_THRESHOLD = 0.10                    # "Hey Finn": two words, hard to say by accident (measured 27 Nov)
+STOP_THRESHOLD = 0.25                   # "Stop", only while a timer rings (gateway/timers_api.py)
+HEY_THRESHOLD = 0.10                   # "Hey Finn": two words, hard to say by accident (measured 27 Nov)
 BARE_THRESHOLD = 0.25                   # "Finn": one word, so stricter
 HEARD_S = 30.0                          # wake word to question: speaking plus speech-to-text
 CONVERSATION_S = 600.0                  # a follow-up keeps the agent it started with
@@ -191,6 +192,22 @@ def definitions_of(runtime: Any) -> Dict[str, Mapping[str, Any]]:
     return out
 
 
+#: Wake words that are not names, for a while: "Stop" while a timer rings (Greg, 2 Dec: stopping a timer must not need
+#: the agent's name). Set by gateway/timers_api.py, written into names.json with the names; a speaker picks them up
+#: when its next listening starts (after each announcement), and loses them the same way.
+_extra: List[dict] = []
+
+
+def set_extra(rows: List[dict]) -> None:
+    _extra[:] = [dict(r) for r in rows]
+
+
+def stop_ids() -> set:
+    """The phrase ids of the wake words that stop a ringing timer (whether or not they are on now)."""
+    from gateway import timers_api
+    return {_id(p) for p in timers_api.STOP_PHRASES}
+
+
 def write_names(runtime: Any, env: Optional[Mapping[str, str]] = None, create: bool = False) -> Optional[List[dict]]:
     """Write names.json from the agents' definitions. Nothing to do (None) where the wake words are
     not set up, unless ``create`` (the container's ``up``)."""
@@ -206,6 +223,8 @@ def write_names(runtime: Any, env: Optional[Mapping[str, str]] = None, create: b
         phrases = wake_tune.apply(phrases, env)
     except Exception as e:
         logger.warning("wake words: tuning not applied: %s", type(e).__name__)
+    taken = {_id(p["phrase"]) for p in phrases}
+    phrases = phrases + [{k: v for k, v in r.items() if k != "stop"} for r in _extra if _id(r["phrase"]) not in taken]
     path = folder / NAMES_FILE
     text = json.dumps({"phrases": phrases}, indent=1, ensure_ascii=False)
     if not path.exists() or path.read_text() != text:          # the container reloads on a change

@@ -1112,8 +1112,9 @@ class AgentRuntime:
             cur.pop(rn.TOKEN_ENV, None)
             cur.pop(rn.URL_ENV, None)
         fq = _sibling("fast_home_api")
-        if fq.uses_fast_home(agent):
-            # Quick commands (1 Dec): lights at once, with the agent's own house permissions (gateway/fast_home_api.py).
+        if fq.uses_quick(agent):
+            # Quick commands (1 Dec): lights at once, with the agent's own house permissions (gateway/fast_home_api.py);
+            # timers (2 Dec, gateway/timers_api.py) through the same door, for every agent.
             cur[fq.TOKEN_ENV] = fq.token_for(agent["name"], key=at.key(self.env))
             cur[fq.URL_ENV] = self.fast_home_url()
             cur["LOGOS_AGENT_NAME"] = agent["name"]
@@ -1572,7 +1573,7 @@ class AgentRuntime:
         else:
             rules.pop("agent_rename", None)
         fq = _sibling("fast_home_api")
-        if fq.uses_fast_home(agent) and "fast_home" in rules:    # quick commands: that one path only
+        if fq.uses_quick(agent) and "fast_home" in rules:    # quick commands: that one path only
             point("fast_home", self.fast_home_url(), rest_rules=[("POST", fq.PATH)])
         else:
             rules.pop("fast_home", None)

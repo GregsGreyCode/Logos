@@ -15,7 +15,7 @@ how its numbers are fetched. Adding one is adding a ``Kind`` to ``KINDS`` and it
 - Each kind is fetched at most once per ``refresh`` seconds, whoever asks; the copy is kept in
   memory, so a restart fetches again.
 
-Kinds so far: ``services`` (is each address answering, and how fast) and ``servers`` (CPU, memory,
+Kinds so far: ``timers`` (Logos's own, gateway/timers_api.py), ``services`` (is each address answering, and how fast) and ``servers`` (CPU, memory,
 disk and uptime of each Proxmox node, with a read-only API token).
 """
 from __future__ import annotations
@@ -701,6 +701,11 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
     ], fetch_downloads, about="The download queue from Sonarr and Radarr, and what is coming this week. A stalled one needs you."),
     Kind("agents", "Agents today", "home", 60, [], _logos_itself, extra={"per_user": True},
          about="What each of your agents did today: messages sent and when the last one went."),
+    # Greg, 2 Dec: the household's timers (gateway/timers_api.py), counting down in the browser; set at the speaker,
+    # in a chat or here. Logos's own, so nothing to set up, and for every household (per_user: no add-on needed).
+    Kind("timers", "Timers", "home", 15, [], _logos_itself, extra={"per_user": True},
+         about="Your household's timers and alarms: how long each has left, pause, +1 min, cancel and Stop, and "
+               "quick ones to start. Set them at the house speaker too (\"set a pasta timer for 8 minutes\")."),
     Kind("marquee", "Las Vegas sign", "home", 120, [
         Field("text", "Your own messages", "lines", required=False, placeholder="Welcome home\nBins out tonight",
               help="One per line; they scroll past in turn."),
@@ -927,6 +932,9 @@ async def handle_list(request: web.Request) -> web.Response:
 async def handle_get(request: web.Request) -> web.Response:
     """GET /api/v2/widgets/{kind} — its numbers (fetched at most once per refresh)."""
     kind = _kind_for(request)
+    if kind.id == "timers":
+        from gateway import timers_api
+        return web.json_response(await timers_api.listing_for(request))
     if kind.extra.get("per_user"):
         return web.json_response(await agents_today(request))
     if not await _household_has_widgets(request):

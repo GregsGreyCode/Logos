@@ -595,6 +595,88 @@ unlocks nothing private), `gateway/impostor.py`:
   ("Someone at the house speaker said they were you"). It never says what was asked. Kept a month in
   `~/.logos/speaker-alerts.json` (owner-only).
 
+### Timers and alarms (2 Dec)
+
+"Set a pasta timer for 8 minutes" works like an Alexa: Logos does it at once, without the model, and answers in a
+few fixed words ("Pasta timer, 8 minutes, starting now."). The agent need not even be running. The words are
+matched by `gateway/timers.py` (standard library only); the timers, the ringing and the rest are
+`gateway/timers_api.py`. Anything that is not confidently a timer command ("what time is it", "remind me tomorrow",
+"the timer on the oven is broken", "set a timer" with no length) goes to the agent untouched.
+
+What it understands, in English and French, numbers in digits or words ("twenty-five", "quatre-vingt-dix"):
+
+| To | Say (for example) |
+|---|---|
+| Set one | "set a timer for 10 minutes", "10 minute timer", "timer 90 seconds", "timer for one and a half hours", "set a timer for half an hour", "an hour and 20 minutes", "set a pasta timer for 8 minutes", "set a timer for 8 minutes for the pasta", "start a 3 minute egg timer", "mets un minuteur de 10 minutes", "minuteur pâtes 8 minutes", "lance un minuteur d'une heure et demie pour le pain" |
+| An alarm | "wake me at 7" (7 in the morning), "set an alarm for 6:30", "alarm for half past six", "réveille-moi à 7 heures", "mets une alarme à 6 h 30". A time with no am or pm is the next one on the clock, except "wake me", which is the morning. |
+| How long | "how long left?", "how long is left on the pasta timer?", "how long until the pasta is done?", "combien de temps reste-t-il ?" |
+| Which | "what timers do I have?", "what alarms do I have?", "quels minuteurs ?" |
+| Cancel | "cancel the timer", "cancel the pasta timer", "stop the 10 minute timer", "cancel all timers", "cancel my alarm", "annule le minuteur des pâtes", "annule tous les minuteurs" |
+| Pause, resume | "pause the timer", "resume the pasta timer", "mets le minuteur en pause", "reprends le minuteur" |
+| Add | "add 2 minutes", "add 2 minutes to the pasta timer", "2 more minutes", "ajoute 2 minutes" |
+| Stop it ringing | "stop", "OK", "thanks", "stop the timer", "arrête", "c'est bon", or "Hey Home, stop" |
+
+- **Which one?** Two timers and "cancel the timer": "The eggs one or the pasta one?", and the speaker listens for the
+  answer without the wake word (`continue`), within 40 seconds: "the pasta", "the eggs one", "the ten minute one",
+  "the first one", "both", "neither". Anything else drops the question and goes to the agent. The same in a chat.
+- **"How long left?" and "add 2 minutes"** with no timer running are about something else (a film, a journey): they
+  go to the agent. With "timer" in them they are answered ("You have no timers running.").
+- **Who and where.** Each timer keeps who set it (the voice recognised, the chat's person, or "someone at the
+  speaker"), the speaker it was set at, and its household. Up to 20 at once per household. They are kept in
+  `~/.logos/timers.json` (0600), so a dashboard restart loses none; one that ended while it was down rings as soon
+  as it is back.
+
+#### Ringing
+
+When a timer ends Logos asks Home Assistant to announce it on the speaker (`assist_satellite.announce`): Home
+Assistant's chime, then "Your pasta timer is done." in the agent's voice, again every 20 seconds for up to five
+minutes, until it is stopped:
+
+- at the speaker: "stop", "OK", "thanks", "stop the timer", in French too, or with the agent's name ("Hey Home,
+  stop"). **While a timer rings, "Stop" is a wake word of its own** (also "Stop the timer", "Stop the alarm"):
+  Logos adds it to the wake words (`names.json`, gateway/wake_host.py) and takes it away when nothing rings, so
+  the name is not needed. The speaker picks a new wake word up when it next starts listening, which it does after
+  each announcement;
+- on Home (the Timers widget, Stop), or in Notifications: a ringing timer is under Needs you, with Stop and +1 min,
+  until it is stopped or rings out;
+- it rings out by itself after five minutes.
+
+It rings on the speaker it was set at when `TIMER_SPEAKERS` names it, else on the announcement speaker
+(`ANNOUNCE_ENTITY`). A timer set elsewhere (a chat, an agent, Home) rings on the speaker only while its person's
+phone is home (gateway/presence.py), or when Logos cannot tell. Quiet hours do not apply: you asked for it.
+
+Whoever set it gets a phone alert, once, when it starts ringing: Settings › Notifications › **Timers** (Alert by
+default; Quiet or Off). The alert goes away when the timer is stopped.
+
+**Sound.** Home Assistant cannot play a looping alarm on the Voice PE through Logos's account: the speaker's own timer
+sound belongs to Home Assistant's built-in timers, which no service starts. `assist_satellite.announce` can play a
+sound before the words (`preannounce_media_id`), so Logos uses that: Home Assistant's chime by default, or an alarm
+tone of your own (`TIMER_SOUND`), repeated with each announcement. A `media_player.play_media` on the speaker would
+also work but needs its media player entity and the sound at an address the speaker can reach; the announcement
+needs neither.
+
+#### Turning it on
+
+Nothing to do for timers in a chat or on Home. For the speaker, `~/.config/logos/speaker` (beside `ANNOUNCE_ENTITY`):
+
+    ANNOUNCE_ENTITY=assist_satellite.home_assistant_voice_xxxxxx_assist_satellite   # where timers ring by default
+    TIMER_SPEAKERS=<device id>:assist_satellite.kitchen_xxxxxx                       # optional: each speaker's own
+    TIMER_SOUND=media-source://media_source/local/timer.mp3                         # optional: your own alarm tone
+
+Put an alarm sound in Home Assistant's `media` folder for `TIMER_SOUND`. The device id is the one the speaker sends
+(Home Assistant › Settings › Devices › the speaker: the end of the address).
+
+#### In the chat, and for agents
+
+- **In the Logos chat** (and Element X), "set a timer for 10 minutes" is answered by Logos the same way, without the
+  model: the agent's `logos-fast-home` plugin sends each short message to Logos first (`op: try`, the lights' quick
+  commands' door). The agent's chat session is told, so "is my timer still going?" makes sense to it.
+- **The agents' tools**: `set_timer` (`duration` in words or `seconds`, `label`, or `at` for an alarm, 24-hour),
+  `list_timers` and `cancel_timer` (`label`, `id`, or `all`), in the same plugin. Every agent has them (not only those
+  with the lights); `timers: false` in an agent's definition turns them off.
+- **Deploying it** changes the plugin and each agent's environment and network policy (the `fast_home` door now opens
+  for every agent), so the deploy's `logos-agent up` recreates the agents' containers.
+
 ### Agents speak up (V3.1, 27 Nov)
 
 An agent can say something out loud on the speaker without being asked: a reminder that is due, or

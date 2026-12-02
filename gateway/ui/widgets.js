@@ -4,7 +4,7 @@
 // Every kind comes Compact or Full (Greg, 24 Nov), each person's choice: DRAW[id](data, expand, compact), where Compact
 // keeps what the widget is for and leaves out the rest (said beside each one).
 import { swr, forget } from './cache.js';
-import { h, api, when, dialog } from './util.js';
+import { h, api, getJSON, when, dialog } from './util.js';
 import { agentColour } from './appearance.js';
 
 const SECOND = 1000;
@@ -235,7 +235,109 @@ function marquee(d) {
     h('div', { class: 'mq-track' }, run(), run()))];
 }
 
-const DRAW = { marquee, agents: agentsToday, services, servers, proxmox, backups, adblock, playing, downloads, bookmarks, energy, network, cameras };
+// Timers (Greg, 2 Dec; gateway/timers_api.py): the household's timers, set at the speaker ("set a pasta timer for 8 minutes"),
+// in a chat or here. Each with its name, a big countdown, pause or resume, +1 min and cancel; a ringing one flashes, with
+// Stop. Quick ones to start (1, 3, 5, 10, 15 min) and Custom. The countdown runs here, each second, from the end time the
+// server gave (no asking each second); it asks again every few seconds while a timer runs, every half minute when none
+// does, only while it is on screen. Its own small loop, so Home needs nothing for it.
+const TIMERS_URL = '/api/v2/timers';
+const QUICK = [1, 3, 5, 10, 15];
+const clockOf = (s) => {
+  s = Math.max(0, Math.ceil(s));
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+};
+const lengthOf = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h${s % 3600 >= 60 ? ` ${Math.round((s % 3600) / 60)} min` : ''}`
+  : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`);
+function timers(d, expand, compact) {
+  const root = h('div', { class: `w-timers${compact ? ' compact' : ''}` });
+  let data = d, skew = typeof d.now === 'number' ? d.now - Date.now() / 1000 : 0, custom = false, busy = false;
+  const leftOf = (t) => (t.state === 'running' ? t.end - (Date.now() / 1000 + skew) : t.left);
+  const send = async (path, body) => {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await api(path, { method: 'POST', body: body || {} });
+      const got = await r.json().catch(() => null);
+      if (got && Array.isArray(got.timers)) take(got);
+      forget(`/api/v2/widgets/timers`);
+    } catch (e) { /* the next look puts it right */ }
+    busy = false;
+  };
+  const take = (got) => { data = got; if (typeof got.now === 'number') skew = got.now - Date.now() / 1000; draw(); };
+  const row = (t) => {
+    const ringing = t.state === 'ringing', paused = t.state === 'paused';
+    const said = t.label || (t.kind === 'alarm' ? 'Alarm' : `${lengthOf(t.duration)} timer`);
+    const name = said.charAt(0).toUpperCase() + said.slice(1);
+    const op = (o, label, cls = 'btn quiet small', body) => h('button', { type: 'button', class: cls, 'aria-label': `${label}: ${name}`,
+      onclick: () => send(`${TIMERS_URL}/${encodeURIComponent(t.id)}/${o}`, body) }, label);
+    return h('div', { class: `w-timer${ringing ? ' ringing' : ''}${paused ? ' paused' : ''}`, 'data-id': t.id },
+      h('div', { class: 'w-timer-head' }, h('span', { class: 'w-name' }, name),
+        h('span', { class: 'when' }, ringing ? 'Time’s up' : paused ? 'Paused' : t.kind === 'alarm'
+          ? new Date(t.end * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : `of ${lengthOf(t.duration)}`)),
+      h('div', { class: 'w-timer-row' },
+        h('span', { class: 'w-timer-clock', role: 'timer', 'aria-live': 'off' }, ringing ? '0:00' : clockOf(leftOf(t))),
+        h('span', { class: 'w-timer-ops' }, ...(ringing
+          ? [op('stop', 'Stop', 'btn small danger w-timer-stop'), op('add', '+1 min', 'btn quiet small', { seconds: 60 })]
+          : [op(paused ? 'resume' : 'pause', paused ? 'Resume' : 'Pause'), op('add', '+1 min', 'btn quiet small', { seconds: 60 }),
+            op('cancel', '✕', 'btn quiet small w-timer-cancel')]))));
+  };
+  const quick = () => {
+    const box = h('div', { class: 'w-timer-quick', role: 'group', 'aria-label': 'Start a timer' },
+      h('span', { class: 'when' }, '+ Timer'),
+      ...QUICK.map((m) => h('button', { type: 'button', class: 'chip w-timer-add', 'aria-label': `Start a ${m}-minute timer`,
+        onclick: () => send(TIMERS_URL, { seconds: m * 60 }) }, `${m} min`)),
+      h('button', { type: 'button', class: 'chip w-timer-add', 'aria-expanded': String(custom), onclick: () => { custom = !custom; draw(); } }, 'Custom'));
+    if (!custom) return [box];
+    const len = h('input', { type: 'text', class: 'w-timer-len', placeholder: '7 min, 1 h 30', 'aria-label': 'How long', autocomplete: 'off' });
+    const lab = h('input', { type: 'text', class: 'w-timer-label', placeholder: 'Name (optional)', 'aria-label': 'Name', maxlength: 40, autocomplete: 'off' });
+    const msg = h('span', { class: 'when', role: 'status' });
+    const form = h('form', { class: 'w-timer-custom', onsubmit: async (e) => {
+      e.preventDefault();
+      const words = len.value.trim();
+      if (!words) { len.focus(); return; }
+      const body = /^\d+(\.\d+)?$/.test(words) ? { seconds: Math.round(parseFloat(words) * 60) } : { duration: words };
+      const r = await api(TIMERS_URL, { method: 'POST', body: { ...body, label: lab.value.trim() } }).catch(() => null);
+      const got = r ? await r.json().catch(() => null) : null;
+      if (!r || !r.ok) { msg.textContent = (got && got.message) || 'That length was not understood: try "7 min".'; return; }
+      custom = false; take(got);
+    } }, len, lab, h('button', { type: 'submit', class: 'btn small' }, 'Start'), msg);
+    setTimeout(() => len.focus(), 0);
+    return [box, form];
+  };
+  function draw() {
+    const list = (data && data.timers) || [];
+    root.classList.toggle('has-ringing', list.some((t) => t.state === 'ringing'));
+    root.replaceChildren(...(list.length ? [h('div', { class: 'w-timer-list' }, ...list.map(row))] : [h('p', { class: 'when w-timer-none' }, 'No timers')]),
+      ...quick());
+  }
+  // Each second: the numbers only (the buttons stay put, so a tap is never lost).
+  const tick = () => {
+    for (const t of (data && data.timers) || []) {
+      if (t.state !== 'running') continue;
+      const el = root.querySelector(`.w-timer[data-id="${CSS.escape(t.id)}"] .w-timer-clock`);
+      if (el) el.textContent = clockOf(leftOf(t));
+    }
+  };
+  let last = Date.now();
+  const look = async () => {
+    last = Date.now();
+    try { const got = await getJSON(TIMERS_URL); if (got && Array.isArray(got.timers) && !root.querySelector('.w-timer-custom')) take(got); } catch (e) { /* next time */ }
+  };
+  const every = setInterval(() => {
+    if (!root.isConnected) { clearInterval(every); return; }
+    if (document.visibilityState !== 'visible') return;
+    tick();
+    const list = (data && data.timers) || [];
+    const due = list.some((t) => t.state === 'running' && leftOf(t) <= 0.5);
+    const gap = list.some((t) => t.state === 'ringing' || t.state === 'running') ? 5000 : 30000;
+    if ((due && Date.now() - last >= 1500) || Date.now() - last >= gap) look();
+  }, SECOND);
+  draw();
+  return [root];
+}
+
+const DRAW = { timers, marquee, agents: agentsToday, services, servers, proxmox, backups, adblock, playing, downloads, bookmarks, energy, network, cameras };
 
 // ── one widget on Home ───────────────────────────────────────────────────────────────────────
 

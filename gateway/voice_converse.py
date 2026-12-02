@@ -393,8 +393,18 @@ async def handle_converse(request: "Any") -> "Any":
     links = request.app.get("agent_links")
     if text == NOTHING_HEARD:                     # gateway/stt.py: nothing was said; end the turn, close the mic
         _chains.pop(device, None)
+        woke = wake_host.agent_for(str(body.get("conversation_id") or ""))
+        # "Stop" while a timer rings is a wake word of its own (gateway/timers_api.py): woken by it, the ringing stops.
+        det = wake_host.last_detection(asked_at) if woke else None
+        if det and det.get("id") in wake_host.stop_ids():
+            from gateway import timers_api
+            stopped = timers_api.stop_at_speaker(request.app, device)
+            logger.info("voice: %s via %s (the stop wake word)", stopped.intent, device[:12])
+            return web.json_response({"speech": speaker_voice.said(request.app, woke, stopped.reply) if stopped.reply else "",
+                                      "conversation_id": str(body.get("conversation_id") or ""), "agent": woke,
+                                      "continue": False})
         # Woken, then nothing said: likely a false wake (counted for the wake words' tuning, gateway/wake_tune.py).
-        if wake_host.agent_for(str(body.get("conversation_id") or "")) and wake_host.woken_since(asked_at):
+        if woke and wake_host.woken_since(asked_at):
             await asyncio.to_thread(voice_learn.wake_signals, text, [], wake_host.last_detection(asked_at), False)
         return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
                                   "agent": "", "continue": False})
@@ -466,6 +476,30 @@ async def handle_converse(request: "Any") -> "Any":
         return web.json_response({"speech": speech, "conversation_id": session_id, "agent": agent,
                                   "continue": outcome == "ok" and keep_listening(text, said, followups)})
 
+    from gateway import timers_api
+
+    def timer_answer(got: "timers_api.Result") -> "web.Response":
+        took = time.monotonic() - started
+        stats.observe(agent, "quick-command", "fast", "ok", took)
+        logger.info("voice: %s by %s via %s in %.2fs", got.intent, agent, device[:12], took)
+        learned("ok", got.reply, got.intent)
+        if got.ask:
+            chains[device] = (followups, time.monotonic())     # "The pasta one or the eggs one?": the answer is heard
+        return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply) if got.reply else "",
+                                  "conversation_id": session_id, "agent": agent, "continue": got.ask})
+
+    # A timer ringing: "stop", "OK", "thanks" stop it at once, before anything else (Greg, 2 Dec).
+    timers_svc = request.app.get("timers")
+    if timers_svc is not None and timers_svc.store.ringing(None):
+        det = wake_host.last_detection(asked_at) if fresh else None
+        try:                                                    # "Hey Home, stop": the words after the name
+            words = without_wake(text, agent, await asyncio.to_thread(links.runtime.load, agent)) if links else text
+        except Exception:
+            words = text
+        if (det and det.get("id") in wake_host.stop_ids()) or timers_api.tm.is_stop(words)[0] \
+                or timers_api.tm.is_stop(text)[0]:
+            return timer_answer(timers_api.stop_at_speaker(request.app, device))
+
     links = request.app.get("agent_links")
     if links is None:
         return answer("down", DOWN)
@@ -477,6 +511,13 @@ async def handle_converse(request: "Any") -> "Any":
 
     # VO.2: who is speaking, from their voice (gateway/voice_id.py). A personal agent answers only its people.
     who = await voice_id.identify(request.app, text)
+    # Timers (Greg, 2 Dec; gateway/timers_api.py): "set a pasta timer for 8 minutes", "how long left?", "cancel the
+    # timer" are done at once, without the agent, for anyone at the speaker (a guest cooking too). Before the voice
+    # checks: a timer is nobody's private business. "The pasta one or the eggs one?" listens for the answer.
+    timed = await timers_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition), device,
+                                        who.username if who is not None and who.known else "", lang)
+    if timed.handled:
+        return timer_answer(timed)
     # Words that claim to be someone whose voice this clearly is not (gateway/impostor.py, Greg 27 Nov).
     suspect, extra = await check_claim(request.app, session_id, text, who, agent, definition)
     # VO.3: learn from it afterwards (labelled when its person's agent's name woke the speaker). Never waited for.

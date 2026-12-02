@@ -34,6 +34,7 @@ export const MIN = {
   network: { compact: [220, 96], full: [330, 128] },        // down and up; full: and ping, side by side
   cameras: { compact: [420, 160], full: [420, 160] },       // a snapshot with its label, two side by side
   agents: { compact: [180, 184], full: [200, 224] },        // two agents and how they are doing today
+  timers: { compact: [260, 150], full: [300, 190] },        // one timer with its buttons, and the quick ones under it
 };
 // MIN_TABLE_END
 const MIN_ANY = { compact: [200, 96], full: [240, 96] };         // a widget not measured yet

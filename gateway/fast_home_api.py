@@ -105,6 +105,13 @@ def uses_fast_home(agent: Mapping[str, Any]) -> bool:
     return "light" in [str(d) for d in (house.get("domains") or ["light", "scene"])]
 
 
+def uses_quick(agent: Mapping[str, Any]) -> bool:
+    """The agent's logos-fast-home plugin reaches Logos at all: for the lights, or for timers (Greg, 2 Dec: every agent
+    can set timers, gateway/timers_api.py, through the same door)."""
+    a = agent or {}
+    return uses_fast_home(a) or (a.get("sandbox") is not False and a.get("timers") is not False)
+
+
 def token_for(agent: str, env: Optional[Mapping[str, str]] = None, key: Optional[bytes] = None) -> str:
     if key is None:
         from gateway import alert_text
@@ -665,10 +672,18 @@ async def handle_agent(request: Any) -> Any:
     fast: FastHome = request.app["fast_home"]
     if op == "wait":
         return web.json_response({"posts": await fast.wait_posts(agent)})
+    if op == "timer":                     # the agent's set_timer / list_timers / cancel_timer (gateway/timers_api.py)
+        from gateway import timers_api
+        return web.json_response(await timers_api.agent_op(request.app, agent, body))
     if op == "try":
         text = str(body.get("text") or "")
         context = offer_context(agent, chat_id=str(body.get("chat_id") or "")) or f"chat:{agent}:"
         who = await asyncio.to_thread(_who_of, fast.env, str(body.get("user_id") or ""))
+        # Timers first ("set a timer for 10 minutes"), answered by Logos without the model, like the lights.
+        from gateway import timers_api
+        timed = await timers_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
+        if timed.handled:
+            return web.json_response(timed.as_dict())
         out = await asyncio.to_thread(fast.attempt, agent, text, context, who)
         if out.handled:
             logger.info("chat: fast-home %s by %s%s", out.intent, agent,

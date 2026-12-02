@@ -227,6 +227,36 @@ export function renameCard(i, reload) {
   return el;
 }
 
+// A timer or alarm ringing now (Greg, 2 Dec; gateway/timers_api.py): Stop here stops it on the speaker too, or one more
+// minute. It leaves Notifications once stopped (or when it rings out after five minutes).
+export function timerCard(i, reload) {
+  const result = h('div', { class: 'result when', role: 'status' });
+  const go = async (op, btn, body) => {
+    for (const b of el.querySelectorAll('button')) b.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    const r = await api(`/api/v2/timers/${encodeURIComponent(i.timer)}/${op}`, { method: 'POST', body: body || {} }).catch(() => null);
+    btn.removeAttribute('aria-busy');
+    if (!r || !r.ok) {
+      result.textContent = r && r.status === 409 ? 'It has stopped already.' : 'Could not do that just now.';
+      setTimeout(reload, 1500);
+      return;
+    }
+    result.textContent = op === 'stop' ? 'Stopped.' : 'One more minute.';
+    setTimeout(reload, 1200);
+  };
+  const button = (op, label, cls, body) => {
+    const b = h('button', { type: 'button', class: cls, onclick: () => go(op, b, body) }, label);
+    return b;
+  };
+  const el = h('div', { class: 'card network-ask timer-ask' },
+    h('div', { class: 'card-head' }, h('span', { class: 'dot', 'aria-hidden': 'true' }),
+      h('strong', {}, i.title), h('span', { class: 'when' }, when(i.ts))),
+    h('div', { class: 'card-text' }, i.text),
+    h('div', { class: 'row' }, button('stop', 'Stop', 'btn'), button('add', '+1 min', 'btn quiet', { seconds: 60 })),
+    result);
+  return el;
+}
+
 // F27: a homelab change an agent asked for. Nothing runs until an admin taps Approve here
 // (gateway/homelab_gate.py checks again that they may); Deny drops it. Then it says what happened.
 export function homelabCard(i, reload) {
@@ -573,8 +603,8 @@ export async function noticeboardView(root, rest, state) {
       const toDo = waiting.length + needs.length;
       waitSec.hidden = !toDo;
       needsLabel.textContent = toDo ? `Needs you · ${toDo}` : 'Needs you';
-      const asks = (i) => i.kind === 'network' || i.kind === 'rename' || i.kind === 'homelab';      // answered right on the card
-      const askCard = { rename: renameCard, homelab: homelabCard };
+      const asks = (i) => i.kind === 'network' || i.kind === 'rename' || i.kind === 'homelab' || i.kind === 'timer';  // answered on the card
+      const askCard = { rename: renameCard, homelab: homelabCard, timer: timerCard };
       waitingBox.replaceChildren(...waiting.map(card), ...needs.filter(asks).map((i) => (askCard[i.kind] || networkCard)(i, load)));
       needsBox.replaceChildren(...needs.filter((i) => !asks(i)).map(row));
       caught.hidden = !!toDo || rest.some((i) => i.fresh);

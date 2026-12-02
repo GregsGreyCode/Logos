@@ -1,15 +1,19 @@
 name: logos-fast-home
-label: Logos quick commands for the lights
+label: Logos quick commands for the lights, and timers
 kind: standalone
-version: 1.0.0
+version: 1.1.0
 description: >
   "Kitchen lights off" is done at once, without the model: each short chat message goes to Logos first,
   which switches the lights with this agent's own house permissions and answers in a few words. Home
   requests the agent did itself with one light call are offered for next time (one short question; saved
   only after a yes); "undo" or "no, the lounge"
   puts a quick command right (tool undo_quick_command too). House speaker quick commands are posted in
-  the agent's home room.
+  the agent's home room. Timers too ("set a pasta timer for 8 minutes"), for every agent, answered by
+  Logos without the model; tools set_timer, list_timers and cancel_timer.
 author: Logos
 provides_hooks: [post_gateway_admission, pre_llm_call, post_tool_call, transform_llm_output, post_llm_call]
 provides_tools:
   - undo_quick_command
+  - set_timer
+  - list_timers
+  - cancel_timer

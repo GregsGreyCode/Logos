@@ -70,6 +70,10 @@ GROUPS: List[Dict[str, Any]] = [
     {"id": "calendar_alerts", "name": "Event alerts and reminders",
      "text": "The alerts you set on events, and your reminders, at their time.",
      "levels": PUSHED},
+    # Greg, 2 Dec: a timer or alarm that ends (gateway/timers_api.py), to whoever set it; it rings on the speaker too.
+    {"id": "timers", "name": "Timers",
+     "text": "A timer or alarm you set ends. It also rings on the house speaker, and waits in Notifications, with "
+             "Stop, until someone stops it.", "levels": PUSHED},
     {"id": "calendar_suggestions", "name": "Calendar suggestions",
      "text": "Your agent found an event (in an email, say) and waits for your Add or Discard on the Calendar.",
      "levels": PUSHED},
@@ -101,7 +105,7 @@ FEED_KIND = {
     "voiceprint": "voice",
     "agent_down": "agent_problems", "ai": "agent_problems", "sync": "agent_problems",
     "widget": "homelab",
-    "calendar_draft": "calendar_suggestions", "birthday": "birthdays",
+    "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",
     "brain": "brain", "conflict": "brain",
     "logos-update": "updates",
 }

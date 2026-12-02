@@ -2275,6 +2275,15 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
         # Your voice print switched on (the speaker recognises you now), or went back to learning (voice_id.py, VO.3).
         from gateway import voice_id
         items.extend(await asyncio.to_thread(voice_id.notifications_for, user["username"], now))
+        # A timer or alarm ringing now, with Stop (gateway/timers_api.py; its phone alert went when it started).
+        timers = request.app.get("timers")
+        if timers is not None and timers.store.ringing(None):
+            from gateway import fast_home_api
+            try:
+                hid = (await asyncio.to_thread(fast_home_api.person_household, runtime, timers.env, user["username"]))[0]
+            except Exception:
+                hid = None
+            items.extend(timers.notifications_for(hid, user["username"]))
     # Calendar suggestions waiting for Add or Discard, and birthdays today or tomorrow (Greg, 30 Nov: notify_watch.py).
     from gateway import notify_watch
     items.extend(await notify_watch.calendar_items(request.app, runtime, agents, user, now))

@@ -943,7 +943,7 @@ def test_the_plugin_tool_and_its_wiring(monkeypatch, tmp_path):
     p.register(ctx)
     assert set(hooks) == {"post_gateway_admission", "pre_llm_call", "post_tool_call", "transform_llm_output",
                           "post_llm_call"}
-    assert set(tools) == {"undo_quick_command"}
+    assert set(tools) == {"undo_quick_command", "set_timer", "list_timers", "cancel_timer"}
     off = _plugin(monkeypatch, tmp_path, conf=False)
     assert asyncio.run(off.admitted(text="hall off", source={})) is None
 
@@ -998,7 +998,14 @@ def test_a_lights_agent_gets_its_token_address_and_one_sandbox_path(repo, monkey
     rule = yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]["fast_home"]
     assert rule["endpoints"][0]["rules"] == [{"allow": {"method": "POST", "path": api.PATH}}]
     assert api.PATH in middleware._PUBLIC_PATHS and api.SETTINGS_PATH not in middleware._PUBLIC_PATHS
+    # Without the lights the door stays open for timers (2 Dec, gateway/timers_api.py) ...
     (repo / "agents" / "alpha.yaml").write_text(LAMPS.replace("house: {enabled: true, domains: [light, scene]}\n", ""))
+    assert "fast_home" in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
+    cur = dict(l.split("=", 1) for l in r.env_file(r.load("alpha"), "logos-home-alpha").splitlines() if "=" in l)
+    assert cur[api.TOKEN_ENV] == api.token_for("alpha", key=art._sibling("alert_text").key(r.env))
+    # ... and closes when timers are switched off too.
+    (repo / "agents" / "alpha.yaml").write_text(LAMPS.replace("house: {enabled: true, domains: [light, scene]}\n",
+                                                              "timers: false\n"))
     assert "fast_home" not in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
     cur = dict(l.split("=", 1) for l in r.env_file(r.load("alpha"), "logos-home-alpha").splitlines() if "=" in l)
     assert api.TOKEN_ENV not in cur and "logos-fast-home" in art.LOGOS_PLUGINS
