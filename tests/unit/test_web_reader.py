@@ -433,6 +433,97 @@ def test_requests_refuse_junk_keys_and_floods():
         ws.Requests(FakePage(fail=True), {}, log=lambda m: None).file("greg", ASK, now=NOW)
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+
+
+class PicturePage(FakePage):
+    def __init__(self, fail=False, upload_fail=False):
+        super().__init__(fail)
+        self.uploads, self.upload_fail = [], upload_fail
+
+    def upload(self, name, mime, data):
+        if self.upload_fail:
+            raise OSError("down")
+        self.uploads.append((name, mime, data))
+        return {"id": f"a{len(self.uploads)}", "fileName": name}
+
+
+def test_pictures_staged_by_an_agent_show_under_its_request():
+    page = PicturePage()
+    r = ws.Requests(page, {"greg": "Greg"}, log=lambda m: None)
+    one = r.stage("greg", "Screenshot 2026-12-02 at 10.04.png", PNG, now=NOW)
+    two = r.stage("greg", "x.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 20, now=NOW)
+    theirs = r.stage("bere", "b.png", PNG, now=NOW)
+    out = r.file("greg", {**ASK, "files": [one, two, theirs, "skip:0123456789ab:not a picture", "0123456789ab"]}, now=NOW + 60)
+    assert out["pictures"] == 2 and len(out["not_attached"]) == 3
+    assert out["not_attached"][0] == f"{theirs}: not found in your vault"        # another agent's picture is never used
+    assert out["not_attached"][1] == "0123456789ab: not a picture" and "which pictures" in out["note"]
+    assert [u[:2] for u in page.uploads] == [("Screenshot-2026-12-02-at-10-04.png", "image/png"), ("x.jpg", "image/jpeg")]
+    (entry,) = page.entries
+    assert "![Screenshot-2026-12-02-at-10-04.png](/api/files/a1/Screenshot-2026-12-02-at-10-04.png)" in entry
+    assert entry.index("/api/files/a2/x.jpg") < entry.index("Status: New")
+    assert r.file("greg", {**ASK, "files": [one]}, now=NOW + 120)["not_attached"] == [f"{one}: not found in your vault"]  # used once
+
+
+def test_staging_takes_pictures_only_and_forgets_them():
+    r = ws.Requests(PicturePage(), {}, log=lambda m: None)
+    for bad in (b"", b"<svg onload=x>", b"%PDF-1.4", PNG + b"\x00" * ws.MAX_ATTACHMENT):
+        with pytest.raises(ws.Refused):
+            r.stage("greg", "a.png", bad, now=NOW)
+    assert r.stage("greg", "a.gif", b"GIF89a....", now=NOW)
+    webp = r.stage("greg", "w", b"RIFF\x00\x00\x00\x00WEBPVP8 ", now=NOW)
+    out = r.file("greg", {**ASK, "files": [webp]}, now=NOW + ws.STAGED_TTL + 1)       # too late
+    assert "pictures" not in out and out["not_attached"]
+    for _ in range(2 * ws.MAX_ATTACHMENTS):
+        r.stage("bere", "p.png", PNG, now=NOW + 2000)
+    with pytest.raises(ws.Refused, match="too many"):
+        r.stage("bere", "p.png", PNG, now=NOW + 2000)
+    with pytest.raises(ws.Refused, match="list"):
+        r.file("greg", {**ASK, "files": "abc"}, now=NOW)
+    with pytest.raises(ws.Refused, match="list"):
+        r.file("greg", {**ASK, "files": ["a"] * 6}, now=NOW)
+
+
+def test_a_picture_docmost_refuses_still_files_the_request():
+    page = PicturePage(upload_fail=True)
+    r = ws.Requests(page, {}, log=lambda m: None)
+    out = r.file("greg", {**ASK, "files": [r.stage("greg", "a.png", PNG, now=NOW)]}, now=NOW)
+    assert out["not_attached"] == ["a.png: Docmost did not take it"] and len(page.entries) == 1
+    assert "/api/files/" not in page.entries[0]
+
+
+def test_attachment_endpoint_takes_a_reader_token_and_a_picture(svc):
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ws.make_weather_handler(svc))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def post(data, token=None, name="shot.png"):
+        h = {"X-File-Name": name, **({"Authorization": f"Bearer {token}"} if token else {})}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(base + "/attachment", data, h), timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    try:
+        assert post(PNG)[0] == 401 and post(PNG, "wrong")[0] == 401
+        assert post(PNG, "tg")[0] == 503                              # no requests page here
+        page = PicturePage()
+        svc.requests = ws.Requests(page, {}, log=lambda m: None)
+        svc.changes_agents = {"household": {"token": "th"}}
+        assert post(b"not a picture", "tg") == (400, {"error": "only pictures (PNG, JPEG, GIF or WebP) go with a request."})
+        status, body = post(PNG, "th")                               # the household agent's changes token too
+        assert status == 200 and ws.ATTACH_REF.match(body["ref"])
+        assert svc.requests.file("household", {**ASK, "files": [body["ref"]]}, now=NOW)["pictures"] == 1
+    finally:
+        server.shutdown()
+
+
 def test_the_household_token_lists_and_calls_only_file_request(svc):
     svc.changes_agents = {"household": {"token": "th"}}
     assert svc.mcp_agent("th") == ("household", False)        # no Docmost: the token opens only the weather

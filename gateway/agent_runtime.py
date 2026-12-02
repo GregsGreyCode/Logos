@@ -1207,6 +1207,10 @@ class AgentRuntime:
         else:
             cur.pop(wh.CHANGES_TOKEN_ENV, None)
             cur.pop(wh.CHANGES_ENV, None)
+        if wh.uses_web(agent) or wh.uses_changes(agent):   # pictures for file_request (logos-vault)
+            cur[wh.ATTACH_ENV] = wh.WebHost(self).attach_url()
+        else:
+            cur.pop(wh.ATTACH_ENV, None)
         cur["GATEWAY_ALLOW_ALL_USERS"] = "false"
         return "".join(f"{k}={v}\n" for k, v in sorted(cur.items()))
 
@@ -1654,6 +1658,11 @@ class AgentRuntime:
             point("changes", wh.WebHost(self).changes_url(), rest_rules=[("GET", "/changes/**")])
         else:
             rules.pop("changes", None)
+        if wh.uses_web(agent) or wh.uses_changes(agent):
+            # Pictures for a request: the vault plugin hands the reader the screenshots file_request names.
+            point("attachments", wh.WebHost(self).attach_url(), rest_rules=[("POST", "/attachment")])
+        else:
+            rules.pop("attachments", None)
         na = _sibling("network_approvals")
         if na.enabled(agent):
             # E6: the sites the agent's people chose "Always allow" for (~/.config/logos, never in git).
@@ -1794,8 +1803,8 @@ class AgentRuntime:
 
     #: Which sandbox rules each secret is sent to (the endpoints its provider is bound to).
     SECRET_RULES = {"matrix": ("matrix",), "model": ("lm_studio",), "noticeboard": ("noticeboard", "noticeboard_poll"),
-                    "voice": ("voice",), "calendar": ("calendar",), "web": ("web", "weather"),
-                    "changes": ("changes",), "house": ("house",), "mail": ("mail",), "advisor": ("advisor",),
+                    "voice": ("voice",), "calendar": ("calendar",), "web": ("web", "weather", "attachments"),
+                    "changes": ("changes", "attachments"), "house": ("house",), "mail": ("mail",), "advisor": ("advisor",),
                     "homelab_alerts": ("homelab_alerts",), "alert": ("alerts",), "speaker_say": ("speaker_say",)}
 
     def secret_endpoints(self, name: str, agent: Mapping[str, Any]) -> dict:

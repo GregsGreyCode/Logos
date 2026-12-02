@@ -37,6 +37,12 @@ the "Requests from agents" page in Docmost, with the reader's own Docmost login 
 ``WEB_DOCMOST``, never in a sandbox). Every agent of the reader gets it; the household agent
 gets only this tool, with its changes token, and never search.
 
+Pictures go with a request (Greg, 2 Dec): ``file_request`` takes ``files``, the vault ids of screenshots the
+person sent. The agent's own vault plugin (logos-vault, ``pre_tool_call``) reads each from its vault and hands it
+to ``POST /attachment`` on the REST port (pictures only, 8 MB each, kept in memory 15 minutes), swapping the id
+for the ref it gets back; the reader uploads them to the Requests page and shows them under the entry. The reader
+never reads a vault.
+
 And the homelab docs (story DM1): ``search_docs``, ``read_doc`` and ``list_docs`` read the
 Docmost pages under the configured roots (the HomeLab tree), with that same login, and nothing
 else in Docmost. Read-only: the reader never writes with them, and anything that looks like a
@@ -286,9 +292,24 @@ FILE_REQUEST = {
                  "description": "logos: the agents, chat, dashboard. homelab: servers, media, network, backups."},
         "title": {"type": "string", "description": "A short name for it, at most 100 characters."},
         "details": {"type": "string", "description": ("What they want or what went wrong, in their words: what "
-                                                       "happened, when, and what they expected. At most 1500 characters.")}}},
+                                                       "happened, when, and what they expected. At most 1500 characters.")},
+        "files": {"type": "array", "maxItems": 5, "items": {"type": "string"},
+                  "description": ("Screenshots or photos your person sent for this request, to show on the page with it: "
+                                  "the vault id of each (the 12 letters and digits in \"[Kept in your vault: ... (id ...)]\", "
+                                  "or from vault_search). Pictures only, at most 5. Leave out when they sent none.")}}},
 }
 MAX_REQUESTS_A_DAY = 20
+# Pictures with a request (Greg, 2 Dec): the agent's own vault plugin reads the files it names and stages each one
+# here (POST /attachment on the REST port, with the agent's token), then file_request names the staged refs. The
+# reader never reads a vault; it only takes pictures an agent hands it, kept in memory for a short while.
+MAX_ATTACHMENTS = 5
+MAX_ATTACHMENT = 8 * 1024 * 1024
+MAX_STAGED = 40 * 1024 * 1024            # every agent's staged pictures together
+STAGED_TTL = 900.0
+ATTACH_REF = re.compile(r"^att_[0-9a-f]{32}$")
+SKIP_NOTE = re.compile(r"^skip:([0-9a-f]{12}):(.{1,120})$")
+PICTURE_KINDS = ((b"\x89PNG\r\n\x1a\n", "image/png", ".png"), (b"\xff\xd8\xff", "image/jpeg", ".jpg"),
+                 (b"GIF87a", "image/gif", ".gif"), (b"GIF89a", "image/gif", ".gif"))
 RECENT_CHANGES = {
     "name": "recent_changes",
     "description": ("What changed recently in Logos (merged pull requests, each marked live on the Logos server "
@@ -864,18 +885,65 @@ class Docmost:
         self.call("/api/pages/update", {"pageId": self.page, "content": markdown,
                                         "format": "markdown", "operation": "append"})
 
+    def upload(self, name: str, mime: str, data: bytes) -> Dict[str, str]:
+        """One picture attached to the page (``/api/files/upload``); its ``id`` and ``fileName``."""
+        import uuid
+        import urllib.error
+        b = uuid.uuid4().hex
+        body = (f"--{b}\r\nContent-Disposition: form-data; name=\"pageId\"\r\n\r\n{self.page}\r\n"
+                f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+                f"Content-Type: {mime}\r\n\r\n").encode() + data + f"\r\n--{b}--\r\n".encode()
+        for attempt in (1, 2):
+            if not self.logged_in:
+                self._post("/api/auth/login", {"email": self.email, "password": self.password})
+                self.logged_in = True
+            req = urllib.request.Request(self.url + "/api/files/upload", body, {
+                "Content-Type": f"multipart/form-data; boundary={b}", "User-Agent": "logos-reader"})
+            try:
+                with self.opener.open(req, timeout=60) as r:
+                    out = json.loads(r.read() or b"{}")
+                break
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403) and attempt == 1:
+                    self.logged_in = False
+                    continue
+                raise
+        out = out.get("data", out) if isinstance(out, dict) else {}
+        if not out.get("id") or not out.get("fileName"):
+            raise ValueError("Docmost gave no attachment id")
+        return {"id": str(out["id"]), "fileName": str(out["fileName"])}
+
 
 def one_line(text: Any, limit: int) -> str:
     return " ".join(str(text or "").split())[:limit]
 
 
-def request_entry(kind: str, area: str, title: str, details: str, person: str, agent_label: str, when: str) -> str:
-    """The markdown added to the page for one request."""
+def picture_kind(data: bytes) -> Optional[Tuple[str, str]]:
+    """(mime, extension) of a PNG, JPEG, GIF or WebP picture, from its first bytes; None for anything else."""
+    for magic, mime, ext in PICTURE_KINDS:
+        if data.startswith(magic):
+            return mime, ext
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    return None
+
+
+def picture_name(name: str, ext: str) -> str:
+    """A safe file name for Docmost and the markdown: letters, digits, dot, dash, underscore; the right extension."""
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(str(name or ""))[0]).strip("-")[:60] or "picture"
+    return stem + ext
+
+
+def request_entry(kind: str, area: str, title: str, details: str, person: str, agent_label: str, when: str,
+                  pictures: Optional[List[Dict[str, str]]] = None) -> str:
+    """The markdown added to the page for one request; ``pictures`` (Docmost attachments) shown under it."""
     body = "  \n".join(l.rstrip() for l in str(details or "").strip().splitlines())[:1500]   # keep their line breaks
     body = re.sub(r"(?m)^(#+)", r"\\\1", body)            # their words, never a heading of their own
     area_name = {"logos": "Logos", "homelab": "Homelab", "other": "Other"}[area]
+    shown = "".join(f"![{p['fileName']}](/api/files/{urllib.parse.quote(p['id'])}/{urllib.parse.quote(p['fileName'])})\n\n"
+                    for p in pictures or [])
     return (f"### {title}\n\n**{'Feature' if kind == 'feature' else 'Issue'}** · **{area_name}** · {when} · "
-            f"asked by {person} ({agent_label})\n\n{body}\n\nStatus: New")
+            f"asked by {person} ({agent_label})\n\n{body}\n\n{shown}Status: New")
 
 
 class Requests:
@@ -883,6 +951,62 @@ class Requests:
         self.page, self.people, self.log = page, people, log
         self._count: Dict[Tuple[str, str], int] = {}
         self._lock = threading.Lock()
+        self._staged: Dict[str, Dict[str, Any]] = {}       # ref -> {"agent", "name", "mime", "data", "at"}
+
+    def _drop_old(self, now: float) -> None:
+        for ref in [r for r, v in self._staged.items() if now - v["at"] > STAGED_TTL]:
+            del self._staged[ref]
+
+    def stage(self, agent: str, name: str, data: bytes, now: Optional[float] = None) -> str:
+        """Keep one picture an agent hands over for its next request; the ref file_request names it by."""
+        import secrets as _secrets
+        now = time.time() if now is None else now
+        if not data or len(data) > MAX_ATTACHMENT:
+            raise Refused(f"a picture is at most {MAX_ATTACHMENT // (1024 * 1024)} MB.")
+        kind = picture_kind(data)
+        if kind is None:
+            raise Refused("only pictures (PNG, JPEG, GIF or WebP) go with a request.")
+        with self._lock:
+            self._drop_old(now)
+            if sum(1 for v in self._staged.values() if v["agent"] == agent) >= 2 * MAX_ATTACHMENTS:
+                raise Refused("too many pictures waiting; file the request first.")
+            if sum(len(v["data"]) for v in self._staged.values()) + len(data) > MAX_STAGED:
+                raise Refused("too many pictures waiting just now; try again in a few minutes.")
+            ref = "att_" + _secrets.token_hex(16)
+            self._staged[ref] = {"agent": agent, "name": picture_name(name, kind[1]), "mime": kind[0],
+                                 "data": data, "at": now}
+        self.log(f"{agent} staged a picture ({len(data)} bytes)")
+        return ref
+
+    def _pictures(self, agent: str, files: Any, now: float) -> Tuple[List[Dict[str, str]], List[str]]:
+        """Upload the pictures named in ``files`` to the page: (attachments, what was not attached and why)."""
+        if files in (None, "", []):
+            return [], []
+        if not isinstance(files, list) or len(files) > MAX_ATTACHMENTS or not all(isinstance(f, str) for f in files):
+            raise Refused(f"files is a list of at most {MAX_ATTACHMENTS} vault ids.")
+        shown, missed = [], []
+        for f in files:
+            f = f.strip()
+            skip = SKIP_NOTE.match(f)
+            if skip:
+                missed.append(f"{skip.group(1)}: {one_line(skip.group(2), 120)}")
+                continue
+            with self._lock:
+                self._drop_old(now)
+                got = self._staged.get(f) if ATTACH_REF.match(f) else None
+                if got and got["agent"] == agent:
+                    del self._staged[f]
+                else:
+                    got = None
+            if got is None:
+                missed.append(f"{one_line(f, 40)}: not found in your vault")
+                continue
+            try:
+                shown.append(self.page.upload(got["name"], got["mime"], got["data"]))
+            except Exception as e:
+                self.log(f"{agent} file_request picture FAILED: {type(e).__name__}")
+                missed.append(f"{got['name']}: Docmost did not take it")
+        return shown, missed
 
     def file(self, agent: str, args: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
         import datetime as _dt
@@ -904,8 +1028,10 @@ class Requests:
             key = (agent, t.strftime("%Y-%m-%d"))
             if self._count.get(key, 0) >= MAX_REQUESTS_A_DAY:
                 raise Refused(f"{MAX_REQUESTS_A_DAY} requests today already; ask the Household Admin to add more by hand.")
+        pictures, missed = self._pictures(agent, args.get("files"), t.timestamp())
+        with self._lock:
             entry = request_entry(kind, area, title, details, self.people.get(agent, agent),
-                                  f"via the {agent} agent", t.strftime("%Y-%m-%d %H:%M"))
+                                  f"via the {agent} agent", t.strftime("%Y-%m-%d %H:%M"), pictures)
             try:
                 self.page.append(entry)
             except Exception as e:
@@ -913,9 +1039,16 @@ class Requests:
                 raise Refused("Docmost did not take it just now; try again in a few minutes, or tell your "
                               "person it was not saved.")
             self._count[key] = self._count.get(key, 0) + 1
-        self.log(f"{agent} file_request: {kind} for {area}")
-        return {"filed": title, "where": "the Requests from agents page in Docmost (HomeLab, then Logos)",
-                "note": "Tell your person it is noted there; the Household Admin's Claude will pick it up."}
+        self.log(f"{agent} file_request: {kind} for {area}" + (f", {len(pictures)} pictures" if pictures else "")
+                 + (f", {len(missed)} not attached" if missed else ""))
+        out = {"filed": title, "where": "the Requests from agents page in Docmost (HomeLab, then Logos)",
+               "note": "Tell your person it is noted there; the Household Admin's Claude will pick it up."}
+        if pictures:
+            out["pictures"] = len(pictures)
+        if missed:
+            out["not_attached"] = missed
+            out["note"] += " Tell them too which pictures could not go with it."
+        return out
 
 
 # ── reading the homelab docs in Docmost (story DM1) ───────────────────────
@@ -1852,6 +1985,8 @@ def make_weather_handler(svc: Service):
         def do_POST(self):
             auth = self.headers.get("Authorization", "")
             token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            if self.path == "/attachment":
+                return self._attachment(token)
             if self.path != "/changelog":
                 return self._send(404, {"error": "not found"})
             agent = svc.agent_for_token(token, svc.changes_agents)
@@ -1873,6 +2008,28 @@ def make_weather_handler(svc: Service):
             except Exception as e:                       # never leak a traceback
                 svc.log(f"{agent} changelog FAILED: {type(e).__name__}")
                 return self._send(502, {"error": "Docmost did not take it just now"})
+
+        def _attachment(self, token: str):
+            """A picture for the agent's next file_request (sent by its vault plugin): the raw bytes, the
+            name in ``X-File-Name``. Any reader token: whoever may file requests."""
+            agent, _ = svc.mcp_agent(token)
+            if agent is None:
+                return self._send(401, {"error": "unknown or missing token"})
+            if svc.requests is None:
+                return self._send(503, {"error": "no Docmost requests page on this machine"})
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = 0
+            if not 0 < size <= MAX_ATTACHMENT:
+                self.close_connection = True
+                return self._send(413, {"error": f"a picture is at most {MAX_ATTACHMENT // (1024 * 1024)} MB"})
+            data = self.rfile.read(size)
+            try:
+                ref = svc.requests.stage(agent, urllib.parse.unquote(self.headers.get("X-File-Name") or ""), data)
+            except Refused as e:
+                return self._send(400, {"error": str(e)})
+            return self._send(200, {"ref": ref})
 
     return WeatherHandler
 

@@ -112,6 +112,14 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
     reader's volume; it never enters a sandbox. Without the file the tool is not offered.
   - At most 20 requests per agent a day; a request that looks like it holds a key is refused.
     The agents' instructions are in `souls/_shared/requests.md`.
+  - Screenshots (Greg, 2 Dec): `files` takes the vault ids of pictures the person sent, at most 5.
+    The reader never reads a vault. The agent's own `logos-vault` plugin (`pre_tool_call`) looks up
+    each id in its vault and sends the picture (PNG, JPEG, GIF or WebP, at most 8 MB) to
+    `POST /attachment` on the REST port, using the agent's reader token. Sandbox rule `attachments`
+    allows that one path, and `LOGOS_ATTACH_URL` holds its address. The plugin then swaps each id
+    for the ref it gets back. The reader keeps a staged picture in memory for 15 minutes, for that
+    agent only. Filing uploads it to the Requests page (`/api/files/upload`) and shows it under the
+    entry. A picture that cannot go is listed in `not_attached`, and the request is still filed.
   - Sessions change the backlog page (`DOCMOST_BACKLOG_PAGE`) only with `scripts/logos-backlog`
     (one change per run, compare-and-swap, backups): see `docs/backlog.md`.
 

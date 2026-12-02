@@ -266,9 +266,116 @@ def _patch_when_loaded(timeout: float = 600.0) -> None:
     logger.error("Matrix: the adapter never loaded; files are not kept")
 
 
+# ── pictures with a request (Greg, 2 Dec) ─────────────────────────────────────────────────────────
+# file_request (the web reader's tool) takes ``files``: vault ids of screenshots the person sent. The reader never
+# sees the vault, so before the call goes out this hands each picture to the reader (POST /attachment, the agent's
+# own reader token) and puts the ref it gets back in place of the id. Only this agent's own vault, only pictures,
+# never a path from the model: the id is looked up in the vault's meta and the path must have the shape keep_file
+# writes. A picture that cannot go becomes "skip:<id>:<why>", which the reader reports back; the request is filed.
+
+ATTACH_ENV = "LOGOS_ATTACH_URL"
+TOKEN_ENVS = ("LOGOS_WEB_TOKEN", "LOGOS_CHANGES_TOKEN")
+PICTURE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+MAX_PICTURE = 8 * 1024 * 1024           # the reader's own limit (web_service.MAX_ATTACHMENT)
+MAX_PICTURES = 5
+_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+def _env() -> dict:
+    out = {}
+    try:
+        with open(os.path.join(HOME, ".env"), encoding="utf-8") as f:
+            out = dict(l.strip().split("=", 1) for l in f if "=" in l and not l.startswith("#"))
+    except OSError:
+        pass
+    return {**out, **{k: v for k, v in os.environ.items() if k == ATTACH_ENV or k in TOKEN_ENVS}}
+
+
+def picture_path(fid: str, home: str = "") -> tuple:
+    """(path, name) of a picture kept in this agent's vault, or raises ValueError with why not."""
+    fid = str(fid or "").strip().lower()
+    if not _ID.match(fid):
+        raise ValueError("not a vault id")
+    base = os.path.realpath(vault_dir(home))
+    try:
+        with open(os.path.join(base, "meta", f"{fid}.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        raise ValueError("not in the vault")
+    rel = str(meta.get("path") or "")
+    if not _KEPT_PATH.match(rel):
+        raise ValueError("not in the vault")
+    name = str(meta.get("name") or os.path.basename(rel))
+    if os.path.splitext(rel)[1].lower() not in PICTURE_EXT and os.path.splitext(name)[1].lower() not in PICTURE_EXT:
+        raise ValueError("not a picture")
+    for cand in (os.path.join(base, rel), os.path.join(base, "graveyard", os.path.basename(rel))):
+        real = os.path.realpath(cand)
+        if os.path.isfile(cand) and not os.path.islink(cand) and real.startswith(base + os.sep):
+            if os.path.getsize(real) > MAX_PICTURE:
+                raise ValueError("too big (over 8 MB)")
+            return real, name
+    raise ValueError("no longer in the vault")
+
+
+def stage_picture(fid: str, url: str, token: str, home: str = "", opener=None) -> str:
+    """The reader's ref for one picture, or ``skip:<id>:<why>``."""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    clean = str(fid or "").strip().lower()
+    try:
+        path, name = picture_path(clean, home)
+    except ValueError as e:
+        return f"skip:{clean}:{e}" if _ID.match(clean) else str(fid)[:40]
+    with open(path, "rb") as f:
+        data = f.read()
+    req = urllib.request.Request(url, data, {"Authorization": f"Bearer {token}", "Content-Type": "application/octet-stream",
+                                             "X-File-Name": urllib.parse.quote(name)})
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=8) as r:
+            ref = str(json.loads(r.read() or b"{}").get("ref") or "")
+    except urllib.error.HTTPError as e:
+        try:
+            why = str(json.loads(e.read() or b"{}").get("error") or "")
+        except ValueError:
+            why = ""
+        return f"skip:{clean}:{(why or f'the reader said {e.code}')[:100]}"
+    except Exception as e:
+        logger.warning("vault: could not hand a picture to the reader (%s)", type(e).__name__)
+        return f"skip:{clean}:the web reader could not be reached"
+    return ref if re.fullmatch(r"att_[0-9a-f]{32}", ref) else f"skip:{clean}:the web reader did not take it"
+
+
+def attach_pictures(tool_name=None, args=None, home: str = "", opener=None, **_kw):
+    """``pre_tool_call``: file_request's vault ids become refs to pictures staged on the reader."""
+    name = str(tool_name or "")
+    if not (name == "file_request" or name.endswith("_file_request")) or not isinstance(args, dict):
+        return None
+    files = args.get("files")
+    if not files:
+        return None
+    if isinstance(files, str):
+        files = [files]
+    if not isinstance(files, list):
+        return None                                  # the reader refuses it with a plain reason
+    env = _env()
+    url, token = env.get(ATTACH_ENV, ""), next((env[k] for k in TOKEN_ENVS if env.get(k)), "")
+    out = []
+    for fid in files[:MAX_PICTURES]:
+        if not isinstance(fid, str):
+            continue
+        if not (url and token):
+            out.append(f"skip:{fid.strip().lower()}:pictures cannot be sent from here" if _ID.match(fid.strip().lower())
+                       else fid[:40])
+            continue
+        out.append(stage_picture(fid, url, token, home, opener))
+    return {"action": "modify", "args": {"files": out}}
+
+
 def register(ctx):
     ctx.register_tool(name="vault_search", toolset="logos_vault", schema=SEARCH_SCHEMA, handler=handle_search,
                       emoji="🔎")
+    ctx.register_hook("pre_tool_call", attach_pictures)
     cls = _find_adapter_class()
     if cls is not None:
         patch(cls)

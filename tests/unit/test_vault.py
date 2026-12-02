@@ -320,3 +320,63 @@ def test_without_the_helper_a_pdf_is_noted_as_not_read_yet_and_an_image_goes_as_
     mod.VENV_PYTHON = fake_helper(tmp_path, fail=True)                        # the helper breaks: same, no crash
     img2 = kept(vault, home, "photo2.png", b"\x89PNG two", "image/png")
     assert mod.run(conf) == [img2["id"]]
+
+
+# ── pictures with a request (Greg, 2 Dec): file_request's vault ids are handed to the reader ──
+
+def test_file_request_pictures_go_from_the_vault_to_the_reader_and_onto_the_page(vault, home, monkeypatch):
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from gateway import web_service as ws
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\x01" * 64
+    shot = vault.keep_file(cached(home, "img_abcdef123456_Screenshot.png", png), mime="image/png", who="@greg",
+                           room="!r", caption="", message_id="$1", home=str(home))
+    doc = vault.keep_file(cached(home, "doc_abcdef123456_notes.txt", b"words"), mime="text/plain", who="@greg",
+                          room="!r", caption="", message_id="$2", home=str(home))
+
+    class Page:
+        def __init__(self):
+            self.entries, self.uploads = [], []
+
+        def append(self, md):
+            self.entries.append(md)
+
+        def upload(self, name, mime, data):
+            self.uploads.append((name, mime, data))
+            return {"id": "att1", "fileName": name}
+
+    page = Page()
+    svc = ws.Service("http://searx.invalid", {"greg": {"token": "tg"}}, ws.Filter([]), log=lambda m: None)
+    svc.requests = ws.Requests(page, {"greg": "Greg"}, log=lambda m: None)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ws.make_weather_handler(svc))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("LOGOS_ATTACH_URL", f"http://127.0.0.1:{server.server_address[1]}/attachment")
+    monkeypatch.setenv("LOGOS_WEB_TOKEN", "tg")
+    try:
+        args = {"kind": "feature", "area": "logos", "title": "Lists screen", "details": "Like this, please",
+                "files": [shot["id"], doc["id"], "ffffffffffff", "../../etc/passwd"]}
+        assert vault.attach_pictures(tool_name="search_web", args=args, home=str(home)) is None
+        assert vault.attach_pictures(tool_name="mcp_logos_web_file_request", args={**args, "files": []}, home=str(home)) is None
+        out = vault.attach_pictures(tool_name="mcp_logos_web_file_request", args=args, home=str(home))
+        assert out["action"] == "modify"
+        files = out["args"]["files"]
+        assert ws.ATTACH_REF.match(files[0])
+        assert files[1:] == [f"skip:{doc['id']}:not a picture", "skip:ffffffffffff:not in the vault", "../../etc/passwd"]
+        filed = svc.requests.file("greg", {**args, **out["args"]})
+        assert filed["pictures"] == 1 and len(filed["not_attached"]) == 3
+        assert page.uploads == [("Screenshot.png", "image/png", png)]
+        assert "![Screenshot.png](/api/files/att1/Screenshot.png)" in page.entries[0]
+        monkeypatch.setenv("LOGOS_WEB_TOKEN", "wrong")                    # the reader refuses: the id says why
+        again = vault.attach_pictures(tool_name="mcp_logos_web_file_request", args={**args, "files": [shot["id"]]}, home=str(home))
+        assert again["args"]["files"] == [f"skip:{shot['id']}:unknown or missing token"]
+    finally:
+        server.shutdown()
+
+
+def test_without_a_reader_address_pictures_are_skipped_not_lost(vault, home, monkeypatch):
+    monkeypatch.delenv("LOGOS_ATTACH_URL", raising=False)
+    shot = vault.keep_file(cached(home, "a.png", b"\x89PNG\r\n\x1a\nxx"), mime="image/png", who="@g", room="!r",
+                           caption="", message_id="$1", home=str(home))
+    out = vault.attach_pictures(tool_name="mcp_logos_web_file_request", args={"files": [shot["id"]]}, home=str(home))
+    assert out["args"]["files"] == [f"skip:{shot['id']}:pictures cannot be sent from here"]

@@ -240,7 +240,9 @@ def plugin(tmp_path, monkeypatch):
 
 def test_the_plugin_offers_vault_search_and_it_answers_by_words_without_an_embedder(plugin, tmp_path):
     seen = []
-    plugin.register(types.SimpleNamespace(register_tool=lambda **kw: seen.append(kw)))
+    hooks = []
+    plugin.register(types.SimpleNamespace(register_tool=lambda **kw: seen.append(kw), register_hook=lambda *a: hooks.append(a)))
+    assert hooks == [("pre_tool_call", plugin.attach_pictures)]
     (tool,) = seen
     assert tool["name"] == "vault_search" and tool["schema"]["name"] == "vault_search"
     assert tool["schema"]["parameters"]["required"] == ["query"]

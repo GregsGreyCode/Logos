@@ -68,6 +68,7 @@ TOKEN_ENV = "LOGOS_WEB_TOKEN"
 WEATHER_ENV = "LOGOS_WEATHER_URL"
 CHANGES_TOKEN_ENV = "LOGOS_CHANGES_TOKEN"
 CHANGES_ENV = "LOGOS_CHANGES_URL"
+ATTACH_ENV = "LOGOS_ATTACH_URL"                 # POST /attachment: pictures for file_request, from the vault plugin
 GUARD_PORT = 8094                        # gateway/model_gateway.py: the model guard, in front of the local model server
 DOCMOST_FILE = "docmost"                     # in ~/.config/logos: the reader's own Docmost login and page
 GITHUB_TOKEN_FILE = "github-changes-token"   # in ~/.config/logos; read-only, Logos + homelab-infra only
@@ -281,6 +282,9 @@ class WebHost:
     def weather_url(self) -> str:
         return f"http://{self.bind_address()}:{WEATHER_PORT}/weather"
 
+    def attach_url(self) -> str:
+        return f"http://{self.bind_address()}:{WEATHER_PORT}/attachment"
+
     def changes_url(self) -> str:
         return f"http://{self.bind_address()}:{WEATHER_PORT}/changes"
 
@@ -417,7 +421,7 @@ class WebHost:
         self.rt.run(["docker", "rm", "-f", READER], check=False)
         self.rt.run(["docker", "run", "-d", "--name", READER, "--restart", "unless-stopped",
                      "--label", f"logos.web.stamp={stamp}", "--network", NETWORK, "--user", "1000:1000",
-                     "--memory", "128m", "--read-only", "--cap-drop", "ALL",
+                     "--memory", "192m", "--read-only", "--cap-drop", "ALL",       # 192m: pictures for requests wait in memory
                      "-p", f"{self.bind_address()}:{PORT}:{PORT}",
                      "-p", f"{self.bind_address()}:{WEATHER_PORT}:{WEATHER_PORT}",
                      "-v", f"{READER_VOLUME}:/data:ro", "-v", f"{NAMES_VOLUME}:/names",
