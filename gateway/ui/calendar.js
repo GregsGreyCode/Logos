@@ -16,7 +16,18 @@ import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySe
 
 const MIN = 60000;
 const VIEWS = [['month', 'Month'], ['list', 'List']];
-const LIST_DAYS = 28;                     // the list: four weeks from the day shown
+// How far the list looks ahead from the day shown (Greg, 2 Dec: a choice, kept with your login): 2 or 4 weeks, or
+// 3 months; four weeks unless chosen.
+const SPANS = { '2w': { days: 14, words: '2 weeks' }, '4w': { days: 28, words: '4 weeks' }, '3m': { months: 3, words: '3 months' } };
+const SPAN_PREF = 'calendar_list';
+const spanOf = (k) => (SPANS[k] ? k : '4w');
+// The day n spans on from d: n whole months (the same date, or the month's last), else n times the days.
+const spanOn = (d, k, n) => {
+  const s = SPANS[spanOf(k)];
+  if (!s.months) return add(d, n * s.days);
+  const m = d.getMonth() + n * s.months, last = new Date(d.getFullYear(), m + 1, 0).getDate();
+  return new Date(d.getFullYear(), m, Math.min(d.getDate(), last));
+};
 const HIDDEN_KEY = 'logos-cal-hidden';    // calendars switched off, on this device (before F53: moved to your login)
 const VIEW_KEY = 'logos-cal-view';
 const FALLBACK = ['#8b5cf6', '#0891b2', '#e11d48', '#ca8a04', '#64748b'];
@@ -31,23 +42,23 @@ const validDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !Number.isNaN(par
 const dayWords = (d, opts = { weekday: 'long', day: 'numeric', month: 'long' }) => d.toLocaleDateString([], opts);
 const timeOf = (s) => String(s || '').slice(11, 16);
 
-// The first and last day a view shows (both included).
-export function rangeOf(view, day) {
+// The first and last day a view shows (both included); the list's as far as its span.
+export function rangeOf(view, day, span = '4w') {
   const d = parse(day);
   if (view === 'month') {
     const first = new Date(d.getFullYear(), d.getMonth(), 1), last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
     return [monday(first), add(monday(last), 6)];
   }
-  return [d, add(d, LIST_DAYS - 1)];
+  return [d, add(spanOn(d, span, 1), -1)];
 }
 const urlOf = ([a, b]) => `/api/v2/calendar?start=${iso(a)}&end=${iso(b)}`;
 // What is fetched is always whole months as the month view shows them (Greg, 28 Nov: "takes a long time to open from day
-// to month"): a list's four weeks take one month or two, so switching views never waits. Home's Month widget asks for the same, so the two share what is kept.
+// to month"): a list takes the months its days are in (two to four for three months), so switching views never waits. Home's Month widget asks for the same, so the two share what is kept.
 const monthOf = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
-const monthsFor = (view, day) => {
-  const b = rangeOf(view, day)[1];
+const monthsFor = (view, day, span) => {
+  const b = rangeOf(view, day, span)[1];
   const out = [monthOf(parse(day))];
-  if (view === 'list' && monthOf(b).getTime() !== out[0].getTime()) out.push(monthOf(b));
+  if (view === 'list') while (out[out.length - 1] < monthOf(b)) { const m = out[out.length - 1]; out.push(new Date(m.getFullYear(), m.getMonth() + 1, 1)); }
   return out.map((m) => urlOf(rangeOf('month', iso(m))));
 };
 // Several months' answers as one: events once each (a repeating one once per start), busy times once each.
@@ -435,6 +446,14 @@ export async function calendarView(root, rest, state) {
   const tabs = h('div', { class: 'tabs cal-views', role: 'tablist', 'aria-label': 'Show' },
     VIEWS.map(([k, label]) => h('button', { type: 'button', role: 'tab', 'data-view': k, 'aria-selected': String(k === view) }, label)));
   const addBtn = h('button', { type: 'button', class: 'btn small cal-add', 'aria-label': 'Add an event' }, icon(ICONS.plus), 'Add');
+  // The list's span, beside its range (Greg, 2 Dec): 2 weeks · 4 weeks · 3 months, kept with your login.
+  let span = spanOf(getPref(SPAN_PREF, '4w'));
+  const spanSel = h('div', { class: 'tabs cal-span', role: 'radiogroup', 'aria-label': 'How far ahead', hidden: true },
+    Object.entries(SPANS).map(([k, s]) => h('button', { type: 'button', role: 'radio', 'data-span': k, 'aria-checked': String(k === span) }, s.words)));
+  for (const b of spanSel.children) b.addEventListener('click', () => {
+    if (b.dataset.span === span) return;
+    span = b.dataset.span; setPref(SPAN_PREF, span); load();
+  });
   const legend = h('div', { class: 'cal-legend', role: 'group', 'aria-label': 'Calendars shown' });
   const body = h('div', { class: 'cal-body' }, loading('rows', 5));
   const note = h('p', { class: 'when cal-note', role: 'status' });
@@ -461,25 +480,29 @@ export async function calendarView(root, rest, state) {
     if (up) { if (nav.parentElement !== top) top.insertBefore(nav, bell); } else if (phone.matches && nav.parentElement !== bar) bar.prepend(nav);
     if (phone.matches) {
       if (tools.parentElement !== bar) bar.append(tools);
+      if (spanSel.parentElement !== bar) bar.append(spanSel);
       bar.hidden = false; keyRow.hidden = true;
     } else {
       if (nav.parentElement !== band) band.append(nav);
+      if (spanSel.parentElement !== band && spanSel.parentElement !== keyRow) band.append(spanSel);
       if (tools.parentElement !== band) band.append(tools);
       bar.hidden = true;
       placeKey();
     }
   };
   // The calendars on the title band when the whole band still fits on one line; else on the row under it.
+  // The list's span beside the range likewise when it fits, else first on the row under it (1280 px).
   function placeKey() {
     if (!alive || phone.matches) return;
-    if (legend.hidden || !legend.childElementCount) { keyRow.hidden = true; return; }
-    if (legend.parentElement !== band) band.insertBefore(legend, tools);
+    const key = !legend.hidden && !!legend.childElementCount, spans = !spanSel.hidden;
+    if (spanSel.parentElement !== band) nav.after(spanSel);
+    if (key && legend.parentElement !== band) band.insertBefore(legend, tools);
     band.classList.add('with-key');
-    if (band.scrollWidth > band.clientWidth + 1) {
-      band.classList.remove('with-key');
-      keyRow.append(legend);
-    }
-    keyRow.hidden = legend.parentElement !== keyRow;
+    const over = () => band.scrollWidth > band.clientWidth + 1;
+    if (key && over()) keyRow.append(legend);
+    if (spans && over()) keyRow.prepend(spanSel);
+    band.classList.toggle('with-key', key && legend.parentElement === band);
+    keyRow.hidden = !((key && legend.parentElement === keyRow) || (spans && spanSel.parentElement === keyRow));
   }
   const bandSize = new ResizeObserver(() => placeKey());
   bandSize.observe(band);
@@ -487,25 +510,28 @@ export async function calendarView(root, rest, state) {
   phone.addEventListener('change', onPhone);
   placeNav();
 
-  const range = () => rangeOf(view, day);
+  const range = () => rangeOf(view, day, span);
   const keepAddress = () => {
     const want = `#/calendar/${view}/${day}`;
     if (location.hash !== want) history.replaceState(null, '', want);
     try { sessionStorage.setItem('logos.last.calendar', want); } catch (e) { /* fine */ }
   };
 
-  // What the arrows step by, for their labels: "Previous month", "Next 4 weeks".
-  const unit = () => (view === 'list' ? `${LIST_DAYS / 7} weeks` : view);
+  // What the arrows step by, for their labels: "Previous month", "Next 4 weeks", "Next 3 months".
+  const unit = () => (view === 'list' ? SPANS[span].words : view);
   function drawTitle() {
     const [a, b] = range(), d = parse(day);
     const yr = (x) => (x.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {});
-    // "November 2026", "30 Nov – 27 Dec": short enough for a 320 px phone.
-    const span = () => (a.getMonth() === b.getMonth()
+    // "November 2026", "30 Nov – 27 Dec", "2 Dec – 1 Mar 2027" (a year only when not this one): short enough for a
+    // 320 px phone, three months too.
+    const fromTo = () => (a.getMonth() === b.getMonth()
       ? `${a.getDate()}–${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`
-      : `${a.toLocaleDateString([], { day: 'numeric', month: 'short', ...(a.getFullYear() !== b.getFullYear() ? { year: 'numeric' } : {}) })} – ${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`);
-    titleText.textContent = view === 'month' ? d.toLocaleDateString([], { month: 'long', year: 'numeric' }) : span();
+      : `${a.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(a) })} – ${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`);
+    titleText.textContent = view === 'month' ? d.toLocaleDateString([], { month: 'long', year: 'numeric' }) : fromTo();
     for (const [btn, word] of [[prev, 'Previous'], [next, 'Next']]) { btn.setAttribute('aria-label', `${word} ${unit()}`); btn.title = `${word} ${unit()}`; }
     for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.view === view));
+    if (spanSel.hidden !== (view !== 'list')) { spanSel.hidden = view !== 'list'; placeKey(); }
+    for (const o of spanSel.children) o.setAttribute('aria-checked', String(o.dataset.span === span));
     // A month has today in it when it is today's month: not when today is only one of next month's first days at the
     // foot of the grid (on 1 December, November's grid ends on 6 December, and Today was hidden there).
     todayBtn.disabled = view === 'month' ? day.slice(0, 7) === today.slice(0, 7)
@@ -808,7 +834,7 @@ export async function calendarView(root, rest, state) {
           h('span', { class: 'cal-col-num' }, d.toLocaleDateString([], { day: 'numeric', month: 'long' }))),
         dayList(evs, pal, key)));
     }
-    if (!out.length) out.push(none(`Nothing in the ${LIST_DAYS} days from ${dayWords(parse(day), { day: 'numeric', month: 'long' })}.`));
+    if (!out.length) out.push(none(`Nothing in the ${SPANS[span].words} from ${dayWords(parse(day), { day: 'numeric', month: 'long' })}.`));
     return h('div', { class: 'cal-agenda' }, out);
   }
 
@@ -850,7 +876,7 @@ export async function calendarView(root, rest, state) {
   // placeholder. Once drawn, the range before and after are fetched quietly, so Earlier and Later are instant.
   async function load(fresh = false) {
     keepAddress();
-    const mine = ++asked, urls = monthsFor(view, day);
+    const mine = ++asked, urls = monthsFor(view, day, span);
     if (fresh) urls.forEach(forget);
     if (view !== 'month') selected = day;
     else if (selected < iso(range()[0]) || selected > iso(range()[1]) || parse(selected).getMonth() !== parse(day).getMonth()) selected = day;
@@ -895,7 +921,7 @@ export async function calendarView(root, rest, state) {
 
   const stepped = (n) => {
     const d = parse(day);
-    return iso(view === 'month' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : add(d, n * LIST_DAYS));
+    return iso(view === 'month' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : spanOn(d, span, n));
   };
   const step = (n) => {
     day = stepped(n);

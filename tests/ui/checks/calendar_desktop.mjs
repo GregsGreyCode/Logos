@@ -68,7 +68,9 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
     if (v === 'list') {
       const [c, a, m] = [await box(page, '.cal-agenda'), await box(page, '.cal-aside'), await box(page, '.cal-aside-month')];
       ok(a && m && a.x > c.x + c.width && Math.abs(a.y - c.y) < 2, `${w} ${v}: the month beside the words, tops in line`);
-      ok(c.width <= 761, `${w} ${v}: the words in a readable column (${Math.round(c.width)} px)`);
+      // (from 1500 px the days go two or three to a row: calendar_list_layout; each day still a readable width)
+      const day = await box(page, '.cal-agenda > .cal-col');
+      ok(day.width <= 761 && (w >= 1500 || c.width <= 761), `${w} ${v}: the words in a readable column (a day ${Math.round(day.width)} px)`);
       ok(await page.locator(`.cal-aside .cal-mini-day.picked[href$="${today}"]`).count() === 1, `${w} ${v}: the day shown is marked in it`);
     }
     void main;

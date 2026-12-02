@@ -142,7 +142,9 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # Home on a phone (Greg, 28 Nov): the desktop's widgets in its order ("same"), or a list of its own ("own": widget_phone)
          "phone_layout": ("same", "own"),
          # What's new after an update (Greg, 1 Dec): Settings › Notifications › Show what's new after updates
-         "whats_new": ("on", "off")}
+         "whats_new": ("on", "off"),
+         # How far the Calendar's List looks ahead (Greg, 2 Dec): two weeks, four weeks or three months
+         "calendar_list": ("2w", "4w", "3m")}
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

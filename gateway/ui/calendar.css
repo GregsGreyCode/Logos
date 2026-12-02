@@ -43,6 +43,11 @@
 .cal-jump-foot { display: flex; justify-content: center; align-self: stretch; }
 .cal-jump-foot .btn { margin: 0; }
 .cal-views button { min-height: 30px; }
+/* The list's span beside its range (Greg, 2 Dec): 2 weeks · 4 weeks · 3 months. */
+.cal-span[hidden] { display: none; }
+.cal-span button { min-height: 30px; white-space: nowrap; }
+.cal-span button[aria-checked="true"] { background: var(--surface); color: var(--ink); }
+@media (min-width: 600px) { .cal-band > .cal-span { flex: none; } }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Wider than a phone (Béré, 1 Dec): one top row, "Calendar  ‹ December 2026 ›  [the calendars]  Today · Month… · Add";
    the calendars come on it only when the row still fits on one line (calendar.js placeKey), else on the row under it,
@@ -56,6 +61,8 @@
   .cal-band .cal-title { font-size: 22px; }
   .cal-band > .cal-legend { flex-wrap: nowrap; }
   .cal-keyrow > .cal-legend { flex-wrap: wrap; }
+  .cal-keyrow:has(> .cal-span:not([hidden])) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .cal-keyrow > .cal-span { flex: none; }
 }
 /* The key sits under the calendar (Greg, 27 Nov): under the month grid. */
 .cal-month-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -168,6 +175,14 @@
 .cal-col-dow { color: var(--muted); font-size: var(--t-sm); text-transform: uppercase; letter-spacing: .04em; }
 .cal-col.today .cal-col-dow { color: var(--accent-text); }
 .cal-agenda { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+/* A wide screen (Greg, 2 Dec): the days in rows, read left to right then down (a grid, not newspaper columns), two
+   to a row from 1500 px, three from 2000 px; the days in a row the same width and as tall as its tallest. */
+@media (min-width: 1500px) {
+  .cal-split { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); }
+  .cal-agenda { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; align-content: start; max-width: none; }
+  .cal-agenda > .none { grid-column: 1 / -1; }
+}
+@media (min-width: 2000px) { .cal-agenda { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* A day's card (Greg, 2 Dec): ‹ the date › and ✕ on one line, then Add and Keep free, the week's load, the events.
    On a desktop it sits beside the day it came from (calendar.js places it), 380 px wide; on a phone it is the sheet.
    The month behind is blurred and dimmed; where blur is not drawn, only dimmed. */
@@ -299,6 +314,10 @@
   .cal-nav-up .cal-views { order: 1; flex: 1 1 auto; min-width: 0; }
   .cal-nav-up .cal-tools .cal-today { order: 2; }
   .cal-nav-up .cal-tools .cal-today:disabled { display: none; }
+  /* The list's span: a row of its own under Month · List, the three the same width. */
+  .cal-nav-up .cal-bar:has(> .cal-span:not([hidden])) { flex-wrap: wrap; }
+  .cal-bar > .cal-span { order: 4; flex: 1 1 100%; }
+  .cal-bar > .cal-span button { flex: 1 1 0; justify-content: center; padding: 0 6px; min-height: 32px; min-width: 0; }
 }
 @media (max-width: 359px) { .topbar > .cal-nav .cal-title { font-size: 16px; } }
 

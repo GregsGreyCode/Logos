@@ -178,6 +178,13 @@ def test_weather_sends_only_rounded_coordinates():
     assert found == [{"name": "Exampleton, England, United Kingdom", "lat": 51.5, "lon": -1.0}]
 
 
+def test_the_calendar_lists_span_is_one_of_three():
+    # The Calendar's List (Greg, 2 Dec): two weeks, four weeks or three months, kept with the login
+    from gateway import dashboard_api as d
+    assert all(d._pref_ok("calendar_list", v) for v in ("2w", "4w", "3m"))
+    assert not any(d._pref_ok("calendar_list", v) for v in ("1w", "", None, 28, ["4w"], "3M"))
+
+
 def test_widget_and_place_preferences_are_checked():
     from gateway import dashboard_api as d
     assert d._pref_ok("widgets", ["next", "weather"]) and d._pref_ok("widgets", [])
