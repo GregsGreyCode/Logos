@@ -7,7 +7,7 @@ import { createRecorder } from './voice.js';
 import * as mx from './mx.js';
 import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS, newLineKey } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList, saveOwn, clonedList, PHONE_MAX } from './phone-layout.js';
+import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList, saveOwn, clonedList, PHONE_MAX, ONE_SIZE, addAskOnce } from './phone-layout.js';
 import { requestCard, typing } from './noticeboard.js';
 import { warmAgents } from './chat.js';
 import { unreadFromAgents } from './notify.js';
@@ -132,6 +132,7 @@ export async function homeView(root, rest, state) {
   // shows and edits that list, and the desktop's is left alone (and the other way round).
   const phoneScreen = matchMedia(`(max-width: ${PHONE_MAX}px)`);
   const phoneOwn = () => phoneScreen.matches && phoneMode() === 'own';
+  addAskOnce();                 // Ask became a widget (2 Dec): an older list gets it once, at its end (in use at once)
   // A phone with its own layout and no list yet keeps what it first shows (the desktop's then), so a later change on the
   // desktop does not move it.
   if (phoneOwn() && !ownList()) saveOwn(clonedList());
@@ -262,7 +263,9 @@ export async function homeView(root, rest, state) {
 
 
   // ── Home is yours to arrange (Greg, 22 Nov): widgets in your order, dragged into place in Edit ──
-  const WIDGETS = { next: 'Next', weather: 'Weather', calendar: 'Calendar', messages: 'Messages', coming: 'Coming up', lights: 'Lights', lists: 'Lists', month: 'Month' };
+  const WIDGETS = { next: 'Next', weather: 'Weather', calendar: 'Calendar', messages: 'Messages', coming: 'Coming up', lights: 'Lights', lists: 'Lists', month: 'Month', ask: 'Ask' };
+  // As tall as their content, whatever is dragged: only their width changes (Ask's box).
+  const CONTENT_H = new Set(['ask']);
   // Everyone starts with Greg's own arrangement (23 Nov), then moves things as they like (phone-layout.js DEFAULT_WIDGETS).
   // A phone with its own layout shows its own list.
   const chosen = () => (phoneOwn() ? phoneList().map((i) => i.id) : desktopOrder()).filter((x) => x in WIDGETS);
@@ -464,7 +467,9 @@ export async function homeView(root, rest, state) {
   const nextSec = h('section', { class: 'home-next-sec', 'aria-label': 'Next' }, nextUp);
   const calSec = h('section', { 'aria-label': 'Calendar', class: 'home-cal' }, h('h2', { class: 'visually-hidden' }, 'Calendar'), todayBox);
   const month = monthWidget({ compact: () => compactOf('month') });   // the Calendar's own widget (calendar.js)
-  const SECS = { next: nextSec, weather: weatherSec, calendar: calSec, messages: msgSec, coming: comingSec, lights: lightsSec, lists: listsSec, month: month.sec };
+  // Ask (Greg, 2 Dec: "the ask the agent bar should just be a widget"): the box that asks your agent, placed like the others.
+  const askSec = h('section', { class: 'home-ask-sec', 'aria-label': 'Ask' });
+  const SECS = { next: nextSec, weather: weatherSec, calendar: calSec, messages: msgSec, coming: comingSec, lights: lightsSec, lists: listsSec, month: month.sec, ask: askSec };
   for (const [id, el] of Object.entries(SECS)) { el.dataset.widget = id; el.classList.add('home-widget'); }
   const board = h('div', { class: 'home-widgets' });
   // A wide screen (Greg, 23 Nov): two columns that each pack up on their own, still in your order
@@ -481,6 +486,10 @@ export async function homeView(root, rest, state) {
     // new width saves that.
     let saved = { ...layout }, savedAt = getPref('widget_grid_width', 0) || 0;
     const editExtra = new Map();      // id → px its edit bar adds while editing (a fixed-height widget only)
+    // Ask with no place of its own yet (new, or put back) stays the whole width below everything, as the other widgets load
+    // and grow, until it is moved, resized or tidied, which gives it one.
+    const placedNow = new Set();
+    const atBottom = (id) => id === 'ask' && !saved[id] && !placedNow.has(id);
     const shown = (el) => !el.classList.contains('off') && getComputedStyle(el).display !== 'none';
     const widgets = () => [...board.children].filter((el) => el.dataset.widget && shown(el));
     const api = {
@@ -499,16 +508,18 @@ export async function homeView(root, rest, state) {
         const items = els.map((el) => {
           const id = el.dataset.widget;
           // Never smaller than its own minimum for the size it is (a saved place from before, or Compact turned Full)
-          const c = layout[id] ? G.atLeast(layout[id], id, sizeOf(id), width) : null;
+          const c = layout[id] && !(atBottom(id) && id !== movingId) ? G.atLeast(layout[id], id, sizeOf(id), width) : null;
           // A stretched height belongs to the size it was stretched at (`hs`, 30 Nov: Agents today kept an older, taller
           // height on load, a gap under it until switched to Full and back). One saved before `hs` existed counts only for Full.
-          const keepH = c && c.h && (c.hs ? c.hs === sizeOf(id) : sizeOf(id) !== 'compact');
-          const w = c ? c.w : Math.max(G.defaultWidth(window.innerWidth), G.minCols(id, sizeOf(id), width)), fixed = keepH ? c.h : 0;
+          const keepH = c && c.h && !CONTENT_H.has(id) && (c.hs ? c.hs === sizeOf(id) : sizeOf(id) !== 'compact');
+          // Ask with no place yet (new, or put back): the whole width, below everything, where the Ask bar used to be
+          const bottom = !c && atBottom(id);
+          const w = c ? c.w : bottom ? G.COLS : Math.max(G.defaultWidth(window.innerWidth), G.minCols(id, sizeOf(id), width)), fixed = keepH ? c.h : 0;
           if (!fixed) el.style.height = '';
           // While editing, a fixed height grows by what its edit bar adds (Greg, 2 Dec: at its smallest, Lights looked as if it
           // would scroll in Edit, yet fitted after Done), so the content shows as it will; the saved height stays the content's.
           const px = fixed ? G.pxFor(fixed) + (editExtra.get(id) || 0) : 0;
-          return { id, x: c ? c.x : null, y: c ? c.y : 0, w, fixed, px, h: fixed ? G.rowsFor(px) : G.rowsFor(el.getBoundingClientRect().height) };
+          return { id, x: c ? c.x : null, y: c ? c.y : 0, w, fixed, px, bottom, h: fixed ? G.rowsFor(px) : G.rowsFor(el.getBoundingClientRect().height) };
         });
         for (const it of G.compact(items, movingId)) {
           const src = items.find((i) => i.id === it.id), el = els.find((e) => e.dataset.widget === it.id);
@@ -573,6 +584,7 @@ export async function homeView(root, rest, state) {
       // the heights they have now.
       tidy(keep = true) {
         const els = widgets(), width = board.getBoundingClientRect().width || 900, track = G.defaultWidth(window.innerWidth);
+        if (keep) for (const el of els) placedNow.add(el.dataset.widget);
         const ids = G.readingOrder(layout, els.map((e) => e.dataset.widget));
         const items = () => ids.map((id) => {
           const c = layout[id] || { w: track, h: 0 };
@@ -597,7 +609,7 @@ export async function homeView(root, rest, state) {
         layout = { ...saved };
         api.tidy(false);
       },
-      forget(id) { delete layout[id]; },
+      forget(id) { delete layout[id]; placedNow.delete(id); },
       // Edit starts or ends: each fixed-height widget's content height before its edit bar went in, then what the bar added.
       contentHeights: () => new Map(widgets().filter((el) => el.style.height).map((el) => [el.dataset.widget, el.scrollHeight])),
       editing(before) {
@@ -605,7 +617,7 @@ export async function homeView(root, rest, state) {
         if (before) for (const el of widgets()) { const b = before.get(el.dataset.widget); if (b !== undefined) editExtra.set(el.dataset.widget, Math.max(0, el.scrollHeight - b)); }
         if (mq.matches) api.apply();
       },
-      reset() { layout = {}; saved = {}; savedAt = Math.round(board.getBoundingClientRect().width); setPref('widget_grid', {}).catch(() => {}); api.apply(); },
+      reset() { layout = {}; saved = {}; placedNow.clear(); savedAt = Math.round(board.getBoundingClientRect().width); setPref('widget_grid', {}).catch(() => {}); api.apply(); },
       layout: () => layout,
       persist() {
         const ids = widgets().map((e) => e.dataset.widget);
@@ -620,6 +632,7 @@ export async function homeView(root, rest, state) {
       move(el, e) {
         e.preventDefault();
         const id = el.dataset.widget, r0 = el.getBoundingClientRect(), grab = { x: e.clientX - r0.left, y: e.clientY - r0.top }, pid = e.pointerId;
+        placedNow.add(id);
         el.classList.add('dragging');
         let last = e;
         const follow = () => {
@@ -647,13 +660,14 @@ export async function homeView(root, rest, state) {
       resize(el, e) {
         e.preventDefault(); e.stopPropagation();
         const id = el.dataset.widget, r0 = el.getBoundingClientRect(), pid = e.pointerId;
+        placedNow.add(id);
         el.classList.add('resizing');
         const move = (ev) => {
           if (ev.pointerId !== pid) return;
           ev.preventDefault();
           const b = board.getBoundingClientRect(), m = G.metrics(b.width), c = layout[id];
           const w = Math.max(G.minCols(id, sizeOf(id), b.width), Math.min(G.COLS - c.x, Math.round((ev.clientX - r0.left + G.GAPX) / m.stepX)));
-          const h = Math.max(G.minRows(id, sizeOf(id)), G.rowsFor(ev.clientY - r0.top - (editExtra.get(id) || 0)));
+          const h = CONTENT_H.has(id) ? 0 : Math.max(G.minRows(id, sizeOf(id)), G.rowsFor(ev.clientY - r0.top - (editExtra.get(id) || 0)));
           layout[id] = { ...c, w, h, ...(h ? { hs: sizeOf(id) } : {}) };
           api.apply(id); api.guide(id);
         };
@@ -670,8 +684,10 @@ export async function homeView(root, rest, state) {
         const id = el.dataset.widget, c = layout[id];
         if (!c || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return false;
         e.preventDefault();
+        placedNow.add(id);
         const dx = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0, dy = e.key === 'ArrowDown' ? 4 : e.key === 'ArrowUp' ? -4 : 0;
-        if (e.altKey) {
+        if (e.altKey && CONTENT_H.has(id)) layout[id] = { ...c, w: Math.max(G.minCols(id, sizeOf(id), board.getBoundingClientRect().width), Math.min(G.COLS - c.x, c.w + dx)), h: 0 };
+        else if (e.altKey) {
           const rows = c.h || G.rowsFor(el.getBoundingClientRect().height);
           layout[id] = { ...c, w: Math.max(G.minCols(id, sizeOf(id), board.getBoundingClientRect().width), Math.min(G.COLS - c.x, c.w + dx)), h: dy ? Math.max(G.minRows(id, sizeOf(id)), rows + dy) : c.h, ...(dy ? { hs: sizeOf(id) } : {}) };
         } else layout[id] = { ...c, x: Math.max(0, Math.min(G.COLS - c.w, c.x + dx)), y: Math.max(0, c.y + dy) };
@@ -720,22 +736,24 @@ export async function homeView(root, rest, state) {
     h('button', { type: 'button', class: 'btn quiet small home-tidy', title: 'Pack everything neatly, in the same order', onclick: () => grid.tidy() }, 'Tidy up'),
     h('button', { type: 'button', class: 'linkish small home-reset', onclick: () => grid.reset() }, 'Reset layout'));
   const SHOW = { next: () => { showNext(data && data.today); nextSec.hidden = nextUp.hidden; }, weather: () => showWeather(), messages: () => showMessages(), coming: () => showComing(),
-    lights: () => showLights(), lists: () => showLists(), calendar: () => {}, month: () => month.show(state && state.me && state.me.username) };
+    lights: () => showLights(), lists: () => showLists(), calendar: () => {}, month: () => month.show(state && state.me && state.me.username), ask: () => {} };
   // Drawn again from what is already here, when its size changes: nothing is asked again.
   const REDRAW = { next: () => { showNext(data && data.today); nextSec.hidden = nextUp.hidden; }, weather: () => weatherData && drawWeather(weatherData), calendar: () => data && showToday(data.today),
     messages: () => drawMessages(), coming: () => comingData && drawComing(comingData), lights: () => lightsData && drawLights(lightsData),
     lists: () => listsData && drawListsData(listsData),
-    month: () => month.redraw() };
+    month: () => month.redraw(), ask: () => {} };
   const markSize = (id) => { const el = SECS[id]; if (el) { el.classList.toggle('size-compact', compactOf(id)); el.classList.toggle('size-full', !compactOf(id)); } };
 
   function applyWidgets() {
     const order = chosen();
     for (const [id, w] of Object.entries(BANDS)) w.el.hidden = !order.includes(id);        // the sign: on or off
-    for (const id of order) if (SECS[id]) board.append(SECS[id]);          // in your order
+    // In your order, then the ones not on Home, kept out of sight after the rest. Only what is out of place is moved: a
+    // moved element loses its focus (Ask's box while you type, when Home is drawn again every minute).
+    const want = [...order.filter((id) => SECS[id]), ...Object.keys(SECS).filter((id) => !order.includes(id))].map((id) => SECS[id]);
+    want.forEach((el, i) => { if (board.children[i] !== el) board.insertBefore(el, board.children[i] || null); });
     for (const [id, el] of Object.entries(SECS)) {
       markSize(id);
       el.classList.toggle('off', !order.includes(id));
-      if (!order.includes(id)) board.append(el);                           // kept, out of sight, after the rest
     }
     drawTray();
   }
@@ -792,6 +810,7 @@ export async function homeView(root, rest, state) {
   // is then as tall as its new content (Greg, 29 Nov: Next turned Compact kept Full's height, a gap under it), and as
   // wide as the new size's minimum if it was narrower.
   function sizeSwitch(id) {
+    if (ONE_SIZE.has(id)) return null;                 // one size only (Ask)
     const now = sizeOf(id);
     return h('div', { class: 'widget-size', role: 'group', 'aria-label': `${WIDGETS[id]} size` }, ...SIZES.map(([k, label]) => h('button', {
       type: 'button', class: k === now ? 'on' : '', 'aria-pressed': String(k === now), onclick: () => {
@@ -894,11 +913,20 @@ export async function homeView(root, rest, state) {
     editBtn.setAttribute('aria-label', v ? 'Done arranging' : 'Edit Home'); editBtn.title = v ? 'Done' : 'Arrange Home';
     editBtn.classList.toggle('done', v);
     editFoot.hidden = v;
-    askForm.classList.toggle('editing', v);
+    askForm.inert = v;                                  // the Ask box is a preview while arranging: nothing to type in or press
     if (!v) for (const el of board.querySelectorAll('.home-places-edit')) el.remove();
     const before = v && grid.on() ? grid.contentHeights() : null;
     decorate(); drawTray(); drawPhoneSeg();
     if (grid.on()) grid.editing(before);
+    // Done (Greg, 2 Dec: "when people click done the homepage fills upwards"): the edit bars and the Add row gone, Home
+    // packs up again and goes back to its top, smoothly (at once for someone who asked for less motion).
+    if (!v) { requestAnimationFrame(pack); toTop(); }
+  }
+  function toTop() {
+    const still = document.documentElement.dataset.anim === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior = still ? 'auto' : 'smooth';
+    for (let el = root.parentElement; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior });
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior });
   }
   // The calendar lines open the Calendar (Greg, 27 Nov). They are not links, so a long press on one still starts Edit;
   // while arranging, a tap does nothing.
@@ -913,7 +941,7 @@ export async function homeView(root, rest, state) {
   // A long press on a widget also starts Edit (as a phone's home screen does).
   let pressT = null;
   board.addEventListener('pointerdown', (e) => {
-    if (editing || e.pointerType === 'mouse' || e.target.closest('a, button, input')) return;
+    if (editing || e.pointerType === 'mouse' || e.target.closest('a, button, input, textarea')) return;
     const x = e.clientX, y = e.clientY;
     pressT = setTimeout(() => { navigator.vibrate?.(10); setEditing(true); }, 550);
     const cancel = (ev) => { if (!ev || ev.type !== 'pointermove' || Math.hypot(ev.clientX - x, ev.clientY - y) > 10) { clearTimeout(pressT); off(); } };
@@ -1087,10 +1115,8 @@ export async function homeView(root, rest, state) {
   const askForm = h('form', { class: 'home-ask', onsubmit: (e) => { e.preventDefault(); submitAsk(); } },
     h('label', { for: 'home-ask', class: 'sr' }, 'Ask your agent'), ask, voice.mic,
     h('button', { type: 'submit', class: 'btn ask-go', 'aria-label': 'Ask' }, h('span', { class: 'btn-words' }, 'Ask'), icon(ICONS.send)),
-    voice.bar, askNote,
-    // While arranging Home you are not asking anything (Greg, 23 Nov): the bar at the bottom of the screen is one big Done,
-    // always in view, instead of a button to scroll down to.
-    h('button', { type: 'button', class: 'ask-done', onclick: () => setEditing(false) }, 'Done'));
+    voice.bar, askNote);
+  askSec.append(askForm);
   ask.addEventListener('input', askGrow);
   const askDraft = keepDraft(ask, 'home-ask');                 // kept as it is typed (drafts.js), put back on the next Home
   // Shift+Enter or Alt+Enter: a new line (Greg, 2 Dec); Enter asks.
@@ -1100,11 +1126,10 @@ export async function homeView(root, rest, state) {
   root.replaceChildren(h('div', { class: 'page home' },
     h('header', { class: 'home-head' },
       h('div', { class: 'home-date-row' }, h('h1', { class: 'home-date' }, new Date().toLocaleDateString([], DAY)), bandSlot, phoneSeg, headTools, editBtn), statusWords),
+    tray,                                        // the widgets to add, at the top while arranging (Greg, 2 Dec), above the widgets
     waitingSec,
     board,
-    editFoot,
-    tray,
-    askForm));                                   // the Ask box stays at the bottom (Greg, 21 Nov)
+    editFoot));
   addKinds((peek('/api/v2/widgets') || {}).v?.widgets);     // known from last time: in place at once
   applyWidgets();
   swr('/api/v2/widgets', 5 * MIN, (d) => {

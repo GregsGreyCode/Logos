@@ -712,8 +712,7 @@ dialog.appearance .label { margin: 16px 0 8px; }
 @media (min-width: 1100px) {
   .home { max-width: 1240px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 48px;
     row-gap: 22px; align-content: start; align-items: start; grid-auto-flow: row dense; }
-  .home > header, .home > .hud-strip, .home > .home-ask { grid-column: 1 / -1; }
-  .home > .home-ask { max-width: none; }          /* as wide as the widgets above it (Greg, 23 Nov: it stopped short) */
+  .home > header, .home > .hud-strip { grid-column: 1 / -1; }
   .home > section[aria-label="Waiting on you"], .home > section[aria-label="Today"] { grid-column: 1; }
   .home > section[aria-label="What happened"] { grid-column: 2; grid-row: span 2; }
 }
@@ -1691,7 +1690,6 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
   .title-centred .topbar-sep { display: none; }
   .title-centred .screen-name { color: var(--ink); font: 600 17px/1.2 var(--font-display); }
   .home { display: flex; flex-direction: column; padding-bottom: 6px; min-height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 6px); }
-  .home > .home-ask { margin-top: auto; position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--below-visible, 0px)); padding: 10px 0; background: var(--ground); z-index: 5; }
   .hud-cell { padding: 10px 12px; }
   .hud-cell strong { font-size: 20px; }
 }
@@ -1839,8 +1837,6 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
   .home > .home-head:has(> .home-status[hidden]) { display: none; }
   .home-day .home-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 0; align-items: baseline; padding: 7px 0; }
   .home-day .home-title { flex-basis: auto; }
-  .home > .home-ask::before { content: ''; position: absolute; left: 0; right: 0; top: -18px; height: 18px; pointer-events: none;
-    background: linear-gradient(to bottom, transparent, var(--ground)); }
 }
 .home-day .home-time { color: var(--accent-text); }
 .home-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -2373,6 +2369,12 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 }
 /* While arranging on a wide screen, the title band (with Done) stays at the top as you scroll. */
 @media (min-width: 600px) { .home > .home-head:has(.home-edit-link.done) { position: sticky; top: 0; z-index: 6; background: var(--ground); } }
+/* On a phone too (Greg, 2 Dec: Done at the top, the bottom Done gone): under the top bar, so Done is always in reach. */
+@media (max-width: 599px) {
+  .home > .home-head:has(.home-edit-link.done) { position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top) + 1px); z-index: 6; background: var(--ground);
+    padding-block: 8px; box-shadow: 0 0 0 12px var(--ground); clip-path: inset(0 -12px -12px -12px); }
+  .home > .home-head:has(.home-edit-link.done) .home-date-row { margin: 0; }
+}
 /* On a touch screen (Greg, 23 Nov): no text getting selected or copied by a press: the app is tapped, held
    and dragged, not read like a page. What you type, and a brain page you read, can still be selected; a
    chat message has its own Copy (press and hold). */
@@ -2491,6 +2493,8 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   .home-widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; grid-auto-rows: 4px; row-gap: 0; align-items: start; }
   .home-widgets > .home-widget { align-self: start; }
 }
+/* Ask (2 Dec) across both columns where the widgets are packed in two (an unfolded foldable): as wide as the Ask bar was. */
+.home-widgets:not(.free) > .home-ask-sec { grid-column: 1 / -1; }
 /* The phone's agent switcher, on the agent's name in its bar. */
 .agent-bar-who { position: relative; flex: 1; min-width: 0; display: flex; }
 .agent-bar-switch { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px 0 6px; border: 0; border-radius: 999px;
@@ -2835,11 +2839,8 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .home-lists-note { margin: 6px 0 0; }
 .home-lists-note:empty { display: none; }
 
-/* Arranging Home: the bar at the bottom is one big Done (Greg, 23 Nov), always in view; the pencil's own Done is only for a wide screen. */
-.home-ask .ask-done { display: none; }
-.home-ask.editing > :not(.ask-done) { display: none !important; }
-.home-ask.editing .ask-done { display: block; flex: 1 0 100%; min-height: 52px; border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-ink);
-  font: 600 17px var(--font-body); cursor: pointer; box-shadow: 0 6px 18px rgb(0 0 0 / .3); }
+/* Ask, a widget (2 Dec): the box fills the widget's width. */
+.home-ask-sec > .home-ask { width: 100%; }
 
 /* The Las Vegas sign (Greg, 23 Nov): text scrolling across the top of Home, between the date and the pencil. Wide screens only. */
 .home-band { display: none; }

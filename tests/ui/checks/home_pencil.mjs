@@ -23,24 +23,38 @@ for (const [w, hgt, mob, name] of [[390, 844, true, 'phone'], [412, 915, true, '
     const first = await page.$$eval('.home-widgets > .home-widget', (els) => Math.min(...els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().top)));
     ok(first < 90, `${name}: the widgets start at the top, no empty row for Edit above them (${Math.round(first)})`);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(300);
-    const f = await foot.boundingBox(), ask = await page.locator('.home-ask').boundingBox();
+    // Ask is a widget now (2 Dec), the last one by default: Edit Home is under it
+    const f = await foot.boundingBox(), ask = await page.locator('.home-widget[data-widget="ask"]').boundingBox();
     const last = await page.$$eval('.home-widgets > .home-widget', (els) => Math.max(...els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().bottom)));
-    ok(f && Math.abs(f.x + f.width / 2 - w / 2) <= 3 && f.y >= last - 1 && f.y + f.height <= ask.y + 1 && f.height >= 36,
-      `${name}: centred under the last widget, above the Ask box, big enough to tap (${Math.round(f.x + f.width / 2)} of ${w})`);
+    ok(f && Math.abs(f.x + f.width / 2 - w / 2) <= 3 && f.y >= last - 1 && f.y >= ask.y + ask.height - 1 && f.height >= 36,
+      `${name}: centred under the last widget (Ask), big enough to tap (${Math.round(f.x + f.width / 2)} of ${w})`);
     await page.screenshot({ path: `${process.argv[2]}/pencil-${name}.png` });
     await foot.click(); await page.waitForTimeout(500);
     ok(await page.locator('.home-widgets.editing').count() === 1 && !(await foot.isVisible()), `${name}: it starts arranging, and goes while you do`);
+    // Done only at the top (Greg, 2 Dec: "the done button to the top"), in reach without scrolling back up: Edit Home was
+    // pressed at the foot of Home, and Done is still in view
+    const d0 = await btn.boundingBox();
+    ok((await btn.innerText()) === 'Done' && await btn.isVisible() && d0.y >= 50 && d0.y + d0.height <= 200, `${name}: Done at the top, in view from the foot of Home (${Math.round(d0.y)})`);
+    ok(await page.locator('.home-done-bar, .ask-done').count() === 0, `${name}: no Done bar at the bottom any more`);
+    ok(await page.$eval('form.home-ask', (f) => f.inert), `${name}: while arranging, the Ask widget is only a preview (nothing to type in)`);
     await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(200);
     const d = await btn.boundingBox();
-    ok((await btn.innerText()) === 'Done' && await btn.isVisible() && d.y < 150, `${name}: Done at the top while arranging`);
-    const done = page.locator('.home-ask .ask-done');
-    const bd = await done.boundingBox();
-    ok(await done.isVisible() && bd.y + bd.height <= hgt && bd.y > hgt * 0.6 && bd.width > w - 60, `${name}: the bar at the bottom is one big Done (${Math.round(bd.y)} of ${hgt})`);
-    ok(!(await page.locator('.home-ask textarea').isVisible()), `${name}: while arranging, the ask box is out of the way`);
+    ok(d.y < 150, `${name}: Done at the top while arranging`);
+    // The Add row at the top, under the header, above the widgets (Greg, 2 Dec)
+    const tray = await page.locator('.home-tray').boundingBox();
+    const firstW = await page.$$eval('.home-widgets > .home-widget', (els) => Math.min(...els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().top)));
+    ok(await page.locator('.home-tray').isVisible() && tray.y > d.y && tray.y + tray.height <= firstW + 1 && tray.y < hgt / 3, `${name}: the Add row at the top, above the widgets (${Math.round(tray.y)})`);
     await page.screenshot({ path: `${process.argv[2]}/pencil-${name}-done.png` });
-    await done.click(); await page.waitForTimeout(300);
+    // Done from further down: Home packs up and goes back to its top
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(300);
+    await btn.click(); await page.waitForTimeout(1200);
     ok(await page.locator('.home-widgets.editing').count() === 0 && await page.locator('.home-ask textarea').isVisible() && await foot.isVisible() && !(await btn.isVisible()),
-      `${name}: the bottom Done ends it; the ask box and Edit Home are back`);
+      `${name}: Done ends it; the ask box and Edit Home are back`);
+    ok(await page.evaluate(() => window.scrollY) === 0, `${name}: and Home is back at its top (${await page.evaluate(() => window.scrollY)})`);
+    const gaps = await page.$$eval('.home-widgets > .home-widget', (els) => { const v = els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+      return Math.max(0, ...v.slice(1).map((r, i) => r.top - v[i].bottom)); });
+    ok(gaps <= 30 && !(await page.locator('.home-tray').isVisible()), `${name}: packed up, nothing left where the edit things were (largest gap ${Math.round(gaps)})`);
+    ok(!(await page.$eval('form.home-ask', (f) => f.inert)), `${name}: the Ask box can be typed in again`);
     ok(errs.length === 0, `${name}: no page errors ${errs.join('|')}`);
     await page.close();
     continue;
@@ -72,26 +86,20 @@ for (const [w, hgt, mob, name] of [[390, 844, true, 'phone'], [412, 915, true, '
       `${name}: Tidy up and Reset layout beside Done, in the band`);
     ok(await page.locator('.home-tray .home-tidy').count() === 0, `${name}: and no longer in the Add tray`);
   } else ok(!(await tidy.isVisible()) && !(await reset.isVisible()), `${name}: no Tidy up or Reset layout without the desktop grid`);
-  if (mob) {
-    // The bar at the bottom of the screen is one big Done too, always in view (Greg, 23 Nov)
-    const done = page.locator('.home-ask .ask-done');
-    const bd = await done.boundingBox();
-    ok(await done.isVisible() && bd.y + bd.height <= hgt && bd.y > hgt * 0.6 && bd.width > w - 60, `${name}: the bar at the bottom is one big Done (${Math.round(bd.y)} of ${hgt})`);
-    ok(!(await page.locator('.home-ask textarea').isVisible()), `${name}: while arranging, the ask box is out of the way`);
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(300);
-    ok(await done.isVisible() && (await done.boundingBox()).y + bd.height <= hgt, `${name}: and still in view at the bottom of the page`);
-    await page.screenshot({ path: `${process.argv[2]}/pencil-${name}-done-bottom.png` });
-    await done.click(); await page.waitForTimeout(300);
-    ok(await page.locator('.home-widgets.editing').count() === 0 && await page.locator('.home-ask textarea').isVisible(), `${name}: the bottom Done ends it, and the ask box is back`);
-    await page.evaluate(() => window.scrollTo(0, 0)); await btn.click(); await page.waitForTimeout(300);
-  } else {
+  {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(300);
     const s = await btn.boundingBox();
     ok(s && s.y >= 0 && s.y + s.height <= hgt, `${name}: Done stays in view as you scroll (${Math.round(s.y)})`);
     await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(200);
   }
+  // The Add row at the top, under the title band, above the widgets (Greg, 2 Dec); no Done bar at the bottom
+  const tray = await page.locator('.home-tray').boundingBox();
+  ok(await page.locator('.home-tray').isVisible() && tray.y >= d.y + d.height - 1 && tray.y + tray.height <= firstWidget + 70, `${name}: the Add row at the top, above the widgets (${Math.round(tray.y)})`);
+  ok(await page.locator('.home-done-bar, .ask-done').count() === 0, `${name}: Done only at the top`);
   await page.screenshot({ path: `${process.argv[2]}/pencil-${name}-done.png` });
-  await btn.click(); await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(300);
+  await btn.click(); await page.waitForTimeout(1200);
+  ok(await page.evaluate(() => window.scrollY) === 0, `${name}: Done goes back to the top of Home (${await page.evaluate(() => window.scrollY)})`);
   ok(await page.locator('.home-widgets.editing').count() === 0 && /Edit/.test(await btn.innerText()), `${name}: Done ends it, and Edit is back`);
   ok(errs.length === 0, `${name}: no page errors ${errs.join('|')}`);
   await page.close();

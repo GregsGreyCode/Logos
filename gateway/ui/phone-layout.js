@@ -7,7 +7,10 @@ import { getPref, setPref } from './prefs.js';
 
 export const PHONE_MAX = 1099;              // px: below the desktop grid
 // Everyone starts with Greg's own arrangement (23 Nov), then moves things as they like.
-export const DEFAULT_WIDGETS = ['weather', 'calendar', 'messages', 'next', 'lists', 'lights', 'coming'];
+// Ask (Greg, 2 Dec: "the ask the agent bar should just be a widget") last, where the fixed Ask bar used to be.
+export const DEFAULT_WIDGETS = ['weather', 'calendar', 'messages', 'next', 'lists', 'lights', 'coming', 'ask'];
+// Widgets that come in one size only: no Compact/Full switch (Ask's box is the same whatever the size).
+export const ONE_SIZE = new Set(['ask']);
 
 // Its own unless chosen otherwise (Greg, 2 Dec: "make sure both are unique as default"): a change on one never moves the other.
 export const phoneMode = () => (getPref('phone_layout', 'own') === 'same' ? 'same' : 'own');
@@ -22,7 +25,26 @@ export function desktopOrder() {
 }
 export function desktopSize(id) {
   const v = (getPref('widget_sizes', {}) || {})[id];
+  if (ONE_SIZE.has(id)) return 'full';
   return v === 'compact' || v === 'full' ? v : id === 'lists' ? 'compact' : 'full';
+}
+// Ask became a widget (2 Dec). A list chosen before then gets it once, at its end (the desktop's and a phone's own), where
+// the fixed Ask bar was; the "widgets_ask" pref says it was done, so taking Ask off later keeps it off. Resolves to whether
+// anything was added (Home then places it full width at the bottom).
+export async function addAskOnce() {
+  if (getPref('widgets_ask', false)) return false;
+  let added = false;
+  const w = getPref('widgets', null);
+  const jobs = [];
+  if (Array.isArray(w) && !w.includes('ask')) {
+    jobs.push(setPref('widgets', [...desktopOrder(), 'ask']), setPref('widgets_v2', true));
+    added = true;
+  }
+  const own = ownList();
+  if (own && !own.some((i) => i.id === 'ask')) { jobs.push(saveOwn([...own, { id: 'ask', size: 'full' }])); added = true; }
+  jobs.push(setPref('widgets_ask', true));
+  await Promise.all(jobs).catch(() => {});
+  return added;
 }
 // What a phone shows with the same layout as the desktop.
 export const clonedList = () => desktopOrder().map((id) => ({ id, size: desktopSize(id) }));
@@ -30,7 +52,8 @@ export const clonedList = () => desktopOrder().map((id) => ({ id, size: desktopS
 // The phone's own list, or null if it never had one.
 export function ownList() {
   const l = getPref('widget_phone', null);
-  return Array.isArray(l) ? l.filter((i) => i && typeof i.id === 'string' && (i.size === 'compact' || i.size === 'full')) : null;
+  return Array.isArray(l) ? l.filter((i) => i && typeof i.id === 'string' && (i.size === 'compact' || i.size === 'full'))
+    .map((i) => (ONE_SIZE.has(i.id) ? { id: i.id, size: 'full' } : i)) : null;
 }
 // What the phone shows with its own layout: its list, or, before it has one, the desktop's as it is now.
 export const phoneList = () => ownList() || clonedList();
@@ -39,6 +62,7 @@ export const saveOwn = (list) => setPref('widget_phone', list.map(({ id, size })
 // Switch. The first time to Its own, the phone's list starts as a copy of what it shows now. In use at once (both prefs are
 // set before anything is sent); resolves to whether it was kept.
 export function setPhoneMode(mode) {
+  addAskOnce();                 // a copy of a list from before Ask was a widget has it too (Settings › Home, before Home is opened)
   const copy = mode === 'own' && !ownList() ? saveOwn(clonedList()) : Promise.resolve(true);
   const set = setPref('phone_layout', mode === 'own' ? 'own' : 'same');
   return Promise.all([copy, set]).then((r) => r.every(Boolean));

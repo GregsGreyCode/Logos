@@ -19,7 +19,9 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}#/home`); await page.waitForTimeout(2500);
 const spill = () => page.$eval('.home-widget[data-widget="lights"]', (e) => ({ over: e.scrollHeight - e.clientHeight, h: Math.round(e.getBoundingClientRect().height) }));
 const done = await spill();
-const boxes = () => page.$$eval('.home-widgets.free > .home-widget', (els) => els.filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return `${e.dataset.widget} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)}`; }));
+// Where each is on the board: in Edit the Add row sits above the board (Greg, 2 Dec), moving the whole board down, not any widget on it
+const boxes = () => page.$$eval('.home-widgets.free > .home-widget', (els) => { const b = document.querySelector('.home-widgets').getBoundingClientRect();
+  return els.filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return `${e.dataset.widget} ${Math.round(r.x - b.x)},${Math.round(r.y - b.y)} ${Math.round(r.width)}×${Math.round(r.height)}`; }); });
 const doneBoxes = await boxes();
 // (the fake server has more rooms than one row: some scroll at this height whatever happens; Edit must not add to it)
 await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(600);

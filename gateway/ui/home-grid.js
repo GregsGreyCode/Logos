@@ -35,6 +35,7 @@ export const MIN = {
   cameras: { compact: [420, 160], full: [420, 160] },       // a snapshot with its label, two side by side
   agents: { compact: [180, 184], full: [200, 224] },        // two agents and how they are doing today
   timers: { compact: [260, 150], full: [300, 190] },        // one timer with its buttons, and the quick ones under it
+  ask: { compact: [300, 48], full: [300, 48] },            // one size: the box, the microphone and Ask; narrower squeezes "Ask <agent>…" in the box (2 Dec)
 };
 // MIN_TABLE_END
 const MIN_ANY = { compact: [200, 96], full: [240, 96] };         // a widget not measured yet
@@ -68,7 +69,7 @@ const gravity = (fixed, order) => {
 };
 const byPlace = (a, b) => a.y - b.y || a.x - b.x;
 
-// items: [{id, x, y, w, h}] (x null: no place yet; h in rows, already measured for an "auto" widget). movingId: the one
+// items: [{id, x, y, w, h, bottom}] (x null: no place yet; bottom: then below everything, not in the highest free spot; h in rows, already measured for an "auto" widget). movingId: the one
 // being dragged or resized keeps its place and the others make room, then everything packs up. Returns the same items
 // with places that do not overlap, in the same order.
 export function compact(items, movingId = null) {
@@ -80,9 +81,14 @@ export function compact(items, movingId = null) {
     step = [mover, ...others];
   }
   let done = gravity([], [...step].sort(byPlace));
-  for (const it of items.filter((i) => i.x === null || i.x === undefined)) {
+  const unplaced = items.filter((i) => i.x === null || i.x === undefined);
+  for (const it of unplaced.filter((i) => !i.bottom)) {
     const spot = autoPlace(done, it);
     done.push({ ...it, ...spot });
+  }
+  // One that belongs at the bottom (Ask, 2 Dec: where the fixed Ask bar was): from the left, below everything.
+  for (const it of unplaced.filter((i) => i.bottom)) {
+    done.push({ ...it, x: 0, y: Math.max(0, ...done.map((p) => p.y + p.h)) });
   }
   const byId = new Map(done.map((i) => [i.id, i]));
   return items.map((i) => byId.get(i.id));

@@ -44,6 +44,9 @@ for (const size of ['compact', 'full']) {
       const box = msgs.querySelector('.home-msgs'), compact = msgs.classList.contains('size-compact');
       box.innerHTML = ['Household agent', "Greg's agent"].map((t) => `<a class="home-msg" href="#"><span class="home-msg-head"><strong>${t}</strong><span class="when">10 min</span></span>${compact ? '' : '<span class="home-msg-text">The bins go out tonight, recycling this week.</span>'}</a>`).join('');
     }
+    // Ask as it is for an agent with voice (the stand-in's has none): the microphone beside the box, its widest.
+    const mic = document.querySelector('[data-widget="ask"] .mic-btn');
+    if (mic) mic.hidden = false;
     const host = document.createElement('div');
     host.style.cssText = 'position:absolute;left:0;top:0;z-index:99;background:var(--ground)';
     document.querySelector('.home').append(host);
@@ -68,6 +71,13 @@ for (const size of ['compact', 'full']) {
           const cs = getComputedStyle(d);
           if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis') && d.scrollWidth > d.clientWidth + 1 && d.textContent.trim())
             bad.set(`c${i}`, `cut: ${d.className || d.tagName} "${d.textContent.trim().slice(0, 24)}" ${d.scrollWidth}>${d.clientWidth}`);
+          // A box to type in (Ask's) is squeezed when its placeholder no longer fits on its one line
+          if (d.matches('textarea[placeholder], input[placeholder]')) {
+            const ctx = (problems.ctx ||= document.createElement('canvas').getContext('2d'));
+            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            const need = ctx.measureText(d.placeholder).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+            if (d.clientWidth + 1 < need) bad.set(`p${i}`, `squeezed: ${d.tagName} "${d.placeholder}" ${Math.ceil(need)}>${d.clientWidth}`);
+          }
         });
         return bad;
       };

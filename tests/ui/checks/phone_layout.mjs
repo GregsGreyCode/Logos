@@ -126,12 +126,13 @@ ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent()
   const p2 = await c2.newPage(); p2.on('pageerror', (e) => errs.push(e.message));
   await p2.goto(`${BASE}#/home`); await p2.waitForTimeout(2500);
   const before = await p2.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
+  const desk2 = JSON.stringify([st2.widgets, st2.widget_sizes]);      // as opened (Ask added to the list once, 2 Dec)
   await p2.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await p2.waitForTimeout(500);
   await p2.locator(`.home-widget[data-widget="${before[0]}"] .widget-step`).nth(1).click(); await p2.waitForTimeout(600);
   const mineNow = (st2.widget_phone || []).map((i) => i.id);
   ok(st2.phone_layout === 'own' && mineNow[1] === before[0] && mineNow[0] === before[1],
     `moved on a phone showing the desktop's layout: the phone has its own, with the move (${mineNow.join(' ')})`);
-  ok(!('widgets' in st2) && !('widget_sizes' in st2), 'and the desktop layout is not touched');
+  ok(JSON.stringify([st2.widgets, st2.widget_sizes]) === desk2 && !('widget_sizes' in st2), 'and the desktop layout is not touched');
   ok(/its own layout/.test(await p2.locator('.home-phone-note').innerText()) && await p2.$eval('.home-phone-mode', (g) => g.querySelector('button[aria-pressed="true"]')?.dataset.mode) === 'own',
     'the edit bar says so, Its own on');
   await c2.close();

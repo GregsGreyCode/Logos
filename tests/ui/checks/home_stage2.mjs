@@ -72,7 +72,8 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // ── (1) every widget has Compact / Full ──
   await edit(page);
   const bars = await page.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => [e.dataset.widget, !!e.querySelector(':scope > .widget-bar .widget-size')]));
-  ok(bars.length >= 7 && bars.every(([, has]) => has), `${n}: every widget has Compact / Full in Edit (${bars.filter(([, x]) => !x).map(([id]) => id).join(', ') || 'all'})`);
+  // Ask (2 Dec) comes in one size only: no switch
+  ok(bars.length >= 7 && bars.every(([id, has]) => has === (id !== 'ask')), `${n}: every widget has Compact / Full in Edit, Ask (one size) none (${bars.filter(([id, x]) => x !== (id !== 'ask')).map(([id]) => id).join(', ') || 'all'})`);
   // Set up… on every widget that has something to set up, in the grid as well as across the top (Greg, 2 Dec: "some
   // widgets you can set up in the edit some you can't")
   const kinds = await page.evaluate(async () => (await (await fetch('/api/v2/widgets')).json()).widgets || []);
@@ -185,7 +186,8 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     await page.getByRole('button', { name: 'Tidy up' }).click(); await page.waitForTimeout(700);
     const lay = st.prefs.widget_grid;
     const order1 = G.readingOrder(lay, Object.keys(lay));
-    ok(order1.join() === order0.join(), `${n}: Tidy up keeps the order (${order1.join(', ')})`);
+    // Ask, added to this older list (2 Dec) with no place of its own, was at the bottom: it stays last
+    ok(order1.filter((id) => id !== 'ask').join() === order0.join() && order1.at(-1) === 'ask', `${n}: Tidy up keeps the order (${order1.join(', ')})`);
     const rs = await rects(page);
     ok(clear(rs), `${n}: nothing overlaps after Tidy up`);
     const track = G.defaultWidth(1440), edges = new Set(Object.values(lay).flatMap((c) => [c.x, c.x + c.w]));

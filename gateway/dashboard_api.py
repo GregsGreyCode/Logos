@@ -135,6 +135,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "motion": ("full", "calm", "still"), "names": ("hover", "always"),
          # Home's widgets were rearranged once the calendar became one (22 Nov): an older choice gets it added
          "widgets_v2": (True, False),
+         # Ask became a widget (2 Dec): an older choice gets it once, at its end
+         "widgets_ask": (True, False),
          # Animations of the screens (slides, swipes, fades, loading), apart from the agents' movement (motion)
          "animations": ("on", "off"),
          # What a phone alert shows (Greg, 23 Nov): who wrote it, or nothing but "Logos · New message"
@@ -152,7 +154,8 @@ _CAL_KEY = re.compile(r"^[a-z0-9_-]{1,40}$")
 
 
 # Home's widgets, each person's own choice (Greg, 22 Nov); the calendar is always there.
-WIDGETS = ("next", "calendar", "messages", "lists", "lights", "weather", "coming", "month")
+# Ask (2 Dec): the box that asks your agent, a widget like the others.
+WIDGETS = ("next", "calendar", "messages", "lists", "lights", "weather", "coming", "month", "ask")
 # Every widget comes in two sizes, each person's own choice in Edit (Greg, 23 Nov: his To-do compact, Béré's full;
 # 24 Nov: "every widget gets a Compact and a Full version"). Each widget decides what Compact leaves out.
 SIZE_NAMES = ("compact", "full")

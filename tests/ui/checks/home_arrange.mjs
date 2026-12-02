@@ -9,6 +9,7 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push((e.stack || e.message).split('\n').slice(0, 2).join(' < ')));
   const puts = []; page.on('request', (r) => { if (r.method() === 'PUT') puts.push(r.postData()); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(2200);
+  puts.length = 0;            // what is saved by arranging only (not the one-time Ask added to the list, 2 Dec)
   const order = () => page.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
   console.log(label, 'start order:', (await order()).join(','));
   if (mobile) {           // long press on a widget starts Edit
@@ -49,9 +50,8 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
   ok(!(await order()).includes('coming') && await page.locator('.home-add', { hasText: 'Coming up' }).count() === 1, `${label}: ✕ takes it off, Add offers it`);
   await page.locator('.home-add', { hasText: 'Coming up' }).click(); await page.waitForTimeout(400);
   ok((await order()).at(-1) === 'coming', `${label}: Add puts it back at the end`);
-  // Done: the bar at the bottom on a phone, the button in the title band on a wide screen
-  const bottom = page.locator('.home-ask .ask-done');
-  if (await bottom.isVisible()) await bottom.click(); else await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click();
+  // Done: at the top, in the title band (Greg, 2 Dec: no bottom Done any more)
+  await page.locator('.home-edit-link:visible').click();
   await page.waitForTimeout(200);
   ok(await page.locator('.home-widgets.editing').count() === 0 && await page.locator('.widget-bar').count() === 0, `${label}: Done leaves Edit`);
   await page.screenshot({ path: `${out}/e-${label}-done.png` });
