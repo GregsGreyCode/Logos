@@ -210,6 +210,10 @@ def _pref_ok(key: str, value: Any) -> bool:
     if key == "widget_grid_width":
         # The board width (px) the desktop layout was arranged at: Home re-tidies it for a different width (Greg, 30 Nov)
         return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20_000
+    if key == "widgets_offered":
+        # The household widgets already put on this person's Home once (offer_widgets): never again, even if taken off
+        from gateway.widgets import KINDS
+        return isinstance(value, list) and len(value) <= 60 and all(isinstance(w, str) and w in KINDS for w in value)
     if key == "widget_phone":
         # Home's own phone list (phone_layout "own"): [{id, size}] in its order, each widget once
         from gateway.widgets import KINDS
@@ -292,10 +296,53 @@ def version() -> dict:
     return _VERSION
 
 
+# Home's widgets for everyone (Greg, 2 Dec: "bere's account doesn't have the widgets we've built ... add the non admin
+# ones to all users"): Home's first look, before Edit, on the desktop and on a phone with its own layout.
+DEFAULT_HOME = ["weather", "calendar", "messages", "next", "lists", "lights", "coming"]   # phone-layout.js DEFAULT_WIDGETS
+
+
+def offer_widgets(user: Mapping[str, Any], prefs: Dict[str, Any], ready: List[str]) -> Optional[Dict[str, Any]]:
+    """The prefs with each household widget set up here (``ready``) and never given to this person put at the end of their
+    Home, once: one they take off stays off. Whoever manages Logos set them up and chose where they go, so for them they
+    only count as given. None when nothing changes."""
+    given = [w for w in prefs.get("widgets_offered") or [] if isinstance(w, str)]
+    new = [w for w in ready if w not in given]
+    if not new:
+        return None
+    out = {**prefs, "widgets_offered": (given + new)[-60:]}
+    if user.get("role") != "admin":
+        mine = list(prefs.get("widgets")) if isinstance(prefs.get("widgets"), list) else list(DEFAULT_HOME)
+        out["widgets"] = mine + [w for w in new if w not in mine]
+        phone = prefs.get("widget_phone")
+        if isinstance(phone, list):
+            have = {i.get("id") for i in phone if isinstance(i, dict)}
+            out["widget_phone"] = (phone + [{"id": w, "size": "full"} for w in new if w not in have])[:40]
+    return out
+
+
+def _offer_widgets_saved(app: Any, user: Mapping[str, Any], prefs: Dict[str, Any]) -> Dict[str, Any]:
+    """offer_widgets, kept with the person's login (seen_until and read_ids left as they are)."""
+    w = app.get("widgets")
+    if w is None:
+        return prefs
+    from gateway.widgets import household_ready
+    try:
+        changed = offer_widgets(user, prefs, household_ready(w.path))
+    except Exception:                                    # pragma: no cover - Home as it was, never an error
+        return prefs
+    if changed is None:
+        return prefs
+    raw = _raw_ui(str(user["id"]))
+    raw.update({k: changed[k] for k in ("widgets", "widget_phone", "widgets_offered") if k in changed})
+    auth_db.update_user_settings(str(user["id"]), ui_prefs=json.dumps(raw, sort_keys=True))
+    return changed
+
+
 async def handle_me(request: web.Request) -> web.Response:
     user = _user(request)
     look, prefs, colours = await asyncio.gather(asyncio.to_thread(look_of, user["id"]), asyncio.to_thread(prefs_of, user["id"]),
                                                 asyncio.to_thread(agent_colours))
+    prefs = await asyncio.to_thread(_offer_widgets_saved, request.app, user, prefs)
     matrix = await asyncio.to_thread(matrix_id_of, request, user["username"])
     admins = await asyncio.to_thread(_admin_names)
     return web.json_response({**user, "look": look, "prefs": prefs, "agent_colours": colours, "matrix_id": matrix,

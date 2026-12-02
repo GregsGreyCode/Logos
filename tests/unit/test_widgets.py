@@ -637,3 +637,39 @@ def test_a_saved_widget_place_may_say_which_size_its_height_was_stretched_at():
     assert d._pref_ok("widget_grid", {"agents": {"x": 0, "y": 0, "w": 4, "h": 30, "hs": "full"}})
     assert d._pref_ok("widget_grid", {"agents": {"x": 0, "y": 0, "w": 4, "h": 0}})
     assert not d._pref_ok("widget_grid", {"agents": {"x": 0, "y": 0, "w": 4, "h": 30, "hs": "huge"}})
+
+
+# ── the household widgets on everyone's Home (Greg, 2 Dec: "add the non admin ones to all users") ──────────────────
+
+def test_household_widgets_are_put_on_everyones_home_once():
+    from gateway.dashboard_api import offer_widgets, _pref_ok
+    alex = {"id": "2", "role": "user"}
+    out = offer_widgets(alex, {"widgets": ["weather", "lists"]}, ["marquee", "agents"])
+    assert out["widgets"] == ["weather", "lists", "marquee", "agents"] and out["widgets_offered"] == ["marquee", "agents"]
+    assert _pref_ok("widgets", out["widgets"]) and _pref_ok("widgets_offered", out["widgets_offered"])
+    # taken off later: never put back; a new one set up later still comes
+    later = offer_widgets(alex, {"widgets": ["weather", "lists", "agents"], "widgets_offered": out["widgets_offered"]},
+                          ["marquee", "agents", "bookmarks"])
+    assert later["widgets"] == ["weather", "lists", "agents", "bookmarks"]
+    assert offer_widgets(alex, {"widgets": ["weather"], "widgets_offered": ["marquee"]}, ["marquee"]) is None
+    # never arranged: Home's first look, then the widgets; a phone with its own list gets them too
+    fresh = offer_widgets(alex, {"widget_phone": [{"id": "weather", "size": "compact"}]}, ["marquee"])
+    assert fresh["widgets"][-1] == "marquee" and fresh["widgets"][0] == "weather"
+    assert fresh["widget_phone"] == [{"id": "weather", "size": "compact"}, {"id": "marquee", "size": "full"}]
+    assert _pref_ok("widget_phone", fresh["widget_phone"])
+
+
+def test_whoever_set_them_up_keeps_their_home_as_arranged():
+    from gateway.dashboard_api import offer_widgets
+    out = offer_widgets({"id": "1", "role": "admin"}, {"widgets": ["weather"]}, ["marquee"])
+    assert "widgets" not in out or out["widgets"] == ["weather"]
+    assert out["widgets_offered"] == ["marquee"]
+
+
+def test_household_ready_leaves_out_admin_only_and_not_set_up(tmp_path):
+    from gateway import widgets
+    p = tmp_path / "widgets.json"
+    widgets.save_all({widgets.KINDS["marquee"].conf_id: {"text": "x"}, widgets.KINDS["network"].conf_id: {"url": "x"}}, p)
+    ready = widgets.household_ready(p)
+    assert "marquee" in ready and "network" not in ready and "servers" not in ready
+    assert all(widgets.KINDS[k].who == "home" for k in ready)

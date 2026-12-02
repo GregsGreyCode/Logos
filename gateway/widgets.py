@@ -732,6 +732,12 @@ def problem_widgets(is_admin: bool, path: Optional[Path] = None) -> List[Tuple[s
     return out
 
 
+def household_ready(path: Optional[Path] = None) -> List[str]:
+    """The ids of the widgets for everyone ("home", not admin-only) that are set up here, in the KINDS order."""
+    conf = load_all(path)
+    return [kid for kid, k in KINDS.items() if k.who == "home" and (conf.get(k.conf_id) or needs_no_setup(k))]
+
+
 # ── setup, kept owner-only ───────────────────────────────────────────────────────────────────
 
 def needs_no_setup(kind: Kind) -> bool:
