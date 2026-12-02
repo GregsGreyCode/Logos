@@ -14,7 +14,7 @@ import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } 
 import { stepsView } from './chat.js';
 import { takeAskFull, takeDraft } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
-import { agentBar, mark } from './agents-void.js';
+import { agentBar, mark, viewPill } from './agents-void.js';
 import { getPref } from './prefs.js';
 import { keepDraft } from './drafts.js';
 import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
@@ -327,6 +327,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const tools = pillChats ? [muteSlot, sideBits.viewMenu, ...(sideBits.extraTools || [])]
     : [muteSlot, sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
   const beside = sideBits.openBeside || null;
+  // A thread (any conversation but the main one) has the main one's "Chat ▾" pill at the right end, after the bell, where
+  // it had a ≡ beside the title (Greg, 2 Dec: the bell and "a DIFFERENT hamburger-style menu button sit glued right after
+  // the title"). Chat in it does what ≡ did: shows or hides the Chats list. Wide screens only: a phone keeps its ☰ Chats chip.
+  const threadPill = threadId && !group && sideBits.chats ? viewPill(agent, 'chat', sideBits.chats) : null;
+  if (threadPill) threadPill.classList.add('wide-only');
   const headBar = threadId ? null : group
     ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside })
     : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, beside, chats: pillChats });
@@ -358,10 +363,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
 
   root.replaceChildren(
     h('section', { class: 'chat', 'aria-label': 'Conversation' },
-      h('header', { class: `chat-head${group ? ' group-head' : ''}${headBar ? ' with-bar' : ''}` },
+      h('header', { class: `chat-head${group ? ' group-head' : ''}${headBar ? ' with-bar' : ''}${threadId ? ' thread-head' : ''}` },
         // The one agent bar (UI review, 28 Nov); inside a thread, its title with a way back.
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, convTitle) : pageTitle,
-        ...(headBar ? [] : [muteSlot, sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null, ...(sideBits.extraTools || [])])),
+        ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
+          ...(sideBits.extraTools || []), threadPill])),
       group ? null : chipsRow, log, thinkingRow, note, modelLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
