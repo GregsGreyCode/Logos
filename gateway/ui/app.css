@@ -1437,7 +1437,13 @@ form.recording > :not(.rec-bar) { display: none !important; }
 @keyframes rec-blink { 50% { opacity: .35; } }
 .rec-time { flex: none; font: 600 var(--t-md) var(--font-body); font-variant-numeric: tabular-nums; color: var(--ink); }
 .rec-wave { flex: 1; min-width: 0; height: 32px; color: var(--danger, #e5484d); }          /* the live waveform (voice.js) */
-.rec-discard, .rec-done { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; border: 0; }
+.rec-discard, .rec-done, .rec-pause { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; border: 0; }
+.rec-pause { background: transparent; color: var(--ink); }
+.rec-pause:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.rec-pause svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rec-bar.paused .rec-dot { animation: none; opacity: .35; }       /* paused: the dot stops blinking, the time holds */
+.rec-bar.paused .rec-time::after { content: ' · paused'; font-weight: 400; color: var(--muted); }
+.rec-bar.paused .rec-wave { opacity: .45; }
 .rec-discard { background: transparent; color: var(--muted); }
 .rec-discard:hover { color: var(--danger, #e5484d); }
 .rec-done { background: var(--danger, #e5484d); color: #fff; }

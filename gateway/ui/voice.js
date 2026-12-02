@@ -71,9 +71,12 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
   const bar = h('div', { class: 'rec-bar', role: 'group', 'aria-label': 'Recording', hidden: true },
     h('button', { type: 'button', class: 'rec-discard', 'aria-label': 'Throw this recording away', title: 'Throw it away', onclick: () => discard() }, icon(ICONS.trash)),
     h('span', { class: 'rec-dot', 'aria-hidden': 'true' }), time, canvas,
+    // Pause and go on (Greg, 2 Dec): a recording can stop for a moment (a thought, a noise) and carry on as one message.
+    h('button', { type: 'button', class: 'rec-pause', 'aria-label': 'Pause the recording', title: 'Pause', 'aria-pressed': 'false', onclick: () => togglePause() }, icon(ICONS.pause)),
     h('button', { type: 'button', class: 'rec-done', 'aria-label': 'Finish and send the recording', title: 'Finish and send', onclick: () => finish() }, icon(ICONS.stop)));
   const mic = h('button', { type: 'button', class: 'mic-btn', 'aria-label': 'Record a voice message', title: 'Record a voice message', onclick: () => start() },
     icon(ICONS.mic));
+  const pauseBtn = bar.querySelector('.rec-pause');
   const setBusy = (v) => { busy = v; mic.disabled = v; onBusy(v); };
   const form = () => mic.closest('form');
 
@@ -109,6 +112,8 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
     let recorder;
     try { recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }); } catch (e) { recorder = new MediaRecorder(stream); }   // speech needs little: 30 minutes is about 7 MB
     const chunks = [], levels = [], started = Date.now();
+    let pausedFor = 0, pausedAt = 0;                 // time spent paused is not part of the recording's length
+    const elapsed = () => ((pausedAt || Date.now()) - started - pausedFor) / 1000;
     let discarded = false, lock = null, meter = null, ctx = null;
     recorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) chunks.push(e.data); });
     recorder.addEventListener('stop', () => {
@@ -118,7 +123,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
       if (lock) lock.release().catch(() => {});
       rec = null; bar.hidden = true; form()?.classList.remove('recording'); onRecording(false);
       if (discarded || destroyed) { if (!destroyed) say(''); return; }
-      const seconds = Math.round((Date.now() - started) / 100) / 10;
+      const seconds = Math.round(elapsed() * 10) / 10;
       if (!chunks.length || seconds < 0.8) { say('That was too short: tap the microphone, say it, then tap ■.'); return; }
       const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
       if (onAudio) { onAudio(blob, seconds); return; }
@@ -135,6 +140,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
       const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an);
       const buf = new Uint8Array(an.fftSize);
       meter = setInterval(() => {
+        if (pausedAt) return;                        // paused: the waveform waits too
         an.getByteTimeDomainData(buf);
         let sum = 0; for (const v of buf) sum += ((v - 128) / 128) ** 2;
         levels.push(Math.min(1, Math.sqrt(sum / buf.length) * 4));
@@ -142,17 +148,41 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
       }, 60);
     } catch (e) { drawWave([0.2]); /* no meter: a flat line, still recording */ }
     const tick = () => {
-      const s = Math.floor((Date.now() - started) / 1000);
+      const s = Math.floor(elapsed());
       time.textContent = clock(s);
       if (s >= maxSeconds) { if (!onAudio) say(`That is the ${Math.round(maxSeconds / 60)}-minute limit: sending what was recorded.`); finish(); }
     };
-    tick(); rec = { recorder, started, timer: setInterval(tick, 500), discard: () => { discarded = true; } };
+    tick();
+    rec = { recorder, started, elapsed, timer: setInterval(tick, 500), discard: () => { discarded = true; },
+      get paused() { return !!pausedAt; },
+      pause() { if (pausedAt || recorder.state !== 'recording') return; recorder.pause(); pausedAt = Date.now(); },
+      resume() { if (!pausedAt || recorder.state !== 'paused') return; recorder.resume(); pausedFor += Date.now() - pausedAt; pausedAt = 0; } };
+    drawPause();
   }
-  function finish() { if (rec && rec.recorder.state !== 'inactive') rec.recorder.stop(); }
+  function finish() {
+    if (!rec || rec.recorder.state === 'inactive') return;
+    if (rec.paused) rec.resume();                    // the length counts up to the pause, not the time sat paused
+    rec.recorder.stop();
+  }
+  function drawPause() {
+    const p = !!(rec && rec.paused);
+    bar.classList.toggle('paused', p);
+    pauseBtn.replaceChildren(icon(p ? ICONS.play : ICONS.pause));
+    pauseBtn.setAttribute('aria-label', p ? 'Carry on recording' : 'Pause the recording');
+    pauseBtn.title = p ? 'Carry on' : 'Pause';
+    pauseBtn.setAttribute('aria-pressed', String(p));
+    time.setAttribute('aria-label', p ? `Paused at ${time.textContent}` : '');
+    if (!p) time.removeAttribute('aria-label');
+  }
+  function togglePause() {
+    if (!rec) return;
+    if (rec.paused) rec.resume(); else rec.pause();
+    drawPause();
+  }
   // Throwing a recording away asks first once it is worth keeping (15 seconds or more).
   async function discard() {
     if (!rec) return;
-    if ((Date.now() - rec.started) / 1000 >= 15 && !await ask({ title: 'Throw this recording away?', text: `It is ${time.textContent} long, and cannot be brought back.`, yes: 'Throw it away', danger: true })) return;
+    if (rec.elapsed() >= 15 && !await ask({ title: 'Throw this recording away?', text: `It is ${time.textContent} long, and cannot be brought back.`, yes: 'Throw it away', danger: true })) return;
     if (!rec) return;
     rec.discard(); finish();
   }
