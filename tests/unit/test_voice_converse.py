@@ -342,3 +342,18 @@ def test_nothing_heard_ends_the_turn_and_a_follow_up_not_meant_for_it_is_not_ans
     status, out = _post(app, auth, {"text": "Hi, I'm on the telly", "device_id": "pe1"})
     assert status == 200 and out["speech"] == "" and out["continue"] is False
     assert "[not for me]" in vc.MAYBE_NOT_FOR_YOU
+
+
+def test_a_misheard_name_in_front_is_taken_off_too():
+    """Greg, 2 Dec: "turn on the kitchen" went to the model (off at the time) instead of being a quick command; the
+    wake word, heard as "Hi Home" / "Hey Holm" / "A home.", was left in front of it."""
+    from gateway.voice_converse import without_wake
+    home, finn = {"name": "household", "speaker_name": "Home"}, {"name": "alex", "speaker_name": "Finn"}
+    for said in ("Hey Home, turn on the kitchen.", "Hi Home, turn on the kitchen.", "Okay Home turn on the kitchen",
+                 "Hey Holm, turn on the kitchen.", "A home. Turn on the kitchen.", "Hey hum, turn on the kitchen."):
+        assert without_wake(said, "household", home).lower().rstrip(".") == "turn on the kitchen", said
+    assert without_wake("Hey fun, kitchen on", "alex", finn) == "kitchen on"
+    for said in ("Hey Mira, turn on the kitchen", "Hi Hannah, turn on the kitchen", "Hey, what's on today",
+                 "Hello there, turn on the kitchen"):
+        assert without_wake(said, "household", home) == said, said
+    assert without_wake("Hey Fred, kitchen on", "alex", finn) == "Hey Fred, kitchen on"

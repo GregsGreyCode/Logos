@@ -215,7 +215,33 @@ def without_wake(text: str, agent: str, definition: Mapping[str, Any]) -> str:
         cut = re.sub(rf"^\W*{words}\b[\s,.!?:;-]*", "", text, count=1, flags=re.I)
         if cut != text:
             return cut if cut.strip() else text
+    # The name misheard (Greg, 2 Dec: "turn on the kitchen" went to the model, which was off, and nothing happened):
+    # speech-to-text writes the wake word as it hears it ("Hi Home", "Okay Home", "Hey Holm", "A home.", "Hey hum"),
+    # and what is left in front stops a quick command being recognised. A greeting and a word that sounds like one of
+    # the agent's names, at the very start, are taken off too.
+    m = _GREETING_NAME.match(text)
+    if m and any(_sounds_like(m.group("name"), p.split()[-1]) for p in phrases):
+        cut = text[m.end():]
+        return cut if cut.strip() else text
     return text
+
+
+_GREETING_NAME = re.compile(r"^\W*(?:hey|hay|hi|hiya|hello|ok|okay|oi|a|eh)\W+(?P<name>[^\W\d_]+)[\s,.!?:;-]+", re.I)
+
+
+def _sounds_like(heard: str, name: str) -> bool:
+    """A misheard name: the same first letter, and at most two letters different for a short name ("Holm", "hum" for
+    Home), one in three for a longer one."""
+    a, b = heard.casefold(), name.casefold()
+    if not a or not b or a[0] != b[0] or abs(len(a) - len(b)) > 2:
+        return False
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1] <= (2 if len(b) <= 5 else len(b) // 3)
 
 
 def expects_reply(text: str) -> bool:
@@ -550,6 +576,10 @@ async def handle_converse(request: "Any") -> "Any":
         learned("ok", quick.reply, quick.intent)
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": False})
+    # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
+    if fast_home.homeish(text):
+        logger.info("voice: not a quick command though it sounded like one (%s, %s words, name %s)", agent,
+                    len(text.split()), "taken off" if without_wake(text, agent, definition) != text else "not found")
 
     try:
         await links.health(agent)
