@@ -779,6 +779,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _voice_id.register(app)
     from gateway import wake_host as _wake_host  # Voice VW.1: the speaker wakes to each agent's name
     _wake_host.register(app)
+    from gateway import voice_learn as _voice_learn  # the speaker learns: opt-in clips, mistakes, wake tuning
+    _voice_learn.register(app)
     from gateway import agent_settings_api as _agent_settings_api  # E6: an agent's personality, model, chat settings
     _agent_settings_api.register(app)
     from gateway import agent_rename as _agent_rename    # an agent asks for a new name; its person confirms

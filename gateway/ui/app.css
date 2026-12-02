@@ -838,6 +838,20 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .voiceprint-details { margin: 4px 0 8px; }
 .voiceprint-details > summary { cursor: pointer; color: var(--muted); font-size: 0.9em; padding: 4px 0; }
 .voiceprint-person { padding: 6px 0; }
+.vl-clip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.vl-clip-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.vl-heard { overflow-wrap: anywhere; }
+.vl-heard s { color: var(--muted); }
+.vl-actions { flex-wrap: wrap; gap: 6px; }
+.vl-audio { display: none; }
+.vl-play { min-width: 44px; }
+.vl-misheard { display: inline-block; margin: 2px 0 0 6px; padding: 1px 8px; font-size: 0.85em; }
+.vl-words h3 { margin-top: 16px; }
+.vl-edit { flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.vl-edit input { flex: 1 1 200px; min-width: 0; }
+.vl-word { justify-content: space-between; padding: 6px 0; }
+.vl-phrase { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.vl-doing { margin: 6px 0; }
 .voice-play { flex: none; cursor: pointer; }
 .voice-play:hover { background: var(--chip); }
 .voice-play:disabled { opacity: 0.5; cursor: progress; }

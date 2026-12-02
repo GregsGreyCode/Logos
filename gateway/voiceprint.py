@@ -308,12 +308,13 @@ class Profile:
 
     # ── speaker samples ──
 
-    def learn(self, e: Sequence[float], score: float, q: Mapping[str, Any], now: Optional[float] = None) -> bool:
+    def learn(self, e: Sequence[float], score: float, q: Mapping[str, Any], now: Optional[float] = None,
+              heard: Any = None) -> bool:
         """A clear match from a clean sentence (the spike's rule): added, unlabelled. True when it was added."""
         if score < self.threshold_for(SPEAKER) + LEARN_MARGIN or float(q.get("speech") or 0) < 2.0 \
                 or float(q.get("snr") or 0) < 12 or q.get("clipped"):
             return False
-        return self.add_speaker(e, q, "home", now=now)
+        return self.add_speaker(e, q, "home", heard=heard, now=now)
 
     def add_learned(self, e: Sequence[float]) -> None:
         self.add_speaker(e, {}, "learned")

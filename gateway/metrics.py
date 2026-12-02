@@ -252,6 +252,11 @@ async def handle_metrics(request: web.Request) -> web.Response:
     voice = request.app.get("voice_stats")                    # the house speaker's answer times (voice_converse)
     if voice is not None:
         body += voice.render()
+        try:                                                  # misheard per week, wake misses, clips kept
+            from gateway import voice_learn
+            body += await asyncio.to_thread(voice_learn.render)
+        except Exception:
+            pass
     servers = request.app.get("model_server_metrics")          # the model PC's own numbers (model_server_metrics)
     if servers is not None:
         body += await servers.render(runtime)

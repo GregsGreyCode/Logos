@@ -507,8 +507,6 @@ learning).
 
 #### What is kept, and what is not
 
-#### What is kept, and what is not
-
 - **Voice prints:** the embeddings, their strictnesses, the state and the self-test's last 100
   answers (when, recognised or not, the score), and for each speaker sample when it was heard, its
   seconds of speech, loudness and how clean, in the dashboard's database (`voice_prints`), one row per
@@ -516,7 +514,8 @@ learning).
 - **Notifications:** "now recognises your voice" / "learning again" in `~/.logos/voice-alerts.json`
   (owner-only, a month).
 - **`logos-stt`:** the last 30 minutes of embeddings (at most 100), in memory, under hashes of the words. The
-  audio is transcribed in memory and dropped; a recording from Settings goes to a temporary file
+  audio is transcribed in memory and dropped (unless someone switched on "Help the speaker learn my voice":
+  see "The speaker learns", below); a recording from Settings goes to a temporary file
   and is deleted at once. Its log line has the length, the seconds of speech and the time taken.
 - **The dashboard's log:** the answer (`known`, `not_sure`, `someone_else`), the person and the
   score. Never the words.
@@ -805,5 +804,149 @@ Home, what's on tomorrow?", clean, in room noise at 10 dB SNR, and 20 dB quieter
 | `sentencepiece` | 0.2.2 | spells a name in the model's word pieces |
 | `wyoming` | 1.11.0 | the protocol Home Assistant speaks to voice services |
 | `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` | k2-fsa's release, SHA-256 checked | the English keyword model, fetched at build time only |
+
+### The speaker learns (2 Dec, stage 1)
+
+The owner asked for the speaker to improve from the conversations it has and from the household's own
+voices. Stage 1 collects the data and makes the automatic fixes; nothing is retrained yet (stage 2, below).
+Code: `gateway/voice_learn.py` (clips, mistakes, household words, numbers), `gateway/wake_tune.py` (wake
+words), `gateway/stt.py` (`/learn`, `/clip`), `gateway/wake.py` (`events.json`).
+
+#### What is kept, why, and how to delete it
+
+- **Recordings, only if you switch it on.** Settings › Your voice › **Help the speaker learn my voice**: one
+  switch per person, off by default. When it is on, and the speaker *clearly* recognised your voice, it keeps
+  what you said: the speech only (trimmed, 16 kHz mono WAV), what speech-to-text heard, when, which agent,
+  how the wake word fired (by name, on a second listen, or a follow-up), the outcome, and whether it was
+  likely misheard. Why: these are the examples a better speech-to-text model for this house is trained and
+  tested on (stage 2).
+- **Only a clear match, of an ACTIVE print.** Kept only when voice_id says `known`, your print is ACTIVE
+  (recognising, not learning), the score is at least `voiceprint.LEARN_MARGIN` (0.12) above your speaker
+  strictness, and it leads everyone else's print by `voiceprint.APART` (0.08). A voice not recognised, a
+  print still learning, a borderline match or a close second person: nothing is kept. So one person's voice
+  does not land in another's list, where they could play it.
+- **Where:** on the Logos machine only, `~/.local/state/logos/voice-learn/clips/<username>/` (folders 0700,
+  files 0600): one `.wav` per clip and `index.json`. Nothing is sent anywhere else, and words and audio are
+  never logged (the log says "a clip was kept for <username>").
+- **How long:** 90 days, then deleted (checked hourly). At most 300 clips and 60 MB per person; over that,
+  the oldest go first (corrected ones last).
+- **In `logos-stt`, briefly:** while at least one person has it switched on, the container holds each
+  command's speech in memory for two minutes at most (ten commands at most); the dashboard fetches it once
+  (`GET /clip`, which drops it) only for an opted-in, clearly recognised person. Everyone else's simply
+  expires there. With nobody opted in it holds no audio at all (`POST /learn {"keep": false}`, sent every
+  minute).
+- **Your list:** date and time, what was heard, ▶ play, **Correct** (write what you actually said: the gold
+  label), **Delete**, **Not me**, and **Delete all**. "Not me" deletes it and tells your voice print, the same
+  way as "Not me" under "At the house speaker" (`voice_id.not_me`): what was added to the print from that
+  command comes out, and the score counts as another voice taken for yours (as "Test: someone else"), so the
+  speaker becomes stricter for you. Switching it off asks whether to delete what is kept. Only you can see,
+  play or change your clips (an admin cannot).
+
+#### Mistakes, marked by themselves
+
+A turn is marked **likely misheard** when, at the same speaker:
+
+- the next thing said within 20 s is nearly the same words (difflib ratio 0.6 or more, closings like
+  "thanks" or "stop" excluded) or starts "no, I said …" / "I meant …" / "j'ai dit …";
+- the agent's answer asks "did you mean …", or says it didn't catch or understand it;
+- a quick command was undone or put right within two minutes ("undo", "no, the lounge": `fast_home`'s
+  `undo`).
+
+Turns and likely misheard are counted for everyone (numbers only, per ISO week, in `stats.json`); the marks
+show on kept clips. Your correction of a clip is the gold label, and also counts as misheard.
+
+#### Household words, learned
+
+Your corrections are compared word by word with what was heard ("call zoey" corrected to "call Zoé" shows
+"Zoé" heard as "zoey"). When the same mishearing shows up in two corrections, it is added to Settings ›
+Household words by itself (as what speech-to-text writes for that word), so every speech-to-text path puts
+it right from then on. At most 20 are added this way. They are listed under "Words it learned" with
+**Remove** (which takes it back out and stops it being proposed again).
+
+#### Missed wake words
+
+How a miss is seen (numbers only: the phrase, when, and the levels: loudest dBFS, the room's dBFS, the gain):
+
+- **Said again (`retry`).** The second spotter heard a name the first did not, speech-to-text said it was
+  not the name ("maybe"), and the same name then woke the speaker within 10 s: the first try was missed.
+- **Second listen (`recheck`).** The first spotter missed it and only the second check caught it.
+- **The name in the words (`words`).** What the speaker heard begins with an agent's wake phrase, but our
+  wake service did not fire on it: Home Assistant woke by itself (its own wake word), or another agent's name
+  was taken. Follow-ups are not counted (the wake service does not listen then).
+- **False wakes (`false`).** A fresh wake, then nothing said, the agent answering "[not for me]", or "I'm not
+  talking to you".
+
+The wake service writes its events to `~/.local/state/logos/wake/events.json` (owner-only, 500 at most, a
+month); the dashboard's own to `signals.json` beside it. Once a day at most per phrase, `wake_tune.tune`
+takes one step: 0.02 off the threshold (then +0.25 boost) after at least three misses on at least two
+different days and twice as many misses as false wakes; the other way after as many false wakes. The
+evidence of a step is not used again. Hard limits: never below 0.07 (the second check's spotter is 0.05),
+a bare name never below 0.15 (it wakes without the second check), never more than 0.08 below or 0.15 above
+what the agent's `speaker_wake` says, boost between 1.0 and 2.0 (the second check's is 2.5). The values go
+into `names.json`, which the wake service reads again (no restart). An admin sees each name's values, limits
+and recent misses in Settings › Your voice › Wake words, and can reset them.
+
+#### Measured
+
+`/metrics`: `logos_voice_turns_week` and `logos_voice_misheard_week` (this ISO week and last),
+`logos_voice_misheard_ratio` (this week), `logos_voice_wake_misses_7d{phrase}`, `logos_voice_clips_kept`.
+Settings › Your voice shows one line: "This week: 42 things said to the speaker, 3 likely misheard (7%),
+2 missed wake words, 12 clips kept for you."
+
+### Next: retraining (stage 2, design only)
+
+Not built yet. What stage 1's data is for.
+
+**What runs today.** The speaker's speech-to-text is NVIDIA Parakeet TDT 0.6B v3 (int8 ONNX, run by
+sherpa-onnx on the CPU in `logos-stt`). Voice notes use faster-whisper (Whisper small, CPU, `logos-voice`).
+The machine has one GPU, used by the agents' model server (llama-swap on :8080).
+
+**Nightly, when the house is quiet:**
+
+1. **Labels.** Corrected clips are gold. Every other kept clip gets a pseudo-label from a bigger local
+   teacher on the GPU: Whisper large-v3 (faster-whisper, CTranslate2, float16), with the household words as
+   `hotwords`, and NVIDIA Canary-1B-flash as a second opinion where it is available. A pseudo-label is used
+   only when the teacher and today's Parakeet agree closely (word error between them under 15%) or the
+   teacher is confident (average log-probability above a set floor), and never for a clip marked likely
+   misheard unless it was corrected (the teacher is not trusted to fix exactly what went wrong).
+2. **A fixed test set.** The first time there are enough corrected clips (say 50), a fifth of them, spread
+   over people, days and agents, becomes the household's held-out set: never trained on, only grown (new
+   gold clips join it in the same proportion). Plus a fixed public set (the LibriSpeech dev-clean clips
+   already in the image, made speaker-like with `stt.speaker_like`) to catch forgetting.
+3. **Fine-tune the fast model, not the big one.** Parakeet TDT 0.6B v3 from its NeMo checkpoint
+   (`nvidia/parakeet-tdt-0.6b-v3`), with NVIDIA NeMo (`nemo_toolkit[asr]`): linear adapters in the encoder
+   (NeMo's ASR adapter support; LoRA-like, a few million weights) trained on the gold and pseudo-labelled
+   clips, each also replayed with `speaker_like` and room noise, plus some public speech so it does not
+   forget. A few epochs, small batches, bf16.
+4. **Export.** Merge the adapters, export with sherpa-onnx's NeMo Parakeet TDT export script to
+   encoder/decoder/joiner ONNX, quantise to int8 (onnxruntime dynamic quantisation), as `logos-stt` loads
+   today. Each model in its own folder, beside the current one.
+5. **Promote only if better.** Word error rate on the household's held-out set at least 1 point (or 10%
+   relative) lower, household-word accuracy no worse, the public set no more than 0.5 points worse, and
+   real-time speed on this CPU within 20% of today's. Then the `current` link moves to the new folder and
+   `logos-stt` restarts (seconds). Otherwise it is dropped and the reasons logged.
+6. **Roll back.** The previous model is kept. If the next week's likely-misheard rate rises above the
+   four weeks before it, the link goes back by itself and the admin is told; Settings has "Use the previous
+   model".
+
+**GPU and time.** Training needs the GPU the agents' model uses. It starts only in a quiet window (02:00 to
+05:00, after the 04:30 probe moves or is skipped), only when every agent is idle (no run in progress, none
+in the last 15 minutes: the same rule as swapping the model), and asks llama-swap to unload its model first;
+it gives the GPU back (and llama-swap loads the model again on the next request) as soon as it finishes or
+when anyone talks to an agent, saving a checkpoint to go on the next night. Budget: about 6 to 8 GB of VRAM
+for adapters on the 0.6B model, under 30 minutes a night for a few hundred clips; the teacher's labelling
+(Whisper large-v3, about 3 GB) runs first in the same window, on new clips only.
+
+**Wake words.** The keyword spotter (sherpa-onnx KWS zipformer) could be fine-tuned with icefall on the
+household's "Hey <name>" clips, but stage 1's per-phrase tuning comes first; worth it only if misses stay
+high.
+
+**Measured.** `logos_voice_stt_wer{model,set}` (household and public), `logos_voice_retrain_timestamp_seconds`,
+`logos_voice_retrain_outcome{outcome="promoted|kept|rolled_back|skipped_busy"}`, the model in use as a label
+on `logos_voice_turn_seconds`, and the misheard rate before and after each promotion.
+
+**Privacy stays as it is.** Everything on this machine; clips only from people who opted in; a clip deleted
+by its person is also taken out of the training and test sets before the next run (models trained on it
+before are not kept beyond the previous one).
 
 Plan, decisions and the next stories (wake word = the agent's name, voice prints) are in the spec doc's Voice tab.

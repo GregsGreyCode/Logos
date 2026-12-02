@@ -3,7 +3,8 @@
 # Home Assistant sends what the speaker heard over the Wyoming protocol and gets the words back
 # (gateway/stt.py, mounted read-only at start with gateway/voiceprint.py; gateway/stt_host.py runs
 # it). From the same audio it makes a voice embedding the dashboard compares with the voice prints
-# it holds. It holds no voice prints, no audio and no agent tokens.
+# it holds. It holds no voice prints and no agent tokens, and no audio beyond two minutes in memory while someone
+# has opted in to "Help the speaker learn my voice" (gateway/voice_learn.py).
 #
 # Third-party parts:
 #   sherpa-onnx 2.0.1                  runs both models (Apache-2.0; it carries its own onnxruntime)

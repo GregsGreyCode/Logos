@@ -29,6 +29,8 @@ def _isolate_hermes_home(tmp_path, monkeypatch):
     (fake_home / "skills").mkdir()
     monkeypatch.setenv("LOGOS_HOME", str(fake_home))
     monkeypatch.setenv("HERMES_HOME", str(fake_home))
+    # The speaker's learning (gateway/voice_learn.py) counts every turn under ~/.local/state/logos.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 
 
 @pytest.fixture()

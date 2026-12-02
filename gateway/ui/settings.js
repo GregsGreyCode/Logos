@@ -11,6 +11,7 @@ import { reset as resetTips } from './tips.js';
 import { updatesView } from './updates.js';
 import * as push from './push.js';
 import { createRecorder } from './voice.js';
+import { voiceLearn } from './voice-learn.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
 import { quickCommandsPage, quickCommandsSummary } from './quick-commands.js';
 import { householdsPage, householdsSummary } from './households.js';
@@ -988,6 +989,8 @@ function yourVoice(body) {
   const speakerBox = h('section', { 'aria-label': 'At the house speaker', hidden: true });
   const deleteBox = h('section', { 'aria-label': 'Delete your voice print', hidden: true });
   const peopleBox = h('section', { 'aria-label': 'Everyone\'s voice', hidden: true });
+  const learnBox = h('section', { 'aria-label': 'Help the speaker learn' });
+  const wakeBox = h('section', { 'aria-label': 'Wake words', hidden: true });
   const stateNote = h('p', { class: 'when', role: 'status' });
   const testNote = h('p', { class: 'when appearance-note', role: 'status' });
   const heardList = h('div', { class: 'settings-choices voiceprint-heard' });
@@ -1000,7 +1003,8 @@ function yourVoice(body) {
     h('section', { 'aria-label': 'Your voice' }, intro, printBox),
     h('section', { 'aria-label': 'Record' }, heading('Record'), what, prompt,
       h('form', { class: 'voiceprint-form', onsubmit: (e) => e.preventDefault() }, rec.mic, rec.bar), status),
-    testBox, speakerBox, peopleBox, deleteBox);
+    testBox, speakerBox, learnBox, peopleBox, wakeBox, deleteBox);
+  const learn = voiceLearn(learnBox, wakeBox, { onPrint: (summary) => showPrint({ summary }) });
   const quality = (q) => (q ? `I heard ${Number(q.speech || 0).toFixed(1)} s of speech${q.clipped ? ', too loud' : ''}, ${Number(q.snr || 0) >= 15 ? 'clean' : 'a little noisy'} (${Math.round(q.snr || 0)} dB).` : '');
   function showPrint(d) {
     const s = d.summary;
@@ -1054,6 +1058,7 @@ function yourVoice(body) {
     if (!d) { intro.replaceChildren(h('p', { class: 'none' }, 'Your voice could not be loaded just now.')); return; }
     rulesOf = d.rules || rulesOf;
     if (d.admin) people();
+    learn.load(d.admin);
     intro.replaceChildren(
       h('p', { class: 'when' }, 'Logos learns to tell who is speaking at the house speaker from their voice. Once it is sure it is you, Home answers for you ("what\'s on today?" is your day), and your own agent answers only you.'),
       h('p', { class: 'when' }, 'Logos keeps numbers that describe your voice (a voice print), never the recording. Only you can see, change or delete yours. It is a strong hint, not a lock: a recording of your voice could fool it.'),
@@ -1131,7 +1136,7 @@ function yourVoice(body) {
       if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(); showPrint({ summary: null }); }
     } }, 'Delete my voice print')));
   load();
-  return () => { alive = false; rec.destroy(); };
+  return () => { alive = false; rec.destroy(); learn.destroy(); };
 }
 
 // What each row says it is set to now, and whether something there is wrong: {value, problem}. A promise

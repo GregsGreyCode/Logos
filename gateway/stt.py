@@ -21,6 +21,12 @@ Two doors, kept apart:
   and what it writes instead; every transcript is put right with them (whole words only). Kept in
   memory: the dashboard sends the list again every minute, so a restarted container has it back.
 
+  ``POST /learn`` ``{"keep": true}`` (gateway/voice_learn.py, 2 Dec): someone in the house has switched on
+  "Help the speaker learn my voice". Only then is a command's speech (the trimmed part, 16 kHz mono) held
+  in memory, for ``AUDIO_KEEP_S`` at most, and ``GET /clip?id=N`` hands it to the dashboard once (and
+  drops it). The dashboard keeps it only for a person who opted in and whose voice was clearly
+  recognised; everything else simply expires here. ``{"keep": false}`` drops what is held at once.
+
 Never logged or kept: the words and the audio. The log line has the length, the speech found and
 the time taken. Runs in the ``logos-stt`` container (infra/stt/Dockerfile; gateway/stt_host.py).
 Stdlib only apart from what :func:`main` imports, so the logic can be tested without the models.
@@ -64,23 +70,54 @@ MAX_AUDIO_S = 30                         # a spoken command; Home Assistant stop
 CHECK_NAME = "logos-wake-check"          # gateway/wake.py's second check: words only, nothing kept
 MAX_UPLOAD = 4 * 1024 * 1024             # an enrolment recording: 15 s of browser audio is about 60 KB
 MAX_WORDS_BODY = 256 * 1024              # Settings › Household words: 100 words at most, a few KB
+AUDIO_KEEP_S = 120                       # a command's speech, for the dashboard to keep (opt-in): then dropped
+MAX_AUDIO_HELD = 10
 
 
 class Heard:
-    """Recent embeddings, by the hash of their words. In memory only."""
+    """Recent embeddings, by the hash of their words. In memory only. While ``keep_audio`` (someone opted in
+    to "Help the speaker learn my voice"), each command's speech too, for :data:`AUDIO_KEEP_S` at most."""
 
     def __init__(self, keep_s: float = KEEP_S):
         self.keep_s = keep_s
         self._rows: List[dict] = []
         self._lock = threading.Lock()
         self._n = 0
+        self.keep_audio = False
+        self._audio: Dict[int, tuple] = {}          # row id -> (when, 16-bit PCM)
 
-    def add(self, text: str, embedding: Optional[List[float]], quality: Mapping[str, Any], now: Optional[float] = None) -> None:
+    def add(self, text: str, embedding: Optional[List[float]], quality: Mapping[str, Any], now: Optional[float] = None,
+            audio: Optional[bytes] = None) -> int:
         now = time.time() if now is None else now
         with self._lock:
             self._n += 1
             self._rows = [r for r in self._rows if now - r["at"] <= self.keep_s][-(MAX_HEARD - 1):]
             self._rows.append({"id": self._n, "key": vp.heard_key(text), "at": now, "embedding": embedding, **dict(quality)})
+            self._drop_old(now)
+            if audio and self.keep_audio:
+                self._audio[self._n] = (now, audio)
+                while len(self._audio) > MAX_AUDIO_HELD:
+                    self._audio.pop(min(self._audio))
+            return self._n
+
+    def _drop_old(self, now: float) -> None:
+        for k in [k for k, (at, _) in self._audio.items() if now - at > AUDIO_KEEP_S]:
+            del self._audio[k]
+
+    def set_keep(self, keep: bool) -> bool:
+        with self._lock:
+            self.keep_audio = bool(keep)
+            if not self.keep_audio:
+                self._audio.clear()
+            return self.keep_audio
+
+    def take_audio(self, row_id: int, now: Optional[float] = None) -> Optional[bytes]:
+        """A command's speech, once (it is dropped here as it is handed over); None when not held."""
+        now = time.time() if now is None else now
+        with self._lock:
+            self._drop_old(now)
+            got = self._audio.pop(row_id, None)
+        return got[1] if got else None
 
     def find(self, key: str = "", now: Optional[float] = None) -> List[dict]:
         """Rows for these words (newest first); without a key, every recent row."""
@@ -153,13 +190,16 @@ class Ears:
         text = str(st.result.text or "").strip()
         return hw.correct(text, self.household) if hw else text
 
-    def hear(self, pcm: bytes, rate: int, width: int, channels: int) -> tuple:
-        """(words, embedding or None, quality) for a spoken command."""
+    def hear(self, pcm: bytes, rate: int, width: int, channels: int, with_audio: bool = False) -> tuple:
+        """(words, embedding or None, quality) for a spoken command; with ``with_audio``, also its speech
+        (trimmed, 16 kHz mono, 16-bit) for :meth:`Heard.add`."""
         audio = to_float(pcm, rate, width, channels)
         with self._lock:                                 # one at a time
             text = self.transcribe(audio)
             take = vp.analyse(audio.tolist())
             emb = self.embed(take.audio) if take.speech >= vp.MIN_HEARD_S else None
+        if with_audio:
+            return text, emb, take.quality(), to_pcm(take.audio) if take.speech > 0 else None
         return text, emb, take.quality()
 
     def words_only(self, pcm: bytes, rate: int, width: int, channels: int) -> str:
@@ -232,7 +272,16 @@ def to_float(pcm: bytes, rate: int, width: int, channels: int):
     return a
 
 
-SPEAKER_PIECE_S = 2.0                    # the speaker cohort's pieces: as long as a short spoken command
+def to_pcm(samples) -> bytes:
+    """Floats (-1..1) as 16-bit little-endian PCM."""
+    import array
+    out = array.array("h", (int(max(-1.0, min(1.0, float(x))) * 32767) for x in samples))
+    if sys.byteorder == "big":
+        out.byteswap()
+    return out.tobytes()
+
+
+SPEAKER_PIECE_S = 2.0                   # the speaker cohort's pieces: as long as a short spoken command
 
 
 def command_pieces(a, seconds: float = SPEAKER_PIECE_S, n: int = 2) -> list:
@@ -335,13 +384,17 @@ def make_handler(ears: Ears, heard: Heard):
                     print(f"wake check: {len(pcm) / max(1, self.fmt[0] * self.fmt[1] * self.fmt[2]):.1f} s "
                           f"in {time.monotonic() - started:.2f} s", flush=True)
                     return False
+                speech = None
                 try:
-                    text, emb, q = await asyncio.to_thread(ears.hear, pcm, *self.fmt)
+                    if heard.keep_audio:
+                        text, emb, q, speech = await asyncio.to_thread(ears.hear, pcm, *self.fmt, True)
+                    else:
+                        text, emb, q = await asyncio.to_thread(ears.hear, pcm, *self.fmt)
                 except Exception as e:
                     print(f"could not transcribe ({type(e).__name__})", flush=True)
                     text, emb, q = "", None, {}
                 if text:
-                    heard.add(text, emb, q)
+                    heard.add(text, emb, q, audio=speech)
                 await self.write_event(Transcript(text=text or NOTHING_HEARD, language="en").event())
                 seconds = len(pcm) / max(1, self.fmt[0] * self.fmt[1] * self.fmt[2])
                 print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech) in {time.monotonic() - started:.2f} s", flush=True)
@@ -386,6 +439,20 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
             if url.path == "/heard":
                 key = (parse_qs(url.query).get("key") or [""])[0]
                 return self._send(200, {"heard": heard.find(key)})
+            if url.path == "/clip":
+                try:
+                    row_id = int((parse_qs(url.query).get("id") or ["0"])[0])
+                except ValueError:
+                    row_id = 0
+                audio = heard.take_audio(row_id)
+                if audio is None:
+                    return self._send(404, {"error": "not held"})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(audio)))
+                self.end_headers()
+                self.wfile.write(audio)
+                return
             if url.path == "/cohort":
                 channel = (parse_qs(url.query).get("channel") or [""])[0]
                 if channel and channel != "speaker":
@@ -395,7 +462,7 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
 
         def do_POST(self) -> None:
             route = urlparse(self.path).path
-            if route not in ("/embed", "/words") or (route == "/words" and household is None):
+            if route not in ("/embed", "/words", "/learn") or (route == "/words" and household is None):
                 return self._send(404, {"error": "not found"})
             if not self._allowed():
                 return
@@ -403,6 +470,14 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = 0
+            if route == "/learn":
+                if not 0 < length <= 1024:
+                    return self._send(400, {"error": "bad body"})
+                try:
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                except ValueError:
+                    return self._send(400, {"error": "not JSON"})
+                return self._send(200, {"keep": heard.set_keep(bool(isinstance(body, dict) and body.get("keep") is True))})
             if route == "/words":
                 if not 0 < length <= MAX_WORDS_BODY:
                     return self._send(413 if length else 400, {"error": "list missing or too large"})

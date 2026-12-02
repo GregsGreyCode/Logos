@@ -72,6 +72,7 @@ _lock = threading.Lock()
 _used: set = set()                      # detections already given to a request ("at" values)
 _conversations: Dict[str, tuple] = {}   # Home Assistant conversation id -> (agent, until)
 _last_woken = 0.0                       # when a request last came with a fresh wake word detection
+_last_row: Optional[dict] = None        # and which phrase it was, how it was heard
 
 
 class WakeError(Exception):
@@ -200,6 +201,11 @@ def write_names(runtime: Any, env: Optional[Mapping[str, str]] = None, create: b
         folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o755)
     phrases = all_phrases(definitions_of(runtime))
+    try:                                   # each phrase's learned threshold/boost, within bounds (gateway/wake_tune.py)
+        from gateway import wake_tune
+        phrases = wake_tune.apply(phrases, env)
+    except Exception as e:
+        logger.warning("wake words: tuning not applied: %s", type(e).__name__)
     path = folder / NAMES_FILE
     text = json.dumps({"phrases": phrases}, indent=1, ensure_ascii=False)
     if not path.exists() or path.read_text() != text:          # the container reloads on a change
@@ -238,8 +244,10 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
                 if len(_used) > 200:
                     _used.difference_update(sorted(_used)[:100])
                 agent = str(row["agent"])
-                global _last_woken
+                global _last_woken, _last_row
                 _last_woken = now
+                _last_row = {"id": str(row.get("id") or ""), "agent": agent, "how": str(row.get("how") or "spotter"),
+                             "at": now}
                 logger.info("voice: woken by %r -> %s", str(row.get("phrase") or "")[:40], agent)
                 if conversation_id:
                     _conversations[conversation_id] = (agent, now + CONVERSATION_S)
@@ -261,6 +269,11 @@ def in_use(env: Optional[Mapping[str, str]] = None) -> bool:
 def woken_since(t: float) -> bool:
     """A fresh wake word detection was handed out at or after ``t`` (wall clock)."""
     return _last_woken >= t
+
+
+def last_detection(since: float) -> Optional[dict]:
+    """The detection handed out at or after ``since``: ``{id, agent, how}`` (how: spotter or recheck)."""
+    return dict(_last_row) if _last_row and _last_row["at"] >= since else None
 
 
 def forget() -> None:

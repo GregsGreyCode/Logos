@@ -15,6 +15,12 @@ so a new or changed name works as soon as the file below changes.
   one file it writes), which ``POST /api/v2/voice/converse`` reads to pick the agent.
 - **Nothing is kept.** Audio goes through the model and is dropped; the log has the phrase, its
   threshold and when, never sound or words.
+- **Near-misses, as numbers (2 Dec).** ``events.json`` (beside heard.json, owner-only) notes each
+  detection (by the first spotter or by the second check), each "maybe" the second check turned
+  down, and a *retry*: a name heard within ``RETRY_S`` of a "maybe" for the same phrase (the person
+  had to say it again). Phrase id, when, and levels (loudest, room, gain) only. The dashboard tunes
+  each phrase's threshold from them within hard bounds (gateway/wake_tune.py) and writes it into
+  names.json, which this reads again.
 
 Runs in the ``logos-wake`` container (infra/wake/Dockerfile). Stdlib only apart from ``wyoming`` and
 ``sherpa_onnx``, imported where they are used, so the parts that decide can be tested without them.
@@ -35,6 +41,10 @@ ANY = "logos_any"            # the pseudo wake word that listens for every name
 ANY_PHRASE = "Any agent's name"
 NAMES_FILE = "names.json"
 HEARD_FILE = "heard.json"
+EVENTS_FILE = "events.json"      # near-misses and detections, levels only (gateway/wake_tune.py reads it)
+KEEP_EVENTS = 500
+EVENTS_S = 30 * 86400
+RETRY_S = 10.0                   # a name heard this soon after a "maybe" for it: the first try was missed
 QUIET_FILE = "quiet.json"        # gateway/wake_host.py set_quiet: agents to ignore for now
 KEEP_HEARD = 10
 HEARD_S = 60                 # older detections are dropped from heard.json
@@ -233,6 +243,20 @@ def note_heard(path: str, row: Mapping, now: Optional[float] = None) -> None:
     os.replace(tmp, path)
 
 
+def note_event(path: str, row: Mapping, now: Optional[float] = None) -> None:
+    """Add an event to events.json (levels and phrase ids only, never sound or words); owner-only, capped."""
+    now = time.time() if now is None else now
+    rows = [r for r in (read_json(path).get("events") or [])
+            if isinstance(r, Mapping) and now - float(r.get("at") or 0) < EVENTS_S]
+    rows = (rows + [dict(row, at=round(now, 2))])[-KEEP_EVENTS:]
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"events": rows}, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
 def pcm_to_float(audio: bytes) -> "array.array":
     samples = array.array("h")
     samples.frombytes(audio[: len(audio) // 2 * 2])
@@ -257,6 +281,12 @@ class Gain:
     def __init__(self, on: bool = True) -> None:
         self.on, self.db, self.peaks, self.room = on, 0.0, [], []   # (time s, dBFS) of 100 ms frames
         self.loud = -120.0
+
+    def numbers(self) -> dict:
+        """The same levels as numbers, for events.json."""
+        room = sorted(db for _, db in self.room)
+        return {"loud": round(self.loud, 1), "room": round(room[len(room) // 5] if room else -120.0, 1),
+                "gain": round(self.db, 1)}
 
     def levels(self) -> str:
         """The name's loudness against the room's, for the log (levels only)."""
@@ -369,8 +399,16 @@ def info_event(phrases: Sequence[Mapping]):
                                   installed=True, version="1", models=models)]).event()
 
 
-def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = ""):
+def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events_path: str = ""):
     quiet_path = quiet_path or os.path.join(os.path.dirname(heard_path), QUIET_FILE)
+    events_path = events_path or os.path.join(os.path.dirname(heard_path), EVENTS_FILE)
+    maybes: dict = {}                 # phrase id -> when the second check last turned it down (monotonic)
+
+    def event(kind: str, pid: str, gain: "Gain", **extra) -> None:
+        try:
+            note_event(events_path, {"kind": kind, "id": pid, **gain.numbers(), **extra})
+        except OSError as e:
+            print(f"wake words: could not write {EVENTS_FILE}: {e}", flush=True)
     from wyoming.audio import AudioChunk, AudioStart, AudioStop
     from wyoming.info import Describe
     from wyoming.ping import Ping, Pong
@@ -419,8 +457,13 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = ""):
             self.quiet_until = self.lquiet_until = now + QUIET_S
             self.detected = True
             at_ms = int(self.samples * 1000 / rate)
+            recheck = how.startswith("second check")
+            event("recheck" if recheck else "detect", pid, self.gain)
+            if now - maybes.pop(pid, -1e9) <= RETRY_S:
+                event("retry", pid, self.gain)     # said again after a "maybe": the first try was missed
             try:
-                note_heard(heard_path, {"agent": p["agent"], "id": pid, "phrase": p["phrase"]})
+                note_heard(heard_path, {"agent": p["agent"], "id": pid, "phrase": p["phrase"],
+                                        "how": "recheck" if recheck else "spotter"})
             except OSError as e:
                 print(f"wake words: could not write {HEARD_FILE}: {e}", flush=True)
             print(f"heard {p['phrase']!r} -> {p['agent']} ({how}) at {at_ms / 1000:.2f} s into the stream; "
@@ -491,6 +534,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = ""):
                     if words is not None and says_name(words, p["phrase"]):
                         await self._detect(pid, p, rate, f"second check, {took:.2f} s")
                     else:
+                        maybes[pid] = time.monotonic()
+                        event("maybe", pid, self.gain, answered=words is not None)
                         print(f"maybe {p['phrase']!r}: {'no answer from speech-to-text' if words is None else 'not the name'} "
                               f"({took:.2f} s); {self.gain.levels()}", flush=True)
                 return True

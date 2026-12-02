@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from gateway.stt import NOTHING_HEARD
-from gateway import fast_home, impostor, presence, speaker_voice, speech_lang, voice_id, wake_host
+from gateway import fast_home, impostor, presence, speaker_voice, speech_lang, voice_id, voice_learn, wake_host
 
 logger = logging.getLogger(__name__)
 
@@ -389,13 +389,17 @@ async def handle_converse(request: "Any") -> "Any":
     device = str(body.get("device_id") or body.get("satellite_id") or "speaker")
     if not text:
         raise web.HTTPBadRequest(text='{"error":"text is required"}', content_type="application/json")
+    asked_at = time.time()
+    links = request.app.get("agent_links")
     if text == NOTHING_HEARD:                     # gateway/stt.py: nothing was said; end the turn, close the mic
         _chains.pop(device, None)
+        # Woken, then nothing said: likely a false wake (counted for the wake words' tuning, gateway/wake_tune.py).
+        if wake_host.agent_for(str(body.get("conversation_id") or "")) and wake_host.woken_since(asked_at):
+            await asyncio.to_thread(voice_learn.wake_signals, text, [], wake_host.last_detection(asked_at), False)
         return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
                                   "agent": "", "continue": False})
 
     # The agent whose name woke the speaker (VW.1), else the one this conversation started with.
-    asked_at = time.time()
     woken = wake_host.agent_for(str(body.get("conversation_id") or ""))
     agent = woken or os.environ.get("LOGOS_VOICE_AGENT") or DEFAULT_AGENT
     session_id = session_for(agent, device)
@@ -409,14 +413,28 @@ async def handle_converse(request: "Any") -> "Any":
     count, answered = chains.get(device, (0, -1e9))
     fresh = wake_host.woken_since(asked_at)
     followups = 0 if fresh else count + 1
+    detection = wake_host.last_detection(asked_at) if fresh else None
+    runtime = getattr(links, "runtime", None)
     if not fresh and wake_host.in_use() and (started - answered > FOLLOW_WINDOW_S or followups > MAX_FOLLOWUPS):
         logger.info("voice: %s: speech without the wake word %.0fs after the last answer: not answered", device[:12],
                     started - answered)
+        # Home Assistant woke the speaker by itself: if these words start with an agent's name, ours missed it.
+        await _wake_signals(runtime, text, None, False)
         return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
                                   "agent": agent, "continue": False})
 
     stats: Stats = request.app["voice_stats"]
     measured: dict = {}
+    learn: dict = {"who": None, "done": False}       # for gateway/voice_learn.py, after the turn
+
+    def learned(outcome: str, said: str, intent: str = "") -> None:
+        if learn["done"]:
+            return
+        learn["done"] = True
+        voice_learn.note_turn(request.app, device=device, text=text, agent=agent, who=learn["who"],
+                              wake=(detection or {}).get("how", "name").replace("spotter", "name") if fresh else "followup",
+                              outcome=outcome, answer=said, intent=intent)
+        asyncio.ensure_future(_wake_signals(runtime, text, detection, not fresh, said))
 
     heard = speech_lang.detect(text)           # V3.4: Home Assistant's "language" is the pipeline's
     lang = speaker_voice.answer_language(agent, heard)       # a language switched off: the agent's main one
@@ -425,6 +443,7 @@ async def handle_converse(request: "Any") -> "Any":
         if outcome == "ok" and NOT_FOR_ME in str(words or "").lower():
             chains.pop(device, None)                # not said to it: silence, the mic closed
             logger.info("voice: %s via %s: not meant for it, not answered", agent, device[:12])
+            learned(outcome, str(words or ""))
             return web.json_response({"speech": "", "conversation_id": session_id, "agent": agent, "continue": False})
         said = spoken(presence.spoken_part(words)) or FAILED
         offered = request.app["voice_offered"]                     # session -> when it last offered more help
@@ -443,6 +462,7 @@ async def handle_converse(request: "Any") -> "Any":
             stats.observe(agent, measured["model"], measured["turn"], outcome, time.monotonic() - started)
         logger.info("voice: %s via %s: %s in %.1fs (%s)", agent, device[:12], outcome, time.monotonic() - started, lang)
         chains[device] = (followups, time.monotonic())          # when this answer was given: the follow-up window
+        learned(outcome, said)
         return web.json_response({"speech": speech, "conversation_id": session_id, "agent": agent,
                                   "continue": outcome == "ok" and keep_listening(text, said, followups)})
 
@@ -469,6 +489,7 @@ async def handle_converse(request: "Any") -> "Any":
         owners = voice_id._owners(definition)
         if owners is not None and definition.get("role") != "household" and suspect in owners:
             return answer("refused", impostor.refusal(voice_id.display_name(suspect)))
+    learn["who"] = who
     refused = voice_id.refusal(definition, who)
     if refused:
         return answer("refused", refused)
@@ -485,6 +506,7 @@ async def handle_converse(request: "Any") -> "Any":
         took = time.monotonic() - started
         stats.observe(agent, "quick-command", "fast", "ok", took)
         logger.info("voice: fast-home %s by %s via %s in %.2fs", quick.intent, agent, device[:12], took)
+        learned("ok", quick.reply, quick.intent)
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": False})
 
@@ -516,6 +538,15 @@ async def handle_converse(request: "Any") -> "Any":
     outcome, words = await collect(client, voice_id.tagged(without_wake(text, agent, definition), who),
                                    session_id=session_id, instructions=instructions)
     return answer(outcome, words)
+
+
+async def _wake_signals(runtime: Any, text: str, detection: Optional[dict], followup: bool, answered: str = "") -> None:
+    """Missed and false wakes this turn shows (gateway/voice_learn.py wake_signals). Never raises."""
+    try:
+        phrases = await asyncio.to_thread(voice_learn.wake_phrases, runtime) if runtime is not None else []
+        await asyncio.to_thread(voice_learn.wake_signals, text, phrases, detection, followup, answered)
+    except Exception as e:
+        logger.info("voice: wake signals not kept (%s)", type(e).__name__)
 
 
 def language_rule(heard: str, lang: str) -> str:

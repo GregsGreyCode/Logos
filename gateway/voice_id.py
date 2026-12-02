@@ -378,7 +378,7 @@ def collect_sync(prints: Dict[str, vp.Profile], row: Mapping[str, Any], owner: O
         # Home: only a voice that already clearly is exactly one person (and never one still learning less
         # than it needs: the self-test counts only labelled commands).
         state, u, score = vp.identify(prints, e, speech, vp.SPEAKER, everyone=True)
-        if state == vp.ME and prints[u].learn(e, score, row, now=now):
+        if state == vp.ME and prints[u].learn(e, score, row, now=now, heard=heard):
             recalibrate(prints, u, cohort_s)
             out["changed"].add(u)
             out["why"] = "home: clear match"
@@ -775,23 +775,40 @@ async def handle_not_me(request: Any) -> Any:
         return _json_error(503, "stt_unreachable", "The speech-to-text service did not answer.")
     if row is None:
         return _json_error(404, "gone", "That is no longer kept.")
-    heard = hkey(row)
+    got = await not_me(request.app, me, hkey(row))
+    if got is None:
+        return _json_error(409, "not_enrolled", "Record your voice first.")
+    if not got["removed"]:
+        return _json_error(404, "gone", "Nothing from that was in your voice print.")
+    return web.json_response({"ok": True, "summary": got["summary"]})
+
+
+async def not_me(app: Any, me: str, heard: str, accepted_score: Optional[float] = None) -> Optional[dict]:
+    """"Not me" for a speaker command (by its :func:`hkey`): what was added to my print from it (and its
+    self-test) is taken out, then the strictness is set again and the states reviewed, as above. With
+    ``accepted_score`` (Settings › Your voice › kept clips: the speaker took it for me, clearly), the score is
+    also kept as another voice taken for mine, as "Test: someone else" does, so the speaker strictness rises
+    above it. None when I have no print; else {"removed", "summary"}."""
     cohort_s = await speaker_cohort()
     async with _lock():
         prints = await asyncio.to_thread(load_prints)
         mine = prints.get(me)
         if mine is None:
-            return _json_error(409, "not_enrolled", "Record your voice first.")
-        if not mine.remove_heard(heard):
-            return _json_error(404, "gone", "Nothing from that was in your voice print.")
+            return None
+        removed = mine.remove_heard(heard)
+        if accepted_score is not None:
+            mine.impostors.append(round(float(accepted_score), 4))
+            mine.calibrate()
+        if not removed and accepted_score is None:
+            return {"removed": False, "summary": await asyncio.to_thread(_summary, prints, me)}
         await asyncio.to_thread(recalibrate, prints, me, cohort_s)
         states = await asyncio.to_thread(_review_all, prints, time.time())
         for u in {me} | set(states):
             await asyncio.to_thread(save_print, u, prints[u])
     for u, new in states.items():
-        await _tell(request.app, u, new)
-    logger.info("voice id: %s took a speaker sample out (not them)", me)
-    return web.json_response({"ok": True, "summary": await asyncio.to_thread(_summary, prints, me)})
+        await _tell(app, u, new)
+    logger.info("voice id: %s said a speaker command was not them", me)
+    return {"removed": removed, "summary": await asyncio.to_thread(_summary, prints, me)}
 
 
 async def handle_people(request: Any) -> Any:
