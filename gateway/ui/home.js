@@ -582,14 +582,18 @@ export async function homeView(root, rest, state) {
         place();
         requestAnimationFrame(() => { place(); if (keep) api.persist(); });
       },
-      // The board changed width: as arranged when it is about the width it was arranged at, else tidied for this width.
+      // The board changed width: as arranged, unless a widget would be under its minimum here; then tidied for this width.
       refit() {
         const width = Math.round(board.getBoundingClientRect().width);
         if (!mq.matches || !width || board.querySelector('.dragging, .resizing')) return;
         if (!savedAt) { savedAt = width; return; }                 // arranged before widths were kept: this is its width
         // As arranged (or, with nothing arranged, placed afresh: twice, the second time with the heights at this width)
         const asArranged = () => { layout = { ...saved }; api.apply(); };
-        if (Math.abs(width - savedAt) < 48 || !Object.keys(saved).length) { asArranged(); requestAnimationFrame(asArranged); return; }
+        // At another width the arrangement is kept as well (Greg, 2 Dec: "on desktop I don't think my home ever stays the same"):
+        // the 12 columns stretch with the board, so it is the same picture. Only when a widget would be squeezed under its
+        // minimum at this width is it all tidied for this width instead (not saved).
+        const squeezed = Object.entries(saved).some(([id, c]) => SECS[id] && c.w < G.minCols(id, sizeOf(id), width));
+        if (Math.abs(width - savedAt) < 48 || !Object.keys(saved).length || !squeezed) { asArranged(); requestAnimationFrame(asArranged); return; }
         layout = { ...saved };
         api.tidy(false);
       },
