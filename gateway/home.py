@@ -168,7 +168,8 @@ CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes
                  "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert"),
                  "cancel": ("id",)}
 REPEATS = ("", "daily", "weekly", "monthly", "yearly")      # calendar_service.REPEATS (Greg, 1 Dec: any event, any calendar)
-ENERGY_TAGS = ("", "home", "light", "normal", "heavy", "rest")       # F52: what an event takes (calendar_service.ENERGY)
+ENERGY_TAGS = ("", "friends_out", "friends_home", "call", "work", "errand", "big", "rest",   # calendar_service.ENERGY
+               "home", "light", "normal", "heavy")
 PERSON_KEY = re.compile(r"^[a-z0-9._-]{1,40}$")
 CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 

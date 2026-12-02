@@ -193,9 +193,9 @@ def test_energy_budget_people_follow_the_household_walls():
                             {"alex": "household", "sam": "household", "zed": "b2"}, {})
     p = cfg["people"]
     assert p["alex"] == {"label": "Alex", "timezone": "Europe/Paris", "own": "/alex/personal/",
-                         "shared": ["/household/calendar/", "/household/other/"]}
+                         "shared": ["/household/calendar/"]}
     assert p["sam"]["shared"] == p["alex"]["shared"]
-    assert p["zed"]["shared"] == ["/household-b2/calendar/", "/household-b2/other/"]
+    assert p["zed"]["shared"] == ["/household-b2/calendar/"]
     assert p["lone"]["shared"] == []
 
 

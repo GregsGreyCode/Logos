@@ -14,11 +14,19 @@ export const RULE_WORDS = {
   quiet: { name: 'Quiet weekends', at: 'at least', unit: (n) => `${n} a month` },
   heavy: { name: 'A big event counts as', at: '', unit: (n) => `${n} outings`, hint: 'A wedding, a trip, a long day' },
   recovery: { name: 'Quiet days after a big event', at: '', unit: (n) => `${n} day${n === 1 ? '' : 's'}` },
+  long: { name: 'Long time with friends counts as big', at: '', unit: (n) => `${n} hours or more`, hint: 'Out or at yours: a whole evening' },
 };
-// What an event takes, as the form offers it (the event keeps it: X-LOGOS-ENERGY).
-export const TAGS = [['home', 'Not out'], ['light', 'Light'], ['normal', 'Out'], ['heavy', 'Big']];
-export const TAG_WORDS = { home: 'Not out of the house', light: 'A light outing (counts half)', normal: 'An outing',
-  heavy: 'A big event (counts double)', rest: 'A day kept free' };
+// What kind of plan an event is, as the form offers it (Greg, 2 Dec: it is social energy, and each person says what
+// each kind costs them, in Settings). The event keeps it: X-LOGOS-ENERGY. The older tags are still shown.
+export const TAGS = [['friends_out', 'Friends, out'], ['friends_home', 'Friends at ours'], ['call', 'A call'],
+  ['work', 'Work'], ['errand', 'Errand'], ['big', 'Big day']];
+export const TAG_WORDS = { friends_out: 'Seeing friends, out', friends_home: 'Friends at ours', call: 'A call',
+  work: 'Work', errand: 'An errand or appointment', big: 'A trip or big day', rest: 'A day kept free',
+  home: 'Counts for nothing', light: 'A light outing (counts half)', normal: 'An outing', heavy: 'A big event' };
+// What a kind may cost, in Settings.
+const LEVEL_WORDS = [['none', 'Nothing'], ['light', 'Light (half)'], ['normal', 'An outing'], ['heavy', 'Big']];
+const KIND_HINTS = { friends_out: 'Dinner, drinks, a party out', friends_home: 'Having people over', call: 'A planned phone or video call',
+  work: 'A work event or dinner', errand: 'A parcel, the dentist', big: 'A trip, a wedding, a weekend away' };
 
 let settingsP = null;
 export function energySettings(fresh = false) {
@@ -111,6 +119,20 @@ export function energyPage(body) {
       h('span', { class: 'en-rule-name' }, h('strong', {}, w.name), w.at || w.hint ? h('span', { class: 'when block' }, w.at || w.hint) : ''),
       r.on ? stepper(`en-${k}-n`, r.n, lim, w.unit, (n) => put({ settings: { rules: { [k]: { n } } } }, `${w.name}: ${w.unit(n)}.`)) : '');
   }
+  // What each kind of plan costs you (Greg, 2 Dec: everyone has their own).
+  function weightsCard() {
+    const w = data.weights || {};
+    return h('div', { class: 'card en-weights', role: 'group', 'aria-label': 'What each plan costs you' },
+      h('h3', { class: 'field-label' }, 'What each plan costs you'),
+      h('p', { class: 'when' }, 'Your own: someone else in the house may feel these differently.'),
+      TAGS.map(([k, words]) => {
+        const sel = h('select', { id: `en-w-${k}`, 'aria-label': `${words} costs`,
+          onchange: (e) => put({ settings: { weights: { [k]: e.target.value } } }, `${words}: ${e.target.selectedOptions[0].textContent.toLowerCase()}.`) },
+          LEVEL_WORDS.map(([v, lw]) => h('option', { value: v, selected: w[k] === v ? '' : null }, lw)));
+        return h('div', { class: 'en-rule en-weight', 'data-kind': k },
+          h('span', { class: 'en-rule-name' }, h('strong', {}, words), h('span', { class: 'when block' }, KIND_HINTS[k])), sel);
+      }));
+  }
   function suggestionCard() {
     const s = data.suggestion;
     if (!s || !s.rules) return '';
@@ -152,18 +174,19 @@ export function energyPage(body) {
       }
     });
     const reset = h('button', { type: 'button', class: 'linkish small en-reset' }, 'Back to the usual numbers');
-    reset.addEventListener('click', () => put({ settings: { rules: data.defaults.rules } }, 'Back to the usual numbers.'));
+    reset.addEventListener('click', () => put({ settings: { rules: data.defaults.rules, weights: data.defaults.weights } }, 'Back to the usual numbers.'));
     return [
       suggestionCard(),
       h('p', { class: 'when en-lead' }, 'On. The calendar warns before you save, and your agent offers another date. Nothing is blocked.'),
       h('div', { class: 'card en-rules', role: 'group', 'aria-label': 'Your rules' }, Object.keys(RULE_WORDS).map(ruleRow), reset),
+      weightsCard(),
       h('div', { class: 'card en-more' },
         h('div', { class: 'en-rule' }, h('label', { class: 'switch' }, checkin, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
           h('span', { class: 'en-rule-name' }, h('strong', {}, 'Weekly check-in'), h('span', { class: 'when block' }, 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.'))),
         restForm()),
       h('details', { class: 'en-what' }, h('summary', {}, 'What counts'),
-        h('p', {}, 'Anything outside the house is an outing, a work evening too. A light one (a quick coffee) counts half; a big one (a wedding, a trip) counts more.'),
-        h('p', {}, 'Household events count for each of you who goes. Events added on a phone count as an outing until you say otherwise: the event shows it as a guess.')),
+        h('p', {}, 'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you (above). Time with friends that runs long counts as big, at yours or out.'),
+        h('p', {}, 'Your own calendar counts for you, Household for everyone in it, Other for no one. Events added on a phone count as an outing until you say what they are: the event shows it as a guess.')),
       h('div', { class: 'row' }, off)];
   }
   function draw() {
@@ -203,48 +226,34 @@ export function loadBar(w, { wide = false } = {}) {
     h('span', { class: 'en-words' }, wide ? `${w.over ? 'Over: ' : w.full ? 'Full: ' : 'This week: '}${words} outings` : words));
 }
 
-// The form's part: how much it takes (and for a shared calendar, who goes), and the warning before saving.
-export function formPart({ e, calendar, members, check }) {
+// The form's part: what kind of plan it is, and the warning before saving. Who goes is the calendar (Greg, 2 Dec):
+// your own is you, Household is everyone in it, Other is no one.
+export function formPart({ e, check }) {
   const tag0 = e ? (e.energy_guessed ? '' : e.energy || '') : '';
   let tag = tag0;
   const name = 'en-tag';
-  const seg = h('div', { class: 'en-tags', role: 'radiogroup', 'aria-label': 'How much it takes' },
+  const known = TAGS.some(([v]) => v === tag0);
+  const seg = h('div', { class: 'en-tags', role: 'radiogroup', 'aria-label': 'What kind of plan' },
     TAGS.map(([v, words]) => h('label', { class: 'en-tag' },
       h('input', { type: 'radio', name, value: v, checked: v === tag ? '' : null, onchange: () => { tag = v; changed(); } }), h('span', {}, words))));
-  const guess = h('p', { class: 'when en-guess' }, e && e.energy_guessed ? 'Counted as an outing: a guess. Pick what it really is.' : '');
-  const whoBox = h('div', { class: 'en-who', role: 'group', 'aria-label': 'Who goes' });
-  let who = e && Array.isArray(e.who) ? [...e.who] : [];
-  const drawWho = () => {
-    const cal = calendar();
-    const shared = cal === 'household' || cal === 'other';
-    whoBox.hidden = !shared || (members || []).length < 2;
-    if (whoBox.hidden) return;
-    whoBox.replaceChildren(h('span', { class: 'field-label' }, 'Who goes'), ...members.map((m) => h('label', { class: 'cal-check en-who-one' },
-      h('input', { type: 'checkbox', value: m.key, checked: !who.length || who.includes(m.key) ? '' : null, onchange: (ev) => {
-        const all = [...whoBox.querySelectorAll('input:checked')].map((i) => i.value);
-        if (!all.length) { ev.target.checked = true; return; }      // someone goes
-        who = all.length === members.length ? [] : all;
-        changed();
-      } }), m.name)));
-  };
+  const guess = h('p', { class: 'when en-guess' }, e && e.energy_guessed ? 'Counted as an outing: a guess. Pick what it really is.'
+    : tag0 && !known ? `Counted as: ${(TAG_WORDS[tag0] || tag0).toLowerCase()}. Pick what kind of plan it is.` : '');
   const warn = h('div', { class: 'en-warn', role: 'status', 'aria-live': 'polite', hidden: true });
   let timer = 0, asked = 0;
   function changed() {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      const mine = ++asked, got = await check({ energy: tag, who });
+      const mine = ++asked, got = await check({ energy: tag });
       if (mine !== asked) return;
       warn.hidden = !(got && got.warning);
       warn.replaceChildren(...(got && got.warning ? [h('strong', {}, 'Heads up: '), `${got.warning}.`, h('span', { class: 'when block' }, 'You can still save it. You decide.')] : []));
     }, 350);
   }
-  drawWho();
   return {
-    el: h('div', { class: 'en-form' }, h('span', { class: 'field-label' }, 'Out of the house?'), seg, guess, whoBox),
+    el: h('div', { class: 'en-form' }, h('span', { class: 'field-label' }, 'What kind of plan?'), seg, guess),
     warn,
-    changed: () => { drawWho(); changed(); },
-    value: () => ({ energy: tag, who }),
+    changed,
+    value: () => ({ energy: tag }),
     touched: () => tag !== tag0,
   };
 }
-

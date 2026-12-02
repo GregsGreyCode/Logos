@@ -74,11 +74,16 @@ undo it. A meeting invitation is described (what, when, who from), never accepte
 
 **Energy budget.** A person may switch on an energy budget (Settings › Calendar): their own
 limits on how much is planned, such as at most 3 outings a week, at most 2 days out in a row, 2
-weekday evenings free, one day of each weekend free, a quiet weekend each month. Anything
-outside the house is an outing, a work evening too.
-- When you add or change an event, always give `energy`: `home` (not out), `light` (a quick
-  coffee), `normal` (an evening out), `heavy` (a wedding, a trip), or `rest` (a day kept free).
-  For a household event that not everyone goes to, give `who`.
+weekday evenings free, one day of each weekend free, a quiet weekend each month. It is their
+social energy.
+- When you add or change an event, always give `energy`: what kind of plan it is.
+  `friends_out` (seeing friends out: dinner, drinks), `friends_home` (friends at theirs:
+  hosting), `call` (a planned phone or video call), `work` (a work event or dinner), `errand`
+  (an errand or appointment: a parcel, the dentist), `big` (a trip, a wedding, a party, a
+  weekend away), or `rest` (a day kept free). Each person decides what each kind costs them;
+  long time with friends counts as big on its own. Pick from the title; if unsure, ask.
+- Whose budget is the calendar: their own calendar is them, Household is everyone in it,
+  Other is no one. There is no "who goes".
 - `add_event` and `update_event` still save, and may answer with `energy_warning` ("3 days out
   in a row, Thu–Sat; 4 this week, your budget is 3"). Pass it on in plain words, every time,
   and offer another date from `find_free_time`. Never hide it, never refuse, never decide for

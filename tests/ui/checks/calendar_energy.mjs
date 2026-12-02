@@ -1,6 +1,6 @@
 // F52 Energy budget (Greg, 29 Nov): Settings › Calendar turns it on with two questions and shows each rule with its
 // switch and number; the Calendar screen shows a load strip under each week of the month (amber when over), a bar over
-// the week, days kept free striped, what an event takes in the form with a warning before saving, who goes for a
+// the week, days kept free striped, what kind of plan an event is in the form with a warning before saving, (no who goes since 2 Dec) for a
 // household event, and a one-tap fix for a phone event's guess. Phone (360 px) and desktop; five looks, light and dark.
 // The fake answers as for Alex in a household with Sam. Honours $PORT.
 import { createRequire } from 'module';
@@ -16,8 +16,9 @@ const add = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const monday = (d) => add(d, -((d.getDay() + 6) % 7));
 
 const RULES = { week: { on: true, n: 3 }, row: { on: true, n: 2 }, evenings: { on: true, n: 2 }, weekend: { on: true, n: 1 },
-  quiet: { on: true, n: 1 }, heavy: { on: true, n: 2 }, recovery: { on: false, n: 1 } };
-const LIMITS = { week: [1, 14], row: [1, 7], evenings: [0, 5], weekend: [1, 2], quiet: [1, 4], heavy: [1, 4], recovery: [1, 3] };
+  quiet: { on: true, n: 1 }, heavy: { on: true, n: 2 }, recovery: { on: false, n: 1 }, long: { on: true, n: 4 } };
+const LIMITS = { week: [1, 14], row: [1, 7], evenings: [0, 5], weekend: [1, 2], quiet: [1, 4], heavy: [1, 4], recovery: [1, 3], long: [2, 10] };
+const WEIGHTS = { friends_out: 'normal', friends_home: 'normal', call: 'normal', work: 'normal', errand: 'none', big: 'heavy' };
 function weeksOf(month) {               // "YYYY-MM": its weeks, this week over (4 of 3), the next full (3 of 3)
   const [y, m] = month.split('-').map(Number), first = new Date(y, m - 1, 1), last = new Date(y, m, 0);
   const thisWeek = iso(monday(new Date())), out = [];
@@ -44,7 +45,7 @@ async function setUp(page, state) {
   });
   await page.route('**/api/v2/calendar/energy/check', (r) => {
     const b = JSON.parse(r.request().postData() || '{}'); state.checks.push(b);
-    r.fulfill({ json: b.energy === 'home' ? { warning: '', fine: true } : { warning: '3 days out in a row, Thu–Sat; 4 this week, your budget is 3', fine: false } });
+    r.fulfill({ json: b.energy === 'errand' ? { warning: '', fine: true } : { warning: '3 days out in a row, Thu–Sat; 4 this week, your budget is 3', fine: false } });
   });
   for (const a of ['add', 'update']) {
     await page.route(`**/api/v2/calendar/${a}`, (r) => { state.sent.push([a, JSON.parse(r.request().postData() || '{}')]);
@@ -56,9 +57,10 @@ async function setUp(page, state) {
       if (b.settings) {
         if ('on' in b.settings) state.on = b.settings.on;
         for (const [k, v] of Object.entries(b.settings.rules || {})) state.rules[k] = { ...state.rules[k], ...v };
+        Object.assign(state.weights, b.settings.weights || {});
       }
     }
-    r.fulfill({ json: { on: state.on, checkin: false, rules: state.rules, defaults: { on: false, checkin: false, rules: RULES }, limits: LIMITS,
+    r.fulfill({ json: { on: state.on, checkin: false, rules: state.rules, weights: state.weights, defaults: { on: false, checkin: false, rules: RULES, weights: WEIGHTS }, limits: LIMITS,
       suggestion: state.suggest ? { rules: { week: { n: 2 } }, why: 'Last week felt too full' } : null,
       members: [{ key: 'alex', name: 'Alex' }, { key: 'sam', name: 'Sam' }], person: 'alex' } });
   });
@@ -68,7 +70,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   const ctx = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  const state = { on: false, rules: JSON.parse(JSON.stringify(RULES)), sent: [], puts: [], checks: [], suggest: false };
+  const state = { on: false, rules: JSON.parse(JSON.stringify(RULES)), weights: { ...WEIGHTS }, sent: [], puts: [], checks: [], suggest: false };
   await setUp(page, state);
   const tap = (loc) => (touch ? loc.tap() : loc.click());
   const wide = async () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -85,7 +87,11 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   const p0 = state.puts.at(-1) || {};
   ok(p0.settings && p0.settings.on === true && p0.settings.rules.week.n === 2 && p0.settings.rules.recovery.on === true && p0.settings.rules.recovery.n === 1,
     `${n}: Start saves on, 2 outings a week and a quiet day after (${JSON.stringify(p0)})`);
-  ok(await page.locator('.en-rule[data-rule]').count() === 7, `${n}: seven rules, each with its switch`);
+  ok(await page.locator('.en-rule[data-rule]').count() === 8, `${n}: eight rules, each with its switch`);
+  // Greg, 2 Dec: what each kind of plan costs is each person's own.
+  ok(await page.locator('.en-weight').count() === 6 && await page.inputValue('#en-w-errand') === 'none', `${n}: six kinds of plan, an errand costs nothing`);
+  await page.selectOption('#en-w-call', 'light'); await page.waitForTimeout(300);
+  ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { weights: { call: 'light' } } }), `${n}: a call made light is saved as theirs`);
   const steps = await page.locator('.en-rules .en-step').evaluateAll((els) => els.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]));
   ok(steps.length >= 10 && steps.every(([w, h]) => w >= 44 && h >= 44), `${n}: every − and + is at least 44 px (${steps.length})`);
   await tap(page.locator('.en-rule[data-rule="row"] .switch')); await page.waitForTimeout(300);
@@ -116,29 +122,29 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   else { ok(/This week: 4 of 3 outings/.test(await page.locator('.cal-side').innerText()), `${n}: the day beside the month says the week's load`); await page.locator('.cal-side .cal-side-add').click(); }
   await page.waitForTimeout(400);
   const tags = await page.locator('.en-tag span').evaluateAll((els) => els.map((e) => [e.textContent, e.getBoundingClientRect().height]));
-  ok(tags.map((t) => t[0]).join(',') === 'Not out,Light,Out,Big' && tags.every((t) => t[1] >= 44), `${n}: the form asks what it takes: ${tags.map((t) => t[0]).join(', ')}`);
+  ok(tags.map((t) => t[0]).join(',') === 'Friends, out,Friends at ours,A call,Work,Errand,Big day' && tags.every((t) => t[1] >= 44), `${n}: the form asks what kind of plan: ${tags.map((t) => t[0]).join(', ')}`);
+  ok(/What kind of plan\?/.test(await page.locator('.en-form').innerText()), `${n}: it asks "What kind of plan?"`);
   await page.fill('#cal-f-title', 'Party'); await page.fill('#cal-f-from', '20:00'); await page.locator('#cal-f-from').dispatchEvent('change');
   await page.waitForTimeout(700);
   ok(await page.isVisible('.en-warn') && /Heads up: 3 days out in a row, Thu–Sat/.test(await page.locator('.en-warn').innerText()), `${n}: a warning shows before saving`);
   await page.screenshot({ path: `${OUT}/energy-${n}-form.png`, fullPage: false });
-  await tap(page.locator('.en-tag', { hasText: 'Not out' })); await page.waitForTimeout(700);
-  ok(await page.locator('.en-warn').isHidden(), `${n}: not out of the house: no warning`);
-  await tap(page.locator('.en-tag', { hasText: 'Big' })); await page.waitForTimeout(600);
-  ok(state.checks.at(-1).energy === 'heavy', `${n}: the check follows what it takes`);
+  await tap(page.locator('.en-tag', { hasText: 'Errand' })); await page.waitForTimeout(700);
+  ok(await page.locator('.en-warn').isHidden(), `${n}: an errand: no warning`);
+  await tap(page.locator('.en-tag', { hasText: 'Big day' })); await page.waitForTimeout(600);
+  ok(state.checks.at(-1).energy === 'big' && !('who' in state.checks.at(-1)), `${n}: the check follows the kind, no "who"`);
   await page.selectOption('#cal-f-cal', 'household'); await page.waitForTimeout(300);
-  ok(await page.isVisible('.en-who') && (await page.locator('.en-who-one').count()) === 2, `${n}: a household event asks who goes`);
-  await tap(page.locator('.en-who-one', { hasText: 'Sam' })); await page.waitForTimeout(100);
+  ok(await page.locator('.en-who').count() === 0, `${n}: no "who goes": Household is everyone in it (Greg, 2 Dec)`);
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(600);
   const [a1, p1] = state.sent.at(-1) || [];
-  ok(a1 === 'add' && p1.energy === 'heavy' && JSON.stringify(p1.who) === '["alex"]', `${n}: saved as big, Alex going (${JSON.stringify(p1)})`);
+  ok(a1 === 'add' && p1.energy === 'big' && !('who' in p1), `${n}: saved as a big day, no "who" (${JSON.stringify(p1)})`);
   ok(/Heads up: 4 this week, your budget is 3/.test(await page.locator('.cal-note').innerText()), `${n}: the warning is said after saving too`);
 
   // 4. A phone event's guess: one tap says what it really is.
   await page.goto(`${BASE}/#/calendar/day/${iso(new Date())}`); await page.waitForTimeout(1200);
   await tap(page.locator('.cal-event', { hasText: 'Book club' }).first()); await page.waitForTimeout(400);
   ok(/An outing \(a guess\)/.test(await page.locator('.cal-panel .cal-facts').innerText()), `${n}: a phone event's energy shows as a guess`);
-  await tap(page.locator('.en-fix .btn', { hasText: 'Light' })); await page.waitForTimeout(500);
-  ok(JSON.stringify(state.sent.at(-1)) === JSON.stringify(['update', { id: 'personal/book-club.ics', energy: 'light' }]), `${n}: one tap fixes it`);
+  await tap(page.locator('.en-fix .btn', { hasText: 'Friends, out' })); await page.waitForTimeout(500);
+  ok(JSON.stringify(state.sent.at(-1)) === JSON.stringify(['update', { id: 'personal/book-club.ics', energy: 'friends_out' }]), `${n}: one tap fixes it`);
 
   // 5. The week: a bar over it.
   await page.goto(`${BASE}/#/calendar/week/${iso(new Date())}`); await page.waitForTimeout(1200);

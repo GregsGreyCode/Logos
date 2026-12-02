@@ -928,7 +928,7 @@ export async function calendarView(root, rest, state) {
   function guessFix(e, msg, close) {
     if (!energy || !e.energy_guessed || !canChange(e) || e.repeats) return null;
     return h('div', { class: 'en-fix', role: 'group', 'aria-label': 'What it really is' },
-      h('p', { class: 'when' }, 'Counted as an outing: a guess. What is it?'),
+      h('p', { class: 'when' }, 'Counted as an outing: a guess. What kind of plan is it?'),
       h('div', { class: 'en-fix-row' }, TAGS.map(([v, words]) => h('button', { type: 'button', class: 'btn quiet small', 'data-tag': v, onclick: async () => {
         const r = await send('update', { id: e.id, energy: v });
         if (!r.ok) { msg.textContent = r.message; return; }
@@ -1135,7 +1135,7 @@ export async function calendarView(root, rest, state) {
       repeatSay();
       syncAlert();
     };
-    // F52: with your energy budget on, how much it takes (kept in the event), who goes to a household one, and a warning
+    // F52: with your energy budget on, what kind of plan it is (kept in the event), and a warning
     // before saving when it would go over. Never for a birthday or an anniversary; never stops a save.
     const when = () => {
       if (rem) return { start: `${f.date.value} ${f.from.value || '09:00'}` };
@@ -1146,10 +1146,10 @@ export async function calendarView(root, rest, state) {
       if (!all && !f.to.value && last === f.date.value) delete out.end;
       return out;
     };
-    const part = energy && !bday0 ? formPart({ e, calendar: () => f.calendar.value, members: members(),
+    const part = energy && !bday0 ? formPart({ e,
       check: async (v) => {
         if (isBday() || rem || !validDay(f.date.value)) return null;
-        const body = { calendar: f.calendar.value, ...when(), energy: v.energy, who: v.who, ...(e ? { id: e.id } : {}) };
+        const body = { calendar: f.calendar.value, ...when(), energy: v.energy, ...(e ? { id: e.id } : {}) };
         const r = await api('/api/v2/calendar/energy/check', { method: 'POST', body }).catch(() => null);
         return r && r.ok ? r.json().catch(() => null) : null;
       } }) : null;
@@ -1190,7 +1190,6 @@ export async function calendarView(root, rest, state) {
         if (part && !rem) {
           const v = part.value();
           if (v.energy && (part.touched() || !e)) payload.energy = v.energy;
-          if (['household', 'other'].includes(f.calendar.value)) payload.who = v.who;
         }
       }
       if (e) { payload.id = e.id; if (f.calendar.value !== e.calendar) payload.calendar = f.calendar.value; } else payload.calendar = f.calendar.value;

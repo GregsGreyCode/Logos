@@ -173,14 +173,18 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 energy is not there. Each person may set their own limits; the calendar and the agents then say when a plan goes over
 them. **Nothing is ever refused**: a change is saved and the warning said; the person decides.
 
-- **What counts.** Anything outside the house is an outing, a work evening too. Each event can say how much it takes,
-  in the event itself (`X-LOGOS-ENERGY`, so it travels with it): `home` (not out, counts 0), `light` (½), `normal`
-  (1), `heavy` (a wedding, a trip: counts 2 by default), or `rest` (a day kept free). An event added on a phone with
-  no tag counts as a normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in
-  `list_events`); all-day, free, birthday and anniversary entries without a tag count for nothing.
-- **Whose budget.** An event in someone's own calendar counts for them. A Household or Other event counts for each
-  person of that household, or only those in `X-LOGOS-ENERGY-WHO` ("who goes"). An event over several days is a day
-  out each day but one outing (its weight once a week it touches).
+- **What counts** (Greg, 2 Dec: social energy). Each event says what kind of plan it is, in the event itself
+  (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `call` (a planned call),
+  `work`, `errand` (an errand or appointment), `big` (a trip, a wedding, a weekend away), or `rest` (a day kept free).
+  Each person sets what each kind costs them (Settings › Calendar › What each plan costs you: nothing, light ½, an
+  outing 1, big); the defaults: errands nothing, big days big, the rest an outing. Time with friends of 4 hours or
+  more (the "long" rule, its own number) counts as big, out or at home. The older tags `home` (0), `light` (½),
+  `normal` (1) and `heavy` are still read as the weight itself. An event added on a phone with no tag counts as a
+  normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in `list_events`); all-day, free,
+  yearly, birthday and anniversary entries without a tag count for nothing.
+- **Whose budget.** An event in someone's own calendar counts for them; a Household event for everyone in that
+  household; an Other event for no one (Greg, 2 Dec: no "who goes"; `X-LOGOS-ENERGY-WHO` on older events is ignored).
+  An event over several days is a day out each day but one outing (its weight once a week it touches).
 - **The rules**, each the person's own, each can be switched off (defaults in brackets): at most n outings a week,
   Monday to Sunday (3); at most n days out in a row (2); at least n weekday evenings free, from 17:00 (2); at least n
   days of each weekend free (1); at least n quiet weekends a month, nothing out on the Saturday or Sunday (1); what a

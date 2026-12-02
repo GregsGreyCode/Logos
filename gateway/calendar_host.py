@@ -486,15 +486,15 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
 
 def energy_people(people: List[str], agents: Mapping[str, Mapping[str, Any]], household: Any,
                   tz_of: Mapping[Any, str]) -> Dict[str, dict]:
-    """Whose energy budget an event counts against (F52): each person's own calendar, and the Household and Other
-    calendars of their household (F50: none when they are in no household)."""
+    """Whose energy budget an event counts against (F52): each person's own calendar, and the Household calendar of
+    their household (F50: none when they are in no household). Other counts for no one (Greg, 2 Dec)."""
     homes = homes_map(household)
     out = {}
     for name in people:
         home = FIRST_HOUSEHOLD if homes is None else homes.get(name)
         shared = shared_calendars(home, SHORT_LABELS) if home else {}
         out[name] = {"label": person_label(name, agents), "timezone": tz_of.get(name) or "UTC",
-                     "own": f"/{name}/personal/", "shared": [shared[k]["path"] for k in ("household", "other") if k in shared]}
+                     "own": f"/{name}/personal/", "shared": [shared[k]["path"] for k in ("household",) if k in shared]}
     return out
 
 
