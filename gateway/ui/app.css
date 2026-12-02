@@ -1988,11 +1988,12 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .nb-more-item[disabled] { color: var(--muted); cursor: default; }
 /* In the phone's top bar it takes no room from the title, which stays centred (its own width and the bar's 10 px gap). */
 .topbar .nb-more { margin-left: -50px; }
-/* A wider screen: ⋯ just left of the first day's heading ("Today"), its menu opening to the right (Greg, 30 Nov). */
+/* A wider screen: ⋯ at the right end of the first day's heading row ("Today"), its menu opening down and to the left
+   (Greg, 2 Dec: before "Today" it stuck out past the list's left edge and indented that heading). */
 .feed-day-head { display: flex; align-items: center; gap: 6px; }
-.feed-day-head > .nb-more, .feed-days > .nb-more { margin: -6px 0 -6px -10px; }
+.feed-day-head > .nb-more { margin: -6px -8px -6px auto; }
+.feed-days > .nb-more { width: fit-content; margin: -6px -8px -6px auto; }
 .feed-day-head .nb-more-btn, .feed-days > .nb-more .nb-more-btn { width: 32px; height: 32px; font-size: 18px; }
-.feed-day-head .nb-more-list, .feed-days > .nb-more .nb-more-list { left: 0; right: auto; }
 .nb-more { z-index: 45; }
 .nb-log-foot { padding: 8px 0 4px; text-align: center; }
 /* Agent conversations (noticeboard.js logView, Greg 30 Nov): rows fold to one line, as a request on Home. */
@@ -2305,12 +2306,14 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   .tree-head .tree-add { margin-top: 0; }
   .agent-cards { max-width: 760px; }
 }
-/* Needs you (Greg, 23 Nov): room between the coloured line, the new dot and the label. Only rows under
-   Needs you carry the line; the AI computer's row in the day list does not. */
+/* Needs you (Greg, 23 Nov): only rows under Needs you carry the coloured line; the AI computer's row in the day list
+   does not. The line hangs in the gutter left of the list (Greg, 2 Dec: as a border it pushed these dots and titles
+   right of the day groups'), so every heading, dot and title shares one left edge. */
 .feed-item.type-needs, .feed-item.type-problem { padding-left: 0; border-left: 0; }
-.feed.needs > .feed-item { padding-left: 14px; border-left: 3px solid var(--attn, #f59e0b); }
-.feed.needs > .feed-item.type-problem { border-left-color: var(--bad); }
-.feed.needs > .feed-item .feed-dot { margin-left: 2px; }
+.feed.needs > .feed-item { position: relative; }
+.feed.needs > .feed-item::before { content: ""; position: absolute; left: -12px; top: 0; bottom: 0; width: 3px; border-radius: 2px;
+  background: var(--attn, #f59e0b); }
+.feed.needs > .feed-item.type-problem::before { background: var(--bad); }
 .notifications .feed-top { gap: 10px; }
 /* Editing (Greg, 23 Nov): the bar names the widget, so its own heading steps aside (Lights keeps All
    off); the one being moved is solid, so what is under it does not show through. */

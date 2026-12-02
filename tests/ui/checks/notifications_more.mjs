@@ -1,5 +1,5 @@
-// Notifications' ⋯ (Greg, 30 Nov): Mark all read and Notification settings in a small menu, beside the title on a
-// desktop and at the right of the top bar on a phone; no Mark all read in the band any more.
+// Notifications' ⋯ (Greg, 30 Nov): Mark all read and Notification settings in a small menu, at the right end of the
+// first day's heading on a desktop and at the right of the top bar on a phone; no Mark all read in the band any more.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -23,11 +23,14 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
     ok(b.x + b.width <= bell.x + 1 && Math.abs((b.y + b.height / 2) - (bell.y + bell.height / 2)) < 4, `${tag}: just left of the bell, on its line`);
     ok(((await page.locator('.notifications > .page-band').boundingBox())?.height ?? 0) <= 1, `${tag}: no band under the top bar (only its title, for screen readers)`);
   } else {
-    // Just left of the first day's heading, "Today" (Greg, 30 Nov), not in the title band.
-    const today = await page.locator('.feed-days section').first().locator('h2.label').boundingBox();
+    // At the right end of the first day's heading row, "Today" (Greg, 2 Dec; left of it on 30 Nov indented the heading),
+    // not in the title band.
+    const first = page.locator('.feed-days section').first();
+    const today = await first.locator('h2.label').boundingBox(), feed = await first.locator('.feed').boundingBox();
     ok(await page.locator('.notifications > .page-band .nb-more-btn').count() === 0, `${tag}: not in the title band`);
-    ok(b.x + b.width <= today.x + 1 && today.x - (b.x + b.width) < 16 && Math.abs((b.y + b.height / 2) - (today.y + today.height / 2)) < 6,
-      `${tag}: just left of "${await page.locator('.feed-days section').first().locator('h2.label').textContent()}", on its line`);
+    ok(await first.locator('.feed-day-head .nb-more-btn').count() === 1 && b.x > today.x + today.width && Math.abs((b.x + b.width) - (feed.x + feed.width)) < 12
+      && Math.abs((b.y + b.height / 2) - (today.y + today.height / 2)) < 6,
+      `${tag}: at the right end of "${await first.locator('h2.label').textContent()}"'s row, on its line`);
   }
   ok(!(await page.locator('.notifications > .page-band > .feed-allread').count()), `${tag}: no Mark all read in the band`);
   ok(await btn.getAttribute('aria-expanded') === 'false' && !(await page.locator('.nb-more-list').isVisible()), `${tag}: closed at first`);
