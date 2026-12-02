@@ -60,7 +60,7 @@ MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
-                 "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home")
+                 "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
@@ -828,7 +828,11 @@ class AgentRuntime:
                 # An agent may choose "steer" (agents/<name>.yaml: busy_input_mode): the follow-up joins the run
                 # in progress after its next step, without cancelling it (a correction reaches it; with no step
                 # left, or a photo attached, it waits its turn as before). 23 Nov, Greg: "Quote*" waited 5 minutes.
-                "busy_input_mode": busy_input_mode(agent)}
+                "busy_input_mode": busy_input_mode(agent),
+                # No "⏩ Steered into current run (iteration 1/40)" or "Queued…" reply, nor hermes' one-time tip about
+                # /busy commands (Greg, 2 Dec: they made no sense in the chat): the dashboard already shows
+                # "<agent> is thinking…", and the message still reaches the agent as before.
+                "busy_ack_enabled": False}
         if agent.get("brain_index", True):
             cfg["memory"] = {"memory_char_limit": MEMORY_CHAR_LIMIT}
         cfg.setdefault("plugins", {"enabled": []})["enabled"].extend(LOGOS_PLUGINS)

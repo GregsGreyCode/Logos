@@ -1,0 +1,10 @@
+name: logos-steer-guard
+label: Logos replies to another message wait their turn
+kind: standalone
+version: 1.0.0
+description: >
+  With busy_input_mode steer, a follow-up joins the answer in progress. A reply to a different message
+  (another question the agent asked) is about something else: it waits its turn instead of being folded into
+  an answer about the first.
+author: Logos
+provides_hooks: []
