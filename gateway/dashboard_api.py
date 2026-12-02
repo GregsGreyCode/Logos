@@ -2401,7 +2401,7 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
     """F52 Energy budget, always with the person's own keys (the calendar service checks again):
     GET /api/v2/calendar/energy?month=YYYY-MM — their load a week, for the Calendar screen's load bars;
     POST /api/v2/calendar/energy/check {calendar, start, end, energy, who, id?} — what a change would break, saving
-    nothing (the form's warning before saving); POST /api/v2/calendar/energy/rest {start, end} — keep days free."""
+    nothing (the form's warning before saving); POST /api/v2/calendar/energy/rest {start, end, title?} — keep days free."""
     from gateway import home
     user = _user(request)
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
@@ -2424,6 +2424,8 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
         out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "energy_check", args)
     elif what == "rest":
         args = {k: str(body[k])[:10] for k in ("start", "end") if body.get(k)}
+        if body.get("title"):                       # the + screen's "Keep free" (Mira, 2 Dec): its own words
+            args["title"] = str(body["title"]).strip()[:80]
         out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "protect_rest", args)
         request.app.setdefault("calendar_cache", {}).clear()
     else:

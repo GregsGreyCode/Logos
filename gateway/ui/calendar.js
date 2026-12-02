@@ -1011,7 +1011,10 @@ export async function calendarView(root, rest, state) {
     // An event or a reminder (Mira, 2 Dec): + opens an event, with a switch at the top for a reminder (a title, a day
     // and time, repeat and the calendar; never counted in the energy budget). A reminder stays a reminder when changed.
     let rem = !!(e && e.reminder);
-    const headOf = () => (bday0 ? `Change ${y0.one}` : e ? (rem ? 'Change reminder' : 'Change event') : rem ? 'Add a reminder' : 'Add an event');
+    // Keep days free (Mira, 2 Dec: from Settings to here): a third kind when your energy budget is on; days only,
+    // in your own calendar, as a rest day the budget keeps clear.
+    let rest = false;
+    const headOf = () => (bday0 ? `Change ${y0.one}` : e ? (rem ? 'Change reminder' : 'Change event') : rest ? 'Keep days free' : rem ? 'Add a reminder' : 'Add an event');
     const head0 = headOf();
     const headEl = h('h2', {}, head0);
     const { panel, close } = layer(head0, opener || addBtn, headEl);
@@ -1084,9 +1087,11 @@ export async function calendarView(root, rest, state) {
     // anniversary keeps its own labelled fields ("Whose birthday", the date, "Year of birth not known").
     const line = (ico, ...kids) => h('div', { class: 'cal-line' }, h('span', { class: 'cal-line-ico', 'aria-hidden': 'true' }, icon(ico)), ...kids);
     const kindBtn = (v, words) => h('button', { type: 'button', class: 'chip cal-kind-btn', role: 'radio', 'data-kind': v,
-      onclick: () => { rem = v === 'reminder'; sync(); if (part) part.changed(); } }, words);
-    const kinds = e ? null : h('div', { class: 'cal-kind', role: 'radiogroup', 'aria-label': 'Event or reminder' },
-      kindBtn('event', 'Event'), kindBtn('reminder', 'Reminder'));
+      onclick: () => { rem = v === 'reminder'; rest = v === 'rest'; sync(); if (part) part.changed(); } }, words);
+    const kinds = e ? null : h('div', { class: 'cal-kind', role: 'radiogroup', 'aria-label': 'What to add' },
+      kindBtn('event', 'Event'), kindBtn('reminder', 'Reminder'), energy ? kindBtn('rest', 'Keep free') : null);
+    const restSaid = h('p', { class: 'when cal-rest-said', hidden: true },
+      'A rest day or a quiet weekend: it goes in your calendar, and you are told if something lands on it.');
     const titleWord = h('span', { class: 'cal-yearly-only' });
     const titleLabel = h('label', { class: 'field-label cal-title-label', for: 'cal-f-title' }, titleWord, f.title);
     const dayWord = h('span', {}, 'Day');
@@ -1133,10 +1138,22 @@ export async function calendarView(root, rest, state) {
       endCol.hidden = r; arrow.hidden = r;
       for (const el of [allDayRow, where, notes, alerts]) if (r) el.hidden = true;
       if (part) part.el.hidden = b || r;
-      if (kinds) for (const k of kinds.children) { const on = (k.dataset.kind === 'reminder') === rem; k.classList.toggle('on', on); k.setAttribute('aria-checked', String(on)); }
+      // Keep free: a title (Rest day unless given), its first and last day; nothing else, in your own calendar.
+      restSaid.hidden = !rest;
+      if (rest) {
+        if (f.calendar.value !== 'personal' && can.includes('personal')) f.calendar.value = 'personal';
+        f.calendar.hidden = true; f.from.hidden = true; f.to.hidden = true; endCol.hidden = false; arrow.hidden = false;
+        for (const el of [allDayRow, where, notes, repeats, alerts]) el.hidden = true;
+        if (part) part.el.hidden = true;
+        f.title.placeholder = 'Rest day';
+        f.endDate.setAttribute('aria-label', 'Last day');
+      } else f.calendar.hidden = false;
+      f.title.required = !rest;
+      const kindNow = rest ? 'rest' : rem ? 'reminder' : 'event';
+      if (kinds) for (const k of kinds.children) { const on = k.dataset.kind === kindNow; k.classList.toggle('on', on); k.setAttribute('aria-checked', String(on)); }
       headEl.textContent = headOf();
       save.textContent = e ? 'Save' : 'Add';
-      endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
+      if (!rest) endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
       repeatSay();
       syncAlert();
     };
@@ -1179,6 +1196,18 @@ export async function calendarView(root, rest, state) {
       ev.preventDefault();
       const all = f.allDay.checked, b = isBday();
       const y = yearly();
+      if (rest) {
+        const a = f.date.value, z = f.endDate.value && f.endDate.value >= a ? f.endDate.value : a;
+        if (!validDay(a)) { msg.textContent = 'Pick a day.'; return; }
+        save.disabled = true; msg.textContent = 'Saving…';
+        const rr = await api('/api/v2/calendar/energy/rest', { method: 'POST', body: { start: a, end: z, title: f.title.value.trim() } }).catch(() => null);
+        const d = rr ? await rr.json().catch(() => ({})) : {};
+        save.disabled = false;
+        if (!rr || !rr.ok || d.error) { msg.textContent = d.message || 'That did not save just now.'; return; }
+        close(); day = a; selected = day;
+        changed(`Kept free: ${a === z ? a : `${a} to ${z}`}. It is in your calendar, striped.`);
+        return;
+      }
       if (!f.title.value.trim()) { msg.textContent = y ? y.empty : 'Give it a title.'; return; }
       if (!validDay(f.date.value)) { msg.textContent = 'Pick a day.'; return; }
       let payload;
@@ -1214,7 +1243,7 @@ export async function calendarView(root, rest, state) {
       changed((b ? `${y.said(payload.title)} is in ${ownerOf(f.calendar.value)}.`
         : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`) + heads);
     } },
-    kinds, titleLabel,
+    kinds, restSaid, titleLabel,
     h('div', { class: 'cal-form-row cal-cal-row' }, f.calendar, allDayRow),
     dayLabel, noYearRow,
     whenLine, where, repeats, alerts, part ? part.el : null, notes,

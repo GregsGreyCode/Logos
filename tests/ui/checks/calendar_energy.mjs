@@ -139,6 +139,22 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   ok(a1 === 'add' && p1.energy === 'big' && !('who' in p1), `${n}: saved as a big day, no "who" (${JSON.stringify(p1)})`);
   ok(/Heads up: 4 this week, your budget is 3/.test(await page.locator('.cal-note').innerText()), `${n}: the warning is said after saving too`);
 
+  // 3b. Keep days free from the + screen (Mira, 2 Dec), not Settings: a third kind, days only, in your own calendar.
+  const rests = [];
+  await page.route('**/api/v2/calendar/energy/rest', (r) => { rests.push(JSON.parse(r.request().postData() || '{}')); r.fulfill({ json: { kept_free: {} } }); });
+  if (touch) { await tap(todayCell); await page.waitForTimeout(400); await tap(page.locator('.cal-day-popup .cal-side-add')); }
+  else await page.locator('.cal-side .cal-side-add').click();
+  await page.waitForTimeout(300);
+  await tap(page.locator('.cal-kind-btn[data-kind=rest]')); await page.waitForTimeout(150);
+  ok(/Keep days free/.test(await page.locator('.cal-panel h2').last().innerText()) && !(await page.isVisible('#cal-f-from'))
+    && !(await page.isVisible('#cal-f-cal')) && !(await page.isVisible('#cal-f-where')) && !(await page.isVisible('.en-form'))
+    && await page.isVisible('#cal-f-enddate'), `${n}: Keep free: its first and last day only`);
+  const d0 = await page.inputValue('#cal-f-date');
+  await page.fill('#cal-f-enddate', iso(add(new Date(d0 + 'T12:00'), 1)));
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(500);
+  ok(rests.length === 1 && rests[0].start === d0 && rests[0].end > d0, `${n}: sent as days kept free (${JSON.stringify(rests[0])})`);
+  ok(/Kept free/.test(await page.locator('.cal-note').innerText()), `${n}: and said`);
+
   // 4. A phone event's guess: one tap says what it really is.
   await page.goto(`${BASE}/#/calendar/day/${iso(new Date())}`); await page.waitForTimeout(1200);
   await tap(page.locator('.cal-event', { hasText: 'Book club' }).first()); await page.waitForTimeout(400);

@@ -146,25 +146,6 @@ export function energyPage(body) {
         h('button', { type: 'button', class: 'btn', onclick: () => put({ suggestion: 'use' }, 'Your new numbers are in.') }, 'Use these'),
         h('button', { type: 'button', class: 'btn quiet', onclick: () => put({ suggestion: 'dismiss' }, 'Kept as they were.') }, 'No thanks')));
   }
-  function restForm() {
-    const today = new Date().toISOString().slice(0, 10);
-    const a = h('input', { type: 'date', id: 'en-rest-from', min: today, value: today });
-    const b = h('input', { type: 'date', id: 'en-rest-to', min: today, value: today });
-    a.addEventListener('change', () => { if (b.value < a.value) b.value = a.value; });
-    const go = h('button', { type: 'submit', class: 'btn quiet' }, 'Keep free');
-    return h('form', { class: 'en-rest', 'aria-label': 'Keep days free', onsubmit: async (ev) => {
-      ev.preventDefault();
-      go.disabled = true; msg.textContent = 'Saving…';
-      const r = await api('/api/v2/calendar/energy/rest', { method: 'POST', body: { start: a.value, end: b.value || a.value } }).catch(() => null);
-      const d = r ? await r.json().catch(() => ({})) : {};
-      go.disabled = false;
-      msg.textContent = r && r.ok && !d.error ? `Kept free: ${a.value === (b.value || a.value) ? a.value : `${a.value} to ${b.value}`}. It is in your calendar, striped.`
-        : d.message || 'That did not save just now.';
-    } },
-    h('h3', { class: 'field-label' }, 'Keep days free'),
-    h('p', { class: 'when' }, 'A rest day or a quiet weekend: it goes in your calendar, and you are told if something lands on it.'),
-    h('div', { class: 'en-rest-row' }, h('label', { class: 'field-label', for: 'en-rest-from' }, 'From', a), h('label', { class: 'field-label', for: 'en-rest-to' }, 'To', b), go));
-  }
   function onView() {
     const checkin = h('input', { type: 'checkbox', id: 'en-checkin', checked: data.checkin ? '' : null, 'aria-label': 'Weekly check-in',
       onchange: (e) => put({ settings: { checkin: e.target.checked } }, e.target.checked ? 'Your agent asks on Mondays how last week felt.' : 'No Monday question.') });
@@ -184,7 +165,7 @@ export function energyPage(body) {
       h('div', { class: 'card en-more' },
         h('div', { class: 'en-rule' }, h('label', { class: 'switch' }, checkin, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
           h('span', { class: 'en-rule-name' }, h('strong', {}, 'Weekly check-in'), h('span', { class: 'when block' }, 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.'))),
-        restForm()),
+        h('p', { class: 'when en-rest-moved' }, 'To keep days free: on the Calendar, + then Keep free.')),
       h('details', { class: 'en-what' }, h('summary', {}, 'What counts'),
         h('p', {}, 'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you (above). Time with friends that runs long counts as big, at yours or out.'),
         h('p', {}, 'Your own calendar counts for you, Household for everyone in it, Other for no one. Events added on a phone count as an outing until you say what they are: the event shows it as a guess.')),

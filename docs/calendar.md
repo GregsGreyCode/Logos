@@ -199,7 +199,8 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   always protected.
 - **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
   right, what is needed after a big day). The rules then show with a switch and − / + each, a weekly check-in switch
-  (off), "Keep days free", and an agent's suggestion to accept or not. *Open question for Greg: off by default was
+  (off), and an agent's suggestion to accept or not. Days are kept free from the Calendar's + (a third kind,
+  "Keep free", beside Event and Reminder, while the budget is on; Mira, 2 Dec). *Open question for Greg: off by default was
   chosen; on with defaults for everyone is one line in `energy_defaults`.*
 - **Where they are kept.** In the calendar service's own state (`logos-calendar-drafts` volume, table `energy`), one
   row per person, next to the drafts: the service is what checks them, for every agent, and no sandbox can reach it.
