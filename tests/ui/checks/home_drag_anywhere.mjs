@@ -139,6 +139,9 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 
   // a long press on a control does not pick the widget up
   await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+  // its controls show once it is picked (Greg, 2 Dec: Edit is a true preview on a phone too): a tap on it
+  const pb = await W(order0[1]).boundingBox();
+  await page.touchscreen.tap(pb.x + pb.width / 2, pb.y + pb.height * 0.75); await page.waitForTimeout(250);
   const sw = await W(order0[1]).locator('.widget-size button').first().boundingBox();
   await touch('touchStart', sw.x + sw.width / 2, sw.y + sw.height / 2); await page.waitForTimeout(700);
   const heldOnControl = await lifted();
@@ -170,6 +173,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   ok(!(await lifted()), 'phone: let go, it is put down');
   // a tap on a control still works
   const now = await W(second).evaluate((e) => e.classList.contains('size-compact'));
+  await W(second).locator(':scope > .widget-tag').focus();        // picked (the keyboard's way), its controls show
   await W(second).locator('.widget-size button', { hasText: now ? 'Full' : 'Compact' }).tap(); await page.waitForTimeout(400);
   ok(await W(second).evaluate((e) => e.classList.contains('size-compact')) !== now, 'phone: a tap on Compact/Full still switches the size');
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);

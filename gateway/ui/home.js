@@ -942,9 +942,18 @@ export async function homeView(root, rest, state) {
         } }, '✕')));
       bandPlace.draw(id);                              // its controls may need it a little wider
     }
+    // A phone (the list, not the desktop grid) shows Edit as a true preview too (Greg, 2 Dec): each widget as after Done, a name
+    // tag on its outline, and its controls in a pill over its top edge only once it is tapped (or a control has the focus).
+    const pill = !grid.on();
+    if (picked && (!editing || !pill || picked.classList.contains('off'))) pick(null);
     for (const [id, el] of Object.entries(SECS)) {
       el.querySelector(':scope > .widget-bar')?.remove();
+      el.querySelector(':scope > .widget-tag')?.remove();
       if (!editing) continue;
+      const barId = `widget-bar-${id}`;
+      // The tag is a button for the keyboard: Enter shows or hides the widget's controls (a tap anywhere on the widget does)
+      if (pill) el.prepend(h('button', { type: 'button', class: 'widget-name widget-tag', 'aria-expanded': String(picked === el), 'aria-controls': barId,
+        'aria-label': `${WIDGETS[id]}: its controls`, onclick: () => pick(picked === el ? null : el) }, WIDGETS[id]));
       const handle = h('button', { type: 'button', class: 'widget-handle', 'aria-label': `Move ${WIDGETS[id]}`, title: 'Drag to move' }, '⠿');
       handle.addEventListener('pointerdown', (e) => (grid.on() ? grid.move(el, e) : drag(el, e)));
       handle.addEventListener('keydown', (e) => {                         // keyboard: arrows move it
@@ -956,8 +965,9 @@ export async function homeView(root, rest, state) {
       // On the phone's list, Up and Down too (Greg, 28 Nov): moving without dragging.
       const step = (up) => h('button', { type: 'button', class: 'widget-step', 'aria-label': `Move ${WIDGETS[id]} ${up ? 'up' : 'down'}`, title: up ? 'Move up' : 'Move down',
         onclick: (e) => { const b = e.currentTarget; if (moveBy(el, up ? -1 : 1)) b.focus(); } }, up ? '↑' : '↓');
-      el.prepend(h('div', { class: 'widget-bar' }, handle, h('span', { class: 'widget-name' }, WIDGETS[id]),
-        grid.on() ? null : h('span', { class: 'widget-steps' }, step(true), step(false)),
+      const bar = h('div', { class: pill ? 'widget-bar widget-pill' : 'widget-bar', id: barId },
+        pill ? null : handle, pill ? null : h('span', { class: 'widget-name' }, WIDGETS[id]),       // a phone: a long press anywhere moves it, and Up/Down
+        pill ? h('span', { class: 'widget-steps' }, step(true), step(false)) : null,
         sizeSwitch(id),
         // Its phone alerts, in Settings › Notifications (Greg, 30 Nov): a widget that can raise a problem.
         KINDS[id]?.alerts ? h('a', { class: 'linkish small widget-alerts', href: `#/settings/notifications/${id}` }, 'Alerts…') : null,
@@ -970,9 +980,33 @@ export async function homeView(root, rest, state) {
           ownFromNow();
           if (phoneOwn()) { save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); return; }   // the phone's own list only
           grid.forget(id); save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); grid.apply(); grid.persist();   // the page first, the saving after
-        } }, '✕')));
+        } }, '✕'));
+      if (pill) el.querySelector(':scope > .widget-tag').after(bar); else el.prepend(bar);
     }
   }
+  // The widget whose controls show on a phone: one at a time; a tap on another moves it, a tap on nothing (or Done) clears it.
+  let picked = null;
+  function pick(el) {
+    if (picked && picked !== el) picked.classList.remove('picked');
+    picked = el && el.isConnected ? el : null;
+    picked?.classList.add('picked');
+    for (const t of board.querySelectorAll(':scope > .home-widget > .widget-tag')) t.setAttribute('aria-expanded', String(t.parentElement === picked));
+  }
+  const pickable = () => editing && !grid.on();
+  board.addEventListener('click', (e) => {
+    if (!pickable() || e.target.closest(CONTROLS)) return;
+    const el = e.target.closest('.home-widget');
+    if (el && el.parentElement === board) pick(el);
+  });
+  board.addEventListener('focusin', (e) => {                // the keyboard: a widget is picked as the focus comes into it
+    if (!pickable()) return;
+    const el = e.target.closest('.home-widget');
+    if (el && el.parentElement === board && el !== picked) pick(el);
+  });
+  // (the path as it was when clicked: a control that redraws its widget's bar is no longer in the page by the time the click
+  // gets here)
+  const unpick = (e) => { if (picked && !e.composedPath().some((n) => n.parentElement === board)) pick(null); };
+  document.addEventListener('click', unpick);
   // One place up or down the phone's list; false at either end.
   function moveBy(el, by) {
     const sib = by < 0 ? el.previousElementSibling : el.nextElementSibling;
@@ -1013,6 +1047,7 @@ export async function homeView(root, rest, state) {
     editBtn.setAttribute('aria-label', v ? 'Done arranging' : 'Edit Home'); editBtn.title = v ? 'Done' : 'Arrange Home';
     editBtn.classList.toggle('done', v);
     editFoot.hidden = v;
+    if (!v) pick(null);
     askForm.inert = v;                                  // the Ask box is a preview while arranging: nothing to type in or press
     if (!v) for (const el of board.querySelectorAll('.home-places-edit')) el.remove();
     const before = v && grid.on() ? grid.contentHeights() : null;
@@ -1246,7 +1281,7 @@ export async function homeView(root, rest, state) {
   setTimeout(() => { if (alive) warmAgents(); }, 300);   // the Agents tab, ready before the swipe
   timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
   if (ask.value) askGrow();
-  return () => { alive = false; clearInterval(timer); editBtn.remove(); voice.destroy(); askDraft.stop(); };
+  return () => { alive = false; clearInterval(timer); editBtn.remove(); voice.destroy(); askDraft.stop(); document.removeEventListener('click', unpick); };
 }
 
 // Chat calls this when it opens: a question asked on Home, still to be sent.

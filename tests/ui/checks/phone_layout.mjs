@@ -27,6 +27,8 @@ const pressed = () => page.$eval('.home-phone-mode', (g) => (g.hidden ? null : g
 const edit = async () => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(500); };
 const done = async () => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(300); };
 const wid = (id) => page.locator(`.home-widget[data-widget="${id}"]`);
+// On a phone a widget's controls show once it is picked (Greg, 2 Dec: Edit is a true preview): as a tap on it, or the focus on its tag
+const show = async (pg, id) => { const t = pg.locator(`.home-widget[data-widget="${id}"] > .widget-tag`); if (await t.count()) { await t.focus(); await pg.waitForTimeout(100); } };
 
 // ── a phone, its own by default: what it first shows is the desktop's, kept as the phone's ──
 await page.goto(`${BASE}#/home`); await page.waitForTimeout(2500);
@@ -46,11 +48,11 @@ await page.screenshot({ path: `${out}/home-phone-own-edit.png` });
 // ── editing the phone's own list: remove, Compact/Full, Up and Down, add ──
 const desk0 = JSON.stringify({ widgets: store.widgets, widget_sizes: store.widget_sizes, widget_grid: store.widget_grid });
 const first = cloned[0].id, gone = cloned[1].id;
-await wid(gone).locator('.widget-remove').click(); await page.waitForTimeout(400);
-await wid('lists').locator('.widget-size button', { hasText: 'Full' }).click(); await page.waitForTimeout(400);
+await show(page, gone); await wid(gone).locator('.widget-remove').click(); await page.waitForTimeout(400);
+await show(page, 'lists'); await wid('lists').locator('.widget-size button', { hasText: 'Full' }).click(); await page.waitForTimeout(400);
 await wid('lists').locator('.widget-step[aria-label$=" up"]').click(); await page.waitForTimeout(400);
 ok(await page.evaluate(() => document.activeElement?.matches('.home-widget[data-widget="lists"] .widget-step')), 'Up keeps the focus on the moved widget');
-await wid(first).locator('.widget-step[aria-label$=" down"]').click(); await page.waitForTimeout(400);
+await show(page, first); await wid(first).locator('.widget-step[aria-label$=" down"]').click(); await page.waitForTimeout(400);
 const addable = page.locator('.home-tray .home-add', { hasText: 'Month' });
 const added = (await addable.textContent()).replace('+ ', '').trim();
 await addable.click(); await page.waitForTimeout(600);
@@ -128,7 +130,7 @@ ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent()
   const before = await p2.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
   const desk2 = JSON.stringify([st2.widgets, st2.widget_sizes]);      // as opened (Ask added to the list once, 2 Dec)
   await p2.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await p2.waitForTimeout(500);
-  await p2.locator(`.home-widget[data-widget="${before[0]}"] .widget-step`).nth(1).click(); await p2.waitForTimeout(600);
+  await show(p2, before[0]); await p2.locator(`.home-widget[data-widget="${before[0]}"] .widget-step`).nth(1).click(); await p2.waitForTimeout(600);
   const mineNow = (st2.widget_phone || []).map((i) => i.id);
   ok(st2.phone_layout === 'own' && mineNow[1] === before[0] && mineNow[0] === before[1],
     `moved on a phone showing the desktop's layout: the phone has its own, with the move (${mineNow.join(' ')})`);

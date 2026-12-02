@@ -1956,9 +1956,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .home-widgets.editing > .home-widget[hidden]:not(.off) { display: block !important; }
 .home-widgets.editing > .home-widget[hidden]:not(.off) .widget-name::after { content: ' · shows when there is something'; font-weight: 400; color: var(--muted); font-size: var(--t-sm); }
-/* While editing, each widget keeps what it shows, dimmed and not tappable, so the spacing you arrange
-   is the spacing you get (Greg, 23 Nov: it used to fold to its name). */
-.home-widgets.editing > .home-widget > :not(.widget-bar):not(.home-place):not(.widget-grip) { opacity: .5; pointer-events: none; }
+/* While editing, each widget keeps what it shows, not tappable, so the spacing you arrange is the spacing you get (Greg, 23 Nov:
+   it used to fold to its name). In full colour, as after Done (Greg, 2 Dec: Edit is a true preview, on a phone too). */
+.home-widgets.editing > .home-widget > :not(.widget-bar):not(.home-place):not(.widget-grip):not(.widget-tag) { pointer-events: none; }
 .home-widget.dragging { z-index: 20; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); outline: 2px solid var(--accent); outline-offset: 6px; background: var(--ground); opacity: .97; }
 .widget-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .widget-handle { touch-action: none; cursor: grab; min-width: 40px; min-height: 40px; font-size: 22px; line-height: 1; border: 0; border-radius: var(--r-ctl);
@@ -2336,9 +2336,7 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
   background: var(--attn, #f59e0b); }
 .feed.needs > .feed-item.type-problem::before { background: var(--bad); }
 .notifications .feed-top { gap: 10px; }
-/* Editing (Greg, 23 Nov): the bar names the widget, so its own heading steps aside (Lights keeps All
-   off); the one being moved is solid, so what is under it does not show through. */
-.home-widgets.editing > .home-widget > h2.label, .home-widgets.editing > .home-widget > .home-sec-head > h2.label { display: none; }
+/* Editing: the one being moved is solid, so what is under it does not show through. (Its own heading stays: Edit is a preview.) */
 .home-widgets.editing > .home-widget.dragging { background: var(--surface) !important; opacity: 1; }
 .home-widgets.editing > .home-widget.dragging > :not(.widget-bar) { opacity: .8; }
 /* Edit Home (Greg, 28 Nov): a pencil and the word at the right of Home's title band, where the other screens keep their actions
@@ -3579,6 +3577,32 @@ a.skill-row:hover strong { text-decoration: underline; }
   .home > .home-head .home-date-row:has(> .home-phone-mode:not([hidden])) { flex-wrap: wrap; row-gap: 10px; }
   .home-phone-mode { order: 9; flex: 1 0 100%; margin-left: 0; }
 }
+/* Edit on a phone is a true preview too (Greg, 2 Dec: "make the phone's Edit a true preview too"): every widget as after Done,
+   at the same size and place. A widget without a heading of its own has its name as a small tag on its outline. Its controls
+   (Up/Down, Compact/Full, Set up…, ✕) are a pill floating over its top edge, shown once it is tapped (solid outline) or a
+   control has the keyboard's focus; a tap on another widget moves it, a tap on nothing or Done clears it. Not while moved. */
+/* its tags and pills stay under the sticky band with Done as the page scrolls */
+.home-widgets.editing:not(.free) { isolation: isolate; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-tag { position: absolute; left: 4px; top: -16px; z-index: 6; max-width: calc(100% - 8px); margin: 0;
+  padding: 2px 8px; border: 0; border-radius: 999px; background: var(--ground); color: color-mix(in srgb, var(--accent) 70%, var(--ink));
+  font: 600 var(--t-xs, 12px)/18px var(--font-body, inherit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-tag:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+/* named by its own heading (Lists, Coming up…): the tag is only for the keyboard, shown while it has the focus */
+.home-widgets.editing:not(.free) > .home-widget:has(> h2.label, > .home-sec-head > h2.label) > .widget-tag:not(:focus-visible) { clip-path: inset(50%); }
+.home-widgets.editing:not(.free) > .home-widget.picked { outline-style: solid; outline-color: var(--accent); }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill { position: absolute; top: -22px; right: 4px; z-index: 7; width: max-content; max-width: calc(100% - 8px);
+  box-sizing: border-box; margin: 0; padding: 3px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; row-gap: 4px;
+  border-radius: 20px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 16px rgb(0 0 0 / .4); visibility: hidden; }
+.home-widgets.editing:not(.free) > .home-widget:is(.picked, :focus-within):not(.dragging, .lifted) > .widget-pill { visibility: visible; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill::after { content: none; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill > * { order: 0; margin: 0; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill > .widget-handle { min-width: 32px; min-height: 32px; height: 32px; font-size: 16px; border-radius: 999px; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill > .widget-size { margin: 0; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill > .widget-steps { gap: 2px; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill > .widget-size button { min-height: 30px; padding: 0 10px; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill > .linkish { padding: 4px 6px; }
+.home-widgets.editing:not(.free) > .home-widget > .widget-pill > .widget-remove { min-width: 32px; min-height: 32px; height: 32px; }
+
 /* With Up and Down in it (the phone's list), a widget's bar is two rows: the handle, its name and ✕; then Up and Down, with
    Compact/Full (and Places) at the right. One row squeezed the name to a letter. */
 .widget-bar:has(> .widget-steps) { flex-wrap: wrap; row-gap: 6px; }

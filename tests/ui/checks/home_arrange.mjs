@@ -26,10 +26,12 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
   }
   await page.screenshot({ path: `${out}/e-${label}-edit.png` });
   // drag Lights onto Weather (the first)
-  const hnd = page.locator('.home-widget[data-widget="lights"] .widget-handle');
+  // A desktop by its handle; a phone (no handle in its pill since 2 Dec) from the middle of the widget, which picks it up too
+  const hnd = page.locator(mobile ? '.home-widget[data-widget="lights"]' : '.home-widget[data-widget="lights"] .widget-handle');
   await hnd.scrollIntoViewIfNeeded();
   const hb = await hnd.boundingBox();
   await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2); await page.mouse.down();
+  if (mobile) await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 - 8);
   const freeGrid = await page.evaluate(() => !!document.querySelector('.home-widgets.free'));      // a desktop places widgets on a grid: drop at Weather's top-left corner
   const tb0 = await page.locator('.home-widget[data-widget="weather"]').boundingBox();      // where Weather starts: it is pushed down as Lights arrives
   for (let i = 0; i < 40; i++) {
@@ -46,6 +48,7 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
     : puts.some((p) => p.includes('"widgets":["lights"')),
     `${label}: new order saved${label === 'phone' ? ' as the phone\'s own, the desktop\'s left alone' : ''}`);
   // remove Coming up, then add it back from the tray
+  if (mobile) await page.locator('.home-widget[data-widget="coming"]').tap({ position: { x: 60, y: 60 } });     // a phone: picked first, its controls then show (2 Dec)
   await page.locator('.home-widget[data-widget="coming"] .widget-remove').click(); await page.waitForTimeout(300);
   ok(!(await order()).includes('coming') && await page.locator('.home-add', { hasText: 'Coming up' }).count() === 1, `${label}: ✕ takes it off, Add offers it`);
   await page.locator('.home-add', { hasText: 'Coming up' }).click(); await page.waitForTimeout(400);

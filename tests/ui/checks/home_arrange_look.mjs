@@ -11,7 +11,7 @@ for (const [w, hgt, mob, name] of [[412, 915, true, 'phone'], [1440, 900, false,
   ok(await page.locator('.home-widgets.editing .home-light').first().isVisible(), `${name}: the lights still show while editing`);
   ok(await page.locator('.home-widgets.editing .home-weather').first().isVisible(), `${name}: so does the weather`);
   await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(200);
-  const hd = page.locator('.widget-handle').nth(1); const b = await hd.boundingBox();
+  const hd = mob ? page.locator('.home-widgets > .home-widget').nth(1) : page.locator('.widget-handle').nth(1); const b = await hd.boundingBox();   // a phone: from the widget itself (2 Dec)
   await page.mouse.move(b.x + 10, b.y + 10); await page.mouse.down(); await page.mouse.move(b.x + 30, b.y + 120, { steps: 6 }); await page.waitForTimeout(200);
   await page.screenshot({ path: `${process.argv[2]}/edit-${name}.png` });
   await page.mouse.up(); await page.close();

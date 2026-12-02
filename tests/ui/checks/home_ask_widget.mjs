@@ -123,6 +123,7 @@ const ASK = '.home-widget[data-widget="ask"]';
   const done = page.locator('.home-edit-link');
   const db = await done.boundingBox();
   ok(await done.isVisible() && (await done.innerText()) === 'Done' && db.y >= 0 && db.y < 200, `phone: Done in view at the top, from the foot of Home (${Math.round(db.y)})`);
+  await page.locator(`${ASK} > .widget-tag`).focus();          // a phone: its controls show once it is picked (2 Dec)
   await page.locator(`${ASK} .widget-step[aria-label="Move Ask up"]`).click(); await page.waitForTimeout(300);
   await page.locator(`${ASK} .widget-step[aria-label="Move Ask up"]`).click(); await page.waitForTimeout(300);
   ok(JSON.stringify(state.prefs.widget_phone.map((i) => i.id)) === JSON.stringify(['weather', 'ask', 'next', 'lists']) && (await shownOrder(page))[1] === 'ask',

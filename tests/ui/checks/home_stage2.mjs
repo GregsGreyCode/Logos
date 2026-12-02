@@ -37,6 +37,8 @@ const clear = (rs) => { const v = Object.values(rs); return v.every((a, i) => v.
 // Where a size is kept: on a phone, in its own list (its own layout by default since 2 Dec; Mira, 1 Dec: a phone's change
 // never moves the desktop), on a desktop in widget_sizes.
 const sizeKept = (st, n, id) => (n === 'phone' ? (st.prefs.widget_phone || []).find((i) => i.id === id)?.size : (st.prefs.widget_sizes || {})[id]);
+// On a phone a widget's controls show once it is picked (Greg, 2 Dec: Edit is a true preview): the focus on its tag, as a tap
+const show = async (page, id) => { const t = page.locator(`.home-widgets > [data-widget="${id}"] > .widget-tag`); if (await t.count()) { await t.focus(); await page.waitForTimeout(80); } };
 const inView = async (loc) => { await loc.scrollIntoViewIfNeeded(); return loc.boundingBox(); };
 const edit = async (page) => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').evaluate((b) => b.click()); await page.waitForTimeout(500); };
 
@@ -46,15 +48,15 @@ async function monthSizes(page, st, n) {
   const mw = page.locator('.home-widgets > [data-widget="month"]');
   ok(await mw.locator('.cal-mini .cal-mini-day').count() >= 28 && await mw.locator('.home-agenda .home-line').count() >= 1, `${n}: Full Month: the month and today's events`);
   let calCalls = 0; const countCal = (r) => { if (new URL(r.url()).pathname === '/api/v2/calendar') calCalls++; }; page.on('request', countCal);
-  await mw.locator('.widget-size').getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(300);
+  await show(page, 'month'); await mw.locator('.widget-size').getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(300);
   ok(await mw.locator('.cal-mini .cal-dots .dot').count() >= 2 && await mw.locator('.home-agenda, .sub-label').count() === 0 && await mw.evaluate((e) => e.classList.contains('size-compact') && !/null|undefined/.test(e.textContent)),
     `${n}: Compact Month: the month with its dots, no list`);
   ok(sizeKept(st, n, 'month') === 'compact', `${n}: Month's size kept`);
   await page.screenshot({ path: `${OUT}/stage2-month-compact-${n}.png` });
-  await mw.locator('.widget-size').getByRole('button', { name: 'Full' }).click(); await page.waitForTimeout(300);
+  await show(page, 'month'); await mw.locator('.widget-size').getByRole('button', { name: 'Full' }).click(); await page.waitForTimeout(300);
   ok(await mw.locator('.home-agenda .home-line').count() >= 1 && calCalls === 0, `${n}: Full again, redrawn from what was there (${calCalls} calls)`);
   page.off('request', countCal);
-  await mw.locator('.widget-size').getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(200);
+  await show(page, 'month'); await mw.locator('.widget-size').getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(200);
 }
 
 for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'desktop']]) {
@@ -85,7 +87,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     .filter((e) => [...e.querySelectorAll('.w-own-setup')].some((b) => getComputedStyle(b).visibility !== 'hidden')).map((e) => e.dataset.widget));
   ok(twice.length === 0, `${n}: in Edit, only the one Set up… on a widget (its own "Set it up" steps aside) ${twice.join(', ')}`);
   // Places: add a third (found by name), move it to the top, take Testburg off
-  await page.locator('[data-widget="weather"] .widget-bar').getByRole('button', { name: 'Set up…' }).click(); await page.waitForTimeout(300);
+  await show(page, 'weather'); await page.locator('[data-widget="weather"] .widget-bar').getByRole('button', { name: 'Set up…' }).click(); await page.waitForTimeout(300);
   const ed = page.locator('.home-places-edit');
   ok(await ed.locator('.home-place-row').count() === 2, `${n}: Places lists your two places`);
   await ed.locator('input[type=search]').fill('Sampleville'); await ed.getByRole('button', { name: 'Find' }).click(); await page.waitForTimeout(300);
@@ -99,7 +101,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.screenshot({ path: `${OUT}/stage2-places-${n}.png`, fullPage: !mob ? false : true });
 
   // Compact: Weather a line a place, Lights names only, Network down and up, Agents counts
-  for (const id of ['weather', 'lights', 'network', 'agents']) await page.locator(`[data-widget="${id}"] .widget-size`).getByRole('button', { name: 'Compact' }).click();
+  for (const id of ['weather', 'lights', 'network', 'agents']) { await show(page, id); await page.locator(`[data-widget="${id}"] .widget-size`).getByRole('button', { name: 'Compact' }).click(); }
   await page.waitForTimeout(500);
   ok(await page.locator('.home-weather-place.compact').count() === 2 && await page.locator('.home-weather-place.compact .home-weather-tomorrow').count() === 2,
     `${n}: Compact Weather is a line a place, with tomorrow`);
@@ -136,7 +138,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     ok(await page.locator('.home-widgets.free').count() === 0 && Object.values(rs).every((r) => Math.abs(r.w - Object.values(rs)[0].w) < 2), `${n}: one column, every widget the full width`);
     ok(await page.locator('.home-tidy:visible').count() === 0 && await page.locator('.guide-layer:visible').count() === 0, `${n}: no Tidy up and no guides on a phone`);
     ok(!/null/.test(await page.locator('.home-tray').textContent()), `${n}: the Add tray says no stray "null"`);
-    const hb = await page.locator('[data-widget="lights"] .widget-handle').boundingBox();
+    const hb = await inView(page.locator('.home-widgets > [data-widget="lights"]'));          // picked up from the widget itself (no handle in a phone's pill, 2 Dec)
     await page.mouse.move(hb.x + 10, hb.y + 10); await page.mouse.down(); await page.mouse.move(hb.x + 10, hb.y + 80, { steps: 5 });
     ok(await page.locator('.grid-ghost').count() === 0, `${n}: dragging on a phone shows no grid ghost`);
     await page.mouse.up(); await page.waitForTimeout(300);

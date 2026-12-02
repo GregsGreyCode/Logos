@@ -41,6 +41,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const bar = page.locator('section[data-widget="lists"] .widget-size');
   ok(await bar.count() === 1 && await bar.locator('button.on').textContent() === 'Compact', `${n}: Edit has Compact / Full on Lists, Compact chosen`);
   ok(await page.locator('section[data-widget="weather"] .widget-size button.on').textContent() === 'Full', `${n}: every widget has the switch now (24 Nov); Weather starts Full, as it always looked`);
+  if (await page.locator('section[data-widget="lists"] > .widget-tag').count()) await page.locator('section[data-widget="lists"] > .widget-tag').focus();   // a phone: picked first (2 Dec)
   await bar.getByRole('button', { name: 'Full' }).click(); await page.waitForTimeout(600);
   ok(kept() === 'full', `${n}: choosing Full is kept with your login`);
   ok(await page.locator('.home-list-card.full').count() === 2, `${n}: and the lists redraw as cards at once`);
