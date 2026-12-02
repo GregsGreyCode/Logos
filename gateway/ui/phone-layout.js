@@ -9,7 +9,8 @@ export const PHONE_MAX = 1099;              // px: below the desktop grid
 // Everyone starts with Greg's own arrangement (23 Nov), then moves things as they like.
 export const DEFAULT_WIDGETS = ['weather', 'calendar', 'messages', 'next', 'lists', 'lights', 'coming'];
 
-export const phoneMode = () => (getPref('phone_layout', 'same') === 'own' ? 'own' : 'same');
+// Its own unless chosen otherwise (Greg, 2 Dec: "make sure both are unique as default"): a change on one never moves the other.
+export const phoneMode = () => (getPref('phone_layout', 'own') === 'same' ? 'same' : 'own');
 
 // The desktop's list: its widgets in order (the phone's order when the layout is the same).
 export function desktopOrder() {
@@ -31,6 +32,8 @@ export function ownList() {
   const l = getPref('widget_phone', null);
   return Array.isArray(l) ? l.filter((i) => i && typeof i.id === 'string' && (i.size === 'compact' || i.size === 'full')) : null;
 }
+// What the phone shows with its own layout: its list, or, before it has one, the desktop's as it is now.
+export const phoneList = () => ownList() || clonedList();
 export const saveOwn = (list) => setPref('widget_phone', list.map(({ id, size }) => ({ id, size })));
 
 // Switch. The first time to Its own, the phone's list starts as a copy of what it shows now. In use at once (both prefs are

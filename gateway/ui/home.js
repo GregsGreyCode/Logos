@@ -7,7 +7,7 @@ import { createRecorder } from './voice.js';
 import * as mx from './mx.js';
 import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, saveOwn, clonedList, PHONE_MAX } from './phone-layout.js';
+import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList, saveOwn, clonedList, PHONE_MAX } from './phone-layout.js';
 import { requestCard, typing } from './noticeboard.js';
 import { warmAgents } from './chat.js';
 import { unreadFromAgents } from './notify.js';
@@ -132,7 +132,10 @@ export async function homeView(root, rest, state) {
   // shows and edits that list, and the desktop's is left alone (and the other way round).
   const phoneScreen = matchMedia(`(max-width: ${PHONE_MAX}px)`);
   const phoneOwn = () => phoneScreen.matches && phoneMode() === 'own';
-  const sizeOf = (id) => { if (phoneOwn()) { const it = (ownList() || []).find((i) => i.id === id); if (it) return it.size; } return desktopSize(id); };
+  // A phone with its own layout and no list yet keeps what it first shows (the desktop's then), so a later change on the
+  // desktop does not move it.
+  if (phoneOwn() && !ownList()) saveOwn(clonedList());
+  const sizeOf = (id) => { if (phoneOwn()) { const it = phoneList().find((i) => i.id === id); if (it) return it.size; } return desktopSize(id); };
   const compactOf = (id) => sizeOf(id) === 'compact';
   function drawLists(page) {              // the copy in the brain: the same lists, to read
     if (!alive || !page || !page.text) return;
@@ -262,7 +265,7 @@ export async function homeView(root, rest, state) {
   const WIDGETS = { next: 'Next', weather: 'Weather', calendar: 'Calendar', messages: 'Messages', coming: 'Coming up', lights: 'Lights', lists: 'Lists', month: 'Month' };
   // Everyone starts with Greg's own arrangement (23 Nov), then moves things as they like (phone-layout.js DEFAULT_WIDGETS).
   // A phone with its own layout shows its own list.
-  const chosen = () => (phoneOwn() ? (ownList() || []).map((i) => i.id) : desktopOrder()).filter((x) => x in WIDGETS);
+  const chosen = () => (phoneOwn() ? phoneList().map((i) => i.id) : desktopOrder()).filter((x) => x in WIDGETS);
   const on = (id) => chosen().includes(id);
   // Weather: one card, now and today, then tomorrow (Open-Meteo, through Logos; only the place's rounded position goes out).
   const SKY = (c) => (c === 0 ? ['☀️', 'Clear'] : c <= 2 ? ['⛅', 'Partly cloudy'] : c === 3 ? ['☁️', 'Cloudy'] : c <= 48 ? ['🌫️', 'Fog']
@@ -855,8 +858,9 @@ export async function homeView(root, rest, state) {
       onclick: () => { if (phoneMode() === k) return; setPhoneMode(k); phoneNote.textContent = ''; drawPhoneSeg(); if (phoneScreen.matches) relayout(); } }, label))),
     h('span', { class: 'home-phone-note', role: 'status' }));
   const phoneNote = phoneSeg.querySelector('.home-phone-note');
+  // On a phone only (Greg, 2 Dec: on a desktop it changed nothing you could see); Settings › Home has it everywhere.
   const drawPhoneSeg = () => {
-    phoneSeg.hidden = !editing;
+    phoneSeg.hidden = !editing || !phoneScreen.matches;
     for (const b of phoneSeg.querySelectorAll('button')) { const on = b.dataset.mode === phoneMode(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   };
   // The phone's list or the desktop's: again, as it should be now (the switch, or the window across 1100 px).
@@ -867,7 +871,7 @@ export async function homeView(root, rest, state) {
     for (const id of chosen()) if (id !== 'calendar' && SHOW[id]) SHOW[id]();
     requestAnimationFrame(pack);
   }
-  phoneScreen.addEventListener('change', () => { if (alive && phoneMode() === 'own') relayout(); else if (alive && editing) decorate(); });
+  phoneScreen.addEventListener('change', () => { if (alive) drawPhoneSeg(); if (alive && phoneMode() === 'own') relayout(); else if (alive && editing) decorate(); });
   function setEditing(v) {
     editing = v;
     requestAnimationFrame(() => requestAnimationFrame(() => grid.syncGrips()));

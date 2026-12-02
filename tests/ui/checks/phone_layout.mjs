@@ -1,3 +1,5 @@
+// Its own is the default (Greg, 2 Dec: "make sure both are unique as default"): a phone keeps what it first shows, the
+// desktop's then. The switch is in Home's Edit on a phone only (on a desktop it changed nothing you could see).
 // Home's phone layout (Greg, 28 Nov): "Same as desktop" (the desktop's widgets, sizes and order) or "Its own" (a list of its
 // own: which widgets, their order, Compact or Full each). Switched in Home's Edit, on a phone and on a desktop, and in
 // Settings › Home: one pref. The first switch to Its own copies what the phone showed; switching back keeps the list, so
@@ -26,19 +28,17 @@ const edit = async () => { await page.locator('.home-edit-link:visible, .home-ed
 const done = async () => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(300); };
 const wid = (id) => page.locator(`.home-widget[data-widget="${id}"]`);
 
-// ── a phone, the same as the desktop (the default) ──
+// ── a phone, its own by default: what it first shows is the desktop's, kept as the phone's ──
 await page.goto(`${BASE}#/home`); await page.waitForTimeout(2500);
 const cloned = await shown();
-ok(cloned.length >= 4 && !('phone_layout' in store), `phone: the desktop's widgets, as before (${ids(cloned).join(' ')})`);
+ok(cloned.length >= 4 && !('phone_layout' in store), `phone: the desktop's widgets at first (${ids(cloned).join(' ')})`);
+ok(same(store.widget_phone, cloned), `and kept as the phone's own list (${JSON.stringify(store.widget_phone)})`);
 ok(await page.locator('.home-phone-mode').isHidden(), 'phone: no switch until Edit');
 await edit();
-ok(await pressed() === 'same', 'phone Edit: the bar has "Phone: Same as desktop | Its own", Same as desktop on');
+ok(await pressed() === 'own', 'phone Edit: the bar has "Phone: Same as desktop | Its own", Its own on');
 ok(await page.locator('.home-phone-mode').evaluate((g) => { const r = g.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), 'phone Edit: the switch fits the screen');
 ok(await wid('lists').locator('.widget-step').count() === 2, 'phone Edit: each widget has Up and Down');
 
-// ── Its own: the first time, a copy of what the phone shows ──
-await page.locator('.home-phone-mode button[data-mode="own"]').click(); await page.waitForTimeout(500);
-ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), `the first switch copies the phone's view (${JSON.stringify(store.widget_phone)})`);
 { const now = await shown(), on = await pressed();
   ok(same(now, cloned) && on === 'own', `and the phone looks the same at first, Its own on (${JSON.stringify(now)} ${on})`); }
 await page.screenshot({ path: `${out}/home-phone-own-edit.png` });
@@ -87,7 +87,7 @@ await dp.goto(`${BASE}#/home`); await dp.waitForTimeout(2500);
 const deskShown = await dp.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
 ok(deskShown.includes(gone) && await dp.locator('.home-widgets.free').count() === 1, 'desktop: the grid, with the widget the phone took off');
 await dp.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await dp.waitForTimeout(600);
-ok(await dp.$eval('.home-phone-mode', (g) => !g.hidden && g.querySelector('button[aria-pressed="true"]')?.dataset.mode) === 'own', 'desktop Edit: the same switch in the bar, Its own on');
+ok(await dp.locator('.home-phone-mode').isHidden(), 'desktop Edit: no phone switch in the bar (Settings › Home has it)');
 ok(await dp.locator('.home-widget .widget-step').count() === 0, 'desktop Edit: no Up and Down (widgets are dragged on the grid)');
 await dp.screenshot({ path: `${out}/home-desktop-edit-switch.png` });
 const phone0 = JSON.stringify(store.widget_phone);
@@ -109,15 +109,17 @@ await edit();
 ok(await pressed() === 'same', 'with Same as desktop on in its Edit bar');
 await page.goto(`${BASE}#/settings`); await page.waitForTimeout(1500);
 ok((await page.locator('.set-row', { hasText: 'Home' }).locator('.set-value').textContent()) === 'Same on phone', 'the Settings list says it');
-// A fresh login switching on the desktop first: the copy is what the phone would have shown.
+// A fresh login on the desktop: Settings › Home shows Its own; Same as desktop and back copies what the phone would show.
 for (const k of Object.keys(store)) delete store[k];
 await dp.goto(`${BASE}#/settings/home`); await dp.reload(); await dp.waitForTimeout(1500);
+ok(await dp.locator('input[name="phone_layout"][value="own"]').isChecked(), 'a fresh login: Settings › Home shows Its own');
+await dp.locator('label', { has: dp.locator('input[name="phone_layout"][value="same"]') }).click(); await dp.waitForTimeout(300);
 await dp.locator('label', { has: dp.locator('input[name="phone_layout"][value="own"]') }).click(); await dp.waitForTimeout(500);
-ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched first in Settings (on a desktop), the phone\'s list starts as its cloned view');
+ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched in Settings (on a desktop), the phone\'s list starts as its cloned view');
 ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent() === 'Phone: its own', 'and the list beside says so at once');
 // ── Mira, 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──
 {
-  const st2 = {};
+  const st2 = { phone_layout: 'same' };
   const c2 = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
   await c2.route('**/api/v2/me/prefs', async (route) => { Object.assign(st2, JSON.parse(route.request().postData() || '{}')); await route.fulfill({ json: { ok: true } }); });
   await c2.route('**/api/v2/me', async (route) => { const res = await route.fetch(); const d = await res.json(); d.prefs = { ...d.prefs, ...JSON.parse(JSON.stringify(st2)) }; await route.fulfill({ json: d }); });
