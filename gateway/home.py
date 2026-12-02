@@ -381,6 +381,34 @@ def energy_month(runtime: Any, username: str, month: str, post=None) -> Dict[str
             "over": mine.get("over") or [], "rules": mine.get("rules") or {}}
 
 
+ENERGY_MONTHS_MAX = 13
+
+
+def energy_months(runtime: Any, username: str, first: str, last: str, post=None) -> Dict[str, Any]:
+    """The person's load for each month from ``first`` to ``last`` ("YYYY-MM", both included, at most 13), as
+    ``{"by_month": {"YYYY-MM": <energy_month's answer>}}``: the Calendar keeps six months either side of the one
+    shown, so paging shows the load bars at once (Greg, 2 Dec). Off is off for every month, asked once."""
+    ok = r"\d{4}-(0[1-9]|1[0-2])"
+    if not re.fullmatch(ok, first or "") or not re.fullmatch(ok, last or "") or last < first:
+        return {"error": "bad_month"}
+    y, m = int(first[:4]), int(first[5:])
+    months = []
+    while f"{y:04d}-{m:02d}" <= last:
+        months.append(f"{y:04d}-{m:02d}")
+        if len(months) > ENERGY_MONTHS_MAX:
+            return {"error": "bad_month"}
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    out: Dict[str, Any] = {}
+    for month in months:
+        one = energy_month(runtime, username, month, post)
+        if one.get("error"):
+            return one if not out else {"by_month": out}
+        if not one.get("on"):
+            return {"by_month": {k: {"on": False} for k in months}}
+        out[month] = one
+    return {"by_month": out}
+
+
 def energy_check_args(body: Mapping[str, Any]) -> Dict[str, Any]:
     """The form's fields for a check before saving; raises ValueError in plain words."""
     args = change_args("add", {**body, "title": "check"})

@@ -2406,7 +2406,8 @@ def _energy_status(out: Dict[str, Any]) -> int:
 
 async def handle_calendar_energy(request: web.Request) -> web.Response:
     """F52 Energy budget, always with the person's own keys (the calendar service checks again):
-    GET /api/v2/calendar/energy?month=YYYY-MM — their load a week, for the Calendar screen's load bars;
+    GET /api/v2/calendar/energy?month=YYYY-MM — their load a week, for the Calendar screen's load bars (or
+    ?from=YYYY-MM&to=YYYY-MM, up to 13 months as {"by_month": {...}}: the months either side, kept ahead);
     POST /api/v2/calendar/energy/check {calendar, start, end, energy, who, id?} — what a change would break, saving
     nothing (the form's warning before saving); POST /api/v2/calendar/energy/rest {start, end, title?} — keep days free."""
     from gateway import home
@@ -2414,6 +2415,10 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return web.json_response({"error": "calendar_unavailable"}, status=503)
+    if request.method == "GET" and request.query.get("from"):
+        out = await asyncio.to_thread(home.energy_months, runtime, user["username"], request.query.get("from", ""),
+                                      request.query.get("to", ""))
+        return web.json_response(out, status=_energy_status(out))
     if request.method == "GET":
         out = await asyncio.to_thread(home.energy_month, runtime, user["username"], request.query.get("month", ""))
         return web.json_response(out, status=_energy_status(out))

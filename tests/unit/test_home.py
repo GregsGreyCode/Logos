@@ -615,6 +615,29 @@ def test_energy_goes_with_the_persons_own_keys(monkeypatch):
     assert refused == {"error": "refused", "message": "rule 'week': n is a whole number from 1 to 14."}
 
 
+def test_energy_months_answers_a_range_in_one(monkeypatch):
+    # The Calendar keeps six months either side (Greg, 2 Dec): one request, each month's load by "YYYY-MM".
+    from gateway import calendar_host
+    monkeypatch.setattr(calendar_host, "CalendarHost", _EnergyHost)
+    asked, on = [], [True]
+
+    def post(url, body, token):
+        args = json.loads(body)["params"]["arguments"]
+        asked.append(args["start"])
+        return tool({"people": [{"key": "alex", "on": on[0], "weeks": [{"from": args["start"], "outings": 1, "budget": 3}]}]})
+
+    got = home.energy_months(object(), "alex", "2026-11", "2027-02", post=post)
+    assert asked == ["2026-11-01", "2026-12-01", "2027-01-01", "2027-02-01"]
+    assert list(got["by_month"]) == ["2026-11", "2026-12", "2027-01", "2027-02"]
+    assert got["by_month"]["2027-01"]["weeks"][0]["from"] == "2027-01-01"
+    on[0] = False; asked.clear()
+    off = home.energy_months(object(), "alex", "2026-06", "2027-06", post=post)
+    assert asked == ["2026-06-01"] and len(off["by_month"]) == 13 and not any(v["on"] for v in off["by_month"].values())
+    assert home.energy_months(object(), "alex", "2026-01", "2027-06", post=post) == {"error": "bad_month"}   # 18 months
+    assert home.energy_months(object(), "alex", "2026-05", "2026-04", post=post) == {"error": "bad_month"}
+    assert home.energy_months(object(), "alex", "2026-5", "2026-06", post=post) == {"error": "bad_month"}
+
+
 def test_energy_fields_in_a_change_are_checked():
     args = home.change_args("add", {"calendar": "household", "title": "Dinner", "start": "2026-12-08 19:00",
                                     "energy": "heavy", "who": ["alex"]})

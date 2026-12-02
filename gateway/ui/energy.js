@@ -45,6 +45,7 @@ async function save(body) {
   const d = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok || d.error) return { ok: false, message: d.message || 'That did not save just now.' };
   settingsP = Promise.resolve(d);
+  kept.clear();                                // the months' loads were counted with the old rules
   return { ok: true, d };
 }
 
@@ -185,14 +186,48 @@ export function energyPage(body) {
 
 // ── The Calendar screen ──────────────────────────────────────────────────────────────────────────────────────────
 
-// The load of one month ({on, weeks, months, over}), by "YYYY-MM"; kept a minute.
+// The load of one month ({on, weeks, months, over}), by "YYYY-MM": { t, p (its promise), v (once it came) }. Fresh
+// for five minutes, as the calendar's own months; a change (an event, Keep free, the budget's rules) forgets them all.
 const kept = new Map();
+const FRESH = 5 * 60000;
+const ok = (d) => !!(d && !d.error);
 export function energyMonth(month, fresh = false) {
   const k = kept.get(month);
-  if (!fresh && k && Date.now() - k.t < 60000) return k.p;
-  const p = getJSON(`/api/v2/calendar/energy?month=${month}`).catch(() => null);
-  kept.set(month, { t: Date.now(), p });
-  return p;
+  if (!fresh && k && Date.now() - k.t < FRESH) return k.p;
+  const one = { t: Date.now(), v: undefined };
+  one.p = getJSON(`/api/v2/calendar/energy?month=${month}`).catch(() => null).then((d) => { if (ok(d)) one.v = d; else if (kept.get(month) === one) kept.delete(month); return d; });
+  kept.set(month, one);
+  return one.p;
+}
+// What is kept for a month, at once (undefined when nothing is): the month's bars draw with the month itself.
+export function energyKept(month) { const k = kept.get(month); return k ? k.v : undefined; }
+// Six months either side of the one shown, kept ahead (Greg, 2 Dec: the bars show at once when you page): only the
+// months not fresh here, in one request (?from&to), each month kept as if asked alone. Asked again as you page.
+const addMonths = (month, n) => { const [y, m] = month.split('-').map(Number); const d = new Date(y, m - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+export function energyAround(month, span = 6) {
+  const want = [];
+  for (let n = -span; n <= span; n++) {
+    const m = addMonths(month, n), k = kept.get(m);
+    if (!k || Date.now() - k.t >= FRESH) want.push(m);
+  }
+  if (!want.length) return Promise.resolve();
+  const from = want[0], to = want[want.length - 1];
+  const all = getJSON(`/api/v2/calendar/energy?from=${from}&to=${to}`).catch(() => null);
+  const ones = [];
+  for (let m = from; m <= to; m = addMonths(m, 1)) {
+    const k = kept.get(m);
+    if (k && Date.now() - k.t < FRESH) continue;            // fresh already (between two that were not)
+    const one = { t: Date.now(), v: undefined };
+    one.p = all.then((d) => {
+      const v = d && d.by_month && d.by_month[m];
+      if (ok(v)) { one.v = v; return v; }
+      if (kept.get(m) === one) kept.delete(m);                // not answered: asked alone when shown
+      return energyMonth(m);
+    });
+    kept.set(m, one); ones.push(one.p);
+  }
+  return Promise.all(ones).then(() => {});
 }
 export function forgetEnergy() { kept.clear(); settingsP = null; }
 
