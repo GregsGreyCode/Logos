@@ -405,7 +405,7 @@ function swipeTabs(el) {
   el.addEventListener('touchstart', (e) => {
     s = null;
     if (leaving || !phone() || e.touches.length !== 1 || here() < 0 || document.querySelector('.sheet:not([hidden])')) return;
-    if (e.target.closest('textarea, input, select, [contenteditable], .mx-chips, .table-box, .md-table, pre, .tabs, .home-widgets.editing, .widget-handle, .home-light, .home-lights-sec')) return;
+    if (e.target.closest('textarea, input, select, [contenteditable], .mx-chips, .table-box, .md-table, pre, .tabs, .home-widgets.editing, .widget-handle, .list-handle, .item-handle, .home-light, .home-lights-sec')) return;
     const t = e.touches[0];
     s = { x: t.clientX, y: t.clientY, at: here(), dx: 0, lock: null, v: 0, t: e.timeStamp, lx: t.clientX };
   }, { passive: true });
@@ -481,7 +481,7 @@ const pull = (() => {
   };
   const skip = (t) => !phone() || running || window.scrollY > 0 || document.documentElement.classList.contains('in-agent')
     || document.documentElement.classList.contains('in-conv') || document.querySelector('.sheet:not([hidden]), .ask-layer, .home-widgets.editing')
-    || (t.closest && t.closest('textarea, input, select, [contenteditable], .topbar, .tabbar, .widget-handle, .home-light, .home-lights-sec, .table-box, pre, .mx-chips'));
+    || (t.closest && t.closest('textarea, input, select, [contenteditable], .topbar, .tabbar, .widget-handle, .list-handle, .item-handle, .home-light, .home-lights-sec, .table-box, pre, .mx-chips'));
   document.addEventListener('touchstart', (e) => {
     s = null;
     if (e.touches.length !== 1 || skip(e.target)) return;

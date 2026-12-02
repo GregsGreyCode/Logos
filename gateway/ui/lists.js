@@ -4,7 +4,8 @@
 // A wide screen (Greg, 29 Nov: "in the home page we can move widgets but not the lists yet"): each section is a board of
 // cards in columns, packed like Home's two columns, and the cards are dragged into your order by their handle (or the head
 // of the card, with a mouse), or moved with the arrow keys on the handle. The order is yours, kept with your login (the
-// "lists_order" pref) as Home keeps its widgets; a phone shows the lists in the same order, one under the other.
+// "lists_order" pref) as Home keeps its widgets; a phone shows the lists in the same order, one under the other, and
+// its handle drags a card up or down there too (Greg, 2 Dec).
 // The items (Béré, 1 Dec: "drag or otherwise change the order of items in any list"): each item still to do has a grip
 // at its left, dragged up or down with a finger or a mouse, or moved a place with the arrow keys; the new place is kept
 // in the list itself (the house service's move_item, so the Home Assistant app and the agents see the same order).
@@ -106,9 +107,15 @@ export async function listsView(root, rest, state) {
       const over = [...board.children].find((s) => s !== el && s.classList.contains('list-card') && (() => {
         const b = s.getBoundingClientRect(); return ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom;
       })());
+      // Before or after the card it is over by which half the pointer is in: across the columns on a board, up or down
+      // in one column (a phone). Swapping with any card it touched made a short card under a tall one flick back and
+      // forth on every move (Greg, 2 Dec: "lists can't be re-ordered"); by halves, a move never undoes itself.
       if (over) {
-        const kids = [...board.children];
-        if (kids.indexOf(over) > kids.indexOf(el)) over.after(el); else over.before(el);
+        const b = over.getBoundingClientRect(), cs = getComputedStyle(board);
+        const cols = cs.display === 'grid' ? cs.gridTemplateColumns.split(' ').length : 1;
+        const after = cols > 1 ? ev.clientX > b.left + b.width / 2 : ev.clientY > b.top + b.height / 2;
+        if (after && over.nextElementSibling !== el) over.after(el);
+        else if (!after && over.previousElementSibling !== el) over.before(el);
       }
       if (ev.clientY < 90) window.scrollBy(0, -12); else if (ev.clientY > window.innerHeight - 120) window.scrollBy(0, 12);
       place();
@@ -127,14 +134,14 @@ export async function listsView(root, rest, state) {
     window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     place();
   }
-  // The handle picks the card up at once (finger or mouse); the head of the card does with a mouse, once it moves a few
-  // pixels, so a plain click there still does what it did.
+  // The handle picks the card up at once (finger or mouse), on a phone too (Greg, 2 Dec); the head of the card does with
+  // a mouse on a wide screen, once it moves a few pixels, so a plain click there still does what it did.
   body.addEventListener('pointerdown', (e) => {
-    if (!wide.matches || e.button > 0 || lifted) return;
+    if (e.button > 0 || lifted) return;
     const el = e.target.closest('.lists-board > .list-card');
     if (!el) return;
     if (e.target.closest('.list-handle')) { e.preventDefault(); drag(el, e); return; }
-    if (e.pointerType !== 'mouse' || !e.target.closest('.list-head') || e.target.closest(CONTROLS)) return;
+    if (!wide.matches || e.pointerType !== 'mouse' || !e.target.closest('.list-head') || e.target.closest(CONTROLS)) return;
     const pid = e.pointerId, x0 = e.clientX, y0 = e.clientY;
     e.preventDefault();                                    // no words selected by a mouse drag
     const off = () => { window.removeEventListener('pointermove', watch); window.removeEventListener('pointerup', quit); };
@@ -264,7 +271,8 @@ export async function listsView(root, rest, state) {
       'aria-label': i.done ? `Put back ${i.text}` : `Tick off ${i.text}` }, i.done ? icon(ICONS.check) : null);
     const grip = movable ? h('button', { type: 'button', class: 'item-handle', 'aria-label': `Move ${i.text}`,
       title: 'Drag to move · or the arrow keys', 'aria-describedby': 'lists-item-hint' }, '⠿')
-      : i.done ? null : h('span', { class: 'item-handle-space', 'aria-hidden': 'true' });   // the same place, alone on its list
+      : h('span', { class: 'item-handle-space', 'aria-hidden': 'true' });   // the same place: alone on its list, or ticked
+    // (Greg, 2 Dec: every row's box and text start at the same place, with a grip or without)
     const row = h('li', { class: `list-item${i.done ? ' done' : ''}`, 'data-text': i.done ? null : i.text }, grip, box,
       h('button', { type: 'button', class: 'list-text', title: 'Edit', onclick: () => { editing = key; msg.textContent = ''; draw(); } },
         h('span', {}, i.text),
@@ -307,7 +315,9 @@ export async function listsView(root, rest, state) {
         h('h3', {}, l.name), h('span', { class: 'list-count' }, String(open.length)),
         h('span', { class: 'list-actions' },
           data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
-          personal ? h('button', { type: 'button', class: 'btn small quiet danger list-delete', onclick: () => remove(l) }, 'Delete') : null)),
+          // Delete as a bin, like an item's (Greg, 2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
+          personal ? h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',
+            onclick: () => remove(l) }, icon(ICONS.trash)) : null)),
       open.length ? h('ul', { class: 'list-items' }, ...open.map((i) => itemRow(l, i, open.length > 1))) : none('Nothing on it.'),
       add,
       ticked.length ? h('details', { class: 'list-done' }, h('summary', {}, `Ticked (${ticked.length})`),
