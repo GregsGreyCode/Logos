@@ -376,12 +376,12 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 /* ── F52 Energy budget ─────────────────────────────────────────────────────────────────────────────────────────
    A week's load: a strip along the bottom of its row in the month (each day holds its seventh), a bar over the week;
    amber when over (the same amber in every look, darker on a light ground). Days kept free are striped. */
-:root { --en-over: #f5a524; }
-:root[data-theme="light"] { --en-over: #d18000; }
+:root { --en-over: #ff7a1a; }        /* amber-orange: over budget (Béré, 2 Dec: it read as yellow) */
+:root[data-theme="light"] { --en-over: #c65a00; }
 .en-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--line) 70%, transparent); pointer-events: none; }
 .en-strip-fill { display: block; height: 100%; background: var(--accent); opacity: .75; }
 .en-strip.full .en-strip-fill { opacity: 1; }
-.en-strip.over { background: var(--warn-bg); }
+.en-strip.over { background: color-mix(in srgb, var(--en-over) 25%, transparent); }
 .en-strip.over .en-strip-fill { background: var(--en-over); opacity: 1; }
 .en-strip-words { position: absolute; right: 4px; bottom: 6px; font: 600 10px/12px var(--font-body); color: var(--muted); }
 .en-strip.over .en-strip-words { color: var(--warn-ink); }
