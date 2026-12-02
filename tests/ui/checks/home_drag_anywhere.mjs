@@ -65,20 +65,20 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   };
   await pressMove(W('weather').locator('.widget-size button').first(), 'Compact/Full');
   await pressMove(W('weather').locator('.widget-remove'), '✕');
-  await pressMove(W('weather').locator('.widget-bar button', { hasText: 'Places' }), 'Places');
+  await pressMove(W('weather').locator('.widget-bar button', { hasText: 'Set up…' }), 'Set up… (places)');
   ok(await count() >= 6, 'desktop: …and pressing ✕ then moving off it took nothing off');
   // a click on a control does its job
   const sizeNow = await W('coming').evaluate((e) => e.classList.contains('size-compact'));
   before = await place('coming');
   await W('coming').locator('.widget-size button', { hasText: sizeNow ? 'Full' : 'Compact' }).click(); await page.waitForTimeout(400);
   ok(await W('coming').evaluate((e) => e.classList.contains('size-compact')) !== sizeNow && !(await moving()), 'desktop: a click on Compact/Full switches the size, no drag');
-  await W('weather').locator('.widget-bar button', { hasText: 'Places' }).click(); await page.waitForTimeout(400);
+  await W('weather').locator('.widget-bar button', { hasText: 'Set up…' }).click(); await page.waitForTimeout(400);
   const box = W('weather').locator('.home-places-edit input').first();
   ok(await box.isVisible(), 'desktop: a click on Places opens its editor');
   await pressMove(box, 'the places search box');
   await box.click(); await page.keyboard.type('Lon');
   ok(await box.inputValue() === 'Lon', 'desktop: and the box takes typing');
-  await W('weather').locator('.widget-bar button', { hasText: 'Places' }).click(); await page.waitForTimeout(300);
+  await W('weather').locator('.widget-bar button', { hasText: 'Set up…' }).click(); await page.waitForTimeout(300);
   // the resize corner resizes, it does not move
   const cb = await W('coming').boundingBox();
   const grip = page.locator('.grip-layer .widget-grip[data-widget="coming"]');

@@ -73,8 +73,15 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await edit(page);
   const bars = await page.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => [e.dataset.widget, !!e.querySelector(':scope > .widget-bar .widget-size')]));
   ok(bars.length >= 7 && bars.every(([, has]) => has), `${n}: every widget has Compact / Full in Edit (${bars.filter(([, x]) => !x).map(([id]) => id).join(', ') || 'all'})`);
+  // Set up… on every widget that has something to set up, in the grid as well as across the top (Greg, 2 Dec: "some
+  // widgets you can set up in the edit some you can't")
+  const kinds = await page.evaluate(async () => (await (await fetch('/api/v2/widgets')).json()).widgets || []);
+  const settable = new Set(kinds.filter((k) => k.can_set_up).map((k) => k.id).concat('weather'));
+  const setups = await page.$$eval('.home-widget:not(.off), .home-band-widget', (els) => els.map((e) => [e.dataset.widget || e.dataset.band || '', !!e.querySelector(':scope > .widget-bar .widget-setup')]));
+  const wrongSetup = setups.filter(([id, has]) => id && has !== settable.has(id));
+  ok(setups.some(([id, has]) => has && id !== 'weather') && wrongSetup.length === 0, `${n}: Set up… on exactly the widgets that can be set up (${setups.filter(([, x]) => x).map(([id]) => id).join(', ')}${wrongSetup.length ? `; wrong: ${wrongSetup.map(([id]) => id).join(', ')}` : ''})`);
   // Places: add a third (found by name), move it to the top, take Testburg off
-  await page.locator('[data-widget="weather"] .widget-bar').getByRole('button', { name: 'Places' }).click(); await page.waitForTimeout(300);
+  await page.locator('[data-widget="weather"] .widget-bar').getByRole('button', { name: 'Set up…' }).click(); await page.waitForTimeout(300);
   const ed = page.locator('.home-places-edit');
   ok(await ed.locator('.home-place-row').count() === 2, `${n}: Places lists your two places`);
   await ed.locator('input[type=search]').fill('Sampleville'); await ed.getByRole('button', { name: 'Find' }).click(); await page.waitForTimeout(300);

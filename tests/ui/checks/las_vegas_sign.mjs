@@ -46,7 +46,7 @@ await page.screenshot({ path: `${OUT}/las-vegas-sign.png`, clip: { x: 0, y: 0, w
 
 // arranging: take it off, put it back
 await page.locator('.home-edit-link').click(); await page.waitForTimeout(400);
-ok(await page.locator('.home-band-widget .widget-bar .linkish', { hasText: 'Edit' }).count() === 1 && await page.locator('.home-band-widget .widget-remove').count() === 1, 'arranging: the sign has Edit and ✕');
+ok(await page.locator('.home-band-widget .widget-bar .linkish', { hasText: 'Set up…' }).count() === 1 && await page.locator('.home-band-widget .widget-remove').count() === 1, 'arranging: the sign has Set up… and ✕');
 await page.locator('.home-band-widget .widget-remove').click(); await page.waitForTimeout(500);
 ok(st.puts.at(-1).widgets && !st.puts.at(-1).widgets.includes('marquee') && await page.locator('.home-band-widget').isHidden(), '✕ takes it off Home (kept with your login)');
 await page.locator('.home-add', { hasText: 'Las Vegas sign' }).click(); await page.waitForTimeout(600);

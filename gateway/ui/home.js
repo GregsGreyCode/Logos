@@ -803,13 +803,22 @@ export async function homeView(root, rest, state) {
         if (grid.on()) { grid.apply(id); grid.fit(id); grid.persist(); }
       } }, label)));
   }
+  // Set up… (Greg, 2 Dec: "some widgets you can set up in the edit, some you can't"): every widget with something to set up
+  // has it, the same word in the same place, whether it is a band across the top or a widget in the grid (a homelab one
+  // in the grid had none). Weather's is its places.
+  function setUp(id) {
+    const k = KINDS[id];
+    if (!k || !k.can_set_up) return null;
+    return h('button', { type: 'button', class: 'linkish small widget-setup', title: `Set up ${WIDGETS[id] || k.name}`,
+      onclick: () => setupSheet(k, () => { forget(`/api/v2/widgets/${id}`); SHOW[id]?.(); }) }, 'Set up…');
+  }
   function decorate() {
     for (const [id, w] of Object.entries(BANDS)) {
       w.el.querySelector(':scope > .widget-bar')?.remove();
       if (!editing || !on(id)) continue;
       const k = KINDS[id];
       w.el.prepend(h('div', { class: 'widget-bar band-bar' },
-        k && k.can_set_up ? h('button', { type: 'button', class: 'linkish small', onclick: () => setupSheet(k, () => { forget(`/api/v2/widgets/${id}`); w.show(); }) }, 'Edit') : null,
+        setUp(id),
         h('button', { type: 'button', class: 'widget-remove', 'aria-label': `Take ${WIDGETS[id]} off Home`, title: 'Take off Home', onclick: async () => {
           save(orderNow().filter((x) => x !== id)); applyWidgets(); decorate();      // at once; kept in the background (Greg, 24 Nov: it took a second)
         } }, '✕')));
@@ -833,11 +842,11 @@ export async function homeView(root, rest, state) {
         sizeSwitch(id),
         // Its phone alerts, in Settings › Notifications (Greg, 30 Nov): a widget that can raise a problem.
         KINDS[id]?.alerts ? h('a', { class: 'linkish small widget-alerts', href: `#/settings/notifications/${id}` }, 'Alerts…') : null,
-        id === 'weather' ? h('button', { type: 'button', class: 'linkish small', 'aria-expanded': String(!!el.querySelector('.home-places-edit')), onclick: (e) => {
+        id === 'weather' ? h('button', { type: 'button', class: 'linkish small widget-setup', title: 'Which places it shows', 'aria-expanded': String(!!el.querySelector('.home-places-edit')), onclick: (e) => {
           const open = el.querySelector('.home-places-edit');
           if (open) open.remove(); else el.querySelector('.widget-bar').after(placesEditor());
           e.currentTarget.setAttribute('aria-expanded', String(!open));
-        } }, 'Places') : null,
+        } }, 'Set up…') : setUp(id),
         h('button', { type: 'button', class: 'widget-remove', 'aria-label': `Take ${WIDGETS[id]} off Home`, title: 'Take off Home', onclick: async () => {
           ownFromNow();
           if (phoneOwn()) { save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); return; }   // the phone's own list only
