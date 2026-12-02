@@ -216,7 +216,8 @@ def test_rpc(svc):
                                           "cancel_event", "find_free_time",
                                           "add_birthday", "change_birthday", "remove_birthday", "add_anniversary", "change_anniversary", "remove_anniversary",
                                           "propose_event", "list_drafts", "accept_draft", "discard_draft", "undo_draft",
-                                          "energy_load", "energy_check", "protect_rest", "suggest_energy_rules"}
+                                          "energy_load", "energy_check", "protect_rest", "suggest_energy_rules",
+                                          "untagged_events", "set_kind"}
     bad = cs.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                       "params": {"name": "add_event", "arguments": {"calendar": "work", "title": "x",
                                                                                      "start": "2026-11-21"}}})

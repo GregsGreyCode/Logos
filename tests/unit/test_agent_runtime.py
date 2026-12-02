@@ -212,6 +212,8 @@ def repo(tmp_path):
     (jobs / "vault_digest.py").write_text("# vault\n")
     (jobs / "mail_calendar_state.py").write_text("print('')\n")
     (jobs / "mail_calendar.md").write_text("Mail check.\n")
+    (jobs / "plan_kinds_state.py").write_text("print('')\n")
+    (jobs / "plan_kinds.md").write_text("Plan kinds.\n")
     (jobs / "changes_summary.md").write_text("Daily changes.\n")
     (jobs / "rerun_after_outage.py").write_text("print('')\n")
     (jobs / "model_watch.py").write_text("print('')\n")
@@ -1040,6 +1042,21 @@ network_policies:
         assert "--no-agent --script noticeboard_urgent.py" in urgent and "--deliver matrix" in urgent
         assert "LOGOS_NOTICEBOARD_POLL_URL=http://172.17.0.1:8092" in r.env_file(agent, "logos-home-alpha")
 
+    def test_plan_kinds_job_for_a_person_and_the_household_never_without_a_calendar(self, repo):
+        """Greg, 2 Dec: an event saved without what kind of plan gets one from its agent, quietly."""
+        for agent, want in (({"calendar": {"enabled": True, "person": "sam"}}, True),
+                            ({"role": "household", "calendar": {"enabled": True}}, True),
+                            ({"calendar": {"enabled": False, "person": "sam"}}, False)):
+            runner = FakeRunner()
+            r = rt(repo, runner)
+            r.ensure_jobs("alpha", {**r.load("alpha"), **agent}, "logos-home-alpha")
+            jobs = [(c[-1], i) for c, i in zip(runner.calls, runner.inputs) if "--name plan-kinds " in c[-1]]
+            assert bool(jobs) == want
+            if want:
+                ((job, prompt),) = jobs
+                assert "--monitor-script plan_kinds_state.py" in job and "--deliver local" in job and '"*/15 * * * *"' in job
+                assert prompt.startswith(art.LOGOS_JOB_MARK)
+
     def test_mail_calendar_job_for_a_second_person_and_the_household_check_prompt(self, repo):
         """C6 for someone else than the first person (30 Nov): `mail: {calendar: true}` with their own mail and calendar
         is all it takes; the job and its prompt name no one. The household agent's check carries its answers mark."""
@@ -1698,3 +1715,13 @@ def test_mail_calendar_is_switched_on_per_agent_and_its_check_wakes_the_model_on
     assert mcs.fingerprint({"waiting": 2, "newest": "b:9"}, t + 60, waiting) == waiting          # same half hour: no rerun
     assert mcs.fingerprint({"waiting": 0}, t + 120, waiting) == waiting                         # handled: not a change
     assert mcs.fingerprint({"waiting": 1, "newest": "b:10"}, t + 180, waiting) != waiting       # new mail: run
+
+
+def test_plan_kinds_monitor_runs_the_model_only_when_a_new_event_waits():
+    spec = importlib.util.spec_from_file_location("pks", Path(__file__).resolve().parents[2] / "infra/agent-jobs/plan_kinds_state.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert m.fingerprint({"waiting": 0}, "2 waiting ab") == "nothing waiting"
+    one = m.fingerprint({"waiting": 2, "fingerprint": "ab"}, "")
+    assert one == m.fingerprint({"waiting": 2, "fingerprint": "ab"}, one)          # the same events: no new run
+    assert one != m.fingerprint({"waiting": 2, "fingerprint": "cd"}, one)

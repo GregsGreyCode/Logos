@@ -174,7 +174,8 @@ energy is not there. Each person may set their own limits; the calendar and the 
 them. **Nothing is ever refused**: a change is saved and the warning said; the person decides.
 
 - **What counts** (Greg, 2 Dec: social energy). Each event says what kind of plan it is, in the event itself
-  (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `call` (a planned call),
+  (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `date` (the couple on their
+  own: a dinner, an exhibition; light by default), `call` (a planned call),
   `work`, `errand` (an errand or appointment), `big` (a trip, a wedding, a weekend away), or `rest` (a day kept free).
   Each person sets what each kind costs them (Settings › Calendar › What each plan costs you: nothing, light ½, an
   outing 1, big); the defaults: errands nothing, big days big, the rest an outing. Time with friends of 4 hours or
@@ -182,6 +183,12 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   `normal` (1) and `heavy` are still read as the weight itself. An event added on a phone with no tag counts as a
   normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in `list_events`); all-day, free,
   yearly, birthday and anniversary entries without a tag count for nothing.
+- **Filled in for you** (Greg, 2 Dec). An event saved without a kind (in the form, or on a phone) gets one from its
+  agent, from the title and location: the `plan-kinds` job looks every quarter of an hour (`plan_kinds_state.py`
+  asks `untagged_events` with `peek`; the model runs only when a new one appears) and calls `set_kind`. A person's
+  agent fills in their own calendar, the household agent Household; Other is left alone. `set_kind` writes only
+  `X-LOGOS-ENERGY`, on a repeating event too, and never over a kind already there. An event it cannot tell stays a
+  guess.
 - **Whose budget.** An event in someone's own calendar counts for them; a Household event for everyone in that
   household; an Other event for no one (Greg, 2 Dec: no "who goes"; `X-LOGOS-ENERGY-WHO` on older events is ignored).
   An event over several days is a day out each day but one outing (its weight once a week it touches).

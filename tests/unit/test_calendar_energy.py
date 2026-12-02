@@ -404,3 +404,31 @@ def test_the_new_tools_over_rpc(svc):
     assert res["isError"]                                                 # an agent cannot, even by asking directly
     names = {t["name"] for t in cs.TOOLS}
     assert {"energy_settings", "set_energy"}.isdisjoint(names)           # the person's own, never an agent's tools
+
+
+def test_an_agent_fills_in_what_kind_of_plan_only_where_nothing_is_said(svc):
+    # Greg, 2 Dec: saved without a kind, the agent fills it in from the title and location; never over a choice.
+    a = svc.add_event("alex", "personal", "Dinner with Jo", "2026-12-08 19:00", location="Bistro")["added"]
+    svc.add_event("alex", "personal", "Gym", "2026-12-09 07:00", energy="errand")
+    svc.add_event("alex", "household", "Friends over", "2026-12-10 19:00")
+    svc.add_event("alex", "other", "Cousin's recital", "2026-12-11 19:00")
+    peek = svc.untagged_events("alex", peek=True)
+    assert peek["waiting"] == 1 and peek["fingerprint"]
+    (one,) = svc.untagged_events("alex")["events"]
+    assert (one["id"], one["title"], one["location"]) == (a["id"], "Dinner with Jo", "Bistro")
+    assert [e["title"] for e in svc.untagged_events("household")["events"]] == ["Friends over"]
+    assert svc.set_kind("alex", a["id"], "date")["kind"] == "date"
+    assert svc.untagged_events("alex", peek=True) == {"waiting": 0, "fingerprint": ""}
+    with pytest.raises(cs.Refused, match="already"):
+        svc.set_kind("alex", a["id"], "work")                           # never over what is said
+    with pytest.raises(cs.Refused):
+        svc.set_kind("alex", a["id"].replace("personal", "household"), "date")   # not a calendar it fills in
+    with pytest.raises(cs.Refused):
+        svc.set_kind("alex", a["id"], "party")
+
+
+def test_a_repeating_event_gets_its_kind_as_a_whole(svc):
+    r = svc.add_event("alex", "personal", "Pottery class", "2026-12-07 18:00", repeat="weekly", until="2027-01-31")["added"]
+    svc.set_kind("alex", r["id"], "friends_out")
+    week = [e for e in svc.list_events("alex", "2026-12-07", "2026-12-20")["events"] if e["title"] == "Pottery class"]
+    assert len(week) == 2 and all(e["energy"] == "friends_out" and not e.get("energy_guessed") for e in week)

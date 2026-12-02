@@ -18,7 +18,7 @@ const monday = (d) => add(d, -((d.getDay() + 6) % 7));
 const RULES = { week: { on: true, n: 3 }, row: { on: true, n: 2 }, evenings: { on: true, n: 2 }, weekend: { on: true, n: 1 },
   quiet: { on: true, n: 1 }, heavy: { on: true, n: 2 }, recovery: { on: false, n: 1 }, long: { on: true, n: 4 } };
 const LIMITS = { week: [1, 14], row: [1, 7], evenings: [0, 5], weekend: [1, 2], quiet: [1, 4], heavy: [1, 4], recovery: [1, 3], long: [2, 10] };
-const WEIGHTS = { friends_out: 'normal', friends_home: 'normal', call: 'normal', work: 'normal', errand: 'none', big: 'heavy' };
+const WEIGHTS = { friends_out: 'normal', friends_home: 'normal', date: 'light', call: 'normal', work: 'normal', errand: 'none', big: 'heavy' };
 function weeksOf(month) {               // "YYYY-MM": its weeks, this week over (4 of 3), the next full (3 of 3)
   const [y, m] = month.split('-').map(Number), first = new Date(y, m - 1, 1), last = new Date(y, m, 0);
   const thisWeek = iso(monday(new Date())), out = [];
@@ -89,7 +89,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
     `${n}: Start saves on, 2 outings a week and a quiet day after (${JSON.stringify(p0)})`);
   ok(await page.locator('.en-rule[data-rule]').count() === 8, `${n}: eight rules, each with its switch`);
   // Greg, 2 Dec: what each kind of plan costs is each person's own.
-  ok(await page.locator('.en-weight').count() === 6 && await page.inputValue('#en-w-errand') === 'none', `${n}: six kinds of plan, an errand costs nothing`);
+  ok(await page.locator('.en-weight').count() === 7 && await page.inputValue('#en-w-errand') === 'none', `${n}: seven kinds of plan, an errand costs nothing`);
   await page.selectOption('#en-w-call', 'light'); await page.waitForTimeout(300);
   ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { weights: { call: 'light' } } }), `${n}: a call made light is saved as theirs`);
   const steps = await page.locator('.en-rules .en-step').evaluateAll((els) => els.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]));
@@ -122,7 +122,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   else { ok(/This week: 4 of 3 outings/.test(await page.locator('.cal-side').innerText()), `${n}: the day beside the month says the week's load`); await page.locator('.cal-side .cal-side-add').click(); }
   await page.waitForTimeout(400);
   const tags = await page.locator('.en-tag span').evaluateAll((els) => els.map((e) => [e.textContent, e.getBoundingClientRect().height]));
-  ok(tags.map((t) => t[0]).join(',') === 'Friends, out,Friends at ours,A call,Work,Errand,Big day' && tags.every((t) => t[1] >= 44), `${n}: the form asks what kind of plan: ${tags.map((t) => t[0]).join(', ')}`);
+  ok(tags.map((t) => t[0]).join(',') === 'Friends, out,Friends at ours,A date,A call,Work,Errand,Big day' && tags.every((t) => t[1] >= 44), `${n}: the form asks what kind of plan: ${tags.map((t) => t[0]).join(', ')}`);
   ok(/What kind of plan\?/.test(await page.locator('.en-form').innerText()), `${n}: it asks "What kind of plan?"`);
   await page.fill('#cal-f-title', 'Party'); await page.fill('#cal-f-from', '20:00'); await page.locator('#cal-f-from').dispatchEvent('change');
   await page.waitForTimeout(700);

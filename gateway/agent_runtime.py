@@ -62,7 +62,7 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
-                "mail-calendar",
+                "mail-calendar", "plan-kinds",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
                 "morning-briefing-weekend-check", "rerun-after-outage", "model-watch", "changes-daily",
                 "changes-week", "changes-check", "lists-mirror",
@@ -227,6 +227,13 @@ def mail_calendar(agent: Mapping[str, Any]) -> bool:
     mail, cal = agent.get("mail") or {}, agent.get("calendar") or {}
     return bool(mail.get("enabled") and mail.get("person") and mail.get("calendar")
                 and cal.get("enabled") and cal.get("person"))
+
+
+def plan_kinds(agent: Mapping[str, Any]) -> bool:
+    """Filling in what kind of plan (Greg, 2 Dec): a person's agent for its person's own calendar, and the household
+    agent for Household."""
+    cal = agent.get("calendar") or {}
+    return bool(cal.get("enabled") and (cal.get("person") or agent.get("role") == "household"))
 
 
 def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_agents: Sequence[str] = ()) -> str:
@@ -1312,7 +1319,7 @@ class AgentRuntime:
                        "noticeboard_urgent.py", "briefing_today.py", "briefing_check.py",
                        "carry_monitor_state.py", "rerun_after_outage.py", "model_watch.py",
                        "changes_facts.py", "changes_check.py", "changelog_book.py", "lists_mirror.py", "vault_digest.py",
-                       "mail_calendar_state.py"):
+                       "mail_calendar_state.py", "plan_kinds_state.py"):
             self.put(home, f"scripts/{script}", (self.jobs_dir / script).read_text(), mode="0750")
         for script in CHANGES_SCRIPTS:
             self.put(home, f"scripts/{script}", (self.jobs_dir / "changes_facts.py").read_text(), mode="0750")
@@ -1368,6 +1375,13 @@ class AgentRuntime:
                            f'--monitor-script mail_calendar_state.py --timezone {tz} '
                            f'--deliver {delivery(agent)} --failure-deliver local "*/15 * * * *" "$(cat)"',
                      input=logos_job(self.jobs_dir / "mail_calendar.md"))
+        if plan_kinds(agent):
+            # Greg, 2 Dec: an event saved without saying what kind of plan it is gets one from its title and
+            # location. A script looks every quarter of an hour; the model runs only when a new one appears.
+            self.sbx(name, f'{HERMES} cron create --name plan-kinds '
+                           f'--monitor-script plan_kinds_state.py --timezone {tz} '
+                           f'--deliver local --failure-deliver local "*/15 * * * *" "$(cat)"',
+                     input=logos_job(self.jobs_dir / "plan_kinds.md"))
         if _sibling("model_gateway").uses_gateway(agent):
             # Story D2: a digest or brain tidy that failed while LM Studio was off runs again when it is back.
             self.sbx(name, f'{HERMES} cron create --name rerun-after-outage --no-agent '

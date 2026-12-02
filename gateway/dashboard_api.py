@@ -800,6 +800,7 @@ JOB_LABELS = {
     "vault-digest": "Write notes on the files you sent",
     "noticeboard-check": "Check messages from the other agents",
     "mail-calendar": "Look for dates in new email",
+    "plan-kinds": "Fill in what kind of plan",
     "noticeboard-urgent": "Watch for urgent messages",
     "weekly-digest": "Sunday summary of the week",
     "morning-briefing": "Morning briefing (weekdays)",

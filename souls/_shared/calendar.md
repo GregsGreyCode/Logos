@@ -79,10 +79,12 @@ weekday evenings free, one day of each weekend free, a quiet weekend each month.
 social energy.
 - When you add or change an event, always give `energy`: what kind of plan it is.
   `friends_out` (seeing friends out: dinner, drinks), `friends_home` (friends at theirs:
-  hosting), `call` (a planned phone or video call), `work` (a work event or dinner), `errand`
+  hosting), `date` (the couple on their own: a dinner, an exhibition), `call` (a planned phone or video call), `work` (a work event or dinner), `errand`
   (an errand or appointment: a parcel, the dentist), `big` (a trip, a wedding, a party, a
   weekend away), or `rest` (a day kept free). Each person decides what each kind costs them;
   long time with friends counts as big on its own. Pick from the title; if unsure, ask.
+  Events saved without a kind are filled in by a quiet job every quarter of an hour
+  (`untagged_events`, then `set_kind`); it never changes a kind your person chose.
 - Whose budget is the calendar: their own calendar is them, Household is everyone in it,
   Other is no one. There is no "who goes".
 - `add_event` and `update_event` still save, and may answer with `energy_warning` ("3 days out

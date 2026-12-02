@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import hashlib
 import email.utils
 import hmac
 import json
@@ -653,16 +654,17 @@ def sender_address(text: Any) -> str:
 # Each person's rules are their own, off until they switch them on; nothing is ever refused because of them: a
 # change is saved and the warning said.
 
-KINDS = ("friends_out", "friends_home", "call", "work", "errand", "big")
+KINDS = ("friends_out", "friends_home", "date", "call", "work", "errand", "big")   # date: the two of them (Greg, 2 Dec)
 FRIENDS = ("friends_out", "friends_home")
 LEVELS = ("none", "light", "normal", "heavy")             # what a kind may cost
 OLD_TAGS = ("home", "light", "normal", "heavy")           # the weight itself (before 2 Dec, and still accepted)
 ENERGY = KINDS + ("rest",) + OLD_TAGS
-KIND_WORDS = {"friends_out": "friends, out", "friends_home": "friends at ours", "call": "a call", "work": "work",
+KIND_WORDS = {"friends_out": "friends, out", "friends_home": "friends at ours", "date": "a date, the two of you",
+              "call": "a call", "work": "work",
               "errand": "an errand or appointment", "big": "a trip or big day"}
 ENERGY_WORDS = {"home": "nothing", "none": "nothing", "light": "a light outing", "normal": "an outing",
                 "heavy": "a big event", "rest": "a rest day"}
-WEIGHTS = {"friends_out": "normal", "friends_home": "normal", "call": "normal", "work": "normal",
+WEIGHTS = {"friends_out": "normal", "friends_home": "normal", "date": "light", "call": "normal", "work": "normal",
            "errand": "none", "big": "heavy"}
 EVENING = dt.time(17, 0)                # a weekday evening is from 17:00
 # name: (on by default, number by default, lowest, highest)
@@ -1927,6 +1929,68 @@ class Service:
         self.log(f"{agent} set_energy on={st['on']}")
         return self.energy_settings(agent)
 
+    # ── filling in what kind of plan (Greg, 2 Dec): an event saved without one gets it from its agent ──────────────
+    FILL_DAYS = 42
+
+    def _fill_keys(self, agent: str) -> List[str]:
+        """The calendars this agent fills in: a person's agent its person's own; the household agent Household.
+        Other counts for no one, so it is left alone."""
+        full = self.agents[agent].get("full") or {}
+        if self.agents[agent].get("read_only") or self.agents[agent].get("editor") or agent.startswith(("person:", "edit:")):
+            return []
+        if self._me(agent):
+            return ["personal"] if "personal" in full else []
+        return ["household"] if "household" in full else []
+
+    def untagged_events(self, agent: str, peek: Any = False) -> Dict[str, Any]:
+        """The coming events (six weeks) in the calendars this agent fills in that say nothing about what kind of
+        plan they are and would be counted as a guessed outing. ``peek``: only how many, and a fingerprint."""
+        keys = self._fill_keys(agent)
+        tz = self.tz(agent)
+        a = self.clock().astimezone(dt.timezone.utc)
+        b = a + dt.timedelta(days=self.FILL_DAYS)
+        full = self.agents[agent].get("full") or {}
+        got = self._read([full[k]["path"] for k in keys], a, b)
+        out, seen = [], set()
+        for k in keys:
+            for ev in got[full[k]["path"]]:
+                if ev.get("cancelled") or ev.get("name") in seen or not overlaps(ev, a, b, tz):
+                    continue
+                tag, guessed = classify(ev)
+                if not guessed:
+                    continue
+                seen.add(ev.get("name"))
+                out.append({"id": f"{k}/{ev['name']}", "title": ev["title"], "location": ev["location"],
+                            "start": show(ev["start"], tz), "end": show(ev["end"], tz), "repeats": ev["repeats"]})
+        out.sort(key=lambda e: e["start"])
+        if str(peek).strip().lower() in ("1", "true", "yes"):
+            ids = ",".join(sorted(e["id"] for e in out))
+            return {"waiting": len(out), "fingerprint": hashlib.sha256(ids.encode()).hexdigest()[:16] if out else ""}
+        return {"events": out[:40], "kinds": {k: KIND_WORDS[k] for k in KINDS}}
+
+    def set_kind(self, agent: str, event_id: str, kind: str) -> Dict[str, Any]:
+        """Say what kind of plan an event is (X-LOGOS-ENERGY), only where nothing is said yet: a person's own
+        choice is never changed. Works on a repeating event too (the whole series): nothing else about it changes."""
+        import vobject
+        kind = str(kind or "").strip().lower()
+        if kind not in KINDS:
+            raise Refused(f"kind is one of: {', '.join(KINDS)}.")
+        key, path = self._target(agent, event_id)
+        if key not in self._fill_keys(agent):
+            raise Refused(f"You fill in only {', '.join(self._fill_keys(agent)) or 'no calendar'}.")
+        ics, etag = self.dav.get(path)
+        cal = vobject.readOne(ics)
+        events = cal.contents.get("vevent", [])
+        if not events or any(y.marker in ev.contents for ev in events for y in YEARLY.values()):
+            raise Refused("Not an event to fill in.")
+        if any("x-logos-energy" in ev.contents and str(ev.contents["x-logos-energy"][0].value).strip() for ev in events):
+            raise Refused("It already says what kind of plan it is: leave it.")
+        for ev in events:
+            ev.add("x-logos-energy").value = kind
+        self._put(path, cal.serialize(), etag)
+        self.log(f"{agent} set_kind {kind}")
+        return {"id": event_id, "kind": kind, "words": KIND_WORDS[kind]}
+
     def find_free_time(self, agent: str, start: str, end: str, minutes: int = 60,
                        earliest: str = "08:00", latest: str = "21:00", energy: str = "normal") -> Dict[str, Any]:
         """Times in the window when everyone this agent can see is free, within earliest..latest each day. With an
@@ -2032,7 +2096,8 @@ def gaps(busy: List[Tuple[dt.datetime, dt.datetime]], start: dt.datetime, end: d
 WHEN = ("A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'. Give a time only when one was said or "
         "written; with no confirmed time, give the date alone (all day), never a guessed time (Greg, 1 Dec).")
 ENERGY_HELP = ("For the energy budget (social energy): what kind of plan it is. friends_out (seeing friends out: "
-               "dinner, drinks), friends_home (friends at theirs: hosting), call (a planned phone or video call), work "
+               "dinner, drinks), friends_home (friends at theirs: hosting), date (the couple on their own: a dinner, "
+               "an exhibition, a film), call (a planned phone or video call), work "
                "(a work event, a work dinner), errand (an errand or appointment: a parcel, the dentist), big (a trip, a "
                "wedding, a party, a weekend away), rest (a day kept free). Each person weighs each kind themselves; "
                "long time with friends counts as big on its own. Always give it.")
@@ -2129,6 +2194,16 @@ TOOLS = [
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
          "id": {"type": "string", "description": "When moving an event: its id, so it is not counted twice."}},
          "required": ["calendar", "start"]}},
+    {"name": "untagged_events",
+     "description": ("The coming events (six weeks) in the calendar you fill in that do not say what kind of plan they "
+                     "are, with their title and location. Then set_kind for each you can tell."),
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "set_kind",
+     "description": ("Say what kind of plan an event is, from its title and location. Only for an event untagged_events "
+                     "gave; never changes anything else, and never a kind your person already chose."),
+     "inputSchema": {"type": "object", "required": ["id", "kind"], "properties": {
+         "id": {"type": "string"},
+         "kind": {"type": "string", "enum": list(KINDS), "description": ENERGY_HELP}}}},
     {"name": "protect_rest",
      "description": ("Keep a day or a few days free for your person (a rest day, a quiet weekend), only when they "
                      "asked or said yes: an all-day 'Rest' entry in their own calendar that the budget protects."),
@@ -2254,6 +2329,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                    args.get("person") or ""),
             "energy_check": lambda: svc.energy_check(agent, args.get("calendar"), args.get("start"), args.get("end") or "",
                                                      args.get("energy") or "", args.get("who"), args.get("id") or ""),
+            "untagged_events": lambda: svc.untagged_events(agent, args.get("peek") or False),
+            "set_kind": lambda: svc.set_kind(agent, args.get("id"), args.get("kind") or ""),
             "protect_rest": lambda: svc.protect_rest(agent, args.get("start"), args.get("end") or "", args.get("title") or ""),
             "suggest_energy_rules": lambda: svc.suggest_energy(agent, args.get("rules"), args.get("why") or ""),
             # The person's own, from Settings › Calendar only (not in TOOLS: no agent's sandbox lets them through).
