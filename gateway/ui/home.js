@@ -477,6 +477,7 @@ export async function homeView(root, rest, state) {
     // auto tidy up to new widths"); back at the width it was arranged at, it is exactly as arranged. Arranging at the
     // new width saves that.
     let saved = { ...layout }, savedAt = getPref('widget_grid_width', 0) || 0;
+    const editExtra = new Map();      // id → px its edit bar adds while editing (a fixed-height widget only)
     const shown = (el) => !el.classList.contains('off') && getComputedStyle(el).display !== 'none';
     const widgets = () => [...board.children].filter((el) => el.dataset.widget && shown(el));
     const api = {
@@ -501,14 +502,17 @@ export async function homeView(root, rest, state) {
           const keepH = c && c.h && (c.hs ? c.hs === sizeOf(id) : sizeOf(id) !== 'compact');
           const w = c ? c.w : Math.max(G.defaultWidth(window.innerWidth), G.minCols(id, sizeOf(id), width)), fixed = keepH ? c.h : 0;
           if (!fixed) el.style.height = '';
-          return { id, x: c ? c.x : null, y: c ? c.y : 0, w, fixed, h: fixed || G.rowsFor(el.getBoundingClientRect().height) };
+          // While editing, a fixed height grows by what its edit bar adds (Greg, 2 Dec: at its smallest, Lights looked as if it
+          // would scroll in Edit, yet fitted after Done), so the content shows as it will; the saved height stays the content's.
+          const px = fixed ? G.pxFor(fixed) + (editExtra.get(id) || 0) : 0;
+          return { id, x: c ? c.x : null, y: c ? c.y : 0, w, fixed, px, h: fixed ? G.rowsFor(px) : G.rowsFor(el.getBoundingClientRect().height) };
         });
         for (const it of G.compact(items, movingId)) {
           const src = items.find((i) => i.id === it.id), el = els.find((e) => e.dataset.widget === it.id);
           layout[it.id] = { x: it.x, y: it.y, w: it.w, h: src.fixed, ...(src.fixed ? { hs: sizeOf(it.id) } : {}) };
           el.style.gridColumn = `${it.x + 1} / span ${it.w}`;
-          el.style.gridRow = `${it.y + 1} / span ${src.fixed || it.h}`;
-          if (src.fixed) { el.style.height = `${G.pxFor(src.fixed)}px`; el.style.overflow = 'auto'; } else { el.style.overflow = ''; }
+          el.style.gridRow = `${it.y + 1} / span ${it.h}`;
+          if (src.fixed) { el.style.height = `${src.px}px`; el.style.overflow = 'auto'; } else { el.style.overflow = ''; }
         }
         requestAnimationFrame(() => api.syncGrips());
       },
@@ -587,6 +591,13 @@ export async function homeView(root, rest, state) {
         api.tidy(false);
       },
       forget(id) { delete layout[id]; },
+      // Edit starts or ends: each fixed-height widget's content height before its edit bar went in, then what the bar added.
+      contentHeights: () => new Map(widgets().filter((el) => el.style.height).map((el) => [el.dataset.widget, el.scrollHeight])),
+      editing(before) {
+        editExtra.clear();
+        if (before) for (const el of widgets()) { const b = before.get(el.dataset.widget); if (b !== undefined) editExtra.set(el.dataset.widget, Math.max(0, el.scrollHeight - b)); }
+        if (mq.matches) api.apply();
+      },
       reset() { layout = {}; saved = {}; savedAt = Math.round(board.getBoundingClientRect().width); setPref('widget_grid', {}).catch(() => {}); api.apply(); },
       layout: () => layout,
       persist() {
@@ -635,7 +646,7 @@ export async function homeView(root, rest, state) {
           ev.preventDefault();
           const b = board.getBoundingClientRect(), m = G.metrics(b.width), c = layout[id];
           const w = Math.max(G.minCols(id, sizeOf(id), b.width), Math.min(G.COLS - c.x, Math.round((ev.clientX - r0.left + G.GAPX) / m.stepX)));
-          const h = Math.max(G.minRows(id, sizeOf(id)), G.rowsFor(ev.clientY - r0.top));
+          const h = Math.max(G.minRows(id, sizeOf(id)), G.rowsFor(ev.clientY - r0.top - (editExtra.get(id) || 0)));
           layout[id] = { ...c, w, h, ...(h ? { hs: sizeOf(id) } : {}) };
           api.apply(id); api.guide(id);
         };
@@ -868,7 +879,9 @@ export async function homeView(root, rest, state) {
     editFoot.hidden = v;
     askForm.classList.toggle('editing', v);
     if (!v) for (const el of board.querySelectorAll('.home-places-edit')) el.remove();
+    const before = v && grid.on() ? grid.contentHeights() : null;
     decorate(); drawTray(); drawPhoneSeg();
+    if (grid.on()) grid.editing(before);
   }
   // The calendar lines open the Calendar (Greg, 27 Nov). They are not links, so a long press on one still starts Edit;
   // while arranging, a tap does nothing.
