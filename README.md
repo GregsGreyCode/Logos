@@ -65,7 +65,7 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
 - **Home.** Weather, what's next, today and tomorrow, lists, lights and messages, with an Ask
   box for your agent. Widgets can be moved and resized, and the phone can have its own layout.
 - **Calendar.** A CalDAV server ([Radicale](https://radicale.org)) with a calendar per person
-  and a shared household one: month, week, day or list. Ask your agent to change it, or sync it
+  and a shared household one: a month (a day opens in a card over it) or a list. Ask your agent to change it, or sync it
   to your phone with DAVx5.
 - **Lists.** Your own lists, and shared ones that also appear in the Home Assistant app.
 - **Morning briefing and routines.** A short message each morning, and routines you can switch
