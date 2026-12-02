@@ -153,7 +153,7 @@ def fold(line: str) -> str:
 
 def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, location: str = "",
                 notes: str = "", now: Optional[dt.datetime] = None, energy: str = "", who: Optional[List[str]] = None,
-                rrule: str = "") -> str:
+                rrule: str = "", alert: Optional[int] = None, reminder: bool = False) -> str:
     now = now or dt.datetime.now(dt.timezone.utc)
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//calendar service//EN", "BEGIN:VEVENT",
              f"UID:{uid}", f"DTSTAMP:{stamp(now)}"]
@@ -174,8 +174,53 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
             lines.append("TRANSP:TRANSPARENT")               # a day kept free is not busy
     if who:
         lines.append(f"X-LOGOS-ENERGY-WHO:{','.join(who)}")   # F52: who goes, for a shared calendar's event
+    if reminder:
+        lines += [f"{REMINDER_MARK.upper()}:1", "TRANSP:TRANSPARENT"]      # a reminder is never busy
+    if alert is not None:
+        lines += alarm_lines(title, alert)
     lines += ["END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
+
+
+# Alerts (Mira, 2 Dec): how long before an event the phone says so. A plain VALARM, which every phone calendar
+# (DAVx5 into Android's calendar, iOS) rings by itself; Logos keeps no timer of its own. One alert per event.
+MAX_ALERT = 7 * 24 * 60                 # a week before, at most
+# Reminders (Mira, 2 Dec): a time to be told something, in any calendar you may change, not an event: never busy,
+# never counted in the energy budget, an alert at its time unless another is picked. Written as a short VEVENT
+# (REMINDER_LENGTH) marked X-LOGOS-REMINDER, so every phone calendar shows and rings it.
+REMINDER_MARK = "x-logos-reminder"
+REMINDER_LENGTH = dt.timedelta(minutes=15)
+
+
+def parse_alert(value: Any) -> Optional[int]:
+    """Minutes before the start, or None for no alert ('' / 'none' / None). Raises Refused for anything else."""
+    if value is None or str(value).strip().lower() in ("", "none", "off", "no"):
+        return None
+    try:
+        n = int(str(value).strip())
+    except ValueError:
+        raise Refused("An alert is how many minutes before the start, e.g. 10, 30 or 60.")
+    if not 0 <= n <= MAX_ALERT:
+        raise Refused("An alert is from 0 minutes to a week (10080 minutes) before the start.")
+    return n
+
+
+def alarm_lines(title: str, minutes: int) -> List[str]:
+    return ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{esc(title or 'Event')}",
+            f"TRIGGER:-PT{minutes}M" if minutes else "TRIGGER:PT0S", "END:VALARM"]
+
+
+def alert_of(ev) -> Optional[int]:
+    """The first alert of a VEVENT before its start, in minutes; None when it has none (or only odd ones)."""
+    for alarm in ev.contents.get("valarm", []):
+        trig = alarm.contents.get("trigger")
+        if not trig:
+            continue
+        value = trig[0].value
+        if isinstance(value, dt.timedelta) and value <= dt.timedelta(0) and \
+                str(trig[0].params.get("RELATED", ["START"])[0]).upper() == "START":
+            return int(-value.total_seconds() // 60)
+    return None
 
 
 REPEATS = {"daily": ("DAILY", "day"), "weekly": ("WEEKLY", "week"), "monthly": ("MONTHLY", "month"),
@@ -317,7 +362,9 @@ def _fields(ev) -> Dict[str, Any]:
             "anniversary": str(val("x-logos-anniversary", "") or ""),
             "since": str(val("x-logos-since", "") or ""),
             "energy": str(val("x-logos-energy", "") or "").strip().lower(),
-            "who": [w for w in str(val("x-logos-energy-who", "") or "").lower().replace(" ", "").split(",") if w]}
+            "who": [w for w in str(val("x-logos-energy-who", "") or "").lower().replace(" ", "").split(",") if w],
+            "alert": alert_of(ev),
+            "reminder": REMINDER_MARK in ev.contents}
 
 
 def events_in(ics: str) -> List[Dict[str, Any]]:
@@ -671,8 +718,8 @@ def classify(ev: Dict[str, Any]) -> Tuple[str, bool]:
     """(tag, guessed): the event's own tag; else an untagged timed (busy) event is a normal outing, guessed; anything
     else ("", False) counts for nothing."""
     tag = str(ev.get("energy") or "").strip().lower()
-    if ev.get("cancelled"):
-        return "", False
+    if ev.get("cancelled") or ev.get("reminder"):
+        return "", False                    # a reminder takes nothing out of anyone (Mira, 2 Dec)
     if tag in ENERGY:
         return tag, False
     if ev.get("all_day") or ev.get("transparent") or ev.get("birthday") or ev.get("anniversary"):
@@ -992,6 +1039,10 @@ class Service:
                         "start": show(ev["start"], tz), "end": show(ev["end"], tz),
                         "all_day": ev["all_day"], "location": ev["location"],
                         "notes": ev["notes"][:300], "repeats": ev["repeats"]}
+                if ev.get("alert") is not None:
+                    item["alert"] = ev["alert"]
+                if ev.get("reminder"):
+                    item["reminder"] = True
                 if read_only:
                     item["read_only"] = True        # someone else's: never change it
                 tag, guessed = classify(ev)
@@ -1038,8 +1089,13 @@ class Service:
     def add_event(self, agent: str, calendar: str, title: str, start: str, end: str = "",
                   location: str = "", notes: str = "", energy: str = "", who: Any = None,
                   repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
-                  days: Any = None, close_drafts: bool = True) -> Dict[str, Any]:
+                  days: Any = None, close_drafts: bool = True, alert: Any = None,
+                  reminder: Any = False) -> Dict[str, Any]:
         cal = self._full(agent, calendar)
+        reminder = str(reminder).strip().lower() in ("1", "true", "yes")
+        alert_min = parse_alert(0 if reminder and alert is None else alert)
+        if reminder:
+            energy, who = "", None
         self._not_birthdays(calendar)
         title = str(title or "").strip()
         if not title:
@@ -1047,7 +1103,11 @@ class Service:
         tag, who = energy_tag(energy), self._who(calendar, cal, who)
         tz = self.tz(agent)
         s, s_day = parse_when(start, tz)
-        if end:
+        if reminder and s_day:
+            raise Refused("A reminder needs a time as well as a day, e.g. '2026-12-10 09:00'.")
+        if reminder:
+            e = s + REMINDER_LENGTH
+        elif end:
             e, e_day = parse_when(end, tz)
             if e_day != s_day:
                 raise Refused("Give the start and end both as dates (all day) or both as times.")
@@ -1063,13 +1123,18 @@ class Service:
         warned = self._warn_quietly(agent, calendar, s, e, s_day, tag, who)
         self._put(cal["path"] + urllib.parse.quote(name),
                   build_event(uid, title[:MAX_TEXT], s, e, s_day, str(location or "")[:MAX_TEXT],
-                              str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule))
-        self.log(f"{agent} add_event {calendar}/{name}" + (" (repeating)" if rule else ""))
+                              str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule, alert_min, reminder))
+        self.log(f"{agent} add_event {calendar}/{name}" + (" (repeating)" if rule else "") + (" (reminder)" if reminder else ""))
         out: Dict[str, Any] = {"added": {"id": f"{calendar}/{name}", "calendar": calendar, "title": title,
                                          "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if s_day else e, tz),
                                          "all_day": s_day}}
         if tag:
             out["added"]["energy"] = tag
+        if alert_min is not None:
+            out["added"]["alert"] = alert_min
+        if reminder:
+            out["added"]["reminder"] = True
+            out["added"].pop("end", None)
         if rule:
             out["added"]["repeats"] = rule_words
             out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the phone."
@@ -1115,8 +1180,9 @@ class Service:
                      location: Optional[str] = None, notes: Optional[str] = None,
                      calendar: str = "", energy: Optional[str] = None, who: Any = None,
                      repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
-                     days: Any = None) -> Dict[str, Any]:
+                     days: Any = None, alert: Any = "keep") -> Dict[str, Any]:
         key, path = self._target(agent, event_id)
+        alert_min = None if alert == "keep" else parse_alert(alert)
         tag = energy_tag(energy) if energy is not None else None
         # Moving it to another calendar (Greg, 29 Nov: from yours to Household without asking an agent) needs the
         # right to change both; it keeps its UID, is written in the new one first, then taken out of the old.
@@ -1125,12 +1191,17 @@ class Service:
             self._not_birthdays(calendar)
         cal, ev, etag = self._load_single(path)
         tz = self.tz(agent)
+        is_reminder = REMINDER_MARK in ev.contents
+        if is_reminder:
+            tag, who, end = None, None, ""          # a reminder has no energy, nobody going, and no end of its own
         old_s, old_e = ev.dtstart.value, (ev.dtend.value if "dtend" in ev.contents else None)
         all_day = not isinstance(old_s, dt.datetime)
         length = (old_e - old_s) if old_e is not None else (dt.timedelta(days=1) if all_day else dt.timedelta(hours=1))
         switched = False
         if start:
             s, s_day = parse_when(start, tz)
+            if s_day != all_day and is_reminder:
+                raise Refused("A reminder needs a time as well as a day.")
             if s_day != all_day:
                 # Béré, 30 Nov: an all-day event given times, or a timed one made all-day, without re-adding it.
                 # Its old length means nothing in the other kind: one hour, or its own day, unless an end is given.
@@ -1191,6 +1262,12 @@ class Service:
                 ev.add(field).value = value
         if tag == "rest" and "transp" not in ev.contents:
             ev.add("transp").value = "TRANSPARENT"
+        if alert != "keep":                         # replaced (or removed): one alert per event
+            import vobject
+            ev.contents.pop("valarm", None)
+            if alert_min is not None:
+                ev.add(vobject.readOne("\r\n".join(alarm_lines(ev.summary.value if "summary" in ev.contents else "",
+                                                                  alert_min)) + "\r\n"))
         if rule:
             ev.add("rrule").value = rule
         if "dtstamp" in ev.contents:
@@ -1873,6 +1950,11 @@ WHEN = ("A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'. Give 
 ENERGY_HELP = ("For the energy budget: does it take them out of the house, and how much? home (not out), light (a quick "
                "coffee), normal (an evening out, a work dinner), heavy (a wedding, a trip: counts double), rest (a day "
                "kept free). Always give it.")
+REMINDER_HELP = ("true for a reminder, not an event: a time to tell your person something ('remind me to call the "
+                 "school at 9'). Give the start with a time; no end. Never busy, never counted in the energy budget; "
+                 "the phone alerts at its time unless `alert` says otherwise.")
+ALERT_HELP = ("An alert on the phone this many minutes before it starts (10, 30, 60, ...; 0 is at the start). Only "
+              "when your person asks for one.")
 WHO_HELP = "For a household event: who goes (their names from list_calendars). Leave out when everyone goes."
 REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yearly day that is not a birthday or "
                "anniversary: those have their own tools). Once it repeats, only your person can change or cancel it, "
@@ -1905,6 +1987,8 @@ TOOLS = [
          "until": {"type": "string", "description": "With repeat: the last day it may happen, e.g. '2027-06-30'. Default: no end."},
          "times": {"type": "integer", "description": "With repeat, instead of until: how many times in all."},
          "days": {"type": "array", "items": {"type": "string"}, "description": "Weekly only: which days, e.g. ['monday', 'thursday']. Default: the start's day."},
+         "alert": {"type": "integer", "minimum": 0, "maximum": 10080, "description": ALERT_HELP},
+         "reminder": {"type": "boolean", "description": REMINDER_HELP},
          },
          "required": ["calendar", "title", "start"]}},
     {"name": "update_event",
@@ -1927,6 +2011,7 @@ TOOLS = [
          "until": {"type": "string", "description": "With repeat: the last day it may happen, e.g. '2027-06-30'. Default: no end."},
          "times": {"type": "integer", "description": "With repeat, instead of until: how many times in all."},
          "days": {"type": "array", "items": {"type": "string"}, "description": "Weekly only: which days, e.g. ['monday', 'thursday']. Default: the start's day."},
+         "alert": {"type": ["integer", "string"], "description": ALERT_HELP + " 'none' removes it."},
          },
          "required": ["id"]}},
     {"name": "cancel_event",
@@ -2069,13 +2154,15 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "add_event": lambda: svc.add_event(agent, args.get("calendar"), args.get("title"), args.get("start"),
                                                args.get("end") or "", args.get("location") or "", args.get("notes") or "",
                                                args.get("energy") or "", args.get("who"), args.get("repeat") or "",
-                                               args.get("every"), args.get("until") or "", args.get("times"), args.get("days")),
+                                               args.get("every"), args.get("until") or "", args.get("times"), args.get("days"),
+                                               alert=args.get("alert"), reminder=args.get("reminder") or False),
             "update_event": lambda: svc.update_event(agent, args.get("id"), args.get("title") or "",
                                                      args.get("start") or "", args.get("end") or "",
                                                      args.get("location"), args.get("notes"),
                                                      args.get("calendar") or "", args.get("energy"), args.get("who"),
                                                      args.get("repeat") or "", args.get("every"), args.get("until") or "",
-                                                     args.get("times"), args.get("days")),
+                                                     args.get("times"), args.get("days"),
+                                                     alert=args["alert"] if "alert" in args else "keep"),
             "cancel_event": lambda: svc.cancel_event(agent, args.get("id")),
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",

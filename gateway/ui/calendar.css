@@ -239,6 +239,30 @@
 .cal-form-row[hidden], .cal-form .field-label[hidden] { display: none; }
 .cal-check { display: flex; align-items: center; gap: 8px; }
 .cal-check input { width: 18px; height: 18px; }
+/* The event form (Mira, 2 Dec): an icon at the left of each line, placeholders instead of labels. */
+.cal-line { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; }
+.cal-line[hidden], .cal-form [hidden] { display: none; }
+.cal-line-ico { display: flex; justify-content: center; padding-top: 10px; color: var(--muted); }
+.cal-line-ico svg { width: 20px; height: 20px; }
+.cal-line-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cal-cal-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.cal-when { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.cal-when-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cal-when-arrow { display: flex; color: var(--muted); }
+.cal-when-arrow svg { width: 18px; height: 18px; }
+.cal-title-label > span:empty { display: none; }
+.cal-alert-toggle { min-height: 40px; }
+.cal-alert-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-alert-chip { cursor: pointer; }
+.cal-alert-chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.cal-alert-chip:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cal-alert-custom { display: flex; align-items: center; gap: 8px; }
+.cal-kind { display: flex; gap: 6px; }
+.cal-kind-btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.cal-ev-bell { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
+.cal-ev-bell svg { width: 14px; height: 14px; }
+.cal-alert-custom input[type="number"] { width: 5em; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; }
 
 /* Phone: a compact month (dots instead of titles), the picked day under it; the week as a list of days. */
 @media (max-width: 599px) {

@@ -51,9 +51,52 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(await page.inputValue('#cal-f-to') === '01:30', `${n}: late, it ends after midnight (${await page.inputValue('#cal-f-to')})`);
   await close();
 
+  // 0b. Mira's layout (2 Dec): placeholders, no labels; repeat words from the day; an alert off unless switched on.
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  ok(await page.getAttribute('#cal-f-title', 'placeholder') === 'Title' && await page.getAttribute('#cal-f-where', 'placeholder') === 'Location'
+    && await page.getAttribute('#cal-f-notes', 'placeholder') === 'Notes' && !(await page.isVisible('label[for=cal-f-title] span')),
+    `${n}: Title, Location and Notes are placeholders, not labels`);
+  const [, mm, dd] = today.split('-').map(Number);
+  const yearly = await page.locator('#cal-f-repeat option[value=yearly]').innerText();
+  ok(await page.locator('#cal-f-repeat option[value=""]').innerText() === "Don't repeat" && yearly.startsWith('Every year on the ') && yearly.includes(String(dd)),
+    `${n}: repeat says "Don't repeat" and "${yearly}"`);
+  ok(!(await page.isChecked('#cal-f-alert')) && !(await page.isVisible('.cal-alert-pick')), `${n}: no alert unless switched on`);
+  await page.fill('#cal-f-title', 'Dentist');
+  await page.locator('#cal-f-alert').check(); await page.waitForTimeout(100);
+  ok(await page.isVisible('.cal-alert-pick') && (await page.locator('.cal-alert-toggle').innerText()).includes('30 mins before'), `${n}: switched on, 30 mins before`);
+  await tap(page.locator('.cal-alert-chip', { hasText: '1 hour' })); await page.waitForTimeout(100);
+  ok((await page.locator('.cal-alert-toggle').innerText()).includes('1 hour before'), `${n}: "1 hour before"`);
+  await tap(page.locator('.cal-alert-chip', { hasText: 'Custom' })); await page.waitForTimeout(100);
+  ok(await page.inputValue('#cal-f-alert-n') === '5' && (await page.locator('.cal-alert-toggle').innerText()).includes('5 mins before'), `${n}: Custom starts at 5 minutes`);
+  await page.fill('#cal-f-alert-n', '2'); await page.selectOption('#cal-f-alert-unit', '60'); await page.waitForTimeout(100);
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [aa, pa] = sent.at(-1) || [];
+  ok(aa === 'add' && pa.alert === '120', `${n}: sent with an alert 2 hours before (${JSON.stringify(pa.alert)})`);
+
+  // 0c. A reminder (Mira, 2 Dec): the switch at the top; a title, a day and time, repeat and the calendar only.
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  ok(await page.locator('.cal-kind-btn[data-kind=event]').getAttribute('aria-checked') === 'true', `${n}: + opens an event`);
+  await tap(page.locator('.cal-kind-btn[data-kind=reminder]')); await page.waitForTimeout(150);
+  ok((await page.locator('.cal-panel h2').first().innerText()) === 'Add a reminder' && await page.isVisible('#cal-f-from')
+    && !(await page.isVisible('#cal-f-to')) && !(await page.isVisible('#cal-f-enddate')) && !(await page.isVisible('#cal-f-allday'))
+    && !(await page.isVisible('#cal-f-where')) && !(await page.isVisible('#cal-f-notes')) && !(await page.isVisible('#cal-f-alert'))
+    && await page.isVisible('#cal-f-repeat') && await page.isVisible('#cal-f-cal'),
+    `${n}: a reminder has a title, its day and time, repeat and the calendar`);
+  await page.fill('#cal-f-title', 'Call the school'); await page.fill('#cal-f-from', '09:00');
+  await page.selectOption('#cal-f-cal', 'household');
+  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  const [ra, rp] = sent.at(-1) || [];
+  ok(ra === 'add' && rp.reminder === 'true' && rp.start === `${today} 09:00` && !('end' in rp) && !('energy' in rp) && !('alert' in rp)
+    && rp.calendar === 'household', `${n}: sent as a reminder at 09:00 in Household (${JSON.stringify(rp)})`);
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  await tap(page.locator('.cal-kind-btn[data-kind=reminder]')); await tap(page.locator('.cal-kind-btn[data-kind=event]')); await page.waitForTimeout(150);
+  ok(await page.isVisible('#cal-f-to') && await page.isVisible('#cal-f-where') && await page.isVisible('#cal-f-alert')
+    && (await page.locator('.cal-panel h2').first().innerText()) === 'Add an event', `${n}: back to an event, everything is there again`);
+  await close();
+
   // 1. A timed event over several days.
   await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
-  ok(await page.isVisible('#cal-f-enddate') && (await page.locator('label[for=cal-f-enddate]').innerText()).startsWith('Ends on'),
+  ok(await page.isVisible('#cal-f-enddate') && (await page.getAttribute('#cal-f-enddate', 'aria-label')) === 'Ends on',
     `${n}: a timed event has "Ends on"`);
   await page.fill('#cal-f-title', 'Weekend away');
   await page.fill('#cal-f-from', '14:00'); await page.fill('#cal-f-to', '18:00');
@@ -74,7 +117,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(a2 === 'update' && p2.id === 'personal/trip.ics' && p2.start === `${today} 10:00` && p2.end === `${today} 11:30`, `${n}: sent as timed (${JSON.stringify(p2)})`);
 
   // 2b. Any event in any calendar can repeat every month or every year (Greg, 1 Dec): a new one, and one changed.
-  ok(a1 === 'add' && !('repeat' in p1), `${n}: an event that does not repeat sends no repeat`);
+  ok(a1 === 'add' && !('repeat' in p1) && !('alert' in p1), `${n}: an event that does not repeat sends no repeat, no alert`);
   await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
   await page.selectOption('#cal-f-cal', 'other'); await page.waitForTimeout(100);
   ok(await page.isVisible('#cal-f-repeat') && !(await page.isVisible('.cal-repeat-note')), `${n}: the form has Repeats, nothing said until one is picked`);

@@ -112,6 +112,29 @@ const palOf = (pal, e) => pal[e.calendar] || { cls: '', colour: 'var(--muted)', 
 const desktop = () => window.matchMedia('(pointer: fine) and (min-width: 600px)').matches;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
 // A new event's time: the next whole hour today, else 09:00; an hour long.
+// The words of the event form (Mira, 2 Dec): "Every year on the 10th of Dec", "30 mins before", "1 hour before".
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+const MONTH3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function repeatWords(kind, day) {
+  const [, m, d] = String(day || '').split('-').map(Number);
+  if (kind === 'monthly') return d ? `Every month on the ${ordinal(d)}` : 'Every month';
+  if (kind === 'yearly') return d && m ? `Every year on the ${ordinal(d)} of ${MONTH3[m - 1]}` : 'Every year';
+  return "Don't repeat";
+}
+export function alertWords(min) {
+  if (min === null || min === undefined) return 'No alert';
+  if (min === 0) return 'At the start';
+  if (min >= 60 && min % 60 === 0) return `${min / 60} hour${min === 60 ? '' : 's'} before`;
+  return `${min} min${min === 1 ? '' : 's'} before`;
+}
+const ALERT_CHOICES = [10, 30, 60];
+const FORM_ICONS = {
+  pin: ['M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z', 'M12 9.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z'],
+  repeat: ['M17 3l3 3-3 3', 'M4 12V10a4 4 0 0 1 4-4h12', 'M7 21l-3-3 3-3', 'M20 12v2a4 4 0 0 1-4 4H4'],
+  note: ['M6 3h9l3 3v15H6z', 'M9 10h6', 'M9 14h6', 'M9 18h4'],
+  arrow: ['M5 12h14', 'M13 6l6 6-6 6'],
+};
+
 // A new start time moves the end with it, keeping the event's length (Mira, 2 Dec: 11:00 → 14:30 left the end at
 // 12:00, so the event was saved ending the next day). The length is from the start before the change, an end at or
 // before it counting as the next morning; no end, or one on a later day, is left as it is. "HH:MM" in and out.
@@ -167,6 +190,7 @@ function saveHidden(set) { setPref(HIDDEN, [...set].filter(keyOk).slice(0, 40));
 // "10:30–11:30", "All day", or for a timed event over several days "from 22:00".
 function whenShort(e, day) {
   if (e.all_day) return 'All day';
+  if (e.reminder) return timeOf(e.start);           // a reminder is a moment, not a span (Mira, 2 Dec)
   const s = String(e.start).slice(0, 10), en = String(e.end || e.start).slice(0, 10);
   if (day && s !== day) return en === day ? `until ${timeOf(e.end)}` : 'All day';
   if (en !== s) return `from ${timeOf(e.start)}`;
@@ -538,7 +562,8 @@ export async function calendarView(root, rest, state) {
     h('span', { class: 'cal-ev-time' }, whenShort(e, dayIso)),
     h('span', { class: `dot ${p.cls}`, 'aria-hidden': 'true' }),
     h('span', { class: 'cal-ev-main' },
-      h('span', { class: 'cal-ev-title' }, e.busy ? `Busy · ${e.who}` : e.title || '(no title)'),
+      h('span', { class: 'cal-ev-title' }, e.reminder ? h('span', { class: 'cal-ev-bell', 'aria-label': 'Reminder: ' }, icon(ICONS.bell)) : null,
+        e.busy ? `Busy · ${e.who}` : e.title || '(no title)'),
       h('span', { class: 'cal-ev-who' }, p.owner),
       full && e.location ? h('span', { class: 'cal-ev-where' }, placeOf(e.location, true)) : null,
       full && e.notes ? h('span', { class: 'cal-ev-notes' }, e.notes) : null));
@@ -925,11 +950,11 @@ export async function calendarView(root, rest, state) {
       const bd = yearlyOf(e), nm = bd ? e[bd.field] : '';
       btns.push(h('button', { type: 'button', class: 'btn danger', onclick: async () => {
         if (!(await ask(bd ? { title: `Remove this ${bd.one}?`, text: `${bd.said(nm)} comes off ${ownerOf(e.calendar)} for everyone, every year.`, yes: `Remove ${bd.one}`, danger: true }
-          : { title: 'Cancel this event?', text: `“${e.title}” comes off ${e.calendar === 'personal' ? 'your calendar' : p.owner} for everyone.`, yes: 'Cancel event', danger: true }))) return;
+          : { title: e.reminder ? 'Delete this reminder?' : 'Cancel this event?', text: `“${e.title}” comes off ${e.calendar === 'personal' ? 'your calendar' : p.owner} for everyone.`, yes: e.reminder ? 'Delete reminder' : 'Cancel event', danger: true }))) return;
         const r = await send('cancel', { id: e.id });
         if (!r.ok) { msg.textContent = r.message; return; }
-        close(); changed(bd ? `${bd.said(nm)} is removed.` : `“${e.title}” is cancelled.`);
-      } }, bd ? `Remove ${bd.one}` : 'Cancel event'));
+        close(); changed(bd ? `${bd.said(nm)} is removed.` : `“${e.title}” is ${e.reminder ? 'deleted' : 'cancelled'}.`);
+      } }, bd ? `Remove ${bd.one}` : e.reminder ? 'Delete reminder' : 'Cancel event'));
     }
     // Directions (an agent's request, 30 Nov): Google Maps to the place, in a new tab (on a phone, the Maps app). Only a
     // link the person taps; nothing goes to Google from here.
@@ -944,7 +969,9 @@ export async function calendarView(root, rest, state) {
     }
     panel.append(...[
       h('dl', { class: 'cal-facts' },
-        h('dt', {}, 'When'), h('dd', {}, whenLong(e)),
+        h('dt', {}, e.reminder ? 'Reminder' : 'When'), h('dd', {}, whenLong(e)),
+        e.alert != null && !e.reminder ? [h('dt', {}, 'Alert'), h('dd', {}, alertWords(e.alert))] : null,
+        e.reminder && e.alert ? [h('dt', {}, 'Alert'), h('dd', {}, alertWords(e.alert))] : null,
         h('dt', {}, 'Calendar'), h('dd', { class: 'cal-owner' }, p.owner),
         e.location ? [h('dt', {}, 'Where'), h('dd', {}, placeOf(e.location))] : null,
         // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; an anniversary since
@@ -976,64 +1003,136 @@ export async function calendarView(root, rest, state) {
     const y0 = yearlyOf(e), bday0 = !!y0;
     const can = e ? all_.filter((k) => (bday0 ? k === e.calendar : !YEARLY[k])) : all_;
     const title0 = bday0 ? e[y0.field] : e ? e.title : '';
-    const head0 = bday0 ? `Change ${y0.one}` : e ? 'Change event' : 'Add an event';
-    const { panel, close } = layer(head0, opener || addBtn, h('h2', {}, head0));
+    // An event or a reminder (Mira, 2 Dec): + opens an event, with a switch at the top for a reminder (a title, a day
+    // and time, repeat and the calendar; never counted in the energy budget). A reminder stays a reminder when changed.
+    let rem = !!(e && e.reminder);
+    const headOf = () => (bday0 ? `Change ${y0.one}` : e ? (rem ? 'Change reminder' : 'Change event') : rem ? 'Add a reminder' : 'Add an event');
+    const head0 = headOf();
+    const headEl = h('h2', {}, head0);
+    const { panel, close } = layer(head0, opener || addBtn, headEl);
     const allDay0 = e ? !!e.all_day : false;
     const md0 = e ? String(e.start).slice(5, 10) : '';
     const startDay = bday0 ? (e[y0.year] ? `${e[y0.year]}-${md0}` : String(e.start).slice(0, 10)) : e ? String(e.start).slice(0, 10) : onDay || day;
     const [from0, to0] = defaultTimes(startDay, today);
     const endDay = e && !bday0 ? (e.all_day ? iso(add(parse(e.end || e.start), e.end ? -1 : 0)) : String(e.end || e.start).slice(0, 10)) : startDay;
     const f = {
-      title: h('input', { type: 'text', id: 'cal-f-title', maxlength: '200', required: true, value: title0, autocomplete: 'off' }),
-      calendar: h('select', { id: 'cal-f-cal', disabled: can.length < 2 ? true : null },
+      title: h('input', { type: 'text', id: 'cal-f-title', maxlength: '200', required: true, value: title0, autocomplete: 'off', placeholder: 'Title', 'aria-label': 'Title' }),
+      calendar: h('select', { id: 'cal-f-cal', 'aria-label': 'Calendar', disabled: can.length < 2 ? true : null },
         can.map((k) => h('option', { value: k, selected: e ? e.calendar === k : k === 'personal' ? true : null },
           ownerOf(k, ((data.calendars || []).find((c) => c.key === k) || {}).name)))),
       allDay: h('input', { type: 'checkbox', id: 'cal-f-allday', checked: allDay0 ? true : null }),
       noYear: h('input', { type: 'checkbox', id: 'cal-f-noyear', checked: bday0 && !e[y0.year] ? true : null }),
-      date: h('input', { type: 'date', id: 'cal-f-date', required: true, value: startDay }),
-      from: h('input', { type: 'time', id: 'cal-f-from', value: e && !e.all_day ? timeOf(e.start) : from0 }),
-      to: h('input', { type: 'time', id: 'cal-f-to', value: e && !e.all_day ? timeOf(e.end) : to0 }),
-      endDate: h('input', { type: 'date', id: 'cal-f-enddate', value: endDay }),
-      location: h('input', { type: 'text', id: 'cal-f-where', maxlength: '300', value: e ? e.location || '' : '', autocomplete: 'off' }),
-      notes: h('textarea', { id: 'cal-f-notes', rows: '3', maxlength: '1000' }, e ? e.notes || '' : ''),
+      date: h('input', { type: 'date', id: 'cal-f-date', required: true, value: startDay, 'aria-label': 'Starts on' }),
+      from: h('input', { type: 'time', id: 'cal-f-from', value: e && !e.all_day ? timeOf(e.start) : from0, 'aria-label': 'Starts at' }),
+      to: h('input', { type: 'time', id: 'cal-f-to', value: e && !e.all_day ? timeOf(e.end) : to0, 'aria-label': 'Ends at' }),
+      endDate: h('input', { type: 'date', id: 'cal-f-enddate', value: endDay, 'aria-label': 'Ends on' }),
+      location: h('input', { type: 'text', id: 'cal-f-where', maxlength: '300', value: e ? e.location || '' : '', autocomplete: 'off', placeholder: 'Location', 'aria-label': 'Location' }),
+      notes: h('textarea', { id: 'cal-f-notes', rows: '3', maxlength: '1000', placeholder: 'Notes', 'aria-label': 'Notes' }, e ? e.notes || '' : ''),
       // Any event, in any calendar you may change, can repeat every month or every year (Greg, 1 Dec). Once it repeats
       // it is changed on the phone, as every repeating event (a birthday or anniversary has its own calendar instead).
-      repeat: h('select', { id: 'cal-f-repeat' },
-        h('option', { value: '' }, 'Does not repeat'), h('option', { value: 'monthly' }, 'Every month'),
+      repeat: h('select', { id: 'cal-f-repeat', 'aria-label': 'Repeat' },
+        h('option', { value: '' }, "Don't repeat"), h('option', { value: 'monthly' }, 'Every month'),
         h('option', { value: 'yearly' }, 'Every year')),
+      // An alert on the phone before it starts (Mira, 2 Dec): off by default; 10 min, 30 min, 1 hour or your own.
+      alert: h('input', { type: 'checkbox', id: 'cal-f-alert', role: 'switch', checked: e && e.alert != null ? true : null }),
+      alertNum: h('input', { type: 'number', id: 'cal-f-alert-n', min: '1', max: '999', value: '5', inputmode: 'numeric', 'aria-label': 'How many' }),
+      alertUnit: h('select', { id: 'cal-f-alert-unit', 'aria-label': 'Minutes or hours' },
+        h('option', { value: '1' }, 'minutes'), h('option', { value: '60' }, 'hours')),
     };
-    const titleLabel = h('label', { class: 'field-label', for: 'cal-f-title' }, 'What', f.title);
-    const dayLabel = h('label', { class: 'field-label', for: 'cal-f-date' }, 'Day', f.date);
-    const times = h('div', { class: 'cal-form-row' },
-      h('label', { class: 'field-label', for: 'cal-f-from' }, 'From', f.from), h('label', { class: 'field-label', for: 'cal-f-to' }, 'To', f.to));
-    // The end day, for an all-day event ("Last day") and for a timed one over several days ("Ends on"; Béré, 30 Nov).
-    const endWord = h('span', {}, 'Last day');
-    const ends = h('label', { class: 'field-label', for: 'cal-f-enddate' }, endWord, f.endDate);
+    const alert0 = e && e.alert != null ? Number(e.alert) : null;
+    const alertPick = h('div', { class: 'cal-alert-pick', role: 'radiogroup', 'aria-label': 'When to alert', hidden: true },
+      ...[...ALERT_CHOICES.map((m) => [String(m), alertWords(m).replace(' before', '').replace('mins', 'min')]), ['custom', 'Custom']]
+        .map(([v, words]) => h('label', { class: 'chip cal-alert-chip' },
+          h('input', { type: 'radio', name: 'cal-f-alert-when', value: v, class: 'visually-hidden' }), words)));
+    const custom = h('div', { class: 'cal-alert-custom', hidden: true }, f.alertNum, f.alertUnit, h('span', { class: 'when' }, 'before'));
+    const choice = () => (alertPick.querySelector('input:checked') || {}).value || '';
+    const pickAlert = (v) => { for (const r of alertPick.querySelectorAll('input')) r.checked = r.value === v; };
+    if (alert0 !== null && ALERT_CHOICES.includes(alert0)) pickAlert(String(alert0));
+    else if (alert0 !== null) {
+      pickAlert('custom');
+      const hours = alert0 >= 60 && alert0 % 60 === 0;
+      f.alertNum.value = String(hours ? alert0 / 60 : alert0); f.alertUnit.value = hours ? '60' : '1';
+    } else pickAlert('30');
+    const alertValue = () => {
+      if (!f.alert.checked) return null;
+      if (choice() !== 'custom') return Number(choice() || 30);
+      const n = Math.max(0, Math.min(999, parseInt(f.alertNum.value, 10) || 0));
+      return n * Number(f.alertUnit.value || 1);
+    };
+    const alertSaid = h('span', { class: 'cal-alert-words' });
+    const syncAlert = () => {
+      alertPick.hidden = !f.alert.checked;
+      custom.hidden = !f.alert.checked || choice() !== 'custom';
+      alertSaid.textContent = f.alert.checked ? alertWords(alertValue()) : 'Alert';
+      for (const l of alertPick.querySelectorAll('label')) l.classList.toggle('on', l.querySelector('input').checked);
+    };
+    for (const el of [f.alert, f.alertNum, f.alertUnit]) el.addEventListener('input', syncAlert);
+    f.alert.addEventListener('change', syncAlert);
+    alertPick.addEventListener('change', syncAlert);
+    const repeatSay = () => {
+      for (const o of f.repeat.options) o.textContent = repeatWords(o.value, f.date.value);
+    };
+    // The form as Mira laid it out (2 Dec): no labels over the fields but placeholders and an icon at the left of
+    // each line; the calendar with All day beside it; the start (day, time) → the end (day, time). A birthday or an
+    // anniversary keeps its own labelled fields ("Whose birthday", the date, "Year of birth not known").
+    const line = (ico, ...kids) => h('div', { class: 'cal-line' }, h('span', { class: 'cal-line-ico', 'aria-hidden': 'true' }, icon(ico)), ...kids);
+    const kindBtn = (v, words) => h('button', { type: 'button', class: 'chip cal-kind-btn', role: 'radio', 'data-kind': v,
+      onclick: () => { rem = v === 'reminder'; sync(); if (part) part.changed(); } }, words);
+    const kinds = e ? null : h('div', { class: 'cal-kind', role: 'radiogroup', 'aria-label': 'Event or reminder' },
+      kindBtn('event', 'Event'), kindBtn('reminder', 'Reminder'));
+    const titleWord = h('span', { class: 'cal-yearly-only' });
+    const titleLabel = h('label', { class: 'field-label cal-title-label', for: 'cal-f-title' }, titleWord, f.title);
+    const dayWord = h('span', {}, 'Day');
+    const dayLabel = h('label', { class: 'field-label', for: 'cal-f-date' }, dayWord);
+    const startCol = h('div', { class: 'cal-when-col' }, f.date, f.from);
+    const endCol = h('div', { class: 'cal-when-col' }, f.endDate, f.to);
+    const arrow = h('span', { class: 'cal-when-arrow', 'aria-hidden': 'true' }, icon(FORM_ICONS.arrow));
+    const whenLine = line(ICONS.clock, h('div', { class: 'cal-when' }, startCol, arrow, endCol));
+    const times = { set hidden(v) { f.from.hidden = v; f.to.hidden = v; } };     // the times go for an all-day event
+    const ends = endCol;
+    const endWord = { set textContent(v) { f.endDate.setAttribute('aria-label', v); } };
     const allDayRow = h('label', { class: 'cal-check', for: 'cal-f-allday' }, f.allDay, 'All day');
     const noYearWord = h('span', {}, 'Year of birth not known');
     const noYearRow = h('label', { class: 'cal-check', for: 'cal-f-noyear' }, f.noYear, noYearWord);
     const repeatNote = h('span', { class: 'when cal-repeat-note', hidden: true }, 'Once it repeats, change or cancel it on your phone.');
-    const repeats = h('label', { class: 'field-label', for: 'cal-f-repeat' }, 'Repeats', f.repeat, repeatNote);
+    const repeats = line(FORM_ICONS.repeat, h('div', { class: 'cal-line-body' }, f.repeat, repeatNote));
     f.repeat.addEventListener('change', () => { repeatNote.hidden = !f.repeat.value; });
-    const where = h('label', { class: 'field-label', for: 'cal-f-where' }, 'Where (optional)', f.location);
-    const notes = h('label', { class: 'field-label', for: 'cal-f-notes' }, 'Notes (optional)', f.notes);
+    const alerts = line(ICONS.bell, h('div', { class: 'cal-line-body' },
+      h('label', { class: 'cal-check cal-alert-toggle', for: 'cal-f-alert' }, f.alert, alertSaid), alertPick, custom));
+    const where = line(FORM_ICONS.pin, f.location);
+    const notes = line(FORM_ICONS.note, f.notes);
     const yearly = () => YEARLY[f.calendar.value] || null;
     const isBday = () => !!yearly();
     const sync = () => {
       const b = isBday(), y = yearly();
-      titleLabel.firstChild.textContent = y ? y.ask : 'What';
-      f.title.placeholder = (y && y.hint) || '';
-      dayLabel.firstChild.textContent = y ? y.day : 'Day';
+      titleWord.textContent = y ? y.ask : '';
+      titleWord.hidden = !b;
+      f.title.placeholder = y ? y.hint || '' : 'Title';
+      dayWord.textContent = y ? y.day : 'Day';
       if (y) noYearWord.textContent = y.noYear;
-      for (const el of [allDayRow, where, notes, repeats]) el.hidden = b;
+      if (b && f.date.parentNode !== dayLabel) dayLabel.append(f.date);
+      if (!b && f.date.parentNode !== startCol) startCol.prepend(f.date);
+      for (const el of [allDayRow, where, notes, repeats, alerts, whenLine]) el.hidden = b;
+      dayLabel.hidden = !b;
       noYearRow.hidden = !b;
       times.hidden = b || f.allDay.checked;
-      ends.hidden = b;
+      // A reminder: its day and time only; no end, all day, place, notes or alert (it rings at its time).
+      const r = rem && !b;
+      if (r) { f.from.hidden = false; f.to.hidden = true; }
+      endCol.hidden = r; arrow.hidden = r;
+      for (const el of [allDayRow, where, notes, alerts]) if (r) el.hidden = true;
+      if (part) part.el.hidden = b || r;
+      if (kinds) for (const k of kinds.children) { const on = (k.dataset.kind === 'reminder') === rem; k.classList.toggle('on', on); k.setAttribute('aria-checked', String(on)); }
+      headEl.textContent = headOf();
+      save.textContent = e ? 'Save' : 'Add';
       endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
+      repeatSay();
+      syncAlert();
     };
     // F52: with your energy budget on, how much it takes (kept in the event), who goes to a household one, and a warning
     // before saving when it would go over. Never for a birthday or an anniversary; never stops a save.
     const when = () => {
+      if (rem) return { start: `${f.date.value} ${f.from.value || '09:00'}` };
       const all = f.allDay.checked;
       const last = validDay(f.endDate.value) && f.endDate.value > f.date.value ? f.endDate.value : f.date.value;
       const toDay = last === f.date.value && f.to.value && f.to.value <= (f.from.value || '') ? iso(add(parse(f.date.value), 1)) : last;
@@ -1043,7 +1142,7 @@ export async function calendarView(root, rest, state) {
     };
     const part = energy && !bday0 ? formPart({ e, calendar: () => f.calendar.value, members: members(),
       check: async (v) => {
-        if (isBday() || !validDay(f.date.value)) return null;
+        if (isBday() || rem || !validDay(f.date.value)) return null;
         const body = { calendar: f.calendar.value, ...when(), energy: v.energy, who: v.who, ...(e ? { id: e.id } : {}) };
         const r = await api('/api/v2/calendar/energy/check', { method: 'POST', body }).catch(() => null);
         return r && r.ok ? r.json().catch(() => null) : null;
@@ -1051,7 +1150,7 @@ export async function calendarView(root, rest, state) {
     // Switching kind: a timed event starts and ends on its first day unless another end day is picked.
     f.allDay.addEventListener('change', () => { if (!f.allDay.checked) f.endDate.value = f.date.value; sync(); });
     f.calendar.addEventListener('change', sync);
-    f.date.addEventListener('change', () => { if (!validDay(f.endDate.value) || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
+    f.date.addEventListener('change', () => { if (!validDay(f.endDate.value) || f.endDate.value < f.date.value) f.endDate.value = f.date.value; repeatSay(); });
     let fromWas = f.from.value;
     f.from.addEventListener('change', () => {
       const sameDay = !validDay(f.endDate.value) || f.endDate.value <= f.date.value;
@@ -1059,12 +1158,12 @@ export async function calendarView(root, rest, state) {
       if (f.from.value) fromWas = f.from.value;
     });
     if (part) {
-      for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday(); part.changed(); });
+      for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday() || rem; part.changed(); });
       part.changed();
     }
-    sync();
     const msg = h('p', { class: 'when', role: 'status' });
     const save = h('button', { type: 'submit', class: 'btn' }, e ? 'Save' : 'Add');
+    sync();
     const form = h('form', { class: 'cal-form', onsubmit: async (ev) => {
       ev.preventDefault();
       const all = f.allDay.checked, b = isBday();
@@ -1076,9 +1175,13 @@ export async function calendarView(root, rest, state) {
         payload = { title: f.title.value.trim(), start: f.noYear.checked ? f.date.value.slice(5) : f.date.value };
       } else {
         // Timed: a "To" at or before "From" on the same day is the next morning (a late evening out).
-        payload = { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(), ...when() };
+        payload = rem ? { title: f.title.value.trim(), ...when(), ...(e ? {} : { reminder: 'true' }) }
+          : { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(), ...when() };
         if (f.repeat.value) payload.repeat = f.repeat.value;
-        if (part) {
+        // Sent only when it changed: an alert set on a phone (one Logos does not read) is never wiped by a save here.
+        const al = alertValue();
+        if (!rem && al !== (e ? alert0 : null)) payload.alert = al === null ? 'none' : String(al);
+        if (part && !rem) {
           const v = part.value();
           if (v.energy && (part.touched() || !e)) payload.energy = v.energy;
           if (['household', 'other'].includes(f.calendar.value)) payload.who = v.who;
@@ -1096,12 +1199,10 @@ export async function calendarView(root, rest, state) {
       changed((b ? `${y.said(payload.title)} is in ${ownerOf(f.calendar.value)}.`
         : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`) + heads);
     } },
-    titleLabel,
-    h('div', { class: 'cal-form-row' },
-      h('label', { class: 'field-label', for: 'cal-f-cal' }, 'Calendar', f.calendar),
-      dayLabel),
-    allDayRow, noYearRow,
-    times, ends, repeats, part ? part.el : null, where, notes,
+    kinds, titleLabel,
+    h('div', { class: 'cal-form-row cal-cal-row' }, f.calendar, allDayRow),
+    dayLabel, noYearRow,
+    whenLine, where, repeats, alerts, part ? part.el : null, notes,
     part ? part.warn : null, msg, h('div', { class: 'row' }, save));
     panel.append(form);
     focusIfKeyboard(f.title);

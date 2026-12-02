@@ -746,3 +746,56 @@ def test_the_calendar_screen_passes_a_repeat_through():
     assert "repeat" not in home.change_args("update", {"id": "personal/x.ics", "repeat": ""})
     with pytest.raises(ValueError):
         home.change_args("add", {"calendar": "other", "title": "Rent", "start": "2026-12-01", "repeat": "hourly"})
+
+
+def test_an_event_alert_is_a_phone_alarm_kept_changed_and_taken_off(svc):
+    # Mira, 2 Dec: an alert chosen when adding or changing an event; phones ring the VALARM themselves.
+    added = svc.add_event("greg", "personal", "Dentist", "2026-11-21 10:00", alert="30")["added"]
+    assert added["alert"] == 30
+    (path,) = [p for p in svc.dav.cals["/greg/personal/"]]
+    ics = svc.dav.cals["/greg/personal/"][path][0]
+    assert "BEGIN:VALARM" in ics and "TRIGGER:-PT30M" in ics and "DESCRIPTION:Dentist" in ics
+    assert svc.list_events("greg", "2026-11-21")["events"][0]["alert"] == 30
+    svc.update_event("greg", added["id"], title="Dentist (check-up)")                  # left out: kept
+    assert svc.list_events("greg", "2026-11-21")["events"][0]["alert"] == 30
+    svc.update_event("greg", added["id"], alert=60)
+    ics = svc.dav.cals["/greg/personal/"][path][0]
+    assert ics.count("BEGIN:VALARM") == 1 and "-PT1H" in ics.replace("-PT60M", "-PT1H")
+    assert svc.list_events("greg", "2026-11-21")["events"][0]["alert"] == 60
+    svc.update_event("greg", added["id"], alert="none")
+    assert "VALARM" not in svc.dav.cals["/greg/personal/"][path][0]
+    assert "alert" not in svc.list_events("greg", "2026-11-21")["events"][0]
+    assert "alert" not in svc.add_event("greg", "personal", "Walk", "2026-11-22 10:00")["added"]
+    assert svc.add_event("greg", "personal", "Call", "2026-11-22 12:00", alert=0)["added"]["alert"] == 0
+    for bad in ("soon", -5, 20000):
+        with pytest.raises(cs.Refused, match="alert"):
+            svc.add_event("greg", "personal", "Bad", "2026-11-23 10:00", alert=bad)
+
+
+def test_the_alert_is_offered_to_agents_and_passed_through():
+    add = next(t for t in cs.TOOLS if t["name"] == "add_event")["inputSchema"]["properties"]
+    upd = next(t for t in cs.TOOLS if t["name"] == "update_event")["inputSchema"]["properties"]
+    assert "alert" in add and "alert" in upd
+
+
+def test_a_reminder_is_a_timed_note_never_busy_never_counted_and_rung_at_its_time(svc):
+    # Mira, 2 Dec: reminders in any calendar you may change, not counted in the energy budget.
+    added = svc.add_event("greg", "household", "Put the bins out", "2026-11-21 19:00", reminder=True,
+                          energy="heavy", end="2026-11-21 23:00")["added"]
+    assert added["reminder"] is True and added["alert"] == 0 and "energy" not in added and "end" not in added
+    (ics, _), = svc.dav.cals["/household/calendar/"].values()
+    assert "X-LOGOS-REMINDER:1" in ics and "TRANSP:TRANSPARENT" in ics and "TRIGGER:PT0S" in ics
+    assert "X-LOGOS-ENERGY" not in ics
+    (ev,) = svc.list_events("greg", "2026-11-21")["events"]
+    assert ev["reminder"] is True and ev["start"] == "2026-11-21 19:00"
+    assert cs.classify({**ev, "energy": "heavy", "reminder": True}) == ("", False)
+    assert svc.list_events("household", "2026-11-21").get("busy", []) == []              # never busy
+    moved = svc.update_event("greg", added["id"], start="2026-11-21 20:00", energy="heavy")["updated"]
+    assert moved["start"] == "2026-11-21 20:00"
+    (ics, _), = svc.dav.cals["/household/calendar/"].values()
+    assert "X-LOGOS-REMINDER:1" in ics and "X-LOGOS-ENERGY" not in ics
+    with pytest.raises(cs.Refused, match="time"):
+        svc.update_event("greg", added["id"], start="2026-11-22")
+    with pytest.raises(cs.Refused, match="time"):
+        svc.add_event("greg", "personal", "Call school", "2026-11-22", reminder=True)
+    assert svc.add_event("greg", "personal", "Call school", "2026-11-22 09:00", reminder=True, alert=10)["added"]["alert"] == 10

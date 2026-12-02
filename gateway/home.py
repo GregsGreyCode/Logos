@@ -164,8 +164,8 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # event; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
-CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat"),
-                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat"),
+CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert", "reminder"),
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert"),
                  "cancel": ("id",)}
 REPEATS = ("", "daily", "weekly", "monthly", "yearly")      # calendar_service.REPEATS (Greg, 1 Dec: any event, any calendar)
 ENERGY_TAGS = ("", "home", "light", "normal", "heavy", "rest")       # F52: what an event takes (calendar_service.ENERGY)
@@ -268,6 +268,14 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
         raise ValueError("That is not how an event repeats.")
     if not args.get("repeat"):
         args.pop("repeat", None)
+    # An alert (Mira, 2 Dec): minutes before the start, or "none" to take it off; the calendar service checks the range.
+    if "alert" in args and not re.fullmatch(r"none|\d{1,5}", args["alert"]):
+        raise ValueError("An alert is how many minutes before.")
+    if "reminder" in args:                          # Mira, 2 Dec: a reminder, not an event (add only)
+        if args["reminder"].lower() not in ("true", "false"):
+            raise ValueError("A reminder is true or false.")
+        if args["reminder"].lower() == "false":
+            args.pop("reminder")
     if body.get("who") is not None:                 # F52: who goes to a household event; [] is everyone
         who = body["who"]
         if not isinstance(who, list) or len(who) > 20 or not all(isinstance(w, str) and PERSON_KEY.match(w) for w in who):
