@@ -398,17 +398,31 @@ READER = "person:"          # a person's read-only key, for the dashboard's Home
 EDITOR = "edit:"            # a person's own key for changes they make themselves on the Calendar screen
 
 
+def login_name(name: str) -> str:
+    """The display name of a login, or "". Through the gateway's auth DB when it is open, else read straight
+    from $LOGOS_HOME/auth.db, read only (a deploy builds the calendar config before any gateway opens it)."""
+    try:
+        import gateway.auth.db as auth_db
+        if auth_db._DB_PATH is not None:
+            return str((auth_db.get_user_by_username(name) or {}).get("display_name") or "").strip()
+        import sqlite3
+        db = Path(os.getenv("LOGOS_HOME") or str(Path.home() / ".logos")) / "auth.db"
+        if not db.exists():
+            return ""
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as conn:
+            row = conn.execute("SELECT display_name FROM users WHERE username = ?", (name,)).fetchone()
+        return str((row or [""])[0] or "").strip()
+    except Exception:
+        return ""
+
+
 def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
     """A person's name as people see it: "bere" -> "Béré". Their login's name first (Greg, 2 Dec: agents have
     their own names now, Finn and Mira, and the calendar says the person's); else "Béré's agent" without "'s agent";
     else the username. Never an agent's own name."""
-    try:
-        import gateway.auth.db as auth_db
-        shown = str((auth_db.get_user_by_username(name) or {}).get("display_name") or "").strip()
-        if shown:
-            return shown
-    except Exception:
-        pass
+    shown = login_name(name)
+    if shown:
+        return shown
     for a in agents.values():
         if (a.get("calendar") or {}).get("person") == name:
             raw = str(a.get("display_name") or "")
