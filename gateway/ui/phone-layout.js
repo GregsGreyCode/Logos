@@ -51,7 +51,7 @@ export const DEFAULT_TABS = ['home', 'chat', 'calendar', 'lists'];
 export const MAX_TABS = 5;
 export const TAB_SCREENS = {
   home: { name: 'Home', icon: 'home' }, chat: { name: 'Agents', icon: 'agents' }, calendar: { name: 'Calendar', icon: 'calendar' },
-  lists: { name: 'Lists', icon: 'listCard' }, brain: { name: 'Brain', icon: 'doc' }, agents: { name: 'Routines', icon: 'clock' },
+  lists: { name: 'Lists', icon: 'list' }, brain: { name: 'Brain', icon: 'doc' }, agents: { name: 'Routines', icon: 'clock' },
   noticeboard: { name: 'Notifications', icon: 'bell' }, settings: { name: 'Settings', icon: 'gear' },
   people: { name: 'People', icon: 'people', admin: true }, models: { name: 'Models', icon: 'chip', admin: true },
   advisor: { name: 'Claude Advisor', icon: 'shield', admin: true },
