@@ -174,6 +174,77 @@ def test_direct_alerts_skip_quiet_and_off(app, db):
     assert asyncio.run(run()) == [0, 0, 1]
 
 
+# ── at the house speaker (Greg, 2 Dec) ───────────────────────────────────────────────────────
+
+def _lv(level=None, **more):
+    return {**({"notify_levels": {"speaker_chat": level}} if level else {}), **more}
+
+
+@pytest.mark.parametrize("level, spoke, late, alerts", [
+    # your own exchange: never, you were there; a late answer alerts you unless you chose Off
+    ("alert", "alex", False, False), ("quiet", "alex", False, False), ("off", "alex", False, False),
+    ("alert", "alex", True, True), ("quiet", "alex", True, True), ("off", "alex", True, False),
+    # someone else's: by your choice, late or not
+    ("alert", "sam", False, True), ("quiet", "sam", False, False), ("off", "sam", False, False),
+    ("alert", "sam", True, True), ("quiet", "sam", True, False), ("off", "sam", True, False),
+    # a voice not recognised: someone else's for everyone, even late
+    ("alert", None, False, True), ("quiet", None, False, False), ("off", None, False, False),
+    ("alert", None, True, True), ("quiet", None, True, False), ("off", None, True, False),
+])
+def test_speaker_chat_alerts(level, spoke, late, alerts):
+    assert np.speaker_chat_alerts(_lv(level), "alex", spoke, late) is alerts
+
+
+def test_speaker_chat_is_quiet_by_default_and_a_pause_holds_it_back():
+    assert np.level({}, "speaker_chat") == "quiet"
+    assert not np.speaker_chat_alerts({}, "alex", "sam", False)
+    assert np.speaker_chat_alerts({}, "alex", "ALEX", True)                    # whatever the case
+    paused = {"notify_mute_until": time.time() + 600}
+    assert not np.speaker_chat_alerts(_lv("alert", **paused), "alex", "sam", False)
+    assert not np.speaker_chat_alerts(_lv(**paused), "alex", "alex", True)
+    by = {g["id"]: g for g in np.settings_for({}, is_admin=False)["groups"]}
+    assert by["speaker_chat"]["levels"] == ["alert", "quiet", "off"] and by["speaker_chat"]["level"] == "quiet"
+    assert by["speaker_chat"]["name"] == "At the house speaker" and by["speaker_chat"]["locked"] is None
+    assert np.valid("notify_levels", {"speaker_chat": "off"}) and not np.valid("notify_levels", {"speaker_chat": "loud"})
+
+
+def test_a_speaker_exchange_alerts_by_whose_it_was(app, db, monkeypatch):
+    """The Matrix push for an exchange the agent's plugin said was at the speaker (alert_text.py)."""
+    from gateway import alert_text as at
+    at.register(app)
+    monkeypatch.setattr(at, "WAIT_S", 0.05)
+    store = app["push_store"]
+    a, s = store.add("alex", "https://push.example/1", "p", "a", "Phone"), store.add("sam", "https://push.example/2", "p", "a", "Phone")
+    db.rows["u2"] = {"ui_prefs": json.dumps({"notify_levels": {"speaker_chat": "alert"}})}       # sam: Alert; alex: Quiet
+
+    def note(event, user, late, agent="house"):
+        def put():
+            app["alert_speaker"].put(event, agent, f"{int(late)}:{user}")
+            app["alert_text"].put(event, agent, "Heard at the house speaker")
+        return put
+
+    async def run():
+        got = []
+        async with TestClient(TestServer(app)) as client:
+            for event, before in [("$own", note("$own", "alex", False)), ("$late", note("$late", "alex", True)),
+                                  ("$sams", note("$sams", "sam", False)), ("$nobody", note("$nobody", "", False)),
+                                  ("$other", note("$other", "alex", False, agent="other")), ("$plain", lambda: None)]:
+                before()
+                app["sent"].clear()
+                await client.post(push.NOTIFY_PATH, json={"notification": {
+                    "event_id": event, "room_id": "!r", "sender": "@house-agent:example.org", "sender_display_name": "House",
+                    "counts": {"unread": 1}, "devices": [{"app_id": "logos.web", "pushkey": k} for k in (a, s)]}})
+                got.append(sorted(w for w, _ in app["sent"]))
+        return got
+    got = asyncio.run(run())
+    assert got == [["sam"],             # alex spoke: not alex; sam chose Alert
+                   ["alex", "sam"],     # a late answer: alex asked (Quiet still alerts the asker), sam by Alert
+                   [],                  # sam's own; alex is Quiet
+                   ["sam"],             # a voice not recognised: by each one's choice
+                   ["alex", "sam"],     # another agent's note does not count: an agent's message as before
+                   ["alex", "sam"]]     # no note: an agent's message as before (Alert by default)
+
+
 # ── the feeds ────────────────────────────────────────────────────────────────────────────────
 
 def test_notifications_leave_out_what_is_off():

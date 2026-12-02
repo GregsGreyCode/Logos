@@ -22,6 +22,16 @@ const agents = kinds.locator('.notify-kind[data-kind="agent_messages"]');
 ok(await agents.locator('input[value="alert"]').isChecked(), 'Alert by default, as before');
 await agents.locator('label', { hasText: 'Quiet' }).tap(); await page.waitForTimeout(400);
 ok(puts.some((p) => p.notify_levels && p.notify_levels.agent_messages === 'quiet'), 'Quiet is saved with your login');
+// At the house speaker (Greg, 2 Dec): Alert / Quiet / Off, Quiet by default, right after your agents' messages.
+const atSpeaker = kinds.locator('.notify-kind[data-kind="speaker_chat"]');
+ok(names.indexOf('At the house speaker') === names.indexOf('Messages from your agents') + 1, 'At the house speaker, after your agents\' messages');
+ok(await atSpeaker.locator('input[value="quiet"]').isChecked() && await atSpeaker.locator('input').count() === 3
+  && !(await atSpeaker.locator('input[value="off"]').isDisabled()), 'Alert / Quiet / Off, Quiet by default');
+const atText = await atSpeaker.innerText();
+ok(atText.includes('never alerts your phone (you were there)') && atText.includes('too late to be spoken') && atText.includes('it stays in the chat'),
+  'says your own never alert you, except a late answer, and that Off leaves it in the chat');
+await atSpeaker.locator('label', { hasText: 'Off' }).tap(); await page.waitForTimeout(400);
+ok(puts.some((p) => p.notify_levels && p.notify_levels.speaker_chat === 'off' && p.notify_levels.agent_messages === 'quiet'), 'Off is saved, the earlier choice kept');
 const speaker = kinds.locator('.notify-kind[data-kind="speaker"]');
 ok(await speaker.locator('input[value="off"]').isDisabled(), 'a safety alert cannot be switched Off');
 ok((await speaker.innerText()).includes('Cannot be turned off'), 'and says why');

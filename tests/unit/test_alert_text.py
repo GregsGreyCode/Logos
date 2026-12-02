@@ -203,3 +203,97 @@ def test_the_deploy_tools_can_load_it_without_aiohttp():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == at.PATH
+
+
+# ── an exchange at the house speaker (2 Dec) ─────────────────────────────────────────────────
+
+def test_the_plugin_says_when_a_message_is_a_speaker_exchange(monkeypatch):
+    """logos-speaker-chat posts through the same send; its org.logos.speaker mark goes along with the words."""
+    p = load_plugin()
+    notes = []
+    monkeypatch.setattr(p, "note", lambda event_id, text, conf, **kw: notes.append((event_id, kw.get("speaker"))))
+
+    class Adapter:
+        async def _send_room_message(self, chat_id, content):
+            return "$new"
+    p.patch(Adapter, {p.TOKEN_ENV: "t", p.URL_ENV: "http://x/api/v2/alert-text", p.AGENT_ENV: "house"})
+
+    async def run():
+        a = Adapter()
+        await a._send_room_message("!r", {"msgtype": "m.notice", "body": "🔊 Alex at the house speaker: …",
+                                          p.SPEAKER_KEY: {"heard": "what's on", "late": False, "who": "Alex"}})
+        await a._send_room_message("!r", {"msgtype": "m.text", "body": "🔊 Heard at the house speaker: …",
+                                          p.SPEAKER_KEY: {"heard": "what's on", "late": True}})
+        await a._send_room_message("!r", {"msgtype": "m.text", "body": "Hello"})
+        await asyncio.sleep(0.05)
+    asyncio.run(run())
+    assert notes == [("$new", {"who": "Alex", "late": False}), ("$new", {"who": "", "late": True}), ("$new", None)]
+
+
+def test_the_plugin_sends_the_speaker_field(monkeypatch):
+    p = load_plugin()
+    sent = {}
+
+    class Resp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout):
+        sent.update(json.loads(req.data))
+        return Resp()
+    monkeypatch.setattr(p.urllib.request, "urlopen", fake_urlopen)
+    conf = {p.TOKEN_ENV: "t", p.URL_ENV: "http://x/api/v2/alert-text", p.AGENT_ENV: "house"}
+    assert p.note("$e", "hi", conf, speaker={"who": "Alex", "late": True})
+    assert sent["speaker"] == {"who": "Alex", "late": True}
+    sent.clear()
+    assert p.note("$e", "hi", conf) and "speaker" not in sent
+
+
+def test_the_speaker_chat_post_carries_what_the_note_needs():
+    """What logos-speaker-chat puts in the message is what this plugin reads."""
+    spec = importlib.util.spec_from_file_location("logos_speaker_chat_for_alert", PLUGIN.parents[1] / "logos-speaker-chat" / "__init__.py")
+    sc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sc)
+    p = load_plugin()
+    assert sc.KEY == p.SPEAKER_KEY
+    assert p.speaker_of(sc.content_for("what's on", "Nothing.", False, who="Alex")) == {"who": "Alex", "late": False}
+    assert p.speaker_of(sc.content_for("what's on", "Nothing.", True)) == {"who": "", "late": True}
+
+
+def test_the_endpoint_keeps_whose_speaker_exchange_it_was(home, monkeypatch):
+    monkeypatch.setattr(at, "user_by_name", lambda name: {"Alex": "alex"}.get(name))
+    app = web.Application()
+    at.register(app)
+    base = {"agent": "house", "token": at.token_for("house"), "text": "🔊 Alex at the house speaker"}
+    bodies = [{**base, "event_id": "$a", "speaker": {"who": "Alex", "late": False}},
+              {**base, "event_id": "$b", "speaker": {"who": "Stranger", "late": True}},
+              {**base, "event_id": "$c", "speaker": {"late": False}},
+              {**base, "event_id": "$d"}]
+
+    async def run():
+        async with TestClient(TestServer(app)) as client:
+            return [(await client.post(at.PATH, json=b)).status for b in bodies]
+    assert asyncio.run(run()) == [200] * 4
+    sp = app["alert_speaker"]
+    assert at.speaker_for(sp, "$a", "@house-agent:x") == {"late": False, "user": "alex"}
+    assert at.speaker_for(sp, "$b", "@house-agent:x") == {"late": True, "user": None}       # a name no one has
+    assert at.speaker_for(sp, "$c", "@house-agent:x") == {"late": False, "user": None}      # voice not recognised
+    assert at.speaker_for(sp, "$d", "@house-agent:x") is None                               # not at the speaker
+    assert at.speaker_for(sp, "$a", "@other-agent:x") is None                               # only its own messages
+    assert at.speaker_for(sp, "$a", "@alex:x") is None
+
+
+def test_the_speaker_is_found_by_the_name_it_gave(monkeypatch):
+    import gateway.auth.db as auth_db
+    users = [{"username": "alex", "display_name": "Alex P"}, {"username": "sam", "display_name": None},
+             {"username": "kim", "display_name": "Jo"}, {"username": "lee", "display_name": "Jo"}]
+    monkeypatch.setattr(auth_db, "list_users", lambda **kw: (users, len(users)))
+    assert at.user_by_name("Alex P") == "alex" and at.user_by_name("alex") == "alex"
+    assert at.user_by_name("Sam") == "sam"                                  # voice_id.display_name: login capitalised
+    assert at.user_by_name("Jo") is None                                    # two people: not sure, so not anyone's
+    assert at.user_by_name("") is None and at.user_by_name("Nobody") is None

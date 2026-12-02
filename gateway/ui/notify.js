@@ -46,7 +46,7 @@ export async function unreadFromAgents(agents) {
         // A group (F36): its name first, and the link opens the group.
         const inGroup = room.getJoinedMemberCount() > 2;
         out.push({ id: `mx:${e.getId()}`, kind: 'chat', type: 'message', ts: e.getTs() / 1000, unread: true, agent: a.name, who: a.display_name,
-          room: room.roomId, event: e.getId(),
+          room: room.roomId, event: e.getId(), speaker: !!e.getContent()['org.logos.speaker'],      // logos-speaker-chat's late answer
           title: inGroup ? `${room.name || 'Group'} · ${a.display_name}` : a.display_name, text: body.replace(/\s+/g, ' ').slice(0, 1500),     // whole, to read when opened
           link: inGroup ? `#/chat/${a.name}/group/${encodeURIComponent(room.roomId)}`
             : root ? `#/chat/${a.name}/thread/${encodeURIComponent(root)}` : `#/chat/${a.name}` });
@@ -131,7 +131,10 @@ export async function feed() {
       outcome: label.split(':')[0], tone, link: '#/noticeboard/log' };      // its log (30 Nov)
   });
   // Settings › Notifications (30 Nov): the server leaves out the kinds switched off; these are read here.
-  const chats = (server.hidden || []).includes('agent_messages') ? [] : await unreadFromAgents(agents).catch(() => []);
+  // An exchange at the house speaker posted in the chat follows its own line, At the house speaker (2 Dec).
+  const hidden = new Set(server.hidden || []);
+  const chats = hidden.has('agent_messages') && hidden.has('speaker_chat') ? []
+    : (await unreadFromAgents(agents).catch(() => [])).filter((i) => !hidden.has(i.speaker ? 'speaker_chat' : 'agent_messages'));
   const items = [...advisor, ...chats, ...brainByDay(outages(server.items || [])), ...between].sort((a, b) => b.ts - a.ts)
     .map((i) => ({ ...i, fresh: !read.has(i.id) && (i.unread || i.ts > seen) }));
   return { items, waiting: nb.waiting || [], seen, read };

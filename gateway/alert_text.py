@@ -157,22 +157,65 @@ def words_for(kept: "Kept", event_id: str, sender: str) -> Optional[str]:
     return got[1] if got and sender_is(got[0], sender) else None
 
 
-async def wait_words(kept: "Kept", event_id: str, sender: str, timeout: float = WAIT_S) -> Optional[str]:
+async def wait_words(kept: "Kept", event_id: str, sender: str, timeout: Optional[float] = None) -> Optional[str]:
     """The words for an alert, when the message is from an agent that said what it was."""
     if not event_id or "-agent:" not in str(sender or ""):
         return None                                   # a person's message: never waits
-    got = await kept.wait(event_id, timeout)
+    got = await kept.wait(event_id, WAIT_S if timeout is None else timeout)
     return got[1] if got and sender_is(got[0], sender) else None
 
 
+# ── an exchange at the house speaker (Greg, 2 Dec) ───────────────────────────────────────────
+# logos-speaker-chat posts each exchange at the house speaker in the agent's chat, with ``org.logos.speaker``
+# {heard, late, who} in the (encrypted) message. The agent's logos-alert-text note for that message carries
+# {who, late} along (``speaker``), so push.py can tell it apart: whose it was decides who gets an alert
+# (notify_prefs.speaker_chat_alerts). Kept like the words, two minutes in memory, for the agent's own messages.
+
+def user_by_name(name: str) -> Optional[str]:
+    """The login of the person the speaker recognised, from the name it gave (voice_id.display_name: their display
+    name, else their login capitalised). None when no one, or more than one person, answers to it."""
+    n = str(name or "").strip().casefold()
+    if not n:
+        return None
+    try:
+        from gateway.auth import db as auth_db
+        users, _ = auth_db.list_users(limit=500)
+    except Exception:                                  # pragma: no cover - then it counts as a voice not recognised
+        logger.warning("alert text: could not read the people's names")
+        return None
+    found = {str(u["username"]) for u in users if u.get("username") and n in (
+        str(u["username"]).casefold(), str(u.get("display_name") or str(u["username"]).capitalize()).casefold())}
+    return found.pop() if len(found) == 1 else None
+
+
+def speaker_of(body: Mapping[str, Any]) -> Optional[Tuple[bool, str]]:
+    """``(late, who)`` from a note's ``speaker`` field; None when the message is not a speaker exchange."""
+    sp = body.get("speaker")
+    if not isinstance(sp, dict):
+        return None
+    who = sp.get("who")
+    who = who.strip()[:60] if isinstance(who, str) else ""
+    return bool(sp.get("late")), who
+
+
+def speaker_for(kept: Optional["Kept"], event_id: str, sender: str) -> Optional[Dict[str, Any]]:
+    """{"late": bool, "user": login or None} when the agent said this message is an exchange at the house speaker."""
+    got = kept.get(event_id) if kept is not None and event_id else None
+    if not got or not sender_is(got[0], sender):
+        return None
+    late, _, user = got[1].partition(":")
+    return {"late": late == "1", "user": user or None}
+
+
 async def handle_put(request: "web.Request") -> "web.Response":
-    """POST /api/v2/alert-text {agent, token, event_id, text} — from an agent's plugin."""
+    """POST /api/v2/alert-text {agent, token, event_id, text, speaker?: {who, late}} — from an agent's plugin."""
     from aiohttp import web
     try:
         body = await request.json()
         agent, token = str(body["agent"]), request_token(request, body)
         event_id, text = str(body["event_id"]), str(body.get("text") or "")
-    except (ValueError, KeyError, TypeError):
+        speaker = speaker_of(body)
+    except (ValueError, KeyError, TypeError, AttributeError):
         return web.json_response({"error": "bad_request"}, status=400)
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", agent) or not valid(agent, token):
         return web.json_response({"error": "forbidden"}, status=403)
@@ -181,6 +224,11 @@ async def handle_put(request: "web.Request") -> "web.Response":
     activity = request.app.get("activity")
     if activity is not None:
         activity.record(agent, event_id)                  # a message sent: counted, never its text
+    if speaker is not None:
+        # before the words: push.py waits for the words, then reads this
+        late, who = speaker
+        user = await asyncio.to_thread(user_by_name, who) if who else None
+        request.app["alert_speaker"].put(event_id, agent, f"{int(late)}:{user or ''}")
     words = shorten(text[:4000])
     if words:
         request.app["alert_text"].put(event_id, agent, words)
@@ -190,4 +238,5 @@ async def handle_put(request: "web.Request") -> "web.Response":
 
 def register(app: "web.Application") -> None:
     app["alert_text"] = Kept()
+    app["alert_speaker"] = Kept()                         # event id -> (agent, "<late 0|1>:<login or empty>")
     app.router.add_post(PATH, handle_put)

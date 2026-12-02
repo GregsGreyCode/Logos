@@ -22,6 +22,11 @@ so it is end-to-end encrypted like any of its replies:
 - **A notice when it was answered out loud** (``m.notice``: a record, which does not count as unread
   and which agents do not answer); **a normal message when it came too late** for the speaker (it said
   the answer would be in the chat), so it is noticed.
+- **Phone alerts follow Settings › Notifications › At the house speaker** (Greg, 2 Dec): the post goes through
+  the adapter's send, which logos-alert-text wraps; its note to Logos carries ``org.logos.speaker``'s who and
+  late, so Logos never alerts the person who was there (unless the answer came late) and alerts the others
+  by their choice (gateway/notify_prefs.speaker_chat_alerts). The notice does reach the push: the room is
+  encrypted, so Matrix's own rule that keeps notices quiet cannot see it is one.
 - **The chat conversation is told** (hermes's own delivery mirror, as for scheduled messages), so "what
   did I just ask the speaker?" in the chat has an answer.
 - Only this agent's speaker sessions: the nightly timing check (``voice-probe-…``) is not posted.

@@ -8,10 +8,16 @@ token (``LOGOS_ALERT_TOKEN``). Logos keeps the first words in memory for two min
 It never delays or stops a reply: the note goes after the message is sent, in the background, and
 any failure is ignored (the alert then says "New message", as before). Nothing here logs text.
 Only text and notices: photos, files and voice keep the plain alert.
+
+An exchange at the house speaker (logos-speaker-chat posts it through this same send, marked
+``org.logos.speaker``) also says so in the note, with who spoke (the name the speaker recognised, or
+nothing) and whether the answer came late: Logos then alerts by Settings › Notifications › At the house
+speaker, and never alerts the person who was there (gateway/notify_prefs.speaker_chat_alerts).
 """
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -26,6 +32,7 @@ HOME = os.environ.get("HERMES_HOME", "/opt/data")
 TOKEN_ENV, URL_ENV, AGENT_ENV = "LOGOS_ALERT_TOKEN", "LOGOS_ALERT_URL", "LOGOS_AGENT_NAME"
 TEXT_TYPES = {"m.text", "m.notice"}
 SENT_CHARS = 1000                   # Logos shows about 180; this is plenty to cut at a word
+SPEAKER_KEY = "org.logos.speaker"   # logos-speaker-chat's mark on an exchange at the house speaker
 
 
 def settings() -> dict:
@@ -44,10 +51,12 @@ def settings() -> dict:
     return got
 
 
-def note(event_id: str, text: str, conf: dict, timeout: float = 3.0) -> bool:
+def note(event_id: str, text: str, conf: dict, timeout: float = 3.0, speaker=None) -> bool:
     # The token goes in the Authorization header: with an OpenShell placeholder (E7, docs/secrets.md)
     # that is the only place the real value is put in. A real token also goes in the body, for an older Logos.
     fields = {"agent": conf[AGENT_ENV], "event_id": event_id, "text": text[:SENT_CHARS]}
+    if speaker:
+        fields["speaker"] = speaker
     if not conf[TOKEN_ENV].startswith("openshell:resolve:"):
         fields["token"] = conf[TOKEN_ENV]
     req = urllib.request.Request(conf[URL_ENV], data=json.dumps(fields).encode(), method="POST",
@@ -67,6 +76,16 @@ def text_of(content) -> str:
     if (content.get("m.relates_to") or {}).get("rel_type") == "m.replace":
         return ""                                           # an edit: the phone was told already
     return str(content.get("body") or "")
+
+
+def speaker_of(content):
+    """{who, late} for an exchange at the house speaker that logos-speaker-chat posts (``org.logos.speaker``):
+    Logos alerts for it by the "At the house speaker" line, and by whose it was. None for any other message."""
+    sp = content.get(SPEAKER_KEY) if isinstance(content, dict) else None
+    if not isinstance(sp, dict):
+        return None
+    who = sp.get("who")
+    return {"who": who if isinstance(who, str) else "", "late": bool(sp.get("late"))}
 
 
 def _find_adapter_class():
@@ -90,7 +109,9 @@ def patch(cls, conf=None) -> None:
         text = text_of(msg_content)
         if event_id and text:
             loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, note, str(event_id), text, conf)    # after sending; never waited on
+            sp = speaker_of(msg_content)
+            send = functools.partial(note, str(event_id), text, conf, **({"speaker": sp} if sp else {}))
+            loop.run_in_executor(None, send)                                 # after sending; never waited on
         return event_id
 
     cls._send_room_message = _send_room_message

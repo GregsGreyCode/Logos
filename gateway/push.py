@@ -403,13 +403,21 @@ async def handle_notify(request: web.Request) -> web.Response:
     people = {store.get(str(d["pushkey"]))["username"] for d in ours}
     muted = {who: notify_prefs.chat_mute(notify_prefs.prefs_of_username(who), room) for who in people}
     mentions_only = any(m == "mentions" for m in muted.values())
-    if mentions_only or any(not alerts_private(who) for who in people):
-        # An agent's reply: its first words, if its plugin handed them over (alert_text.py).
-        from gateway import alert_text
-        kept = request.app.get("alert_text")
-        if kept is not None:
-            said = await alert_text.wait_words(kept, str(notification.get("event_id") or ""),
-                                               str(notification.get("sender") or ""))
+    from gateway import alert_text
+    event_id, sender = str(notification.get("event_id") or ""), str(notification.get("sender") or "")
+    kept = request.app.get("alert_text")
+    if kept is not None and people:
+        # An agent's reply: its first words, if its plugin handed them over (alert_text.py). Waited for even when
+        # every phone here has private alerts: the same note says whether it is an exchange at the house speaker.
+        said = await alert_text.wait_words(kept, event_id, sender)
+    # An exchange at the house speaker posted in the chat (logos-speaker-chat, Greg 2 Dec): its own line in
+    # Settings › Notifications, and whose it was decides (notify_prefs.speaker_chat_alerts). Without the agent's
+    # note it is an agent's message like any other. Matrix's .m.rule.suppress_notices never sees that the
+    # answered-aloud ones are notices (m.notice): the content is encrypted, so they reach here too.
+    speaker = alert_text.speaker_for(request.app.get("alert_speaker"), event_id, sender) if from_agent(notification) else None
+    if speaker is not None:
+        group = "speaker_chat"
+        logger.info("push: an exchange at the house speaker%s", " (late answer)" if speaker["late"] else "")
     hinted: set = set()
     if mentions_only and not from_agent(notification):
         hinted = await mentioned_by_sender(request.app, notification)
@@ -426,7 +434,8 @@ async def handle_notify(request: web.Request) -> web.Response:
             continue
         who = sub.get("username") or ""
         if who not in wanted:
-            wanted[who] = notify_prefs.wants_push(who, group)
+            wanted[who] = (notify_prefs.speaker_chat_alerts(notify_prefs.prefs_of_username(who), who, speaker["user"], speaker["late"])
+                           if speaker is not None else notify_prefs.wants_push(who, group))
         if not wanted[who]:
             continue                                     # quiet, off or paused in Settings › Notifications
         if muted.get(who) == "all" or (muted.get(who) == "mentions" and not mentions_person(who, bool((d.get("tweaks") or {}).get("highlight")), said, hinted)):

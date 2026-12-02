@@ -45,6 +45,14 @@ SHOWN = (SHOW, OFF)
 GROUPS: List[Dict[str, Any]] = [
     {"id": "agent_messages", "name": "Messages from your agents",
      "text": "Replies, briefings and reminders your agents send you.", "levels": PUSHED},
+    # Greg, 2 Dec: muting the exchanges at the house speaker that logos-speaker-chat posts in an agent's chat.
+    # Who gets a phone alert: speaker_chat_alerts (push.py). Off also leaves them out of Notifications (notify.js);
+    # a message in a chat cannot be taken out of the chat, so it stays there.
+    {"id": "speaker_chat", "name": "At the house speaker",
+     "text": "Someone else talking to the house speaker: the exchange is posted in the agent's chat. What you say "
+             "there never alerts your phone (you were there), except an answer that came too late to be spoken. "
+             "Off: no alert at all, not even that, and not in Notifications; it stays in the chat.",
+     "levels": PUSHED, "default": QUIET},
     {"id": "people_messages", "name": "Messages from people",
      "text": "Direct and group messages from the people in your household. Quiet: they wait in Chat.",
      "levels": (ALERT, QUIET), "locked": "They always stay in Chat."},
@@ -250,6 +258,27 @@ def should_push(prefs: Mapping[str, Any], group: Optional[str], now: Optional[fl
     if level(prefs, group) != ALERT:
         return False
     return unmutable(group) or not muted_until(prefs, now)
+
+
+def speaker_chat_alerts(prefs: Mapping[str, Any], me: str, spoke: Optional[str], late: bool,
+                        now: Optional[float] = None) -> bool:
+    """A phone alert for ``me`` about an exchange at the house speaker posted in a chat (the ``speaker_chat`` line).
+
+    ``spoke``: the login of whoever the speaker recognised by voice; None when it did not (then the exchange is
+    someone else's for everyone). ``late``: the speaker said the answer would be in the chat.
+      * Off: never.
+      * Your own exchange: never (you were there), but a late answer alerts you at Alert and at Quiet.
+      * Someone else's, or a voice not recognised: only at Alert.
+    A do-not-disturb holds it back as any other alert."""
+    lv = level(prefs, "speaker_chat")
+    if lv == OFF:
+        return False
+    mine = bool(spoke) and str(spoke).lower() == str(me or "").lower()
+    if mine and not late:
+        return False
+    if lv != ALERT and not mine:
+        return False
+    return not muted_until(prefs, now)
 
 
 def hidden_groups(prefs: Mapping[str, Any]) -> List[str]:

@@ -115,6 +115,27 @@ would stay for agents, since it needs no keys on the phone.
   Notifications items, such as requests waiting on you, follow Settings › Notifications and not the
   chat's mute.
 
+## At the house speaker (2 Dec 2026)
+
+`logos-speaker-chat` posts each exchange at the house speaker in the agent's chat: a notice (`m.notice`)
+when it was answered aloud, a normal message when the answer came too late. Matrix's own
+`.m.rule.suppress_notices` would keep notices quiet, but the rooms are end-to-end encrypted: the server
+sees only `m.room.encrypted`, so the notices reached phones like any message. Now:
+
+- **The note says it is one.** The post goes through the agent's send, which `logos-alert-text` wraps; its
+  note to Logos (above) also carries `speaker: {who, late}` from the message's `org.logos.speaker`. Logos
+  turns `who` (the name the speaker recognised) into a login, only when exactly one person has that name,
+  and keeps it with the words for two minutes.
+- **Settings › Notifications › At the house speaker**: Alert, Quiet (the default) or Off.
+  `notify_prefs.speaker_chat_alerts` decides per person:
+  - Off: never.
+  - Your own exchange: never (you were there), but a late answer alerts you at Alert and at Quiet.
+  - Someone else's, or a voice not recognised (no login): only at Alert.
+  - A pause and a muted chat hold it back as any other alert.
+- **Off also leaves it out of Notifications** (the page, `notify.js`, by `hidden`). It stays in the chat: a
+  message cannot be taken out of a chat. A notice was never counted as unread there; a late answer is.
+- **Without the note** (an older agent, Logos not reached in time): an agent's message, as before.
+
 ## The Matrix server's setting
 
 Continuwuity refuses to call private addresses by default (`ip_range_denylist`). Logos keeps that
