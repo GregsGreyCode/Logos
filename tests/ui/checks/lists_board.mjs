@@ -2,7 +2,8 @@
 // screen is wide enough every page should take advantage of it"). From 820 px each section is a board of cards in
 // columns, packed (no card over another, no hole under a short one), using the screen's width; a card is dragged into
 // your order by its handle or its head, or moved with the arrow keys on the handle; the order is kept with your login
-// (the "lists_order" pref) and a phone shows the lists in that order, one under the other, without handles.
+// (the "lists_order" pref) and a phone shows the lists in that order, one under the other, each with a handle to move
+// it there too (Greg, 2 Dec).
 // Made-up lists from serve.py (reset at the start of each size), two more added here. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -112,7 +113,7 @@ for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
     const pb = await boxes(phone, 'shared');
     ok(JSON.stringify(pb.map((b) => b.name)) === JSON.stringify(order), `phone: the lists in your order: ${pb.map((b) => b.name)}`);
     ok(new Set(pb.map((b) => b.x)).size === 1 && pb.every((b, i) => !i || b.y > pb[i - 1].b - 1), `phone: one under the other, as before`);
-    ok(await phone.locator('.list-handle').first().isHidden(), `phone: no handles`);
+    ok(await phone.locator('.list-handle').first().isVisible(), `phone: a handle on each card, to move it (Greg, 2 Dec)`);
     ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `phone: nothing spills sideways`);
     await phone.screenshot({ path: `${OUT}/lists-board-phone.png`, fullPage: true });
     // An unfolded foldable: two columns
