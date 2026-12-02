@@ -22,7 +22,7 @@ function pendingCard(p, refresh) {
     h('p', { class: 'when' }, `${p.agent} asks (${p.kind}) · ${when(p.created)} · at most ${usd(p.estimate_max_usd)}`),
     h('blockquote', { class: 'advisor-q' }, p.question),
     h('p', { class: 'when' }, 'This exact text is what Claude will see, with nothing added except "You are helping someone at home."'),
-    h('div', { class: 'actions' }, pick,
+    h('div', { class: 'actions advisor-actions' }, pick,
       h('button', { type: 'button', class: 'btn', onclick: act('send') }, 'Send'),
       h('button', { type: 'button', class: 'btn ghost', onclick: act('decline') }, 'Decline')),
     status);
