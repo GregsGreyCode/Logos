@@ -112,6 +112,19 @@ const palOf = (pal, e) => pal[e.calendar] || { cls: '', colour: 'var(--muted)', 
 const desktop = () => window.matchMedia('(pointer: fine) and (min-width: 600px)').matches;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
 // A new event's time: the next whole hour today, else 09:00; an hour long.
+// A new start time moves the end with it, keeping the event's length (Mira, 2 Dec: 11:00 → 14:30 left the end at
+// 12:00, so the event was saved ending the next day). The length is from the start before the change, an end at or
+// before it counting as the next morning; no end, or one on a later day, is left as it is. "HH:MM" in and out.
+export function endAfterNewStart(oldFrom, newFrom, to) {
+  const m = (t) => { const x = /^(\d{2}):(\d{2})/.exec(t || ''); return x ? +x[1] * 60 + +x[2] : null; };
+  const a = m(oldFrom), b = m(newFrom), c = m(to);
+  if (b === null) return to;
+  let len = a === null || c === null ? 60 : c - a;
+  if (len <= 0) len += 1440;
+  const e = (b + len) % 1440;
+  return `${pad(Math.floor(e / 60))}:${pad(e % 60)}`;
+}
+
 function defaultTimes(onDay, today) {
   if (onDay !== today) return ['09:00', '10:00'];
   const h0 = Math.min(new Date().getHours() + 1, 23);
@@ -1039,6 +1052,12 @@ export async function calendarView(root, rest, state) {
     f.allDay.addEventListener('change', () => { if (!f.allDay.checked) f.endDate.value = f.date.value; sync(); });
     f.calendar.addEventListener('change', sync);
     f.date.addEventListener('change', () => { if (!validDay(f.endDate.value) || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
+    let fromWas = f.from.value;
+    f.from.addEventListener('change', () => {
+      const sameDay = !validDay(f.endDate.value) || f.endDate.value <= f.date.value;
+      if (f.from.value && f.to.value && sameDay) f.to.value = endAfterNewStart(fromWas, f.from.value, f.to.value);
+      if (f.from.value) fromWas = f.from.value;
+    });
     if (part) {
       for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday(); part.changed(); });
       part.changed();

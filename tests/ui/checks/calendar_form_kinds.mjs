@@ -40,6 +40,17 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
   const close = async () => { await page.locator('.cal-panel .cal-x').first().click(); await page.waitForTimeout(200); };
 
+  // 0. A new start time moves the end with it, keeping the length (Mira, 2 Dec).
+  await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
+  await page.fill('#cal-f-from', '11:00'); await page.fill('#cal-f-to', '12:00');
+  await page.fill('#cal-f-from', '14:30'); await page.waitForTimeout(100);
+  ok(await page.inputValue('#cal-f-to') === '15:30', `${n}: start 11:00 → 14:30 moves the end to 15:30 (${await page.inputValue('#cal-f-to')})`);
+  await page.fill('#cal-f-to', '17:00'); await page.fill('#cal-f-from', '15:00'); await page.waitForTimeout(100);
+  ok(await page.inputValue('#cal-f-to') === '17:30', `${n}: a 2½-hour event stays 2½ hours (${await page.inputValue('#cal-f-to')})`);
+  await page.fill('#cal-f-from', '23:00'); await page.waitForTimeout(100);
+  ok(await page.inputValue('#cal-f-to') === '01:30', `${n}: late, it ends after midnight (${await page.inputValue('#cal-f-to')})`);
+  await close();
+
   // 1. A timed event over several days.
   await tap(page.locator('.cal-side .cal-side-add').first()); await page.waitForTimeout(300);
   ok(await page.isVisible('#cal-f-enddate') && (await page.locator('label[for=cal-f-enddate]').innerText()).startsWith('Ends on'),
