@@ -22,7 +22,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.waitForSelector('.reach-bar', { timeout: 5000 }).catch(() => {});
   ok(/Can.t reach Logos/.test(await page.locator('.reach-bar').textContent().catch(() => '')), `${n}: says it cannot reach Logos`);
   const box = await page.locator('.reach-bar').boundingBox();
-  ok(box && box.x >= 15 && box.x + box.width <= w - 15, `${n}: fits the screen`);
+  ok(box && box.x >= 10 && box.x + box.width <= w - 10, `${n}: fits the screen`);
   await page.screenshot({ path: `${OUT}/out-of-reach-${n}.png` });
   await page.click('.reach-again'); await page.waitForTimeout(500);
   ok(await page.locator('.reach-bar').count() === 1, `${n}: Try again while still out of reach keeps it`);

@@ -146,7 +146,11 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # What's new after an update (Greg, 1 Dec): Settings › Notifications › Show what's new after updates
          "whats_new": ("on", "off"),
          # How far the Calendar's List looks ahead (Greg, 2 Dec): two weeks, four weeks or three months
-         "calendar_list": ("2w", "4w", "3m")}
+         "calendar_list": ("2w", "4w", "3m"),
+         # Where the page's own messages appear on a computer (Greg, 2 Dec): top right, top left, bottom right, bottom left
+         "notice_corner": ("tr", "tl", "br", "bl"),
+         # "Logos has been updated" while you are on it: a bar that asks, or a reload by itself once nothing is being typed
+         "update_reload": ("ask", "auto")}
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

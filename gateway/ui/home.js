@@ -56,10 +56,13 @@ export async function homeView(root, rest, state) {
   // Compact: who and when, without the message's first words.
   function drawMessages() {
     const compact = compactOf('messages');
-    msgSec.hidden = !msgRows.length;
+    // The chat open in another window (mx.js): a quiet line here instead of the bar, which is for the chat's screens (2 Dec).
+    const away = mx.elsewhere() ? h('p', { class: 'when home-msg-elsewhere', role: 'status' }, `${mx.elsewhereWords()} · `,
+      h('button', { type: 'button', class: 'linkish', onclick: (e) => { e.target.disabled = true; mx.useHere(); } }, 'Use here')) : null;
+    msgSec.hidden = !msgRows.length && !away;
     msgBox.replaceChildren(...msgRows.map((i) => h('a', { class: 'home-msg', href: i.link },
       h('span', { class: 'home-msg-head' }, h('strong', {}, i.title), h('span', { class: 'when' }, when(i.ts))),
-      compact ? null : h('span', { class: 'home-msg-text' }, i.text))));
+      compact ? null : h('span', { class: 'home-msg-text' }, i.text))), ...(away ? [away] : []));
   }
   // "Next · 15:00 Call Jo · in 40 min": the next timed event today, while it is still to come.
   // Compact (Greg, 28 Nov: it showed "null" and was not a good compact version) is one line: the event's calendar colour,

@@ -4,6 +4,8 @@
 // itself and goes away when the server answers. A dashboard restart (a few seconds, on a deploy) is
 // usually over before the second look, so it does not flash up for that.
 
+import * as notices from './notices.js';
+
 let bar = null, timer = null, checking = false, down = false;
 const backHooks = [];
 
@@ -15,20 +17,13 @@ async function answers() {
   } catch (e) { return false; }
 }
 
+// A warning card in the page's message stack (notices.js), with Try again; it goes by itself once the server answers.
 function draw() {
   if (bar) return;
-  bar = document.createElement('div');
-  bar.className = 'reach-bar';
-  bar.setAttribute('role', 'alert');
-  const text = document.createElement('span');
-  text.innerHTML = '<strong>Can’t reach Logos.</strong> Is Tailscale on?';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'reach-again';
-  btn.textContent = 'Try again';
-  btn.addEventListener('click', () => check(true));
-  bar.append(text, btn);
-  document.body.append(bar);
+  const strong = document.createElement('strong');
+  strong.textContent = 'Can’t reach Logos.';
+  bar = notices.show('reach', { tone: 'warn', role: 'alert', cls: 'reach-bar', text: [strong, ' Is Tailscale on?'],
+    actions: [{ label: 'Try again', onClick: () => check(true) }] });
 }
 
 async function check(byHand = false) {
@@ -51,7 +46,7 @@ function back() {
   clearTimeout(timer); timer = null;
   const was = down;
   down = false;
-  if (bar) { bar.remove(); bar = null; }
+  if (bar) { notices.hide('reach'); bar = null; }
   if (was) for (const f of backHooks) { try { f(); } catch (e) { /* one screen's trouble stays its own */ } }
 }
 

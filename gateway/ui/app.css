@@ -2554,38 +2554,69 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 .mx-asks p { margin: 2px 0 0; color: var(--ink); line-height: 1.4; }
 .mx-asks-label { font-size: var(--t-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--attn, #e0b04a); }
 
-/* Out of reach (reach.js; Greg, 23 Nov: Tailscale off, and the app failed quietly). A card just under
-   the top bar, above everything, that keeps clear of the phone's notch. */
-.reach-bar { position: fixed; z-index: 120; left: 50%; transform: translateX(-50%);
-  top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h) + 8px);
-  width: min(520px, calc(100vw - 32px)); box-sizing: border-box;
-  display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px;
-  background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--ground); color: var(--warn-ink);   /* solid, whatever the look */ border: 1px solid color-mix(in srgb, var(--warn-ink) 35%, transparent);
-  border-radius: var(--r-card); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); font-size: var(--t-md); line-height: 1.35;
-  animation: reach-in .25s ease-out; }
-.reach-bar > span { flex: 1; min-width: 0; }
+/* The page's own messages (notices.js; Greg, 2 Dec: "keep notifications to a top right or top left ... that doesn't
+   cover other elements"): can't reach Logos, Logos has been updated, the chat is open in another window. One stack of
+   small cards. On a computer: the corner you chose, below the screens' 68px header band (top corners) or above the
+   bottom edge and a chat's box (bottom corners), clear of the left menu (--note-left, measured). On a phone: just under
+   the top bar, the width of the screen less a margin, whatever the corner. Newest on top. */
+.screen-notes { position: fixed; z-index: 120; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.screen-notes[hidden] { display: none; }
+.screen-notes, .screen-notes[data-corner="tr"] { top: 80px; right: max(16px, env(safe-area-inset-right, 0px)); }
+.screen-notes[data-corner="tl"] { top: 80px; right: auto; left: var(--note-left, 16px); }
+.screen-notes[data-corner="br"] { top: auto; bottom: var(--note-bottom, 16px); right: max(16px, env(safe-area-inset-right, 0px)); }
+.screen-notes[data-corner="bl"] { top: auto; bottom: var(--note-bottom, 16px); right: auto; left: var(--note-left, 16px); }
+@media (max-width: 599px) {
+  .screen-notes, .screen-notes[data-corner] { top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h) + 8px); bottom: auto;
+    left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); width: auto; }
+}
+.screen-note { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 14px; box-sizing: border-box;
+  border-radius: var(--r-card); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); font-size: var(--t-sm); line-height: 1.4;
+  animation: note-in .2s ease-out; }
+.screen-note[hidden], .screen-note.screen-note-away { display: none; }
+.screen-note-text { flex: 1; min-width: 0; }
+.screen-note-text strong { display: block; font-size: var(--t-md); }
+/* Out of reach: a warning (solid, whatever the look). */
+.screen-note-warn { background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--ground); color: var(--warn-ink);
+  border: 1px solid color-mix(in srgb, var(--warn-ink) 35%, transparent); }
+/* Updated, chat elsewhere: a calm note. */
+.screen-note-calm { background: linear-gradient(var(--surface), var(--surface)), var(--ground); color: var(--ink); border: 1px solid var(--line); }
+.screen-note-calm .screen-note-text { color: var(--muted); }
+.screen-note-calm .screen-note-text strong { color: var(--ink); }
 .reach-again { flex: none; min-height: var(--ctl-sm); padding: 0 14px; border-radius: var(--r-pill); cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--warn-ink) 45%, transparent); background: transparent; color: var(--warn-ink);
   font: 600 var(--t-sm) var(--font-body); }
 .reach-again:disabled { opacity: .6; cursor: default; }
-@keyframes reach-in { from { opacity: 0; transform: translate(-50%, -6px); } }
-@media (prefers-reduced-motion: reduce) { .reach-bar { animation: none; } }
-/* A newer Logos while you are on the page (app.js upToDate): a calm note with Reload, not a warning. */
-.update-bar { background: linear-gradient(var(--surface), var(--surface)), var(--ground); color: var(--ink);
-  border-color: var(--line); }
-.update-bar .reach-again { border-color: var(--line); color: var(--ink); }
-.update-bar .reach-again.quiet { border: 0; padding: 0 8px; color: var(--muted); }
-/* A small card at the bottom right (Greg, 30 Nov), not across the top: above the tab bar on a phone, clear of the
-   home indicator and rounded corners. */
-.update-bar { top: auto; left: auto; transform: none; right: max(16px, env(safe-area-inset-right, 0px));
-  bottom: max(16px, env(safe-area-inset-bottom, 0px)); width: min(380px, calc(100vw - 32px)); animation-name: update-in; }
-/* The chat is open in another window (app.js showElsewhere): across the top, where the chat's own bars are. */
-.update-bar.elsewhere-bar { top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h) + 8px); bottom: auto; left: 50%; right: auto;
-  transform: translateX(-50%); width: min(520px, calc(100vw - 32px)); animation-name: reach-in; }
-@keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
-@media (max-width: 599px) {
-  .update-bar:not(.elsewhere-bar) { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--below-visible, 0px) + 12px); }
-}
+.screen-note-calm .reach-again { border-color: var(--line); color: var(--ink); }
+.reach-again.quiet { border: 0; padding: 0 8px; min-width: var(--ctl-sm); color: inherit; opacity: .75; }
+.screen-note-calm .reach-again.quiet { color: var(--muted); opacity: 1; }
+.reach-again.quiet:hover { opacity: 1; }
+.screen-note-more { pointer-events: auto; align-self: flex-end; min-height: 28px; padding: 0 12px; border-radius: var(--r-pill); cursor: pointer;
+  border: 1px solid var(--line); background: linear-gradient(var(--surface), var(--surface)), var(--ground); color: var(--muted);
+  font: 600 var(--t-xs) var(--font-body); box-shadow: 0 4px 12px rgba(0, 0, 0, .2); }
+.screen-note-more[hidden] { display: none; }
+.screen-notes[data-corner$="l"] .screen-note-more { align-self: flex-start; }
+@keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
+.screen-notes[data-corner^="b"] .screen-note { animation-name: note-in-up; }
+@keyframes note-in-up { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .screen-note { animation: none; } }
+[data-anim="off"] .screen-note { animation: none; }
+/* Settings › Notifications › On screen: the four corners, each with a small picture of a screen and where it shows. */
+.note-corners { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; max-width: 560px; }
+.note-corners .appearance-mode { flex-direction: column; align-items: stretch; gap: 6px; padding: 10px; min-height: 0; border-radius: var(--r-card); text-align: center; }
+.note-corners .appearance-mode input { position: absolute; opacity: 0; pointer-events: none; }
+.note-corners .appearance-mode:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.note-corner-pic { position: relative; display: block; height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); }
+.note-corner-pic::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14%; border-right: 1px solid var(--line); }
+.note-corner-pic::after { content: ""; position: absolute; width: 34%; height: 9px; border-radius: 3px; background: var(--accent-text); }
+.note-corner-pic[data-c="tr"]::after { top: 7px; right: 5px; }
+.note-corner-pic[data-c="tl"]::after { top: 7px; left: calc(14% + 5px); }
+.note-corner-pic[data-c="br"]::after { bottom: 6px; right: 5px; }
+.note-corner-pic[data-c="bl"]::after { bottom: 6px; left: calc(14% + 5px); }
+@media (max-width: 599px) { .note-corners { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Home's Messages: the chat is open in another window (home.js), a quiet line with Use here. */
+.home-msg-elsewhere { margin: 6px 0 0; }
+.home-msg-elsewhere .linkish { font: inherit; font-weight: 600; min-height: 0; cursor: pointer; }
 
 /* Settings as a list (F45, Greg 23 Nov: like Element X). Grouped rows with an icon and what each is
    set to; a phone opens a row as its own page with a back arrow, a wider screen keeps the list on

@@ -26,7 +26,7 @@ const CRON_ROOT = /^Hermes\s+[—–-]\s+\S+\s*$/;
 
 // Your agents' messages you have not read: after your read receipt and after your own last message.
 export async function unreadFromAgents(agents) {
-  const c = mx.saved() ? await mx.get().catch(() => null) : null;
+  const c = mx.saved() ? await mx.ready().catch(() => null) : null;
   if (!c) return [];
   const me = c.getUserId();
   const since = Date.now() - DAYS * 86400000;

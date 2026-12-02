@@ -18,6 +18,7 @@ import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
+import * as notices from './notices.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -465,7 +466,29 @@ function notifications(state, focus = '') {
     says, cNote);
   const settingsP = getJSON('/api/v2/notifications/settings');
   settingsP.catch(() => {});
-  return [pauseSection(settingsP), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, ...kindSections(settingsP, focus), whatsNewSwitch()];
+  return [pauseSection(settingsP), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
+}
+
+// On screen (Greg, 2 Dec): where the page's own messages appear on a computer (notices.js: can't reach Logos, Logos has
+// been updated, the chat open in another window), moved there at once; and whether "Logos has been updated" asks or
+// starts the page over by itself once nothing is being typed. A phone always shows them just under its top bar.
+function onScreen() {
+  const note = savedNote();
+  const corner = getPref('notice_corner', 'tr');
+  const corners = h('div', { class: 'appearance-modes note-corners', role: 'radiogroup', 'aria-label': 'Where messages appear on this computer' },
+    ...Object.entries(notices.CORNERS).map(([v, label]) => h('label', { class: 'appearance-mode', 'data-corner': v },
+      h('input', { type: 'radio', name: 'notice-corner', value: v, checked: corner === v,
+        onchange: () => { notices.setCorner(v); say(note, setPref('notice_corner', v)); } }),
+      h('span', { class: 'note-corner-pic', 'data-c': v, 'aria-hidden': 'true' }), label)));
+  const reload = getPref('update_reload', 'ask');
+  const rNote = savedNote();
+  const reloads = h('div', { class: 'appearance-modes', role: 'radiogroup', 'aria-label': 'When Logos has been updated' },
+    ...[['ask', 'Ask me'], ['auto', 'Reload by itself when I’m not typing']].map(([v, label]) => h('label', { class: 'appearance-mode' },
+      h('input', { type: 'radio', name: 'update-reload', value: v, checked: reload === v, onchange: () => say(rNote, setPref('update_reload', v)) }), label)));
+  return h('section', { 'aria-label': 'On screen', class: 'notify-on-screen' }, heading('On screen'),
+    h('p', { class: 'when' }, 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar.'),
+    corners, note,
+    h('p', { class: 'when' }, 'When Logos has been updated while you are on it.'), reloads, rNote);
 }
 
 // Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications

@@ -216,6 +216,11 @@ export const reloadPending = () => (pendingReload ? pendingReload.reason : '');
 // Screens may add their own "something would be lost" (a chat: a message still sending).
 const holds = new Set();
 export function holdReload(f) { holds.add(f); return () => holds.delete(f); }
+// Whether the chat is in the middle of something (a message still sending): it is not handed to another window then (mx.js).
+export function held() {
+  for (const f of holds) { try { if (f()) return true; } catch (e) { /* a screen's trouble stays its own */ } }
+  return typeof document !== 'undefined' && !!document.querySelector('.mx-pending-item');
+}
 export function reloadedBecause() {
   try {
     const r = JSON.parse(localStorage.getItem(RELOAD_KEY) || 'null');

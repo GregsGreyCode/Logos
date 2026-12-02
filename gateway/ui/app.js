@@ -11,12 +11,13 @@ import { modelsView } from './models.js';
 import { updatesView } from './updates.js';
 import { advisorView } from './advisor.js';
 import { settingsView } from './settings.js';
-import { adoptPrefs } from './prefs.js';
+import { adoptPrefs, getPref } from './prefs.js';
+import * as notices from './notices.js';
 import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS } from './phone-layout.js';
 import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
-import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, leaveSubpage, reloadFor, reloadedBecause } from './util.js';
+import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -287,32 +288,34 @@ mx.bind(state.me.matrix_id);
 // Logos after a minute or more away, it starts over quietly; while you are on it, a small bar offers Reload instead.
 const loadedCommit = (state.me.version || {}).commit || '';
 const AWAY_MS = 60000;
-let updating = false, hiddenAt = 0, updateBar = null;
+let updating = false, hiddenAt = 0, updateShown = false;
+// In the page's message stack (notices.js), with Reload and Later (✕: not offered again until the next start).
 const showUpdateBar = () => {
-  if (updateBar) return;
-  updateBar = h('div', { class: 'reach-bar update-bar', role: 'status' },
-    h('span', {}, h('strong', {}, 'Logos has been updated.'), ' Reload to get the new version.'),
-    h('button', { type: 'button', class: 'reach-again', onclick: () => { updating = true; reloadFor('update-tap'); } }, 'Reload'),
-    h('button', { type: 'button', class: 'reach-again quiet', 'aria-label': 'Later', title: 'Later', onclick: () => { updateBar.hidden = true; } }, '✕'));
-  document.body.append(updateBar);
+  if (updateShown) return;
+  updateShown = true;
+  notices.show('update', { tone: 'calm', cls: 'update-bar', text: [h('strong', {}, 'Logos has been updated.'), ' Reload to get the new version.'],
+    actions: [{ label: 'Reload', onClick: () => { updating = true; reloadFor('update-tap'); } }], dismiss: () => {}, dismissLabel: 'Later' });
 };
-// The chat is open in another window on this computer (mx.js: one window runs it): say so, with Use here.
-let elsewhereBar = null;
-const showElsewhere = () => {
-  if (elsewhereBar) { elsewhereBar.hidden = false; return; }
-  elsewhereBar = h('div', { class: 'reach-bar update-bar elsewhere-bar', role: 'status' },
-    h('span', {}, h('strong', {}, 'Chat is open in another window.'), ' Logos runs the chat in one window at a time.'),
-    h('button', { type: 'button', class: 'reach-again', onclick: (e) => { e.target.disabled = true; mx.useHere(() => reloadFor('use-here')); } }, 'Use here'));
-  document.body.append(elsewhereBar);
-};
+// The chat is open in another window on this computer (mx.js: one window runs it): say so, with Use here, and where
+// it is when that can be told ("in the Logos app", "in another browser tab"). Only on the chat's screens (Greg, 2 Dec);
+// elsewhere Home's Messages says it in a quiet line. Gone once this window has the chat back (it starts over then).
+const showElsewhere = () => notices.show('elsewhere', { tone: 'calm', cls: 'update-bar elsewhere-bar',
+  where: () => location.hash.startsWith('#/chat'),
+  text: [h('strong', {}, `${mx.elsewhereWords()}.`), ' Logos runs the chat in one window at a time.'],
+  actions: [{ label: 'Use here', onClick: (e) => { e.target.disabled = true; mx.useHere(); } }] });
 window.addEventListener('logos:chat-elsewhere', showElsewhere);
+window.addEventListener('logos:chat-holder', () => { if (notices.has('elsewhere')) showElsewhere(); });
 if (mx.elsewhere()) showElsewhere();
+// Greg, 2 Dec: "Logos has been updated" may also be done by itself (Settings › Notifications › On screen: update_reload
+// "auto"): the page starts over as soon as nothing would be lost (util.js reloadWhenSafe), and says so meanwhile.
 const upToDate = async (returning = false) => {
   if (updating || !loadedCommit || document.visibilityState !== 'visible') return;
   let now = '';
   try { now = ((await getJSON('/api/v2/me')).version || {}).commit || ''; } catch (e) { return; }
   if (!now || now === loadedCommit) return;
-  if (returning && !wouldLose()) { updating = true; reloadFor('update'); } else showUpdateBar();
+  if (returning && !wouldLose()) { updating = true; reloadFor('update'); return; }
+  if (getPref('update_reload', 'ask') === 'auto' && reloadWhenSafe('update')) { updating = true; return; }
+  showUpdateBar();
 };
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
@@ -327,6 +330,7 @@ setTimeout(healPush, 3000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') healPush(); });
 adopt(state.me);
 adoptPrefs(state.me);
+notices.setCorner();                   // your corner for the page's messages, now that your choices are known
 // What's new after an update (1 Dec): the first visit of the day after one, once (whats-new.js).
 import('./whats-new.js').then((w) => w.start()).catch(() => {});
 const shown = state.me.display_name || state.me.username;

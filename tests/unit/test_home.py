@@ -185,6 +185,15 @@ def test_the_calendar_lists_span_is_one_of_three():
     assert not any(d._pref_ok("calendar_list", v) for v in ("1w", "", None, 28, ["4w"], "3M"))
 
 
+def test_where_on_screen_messages_appear_is_one_of_four_corners():
+    # Settings › Notifications › On screen (Greg, 2 Dec): the corner, and whether an update reloads by itself
+    from gateway import dashboard_api as d
+    assert all(d._pref_ok("notice_corner", v) for v in ("tr", "tl", "br", "bl"))
+    assert not any(d._pref_ok("notice_corner", v) for v in ("", "top", "TR", None, 1, ["tr"], "center"))
+    assert d._pref_ok("update_reload", "ask") and d._pref_ok("update_reload", "auto")
+    assert not any(d._pref_ok("update_reload", v) for v in ("", "always", True, None))
+
+
 def test_widget_and_place_preferences_are_checked():
     from gateway import dashboard_api as d
     assert d._pref_ok("widgets", ["next", "weather"]) and d._pref_ok("widgets", [])

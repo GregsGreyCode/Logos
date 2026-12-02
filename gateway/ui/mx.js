@@ -6,7 +6,7 @@
 // The session is kept per dashboard account: a browser only ever uses the Matrix session of whoever
 // is signed in to the dashboard (owner, from /api/v2/me), never one a previous person left behind.
 import * as reach from './reach.js';
-import { reloadWhenSafe } from './util.js';
+import { reloadWhenSafe, reloadFor, wouldLose, held } from './util.js';
 
 const LEGACY = 'logos-mx-session';
 let owner = null;
@@ -16,6 +16,7 @@ let sdkP = null, client = null, secretKey = null, startP = null;
 // Called once the dashboard knows who is signed in (app.js), before any screen uses Matrix.
 export function bind(matrixId) {
   owner = matrixId || null;
+  channel();                                // hears the other windows about the chat (who has it, below)
   try {
     const old = JSON.parse(localStorage.getItem(LEGACY) || 'null');
     if (old && owner && old.userId === owner && !localStorage.getItem(key())) localStorage.setItem(key(), JSON.stringify(old));
@@ -91,6 +92,7 @@ async function make(s) {
 // user, as Element does): a second window does not start it, and says so with "Use here"; that takes the lock, the
 // other window stops its chat and says so in turn, and this one starts over with the chat.
 let elsewhereNow = false, lockHeld = !('locks' in navigator);
+let starting = null;                        // the client being started, before it is `client` (stopped too if the lock goes)
 const lockName = (s) => `logos-chat-${s.userId}`;
 let queued = false;
 const toldElsewhere = (s, wait = 0) => {
@@ -110,11 +112,13 @@ function holdLock(s, opts) {
     navigator.locks.request(lockName(s), opts, (lock) => {
       if (!lock) { resolve(false); return undefined; }
       resolve(true);
+      tell();
       return new Promise(() => {});                              // held while this page lives
     }).catch(() => {                                             // taken by "Use here" in another window
       lockHeld = false; elsewhereNow = true;
-      const c = client; client = null; startP = null;
+      const c = client || starting; client = null; starting = null; startP = null;
       try { if (c) c.stopClient(); } catch (e) { /* stopped */ }
+      post({ a: 'stopped' });                                    // the window that took it may start now
       resolve(false); toldElsewhere(s, 15000);
     });
   });
@@ -122,12 +126,104 @@ function holdLock(s, opts) {
 // Whether another window has the chat (this one then shows the bar, app.js).
 export const elsewhere = () => elsewhereNow;
 // "Use here": take the chat from the other window, then start over with it here.
-export async function useHere(reload = () => location.reload()) {
+export async function useHere(reload = () => reloadFor('use-here'), why = 'chat-use-here') {
   const s = saved();
   if (!s || !('locks' in navigator)) return reload();
   await holdLock(s, { steal: true });
-  fetch('/api/v2/me?resynced=chat-use-here', { credentials: 'same-origin' }).catch(() => {});
+  fetch(`/api/v2/me?resynced=${why}`, { credentials: 'same-origin' }).catch(() => {});
   reload();
+}
+
+// Which window has the chat, and whether it is on screen (Greg, 2 Dec: "Chat is open in another window" came up in the
+// window he was looking at, while the one with the chat sat behind it). The windows talk over a BroadcastChannel: the
+// one with the chat answers "who has it?" with whether it is on screen and whether it is the installed app; it also says
+// so whenever that changes. A window without the chat that comes to the screen (shown, or clicked into) takes the chat
+// by itself when the one with it is hidden and is not sending anything; never when both are on screen (side by side:
+// "Use here" decides), and not again within AUTO_GAP_MS of any window doing so (two windows cannot pass it back and
+// forth). Taking it is "Use here": the lock is taken from the other window, which stops its chat at once (and says it
+// has), and only then does this one start it: two windows never run the chat at once.
+const standalone = () => {
+  try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true; }
+  catch (e) { return false; }
+};
+const AUTO_KEY = 'logos-chat-auto';
+export const AUTO_GAP_MS = 10000;
+let chan = null, holder = null;             // holder: what the window with the chat last said ({ visible, app, busy })
+const waiters = new Set();
+function channel() {
+  if (chan || typeof BroadcastChannel === 'undefined') return chan;
+  chan = new BroadcastChannel('logos-chat');
+  chan.onmessage = (e) => {
+    const d = e.data || {}, s = saved();
+    if (!s || d.user !== s.userId) return;
+    if (d.q === 'who') { if (runsHere()) tell(); return; }
+    if (d.a === 'here' && !runsHere()) {
+      holder = { visible: !!d.visible, app: !!d.app, busy: !!d.busy };
+      window.dispatchEvent(new CustomEvent('logos:chat-holder'));
+    }
+    for (const w of [...waiters]) w(d);
+  };
+  return chan;
+}
+const runsHere = () => lockHeld && !elsewhereNow && 'locks' in navigator;
+function post(msg) {
+  const s = saved();
+  if (s && channel()) { try { chan.postMessage({ ...msg, user: s.userId }); } catch (e) { /* closed */ } }
+}
+function tell() {
+  if (!runsHere()) return;
+  post({ a: 'here', visible: document.visibilityState === 'visible', app: standalone(), busy: held() });
+}
+// Wait up to `ms` for a message that `match` accepts; null if none came.
+function hear(match, ms) {
+  return new Promise((ok) => {
+    const done = (v) => { waiters.delete(w); clearTimeout(t); ok(v); };
+    const w = (d) => { if (match(d)) done(d); };
+    const t = setTimeout(() => done(null), ms);
+    waiters.add(w);
+  });
+}
+async function askHolder() {
+  if (!channel()) return null;
+  const heard = hear((d) => d.a === 'here', 500);
+  post({ q: 'who' });
+  return (await heard) ? holder : null;
+}
+function mayTake(h) {
+  if (!h || h.visible || h.busy || document.visibilityState !== 'visible' || !('locks' in navigator)) return false;
+  try { if (Date.now() - Number(localStorage.getItem(AUTO_KEY) || 0) < AUTO_GAP_MS) return false; } catch (e) { return false; }
+  return true;
+}
+const marked = () => { try { localStorage.setItem(AUTO_KEY, String(Date.now())); } catch (e) { /* private window */ } };
+// Taken while starting (get, below): no reload needed, nothing has waited on the chat yet.
+async function takeOver(s) {
+  marked();
+  const stopped = hear((d) => d.a === 'stopped', 1500);
+  const got = await holdLock(s, { steal: true });
+  await stopped;                                                 // its chat is stopped (or 1.5 s, if it did not say)
+  if (got) fetch('/api/v2/me?resynced=chat-auto', { credentials: 'same-origin' }).catch(() => {});
+  return got;
+}
+// Words for where the chat is (the bar in app.js, Home's Messages): the installed app or a browser tab, when known.
+export function elsewhereWords() {
+  if (!holder) return 'Chat is open in another window';
+  if (holder.app) return standalone() ? 'Chat is open in another Logos app window' : 'Chat is open in the Logos app';
+  return standalone() ? 'Chat is open in a browser tab' : 'Chat is open in another browser tab';
+}
+let looking = false;
+async function cameBack() {
+  if (document.visibilityState !== 'visible') { tell(); return; }
+  tell();
+  if (!elsewhereNow || looking || !saved()) return;
+  looking = true;
+  try {
+    const h = await askHolder();
+    if (mayTake(h) && !wouldLose()) { marked(); await useHere(() => reloadFor('chat-auto'), 'chat-auto'); }
+  } finally { looking = false; }
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', cameBack);
+  window.addEventListener('focus', cameBack);
 }
 
 // The running client for this browser, started once; null when this browser is not connected. In a window where
@@ -140,16 +236,32 @@ export async function get() {
   startP ||= (async () => {
     if (!lockHeld) {
       lockHeld = await holdLock(s, { ifAvailable: true });
-      if (!lockHeld) { elsewhereNow = true; startP = null; toldElsewhere(s); return new Promise(() => {}); }
+      // Another window has it: taken from it if it is hidden and this one is on screen (above); else wait.
+      if (!lockHeld && document.visibilityState === 'visible' && mayTake(await askHolder())) lockHeld = await takeOver(s);
+      if (!lockHeld) { elsewhereNow = true; startP = null; toldElsewhere(s); askHolder(); return new Promise(() => {}); }
+      tell();                                                    // the others now know where the chat is
     }
     const m = await sdk();
     const c = await make(s);
+    if (!lockHeld) return new Promise(() => {});                 // taken by another window meanwhile: not started
+    starting = c;
     await new Promise((ok) => { c.once(m.ClientEvent.Sync, () => ok()); c.startClient({ initialSyncLimit: 20 }); });
+    if (starting !== c) return new Promise(() => {});            // taken meanwhile: stopped (holdLock), not kept
+    starting = null;
     client = c;
     watch(c, m);
     return c;
-  })().catch((e) => { startP = null; throw e; });
+  })().catch((e) => { startP = null; starting = null; throw e; });
   return startP;
+}
+// The client, or null if another window has the chat (Home's Messages, the bell's count: they do not wait for it).
+export function ready() {
+  if (elsewhereNow) return Promise.resolve(null);
+  return new Promise((ok, no) => {
+    const f = () => ok(null);
+    window.addEventListener('logos:chat-elsewhere', f, { once: true });
+    get().then(ok, no).finally(() => window.removeEventListener('logos:chat-elsewhere', f));
+  });
 }
 
 // A sync that stopped by itself (23 Nov: after a dashboard restart the library caught up once, then
