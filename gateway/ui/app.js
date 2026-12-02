@@ -344,6 +344,11 @@ for (const b of [acctBtn, acctDesk]) { b.setAttribute('aria-label', `Your accoun
 const badge = () => import('./notify.js').then((n) => n.countNew()).then(setBadge).catch(() => {});
 badge();
 setInterval(badge, 60000);
+// Something was dealt with (a calendar suggestion added or discarded, a request answered): the number goes down at once,
+// not on the next minute's count (Greg, 2 Dec: "getting rid of notifications is super important ... clearing that annoying
+// number"). And on every change of screen, so coming back from where it was dealt with shows it gone.
+window.addEventListener('logos:notify-changed', badge);
+window.addEventListener('hashchange', badge);
 // The logo cycles while any of your agents is working, in Element X or on a scheduled job too.
 // Checked every 10 seconds while this page is on screen.
 const activity = async () => {

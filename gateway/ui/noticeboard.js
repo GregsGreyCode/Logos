@@ -36,6 +36,7 @@ async function decide(m, decision, text, card, doing, reload, sent = null) {
   for (const b of card.querySelectorAll('button')) b.disabled = true;
   const r = await api(`/api/v2/noticeboard/${m.id}/answer`, { method: 'POST', body: { decision, text } });
   const d = await r.json().catch(() => ({}));
+  window.dispatchEvent(new Event('logos:notify-changed'));       // the bell's number at once
   if (r.status === 409 && d.being_done) {
     // Already being done (1 Dec): someone accepted it before, and the agent has not answered yet. No second run; the
     // fresh list marks the card (being_done).

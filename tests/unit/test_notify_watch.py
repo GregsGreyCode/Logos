@@ -294,3 +294,11 @@ def test_only_one_persons_own_agent_has_the_tool():
     assert agent_prefs.uses_prefs({"owners": ["alex"]})
     assert not agent_prefs.uses_prefs({"owners": ["alex", "sam"]})
     assert not agent_prefs.uses_prefs({"owners": []}) and not agent_prefs.uses_prefs({"owners": ["alex"], "sandbox": False})
+
+
+def test_a_calendar_write_forgets_everyones_calendar_notifications():
+    """Greg, 2 Dec: a suggestion discarded on the Calendar stayed in Notifications (and on the bell) until tapped."""
+    from gateway.dashboard_api import _calendar_changed
+    app = {"calendar_cache": {"alex": 1}, "notify_calendar_cache": {"alex": (0, [{"id": "cal-draft-1"}]), "sam": (0, [])}}
+    _calendar_changed(app)
+    assert app["calendar_cache"] == {} and app["notify_calendar_cache"] == {}

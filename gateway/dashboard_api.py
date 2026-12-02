@@ -2365,6 +2365,13 @@ async def handle_calendar(request: web.Request) -> web.Response:
     return web.json_response(out)
 
 
+def _calendar_changed(app: Any) -> None:
+    """A calendar write: everyone's next look is fresh (Household is shared), Notifications included (Greg, 2 Dec:
+    a suggestion discarded on the Calendar stayed in Notifications, and on the bell, until tapped)."""
+    app.setdefault("calendar_cache", {}).clear()
+    app.setdefault("notify_calendar_cache", {}).clear()
+
+
 async def handle_calendar_change(request: web.Request) -> web.Response:
     """POST /api/v2/calendar/{action} (add, update, cancel) — a change made on the Calendar screen with the person's
     own editor key: their calendar, the household's and the own calendars of their household's people (Greg, 30 Nov);
@@ -2388,7 +2395,7 @@ async def handle_calendar_change(request: web.Request) -> web.Response:
     out = await asyncio.to_thread(home.calendar_change, runtime, name, action, args, None, user["username"])
     if out.get("error") == "no_calendar":
         return web.json_response({"error": "no_calendar", "message": "You have no calendar here to change."}, status=403)
-    request.app.setdefault("calendar_cache", {}).clear()           # everyone's next look is fresh (Household is shared)
+    _calendar_changed(request.app)           # everyone's next look is fresh (Household is shared)
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 
@@ -2427,7 +2434,7 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
         if body.get("title"):                       # the + screen's "Keep free" (Mira, 2 Dec): its own words
             args["title"] = str(body["title"]).strip()[:80]
         out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "protect_rest", args)
-        request.app.setdefault("calendar_cache", {}).clear()
+        _calendar_changed(request.app)
     else:
         return web.json_response({"error": "not_found"}, status=404)
     return web.json_response(out, status=_energy_status(out))
@@ -2453,7 +2460,7 @@ async def handle_my_energy(request: web.Request) -> web.Response:
         return web.json_response({"error": "bad_request", "message": "Send {settings} or {suggestion: use|dismiss}."}, status=400)
     args = {k: body[k] for k in ("settings", "suggestion") if body.get(k) is not None}
     out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "set_energy", args)
-    request.app.setdefault("calendar_cache", {}).clear()
+    _calendar_changed(request.app)
     return web.json_response(out, status=_energy_status(out))
 
 
@@ -2479,7 +2486,7 @@ async def handle_calendar_drafts(request: web.Request) -> web.Response:
         return web.json_response({"error": "bad_request"}, status=400)
     out = await asyncio.to_thread(home.draft_action, runtime, user["username"], action, target,
                                   str(body.get("calendar") or "")[:40])
-    request.app.setdefault("calendar_cache", {}).clear()
+    _calendar_changed(request.app)
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 

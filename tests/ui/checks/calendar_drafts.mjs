@@ -58,8 +58,11 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(posts.at(-1).join() === 'd1,accept' && /From now on, events from info@dentist.example go straight in/.test(await page.locator('.cal-note').innerText()),
     `${n}: Add adds it and says when a sender becomes trusted`);
   ok((await box.locator('.label').textContent()) === 'To add?' && await box.locator('[data-draft="d1"]').count() === 0, `${n}: and it leaves the list`);
+  let counted = 0;
+  page.on('request', (q) => { if (/\/api\/v2\/notifications(\?|$)/.test(q.url())) counted++; });
   await box.locator('[data-draft="d2"] button', { hasText: 'Discard' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1).join() === 'd2,discard', `${n}: Discard throws it away`);
+  ok(counted > 0, `${n}: and the bell's number is counted again at once (Greg, 2 Dec), not on the next minute`);
 
   await box.locator('summary', { hasText: 'Added on their own' }).click();
   await box.locator('button', { hasText: 'Undo' }).click(); await page.waitForTimeout(500);

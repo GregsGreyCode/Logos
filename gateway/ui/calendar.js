@@ -1272,6 +1272,7 @@ export async function calendarView(root, rest, state) {
     if (!r || !r.ok || out.error) { note.textContent = out.message || 'The calendar could not be reached just now.'; return; }
     await changed(done(out));
     loadDrafts();
+    window.dispatchEvent(new Event('logos:notify-changed'));     // the bell's number at once
   }
   function drawDrafts(d) {
     const open = d.drafts || [], auto = d.added_on_their_own || [], trusted = d.trusted_senders || [];
