@@ -34,6 +34,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -53,6 +54,21 @@ DAV, CALDAV = "DAV:", "urn:ietf:params:xml:ns:caldav"
 NAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,200}\.ics$")
 BIRTHDAYS = "birthdays"                 # the calendar key birthdays live in (F53)
 ANNIVERSARIES = "anniversaries"         # and anniversaries, kept the same way (Greg, 30 Nov: a wedding is not a birthday)
+
+
+
+def title_words(title: str) -> List[str]:
+    """A title's words for matching: lower case, letters and digits only."""
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", str(title or "")).casefold())
+
+
+def same_title(a: str, b: str) -> bool:
+    """The same event's title: equal words, or the words of one inside the other's (in order)."""
+    x, y = title_words(a), title_words(b)
+    if not x or not y:
+        return False
+    short, long_ = (x, y) if len(x) <= len(y) else (y, x)
+    return any(long_[i:i + len(short)] == short for i in range(len(long_) - len(short) + 1))
 
 
 class Yearly:
@@ -1544,10 +1560,19 @@ class Service:
         address = sender_address(sender)
         if sender and not address:
             raise Refused("sender is the email address the email came from, e.g. 'info@dentist.example'.")
-        open_same = self.drafts.run("SELECT * FROM drafts WHERE person = ? AND title = ? AND start = ? "
-                                    "AND status IN ('open', 'added')", (person, title, show(s, tz)))
-        if open_same:
-            return {"already": self._draft_out(open_same[0], tz),
+        # The same event again (Greg, 2 Dec: one email's event showed several times in Notifications): the same day and
+        # the same title, whatever its capitals, punctuation or extra words ("Backup renewal" / "backup renewal due"), or
+        # the same title at another time that day. One the person discarded is not asked about again.
+        same = [r for r in self.drafts.run("SELECT * FROM drafts WHERE person = ? AND substr(start, 1, 10) = ? "
+                                           "AND status IN ('open', 'added', 'discarded')", (person, show(s, tz)[:10]))
+                if same_title(r["title"], title)]
+        if same:
+            r = sorted(same, key=lambda r: ("discarded", "open", "added").index(r["status"]))[-1]
+            if r["status"] == "discarded":
+                return {"already": self._draft_out(r, tz),
+                        "note": "Your person discarded this event already; nothing new was made. Do not propose it again "
+                                "unless they ask for it."}
+            return {"already": self._draft_out(r, tz),
                     "note": "This is already proposed or in the calendar; nothing new was made."}
         did = uuid.uuid4().hex[:10]
         now = self.clock().timestamp()

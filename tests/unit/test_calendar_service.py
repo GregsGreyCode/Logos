@@ -842,3 +842,24 @@ def test_the_person_deletes_a_whole_series_and_an_agent_cannot(dsvc):
         dsvc.cancel_event("greg", added["id"])
     dsvc.cancel_event("edit:greg", added["id"])
     assert dsvc.list_events("greg", "2026-12-01", "2026-12-31")["events"] == []
+
+
+def test_the_same_event_proposed_again_is_one_draft_and_a_discarded_one_is_not_asked_again(dsvc):
+    """Greg, 2 Dec: one email's event showed several times in Notifications, and came back after it was discarded."""
+    d = dsvc.propose_event("greg", "personal", "Backup plan renewal", "2026-12-09 09:00", sender="billing@backup.example")["draft"]
+    for title, when in (("backup plan renewal", "2026-12-09 09:00"), ("Backup plan renewal due", "2026-12-09"),
+                        ("Backup Plan: renewal", "2026-12-09 12:00")):
+        again = dsvc.propose_event("greg", "personal", title, when, sender="billing@backup.example")
+        assert again["already"]["id"] == d["id"], title
+    assert [x["id"] for x in dsvc.list_drafts("greg")["drafts"]] == [d["id"]]
+    other = dsvc.propose_event("greg", "personal", "Backup plan renewal", "2026-12-10 09:00")
+    assert "draft" in other                                                   # another day is another event
+    dsvc.discard_draft("greg", d["id"])
+    back = dsvc.propose_event("greg", "personal", "Backup plan renewal", "2026-12-09 09:00")
+    assert back["already"]["id"] == d["id"] and "discarded" in back["note"]
+    assert d["id"] not in [x["id"] for x in dsvc.list_drafts("greg")["drafts"]]
+
+
+def test_same_title():
+    assert cs.same_title("Dentist", "dentist!") and cs.same_title("Renewal", "Plan renewal due")
+    assert not cs.same_title("Dentist", "Dental") and not cs.same_title("", "x")
