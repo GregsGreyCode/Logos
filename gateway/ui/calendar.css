@@ -3,7 +3,7 @@
 .page.calendar { gap: 14px; }
 .cal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .cal-nav, .cal-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.cal-nav .btn.small, .cal-tools .btn.small { margin-left: 0; }
+.cal-nav .btn.small, .cal-tools .btn.small, .cal-jump-bar .btn.small { margin-left: 0; }
 .cal-step { width: var(--ctl-sm); padding: 0; justify-content: center; display: inline-flex; align-items: center; }
 .cal-step .icon, .cal-add .icon { display: block; width: 18px; height: 18px; stroke-width: 2.2; }
 .cal-add { display: inline-flex; align-items: center; gap: 6px; }
