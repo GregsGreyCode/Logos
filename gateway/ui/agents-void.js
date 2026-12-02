@@ -543,55 +543,60 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
   const who = h('span', { class: 'agent-bar-who' }, btn, pop);
 
   // The view pill.
-  let menu = null;
-  if (LABELS[active]) {
-    const item = (k, href, extra = {}) => h('a', { href, class: `agent-tab${k === active ? ' on' : ''}`, role: 'menuitem',
-      'aria-current': k === active ? 'page' : null, ...extra }, LABELS[k],
-      k === 'brain' && phone() ? h('span', { class: 'agent-tab-out', 'aria-hidden': 'true' }, ' ↗') : null);
-    // In the chat itself, Chat shows or hides your Chats list (and says which it will do).
-    const summary = h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Files, Routines, Activity or Settings` },
-      LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾'));
-    const hint = h('span', { class: 'agent-tab-hint' });
-    const chatItem = active === 'chat' && chats
-      ? h('button', { type: 'button', class: 'agent-tab on agent-tab-chats', role: 'menuitem', 'aria-current': 'page', 'aria-controls': 'chat-side' },
-        'Chat', hint, h('span', { class: 'agent-tab-caret', 'aria-hidden': 'true' }, '▾'))
-      : item('chat', `#/chat/${agent.name}`);
-    const syncChats = () => {
-      if (!(active === 'chat' && chats)) return;
-      const open = !!chats.open();
-      chatItem.setAttribute('aria-expanded', String(open));
-      chatItem.setAttribute('aria-label', open ? 'Chat: hide your chats' : 'Chat: show your chats');
-      hint.textContent = open ? 'Hide chats' : 'Show chats';
-    };
-    if (active === 'chat' && chats) {
-      chatItem.addEventListener('click', () => { menu.open = false; chats.toggle(); summary.focus(); setTimeout(syncChats, 520); syncChats(); });
-    }
-    syncChats();
-    menu = h('details', { class: 'agent-menu' }, summary,
-      h('div', { class: 'agent-menu-list', role: 'menu' },
-        chatItem,
-        // On a phone Brain opens the agent's vault straight in Obsidian (Greg, 21 Nov); a desktop has no Obsidian, so
-        // there it is the reader in Logos.
-        phone() ? item('brain', `obsidian://open?vault=${encodeURIComponent(agent.obsidian_vault || `brain-${agent.name}`)}&file=README.md`,
-          { title: 'Open this brain in Obsidian' }) : item('brain', `#/brain/${agent.name}`),
-        // F47 phase 3: the photos and documents people sent it (files.js), beside its Brain.
-        item('files', `#/agents/${agent.name}/files`),
-        item('about', `#/agents/${agent.name}`),
-        item('activity', `#/agents/${agent.name}/activity`),
-        item('settings', `#/agents/${agent.name}/settings`)));
-    menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
-    menu.addEventListener('toggle', syncChats);
-    const shut = (e) => {
-      if (!menu.isConnected) { document.removeEventListener('pointerdown', shut, true); return; }
-      if (menu.open && !menu.contains(e.target)) menu.open = false;
-    };
-    document.addEventListener('pointerdown', shut, true);
-  }
+  const menu = viewPill(agent, active, chats);
   const bar = h('nav', { class: `agent-bar one-bar${group ? ' group-bar' : ''}${hotkey ? ' has-hotkey' : ''}`, 'aria-label': group ? 'Group' : agent.display_name },
     h('a', { href: '#/chat', class: 'agent-back', 'aria-label': 'All agents and chats', title: 'All agents and chats' }, '‹'),
     who, ...tools.filter(Boolean), besideBtn, menu);
   return bar;
 }
+// The view pill on its own (Greg, 2 Dec: in a conversation other than the main one the header had a ≡ button of its own
+// beside the title where the main one has "Chat ▾" at the right end): agentBar's, and a thread's header in chat-mx.js.
+export function viewPill(agent, active, chats = null) {
+  if (!LABELS[active]) return null;
+  const item = (k, href, extra = {}) => h('a', { href, class: `agent-tab${k === active ? ' on' : ''}`, role: 'menuitem',
+    'aria-current': k === active ? 'page' : null, ...extra }, LABELS[k],
+    k === 'brain' && phone() ? h('span', { class: 'agent-tab-out', 'aria-hidden': 'true' }, ' ↗') : null);
+  // In the chat itself, Chat shows or hides your Chats list (and says which it will do).
+  const summary = h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Files, Routines, Activity or Settings` },
+    LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾'));
+  const hint = h('span', { class: 'agent-tab-hint' });
+  const chatItem = active === 'chat' && chats
+    ? h('button', { type: 'button', class: 'agent-tab on agent-tab-chats', role: 'menuitem', 'aria-current': 'page', 'aria-controls': 'chat-side' },
+      'Chat', hint, h('span', { class: 'agent-tab-caret', 'aria-hidden': 'true' }, '▾'))
+    : item('chat', `#/chat/${agent.name}`);
+  const syncChats = () => {
+    if (!(active === 'chat' && chats)) return;
+    const open = !!chats.open();
+    chatItem.setAttribute('aria-expanded', String(open));
+    chatItem.setAttribute('aria-label', open ? 'Chat: hide your chats' : 'Chat: show your chats');
+    hint.textContent = open ? 'Hide chats' : 'Show chats';
+  };
+  if (active === 'chat' && chats) {
+    chatItem.addEventListener('click', () => { menu.open = false; chats.toggle(); summary.focus(); setTimeout(syncChats, 520); syncChats(); });
+  }
+  syncChats();
+  const menu = h('details', { class: 'agent-menu' }, summary,
+    h('div', { class: 'agent-menu-list', role: 'menu' },
+      chatItem,
+      // On a phone Brain opens the agent's vault straight in Obsidian (Greg, 21 Nov); a desktop has no Obsidian, so
+      // there it is the reader in Logos.
+      phone() ? item('brain', `obsidian://open?vault=${encodeURIComponent(agent.obsidian_vault || `brain-${agent.name}`)}&file=README.md`,
+        { title: 'Open this brain in Obsidian' }) : item('brain', `#/brain/${agent.name}`),
+      // F47 phase 3: the photos and documents people sent it (files.js), beside its Brain.
+      item('files', `#/agents/${agent.name}/files`),
+      item('about', `#/agents/${agent.name}`),
+      item('activity', `#/agents/${agent.name}/activity`),
+      item('settings', `#/agents/${agent.name}/settings`)));
+  menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
+  menu.addEventListener('toggle', syncChats);
+  const shut = (e) => {
+    if (!menu.isConnected) { document.removeEventListener('pointerdown', shut, true); return; }
+    if (menu.open && !menu.contains(e.target)) menu.open = false;
+  };
+  document.addEventListener('pointerdown', shut, true);
+  return menu;
+}
+
 // Two chats side by side (Greg, 28 Nov): each is a .chat-pane; the one you last clicked or typed in has .pane-active.
 // Ctrl+K belongs to that one while it is on screen, else to the first on screen. A bar outside any pane always takes it.
 function hotkeyHere(bar) {
