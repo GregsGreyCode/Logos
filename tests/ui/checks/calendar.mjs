@@ -1,6 +1,7 @@
-// The Calendar (Béré's request, 27 Nov; a full app, Greg 27 Nov): month, week, day and list on a phone and a desktop,
-// colours and switches per calendar, today marked, a day's events, an event in full, adding and changing through
-// the person's own agent, one call per range; Home's Month widget, and Home's calendar widgets opening it.
+// The Calendar (Béré's request, 27 Nov; a full app, Greg 27 Nov): month and list on a phone and a desktop (Greg,
+// 2 Dec: no Week or Day; a day opens in a card over the month), colours and switches per calendar, today marked, a
+// day's events, an event in full, adding and changing through the person's own agent, one call per range; Home's
+// Month widget, and Home's calendar widgets opening it.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -32,6 +33,10 @@ async function open(viewport, mobile, { widgets } = {}) {
   return { ctx, page, errs, calls, posts };
 }
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+const CARD = '.cal-day-popup', EVENT = '.cal-panel:not(.cal-day-popup)';
+// A day's card: a tap on the day's number (not on one of its events).
+const openDay = async (page, key) => { await page.locator(`.cal-day[data-day="${key}"] .cal-num`).tap(); await page.waitForTimeout(350); };
+const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 
 // ── Phone ───────────────────────────────────────────────────────────────────────────────────
 {
@@ -42,7 +47,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(cells === 35 || cells === 42 || cells === 28, `a month grid of whole weeks (${cells} days)`);
   ok(await page.locator(`.cal-day.today[data-day="${today}"][aria-current="date"]`).count() === 1, 'today is marked');
   ok(calls.filter((c) => c === calls[0]).length === 1, `one call for the month shown (${calls.join(', ')})`);
-  ok(calls.length === 5, `then two months either side, fetched ahead (${calls.length})`);
+  ok(calls.length === 13, `then six months either side, fetched ahead (${calls.length})`);
   const chips = await page.$$eval('.cal-legend .cal-chip:not(.cal-colours)', (els) => els.map((e) => e.textContent.trim()));
   ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Other', 'Béré']), `a switch per calendar, yours first: ${chips}`);
   // A phone's month names the events (Béré, 28 Nov: dots did not say what was on), at most two lines each (Béré,
@@ -59,24 +64,28 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(bar.length >= 1 && bar.every((b) => b.text === 'Jo staying'), `a bar over several days is drawn, its title once a row (${bar.length} rows)`);
   ok(bar.filter((b) => b.starts).length <= 1 && bar.filter((b) => b.ends).length <= 1, 'the bar starts and ends once');
   ok(await noSideScroll(page), 'nothing wider than the phone');
-  const side = await page.locator('.cal-side').innerText();
-  ok(side.includes('Call Jo') && side.includes('Rubbish bins'), 'today\'s events under the month');
+  ok(await page.locator('.cal-side').count() === 0, 'no list of the day under the month: a day opens over it');
   await page.screenshot({ path: `${OUT}/calendar-phone-month.png` });
+  await openDay(page, today);
+  const side = await page.locator(CARD).innerText();
+  ok(side.includes('Call Jo') && side.includes('Rubbish bins'), 'today\'s events in its card');
+  await page.locator(`${CARD} .cal-x[aria-label="Close"]`).tap(); await page.waitForTimeout(200);
 
   // A switch hides a calendar, and shows it again.
   await page.locator('.cal-chip', { hasText: 'Household' }).tap(); await page.waitForTimeout(150);
-  ok(!(await page.locator('.cal-side').innerText()).includes('Rubbish bins') && (await page.locator('.cal-chip', { hasText: 'Household' }).getAttribute('aria-pressed')) === 'false', 'Household switched off');
+  ok(!(await page.locator('.cal-day.today').innerText()).includes('Rubbish') && (await page.locator('.cal-chip', { hasText: 'Household' }).getAttribute('aria-pressed')) === 'false', 'Household switched off');
   await page.locator('.cal-chip', { hasText: 'Household' }).tap(); await page.waitForTimeout(150);
-  ok((await page.locator('.cal-side').innerText()).includes('Rubbish bins'), 'and on again');
+  ok((await page.locator('.cal-day.today').innerText()).includes('Rubbish'), 'and on again');
 
   // Someone else's event, in full: seen, not changed.
-  await page.locator('.cal-side .cal-event', { hasText: 'Call Jo' }).tap(); await page.waitForTimeout(300);
-  const dlg = page.locator('.cal-panel');
+  await openDay(page, today);
+  await page.locator(`${CARD} .cal-event`, { hasText: 'Call Jo' }).tap(); await page.waitForTimeout(300);
+  const dlg = page.locator(EVENT);
   const dtext = await dlg.innerText();
   ok(dtext.includes('When') && (await dlg.locator('.cal-owner').innerText()) === 'Béré\'s calendar' && !/read.only|not change|can see it/i.test(dtext), 'an event in full says whose: "Béré\'s calendar", no read-only wording');
   ok(await dlg.locator('button', { hasText: 'Change' }).count() === 0 && await dlg.locator('button', { hasText: 'Cancel event' }).count() === 0, 'no Change or Cancel on someone else\'s');
-  ok((await page.locator('.cal-side .cal-event', { hasText: 'Call Jo' }).locator('.cal-ev-who').innerText()) === 'Béré\'s calendar'
-    && (await page.locator('.cal-side .cal-event', { hasText: 'Rubbish bins' }).locator('.cal-ev-who').innerText()) === 'Household', 'the day\'s list says whose the same way');
+  ok((await page.locator(`${CARD} .cal-event`, { hasText: 'Call Jo' }).locator('.cal-ev-who').innerText()) === 'Béré\'s calendar'
+    && (await page.locator(`${CARD} .cal-event`, { hasText: 'Rubbish bins' }).locator('.cal-ev-who').innerText()) === 'Household', 'the day\'s card says whose the same way');
   // One close: ✕ in the top-right corner, in line with the title, labelled Close; no other Close button.
   const x = await dlg.locator('.cal-x').boundingBox(), pb = await dlg.boundingBox(), tb = await dlg.locator('.cal-panel-title h2').boundingBox();
   ok(x && pb.x + pb.width - (x.x + x.width) < 24 && x.y - pb.y < 30 && Math.abs((x.y + x.height / 2) - (tb.y + tb.height / 2)) < 8 && x.width >= 36,
@@ -84,12 +93,12 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok((await dlg.locator('.cal-x').getAttribute('aria-label')) === 'Close' && await dlg.locator('.row button', { hasText: 'Close' }).count() === 0, 'it is labelled Close, and it is the only close');
   await page.screenshot({ path: `${OUT}/calendar-phone-event.png` });
   await dlg.locator('.cal-x').tap(); await page.waitForTimeout(150);
-  ok(await page.locator('.cal-panel').count() === 0, '✕ closes it');
+  ok(await page.locator(EVENT).count() === 0 && await page.locator(CARD).isVisible(), '✕ closes it, back on the day');
 
-  // "Add on <day>" in the day's list: the form, that day filled in, only the calendars you can change.
-  const sideAdd = page.locator('.cal-side .cal-side-add');
+  // "Add on <day>" in the day's card: the form, that day filled in, only the calendars you can change.
+  const sideAdd = page.locator(`${CARD} .cal-card-add`);
   ok(/^Add on (\S+ \d+|\d+ \S+)$/.test(await sideAdd.getAttribute('aria-label')) && (await sideAdd.innerText()).trim() === 'Add',
-    `the day's list has "Add" (said "Add on <day>") beside its title (${await sideAdd.getAttribute('aria-label')})`);
+    `the day's card has "Add" (said "Add on <day>") (${await sideAdd.getAttribute('aria-label')})`);
   await sideAdd.tap(); await page.waitForTimeout(250);
   ok(await page.locator('.cal-form').isVisible() && (await page.inputValue('#cal-f-date')) === today && !(await page.isChecked('#cal-f-allday')), 'it opens the form on that day, not all day');
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
@@ -103,18 +112,16 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(await page.locator('.cal-day-add').first().isVisible() === false, 'no "+" in the cells on a phone');
 
   // A repeating one is changed right here, on the phone too (Mira, 2 Dec: "change it on your phone" said on a phone).
-  await page.locator('.cal-side .cal-event', { hasText: 'Rubbish bins' }).tap(); await page.waitForTimeout(250);
-  ok(!/on your phone/i.test(await page.locator('.cal-panel').innerText()) && await page.locator('.cal-panel button', { hasText: 'Change' }).count() === 1, 'a repeating event has Change, and no word of another phone');
+  await openDay(page, today);
+  await page.locator(`${CARD} .cal-event`, { hasText: 'Rubbish bins' }).tap(); await page.waitForTimeout(250);
+  ok(!/on your phone/i.test(await page.locator(EVENT).innerText()) && await page.locator(`${EVENT} button`, { hasText: 'Change' }).count() === 1, 'a repeating event has Change, and no word of another phone');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);
 
-  // Week: the days one under another.
-  await page.locator('.cal-views button', { hasText: 'Week' }).tap(); await page.waitForTimeout(600);
-  ok(await page.locator('.cal-week .cal-col').count() === 7, 'Week shows seven days');
-  ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/week/'), 'the address follows the view');
-  const cols = await page.$$eval('.cal-week .cal-col', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
-  ok(new Set(cols).size === 1, 'one day under another on a phone');
-  ok(await noSideScroll(page), 'the week fits the phone');
-  await page.screenshot({ path: `${OUT}/calendar-phone-week.png`, fullPage: true });
+  // Month and List only (Greg, 2 Dec); an old week's address is the month.
+  ok(JSON.stringify(await page.$$eval('.cal-views button', (els) => els.map((e) => e.textContent.trim()))) === '["Month","List"]', 'the views are Month and List');
+  await page.goto(BASE + `#/calendar/week/${today}`); await page.waitForTimeout(800);
+  ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month/') && await page.locator('.cal-month').isVisible(), 'an old Week address opens the month');
 
   // List: only the days with something on.
   await page.locator('.cal-views button', { hasText: 'List' }).tap(); await page.waitForTimeout(600);
@@ -132,42 +139,43 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
     `added through the calendar service (${posts.join(' | ')})`);
   ok(await page.locator('.cal-panel').count() === 0 && /Haircut/.test(await page.locator('.cal-note').textContent()), 'the form closes and says so');
 
-  // Your own event can be changed or cancelled.
-  await page.goto(BASE + `#/calendar/day/${iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}`); await page.waitForTimeout(900);
-  await page.locator('.cal-dayview .cal-event', { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
-  const mine = await page.locator('.cal-panel').innerText();
+  // Your own event can be changed or cancelled (a day's address opens the month with that day's card).
+  await page.goto(BASE + `#/calendar/day/${tomorrow}`); await page.waitForTimeout(900);
+  ok((await page.evaluate(() => location.hash)) === `#/calendar/month/${tomorrow}` && await page.locator(CARD).isVisible(), 'an old Day address opens the month, that day\'s card open');
+  await page.locator(`${CARD} .cal-event`, { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
+  const mine = await page.locator(EVENT).innerText();
   ok(mine.includes('Change') && mine.includes('Cancel event') && mine.includes('Map') && mine.includes('Bring the form.'), 'your own event: where (as a Map link), notes, Change and Cancel');
-  await page.locator('.cal-panel button', { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
+  await page.locator(`${EVENT} button`, { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
   ok((await page.inputValue('#cal-f-title')) === 'Dentist' && (await page.inputValue('#cal-f-from')) === '10:30', 'Change starts from the event as it is');
   await page.fill('#cal-f-from', '11:00'); await page.fill('#cal-f-to', '11:45');
   await page.locator('.cal-form button[type=submit]').tap(); await page.waitForTimeout(500);
   ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && / 11:00"/.test(p) && !p.includes('"calendar"')), 'the change is sent for that event, its calendar left as it is');
   // Moving it to Household (Greg, 29 Nov): the calendar can be changed in the form.
-  await page.goto(BASE + `#/calendar/day/${iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}`); await page.waitForTimeout(900);
-  await page.locator('.cal-dayview .cal-event', { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
-  await page.locator('.cal-panel button', { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
+  await page.goto(BASE + `#/calendar/day/${tomorrow}`); await page.waitForTimeout(900);
+  await page.locator(`${CARD} .cal-event`, { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
+  await page.locator(`${EVENT} button`, { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
   ok(!(await page.isDisabled('#cal-f-cal')), 'the calendar can be changed when changing an event');
   await page.selectOption('#cal-f-cal', 'household');
   await page.locator('.cal-form button[type=submit]').tap(); await page.waitForTimeout(500);
   ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && p.includes('"calendar":"household"')), 'moving it to Household sends the new calendar');
   // Share: with no share sheet (this browser), the words are copied and an .ics is offered.
-  await page.goto(BASE + `#/calendar/day/${iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))}`); await page.waitForTimeout(900);
+  await page.goto(BASE + `#/calendar/day/${tomorrow}`); await page.waitForTimeout(900);
   await page.evaluate(() => { delete Navigator.prototype.share; window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
-  await page.locator('.cal-dayview .cal-event', { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
-  await page.locator('.cal-panel button', { hasText: 'Share' }).tap(); await page.waitForTimeout(300);
+  await page.locator(`${CARD} .cal-event`, { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
+  await page.locator(`${EVENT} button`, { hasText: 'Share' }).tap(); await page.waitForTimeout(300);
   const copied = await page.evaluate(() => window.__copied) || '';
   const ics = await page.locator('.cal-panel a.cal-ics').getAttribute('href').then((u) => u && page.evaluate((u) => fetch(u).then((r) => r.text()), u)).catch(() => '');
   ok(copied.startsWith('Dentist\n') && /10:30/.test(copied), `Share copies the event's words (${JSON.stringify(copied.slice(0, 60))})`);
   ok(/BEGIN:VEVENT/.test(ics) && /SUMMARY:Dentist/.test(ics) && /DTSTART:\d{8}T103000/.test(ics) && /DTEND:\d{8}T\d{6}/.test(ics), 'and offers the event as an .ics file');
 
   // Earlier and later: a call per new range, kept after that.
+  await page.goto(BASE + '#/calendar/list/' + today); await page.waitForTimeout(300);
   await page.goto(BASE + '#/calendar/month/' + today); await page.waitForTimeout(800);
   const before = calls.slice(), t0 = await page.locator('.cal-title').textContent();
   await page.locator('.cal-step[aria-label="Next month"]').tap(); await page.waitForTimeout(500);
   const shown = calls.slice(before.length);
-  // (At most one call: none when that month was fetched ahead already, as on a month's last day, where the check above
-  // opened tomorrow, in the next month, and fetched two months either side of it.)
-  ok((await page.locator('.cal-title').textContent()) !== t0 && shown.length <= 1 && !shown.some((s) => before.includes(s)), `Later: the next month at once (fetched ahead), at most the one after it asked for (${shown})`);
+  // (At most one call: the month six on, now in the window kept ahead; none when it was fetched already.)
+  ok((await page.locator('.cal-title').textContent()) !== t0 && shown.length <= 1 && !shown.some((s) => before.includes(s)), `Later: the next month at once (fetched ahead), at most the one six on asked for (${shown})`);
   await page.locator('.cal-step[aria-label="Previous month"]').tap(); await page.waitForTimeout(400);
   ok((await page.locator('.cal-title').textContent()) === t0, 'Earlier: back again');
   ok(errs.length === 0, `no page errors on the phone ${errs.join(' | ')}`);
@@ -183,8 +191,8 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await link.click(); await page.waitForTimeout(1200);
   ok((await link.getAttribute('aria-current')) === 'page', 'and lit while open');
   ok(await page.locator('.page-band h1', { hasText: 'Calendar' }).isVisible(), 'its title in the band');
-  const grid = await page.locator('.cal-month').boundingBox(), side = await page.locator('.cal-side').boundingBox();
-  ok(grid && side && side.x > grid.x + grid.width - 2, 'the picked day sits beside the month');
+  const grid = await page.locator('.cal-month').boundingBox(), band = await page.locator('.cal-body').boundingBox();
+  ok(grid && band && grid.width >= band.width - 2 && await page.locator('.cal-side').count() === 0, `the month has the whole width, nothing beside it (${grid && Math.round(grid.width)} of ${band && Math.round(band.width)})`);
   ok(await page.locator('.cal-day.today .cal-pill').count() >= 2, 'a desktop month shows the events by name');
   ok(await page.locator('.cal-title-btn').isVisible(), 'the month\'s name is the way to go to a date');
   await page.locator('.cal-title-btn').click(); await page.waitForTimeout(200);
@@ -194,12 +202,9 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   ok(new RegExp(`March ${new Date().getFullYear() + 1}`).test(await page.locator('.cal-title').textContent()) && await page.locator('.cal-jump').count() === 0, 'a month picked goes there');
   await page.locator('.cal-today').click(); await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/calendar-desk-month.png` });
-  await page.locator('.cal-views button', { hasText: 'Week' }).click(); await page.waitForTimeout(600);
-  const tops = await page.$$eval('.cal-week .cal-col', (els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-  ok(tops.length === 7 && new Set(tops).size === 1, 'a desktop week: seven columns side by side');
-  await page.screenshot({ path: `${OUT}/calendar-desk-week.png` });
-  await page.locator('.cal-views button', { hasText: 'Day' }).click(); await page.waitForTimeout(600);
-  ok(await page.locator('.cal-dayview').isVisible(), 'Day');
+  await page.locator('.cal-views button', { hasText: 'List' }).click(); await page.waitForTimeout(600);
+  ok(await page.locator('.cal-agenda').isVisible() && (await page.evaluate(() => location.hash)).startsWith('#/calendar/list/'), 'List, the address following');
+  await page.screenshot({ path: `${OUT}/calendar-desk-list.png` });
   // Light theme too.
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; document.documentElement.dataset.mode = 'light'; });
   await page.locator('.cal-views button', { hasText: 'Month' }).click(); await page.waitForTimeout(600);
@@ -221,18 +226,18 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await page.screenshot({ path: `${OUT}/calendar-home-phone.png`, fullPage: true });
   ok((await page.locator('.home-coming h2 a').getAttribute('href')) === '#/calendar/list', 'Coming up\'s title opens the Calendar');
   await page.locator('.home-cal .home-row[data-href]', { hasText: 'Call Jo' }).tap(); await page.waitForTimeout(1300);
-  ok((await page.evaluate(() => location.hash)).startsWith(`#/calendar/day/${today}`), 'an event on Home opens its day');
-  ok(/Call Jo/.test(await page.locator('.cal-panel').innerText().catch(() => '')), 'with the event open');
+  ok((await page.evaluate(() => location.hash)).startsWith(`#/calendar/month/${today}`) && await page.locator(CARD).isVisible(), 'an event on Home opens its day over the month');
+  ok(/Call Jo/.test(await page.locator(EVENT).innerText().catch(() => '')), 'with the event open');
   await page.keyboard.press('Escape');
   await page.goto(BASE + '#/home'); await page.waitForTimeout(1200);
   await page.locator('.home-cal .sub-label [data-href]', { hasText: 'Tomorrow' }).tap(); await page.waitForTimeout(900);
-  ok(/#\/calendar\/day\/\d{4}-\d\d-\d\d$/.test(await page.evaluate(() => location.hash)) && await page.locator('.cal-dayview').isVisible(), 'Tomorrow opens that day');
+  ok((await page.evaluate(() => location.hash)) === `#/calendar/month/${tomorrow}` && await page.locator(CARD).isVisible(), 'Tomorrow opens that day');
   await page.goto(BASE + '#/home'); await page.waitForTimeout(1200);
   await page.locator('.home-coming .home-row[data-href]').first().tap(); await page.waitForTimeout(900);
-  ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/day/'), 'a Coming up line opens its day');
+  ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month/') && await page.locator(CARD).isVisible(), 'a Coming up line opens its day');
   await page.goto(BASE + '#/home'); await page.waitForTimeout(1200);
   await w.locator('.cal-mini-day.today').tap(); await page.waitForTimeout(900);
-  ok((await page.evaluate(() => location.hash)) === `#/calendar/day/${today}`, 'a day in the Month widget opens that day');
+  ok((await page.evaluate(() => location.hash)) === `#/calendar/month/${today}` && await page.locator(CARD).isVisible(), 'a day in the Month widget opens that day');
   ok(errs.length === 0, `no page errors on Home ${errs.join(' | ')}`);
   await ctx.close();
 }

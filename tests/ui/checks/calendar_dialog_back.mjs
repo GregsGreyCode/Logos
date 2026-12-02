@@ -2,8 +2,8 @@
 // the edge) took you off the Calendar instead, and the Calendar would not scroll after: the pop-up stayed open
 // behind, holding the page still. Back now closes the pop-up and stays put (Chrome on Android sends it to the
 // pop-up's CloseWatcher; here a stand-in records them, and its close is the gesture); where a browser has none,
-// Back leaves the screen but closes the pop-up and lets the page scroll again. Also where "Add" sits (beside the
-// day's title). Honours $PORT.
+// Back leaves the screen but closes the pop-up and lets the page scroll again. The same for a day's card over the
+// month (Greg, 2 Dec). Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -24,12 +24,18 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${BASE}/#/home`); await page.waitForTimeout(800);
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
-  const add = page.locator('.cal-side .cal-side-add').first();
-  await add.scrollIntoViewIfNeeded();
+  const add = page.locator('.cal-add');
   if (n === 'phone') await page.screenshot({ path: `${OUT}/calendar-day-add-${n}.png` });
-  const [ab, hb] = [await add.boundingBox(), await page.locator('.cal-side-head h3').first().boundingBox()];
-  ok(ab && hb && Math.abs((ab.y + ab.height / 2) - (hb.y + hb.height / 2)) < 12 && ab.x > hb.x + hb.width - 1,
-    `${n}: "Add" sits to the right of the day's title, on its line (${JSON.stringify(ab)} ${JSON.stringify(hb)})`);
+  ok(await add.isVisible(), `${n}: Add is there`);
+
+  // 0. A day's card: Back closes it and stays on the month.
+  const num = page.locator('.cal-day.today .cal-num');
+  await (touch ? num.tap() : num.click()); await page.waitForTimeout(350);
+  ok(await page.locator('.cal-day-popup').count() === 1, `${n}: a day opens its card`);
+  const at = page.url();
+  await page.evaluate(() => window.__watchers.at(-1).requestClose()); await page.waitForTimeout(400);
+  ok(page.url() === at && await page.locator('.ask-layer').count() === 0 && !(await page.evaluate(() => document.documentElement.classList.contains('dialog-open'))),
+    `${n}: Back closes the card, stays on the month, and frees the page`);
 
   // 1. The phone's Back gesture with the pop-up open closes it, and nothing else.
   await (touch ? add.tap() : add.click()); await page.waitForTimeout(300);
@@ -51,13 +57,13 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
 
   // 2. Closed its own way (✕): its watcher is let go, and it stays.
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1000);
-  await page.locator('.cal-side .cal-side-add').first().click(); await page.waitForTimeout(300);
+  await (touch ? add.tap() : add.click()); await page.waitForTimeout(300);
   await page.locator('.cal-panel .cal-x').first().click(); await page.waitForTimeout(400);
   ok(page.url().includes('#/calendar') && await page.locator('.ask-layer').count() === 0
     && await page.evaluate(() => window.__watchers.at(-1).gone), `${n}: ✕ closes it, lets its watcher go, and stays (${page.url()})`);
 
   // 3. Leaving the screen with a pop-up open closes it, and the next screen scrolls.
-  await page.locator('.cal-side .cal-side-add').first().click(); await page.waitForTimeout(300);
+  await (touch ? add.tap() : add.click()); await page.waitForTimeout(300);
   await page.evaluate(() => { location.hash = '#/settings'; }); await page.waitForTimeout(800);
   ok(await page.locator('.ask-layer').count() === 0 && !(await page.evaluate(() => document.documentElement.classList.contains('dialog-open'))),
     `${n}: leaving the screen closes the pop-up and frees the page`);

@@ -86,7 +86,7 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
       ok(head.includes(String(Number(seg.day.slice(8)))), `${name}: a tap on "${seg.title}" over ${seg.day} opens that day (${head})`);
     } else {
       await page.mouse.click(seg.x, seg.y); await page.waitForTimeout(400);
-      const head = await page.locator('.cal-panel h2').innerText().catch(() => '');
+      const head = await page.locator('.cal-panel:not(.cal-day-popup) h2').innerText().catch(() => '');
       ok(head === seg.title, `${name}: a click on the bar over the next day opens "${seg.title}" (${head})`);
     }
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
@@ -95,7 +95,7 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
   // Directions: only with a place; Google Maps' directions to the words of it, in a new tab.
   const openEvent = async (dayKey, text) => {
     await page.goto(`${BASE}#/calendar/day/${dayKey}`); await page.waitForTimeout(900);
-    const ev = page.locator('.cal-dayview .cal-event', { hasText: text }).first();
+    const ev = page.locator('.cal-day-popup .cal-event', { hasText: text }).first();     // the day's card
     if (mobile) await ev.tap(); else await ev.click();
     await page.waitForTimeout(400);
   };
@@ -103,7 +103,7 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
   for (const [dayKey, text, dest] of [[D(1), 'Dentist', '12 High Street'], [D(8), 'Work trip', '1 Example Street, Exampleton'], [D(5), 'Weekend away', 'Sampleville'], [D(1), 'Standup', null]]) {
     await openEvent(dayKey, text);
     const a = page.locator('.cal-panel a.cal-directions');
-    if (!dest) { ok(await page.locator('.cal-panel').count() === 1 && await a.count() === 0, `${name}: no Directions for "${text}", which has no place`); }
+    if (!dest) { ok(await page.locator('.cal-panel:not(.cal-day-popup)').count() === 1 && await a.count() === 0, `${name}: no Directions for "${text}", which has no place`); }
     else {
       const got = await a.evaluate((el) => ({ href: el.getAttribute('href'), target: el.target, rel: el.rel, text: el.innerText.trim(), h: el.getBoundingClientRect().height })).catch(() => null);
       ok(!!got && got.href === MAPS + encodeURIComponent(dest) && got.target === '_blank' && got.rel.includes('noopener') && got.text === 'Directions',

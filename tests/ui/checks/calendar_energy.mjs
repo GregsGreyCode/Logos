@@ -1,6 +1,6 @@
 // F52 Energy budget (Greg, 29 Nov): Settings › Calendar turns it on with two questions and shows each rule with its
-// switch and number; the Calendar screen shows a load strip under each week of the month (amber when over), a bar over
-// the week, days kept free striped, what kind of plan an event is in the form with a warning before saving, (no who goes since 2 Dec) for a
+// switch and number; the Calendar screen shows a load strip under each week of the month (amber when over; kept six
+// months either side, so paging draws them at once: Greg, 2 Dec), the week's load in a day's card, days kept free striped, what kind of plan an event is in the form with a warning before saving, (no who goes since 2 Dec) for a
 // household event, and a one-tap fix for a phone event's guess. Phone (360 px) and desktop; five looks, light and dark.
 // The fake answers as for Alex in a household with Sam. Honours $PORT.
 import { createRequire } from 'module';
@@ -39,9 +39,16 @@ async function setUp(page, state) {
       { id: 'personal/rest.ics', calendar: 'personal', title: 'Rest days', start: sat, end: iso(add(new Date(`${sat}T12:00:00`), 2)), all_day: true, energy: 'rest' }];
     r.fulfill({ json: d });
   });
+  const one = (month) => (state.on ? { on: true, weeks: weeksOf(month), months: [], over: ['4 this week, your budget is 3'], rules: { week: 3 } } : { on: false });
+  const next = (m) => { const [y, mm] = m.split('-').map(Number); const d = new Date(y, mm, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   await page.route('**/api/v2/calendar/energy?*', (r) => {
-    const month = new URL(r.request().url()).searchParams.get('month');
-    r.fulfill({ json: state.on ? { on: true, weeks: weeksOf(month), months: [], over: ['4 this week, your budget is 3'], rules: { week: 3 } } : { on: false } });
+    const q = new URL(r.request().url()).searchParams;
+    if (q.get('from')) {                    // the months either side, in one request: { by_month }
+      const by = {};
+      for (let m = q.get('from'); m <= q.get('to'); m = next(m)) by[m] = one(m);
+      return r.fulfill({ json: { by_month: by } });
+    }
+    r.fulfill({ json: one(q.get('month')) });
   });
   await page.route('**/api/v2/calendar/energy/check', (r) => {
     const b = JSON.parse(r.request().postData() || '{}'); state.checks.push(b);
@@ -118,8 +125,9 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   await page.screenshot({ path: `${OUT}/energy-${n}-month.png`, fullPage: false });
 
   // 3. The form: what it takes, the warning before saving, Big sent, the warning after.
-  if (touch) { await tap(todayCell); await page.waitForTimeout(400); ok(/This week: 4 of 3 outings, over your budget/.test(await page.locator('.cal-day-popup').innerText()), `${n}: the day pop-up says the week's load`); await tap(page.locator('.cal-day-popup .cal-side-add')); }
-  else { ok(/This week: 4 of 3 outings/.test(await page.locator('.cal-side').innerText()), `${n}: the day beside the month says the week's load`); await page.locator('.cal-side .cal-side-add').click(); }
+  await tap(todayCell.locator('.cal-num')); await page.waitForTimeout(400);
+  ok(/This week: 4 of 3 outings, over your budget/.test(await page.locator('.cal-day-popup').innerText()), `${n}: the day's card says the week's load`);
+  await tap(page.locator('.cal-day-popup .cal-card-add'));
   await page.waitForTimeout(400);
   const tags = await page.locator('.en-tag span').evaluateAll((els) => els.map((e) => [e.textContent, e.getBoundingClientRect().height]));
   ok(tags.map((t) => t[0]).join(',') === 'Friends, out,Friends at ours,A date,A call,Work,Errand,Big day' && tags.every((t) => t[1] >= 44), `${n}: the form asks what kind of plan: ${tags.map((t) => t[0]).join(', ')}`);
@@ -141,13 +149,14 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   ok(a1 === 'add' && p1.energy === 'big' && !('who' in p1), `${n}: saved as a big day, no "who" (${JSON.stringify(p1)})`);
   ok(/Heads up: 4 this week, your budget is 3/.test(await page.locator('.cal-note').innerText()), `${n}: the warning is said after saving too`);
 
-  // 3b. Keep days free from the + screen (Mira, 2 Dec), not Settings: a third kind, days only, in your own calendar.
+  // 3b. Keep days free from a day's card (Greg, 2 Dec; from the + screen: Mira, 2 Dec): the form's third kind, days
+  // only, in your own calendar.
   const rests = [];
   await page.route('**/api/v2/calendar/energy/rest', (r) => { rests.push(JSON.parse(r.request().postData() || '{}')); r.fulfill({ json: { kept_free: {} } }); });
-  if (touch) { await tap(todayCell); await page.waitForTimeout(400); await tap(page.locator('.cal-day-popup .cal-side-add')); }
-  else await page.locator('.cal-side .cal-side-add').click();
+  await tap(todayCell.locator('.cal-num')); await page.waitForTimeout(400);
+  await tap(page.locator('.cal-day-popup .cal-card-free'));
   await page.waitForTimeout(300);
-  await tap(page.locator('.cal-kind-btn[data-kind=rest]')); await page.waitForTimeout(150);
+  ok(await page.locator('.cal-kind-btn[data-kind=rest].on').count() === 1, `${n}: the card's Keep free opens the form on Keep free`);
   ok(/Keep days free/.test(await page.locator('.cal-panel h2').last().innerText()) && !(await page.isVisible('#cal-f-from'))
     && !(await page.isVisible('#cal-f-cal')) && !(await page.isVisible('#cal-f-where')) && !(await page.isVisible('.en-form'))
     && await page.isVisible('#cal-f-enddate'), `${n}: Keep free: its first and last day only`);
@@ -159,16 +168,36 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
 
   // 4. A phone event's guess: one tap says what it really is.
   await page.goto(`${BASE}/#/calendar/day/${iso(new Date())}`); await page.waitForTimeout(1200);
-  await tap(page.locator('.cal-event', { hasText: 'Book club' }).first()); await page.waitForTimeout(400);
+  await tap(page.locator('.cal-day-popup .cal-event', { hasText: 'Book club' }).first()); await page.waitForTimeout(400);
   ok(/An outing \(a guess\)/.test(await page.locator('.cal-panel .cal-facts').innerText()), `${n}: a phone event's energy shows as a guess`);
   await tap(page.locator('.en-fix .btn', { hasText: 'Friends, out' })); await page.waitForTimeout(500);
   ok(JSON.stringify(state.sent.at(-1)) === JSON.stringify(['update', { id: 'personal/book-club.ics', energy: 'friends_out' }]), `${n}: one tap fixes it`);
 
-  // 5. The week: a bar over it.
-  await page.goto(`${BASE}/#/calendar/week/${iso(new Date())}`); await page.waitForTimeout(1200);
-  ok(/Over: 4 of 3 outings/.test(await page.locator('.en-bar.wide').innerText()), `${n}: the week has its bar, amber: over`);
-  ok(await wide() <= 0, `${n}: the week fits the width`);
-  await page.screenshot({ path: `${OUT}/energy-${n}-week.png`, fullPage: false });
+  // 5. Kept six months either side (Greg, 2 Dec): once the Calendar has settled, the next month and the one six back
+  // show their strips at once, with no request for their events or their load and no placeholder.
+  const asked = [];
+  const onReq = (r) => { const u = new URL(r.url()); if (u.pathname === '/api/v2/calendar' || u.pathname === '/api/v2/calendar/energy') asked.push(u); };
+  await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(300);
+  await page.goto(`${BASE}/#/calendar/month/${iso(new Date())}`); await page.waitForTimeout(2500);
+  page.on('request', onReq);
+  const ym = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  const forMonth = (m) => asked.filter((u) => { const q = u.searchParams;
+    if (u.pathname.endsWith('/energy')) return q.get('month') === m || (q.get('from') && q.get('from') <= m && m <= q.get('to'));
+    return q.get('start') <= `${m}-15` && `${m}-15` <= q.get('end'); });
+  const atOnce = () => page.evaluate(() => ({ strips: document.querySelectorAll('.cal-month .cal-day .en-strip').length, wait: !!document.querySelector('.cal-wait'),
+    title: document.querySelector('.cal-title').textContent }));
+  const now0 = new Date(), m1 = new Date(now0.getFullYear(), now0.getMonth() + 1, 1), m6 = new Date(now0.getFullYear(), now0.getMonth() - 6, 1);
+  await tap(page.locator('.cal-nav .cal-step[data-step="1"]'));
+  const s1 = await atOnce();
+  await page.waitForTimeout(400);
+  ok(s1.strips >= 28 && !s1.wait && forMonth(ym(m1)).length === 0, `${n}: the next month (${s1.title}) draws with its strips at once, nothing asked for it (${s1.strips}; ${forMonth(ym(m1)).map(String).join(' ')})`);
+  await tap(page.locator('.cal-title-btn')); await page.waitForTimeout(200);
+  if (m6.getFullYear() < m1.getFullYear()) await tap(page.locator('.cal-jump [aria-label="Previous year"]'));
+  await tap(page.locator('.cal-jump .cal-jump-cell', { hasText: new RegExp(`^${m6.toLocaleDateString([], { month: 'short' })}`) }));
+  const s6 = await atOnce();
+  await page.waitForTimeout(400);
+  ok(s6.strips >= 28 && !s6.wait && forMonth(ym(m6)).length === 0, `${n}: six months back (${s6.title}) too, from the month picker (${s6.strips}; ${forMonth(ym(m6)).map(String).join(' ')})`);
+  page.off('request', onReq);
 
   // 6. Five looks, light and dark: the over strip stands out from the track, the form's warning reads.
   if (!touch) {
@@ -183,6 +212,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
     }
   }
   ok(errs.length === 0, `${n}: no page errors ${errs.slice(0, 2).join('; ')}`);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });     // (the months fetched ahead may still be coming)
   await ctx.close();
 }
 await browser.close();

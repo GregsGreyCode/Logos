@@ -24,14 +24,16 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.route('**/api/v2/calendar/add', async (r) => { sent.push(JSON.parse(r.request().postData() || '{}')); r.fulfill({ json: { added: {} } }); });
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
 
-  const ev = page.locator('.cal-side .cal-event', { hasText: 'Call Jo' }).first();
+  const num = page.locator('.cal-day.today .cal-num');
+  await (touch ? num.tap() : num.click()); await page.waitForTimeout(350);       // today's card
+  const ev = page.locator('.cal-day-popup .cal-event', { hasText: 'Call Jo' }).first();
   await (touch ? ev.tap() : ev.click()); await page.waitForTimeout(300);
-  const dlg = page.locator('.cal-panel');
+  const dlg = page.locator('.cal-panel:not(.cal-day-popup)');
   ok(await dlg.locator('button', { hasText: 'Change' }).count() === 1 && await dlg.locator('button', { hasText: 'Cancel event' }).count() === 1,
     `${n}: an event in Béré's calendar can be changed and cancelled`);
   await dlg.locator('.cal-x').click(); await page.waitForTimeout(200);
 
-  await page.locator('.cal-side .cal-side-add').first().click(); await page.waitForTimeout(300);
+  await page.locator('.cal-day-popup .cal-card-add').click(); await page.waitForTimeout(300);
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
   ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other', "Béré's calendar"]), `${n}: the form offers Béré's calendar too (${opts})`);
   await page.fill('#cal-f-title', 'Dinner');
@@ -39,6 +41,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
   ok(sent.length === 1 && sent[0].calendar === 'bere' && sent[0].title === 'Dinner', `${n}: adding to it sends calendar "bere" (${JSON.stringify(sent[0] || {})})`);
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });     // (the months fetched ahead may still be coming)
   await ctx.close();
 }
 await browser.close();

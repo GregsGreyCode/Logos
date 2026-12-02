@@ -1,6 +1,7 @@
-// The Calendar's words in full (Greg, 27 Nov: "most of the explanations are cut off" in the Day view). In Day,
-// Week and List, on a 360 px phone and a desktop, no event's title, time, place or notes is cut short with an
-// ellipsis or clipped; the Day view shows each event's place and notes as well, whole, line breaks kept.
+// The Calendar's words in full (Greg, 27 Nov: "most of the explanations are cut off" in the Day view). In a day's
+// card (Greg, 2 Dec: it took the Day view's place) and List, on a 360 px phone and a desktop, no event's title, time,
+// place or notes is cut short with an ellipsis or clipped; the card shows each event's place and notes as well,
+// whole, line breaks kept.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -30,23 +31,24 @@ const clipped = (page, sel) => page.evaluate((sel) => {
 for (const [w, hgt, name, mobile] of [[360, 800, 'phone', true], [1440, 900, 'desk', false]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 2 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  // Day
+  // A day's card
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/calendar/day/${tomorrow}`); await page.waitForTimeout(1500);
-  const day = page.locator('.cal-dayview');
+  const day = page.locator('.cal-day-popup');
   const text = await day.innerText();
   ok(text.includes(LONG) && text.includes(WHERE) && text.includes(NOTE), `${name} Day: the long title, its place and its notes in full`);
   ok(/Bring the signed trip form and the reading record\.\n/.test(text), `${name} Day: the notes keep their lines`);
-  const cut = await clipped(page, '.cal-dayview');
+  const cut = await clipped(page, '.cal-day-popup');
   ok(cut.length === 0, `${name} Day: no event text cut${cut.length ? ' (' + cut.join(', ') + ')' : ''}`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${name} Day: nothing wider than the screen`);
   await page.screenshot({ path: `${OUT}/calendar-text-${name}-day.png`, fullPage: true });
-  await page.locator('.cal-dayview .cal-event', { hasText: 'Parents' }).click(); await page.waitForTimeout(300);
-  ok((await page.locator('.cal-panel').innerText()).includes(NOTE), `${name} Day: a tap still opens the event in full`);
+  await page.locator('.cal-day-popup .cal-event', { hasText: 'Parents' }).click(); await page.waitForTimeout(300);
+  ok((await page.locator('.cal-panel:not(.cal-day-popup)').innerText()).includes(NOTE), `${name} Day: a tap still opens the event in full`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-  // Week and List
-  for (const v of ['week', 'list']) {
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  // List
+  for (const v of ['list']) {
     await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/calendar/${v}/${tomorrow}`); await page.waitForTimeout(1200);
-    const sel = v === 'week' ? '.cal-week' : '.cal-agenda';
+    const sel = '.cal-agenda';
     ok((await page.locator(sel).innerText()).includes(LONG), `${name} ${v}: the long title in full`);
     const c = await clipped(page, sel);
     ok(c.length === 0, `${name} ${v}: no event text cut${c.length ? ' (' + c.join(', ') + ')' : ''}`);

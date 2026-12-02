@@ -1,5 +1,5 @@
 // Béré, 30 Nov: on a phone a tapped day in the month shows in a pop-up over the month (as Google Calendar does), a tap
-// outside closing it; on a desktop the month's ‹ and › stay where they are whatever the month's name. Honours $PORT.
+// outside closing it (Greg, 2 Dec: with Add, and no Open day); on a desktop the month's ‹ and › stay where they are whatever the month's name. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -20,8 +20,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   const pop = page.locator('.cal-day-popup');
   ok(await pop.isVisible(), 'phone: a tapped day opens in a pop-up');
   const txt = await pop.innerText();
-  ok(/Today/.test(txt) && /Call Jo/.test(txt) && await pop.locator('.cal-side-add').count() === 1 && await pop.locator('a', { hasText: 'Open day' }).count() === 1,
-    `phone: with its events, Add and Open day (${txt.replace(/\n/g, ' | ').slice(0, 120)})`);
+  ok(/Today/.test(txt) && /Call Jo/.test(txt) && await pop.locator('.cal-card-add').count() === 1 && !/Open day/.test(txt),
+    `phone: with its events and Add, no Open day (${txt.replace(/\n/g, ' | ').slice(0, 120)})`);
   ok(Math.abs((await page.evaluate(() => window.scrollY)) - y0) < 2, 'phone: the page under it did not scroll');
   await page.screenshot({ path: `${OUT}/calendar-day-popup-phone.png` });
   await pop.locator('.cal-event', { hasText: 'Call Jo' }).first().tap(); await page.waitForTimeout(400);
@@ -33,14 +33,14 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
     'phone: a tap outside closes it, back on the month');
   ok(!(await page.evaluate(() => document.documentElement.classList.contains('dialog-open'))), 'phone: and the page scrolls again');
   await page.locator('.cal-day.today').tap(); await page.waitForTimeout(300);
-  await page.locator('.cal-day-popup .cal-side-add').tap(); await page.waitForTimeout(400);
+  await page.locator('.cal-day-popup .cal-card-add').tap(); await page.waitForTimeout(400);
   ok(await page.locator('.cal-day-popup').count() === 0 && await page.isVisible('#cal-f-title'), 'phone: its Add opens the form in its place');
   ok(!errs.length, `phone: no page errors (${errs.join('; ')})`);
   await ctx.close();
 }
 
 // Go to a date (Greg, 30 Nov): the picker opens centred under the month's name, inside the screen, on a phone and on a
-// desktop; a month picked goes there; in Week a day is picked; Escape and a click outside close it.
+// desktop; a month picked goes there; in List a day is picked; Escape and a click outside close it.
 for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['narrow phone', { width: 340, height: 720 }, true],
   ['desktop', { width: 1440, height: 900 }, false], ['desktop 1280', { width: 1280, height: 800 }, false]]) {
   const ctx = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
@@ -66,12 +66,12 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['na
   await btn.click(); await page.waitForTimeout(200);
   await page.mouse.click(vp.width / 2, vp.height - 120); await page.waitForTimeout(200);
   ok(await page.locator('.cal-jump').count() === 0 && /February 2026/.test(await page.locator('.cal-title').textContent()), `${n}: a click outside closes it, nothing changed`);
-  await page.goto(`${BASE}/#/calendar/week/2026-11-30`); await page.waitForTimeout(1000);
+  await page.goto(`${BASE}/#/calendar/list/2026-11-30`); await page.waitForTimeout(1000);
   await page.locator('.cal-title-btn').click(); await page.waitForTimeout(200);
-  ok(/November 2026/.test(await page.locator('.cal-jump .cal-jump-head').innerText()) && await page.locator('.cal-jump .cal-jump-days').count() === 1, `${n}: in Week it offers the days`);
+  ok(/November 2026/.test(await page.locator('.cal-jump .cal-jump-head').innerText()) && await page.locator('.cal-jump .cal-jump-days').count() === 1, `${n}: in List it offers the days`);
   await page.locator('.cal-jump [aria-label="Next month"]').click();
   await page.locator('.cal-jump .cal-jump-cell', { hasText: /^17$/ }).click(); await page.waitForTimeout(600);
-  ok(/#\/calendar\/week\/2026-12-17/.test(page.url()), `${n}: a day picked goes to its week (${page.url()})`);
+  ok(/#\/calendar\/list\/2026-12-17/.test(page.url()), `${n}: a day picked starts the list there (${page.url()})`);
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
   await ctx.close();
 }

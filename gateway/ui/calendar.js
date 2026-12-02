@@ -1,19 +1,21 @@
-// Calendar (Béré's request, 27 Nov; a full app, Greg 27 Nov): the household's calendars at a glance. Month, week,
-// day and a list, each calendar in its own colour with a switch to hide it, today marked; tap a day for its events,
-// an event for all of it. Only the calendars the signed-in person may read, read as Home reads them (one call per
+// Calendar (Béré's request, 27 Nov; a full app, Greg 27 Nov): the household's calendars at a glance. A month and a
+// list (Greg, 2 Dec: Week and Day went; a day opens in a card over the month), each calendar in its own colour with a
+// switch to hide it, today marked; tap a day for its events, an event for all of it. Only the calendars the signed-in person may read, read as Home reads them (one call per
 // range shown, kept five minutes on this device). Adding, moving and cancelling go through the person's own agent,
 // with its rights: their own calendar and Household, never someone else's, never a repeating event. Without such an
 // agent, "Ask your agent" puts the words in its chat instead.
 //   #/calendar                         this month
-//   #/calendar/<month|week|day|list>/<YYYY-MM-DD>[/<event id>]
+//   #/calendar/<month|list>/<YYYY-MM-DD>[/<event id>]
+//   #/calendar/day/<YYYY-MM-DD>[/<event id>]    the month with that day's card open (Home links here); an old
+//                                                #/calendar/week/... is the month
 import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog } from './util.js';
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
-import { energyMonth, forgetEnergy, loadBar, formPart, energySettings, TAG_WORDS, TAGS } from './energy.js';
+import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, TAG_WORDS, TAGS } from './energy.js';
 
 const MIN = 60000;
-const VIEWS = [['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['list', 'List']];
+const VIEWS = [['month', 'Month'], ['list', 'List']];
 const LIST_DAYS = 28;                     // the list: four weeks from the day shown
 const HIDDEN_KEY = 'logos-cal-hidden';    // calendars switched off, on this device (before F53: moved to your login)
 const VIEW_KEY = 'logos-cal-view';
@@ -36,14 +38,11 @@ export function rangeOf(view, day) {
     const first = new Date(d.getFullYear(), d.getMonth(), 1), last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
     return [monday(first), add(monday(last), 6)];
   }
-  if (view === 'week') return [monday(d), add(monday(d), 6)];
-  if (view === 'day') return [d, d];
   return [d, add(d, LIST_DAYS - 1)];
 }
 const urlOf = ([a, b]) => `/api/v2/calendar?start=${iso(a)}&end=${iso(b)}`;
 // What is fetched is always whole months as the month view shows them (Greg, 28 Nov: "takes a long time to open from day
-// to month"): a week and a day are inside their month's, so switching views never waits; a list's four weeks take one
-// month or two. Home's Month widget asks for the same, so the two share what is kept.
+// to month"): a list's four weeks take one month or two, so switching views never waits. Home's Month widget asks for the same, so the two share what is kept.
 const monthOf = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
 const monthsFor = (view, day) => {
   const b = rangeOf(view, day)[1];
@@ -295,14 +294,15 @@ function fetchRange(url) {
   return inflight.get(url);
 }
 
-// A month small: its days as links (to that day, or the list from it), dots for what is on, today and the picked day marked.
-function miniMonth(d, map, pal, { today, picked = '', view = 'day' }) {
+// A month small (Home's Month widget; beside the list): its days as links to that day (its card over the month), or to
+// the list from it, dots for what is on, today and the picked day marked.
+function miniMonth(d, map, pal, { today, picked = '', to = 'day' }) {
   const [a, b] = rangeOf('month', iso(d));
   const cells = [];
   for (let x = a; x <= b; x = add(x, 1)) {
     const key = iso(x), evs = map.get(key) || [];
     cells.push(h('a', { class: `cal-mini-day${x.getMonth() !== d.getMonth() ? ' other' : ''}${key === today ? ' today' : ''}${key === picked ? ' picked' : ''}`,
-      href: `#/calendar/${view === 'list' ? 'list' : 'day'}/${key}`,
+      href: `#/calendar/${to}/${key}`,
       'aria-label': `${dayWords(x)}: ${evs.length || 'nothing'}${evs.length ? ` event${evs.length > 1 ? 's' : ''}` : ' on'}`, 'aria-current': key === today ? 'date' : null },
     h('span', { class: 'cal-num' }, String(x.getDate())),
     h('span', { class: 'cal-dots', 'aria-hidden': 'true' }, evs.slice(0, 3).map((e) => h('span', { class: 'dot', style: `background:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` })))));
@@ -312,12 +312,17 @@ function miniMonth(d, map, pal, { today, picked = '', view = 'day' }) {
     h('div', { class: 'cal-mini' }, heads, cells)];
 }
 
+// The months either side of one that this device has no fresh copy of, nearest first, a few at a time (the Calendar
+// keeps six either side: Greg, 2 Dec, so paging and the month picker draw at once).
 function aheadOf(d, span = 2) {
-  for (let n = -span; n <= span; n++) {
-    const url = urlOf(rangeOf('month', iso(new Date(d.getFullYear(), d.getMonth() + n, 1))));
+  const urls = [];
+  for (let n = 0; n <= span; n++) for (const s of n ? [n, -n] : [0]) {
+    const url = urlOf(rangeOf('month', iso(new Date(d.getFullYear(), d.getMonth() + s, 1))));
     const k = peek(url);
-    if (!k || Date.now() - k.t >= 5 * MIN) fetchRange(url).catch(() => { /* asked again when shown */ });
+    if (!k || Date.now() - k.t >= 5 * MIN) urls.push(url);
   }
+  const next = () => { const url = urls.shift(); if (url) fetchRange(url).catch(() => { /* asked again when shown */ }).then(next); };
+  for (let i = 0; i < 3; i++) next();
 }
 // This month and the ones either side, fetched quietly soon after the app opens, so the Calendar opens at once.
 export function warmCalendar() { aheadOf(new Date(), 1); }
@@ -331,12 +336,16 @@ export async function calendarView(root, rest, state) {
   // Calendar, with the drafts brought into view once they are in.
   let toDrafts = view === 'drafts';
   if (toDrafts) [view, day, openId] = [];
+  // A day's address (Home's links, an old bookmark) is the month with that day's card open; an old week's, the month.
+  let cardDay = view === 'day' && validDay(day) ? day : '';
+  if (view === 'day' || view === 'week') view = 'month';
   let pickedView = null;
   try { pickedView = localStorage.getItem(VIEW_KEY); } catch (e) { /* none */ }
   if (!VIEWS.some(([k]) => k === view)) view = VIEWS.some(([k]) => k === pickedView) ? pickedView : 'month';
   if (!validDay(day)) day = today;
   openId = openId ? decodeURIComponent(openId) : '';
-  let selected = day;                   // the day whose events show beside (or under) the month
+  let selected = day;                   // the day picked in the month (its card's, while one is open)
+  let focusDay = '';                    // a day to give the focus to once the month is drawn (the arrow keys)
   let data = null, asked = 0;
   let energy = null;                    // F52: your load a week this month, when your energy budget is on
   const ym = (d) => iso(d).slice(0, 7);
@@ -363,8 +372,6 @@ export async function calendarView(root, rest, state) {
   const prev = h('button', { type: 'button', class: 'btn quiet small cal-step', 'data-step': '-1' }, icon(['M15 6l-6 6 6 6']));
   const next = h('button', { type: 'button', class: 'btn quiet small cal-step', 'data-step': '1' }, icon(ICONS.chevron));
   const todayBtn = h('button', { type: 'button', class: 'btn quiet small cal-today' }, 'Today');
-  let slide = 0;                        // the week just stepped to slides in from this side (-1 left, 1 right)
-  const wheel = { dx: 0, idle: 0, rest: 0 };   // a trackpad's sideways swipe over the week
   // Go to a date: Logos's own picker, centred under the month's name and kept on the screen (Greg, 30 Nov: the
   // browser's own one opened off to the left). The month view picks a month (a year at a time); the others a day.
   const titleBtn = h('button', { type: 'button', class: 'cal-title-btn', title: 'Go to a date', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
@@ -487,23 +494,22 @@ export async function calendarView(root, rest, state) {
     try { sessionStorage.setItem('logos.last.calendar', want); } catch (e) { /* fine */ }
   };
 
-  // What the arrows step by, for their labels: "Previous week", "Next 4 weeks".
+  // What the arrows step by, for their labels: "Previous month", "Next 4 weeks".
   const unit = () => (view === 'list' ? `${LIST_DAYS / 7} weeks` : view);
   function drawTitle() {
     const [a, b] = range(), d = parse(day);
     const yr = (x) => (x.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {});
-    // "November 2026", "23–29 Nov" (or "30 Nov – 6 Dec"), "Saturday 28 Nov": short enough for a 320 px phone.
+    // "November 2026", "30 Nov – 27 Dec": short enough for a 320 px phone.
     const span = () => (a.getMonth() === b.getMonth()
       ? `${a.getDate()}–${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`
       : `${a.toLocaleDateString([], { day: 'numeric', month: 'short', ...(a.getFullYear() !== b.getFullYear() ? { year: 'numeric' } : {}) })} – ${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`);
-    titleText.textContent = view === 'month' ? d.toLocaleDateString([], { month: 'long', year: 'numeric' })
-      : view === 'day' ? dayWords(d, { weekday: 'long', day: 'numeric', month: 'short', ...yr(d) }) : span();
+    titleText.textContent = view === 'month' ? d.toLocaleDateString([], { month: 'long', year: 'numeric' }) : span();
     for (const [btn, word] of [[prev, 'Previous'], [next, 'Next']]) { btn.setAttribute('aria-label', `${word} ${unit()}`); btn.title = `${word} ${unit()}`; }
     for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.view === view));
     // A month has today in it when it is today's month: not when today is only one of next month's first days at the
     // foot of the grid (on 1 December, November's grid ends on 6 December, and Today was hidden there).
     todayBtn.disabled = view === 'month' ? day.slice(0, 7) === today.slice(0, 7)
-      : iso(range()[0]) <= today && today <= iso(range()[1]) && (view !== 'day' || day === today);
+      : iso(range()[0]) <= today && today <= iso(range()[1]);
     todayBtn.title = todayBtn.disabled ? `This ${view === 'list' ? 'list' : view} has today in it` : 'Go to today';
   }
 
@@ -577,23 +583,84 @@ export async function calendarView(root, rest, state) {
   const dayList = (events, pal, dayIso, empty = 'Nothing on.', full = false) => (events && events.length
     ? h('div', { class: 'cal-list' }, events.map((e) => eventRow(e, pal, dayIso, full))) : none(empty));
 
-  // A day over the month on a phone (Béré, 30 Nov): its events, Add and Open day; a tap on an event opens it over this.
-  let popup = null;                    // the day open in a pop-up: its list follows a fresh copy of the month
-  function dayPopup(key, evs, opener) {
-    const pal = paletteFor(data, me), dd = parse(key);
-    const addWords = `Add on ${dayWords(dd, { weekday: 'short', day: 'numeric' })}`;
-    const plus = h('button', { type: 'button', class: 'linkish small cal-side-add', 'aria-label': addWords }, icon(ICONS.plus), 'Add');
-    const { panel, close } = layer(dayWords(dd), opener,
-      h('h2', {}, key === today ? `Today · ${dayWords(dd, { day: 'numeric', month: 'long' })}` : dayWords(dd)));
-    const list = h('div', { class: 'cal-popup-list' }, dayList(evs, pal, key));
-    const me_ = { key, list, panel };
-    popup = me_;
-    new MutationObserver((_, o) => { if (!panel.isConnected) { if (popup === me_) popup = null; o.disconnect(); } })
-      .observe(document.body, { childList: true });
-    plus.addEventListener('click', () => { close(); editor(null, key, opener); });
-    const open = h('a', { class: 'linkish small', href: `#/calendar/day/${key}` }, 'Open day');
-    panel.classList.add('cal-day-popup');
-    panel.append(h('div', { class: 'cal-side-acts cal-popup-acts' }, plus, open), weekLine(key) || '', list);
+  // A day, over the month (Greg, 2 Dec: no Week, Day or Open day; "everything from the month"). On a desktop a card
+  // grows out of the day clicked, beside it, the month blurred behind; on a phone the sheet from the bottom (Béré,
+  // 30 Nov), the month blurred behind it too. It has the date, the week's load when the energy budget is on, the day's
+  // events in full (a tap opens one over it), Add, Keep free, and ‹ › (or a swipe on a phone) to the day before or
+  // after without closing. Escape or a click outside closes it, and the focus goes back to its day in the month.
+  let card = null;                     // the day open: { key, fill(map), close }
+  function dayCard(key0, from) {
+    if (card) card.close();
+    const desk = desktop();
+    let key = key0;
+    const step1 = (n) => h('button', { type: 'button', class: 'cal-x cal-card-step', 'data-step': String(n),
+      'aria-label': n < 0 ? 'Previous day' : 'Next day', title: n < 0 ? 'Previous day' : 'Next day', onclick: () => go(n) },
+    icon(n < 0 ? ['M15 6l-6 6 6 6'] : ICONS.chevron));
+    const head = h('h2', { 'aria-live': 'polite' });
+    const x = h('button', { type: 'button', class: 'cal-x', 'aria-label': 'Close', title: 'Close', onclick: () => close() }, icon(CLOSE_ICON));
+    const plus = h('button', { type: 'button', class: 'btn small cal-card-add' }, icon(ICONS.plus), 'Add');
+    const free = h('button', { type: 'button', class: 'btn quiet small cal-card-free' }, 'Keep free');
+    const week = h('div', { class: 'cal-card-week' });
+    const list = h('div', { class: 'cal-popup-list' });
+    const cellOf = (k) => root.querySelector(`.cal-day[data-day="${k}"]`);
+    const d = dialog({ label: dayWords(parse(key)), cls: `cal-panel cal-day-popup${desk ? ' cal-daycard' : ''}`, opener: null,
+      onClose: () => { if (card === me_) card = null; const c = cellOf(key); if (c && alive) c.focus({ preventScroll: true }); } },
+    h('div', { class: 'cal-panel-head cal-card-head' }, step1(-1), h('div', { class: 'cal-panel-title' }, head), step1(1), x),
+    h('div', { class: 'cal-card-acts' }, plus, free), week, list);
+    const { layer: box, panel, close } = d;
+    box.classList.add('cal-layer', 'cal-blur');
+    const fill = (map) => {
+      const dd = parse(key);
+      head.textContent = key === today ? `Today · ${dayWords(dd, { day: 'numeric', month: 'long' })}` : dayWords(dd);
+      panel.setAttribute('aria-label', dayWords(dd));
+      const addWords = `Add on ${dayWords(dd, { weekday: 'short', day: 'numeric' })}`;
+      plus.setAttribute('aria-label', addWords); plus.title = addWords;
+      free.hidden = !energy || !(data && (data.can_change || []).includes('personal'));
+      week.replaceChildren(weekLine(key) || '');
+      const [a, b] = range();
+      const here = data && !data.error && view === 'month' && iso(a) <= key && key <= iso(b);
+      list.replaceChildren(here ? dayList((map || byDay(data, hidden)).get(key), paletteFor(data, me), key, 'Nothing on.', true)
+        : loading('rows', 2));
+    };
+    // The day before or after: the month behind follows (and moves on a month when the day leaves it).
+    function go(n) {
+      key = iso(add(parse(key), n)); selected = key;
+      if (!still()) list.animate([{ transform: `translateX(${n * 24}px)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+      if (ym(parse(key)) !== ym(parse(day))) { day = key; fill(); load(); } else { draw(); fill(); }
+      if (desk) place(false);
+    }
+    plus.addEventListener('click', () => { const k = key; close(); editor(null, k, cellOf(k)); });
+    free.addEventListener('click', () => { const k = key; close(); editor(null, k, cellOf(k), 'rest'); });
+    // On a phone a sideways swipe on the sheet steps the day (a swipe down still closes it).
+    let s = null;
+    panel.addEventListener('touchstart', (e) => { s = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+    panel.addEventListener('touchend', (e) => {
+      if (!s) return;
+      const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y; s = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    // Beside the day on a desktop: to its right, else its left, kept on the screen; it grows out of the day.
+    const at = from && from.getBoundingClientRect ? from.getBoundingClientRect() : null;
+    function place(first) {
+      if (!at) return;
+      const vw = document.documentElement.clientWidth, vh = window.innerHeight, w = panel.offsetWidth, ht = panel.offsetHeight;
+      let left = at.right + 10;
+      if (left + w > vw - 8) left = at.left - 10 - w;
+      left = Math.max(8, Math.min(vw - w - 8, left));
+      const top = first ? Math.max(8, Math.min(vh - ht - 8, at.top)) : Math.max(8, Math.min(vh - ht - 8, parseFloat(panel.style.top) || at.top));
+      panel.style.left = `${Math.round(left)}px`; panel.style.top = `${Math.round(top)}px`;
+      if (first) panel.style.transformOrigin = `${Math.round(at.left + at.width / 2 - left)}px ${Math.round(at.top + at.height / 2 - top)}px`;
+    }
+    const me_ = { get key() { return key; }, fill, close, panel };
+    card = me_;
+    fill();
+    if (desk) {
+      place(true);
+      panel.animate(still() ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'scale(.55)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 200, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    }
+    focusIfKeyboard(plus);
+    return me_;
   }
 
   // F52: a week's load as a strip along the bottom of its row: each day holds its seventh of the bar, so the seven make
@@ -616,7 +683,7 @@ export async function calendarView(root, rest, state) {
 
   function drawMonth(map, pal) {
     const [a, b] = range(), month = parse(day).getMonth();
-    if (popup && popup.panel.isConnected) popup.list.replaceChildren(dayList(map.get(popup.key), pal, popup.key));
+    if (card) card.fill(map);
     const heads = Array.from({ length: 7 }, (_, i) => h('span', { class: 'cal-dow', 'aria-hidden': 'true' },
       add(a, i).toLocaleDateString([], { weekday: 'short' })));
     const cells = [];
@@ -700,89 +767,49 @@ export async function calendarView(root, rest, state) {
       ...chipsOf(evs, key, weekStart, col), plus, wk ? strip(wk, col) : null);
       plus.addEventListener('click', (ev) => { ev.stopPropagation(); editor(null, key, plus); });
       plus.addEventListener('keydown', (ev) => ev.stopPropagation());
-      // A desktop click picks the day: its events beside the month, which stays (Béré, 30 Nov: no more losing your
-      // place); a double-click, or "Open day" beside, opens the day. On a phone a tap shows the day in a pop-up over
-      // the month (Béré, 30 Nov, as Google Calendar does); a tap outside it closes it.
+      // A click (a tap) on a day opens it in a card over the month (Greg, 2 Dec); on a desktop a click on an event in
+      // the day opens that event. Enter or Space on the day does what a click does; the arrow keys go from day to day.
       const pick = (ev) => {
         const pill = ev && ev.target.closest && ev.target.closest('.cal-pill[data-i]');
         if (desktop() && pill) { details(evs[Number(pill.dataset.i)], cell); return; }    // an event in the cell opens that event
+        const from = cell.getBoundingClientRect();
         selected = key;
         if (d.getMonth() !== month) { day = key; load(); } else draw();
-        if (!desktop()) dayPopup(key, evs, cell);
-        else requestAnimationFrame(() => { const c = root.querySelector(`.cal-day[data-day="${key}"]`); if (c) c.focus({ preventScroll: true }); });
+        dayCard(key, { getBoundingClientRect: () => from });
       };
-      const openDay = () => {
-        history.pushState(null, '', `#/calendar/day/${key}`);              // Back comes back to the month
-        day = key; selected = key; view = 'day'; load();
-      };
-      cell.addEventListener('dblclick', (ev) => { if (desktop() && !(ev.target.closest && ev.target.closest('.cal-pill[data-i], .cal-day-add'))) openDay(); });
       cell.addEventListener('click', pick);
-      cell.addEventListener('keydown', (ev) => { if (ev.target === cell && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pick(null); } });
+      cell.addEventListener('keydown', (ev) => {
+        if (ev.target !== cell || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(null); return; }
+        const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[ev.key];
+        if (!by) return;
+        ev.preventDefault(); ev.stopPropagation();
+        const to = iso(add(d, by)), there = root.querySelector(`.cal-day[data-day="${to}"]`);
+        if (there) { there.focus(); return; }
+        focusDay = to; day = to; load();                  // off the grid: the month it is in, the focus on it
+      });
       cells.push(cell);
     }
     const grid = h('div', { class: 'cal-month', role: 'grid', 'aria-label': titleText.textContent }, heads, cells);
-    const sd = parse(selected);
-    // "Add", beside the day's title on its line (Greg, 30 Nov: it sat under it on a phone); said "Add on Mon 30".
-    const addWords = `Add on ${dayWords(sd, { weekday: 'short', day: 'numeric' })}`;
-    const onSel = h('button', { type: 'button', class: 'linkish small cal-side-add', 'aria-label': addWords, title: addWords }, icon(ICONS.plus), 'Add');
-    onSel.addEventListener('click', () => editor(null, selected, onSel));
-    const side = h('section', { class: 'cal-side card', 'aria-label': dayWords(sd) },
-      h('div', { class: 'cal-side-head' }, h('h3', {}, selected === today ? `Today · ${dayWords(sd, { day: 'numeric', month: 'long' })}` : dayWords(sd)),
-        h('span', { class: 'cal-side-acts' }, onSel, h('a', { class: 'linkish small', href: `#/calendar/day/${selected}` }, 'Open day'))),
-      weekLine(selected), dayList(map.get(selected), pal, selected));
     swipe(grid);
-    // The key under the month, above the day's list (Greg, 27 Nov).
-    return h('div', { class: 'cal-month-wrap' }, h('div', { class: 'cal-month-main' }, grid, keyHere()), side);
+    // The key under the month (Greg, 27 Nov); the month has the whole width (Greg, 2 Dec: no list beside it).
+    return h('div', { class: 'cal-month-wrap' }, h('div', { class: 'cal-month-main' }, grid, keyHere()));
   }
 
-  function drawDays(days, map, pal, { skipEmpty = false, cls = 'cal-week' } = {}) {
+  // The list: the days with something on, four weeks from the day shown; a day's name opens it over the month.
+  function drawList(days, map, pal) {
     const out = [], rest = restDays();
     for (const d of days) {
       const key = iso(d), evs = map.get(key) || [];
-      if (skipEmpty && !evs.length) continue;
+      if (!evs.length) continue;
       out.push(h('section', { class: `cal-col${key === today ? ' today' : ''}${rest.has(key) ? ' rest' : ''}`, 'data-day': key, 'aria-label': dayWords(d) },
         h('a', { class: 'cal-col-head', href: `#/calendar/day/${key}` },
           h('span', { class: 'cal-col-dow' }, key === today ? 'Today' : d.toLocaleDateString([], { weekday: 'short' })),
-          h('span', { class: 'cal-col-num' }, d.toLocaleDateString([], { day: 'numeric', month: cls === 'cal-agenda' ? 'long' : undefined }))),
-        dayList(evs, pal, key, cls === 'cal-week' ? '—' : 'Nothing on.')));
+          h('span', { class: 'cal-col-num' }, d.toLocaleDateString([], { day: 'numeric', month: 'long' }))),
+        dayList(evs, pal, key)));
     }
     if (!out.length) out.push(none(`Nothing in the ${LIST_DAYS} days from ${dayWords(parse(day), { day: 'numeric', month: 'long' })}.`));
-    const box = h('div', { class: cls }, out);
-    if (cls !== 'cal-week') return box;
-    const bar = loadBar(weekOf(iso(days[0])), { wide: true });
-    swipe(box);
-    // On a desktop, an arrow before Monday and after Sunday (Greg, 28 Nov): one week back or on, the new week sliding in
-    // from the side it comes from. Left and Right do the same while the week has the focus; so does a sideways swipe
-    // on a trackpad. They are the period's arrows again, so the two always agree.
-    const arrow = (n) => {
-      const label = `${n < 0 ? 'Previous' : 'Next'} week`;
-      const b = h('button', { type: 'button', class: 'cal-week-step', 'data-nav': n < 0 ? 'week-prev' : 'week-next', 'aria-label': label, title: label },
-        icon(n < 0 ? ['M15 6l-6 6 6 6'] : ICONS.chevron));
-      b.addEventListener('click', () => step(n));
-      return b;
-    };
-    const wrap = h('div', { class: 'cal-week-wrap', tabindex: '-1', 'aria-label': `Week of ${dayWords(days[0], { day: 'numeric', month: 'long' })}` }, arrow(-1), box, arrow(1));
-    if (bar) return h('div', { class: 'cal-week-load' }, bar, wrap);
-    wrap.addEventListener('keydown', (e) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-      e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowLeft' ? -1 : 1);
-    });
-    wrap.addEventListener('wheel', (e) => {
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-      e.preventDefault();
-      const t = performance.now(), w = wheel;
-      if (t - w.idle > 300) w.dx = 0;
-      w.idle = t; w.dx += e.deltaX;
-      // one week per swipe: what the trackpad sends after (its momentum) waits until it has stopped
-      if (Math.abs(w.dx) > 120 && t > w.rest) { w.rest = t + 700; const n = w.dx > 0 ? 1 : -1; w.dx = 0; step(n); }
-      else if (t <= w.rest) w.rest = t + 300;
-    }, { passive: false });
-    if (slide && !still()) {
-      wrap.classList.add('sliding');
-      box.animate([{ transform: `translateX(${slide * 56}px)`, opacity: 0.25 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)' })
-        .finished.then(() => wrap.classList.remove('sliding'), () => wrap.classList.remove('sliding'));
-    }
-    return wrap;
+    return h('div', { class: 'cal-agenda' }, out);
   }
 
   function draw() {
@@ -804,24 +831,18 @@ export async function calendarView(root, rest, state) {
     const days = []; for (let d = a; d <= b; d = add(d, 1)) days.push(d);
     // A redraw keeps the place: what had the focus has it again.
     const act = document.activeElement;
-    const had = act && body.contains(act)
-      ? (act.dataset.nav ? `[data-nav="${act.dataset.nav}"]` : act.classList.contains('cal-day-add') && act.parentElement.dataset.day ? `[data-day="${act.parentElement.dataset.day}"] .cal-day-add`
-        : act.dataset.day ? `[data-day="${act.dataset.day}"]` : act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]`
-          : act.closest('.cal-week-wrap') ? '.cal-week-wrap' : '') : '';
-    // The key goes under the calendar (Greg, 27 Nov): under the month grid, else under the days.
-    const keyed = (el) => h('div', { class: 'cal-keyed' }, el, keyHere());
-    // Day and List on a wide screen (Greg, 28 Nov: "the placement of everything isn't very good"): the words in a
-    // readable column, and beside them the month to jump about in, with the key under it.
+    const had = focusDay ? `.cal-day[data-day="${focusDay}"]` : act && body.contains(act)
+      ? (act.classList.contains('cal-day-add') && act.parentElement.dataset.day ? `[data-day="${act.parentElement.dataset.day}"] .cal-day-add`
+        : act.dataset.day ? `[data-day="${act.dataset.day}"]` : act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : '') : '';
+    focusDay = '';
+    // List on a wide screen (Greg, 28 Nov: "the placement of everything isn't very good"): the words in a readable
+    // column, and beside them the month to jump about in, with the key under it.
     const aside = (el) => h('div', { class: 'cal-split' }, el,
-      h('aside', { class: 'cal-aside', 'aria-label': 'Month' }, h('div', { class: 'cal-aside-month card' }, miniMonth(parse(day), map, pal, { today, picked: day, view })), keyHere()));
+      h('aside', { class: 'cal-aside', 'aria-label': 'Month' }, h('div', { class: 'cal-aside-month card' }, miniMonth(parse(day), map, pal, { today, picked: day, to: 'list' })), keyHere()));
     body.dataset.drawn = `${view}/${day}`;
-    body.replaceChildren(view === 'month' ? drawMonth(map, pal)
-      : view === 'week' ? keyed(drawDays(days, map, pal))
-        : view === 'day' ? aside(h('div', { class: 'cal-dayview card' }, dayList(map.get(day), pal, day, 'Nothing on this day.', true)))
-          : aside(drawDays(days, map, pal, { skipEmpty: true, cls: 'cal-agenda' })));
-    slide = 0;
+    body.replaceChildren(view === 'month' ? drawMonth(map, pal) : aside(drawList(days, map, pal)));
     addBtn.hidden = false;
-    if (had) { const el = body.querySelector(had) || (had.startsWith('[data-id') ? body.querySelector('.cal-week-wrap') : null); if (el) el.focus({ preventScroll: true }); }
+    if (had) { const el = body.querySelector(had); if (el) el.focus({ preventScroll: true }); }
   }
 
   // Fast (Greg, 27 Nov): what this device kept draws at once; a fresh copy (when the kept one is older than five
@@ -836,6 +857,8 @@ export async function calendarView(root, rest, state) {
     drawTitle();
     const kept = urls.map(peek);
     const whole = kept.every(Boolean);
+    const ek = energyKept(ym(parse(day)));             // the month's load bars, when kept, drawn with it
+    if (ek !== undefined) energy = ek && ek.on ? ek : null;
     if (whole) { data = merged(kept.map((k) => k.v)); draw(); }
     else if (!fresh || !data) {
       data = null;
@@ -853,31 +876,35 @@ export async function calendarView(root, rest, state) {
       }
     }
     if (!alive || mine !== asked) return;
-    if (openId && data) {        // opened at one event (from Home)
-      const btn = body.querySelector(`[data-id="${CSS.escape(openId)}"]`);
+    if (cardDay && data && !data.error && view === 'month') {     // opened at one day (from Home)
+      const k = cardDay; cardDay = '';
+      dayCard(k, root.querySelector(`.cal-day[data-day="${k}"]`));
+    }
+    if (openId && data) {        // opened at one event (from Home): over its day's card when it came with one
+      const btn = (card && card.panel.querySelector(`[data-id="${CSS.escape(openId)}"]`)) || body.querySelector(`[data-id="${CSS.escape(openId)}"]`);
       const e = [...(data.events || [])].find((x) => x.id === openId);
       openId = '';
       if (e) details(e, btn);
     }
-    if (data && !data.error) { ahead(); loadEnergy(fresh); }
+    if (data && !data.error) { loadEnergy(fresh); ahead(); }
   }
-  // Two months either side of the one shown, if this device has no fresh copy of them: Earlier and Later, even
-  // pressed quickly, and a day stepped over a month's end, are drawn from what is here.
-  function ahead() { aheadOf(parse(day)); }
+  // Six months either side of the one shown (Greg, 2 Dec), their events and their load bars, if this device has no
+  // fresh copy of them: Earlier and Later, the month picker, and a day stepped over a month's end are drawn from what
+  // is here. The window follows as you page; a change forgets them (changed()), and they are asked again.
+  function ahead() { aheadOf(parse(day), 6); energyAround(ym(parse(day)), 6); }
 
   const stepped = (n) => {
     const d = parse(day);
-    return iso(view === 'month' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : add(d, n * (view === 'week' ? 7 : view === 'day' ? 1 : LIST_DAYS)));
+    return iso(view === 'month' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : add(d, n * LIST_DAYS));
   };
   const step = (n) => {
     day = stepped(n);
-    slide = view === 'week' ? n : 0;
     if (view === 'month') selected = parse(today).getMonth() === parse(day).getMonth() && parse(today).getFullYear() === parse(day).getFullYear() ? today : day;
     load();
   };
   prev.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
-  todayBtn.addEventListener('click', () => { slide = view === 'week' ? Math.sign(parse(today) - parse(day)) : 0; day = today; selected = today; load(); });
+  todayBtn.addEventListener('click', () => { day = today; selected = today; load(); });
   const scrolled = () => closeJump();
   window.addEventListener('scroll', scrolled, { passive: true });
   for (const t of tabs.children) t.addEventListener('click', () => {
@@ -887,7 +914,7 @@ export async function calendarView(root, rest, state) {
     load();
   });
   addBtn.addEventListener('click', () => editor(null, view === 'month' ? selected : day, addBtn));
-  // On a phone, a swipe across the month or week moves to the next or the last one.
+  // On a phone, a swipe across the month moves to the next or the last one.
   function swipe(el) {
     let s = null;
     el.addEventListener('touchstart', (e) => { s = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
@@ -996,7 +1023,7 @@ export async function calendarView(root, rest, state) {
   // ── Add or change one ──────────────────────────────────────────────────────────────────────
   // Only ever the calendars this person can change: theirs, the household's, and (Greg, 30 Nov) the own calendars of
   // the other people in their household. The calendar service decides which; can_change says.
-  function editor(e, onDay, opener) {
+  function editor(e, onDay, opener, kind = 'event') {
     if (!data || data.error) return;
     const all_ = data.can_change || [];
     if (!all_.length) {                        // no agent of their own with their calendar: the words go to its chat
@@ -1015,7 +1042,7 @@ export async function calendarView(root, rest, state) {
     let rem = !!(e && e.reminder);
     // Keep days free (Mira, 2 Dec: from Settings to here): a third kind when your energy budget is on; days only,
     // in your own calendar, as a rest day the budget keeps clear.
-    let rest = false;
+    let rest = !e && kind === 'rest' && !!energy;
     const headOf = () => (bday0 ? `Change ${y0.one}` : e ? (rem ? 'Change reminder' : 'Change event') : rest ? 'Keep days free' : rem ? 'Add a reminder' : 'Add an event');
     const head0 = headOf();
     const headEl = h('h2', {}, head0);
@@ -1306,7 +1333,7 @@ export async function calendarView(root, rest, state) {
   state.refresh = () => { loadDrafts(); return load(true); };
   loadDrafts();
   await load();
-  return () => { alive = false; closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', onPhone); bandSize.disconnect(); placeNav(); document.removeEventListener('keydown', onKey); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
+  return () => { alive = false; closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', onPhone); bandSize.disconnect(); placeNav(); document.removeEventListener('keydown', onKey); if (card) card.close(); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
 }
 
 // ── Home's Month widget (Greg, 27 Nov): this month small; a tap opens the Calendar. Full: today's events under it;
