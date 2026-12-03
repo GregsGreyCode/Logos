@@ -1,4 +1,4 @@
-// Settings › Permissions (3 Dec, stage 1): what each agent may read and do, read only, from /api/v2/permissions (serve.py
+// Settings › Permissions (3 Dec): what each agent may read and do, and how strongly each rule holds (a mark per cell, a key, a filter), read only, from /api/v2/permissions (serve.py
 // draws it with the real derivation, gateway/permissions.py). Desktop (1440, 1920): one grid per area, agents across,
 // each cell a level; locked cells show a lock; a cell opens its details beside the page. Phone (412): one agent at a
 // time, picked at the top, its abilities as rows; a row opens the same details in a sheet.
@@ -31,8 +31,33 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok((await cell('greg', 'email.read').innerText()).startsWith('Read') && (await cell('household', 'email.read').innerText()).startsWith('No access'),
     `${w}: mail read by the person's own agent, not by the household's`);
   ok(/in chat only/.test(await cell('greg', 'email.draft').innerText()), `${w}: drafts say "in chat only"`);
-  ok(await cell('greg', 'email.send').locator('.perm-lock').count() === 1 && await cell('household', 'web.search').locator('.perm-lock').count() === 1,
-    `${w}: fixed rules show a lock`);
+  ok(await cell('greg', 'email.send').locator('.perm-str-locked').count() === 1 && await cell('household', 'web.search').locator('.perm-str-locked').count() === 1,
+    `${w}: what the sandbox makes impossible shows a lock`);
+  // How strongly it holds: a mark in every cell, named in its label and tooltip; a key.
+  const allCells = await page.locator('.perm-cell').count();
+  const marked = await page.locator('.perm-cell .perm-str').count();
+  ok(allCells > 40 && marked === allCells, `${w}: every cell has a strength mark (${marked} of ${allCells})`);
+  const lbl = await cell('greg', 'calendar.own_write').getAttribute('aria-label');
+  ok(/Told/.test(lbl) && await cell('greg', 'calendar.own_write').locator('.perm-str-told').count() === 1, `${w}: the mark is in the cell's words too (${lbl})`);
+  ok(/Told: Only an instruction/.test(await cell('greg', 'calendar.own_write').locator('.perm-str').getAttribute('title')), `${w}: with a tooltip`);
+  const legend = (await page.locator('.perm-key .perm-legend').innerText()).replace(/\s+/g, ' ');
+  ok(['Locked', 'Checked', 'Setting', 'Told'].every((x) => legend.includes(x)), `${w}: a key to the marks`);
+  // The filter: only the cells told to the AI.
+  const rowsAll = await page.locator('.perm-grid tbody tr').count();
+  await page.locator('.perm-filters [data-filter="told"]').click();
+  await page.waitForTimeout(300);
+  const rowsTold = await page.locator('.perm-grid tbody tr').count();
+  const brightTold = await page.$$eval('.perm-cell:not(.perm-dim)', (els) => [...new Set(els.map((e) => e.dataset.strength))]);
+  ok(rowsTold > 0 && rowsTold < rowsAll && brightTold.join() === 'told', `${w}: "Only told to the AI" narrows the grid (${rowsAll} -> ${rowsTold} rows; ${brightTold})`);
+  ok(await page.locator('.perm-filters [data-filter="told"]').getAttribute('aria-selected') === 'true', `${w}: the chip says it is on`);
+  if (w === 1440) await page.screenshot({ path: `${OUT}/permissions-${w}-told.png` });
+  await page.locator('.perm-filters [data-filter="setting"]').click();
+  await page.waitForTimeout(300);
+  const brightSet = await page.$$eval('.perm-cell:not(.perm-dim)', (els) => [...new Set(els.map((e) => e.dataset.strength))]);
+  ok(brightSet.join() === 'setting', `${w}: "Setting only" too (${brightSet})`);
+  await page.locator('.perm-filters [data-filter="all"]').click();
+  await page.waitForTimeout(300);
+  ok(await page.locator('.perm-grid tbody tr').count() === rowsAll, `${w}: All shows every row again`);
   // The details beside the page.
   await cell('household', 'web.search').click();
   await page.waitForTimeout(300);
@@ -41,8 +66,15 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   const text = (await panel.innerText().catch(() => '')).replace(/\s+/g, ' ');
   ok(/Why it is fixed: .*household agent never/i.test(text), `${w}: with the lock's reason`);
   ok(/Enforced by .*web reader/.test(text) && /Set by/.test(text) && /Not changeable here yet/.test(text), `${w}: where it is enforced, where it comes from, not changeable yet`);
+  ok(/How strongly it holds/.test(text) && /Locked/.test(text), `${w}: and how strongly it holds`);
   ok(/Household agent: Websites · Search and read the web/.test(await page.locator('.st-panel .st-panel-title').innerText()), `${w}: the panel names the agent and the ability`);
   ok(await cell('household', 'web.search').evaluate((e) => e.classList.contains('perm-current')), `${w}: the cell shown is marked`);
+  // A cell with a Checked part and a Told part lists both.
+  await cell('greg', 'calendar.household_write').click();
+  await page.waitForTimeout(300);
+  const parts = await page.$$eval('.st-panel .perm-part', (els) => els.map((e) => e.querySelector('.perm-str').dataset.strength));
+  ok(parts.includes('checked') && parts.includes('told'), `${w}: each part with its own strength (${parts})`);
+  ok(/their OK/.test(await page.locator('.st-panel .perm-details').innerText()), `${w}: another person's event needs their OK`);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   ok(wide <= 0, `${w}: no sideways scrolling (${wide})`);
   if (w === 1920) {
@@ -69,25 +101,36 @@ await page.waitForSelector('.perm-row', { timeout: 10000 }).catch(() => {});
 await page.waitForTimeout(500);
 ok((await page.locator('#screen-name').textContent()) === 'Permissions', 'phone: the top bar names the page');
 ok(await page.locator('.perm-grid').count() === 0, 'phone: no grid');
-const picker = page.locator('.st-pick[data-choice="perm_agent"]');
-ok(await picker.count() === 1 && /Greg's agent/.test(await picker.innerText()), 'phone: an agent picker, on your own agent first');
+const seg = page.locator('.perm-seg .perm-seg-btn');
+ok(await seg.count() === 3, `phone: an agent switch, one button per agent (${await seg.count()})`);
+ok(/Greg's agent/.test(await page.locator('.perm-seg [aria-selected="true"]').innerText()), 'phone: on your own agent first');
 const row = (ability) => page.locator(`.perm-value[data-ability="${ability}"]`);
 ok(/Read/.test(await row('email.read').innerText()), 'phone: its abilities as rows with their level');
-ok(await row('email.send').locator('.perm-lock').count() === 1, 'phone: fixed rules show a lock');
+ok(await row('email.read').count() === 1, 'phone: one agent at a time (one row per ability)');
+ok(await row('email.send').locator('.perm-str-locked').count() === 1, 'phone: what is impossible shows a lock');
+const pRows = await page.locator('.perm-value').count(), pMarks = await page.locator('.perm-value .perm-str').count();
+ok(pRows > 20 && pRows === pMarks, `phone: every row has a strength mark (${pMarks} of ${pRows})`);
 await page.screenshot({ path: `${OUT}/permissions-phone.png`, fullPage: true });
 await page.screenshot({ path: `${OUT}/permissions-phone-top.png` });
-await picker.tap();
+await page.locator('.perm-filters [data-filter="told"]').tap();
 await page.waitForTimeout(400);
-await page.locator('.st-option', { hasText: 'Household agent' }).tap();
+const toldRows = await page.$$eval('.perm-value', (els) => [...new Set(els.map((e) => e.dataset.strength))]);
+const nTold = await page.locator('.perm-value').count();
+ok(nTold > 0 && nTold < pRows && toldRows.join() === 'told', `phone: "Only told to the AI" narrows the rows (${pRows} -> ${nTold})`);
+await page.screenshot({ path: `${OUT}/permissions-phone-told.png`, fullPage: true });
+await page.locator('.perm-filters [data-filter="all"]').tap();
+await page.waitForTimeout(400);
+await page.locator('.perm-seg .perm-seg-btn[data-agent="household"]').tap();
 await page.waitForTimeout(500);
-ok(/Household agent/.test(await page.locator('.st-pick[data-choice="perm_agent"]').innerText()), 'phone: picking another agent shows it');
-ok(/No access/.test(await row('email.read').innerText()) && await row('web.search').locator('.perm-lock').count() === 1, "phone: with that agent's levels");
+ok(/Household agent/.test(await page.locator('.perm-seg [aria-selected="true"]').innerText()), 'phone: switching agent shows it');
+ok(/No access/.test(await row('email.read').innerText()) && await row('web.search').locator('.perm-str-locked').count() === 1, "phone: with that agent's levels");
 await row('web.search').tap();
 await page.waitForTimeout(500);
 const sheet = page.locator('.pick-panel .perm-details');
 ok(await sheet.count() === 1, 'phone: a row opens its details in a sheet');
 const st = (await sheet.innerText().catch(() => '')).replace(/\s+/g, ' ');
 ok(/Why it is fixed/.test(st) && /Enforced by/.test(st) && /Not changeable here yet/.test(st), 'phone: the sheet has the reason, where it is enforced and that it is not changeable yet');
+ok(/How strongly it holds/.test(st), 'phone: and how strongly it holds');
 await page.screenshot({ path: `${OUT}/permissions-phone-sheet.png` });
 const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 ok(wide <= 0, `phone: no sideways scrolling (${wide})`);

@@ -55,15 +55,47 @@ def test_every_cell_is_on_the_scale_and_says_what_where_and_from_what(env):
             assert c["allows"] and c["enforced"] and c["source"], (ability, agent)
             assert not c["source"].startswith("error"), (ability, agent, c)
             assert bool(c["lock_reason"]) == c["locked"], (ability, agent)
+            # How strongly it holds: one of the four, the weakest of its parts, each part saying what holds it.
+            assert c["strength"] in p.STRENGTH_IDS, (ability, agent)
+            assert c["parts"] and all(x["strength"] in p.STRENGTH_IDS and x["what"] and x["where"] for x in c["parts"])
+            assert c["strength"] == max((x["strength"] for x in c["parts"]), key=p.STRENGTH_IDS.index)
+            assert all(x["strength"] in p.STRENGTH_IDS for x in c["gaps"])
+            if c["strength"] == "setting":
+                assert not c["locked"], (ability, agent)        # a fixed rule never rests on a setting
+    assert [s["id"] for s in out["strengths"]] == ["locked", "checked", "setting", "told"]
 
+
+def test_strengths_say_which_rules_are_only_words(env):
+    g, _ = grid(env)
+    s = lambda ab, ag: g[ab][ag]["strength"]
+    parts = lambda ab, ag: {x["strength"] for x in g[ab][ag]["parts"]}
+    # Calendar: the write is Checked, "tells you afterwards" only Told, so the cell is Told and says both.
+    assert s("calendar.own_write", "alex") == "told" and {"checked", "told"} <= parts("calendar.own_write", "alex")
+    # Household and Other: another person's event waits for their OK (Checked by the calendar service).
+    hw = g["calendar.household_write"]["alex"]
+    assert any(x["strength"] == "checked" and "OK" in x["what"] for x in hw["parts"]) and hw["gaps"]
+    # Speaker private details: the filter is Checked; what the AI already knows without a tool is a gap, said so.
+    pv = g["speaker.private"]["alex"]
+    assert pv["strength"] == "checked" and any("without a tool" in x["what"] for x in pv["gaps"])
+    # Things the sandbox makes impossible.
+    for ab in ("network.network", "email.send", "brain.own", "model.local"):
+        assert s(ab, "alex") == "locked", ab
+    assert s("web.search", "household") == "locked" and s("devices.never", "alex") == "checked"
+    assert s("lights.quick", "household") == "checked"                       # no model: Logos does it
+    assert s("calendar.own_read", "sam") == "setting"                        # just switched off
+    # Nothing in the grid says the changes report's POST /changelog is refused (fixed 3 Dec).
+    import json as _json
+    assert "changelog" not in _json.dumps(g)
 
 def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_nothing_ever_sends(env):
     g, _ = grid(env)
     assert level(g, "email.read", "alex") == "read" and g["email.read"]["alex"]["note"] == "no mailbox connected yet"
     assert level(g, "email.draft", "alex") == "suggest" and g["email.draft"]["alex"]["note"] == "in chat only"
-    # The household agent never reads email: the runtime and the mail service refuse it (locked).
-    assert level(g, "email.read", "household") == "none" and g["email.read"]["household"]["locked"]
-    assert "never" in g["email.read"]["household"]["allows"]
+    # The household agent never reads email: no token, no sandbox rule, `up` refuses a `mail:` (3 Dec): Locked.
+    hh = g["email.read"]["household"]
+    assert hh["level"] == "none" and hh["locked"] and hh["strength"] == "locked" and "never" in hh["allows"]
+    assert g["email.read"]["sam"]["strength"] == "setting"                    # sam's mail is merely off
+    assert g["email.read"]["alex"]["strength"] == "checked" and g["email.send"]["alex"]["strength"] == "locked"
     assert level(g, "email.read", "sam") == "none" and level(g, "email.draft", "sam") == "none"
     for agent in AGENTS:
         for ability in ("email.send", "email.delete"):

@@ -9,10 +9,15 @@ its own, exactly as before. Stages 2 and 3 (below) will make it editable.
   (`agent_chat.may_use`), with the admin's wider view, as on Settings › Skills.
 - **Desktop.** There is one grid per area: abilities down, agents across. A cell opens its details in the
   side panel.
-- **Phone.** You see one agent at a time, chosen with the picker at the top. Its abilities are rows, and
-  each row opens the same details in a sheet.
+- **Phone.** You see one agent at a time, chosen with the switch at the top (one button per agent). Its
+  abilities are rows, and each row opens the same details in a sheet.
+- **How strongly it holds.** Every cell has a mark for how strongly it is enforced (below), and a key
+  explains the marks. The chips "All · Only told to the AI · Setting only" narrow the page to the cells
+  of that strength: rows with no such cell go, and the other cells in a row are dimmed.
 - **Details.** Each cell's details give:
   - what the level allows, in one sentence;
+  - how strongly it holds: each part of what it promises, with its own strength and what enforces it,
+    and anything the check does not catch;
   - where it is enforced (the service or sandbox rule);
   - where the value comes from (the agent's definition key, a `.local.yaml` file, the agent's Settings
     page, the Routines page or the household's add-ons);
@@ -22,7 +27,8 @@ its own, exactly as before. Stages 2 and 3 (below) will make it editable.
 ```
 GET /api/v2/permissions     {scale, agents: [{name, display_name, kind, yours}], areas: [{id, name,
                              abilities: [{id, name, cells: {agent: {level, allows, enforced, source,
-                             locked, lock_reason, note}}}]}], admin, editable: false}
+                             locked, lock_reason, note, strength, parts: [{what, strength, where}],
+                             gaps: [{what, strength, where}]}}}]}], strengths, admin, editable: false}
 ```
 
 ## The scale
@@ -35,8 +41,70 @@ GET /api/v2/permissions     {scale, agents: [{name, display_name, kind, yours}],
 | Act and tell | It does it, then says what it did. |
 | Act | It does it on its own, without saying each time. |
 
-A **lock** marks a fixed rule. No setting can raise it today, because the code refuses it whatever an
-agent's definition says.
+A **fixed rule** can never be raised by a setting today, because the code refuses it whatever an agent's
+definition says. The details say so, with the reason.
+
+## How strongly each rule holds
+
+A permission is only as real as what enforces it. Each cell has one of four strengths, hardest first:
+
+| Strength | Mark | Means |
+| --- | --- | --- |
+| Locked | lock | Impossible: the sandbox's network rule (OpenShell policy, proven within `infra/agent-image/boundary.yaml`) or the code leaves no way to do anything else. |
+| Checked | shield | A Logos service checks the agent's own token and refuses (calendar service, mail service, the house service's never-list, lists, noticeboard, ...). |
+| Setting | gear | Holds only because of the agent's config (`agents/*.yaml`, its Settings page, the household's add-ons). A config edit changes it. |
+| Told | speech bubble | Only an instruction to the model (souls, job and tool instructions, the speaker's spoken-answer rules). Nothing checks it. |
+
+Many cells promise more than one thing. Calendar "Act and tell" is a Checked write (the calendar service
+decides which calendars it may change) and a Told "says what it did afterwards". A cell has the strength
+of its **weakest** promised part, and its details list every part with its own strength. What a check
+does not catch is listed under "Not caught" (for example: at the speaker, private facts the AI already
+remembers are not caught by the filter).
+
+The mark is an icon, and the strength's name is in the cell's label, its tooltip, the key and the
+details, so it never depends on colour alone. Told is tinted, because those are the rules to read twice.
+
+### The strength of every row (3 Dec)
+
+"off" means the cell is No access only because a setting is off: Setting. A person's agent and the
+household agent can differ; both are given where they do.
+
+| Row | Strength |
+| --- | --- |
+| Email: Read | Checked (its person's mailboxes only). Household agent: Locked (no token, `up` refuses a `mail:` on it). Off: Setting. |
+| Email: Draft replies | Locked (no tool can save or send). Household agent: Locked. |
+| Email: Send; Delete or move | Locked (read-only logins). |
+| Calendar: Own, read | Checked. |
+| Calendar: Own, change | Told: the write is Checked (own calendar only; never changes a repeating series), but "only when asked", "waits for its person's yes" and "says what it did" are Told. |
+| Calendar: Household / Other, read | Checked (own household only). |
+| Calendar: Household / Other, change | Told: adding is Checked; changing or cancelling another person's event waits for their OK, Checked by the calendar service from who added it (unstamped events, added before 3 Dec or on a phone, are not covered); "says what it did afterwards" is Told. |
+| Calendar: People's own calendars | Checked (one household; busy times only for the household agent). |
+| Calendar: Change people's calendars | Told: the agent itself is refused (Checked), but the other agent changing it only on its person's yes is Told. With no noticeboard: Checked. |
+| Calendar: Suggestions from email | Told: drafts and trusted senders are Checked, but using drafts rather than adding directly is the job's instruction. |
+| Lights; Scenes | Told: the domains and `exclude` are Checked; "only when asked" and "says what it did" are Told. |
+| Quick commands | Checked (no model: Logos does it, lights only, with Undo). |
+| Switches and fans; Locks, alarms, heating, covers, cameras | Checked (the house service's supported domains and never-list). |
+| Household lists | Told (lists only and five new a day are Checked; "when asked" and "says" are Told). The household agent's prepared copy: Locked. |
+| Personal lists | Told (its person's lists only is Checked). Household agent: Checked (refused). |
+| Brain: its own | Locked (mounts). |
+| Brain: the household's | Person's agent: Told (cannot open it: Locked; a person accepting the shared change: Told). Household agent: Locked. |
+| Timers and alarms | Told ("when asked", "says"); what it can touch is Checked. |
+| Speaker: Answers | Checked (voice print for a person's agent; every exchange in the chat). |
+| Speaker: Speaks to guests | Household agent: Told ("the speaker may be a guest"; private details are still filtered, Checked). Person's agent: Checked. |
+| Speaker: Says private things aloud | Checked: an answer that used a private tool (mail, its person's calendar, past chats, files, brain) is held back unless the recognised person's phone is home; speaking up, a private message is refused away from home. Not caught: facts the AI already remembers, and whether it marks a message private (Told). |
+| Speaker: Speaks up unasked | Checked (quiet hours, limits). |
+| Websites: Search and read | Checked (privacy filter; only through the web reader: Locked). Household agent: Locked. |
+| Websites: Always-allowed sites; Other sites | Locked (sandbox network rules). None always allowed: Setting. |
+| Skills: its own | Checked (only a person shares). |
+| Skills: Take from the library | Told ("look before writing its own"); search and take only is Checked. |
+| Skills: Share | Checked. |
+| Agent-to-agent: Messages | Checked (limits, households apart, shown to its person). |
+| Agent-to-agent: Questions; Shared change | Told (the other agent answers only after its person says so); who can be asked is Checked. |
+| Home network | Locked. |
+| Homelab menu; Homelab alerts | Checked for the household agent (fixed menu, admin approves); Locked for a person's agent. |
+| Local model | Locked (sandbox rule `lm_studio`). |
+| Paid cloud models | Locked (`BRAIN_STAYS_LOCAL`). |
+| Ask Claude | Checked (screened, each question approved, budget). Household agent: Locked. |
 
 ## How it is worked out
 
@@ -68,12 +136,9 @@ and the grid does not, the test fails.
 | Home network | Home network and devices (fixed: none); the homelab menu; homelab alerts (both fixed: household agent only) | the sandbox's network policy, proven within `infra/agent-image/boundary.yaml` at every start; the homelab gate; homelab alerts | `homelab.enabled`, `homelab.changes`, `homelab_alerts.enabled` |
 | Model & compute | Local model; paid cloud models (fixed: none, the brain stays local); Ask Claude (each question approved) | the model gateway (`BRAIN_STAYS_LOCAL`, `require_local_only`); Claude Advisor, sandbox rule `advisor` | `model.*`; `advisor.enabled`, `advisor.person` |
 
-Some levels rest on the agents' shared rules (the souls), not on a check in code. The details say so:
-
-- "Act and tell" on calendar changes, and waiting for a yes when someone else proposes a change.
-- Private things at the speaker in a conversation.
-
-Stage 2 is meant to turn those into checks.
+Some levels rest on the agents' shared rules (the souls), not on a check in code. They are the cells
+marked Told; the "Only told to the AI" filter lists them. Stage 2 is meant to turn those into checks
+where one is possible.
 
 ## Where the code and the docs disagreed (found 3 Dec, while building this)
 
@@ -82,10 +147,11 @@ All but one were fixed the same day:
 - **The household agent and email** (fixed). "The household agent never reads email" is now enforced in
   code: `mail_host.uses_mail` is false for it, the mail service is given no token for it (and refuses
   one marked household), and `scripts/logos-agent up` stops with an error if a `mail:` is added to it.
-  The page shows it as No access, locked.
-- **Household calendar writes** (not a bug, as decided). An agent's change to Household (and Other) is
-  direct in code. The "owner's OK through the noticeboard" rule (30 Nov) is for other people's own
-  calendars only.
+  The page shows it as No access, a fixed rule, Locked (no token, no sandbox rule).
+- **Household calendar writes** (fixed 3 Dec). An agent's change to Household (and Other) was direct in
+  code. The calendar service now stamps who added an event (`X-LOGOS-BY`) and refuses an agent's change
+  to one another person added until that person OKs it through the noticeboard. Unstamped events
+  (added before 3 Dec, or on a phone) are changed directly. "Says what it did afterwards" is still Told.
 - **Mail tools** (fixed). `docs/mail.md` now says the `mail` rule lets through seven read tools,
   including `mail_for_calendar` and `mail_calendar_done`.
 - **Calendar tools** (fixed). The `calendar` rule's comment (policy.yaml and boundary.yaml) said "six

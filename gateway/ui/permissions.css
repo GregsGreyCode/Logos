@@ -19,8 +19,6 @@
 .perm-level-name { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; overflow-wrap: normal; }
 .perm-note { flex-basis: 100%; font-size: 11px; color: var(--muted); line-height: 1.2; overflow-wrap: anywhere; }
 .perm-cell { min-width: 0; box-sizing: border-box; }
-.perm-lock { display: inline-flex; color: var(--muted); }
-.perm-lock svg { width: 13px; height: 13px; }
 /* the levels: quiet to strong */
 .perm-none { --perm-ink: var(--muted); }
 .perm-read { --perm-bg: color-mix(in srgb, var(--accent) 8%, transparent); }
@@ -28,7 +26,6 @@
 .perm-tell { --perm-bg: color-mix(in srgb, var(--accent) 26%, transparent); }
 .perm-act { --perm-bg: color-mix(in srgb, var(--accent) 38%, transparent); }
 .perm-value .st-pick-value { color: var(--perm-ink, inherit); }
-.perm-value .perm-lock { margin-right: 4px; }
 /* the details, in the side panel or a sheet */
 .perm-details { display: flex; flex-direction: column; gap: 10px; }
 .perm-details > p { margin: 0; }
@@ -40,3 +37,35 @@
 .perm-d-facts dt { color: var(--muted); }
 .perm-d-facts dd { margin: 0; overflow-wrap: break-word; min-width: 0; }
 .perm-details code { font-size: 0.92em; padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow-wrap: anywhere; }
+/* How strongly a cell holds (3 Dec): an icon in every cell (lock, shield, gear, speech bubble), its name in the
+   cell's label and tooltip, and in words in the key and the details: never colour alone. Told is the one to notice. */
+.perm-str { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.perm-str .icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.perm-str-told { color: var(--warn-ink); }
+.perm-str-name { font-size: 12.5px; font-weight: 600; }
+.perm-cell .perm-str { margin-left: auto; }
+.perm-cell.perm-dim { opacity: .35; }
+.perm-value .perm-str { margin-right: 6px; }
+/* the key: what each mark means, and the filter */
+.perm-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: baseline; }
+.perm-legend li { display: contents; }
+.perm-legend .perm-str { color: var(--ink); }
+.perm-legend .perm-str-told { color: var(--warn-ink); }
+.perm-filters { margin-top: 10px; }                 /* the Settings row of tabs (setting.css .st-tabs) */
+.perm-filters .st-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.perm-filter-n { font-size: var(--t-xs, 11px); font-weight: 500; opacity: .8; }
+/* a phone: one agent at a time, picked with the same row of tabs */
+.perm-seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 0; }
+.perm-seg-btn > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.perm-seg-btn .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* the details: each part with its mark and what holds it */
+.perm-d-str .perm-str { color: var(--ink); }
+.perm-d-str .perm-str-told { color: var(--warn-ink); }
+.perm-d-parts h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.perm-d-parts > p { margin: 0 0 6px; }
+.perm-d-parts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.perm-part { display: grid; grid-template-columns: 84px 1fr; gap: 8px; align-items: baseline; font-size: 13.5px; }
+.perm-part .perm-str { color: var(--ink); }
+.perm-part .perm-str-told { color: var(--warn-ink); }
+.perm-part-text { min-width: 0; overflow-wrap: break-word; }
+.perm-d-locked { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; }
