@@ -1,0 +1,42 @@
+/* Settings › Permissions (gateway/ui/permissions.js): one grid per area on a desktop, rows on a phone. Each level
+   has its own tint, from "No access" (quiet) to "Act" (strongest), so a column reads at a glance. */
+.perm-scroll { overflow-x: auto; }
+.perm-grid { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+/* the abilities' column a third, the agents sharing the rest equally: every area's grid lines up with the next */
+.perm-grid th.perm-ab { width: 34%; }
+.perm-grid th, .perm-grid td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.perm-grid thead th { font-size: 12px; font-weight: 600; color: var(--muted); }
+.perm-grid th.perm-ab { font-weight: 500; color: var(--ink); padding-right: 10px; overflow-wrap: anywhere; }
+.perm-grid thead th.perm-ab { min-width: 0; }
+.perm-agent { overflow-wrap: anywhere; line-height: 1.25; }
+.perm-agent .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.perm-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; width: 100%; min-height: 36px; padding: 4px 6px;
+  border: 1px solid transparent; border-radius: 8px; background: var(--perm-bg, transparent); color: var(--perm-ink, var(--ink));
+  font: inherit; font-size: 12.5px; line-height: 1.25; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.perm-cell:hover { border-color: var(--line); }
+.perm-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 1px; }
+.perm-cell.perm-current { border-color: var(--accent-text, var(--accent)); }
+.perm-level-name { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; overflow-wrap: normal; }
+.perm-note { flex-basis: 100%; font-size: 11px; color: var(--muted); line-height: 1.2; overflow-wrap: anywhere; }
+.perm-cell { min-width: 0; box-sizing: border-box; }
+.perm-lock { display: inline-flex; color: var(--muted); }
+.perm-lock svg { width: 13px; height: 13px; }
+/* the levels: quiet to strong */
+.perm-none { --perm-ink: var(--muted); }
+.perm-read { --perm-bg: color-mix(in srgb, var(--accent) 8%, transparent); }
+.perm-suggest { --perm-bg: color-mix(in srgb, var(--accent) 16%, transparent); }
+.perm-tell { --perm-bg: color-mix(in srgb, var(--accent) 26%, transparent); }
+.perm-act { --perm-bg: color-mix(in srgb, var(--accent) 38%, transparent); }
+.perm-value .st-pick-value { color: var(--perm-ink, inherit); }
+.perm-value .perm-lock { margin-right: 4px; }
+/* the details, in the side panel or a sheet */
+.perm-details { display: flex; flex-direction: column; gap: 10px; }
+.perm-details > p { margin: 0; }
+.perm-d-level { display: flex; align-items: center; gap: 10px; }
+.perm-level { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--perm-bg, transparent); color: var(--perm-ink, var(--ink)); font-weight: 600;
+  border: 1px solid var(--line); }
+.perm-d-locked { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.perm-d-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.perm-d-facts dt { color: var(--muted); }
+.perm-d-facts dd { margin: 0; overflow-wrap: break-word; min-width: 0; }
+.perm-details code { font-size: 0.92em; padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow-wrap: anywhere; }

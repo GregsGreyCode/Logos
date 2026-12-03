@@ -17,6 +17,7 @@ import { quickCommandsPage, quickCommandsSummary, quickTitle } from './quick-com
 import { speakerButtonGroup } from './speaker-button.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
+import { permissionsPage, permissionsSummary } from './permissions.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
 import * as notices from './notices.js';
@@ -47,6 +48,7 @@ const SECTIONS = [
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
   { id: 'skills', name: 'Skills', icon: 'doc', group: null },          // what the agents taught themselves; the shared library (30 Nov)
+  { id: 'permissions', name: 'Permissions', icon: 'lock', group: null },   // what each agent may read and do, read only (3 Dec)
 ];
 // Screens of their own, listed here too so a phone reaches them from Settings (admin only).
 const ELSEWHERE = [
@@ -1269,7 +1271,8 @@ function agentsGroup(agentsP, sitesP, id = null) {
       value: MOODS[mood[a.name]] || (a.running === false ? MOODS.off : a.model_up === false ? MOODS.unplugged : MOODS.asleep), cls: ' set-agent' })),
     ...(own ? [row({ href: `#/brain/${encodeURIComponent(own.name)}/about-me.md`, name: 'About me', glyph: 'user', value: 'How your agent answers you', cls: ' set-about-me' })] : []),
     ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []),
-    ...(agents.length ? [row({ href: '#/settings/skills', name: 'Skills', glyph: 'doc', value: skillsSummary().catch(() => ''), cls: ' set-skills', current: id === 'skills' })] : []));
+    ...(agents.length ? [row({ href: '#/settings/skills', name: 'Skills', glyph: 'doc', value: skillsSummary().catch(() => ''), cls: ' set-skills', current: id === 'skills' })] : []),
+    ...(agents.length ? [row({ href: '#/settings/permissions', name: 'Permissions', glyph: 'lock', value: permissionsSummary().catch(() => ''), cls: ' set-permissions', current: id === 'permissions' })] : []));
     const nav = sec.closest('.set-index');
     if (nav) { nav.searchAgents = agents; filterIndex(nav); }
   }).catch(() => sec.remove());
@@ -1440,6 +1443,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);
   else if (id === 'skills') done = skillsPage(body, sub || '', wide);
+  else if (id === 'permissions') done = permissionsPage(body);
   else if (id === 'updates') done = await updatesView(body, [], state, true);
   reveal(body);                // a search result led here: its row, in view and highlighted
   // Turning a foldable or resizing across the line: the other layout.

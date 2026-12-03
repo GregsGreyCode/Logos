@@ -43,6 +43,31 @@ FAKE = {
 sys.path.insert(0, REPO)
 from gateway import notify_prefs as _np                # standard library only
 FAKE['/api/v2/notifications/settings'] = _np.settings_for({}, True, widgets=[('services', 'Services'), ('backups', 'Backups')])
+# Settings › Permissions (3 Dec): the grid as the real derivation draws it (gateway/permissions.py, standard library
+# only), from made-up definitions: a person's agent with mail, the household agent, and an agent with no calendar.
+from gateway import permissions as _perm
+try:
+    import aiohttp as _aiohttp      # noqa: F401: the speaker's checks import the agents' module, which imports it
+except ImportError:                 # this server runs on the standard library: an empty stand-in, only to import
+    import types as _types
+    sys.modules['aiohttp'] = _types.ModuleType('aiohttp')
+_PERM_AGENTS = {
+  'greg': {'display_name': "Greg's agent", 'owners': ['greg'], 'noticeboard': True, 'speaker_name': 'Finn', 'speaker_voice': 'en_GB-alan-medium',
+           'calendar': {'enabled': True, 'person': 'greg'}, 'mail': {'enabled': True, 'person': 'greg', 'calendar': True},
+           'house': {'enabled': True, 'domains': ['light', 'scene', 'todo']}, 'web': {'enabled': True},
+           'advisor': {'enabled': True, 'person': 'greg'}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
+  'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['greg', 'bere'], 'noticeboard': True, 'speaker_name': 'Home',
+                'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo']},
+                'homelab_alerts': {'enabled': True}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
+  'bere': {'display_name': "Béré's agent", 'owners': ['bere'], 'noticeboard': True, 'web': {'enabled': True},
+           'house': {'enabled': True, 'domains': ['light', 'scene']}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
+}
+_NOWHERE = os.path.join(HERE, 'no-such-home')
+FAKE['/api/v2/permissions'] = _perm.derive(_PERM_AGENTS, ['greg', 'household', 'bere'],
+                                           {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _NOWHERE, 'LOGOS_HOME': _NOWHERE},
+                                           {'greg': {'logos_net_example_org_443': {}}})
+for _a in FAKE['/api/v2/permissions']['agents']: _a['yours'] = _a['name'] != 'bere'
+FAKE['/api/v2/permissions']['admin'] = True
 # Settings › Calendar (F52): the energy budget on, so its page is drawn in full (checks/settings_consistency.mjs);
 # checks/calendar_energy.mjs answers it for itself, starting off.
 _EN_RULES = {'week': {'on': True, 'n': 3}, 'row': {'on': True, 'n': 2}, 'evenings': {'on': True, 'n': 2}, 'weekend': {'on': False, 'n': 1},

@@ -1,0 +1,219 @@
+"""Settings › Permissions (stage 1): the grid is derived from the rules in force, and agrees with what each service is
+configured with (gateway/permissions.py)."""
+
+import asyncio
+import json
+import threading
+import types
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from gateway import calendar_host, house_host, house_service, mail_host, permissions as p, web_host
+from gateway import dashboard_api as d
+
+ALEX = {"name": "alex", "display_name": "Alex's agent", "owners": ["alex"], "noticeboard": True,
+        "speaker_name": "Quill", "speaker_voice": "en_GB-alan-medium",
+        "calendar": {"enabled": True, "person": "alex"},
+        "mail": {"enabled": True, "person": "alex", "calendar": True},
+        "house": {"enabled": True, "domains": ["light", "scene", "todo"], "exclude": ["light.balcony"]},
+        "web": {"enabled": True}, "advisor": {"enabled": True, "person": "alex"},
+        "model": {"provider": "lmstudio", "default": "some-model", "gateway": True}}
+SAM = {"name": "sam", "display_name": "Sam's agent", "owners": ["sam"], "model": {"provider": "lmstudio", "default": "m"}}
+HOUSEHOLD = {"name": "household", "display_name": "Household agent", "role": "household", "owners": ["alex", "sam"],
+             "noticeboard": True, "speaker_name": "Home",
+             "calendar": {"enabled": True, "free_busy": {"alex": "Alex", "sam": "Sam"}},
+             "house": {"enabled": True, "domains": ["light", "scene", "todo"]}, "homelab_alerts": {"enabled": True},
+             "web": {"enabled": True},                     # asked for, and still refused: never the household agent
+             "model": {"provider": "lmstudio", "default": "m", "gateway": True}}
+AGENTS = {"alex": ALEX, "sam": SAM, "household": HOUSEHOLD}
+
+
+@pytest.fixture
+def env(tmp_path):
+    return {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config"), "LOGOS_HOME": str(tmp_path / "logos")}
+
+
+def grid(env, agents=AGENTS, shown=None, sites=None):
+    out = p.derive(agents, shown or sorted(agents), env, sites)
+    return {ab["id"]: ab["cells"] for a in out["areas"] for ab in a["abilities"]}, out
+
+
+def level(g, ability, agent):
+    return g[ability][agent]["level"]
+
+
+def test_every_cell_is_on_the_scale_and_says_what_where_and_from_what(env):
+    g, out = grid(env)
+    assert [lv["id"] for lv in out["scale"]] == ["none", "read", "suggest", "tell", "act"] and out["editable"] is False
+    assert {a["id"] for a in out["areas"]} >= {"email", "calendar", "lights", "devices", "lists", "brain", "timers",
+                                               "speaker", "web", "skills", "agents", "network", "model"}
+    for ability, cells in g.items():
+        for agent, c in cells.items():
+            assert c["level"] in p.LEVEL_IDS
+            assert c["allows"] and c["enforced"] and c["source"], (ability, agent)
+            assert not c["source"].startswith("error"), (ability, agent, c)
+            assert bool(c["lock_reason"]) == c["locked"], (ability, agent)
+
+
+def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_nothing_ever_sends(env):
+    g, _ = grid(env)
+    assert level(g, "email.read", "alex") == "read" and g["email.read"]["alex"]["note"] == "no mailbox connected yet"
+    assert level(g, "email.draft", "alex") == "suggest" and g["email.draft"]["alex"]["note"] == "in chat only"
+    # The household agent has no mail: its definition has none (no code forbids one: shown, not locked).
+    assert level(g, "email.read", "household") == "none" and not g["email.read"]["household"]["locked"]
+    assert "nothing in the code" in g["email.read"]["household"]["allows"]
+    assert level(g, "email.read", "sam") == "none" and level(g, "email.draft", "sam") == "none"
+    for agent in AGENTS:
+        for ability in ("email.send", "email.delete"):
+            assert level(g, ability, agent) == "none" and g[ability][agent]["locked"]
+
+
+def test_a_connected_mailbox_shows(env, tmp_path):
+    box = tmp_path / "config" / "logos" / "mail" / "alex" / "aaaa0001.json"
+    box.parent.mkdir(parents=True)
+    box.write_text(json.dumps({"kind": "gmail", "address": "a@mail.example", "app_password": "x"}))
+    g, _ = grid(env)
+    assert g["email.read"]["alex"]["note"] == ""
+
+
+def test_calendar_own_household_other_and_other_peoples(env):
+    g, _ = grid(env)
+    assert [level(g, f"calendar.own_{x}", "alex") for x in ("read", "write")] == ["read", "tell"]
+    assert [level(g, f"calendar.own_{x}", "household") for x in ("read", "write")] == ["none", "none"]
+    for agent in ("alex", "household"):
+        assert [level(g, f"calendar.{k}", agent) for k in ("household_read", "household_write", "other_read", "other_write")] \
+            == ["read", "tell", "read", "tell"]
+    # An agent with no calendar at all.
+    assert all(level(g, ab, "sam") == "none" for ab in g if ab.startswith("calendar."))
+    # Other people's own calendars: never changed by an agent; a person's agent asks theirs through the noticeboard.
+    assert level(g, "calendar.people_write", "alex") == "suggest" and g["calendar.people_write"]["alex"]["locked"]
+    assert level(g, "calendar.people_write", "household") == "none" and g["calendar.people_write"]["household"]["locked"]
+    assert g["calendar.people_read"]["household"]["note"] == "busy times only"
+    assert level(g, "calendar.from_email", "alex") == "suggest"
+    no_drafts = {**AGENTS, "alex": {**ALEX, "mail": {**ALEX["mail"], "calendar": False}}}
+    assert level(grid(env, no_drafts)[0], "calendar.from_email", "alex") == "none"
+
+
+def test_house_lights_lists_and_the_devices_no_one_gets(env):
+    g, _ = grid(env)
+    assert level(g, "lights.lights", "alex") == "tell" and g["lights.lights"]["alex"]["note"] == "1 left alone"
+    assert level(g, "lights.quick", "household") == "tell" and level(g, "lights.lights", "sam") == "none"
+    assert level(g, "lists.household", "alex") == "tell" and level(g, "lists.personal", "alex") == "tell"
+    assert level(g, "lists.personal", "household") == "none" and g["lists.personal"]["household"]["locked"]
+    for agent in AGENTS:
+        assert g["devices.switches"][agent]["locked"] and g["devices.never"][agent]["locked"]
+        assert "lock" in g["devices.never"][agent]["lock_reason"]
+    # A domain the house service does not support: not given (logos-agent up stops), never an error.
+    odd = {**AGENTS, "sam": {**SAM, "house": {"enabled": True, "domains": ["switch"]}}}
+    assert level(grid(env, odd)[0], "lights.lights", "sam") == "none"
+
+
+def test_web_speaker_network_model_and_advisor(env):
+    g, _ = grid(env, sites={"alex": {"logos_net_example_org_443": {}}})
+    assert level(g, "web.search", "alex") == "read"
+    assert level(g, "web.search", "household") == "none" and g["web.search"]["household"]["locked"]
+    assert level(g, "web.always", "alex") == "act" and g["web.always"]["alex"]["note"] == "1 site"
+    assert level(g, "web.ask", "household") == "suggest"                      # both its people decide
+    assert level(g, "speaker.guests", "household") == "tell"
+    assert level(g, "speaker.guests", "alex") == "none" and g["speaker.guests"]["alex"]["locked"]
+    assert level(g, "speaker.answers", "sam") == "none" and level(g, "speaker.say", "alex") == "tell"
+    assert all(level(g, "network.network", a) == "none" and g["network.network"][a]["locked"] for a in AGENTS)
+    assert level(g, "network.alerts", "household") == "read" and g["network.alerts"]["alex"]["locked"]
+    assert level(g, "network.homelab", "household") == "none" and not g["network.homelab"]["household"]["locked"]
+    gate = {**AGENTS, "household": {**HOUSEHOLD, "homelab": {"enabled": True, "changes": True}}}
+    assert level(grid(env, gate)[0], "network.homelab", "household") == "suggest"
+    assert level(g, "model.advisor", "alex") == "suggest" and g["model.advisor"]["household"]["locked"]
+    assert all(g["model.paid"][a]["locked"] for a in AGENTS)
+    paid = {**AGENTS, "sam": {**SAM, "model": {**SAM["model"], "fallbacks": [{"provider": "anthropic"}]}}}
+    assert grid(env, paid)[0]["model.paid"]["sam"]["note"] == "its definition asks for one: refused"
+
+
+def test_household_add_ons_switch_things_off_and_say_so(env):
+    a = p.Agent("alex", {**ALEX, "mail": {**ALEX["mail"], "enabled": False}},
+                {"definition": ALEX, "local": {}, "settings": {}, "routines": {}})
+    assert "household's add-ons" in a.src("mail.enabled")
+    b = p.Agent("alex", ALEX, {"definition": ALEX, "local": {"mail": {"enabled": True}}, "settings": {}})
+    assert "alex.local.yaml" in b.src("mail.enabled") and "agents/alex.yaml" in b.src("mail.person")
+    assert p.Agent("sam", SAM).src("mail.enabled") == "no `mail.enabled` (not set)"
+
+
+# ── pinned to the services' own configs: what the grid says is what each service is given ────────────────────────
+
+def test_pinned_mail_service_config(env):
+    g, _ = grid(env)
+    using = {n: a for n, a in AGENTS.items() if mail_host.uses_mail(a)}
+    cfg = mail_host.service_config(using, {n: "t" for n in using}, {})
+    assert set(cfg["agents"]) == {n for n in AGENTS if level(g, "email.read", n) != "none"}
+
+
+def test_pinned_calendar_service_config(env):
+    g, _ = grid(env)
+    facts = p.Facts(AGENTS, env)
+    using = {n: a for n, a in AGENTS.items() if calendar_host.uses_calendar(a)}
+    cfg = calendar_host.service_config(using, {n: "t" for n in using}, facts.people(), "pw", household=facts.homes)
+    for n in AGENTS:
+        full = (cfg["agents"].get(n) or {}).get("full") or {}
+        read = (cfg["agents"].get(n) or {}).get("read") or {}
+        assert ("personal" in full) == (level(g, "calendar.own_write", n) == "tell")
+        assert ("household" in full) == (level(g, "calendar.household_write", n) == "tell")
+        assert ("other" in full) == (level(g, "calendar.other_write", n) == "tell")
+        assert bool(read) == (level(g, "calendar.people_write", n) == "suggest")
+
+
+def test_pinned_house_service_tools(env):
+    g, _ = grid(env)
+    using = {n: a for n, a in AGENTS.items() if house_host.uses_house(a)}
+    cfg = house_host.service_config(using, {n: "t" for n in using}, {"url": "http://ha.invalid", "token": "x"})
+    svc = house_service.Service(None, cfg["agents"], personal=types.SimpleNamespace(lock=threading.RLock()))
+    for n in AGENTS:
+        tools = {t["name"] for t in house_service.tools_for(svc, n)} if n in using else set()
+        assert ("set_lights" in tools) == (level(g, "lights.lights", n) == "tell")
+        assert ("activate_scene" in tools) == (level(g, "lights.scenes", n) == "tell")
+        assert ("list_items" in tools) == (level(g, "lists.household", n) == "tell")
+        assert ("move_list" in tools) == (level(g, "lists.personal", n) == "tell")
+    assert set(house_service.SUPPORTED_DOMAINS) == set(house_host.SUPPORTED_DOMAINS)
+
+
+def test_pinned_web_reader_config(env):
+    g, _ = grid(env)
+    cfg = web_host.reader_config(AGENTS, {n: "t" for n in AGENTS}, [], [])
+    assert set(cfg["agents"]) == {n for n in AGENTS if level(g, "web.search", n) == "read"}
+    assert web_host.page_reader(AGENTS, "127.0.0.1")["never"] == ["household"]
+
+
+# ── the endpoint: who sees which agents ────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def call(monkeypatch, env):
+    runtime = types.SimpleNamespace(defined=lambda: list(AGENTS), load=lambda n: AGENTS[n], env=env)
+    monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: runtime)
+    monkeypatch.setattr(d.agent_chat, "sync_definitions", lambda rt, db: {n: a["owners"] for n, a in AGENTS.items()})
+    who = {}
+    monkeypatch.setattr(d, "_user", lambda request: who["user"])
+
+    def run(username, role="user"):
+        who["user"] = {"id": "u", "username": username, "display_name": username, "role": role}
+
+        async def go():
+            app = web.Application()
+            p.register(app)
+            async with TestClient(TestServer(app)) as c:
+                r = await c.get("/api/v2/permissions")
+                return r.status, await r.json()
+        return asyncio.run(go())
+    return run
+
+
+def test_people_see_their_own_agents_and_the_households_and_the_admin_sees_all(call):
+    s, sams = call("sam")
+    assert s == 200 and [a["name"] for a in sams["agents"]] == ["sam", "household"] and not sams["admin"]
+    assert all(set(ab["cells"]) == {"sam", "household"} for ar in sams["areas"] for ab in ar["abilities"])
+    _, alexs = call("alex")
+    assert [a["name"] for a in alexs["agents"]] == ["alex", "household"]
+    _, admin = call("robin", role="admin")
+    assert {a["name"] for a in admin["agents"]} == {"alex", "sam", "household"} and admin["admin"]
+    assert not any(a["yours"] for a in admin["agents"])
+    _, stranger = call("robin")
+    assert stranger["agents"] == []
