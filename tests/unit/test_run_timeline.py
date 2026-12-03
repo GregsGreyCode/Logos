@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
@@ -305,6 +306,12 @@ def api(home, monkeypatch):
                         lambda rt, db: {n: dashboard_api.agent_chat.owners_of(d) for n, d in DEFS.items()})
     asked = []
     monkeypatch.setattr(run_timeline, "read", lambda rt, name, days: asked.append((name, days)) or raw)
+    # The runs are built as of the fixture's day, not today's clock (they fell out of the window on 3 Dec)
+    build = run_timeline.build
+    monkeypatch.setattr(run_timeline, "build", lambda raw_, now, **kw: build(raw_, NOW + 3600, **kw))
+    clock = SimpleNamespace(**{k: getattr(time, k) for k in dir(time) if not k.startswith("_")})
+    clock.time = lambda: NOW + 3600
+    monkeypatch.setattr(dashboard_api, "time", clock)
 
     def go(uid, path):
         @web.middleware
