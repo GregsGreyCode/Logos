@@ -10,7 +10,7 @@ Pure and deterministic: standard library only, no model, no network. The parts:
 - :func:`parse_duration`: "10 minutes", "an hour and 20 minutes", "one and a half hours", "half an hour",
   "1 h 30", "deux heures et demie", "quatre-vingt-dix secondes" -> seconds.
 - :func:`parse_clock`: "7", "6:30 am", "half past six", "sept heures et demie" -> (hour, minute, whether am/pm was said).
-- :func:`parse`: words -> a :class:`Command` (set, alarm, left, list, cancel, pause, resume, add, stop) or None.
+- :func:`parse`: words -> a :class:`Command` (set, alarm, left, list, cancel, pause, resume, add, less, stop) or None.
 - :func:`pick`: the answer to "The pasta one or the eggs one?" ("the pasta", "the ten minute one", "both").
 - :class:`Store`: the timers themselves, kept in ``<LOGOS_HOME>/timers.json`` (0600) so a restart of the dashboard
   loses none; a timer whose end passed while it was down rings at once when it starts again.
@@ -359,8 +359,8 @@ def next_at(hour: int, minute: int, ampm: Optional[str], now: datetime, morning:
 
 @dataclass
 class Command:
-    action: str                       # set, alarm, left, list, cancel, pause, resume, add, stop
-    seconds: Optional[int] = None     # set, add
+    action: str                       # set, alarm, left, list, cancel, pause, resume, add, less, stop
+    seconds: Optional[int] = None     # set, add, less
     label: str = ""                   # "pasta" ("" when none was said)
     every: bool = False               # cancel all, "both"
     clock: Optional[Tuple[int, int, Optional[str]]] = None   # alarm
@@ -462,9 +462,12 @@ def _set_from(before: List[str], after: List[str]) -> Optional[Command]:
         lab_only = clean_label(" ".join(body))
         if lab_only:
             cands_after.append((None, lab_only))
-    # French: "minuteur de 10 minutes pour les pâtes" (lead "de"), and "minuteur pâtes 8 minutes"
+    # French: "minuteur de 10 minutes pour les pâtes" (lead "de"), "minuteur pâtes 8 minutes" and "minuteur pâtes de
+    # 8 minutes" (3 Dec: that one was named "pâtes de")
     for k in range(1, len(a)):
         l4, d4 = clean_label(" ".join(a[:k])), parse_duration(a[k:])
+        if l4 and d4 is None and a[k] in ("de", "d", "of") and k + 1 < len(a):
+            d4 = parse_duration(a[k + 1:])
         if l4 and d4 is not None:
             cands_after.append((d4, l4))
     for db, lb in cands_before:
@@ -490,6 +493,10 @@ _LEFT = [
                rf"(?: t il)?(?: (?:sur|au|pour|dans) (?:le |mon |la |les )?(?:{_TIMER}|cuisson)"
                rf"(?: (?:des|du|de la|de l|de|pour les|pour le|pour la|pour l|pour) ?(?P<l>.+))?| pour (?:les |le |la |l )?(?P<l2>.+))?$"),
     re.compile(rf"^(?:ou en est|ou en sont) {_ART}? ?{_TIMER}(?: (?:des|du|de la|de|pour les|pour le|pour la) ?(?P<l>.+))?$"),
+    # Home Assistant's "timer status" wordings (3 Dec): "what's the status of my timer", "état du minuteur"
+    re.compile(rf"^(?:(?:whats|what is) )?(?:the )?(?:status|state) (?:of|on) (?:{_ART} )?(?:(?P<l>[a-z ]+?) )?{_TIMER}$"),
+    re.compile(rf"^(?:(?:quel est|c est quoi) )?(?:l )?(?:etat|statut) (?:du|de mon|de ma|de la|de l|des|de mes) "
+               rf"(?:(?P<l>[a-z ]+?) )?{_TIMER}(?: (?:des|du|de la|de|pour les|pour le|pour la|pour) ?(?P<l2>[a-z ]+))?$"),
 ]
 _LIST = re.compile(rf"^(?:(?:what|which) {_TIMERISH}(?: (?:do i have|do we have|have i got|have we got|have i set|"
                    rf"are (?:there|running|set|on|going|left)|have i|are going))?|"
@@ -533,6 +540,16 @@ _ADD = [
     re.compile(rf"^(?:another|encore) (?P<d>.+?)(?: (?:on|to|sur|au) (?:{_ART} )?(?:(?P<l>[a-z ]+?) )?{_TIMER})?$"),
     re.compile(rf"^(?:add |give it |give me )?(?:an? )?(?P<d>[a-z0-9 ]+?) more(?: (?P<u>minutes?|seconds?|hours?))?"
                rf"(?: (?:on|to) (?:{_ART} )?(?:(?P<l>[a-z ]+?) )?{_TIMER})?$"),
+]
+#: Less time (Home Assistant's "decrease timer", 3 Dec): "remove 2 minutes from the timer", "take 5 minutes off the
+#: pasta timer", "decrease the timer by 1 minute", "enlève 2 minutes au minuteur". Looked at before cancelling ("remove
+#: the timer" is a cancel: no length in it).
+_LESS = [
+    re.compile(rf"^(?:remove|take|take off|subtract|knock off|knock|minus|enleve|enlever|retire|retirer|retranche|ote|"
+               rf"oter|enleves|retires)(?: off)? (?P<d>.+?)(?: off)?(?: (?:from|off|of|au|du|a|sur|de) (?:{_ART} )?"
+               rf"(?:(?P<l>[a-z ]+?) )?{_TIMER}(?: (?:des|du|de la|de|pour les|pour le|pour la|pour) ?(?P<l2>[a-z ]+))?)?$"),
+    re.compile(rf"^(?:decrease|reduce|shorten|cut|lower|diminue|diminuer|reduis|reduire|raccourcis|raccourcir) "
+               rf"(?:{_ART} )?(?:(?P<l>[a-z ]+?) )?{_TIMER} (?:by|of|de) (?P<d>.+)$"),
 ]
 _ALARM_SET = [
     (True, re.compile(r"^(?:wake|get) (?:me|us)(?: up)? (?:at|for|a) (?P<t>.+)$")),
@@ -579,6 +596,14 @@ def parse(text: Any) -> Optional[Command]:
             c.lang = lang
         return c
 
+    for pat in _LESS:
+        m = pat.match(s)
+        if m:
+            d = m.group("d").strip()
+            secs = parse_duration(f"1 {d}" if d in _UNIT else d)
+            lab = _label_of(m)
+            if secs is not None and lab != "\0":
+                return out(Command("less", seconds=secs, label=lab))
     for every, pat in _CANCEL:
         m = pat.match(s)
         if m:
@@ -890,6 +915,21 @@ class Store:
             self.save()
             return t
 
+    def shorten(self, tid: str, seconds: int) -> Optional[Timer]:
+        """Less time (running or paused); at least a second is left, so taking off more than is left rings it now."""
+        with self.lock:
+            t = self.timers.get(tid)
+            if t is None or t.state not in (RUNNING, PAUSED):
+                return None
+            now = self.clock()
+            if t.state == PAUSED:
+                t.left = max(1.0, float(t.left or 0) - seconds)
+            else:
+                t.end = max(now + 1, t.end - seconds)
+            t.duration = max(1, int(t.duration - seconds))
+            self.save()
+            return t
+
     def extend(self, tid: str, seconds: int) -> Optional[Timer]:
         """More time: a ringing one starts again with just that."""
         with self.lock:
@@ -1126,6 +1166,10 @@ def said_change(action: str, timers: Sequence[Timer], now: float, lang: str = "e
         if fr:
             return f"J'ai ajouté {length_words(added, 'fr')} : il reste {left}."
         return f"Added {length_words(added)}: {left} left{(' on the ' + lab + ' timer') if lab else ''}."
+    if action == "less":
+        if fr:
+            return f"J'ai enlevé {length_words(added, 'fr')} : il reste {left}."
+        return f"Took off {length_words(added)}: {left} left{(' on the ' + lab + ' timer') if lab else ''}."
     return ""
 
 

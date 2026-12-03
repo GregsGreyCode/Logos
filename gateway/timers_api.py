@@ -9,9 +9,14 @@ The words and the timers themselves are :mod:`gateway.timers` (pure). This runs 
 - **In the chat**: the agent's logos-fast-home plugin sends each short message to Logos first (``op: try``); a timer
   command is answered there, before the model. Its tools ``set_timer``, ``list_timers`` and ``cancel_timer`` (``op:
   timer``) are for the agent itself ("remind me when the bread is done in 40 minutes" in other words).
+- **On the speakers' LED ring** (3 Dec, gateway/speaker_timers.py): the soonest running timer is shown on every house
+  speaker with the Logos firmware, as Home Assistant's own timers were, and a finished one rings on the speakers
+  themselves (their own timer sound, "Stop" word and button), after Logos has said which timer it is once
+  (``TIMER_RING``: both, tone or words). Stopped on one speaker, it stops on all of them.
 - **Ringing.** When a timer ends Logos says so on the house speaker it was set at (``TIMER_SPEAKERS``), else the
   announcement speaker (``ANNOUNCE_ENTITY``), with Home Assistant's chime first (or ``TIMER_SOUND``, an alarm tone
-  of your own), every ``RING_EVERY_S`` for up to ``RING_FOR_S``, until someone says "stop" (or "Hey Home, stop",
+  of your own); without the speakers ringing by themselves (no Logos firmware or integration, or ``TIMER_RING=words``)
+  it says it again every ``RING_EVERY_S`` for up to ``RING_FOR_S``, until someone says "stop" (or "Hey Home, stop",
   "OK", "thanks") at the speaker, taps Stop on Home or in Notifications, or it rings out. A timer set away from the
   speaker (the chat, an agent, Home) rings there only while its person's phone is home, or when Logos cannot tell.
   While one rings, "Stop" is a wake word of its own (gateway/wake_host.py), so the name is not needed; heard, the
@@ -108,6 +113,10 @@ class Timers:
         self.pending: Dict[str, Pending] = {}
         self.on_speaker: Dict[str, bool] = {}       # timer id -> rings on the speaker (decided when it starts ringing)
         self.changed: Optional[Callable[[], None]] = None       # called after a change (the ringing loop wakes)
+        self.listeners: List[Callable[[], None]] = []           # also called (the speakers' LED ring, 3 Dec)
+        # A ringing timer that rings on the speakers by themselves (gateway/speaker_timers.py): "target" (on the one it
+        # is announced on too), "others" (only on other speakers), "none" (tried: none could). Absent: not tried yet.
+        self.ring_device: Dict[str, str] = {}
         # How each ringing timer was stopped (STOPPED_BY), for the log's counts; and the last stop by the stop word
         # (when, what to say), so the speaker can still say "Timer stopped." once its run ends (3 Dec).
         self.ended_by: Dict[str, str] = {}
@@ -115,9 +124,11 @@ class Timers:
         self.word_stop: Optional[Tuple[float, str]] = None
 
     def _changed(self) -> None:
-        if self.changed is not None:
+        for fn in [self.changed, *self.listeners]:
+            if fn is None:
+                continue
             try:
-                self.changed()
+                fn()
             except Exception:
                 pass
 
@@ -202,7 +213,7 @@ class Timers:
             if cmd.action == "list":
                 return Result(True, tm.said_list(found, now, lg), "timer_list")
             want = {"pause": (tm.RUNNING,), "resume": (tm.PAUSED,), "add": (tm.RUNNING, tm.PAUSED, tm.RINGING),
-                    "cancel": tm.LIVE}[cmd.action]
+                    "less": (tm.RUNNING, tm.PAUSED), "cancel": tm.LIVE}[cmd.action]
             found = [t for t in found if t.state in want]
             if not found:
                 if cmd.label and not cmd.label.startswith("#"):
@@ -217,10 +228,10 @@ class Timers:
     def _nothing(self, action: str, lang: str, alarm: bool = False) -> str:
         if lang == "fr":
             return {"pause": "Aucun minuteur à mettre en pause.", "resume": "Aucun minuteur en pause.",
-                    "add": "Aucun minuteur en cours."}.get(action, "Aucun réveil à annuler." if alarm else
+                    "add": "Aucun minuteur en cours.", "less": "Aucun minuteur en cours."}.get(action, "Aucun réveil à annuler." if alarm else
                                                            "Aucun minuteur à annuler.")
         return {"pause": "There's no timer running to pause.", "resume": "There's no paused timer.",
-                "add": "There's no timer running."}.get(action, "There's no alarm to cancel." if alarm else
+                "add": "There's no timer running.", "less": "There's no timer running."}.get(action, "There's no alarm to cancel." if alarm else
                                                         "There's no timer to cancel.")
 
     def _answer(self, text: str, context: str, household: str, who: str, lang: str, now: float) -> Optional[Result]:
@@ -243,7 +254,8 @@ class Timers:
             if action == "cancel" and t.state == tm.RINGING:
                 self.ended_by[t.id] = how
             got = {"cancel": lambda: self.store.cancel(t.id), "pause": lambda: self.store.pause(t.id),
-                   "resume": lambda: self.store.resume(t.id), "add": lambda: self.store.extend(t.id, seconds)}[action]()
+                   "resume": lambda: self.store.resume(t.id), "add": lambda: self.store.extend(t.id, seconds),
+                   "less": lambda: self.store.shorten(t.id, seconds)}[action]()
             if got is not None:
                 done.append(got)
         self._changed()
@@ -338,7 +350,7 @@ class Timers:
         live = self.store.live(household, who or None)
         if action == "list":
             return {"done": True, "timers": [t.view(now) for t in live], "said": tm.said_list(live, now)}
-        if action in ("cancel", "pause", "resume", "add"):
+        if action in ("cancel", "pause", "resume", "add", "less"):
             tid, label = str(body.get("id") or ""), str(body.get("label") or "")
             if body.get("all") and action == "cancel":
                 found = live
@@ -353,7 +365,7 @@ class Timers:
                 return {"done": False, "timers": [t.view(now) for t in found],
                         "tell": "More than one timer: ask which, then call again with its id (or all: true to cancel all)."}
             secs = body.get("seconds")
-            if action == "add" and (not isinstance(secs, (int, float)) or isinstance(secs, bool)):
+            if action in ("add", "less") and (not isinstance(secs, (int, float)) or isinstance(secs, bool)):
                 secs = tm.parse_duration(str(body.get("duration") or ""))
                 if not secs:
                     return {"done": False, "tell": "Say how much to add: seconds, or words like '2 minutes'."}
@@ -382,9 +394,10 @@ class Timers:
 
 def speaker_conf(env: Mapping[str, str]) -> Dict[str, Any]:
     """From ~/.config/logos/speaker: the default speaker (ANNOUNCE_ENTITY), each speaker device's own
-    (``TIMER_SPEAKERS=<device id>:assist_satellite.x, …``), and an alarm tone (``TIMER_SOUND``, a media id Home
-    Assistant can play, like ``media-source://media_source/local/timer.mp3``)."""
-    from gateway import speaker_say, tts_host
+    (``TIMER_SPEAKERS=<device id>:assist_satellite.x, …``), an alarm tone (``TIMER_SOUND``, a media id Home
+    Assistant can play, like ``media-source://media_source/local/timer.mp3``), and how a timer rings (``TIMER_RING``:
+    both, tone or words; gateway/speaker_timers.py)."""
+    from gateway import speaker_say, speaker_timers, tts_host
     try:
         values = tts_host.parse_env((tts_host.config_dir(env) / tts_host.SETTINGS_FILE).read_text())
     except OSError:
@@ -396,7 +409,8 @@ def speaker_conf(env: Mapping[str, str]) -> Dict[str, Any]:
             speakers[dev.strip()] = ent.strip()
     sound = str(values.get("TIMER_SOUND") or "").strip()
     return {"entity": speaker_say.settings(env)["entity"], "speakers": speakers,
-            "sound": sound if re.match(r"^(media-source://|https?://)\S{1,300}$", sound) else ""}
+            "sound": sound if re.match(r"^(media-source://|https?://)\S{1,300}$", sound) else "",
+            "ring": speaker_timers.ring_mode(values)}
 
 
 def announce(entity: str, message: str, sound: str = "", env: Optional[Mapping[str, str]] = None) -> None:
@@ -439,7 +453,11 @@ async def _rings_on_speaker(app: Any, t: tm.Timer) -> bool:
 
 
 async def ring(app: Any, t: tm.Timer, first: bool) -> None:
-    """Say it on the speaker (and, the first time, a phone alert to whoever set it). Never raises."""
+    """Say it on the speaker (and, the first time, a phone alert to whoever set it). Never raises.
+
+    With the speakers ringing by themselves (gateway/speaker_timers.py; ``TIMER_RING`` both or tone): the first time,
+    the words once (both), then the speakers ring; the times after, nothing (they still ring), unless the speaker it is
+    announced on could not ring by itself: there it is said again, as before."""
     svc: Timers = app["timers"]
     if first:
         svc.on_speaker[t.id] = await _rings_on_speaker(app, t)
@@ -457,17 +475,51 @@ async def ring(app: Any, t: tm.Timer, first: bool) -> None:
     try:
         conf = await asyncio.to_thread(speaker_conf, svc.env)
         entity = conf["speakers"].get(t.where) or conf["entity"]
+        pusher = app.get("speaker_timers")
+        mode = conf.get("ring", "both")
+        device = pusher is not None and mode != "words"
+        if device and t.id not in svc.ring_device:
+            # The first ring (or the first since the gateway started): the words once, then the speakers ring.
+            if mode == "both" and entity:
+                await _say_done(app, svc, t, entity, conf)
+                now = svc.store.get(t.id)
+                if now is None or now.state != tm.RINGING:
+                    return                                   # stopped while it was being said
+            await _ring_on_speakers(svc, pusher, t, entity)
+            if svc.ring_device.get(t.id) == "target" or (mode == "both" and entity):
+                return                                       # it rings there by itself, or the words were just said
+        elif device and svc.ring_device.get(t.id) == "target":
+            return                                           # the speaker still rings by itself
         if not entity:
             if first:
                 logger.info("timers: no speaker set for announcements (ANNOUNCE_ENTITY): phone only")
             return
-        from gateway import speaker_voice
-        agent = t.agent or os.environ.get("LOGOS_VOICE_AGENT") or "household"
-        words = speaker_voice.said(app, agent, tm.said_done(t, t.lang))
-        await asyncio.to_thread(app.get("timers_announce") or announce, entity, words, conf["sound"], svc.env)
-        logger.info("timers: rang on the speaker (%s, ring %d)", "alarm" if t.kind == "alarm" else "timer", t.rings)
+        await _say_done(app, svc, t, entity, conf)
     except Exception as e:
         logger.warning("timers: could not ring on the speaker (%s)", str(e)[:80])
+
+
+async def _say_done(app: Any, svc: "Timers", t: tm.Timer, entity: str, conf: Mapping[str, Any]) -> None:
+    """"Your pasta timer is done." on the speaker (Home Assistant's announcement, its chime first). Raises."""
+    from gateway import speaker_voice
+    agent = t.agent or os.environ.get("LOGOS_VOICE_AGENT") or "household"
+    words = speaker_voice.said(app, agent, tm.said_done(t, t.lang))
+    await asyncio.to_thread(app.get("timers_announce") or announce, entity, words, conf["sound"], svc.env)
+    logger.info("timers: rang on the speaker (%s, ring %d)", "alarm" if t.kind == "alarm" else "timer", t.rings)
+
+
+async def _ring_on_speakers(svc: "Timers", pusher: Any, t: tm.Timer, entity: str) -> None:
+    """The speakers ring by themselves (the Logos firmware's timer ring): noted in ``svc.ring_device``."""
+    svc.ring_device[t.id] = "others"                         # so the push asks for ringing
+    status = await pusher.push(force=True)
+    ok = [e for e, v in status.items() if v == "ok"]
+    if (entity and entity in ok) or (not entity and ok):
+        svc.ring_device[t.id] = "target"
+    elif ok:
+        svc.ring_device[t.id] = "others"
+    else:
+        svc.ring_device[t.id] = "none"
+    logger.info("timers: ringing on %d speaker%s by themselves", len(ok), "" if len(ok) == 1 else "s")
 
 
 async def _stopped(app: Any, t: tm.Timer) -> None:
@@ -485,8 +537,9 @@ async def _stopped(app: Any, t: tm.Timer) -> None:
 STOP_PHRASES = ("Stop", "Stop it", "Okay stop", "Stop the timer", "Stop the alarm", "Cancel the timer")
 #: How a ringing timer was stopped, for the log's counts (never the words): the stop word (heard by Logos's wake word
 #: service between rings, or by the speaker itself during a ring), "stop" and the like after the name, the speaker's
-#: button, Home or Notifications, an agent (the model), or nobody (it rang out).
-STOPPED_BY = ("stop word", "speaker stop word", "words", "button", "app", "agent", "rang out")
+#: button, the speaker's own ring ended there another way ("Okay Nabu", its 15-minute cap; gateway/speaker_timers.py),
+#: Home or Notifications, an agent (the model), or nobody (it rang out).
+STOPPED_BY = ("stop word", "speaker stop word", "words", "button", "speaker", "app", "agent", "rang out")
 STOP_WORD_HITS = ("stop word", "speaker stop word")
 WORD_STOP_SAY_S = 30.0          # the speaker's run after "Stop" ends within this: it still says "Timer stopped."
 STOP_POLL_S = 0.5               # while one rings, how often heard.json is looked at for "Stop"
@@ -559,6 +612,9 @@ async def _loop(app: Any) -> None:
                     note_ended(svc, t)
                     asyncio.ensure_future(_stopped(app, t))
                 svc.on_speaker.pop(gone, None)
+                svc.ring_device.pop(gone, None)
+            if now_ringing != was_ringing and app.get("speaker_timers") is not None:
+                app["speaker_timers"].poke()                # rang out, or one more ringing: the LED ring changes
             was_ringing = now_ringing
             await wake_words(app, bool(now_ringing))
         except Exception as e:                      # never take the dashboard down

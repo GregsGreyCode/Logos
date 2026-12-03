@@ -635,17 +635,21 @@ matched by `gateway/timers.py` (standard library only); the timers, the ringing 
 `gateway/timers_api.py`. Anything that is not confidently a timer command ("what time is it", "remind me tomorrow",
 "the timer on the oven is broken", "set a timer" with no length) goes to the agent untouched.
 
-What it understands, in English and French, numbers in digits or words ("twenty-five", "quatre-vingt-dix"):
+What it understands, in English and French, numbers in digits or words ("twenty-five", "quatre-vingt-dix"). Since
+3 Dec it covers every wording of Home Assistant's own local timer intents (start, cancel, cancel all, status, pause,
+resume, increase, decrease; tests/unit/test_speaker_timers.py lists them), so Home Assistant's timers and "Prefer
+handling commands locally" can be switched off without losing a timer command:
 
 | To | Say (for example) |
 |---|---|
-| Set one | "set a timer for 10 minutes", "10 minute timer", "timer 90 seconds", "timer for one and a half hours", "set a timer for half an hour", "an hour and 20 minutes", "set a pasta timer for 8 minutes", "set a timer for 8 minutes for the pasta", "start a 3 minute egg timer", "mets un minuteur de 10 minutes", "minuteur pâtes 8 minutes", "lance un minuteur d'une heure et demie pour le pain" |
+| Set one | "set a timer for 10 minutes", "10 minute timer", "timer 90 seconds", "timer for one and a half hours", "set a timer for half an hour", "an hour and 20 minutes", "set a pasta timer for 8 minutes", "set a timer for 8 minutes for the pasta", "set a 5 minute timer called pasta", "set a timer named pizza for 10 minutes", "start a 3 minute egg timer", "mets un minuteur de 10 minutes", "minuteur pâtes 8 minutes", "mets un minuteur pâtes de 10 minutes", "lance un minuteur de 10 minutes appelé pâtes", "lance un minuteur d'une heure et demie pour le pain" |
 | An alarm | "wake me at 7" (7 in the morning), "set an alarm for 6:30", "alarm for half past six", "réveille-moi à 7 heures", "mets une alarme à 6 h 30". A time with no am or pm is the next one on the clock, except "wake me", which is the morning. |
-| How long | "how long left?", "how long is left on the pasta timer?", "how long until the pasta is done?", "combien de temps reste-t-il ?" |
+| How long | "how long left?", "how much time is left?", "how long is left on the pasta timer?", "how long until the pasta is done?", "what's the status of my timer?", "combien de temps reste-t-il ?", "état du minuteur" |
 | Which | "what timers do I have?", "what alarms do I have?", "quels minuteurs ?" |
 | Cancel | "cancel the timer", "cancel the pasta timer", "stop the 10 minute timer", "cancel all timers", "cancel my alarm", "annule le minuteur des pâtes", "annule tous les minuteurs" |
 | Pause, resume | "pause the timer", "resume the pasta timer", "mets le minuteur en pause", "reprends le minuteur" |
-| Add | "add 2 minutes", "add 2 minutes to the pasta timer", "2 more minutes", "ajoute 2 minutes" |
+| Add | "add 2 minutes", "add 2 minutes to the pasta timer", "2 more minutes", "increase the timer by 5 minutes", "ajoute 2 minutes" |
+| Take off (3 Dec) | "remove 2 minutes from the timer", "take 5 minutes off the pasta timer", "decrease the timer by 1 minute", "enlève 2 minutes au minuteur", "retire 2 minutes du minuteur". More than is left: it rings now. |
 | Stop it ringing | "stop", "OK", "thanks", "stop the timer", "arrête", "c'est bon", or "Hey Home, stop" |
 
 - **Which one?** Two timers and "cancel the timer": "The eggs one or the pasta one?", and the speaker listens for the
@@ -658,11 +662,43 @@ What it understands, in English and French, numbers in digits or words ("twenty-
   `~/.logos/timers.json` (0600), so a dashboard restart loses none; one that ended while it was down rings as soon
   as it is back.
 
-#### Ringing
+#### On the speaker's LED ring, and ringing on the speaker itself (3 Dec)
 
-When a timer ends Logos asks Home Assistant to announce it on the speaker (`assist_satellite.announce`): Home
-Assistant's chime, then "Your pasta timer is done." in the agent's voice, again every 20 seconds for up to five
-minutes, until it is stopped:
+The ask (3 Dec): "make Logos the only timer system. I don't want HA [timers], but I want to keep the speed of the local agent."
+What Home Assistant's timers had that Logos's lacked, Logos's timers now have, with the Logos firmware (repo
+`logos-voice-pe`) and its Home Assistant integration 0.3.0 (`gateway/speaker_timers.py`):
+
+- **The LED ring shows the timer.** The soonest running timer is drawn exactly as the official firmware draws a Home
+  Assistant timer (its "Timer tick" effect: a segment that shrinks as the time runs out; Home Assistant's own timers,
+  if any, still show, the soonest of all wins). Paused timers and alarms are not shown (as in Home Assistant).
+- **It rings on the speaker itself**: the speaker's own timer sound, repeated, the ring blinking, for up to five
+  minutes (Logos's limit; the firmware's own is 15). Its own "Stop" word, a press of its button, or "Okay Nabu" stop
+  it on the speaker at once, and Logos is told (the **Stop** event's `ring_ended`), so the timer stops, on every
+  speaker and on the phone.
+- **Which speakers: all of them.** Every house speaker Logos knows (`TIMER_SPEAKERS` and `ANNOUNCE_ENTITY`) shows the
+  same timer, and rings when it ends: the household's timers belong to the house (a timer set in the kitchen is seen
+  from the hall; one set on Home or in a chat is seen on every speaker). A timer set at a speaker counts there even
+  if it belongs to another household. Stopped on one speaker, a ring stops on all of them. (A timer set away from the
+  speaker still rings there only while its person's phone is home.)
+- **When it is sent**: a quarter of a second after each change (set, cancel, pause, resume, more or less time, a ring
+  starting or stopping), once a minute while a timer runs or rings, when the dashboard starts, and when the
+  integration says Home Assistant has started or a speaker has come back (`POST /api/v2/voice/speakers`, the
+  speaker's token). Between calls the speaker counts down by itself.
+- **`TIMER_RING`** (in `~/.config/logos/speaker`): `both` (the default) says which timer once ("Your pasta timer is
+  done.", Home Assistant's chime first), then the speakers ring; `tone` rings at once without words, as Home
+  Assistant's timers did; `words` does not ring on the speakers, and says it every 20 seconds as before.
+- **Fallback.** A speaker without the firmware (the official one, or an older Logos one), Home Assistant without the
+  integration 0.3.0, or Home Assistant out of reach: the timer is said every 20 seconds as below, as before. The log
+  says how many speakers take Logos timers ("speaker timers: 1 of 1 speaker take Logos timers"), never a name.
+
+Speed is unchanged: the timer commands are still Logos's, without the model; showing a timer is one call to Home
+Assistant after the answer.
+
+#### Ringing (by announcement)
+
+Without the speakers ringing by themselves (above), when a timer ends Logos asks Home Assistant to announce it on
+the speaker (`assist_satellite.announce`): Home Assistant's chime, then "Your pasta timer is done." in the agent's
+voice, again every 20 seconds for up to five minutes, until it is stopped:
 
 - at the speaker: "stop", "OK", "thanks", "stop the timer", "cancel it", "turn the timer off", "that's enough", in
   French too, or with the agent's name ("Hey Home, stop", "Okay Home, stop stop"): anything made only of stop words
@@ -685,14 +721,16 @@ It rings on the speaker it was set at when `TIMER_SPEAKERS` names it, else on th
 phone is home (gateway/presence.py), or when Logos cannot tell. Quiet hours do not apply: you asked for it.
 
 How each ringing timer ended is logged as counts only ("ringing ended by stop word after 2 rings (stop word: 3 hits,
-1 stopped another way)"): the stop word heard by Logos or by the speaker, words after the name, the button, Home or
-Notifications, an agent, or rang out. Never the words.
+1 stopped another way)"): the stop word heard by Logos or by the speaker, words after the name, the button, the
+speaker's own ring ended there another way ("speaker": "Okay Nabu", its 15 minutes), Home or Notifications, an agent,
+or rang out. Never the words.
 
 Whoever set it gets a phone alert, once, when it starts ringing: Settings › Notifications › **Timers** (Alert by
 default; Quiet or Off). The alert goes away when the timer is stopped.
 
-**Sound.** Home Assistant cannot play a looping alarm on the Voice PE through Logos's account: the speaker's own timer
-sound belongs to Home Assistant's built-in timers, which no service starts. `assist_satellite.announce` can play a
+**Sound (by announcement).** Without the Logos firmware, Home Assistant cannot play a looping alarm on the Voice PE
+through Logos's account: the speaker's own timer sound belongs to Home Assistant's built-in timers, which no service
+starts (the firmware's `logos_timers` action is what starts it now). `assist_satellite.announce` can play a
 sound before the words (`preannounce_media_id`), so Logos uses that: Home Assistant's chime by default, or an alarm
 tone of your own (`TIMER_SOUND`), repeated with each announcement. A `media_player.play_media` on the speaker would
 also work but needs its media player entity and the sound at an address the speaker can reach; the announcement
@@ -705,9 +743,15 @@ Nothing to do for timers in a chat or on Home. For the speaker, `~/.config/logos
     ANNOUNCE_ENTITY=assist_satellite.home_assistant_voice_xxxxxx_assist_satellite   # where timers ring by default
     TIMER_SPEAKERS=<device id>:assist_satellite.kitchen_xxxxxx                       # optional: each speaker's own
     TIMER_SOUND=media-source://media_source/local/timer.mp3                         # optional: your own alarm tone
+    TIMER_RING=both                                                                 # optional: both, tone or words
 
 Put an alarm sound in Home Assistant's `media` folder for `TIMER_SOUND`. The device id is the one the speaker sends
 (Home Assistant › Settings › Devices › the speaker: the end of the address).
+
+For the LED ring and the speaker's own ring: the Logos firmware and integration 0.3.0 (repo `logos-voice-pe`, its
+README, "Timers"). Then Home Assistant's own timers can go: in the speaker's assistant (Settings › Voice assistants),
+"Prefer handling commands locally" off, so every word reaches Logos (its timer commands are as quick as Home
+Assistant's were, and nothing else changes for the lights: Logos's quick commands do them).
 
 #### In the chat, and for agents
 

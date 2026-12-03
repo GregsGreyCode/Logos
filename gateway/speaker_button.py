@@ -3,8 +3,9 @@ in settings so it's configurable for the household").
 
 The speaker (a Home Assistant Voice PE) has one button in the middle. Its firmware does the single press itself and
 tells Home Assistant about the others, as an event entity (``Button press``: double_press, triple_press, long_press).
-The Logos firmware adds a second one (``Stop``: press, stop_word) so Logos also hears of a press, and of the speaker's
-own "Stop" word, while one of its timers rings. Logos's Home Assistant integration (repo ``logos-voice-pe``,
+The Logos firmware adds a second one (``Stop``: press, stop_word, ring_ended) so Logos also hears of a press, and of the
+speaker's own "Stop" word, while one of its timers rings; and (``ring_ended``, 3 Dec) that a ring Logos started on the
+speaker itself (gateway/speaker_timers.py) ended there some other way ("Okay Nabu", its 15-minute cap). Logos's Home Assistant integration (repo ``logos-voice-pe``,
 ``custom_components/logos``) passes each to Logos here, and does what Logos answers:
 
     POST /api/v2/voice/button {device_id, event}    Authorization: Bearer <the speaker's token, as for converse>
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 PATH = "/api/v2/speaker/button"
 EVENT_PATH = "/api/v2/voice/button"
-EVENTS = ("press", "double_press", "triple_press", "long_press", "stop_word")
+EVENTS = ("press", "double_press", "triple_press", "long_press", "stop_word", "ring_ended")
 NOTHING = "nothing"
 STOP_TIMERS = "stop_timers"
 QUICK = "quick:"
@@ -212,13 +213,13 @@ async def on_event(app: Any, event: str, device: str) -> Dict[str, Any]:
     if event not in EVENTS:
         return {"action": "none"}
     svc = app.get("timers")
-    if event in ("press", "stop_word"):
+    if event in ("press", "stop_word", "ring_ended"):
         # The speaker has already cut what it was playing (a ring, too); a Logos timer must stop ringing as well, or
         # it would ring again in 20 seconds.
         if event == "stop_word":
             hit = timers_api.stop_by_word(app, "speaker stop word")
         else:
-            hit = svc.stop_ringing("button") if svc is not None else []
+            hit = svc.stop_ringing("button" if event == "press" else "speaker") if svc is not None else []
         logger.info("speaker: %s; %d ringing timer%s stopped", event.replace("_", " "), len(hit), "" if len(hit) == 1 else "s")
         return {"action": "none"}
     hid = await asyncio.to_thread(speaker_household, app)

@@ -651,9 +651,12 @@ async def handle_converse(request: "Any") -> "Any":
     # Counted too (/metrics), to see which kinds are worth adding as quick commands (Greg, 3 Dec).
     if fast_home.homeish(text):
         stats.missed[agent] = stats.missed.get(agent, 0) + 1
-        logger.info("voice: not a quick command though it sounded like one (%s, %s words, name %s; %d since start)",
-                    agent, len(text.split()), "taken off" if without_wake(text, agent, definition) != text else "not found",
-                    stats.missed[agent])
+        # "timer words": it also mentioned a timer or an alarm and the timers did not take it either (3 Dec: one such
+        # turn of 13 words could not be told apart from a lights one).
+        logger.info("voice: not a quick command though it sounded like one (%s, %s words, name %s, timer words %s; "
+                    "%d since start)", agent, len(text.split()),
+                    "taken off" if without_wake(text, agent, definition) != text else "not found",
+                    "yes" if timers_api.tm.timerish(text) else "no", stats.missed[agent])
         # Settings › Quick commands › Heard but not understood (Greg, 3 Dec): the words, kept in the household's own
         # library file only, to be made a phrase of a command in one tap. Never waited for.
         fast = request.app.get("fast_home")
