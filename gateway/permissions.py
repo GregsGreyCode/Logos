@@ -276,9 +276,11 @@ def _shared(key: str, label: str, write: bool):
         src = g.src("calendar.enabled") + "; the household it is in (Settings › Households)"
         if not write:
             return cell("read", f"Sees everything in the {label} calendar.", CAL_SERVICE, src)
-        return cell("tell", f"Adds, moves and cancels events in the {label} calendar, then says what it did. The service "
-                    "asks no one first; the calendar rules say a change someone else proposes waits for a yes.",
-                    f"{CAL_SERVICE} (`_full`); the calendar rules ({CAL_RULES})", src)
+        return cell("tell", f"Adds events to the {label} calendar directly, then says what it did. Changing, moving or "
+                    "cancelling one another person added needs that person's OK, asked through the noticeboard: the "
+                    "calendar service checks who added it (X-LOGOS-BY). Its own person's, the household agent's and "
+                    "unstamped ones (added before 3 Dec, or on a phone) it changes directly.",
+                    f"{CAL_SERVICE} (`_full`, `_may_change`); the calendar rules ({CAL_RULES})", src)
     return fn
 
 

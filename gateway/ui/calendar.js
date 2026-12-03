@@ -1161,6 +1161,8 @@ export async function calendarView(root, rest, state) {
         e.alert != null && !e.reminder ? [h('dt', {}, 'Alert'), h('dd', {}, alertWords(e.alert))] : null,
         e.reminder && e.alert ? [h('dt', {}, 'Alert'), h('dd', {}, alertWords(e.alert))] : null,
         h('dt', {}, 'Calendar'), h('dd', { class: 'cal-owner' }, p.owner),
+        // Who added a Household or Other event (3 Dec): an agent changes it only with that person's OK.
+        e.added_by_name ? [h('dt', {}, 'Added by'), h('dd', { class: 'cal-added-by' }, e.added_by_name)] : null,
         e.location ? [h('dt', {}, 'Where'), h('dd', {}, placeOf(e.location))] : null,
         // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; an anniversary since
         // when and how many years; without a year, neither.

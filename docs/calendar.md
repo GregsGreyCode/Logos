@@ -60,6 +60,25 @@ only with `add_anniversary`, `change_anniversary` and `remove_anniversary` (mark
 the year it began in `X-LOGOS-SINCE`), titled by its name as given. Its details say "Since <date>"
 and "<n> years that day"; the briefing has its own lines for them.
 
+**Whose event it is in Household and Other** (household admin, 3 Dec). Household and Other are
+everyone's: any agent adds events there freely. But changing, moving or cancelling an event there
+that **another person** added needs that person's OK, the same way as a change in their own
+calendar: the calendar service refuses it ("added by Robin: needs Robin's OK"), and the agent sends
+Robin's agent a `question` through the noticeboard with the whole change; Robin's agent asks Robin
+and makes it if they agree (it may: the event is its own person's).
+- Who added an event is the `X-LOGOS-BY` property, written by the calendar service when it adds
+  one: the person's login for their agent and for their own Calendar screen (editor key), and
+  `household` for the household agent (any agent with no person). Changes and moves keep it; it is
+  never rewritten. An unstamped event moved out of someone's own calendar into Household or Other
+  gets their name (it was theirs).
+- A person's agent may change its own person's events and the household agent's; the household
+  agent only its own (`household`) ones.
+- **Unstamped events are open**: events added before 3 Dec, or on a phone (the phone's calendar
+  app writes no `X-LOGOS-BY`), say nothing of whose they are, so every agent may change them as before.
+- People on the Calendar screen are not stopped: they may change any Household or Other event.
+- `list_events` gives `added_by` (login) and `added_by_name` on Household and Other events that
+  have it; the Calendar screen shows "Added by" in an event's details.
+
 The Calendar screen can change an event's calendar (yours, Household or Other) in its Change form,
 and every event has **Share**: the phone's share sheet with the event's words and an `.ics` file,
 or, where there is no share sheet, the words copied and the `.ics` offered as a download.

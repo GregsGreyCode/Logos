@@ -191,7 +191,7 @@ def fold(line: str) -> str:
 
 def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, location: str = "",
                 notes: str = "", now: Optional[dt.datetime] = None, energy: str = "", who: Optional[List[str]] = None,
-                rrule: str = "", alert: Optional[int] = None, reminder: bool = False) -> str:
+                rrule: str = "", alert: Optional[int] = None, reminder: bool = False, by: str = "") -> str:
     now = now or dt.datetime.now(dt.timezone.utc)
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//calendar service//EN", "BEGIN:VEVENT",
              f"UID:{uid}", f"DTSTAMP:{stamp(now)}"]
@@ -216,6 +216,8 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
         lines += [f"{REMINDER_MARK.upper()}:1", "TRANSP:TRANSPARENT"]      # a reminder is never busy
     if alert is not None:
         lines.append(f"{ALERT_MARK.upper()}:{alert}")
+    if by:
+        lines.append(f"{BY_MARK.upper()}:{by}")             # who added it (3 Dec): never rewritten after
     lines += ["END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
 
@@ -231,6 +233,15 @@ MAX_ALERT = 7 * 24 * 60                 # a week before, at most
 # (REMINDER_LENGTH) marked X-LOGOS-REMINDER, so every phone calendar shows it; Logos sends its alert.
 REMINDER_MARK = "x-logos-reminder"
 REMINDER_LENGTH = dt.timedelta(minutes=15)
+# Who added an event (household admin, 3 Dec): Household and Other are everyone's, so any agent adds there freely,
+# but changing, moving or cancelling an event someone else added there needs their OK, asked through the noticeboard,
+# like a change in their own calendar. X-LOGOS-BY is written when this service adds an event: the person's login for
+# their agent and for their own Calendar screen, HOUSEHOLD_BY for an agent with no person (the household agent).
+# It is kept on every change and move, never rewritten. An event without it (added before 3 Dec, or on a phone) is
+# open to every agent: nothing says whose it is.
+BY_MARK = "x-logos-by"
+HOUSEHOLD_BY = "household"
+OWNED_SHARED = ("household", "other")   # the shared calendars where whose an event is matters
 
 
 def parse_alert(value: Any) -> Optional[int]:
@@ -400,6 +411,7 @@ def _fields(ev) -> Dict[str, Any]:
             "who": [w for w in str(val("x-logos-energy-who", "") or "").lower().replace(" ", "").split(",") if w],
             "alert": alert_of(ev),
             "reminder": REMINDER_MARK in ev.contents,
+            "by": str(val(BY_MARK, "") or "").strip().lower(),
             "yearly": "rrule" in ev.contents and "FREQ=YEARLY" in str(val("rrule", "")).upper()}
 
 
@@ -1101,6 +1113,34 @@ class Service:
             raise Refused(f"'{event_id}' is not an event id. Use the id list_events gives.")
         return key, cal["path"] + urllib.parse.quote(name)
 
+    def _by(self, agent: str) -> str:
+        """What X-LOGOS-BY says for an event this agent (or key) adds: its person, else the household."""
+        return self._me(agent) or HOUSEHOLD_BY
+
+    def _by_name(self, by: str) -> str:
+        if by == HOUSEHOLD_BY:
+            return "the household agent"
+        return str((self.people.get(by) or {}).get("label") or by)
+
+    def _may_change(self, agent: str, key: str, ev: Any) -> None:
+        """Changing, moving or cancelling an event in Household or Other (household admin, 3 Dec): an agent may when
+        it added it, its person did, or no one in particular did. A person's agent may change one the household agent
+        added (the household's, everyone's); the household agent only its own. One another person added needs that
+        person's OK, asked through the noticeboard; their agent may then make it, it being its own person's. An
+        unstamped event (from before 3 Dec, or added on a phone) is open to every agent. The person themselves, on the
+        Calendar screen (their editor key), is never stopped here."""
+        if key not in OWNED_SHARED or self.agents[agent].get("editor"):
+            return
+        by = str(ev.contents[BY_MARK][0].value).strip().lower() if BY_MARK in ev.contents else ""
+        mine = self._by(agent)
+        if not by or by == mine or (by == HOUSEHOLD_BY and mine != HOUSEHOLD_BY):
+            return
+        who = self._by_name(by)
+        title = str(ev.summary.value) if "summary" in ev.contents else "this event"
+        raise Refused(f"'{title}' in {key} was added by {who}: changing, moving or cancelling it needs {who}'s OK "
+                      f"first. Send {who}'s agent a question through the noticeboard with the whole change; their "
+                      "agent asks them and makes it if they agree.")
+
     # tools
 
     def calendars(self, agent: str) -> Dict[str, Any]:
@@ -1139,6 +1179,9 @@ class Service:
                     item["alert"] = ev["alert"]
                 if ev.get("reminder"):
                     item["reminder"] = True
+                if ev.get("by") and key in OWNED_SHARED:
+                    item["added_by"] = ev["by"]                 # whose OK a change needs (see BY_MARK)
+                    item["added_by_name"] = self._by_name(ev["by"])
                 if read_only:
                     item["read_only"] = True        # someone else's: never change it
                 tag, guessed = classify(ev) if key not in NO_ENERGY and not cal.get("extra") else ("", False)
@@ -1219,7 +1262,8 @@ class Service:
         warned = self._warn_quietly(agent, calendar, s, e, s_day, tag, who)
         self._put(cal["path"] + urllib.parse.quote(name),
                   build_event(uid, title[:MAX_TEXT], s, e, s_day, str(location or "")[:MAX_TEXT],
-                              str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule, alert_min, reminder))
+                              str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule, alert_min, reminder,
+                              self._by(agent)))
         self.log(f"{agent} add_event {calendar}/{name}" + (" (repeating)" if rule else "") + (" (reminder)" if reminder else ""))
         out: Dict[str, Any] = {"added": {"id": f"{calendar}/{name}", "calendar": calendar, "title": title,
                                          "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if s_day else e, tz),
@@ -1294,6 +1338,9 @@ class Service:
         if dest is not None:
             self._not_birthdays(calendar)
         cal, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
+        self._may_change(agent, key, ev)
+        if dest is not None and key == "personal" and BY_MARK not in ev.contents and self._me(agent):
+            ev.add(BY_MARK).value = self._me(agent)   # from its person's own calendar, unstamped (a phone's): theirs
         tz = self.tz(agent)
         series = "rrule" in ev.contents or "rdate" in ev.contents
         is_reminder = REMINDER_MARK in ev.contents
@@ -1433,6 +1480,7 @@ class Service:
         """A repeating event goes as a whole series, and only with the person's own key (Mira, 2 Dec)."""
         key, path = self._target(agent, event_id)
         _, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
+        self._may_change(agent, key, ev)
         title = str(ev.summary.value) if "summary" in ev.contents else ""
         try:
             self.dav.delete(path, etag)
@@ -2238,7 +2286,8 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_events",
      "description": ("Events between two dates (repeating events included), with their ids. Where you may only "
-                     "see busy times, you get when someone is busy, never what or where."),
+                     "see busy times, you get when someone is busy, never what or where. A household or other "
+                     "event's added_by says who added it: one another person added needs their OK to change."),
      "inputSchema": {"type": "object", "properties": {
          "start": {"type": "string", "description": "First day or time, e.g. '2026-11-21'."},
          "end": {"type": "string", "description": "Last day (included) or end time. Default: the start day."}},
