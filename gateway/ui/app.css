@@ -3768,6 +3768,8 @@ button.run-row { cursor: pointer; }
 
 /* Settings search, every row deep (settings-search.js): a result is the row's title and where it is. */
 .set-hits[hidden] { display: none; }
+.set-hits-title { margin: 0 0 4px; padding: 0 12px; font: 600 var(--t-sm) var(--font-body); color: var(--muted); }
+[data-look="hud"] .set-hits-title { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; }
 .set-hits-list { display: flex; flex-direction: column; gap: 2px; }
 .set-hit { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 12px; border-radius: var(--r-ctl);
   color: var(--ink); text-decoration: none; }

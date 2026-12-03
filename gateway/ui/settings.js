@@ -1487,7 +1487,7 @@ function index(state, id, extra = {}) {
 function hitsGroup() {
   const list = h('div', { class: 'set-hits-list' });
   const sec = h('section', { class: 'set-group set-hits', 'aria-label': 'In the pages', hidden: true },
-    h('h2', { class: 'set-group-title' }, 'In the pages'), list);
+    h('h2', { class: 'set-hits-title' }, 'In the pages'), list);
   sec.list = list;
   return sec;
 }
