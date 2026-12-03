@@ -247,12 +247,6 @@ section:has(> .look-mode.single) { display: none; }
 .vp-status { padding: 4px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
 .vp-status .st-row > .st-main { flex-wrap: nowrap; gap: 14px; }
 .vp-status .vp-state .st-title { font-size: 1.1rem; }
-.vp-ring { --p: 0; position: relative; flex: none; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
-  background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line) 0); }
-.vp-ring::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--surface); }
-.vp-ring.done { background: var(--ok); }
-.vp-ring-text { position: relative; font-weight: 700; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-.vp-ring.done .vp-ring-text { font-size: 1.3rem; color: var(--ok); }
 .vp-privacy .st-keep { font-style: normal; color: var(--muted); opacity: 1; }
 .vp-how-h { margin: 12px 0 4px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .vp-how-text .vp-how-h { margin: 6px 0 0; font-size: 1rem; }
@@ -263,3 +257,10 @@ section:has(> .look-mode.single) { display: none; }
   .vp-status .vp-state > .st-main > .st-text { flex: 1 1 0; }
   .vp-status .vp-state > .st-main > .st-control { flex: 0 0 calc(100% - 70px); margin-left: 70px; justify-content: flex-start; }
 }
+/* The learning card's facts: the server's counts beside its targets (no blended score). */
+.vp-facts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: 0.85rem; color: var(--muted); }
+.vp-facts li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.vp-facts .vp-fact-label { color: var(--ink); font-weight: 600; }
+.vp-facts .vp-fact-mark { width: 1em; text-align: center; }
+.vp-facts li.done .vp-fact-mark { color: var(--ok); }
+.vp-facts .vp-fact-have { font-variant-numeric: tabular-nums; }

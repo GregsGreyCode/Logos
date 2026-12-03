@@ -84,12 +84,12 @@ await record(page);
 const now = await page.locator('.vp-status').textContent();
 ok(/Learning your voice/.test(now) && /23 recordings from the speaker/.test(now) && /19 of the last 20 times/.test(now) && /switches on at 99%/.test(now),
   `it says in plain words that it is still learning, and how far along (${now})`);
-ok(/^\d+%$/.test(await page.locator('.vp-status .vp-ring-text').textContent()), 'with a ring of how far along it is');
+ok(/Recordings\s*\d+ of \d+/.test(await page.locator('.vp-status .vp-facts').textContent()), 'with the counts it needs to switch on, not a made-up score');
 ok(/nothing private is said out loud/.test(now), 'and what that means meanwhile');
 const det = await page.locator('.voiceprint-details').textContent();
 ok(/0\.81 to 0\.93/.test(det) && /120 other voices/.test(det) && /0\.56/.test(det) && /0\.52/.test(det) && /on 3 different days/.test(det) && /27 more commands/.test(det),
   `the numbers are under Quality's ⓘ (${det})`);
-ok(/Clear: your samples score 0\.81–0\.93; it needs 0\.56/.test(await page.locator('.vp-quality').textContent()), 'its quality, in a line');
+ok(/^Quality.*Your samples score 0\.81–0\.93; it needs 0\.56/.test(await page.locator('.vp-quality').textContent()), 'its quality, in a line');
 ok(/10\.4 s of speech, clean/.test(await page.locator('.settings-body').textContent()), 'and the recording\'s');
 ok(await page.locator('section[aria-label="Test it"]').isVisible(), 'now it can be tested');
 await page.screenshot({ path: `${OUT}/your-voice-phone.png`, fullPage: true });

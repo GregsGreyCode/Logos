@@ -67,9 +67,11 @@ for (const size of ['phone', 'desktop']) {
 
   ({ ctx, page, errs } = await open(size, 'learning'));
   c = await card(page).textContent();
-  const ring = card(page).locator('.vp-ring');
+  const facts = card(page).locator('.vp-facts');
   ok(/Learning your voice/.test(c) && /nothing private is said out loud/.test(c), `${size}: learning, and what that means meanwhile, in view`);
-  ok((await ring.getAttribute('aria-label')) === '50% of the way to recognising you' && (await ring.textContent()) === '50%', `${size}: a ring of how far along it is (${await ring.getAttribute('aria-label')})`);
+  const ft = (await facts.textContent()) || '';
+  ok(await facts.count() === 1 && /Recordings\s*\d+ of \d+/.test(ft) && /Different days\s*\d+ of \d+/.test(ft) && /Recognised/.test(ft) && /needs \d+% of the last \d+/.test(ft)
+    && !/\d+% of the way/.test(c) && await card(page).locator('.vp-ring').count() === 0, `${size}: the server's counts beside its targets, no blended score (${ft.replace(/\s+/g, ' ').slice(0, 140)})`);
   ok(await card(page).getByRole('button', { name: 'What it heard' }).isVisible(), `${size}: the next thing to do: what it heard`);
   await page.route('**/api/v2/voiceprint/heard', (r) => r.fulfill({ json: { heard: [] } }));
   await card(page).getByRole('button', { name: 'What it heard' }).click(); await page.waitForTimeout(500);
@@ -79,7 +81,7 @@ for (const size of ['phone', 'desktop']) {
 
   ({ ctx, page, errs } = await open(size, 'active'));
   c = await card(page).textContent();
-  ok(/Recognising you/.test(c) && /50 of the last 50/.test(c) && await card(page).locator('.vp-ring.done').count() === 1 && await card(page).locator('.vp-next').count() === 0,
+  ok(/Recognising you/.test(c) && /50 of the last 50/.test(c) && await card(page).locator('.vp-facts').count() === 0 && await card(page).locator('.vp-next').count() === 0,
     `${size}: recognising you, a full ring, nothing to do (${c.slice(0, 80)})`);
   ok(errs.length === 0, `${size} recognising: no page errors ${errs.join('|')}`);
   await ctx.close();
@@ -125,7 +127,7 @@ for (const size of ['phone', 'desktop']) {
   await page.screenshot({ path: `${OUT}/voice-page-household-phone.png`, fullPage: true });
   await tab(page, 'Voice print').click(); await page.waitForTimeout(300);
   const n = await words(page);
-  ok(n < 170, `phone: little text in view (${n} words)`);
+  ok(n < 190, `phone: little text in view (${n} words; the learning card's counts add ~25, was about 341 before the redesign)`);
   ok(await fits(page), 'phone: nothing wider than the screen');
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
   await page.screenshot({ path: `${OUT}/voice-page-phone.png`, fullPage: true });

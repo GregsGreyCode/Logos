@@ -17,20 +17,27 @@ import { voiceLearn } from './voice-learn.js';
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = (at) => (at ? new Date(at * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '');
 
-// How far a learning print is from switching on, 0..100: enough recordings, on enough days, and right often enough
-// over enough of them (gateway/voiceprint.py progress(); the server decides, this only draws it).
-export function progressOf(pr, rules, active) {
-  if (active) return 100;
-  const f = (a, b) => (b ? Math.max(0, Math.min(1, a / b)) : 1);
-  const right = pr.window ? f(pr.window, rules.window) * f(pr.hits / pr.window, rules.rate) : 0;
-  return Math.min(99, Math.round((100 * (f(pr.labelled, rules.samples) + f(pr.days, rules.days) + right)) / 3));
+// Where a learning print stands against each rule it must meet to switch on (gateway/voiceprint.py progress()):
+// the server's own counts beside its own targets, never a blended score (Greg, 3 Dec: facts, not made-up metrics).
+export function progressFacts(pr, rules) {
+  const rate = pr.window ? Math.round((100 * pr.hits) / pr.window) : null;
+  return [
+    { label: 'Recordings', have: `${pr.labelled || 0} of ${rules.samples}`, done: (pr.labelled || 0) >= rules.samples },
+    { label: 'Different days', have: `${pr.days || 0} of ${rules.days}`, done: (pr.days || 0) >= rules.days },
+    { label: 'Recognised', have: pr.window ? `${pr.hits} of the last ${pr.window} (${rate}%)` : 'not tested yet',
+      need: `needs ${Math.round(rules.rate * 100)}% of the last ${rules.window}`,
+      done: pr.window >= rules.window && pr.hits / pr.window >= rules.rate },
+  ];
 }
 
-function ring(pct, mark = '') {
-  return h('div', { class: `vp-ring${pct >= 100 ? ' done' : ''}`, style: `--p:${pct}`, role: 'img',
-    'aria-label': pct >= 100 ? 'Recognising you' : `${pct}% of the way to recognising you` },
-  h('span', { class: 'vp-ring-text', 'aria-hidden': 'true' }, mark || `${pct}%`));
+function factsList(pr, rules) {
+  return h('ul', { class: 'vp-facts', 'aria-label': 'What it needs to switch on' },
+    ...progressFacts(pr, rules).map((f) => h('li', { class: f.done ? 'done' : '' },
+      h('span', { class: 'vp-fact-mark', 'aria-hidden': 'true' }, f.done ? '✓' : '·'),
+      h('span', { class: 'vp-fact-label' }, f.label), ' ',
+      h('span', { class: 'vp-fact-have' }, f.have), f.need ? h('span', { class: 'vp-fact-need' }, ` · ${f.need}`) : '')));
 }
+
 
 export function yourVoice(body) {
   let alive = true, mode = 'enrol', add = false, rulesOf = { rate: 0.99, window: 50, samples: 50, days: 3 }, on = true;
@@ -146,7 +153,6 @@ export function yourVoice(body) {
     if (!s) {
       const row = setRow({ title: 'Not set up', short: 'Record about 25 seconds of reading so the speaker knows you.', cls: 'vp-state voiceprint-state vp-none',
         control: button('Record your voice print', () => { parts.select('print'); showRec(); rec.mic.focus(); recForm.scrollIntoView({ block: 'nearest' }); }, { cls: 'vp-next' }) });
-      row.querySelector('.st-main').prepend(ring(0, '—'));
       rows.push(row);
     } else {
       const pr = s.progress || { labelled: 0, window: 0, hits: 0, held: 0, missing: [] };
@@ -164,7 +170,7 @@ export function yourVoice(body) {
             ...(pr.missing && pr.missing.length ? [`Still needed: ${pr.missing.join('; ')}.`] : []),
             'Every time you call your own agent by its name it learns a little more, from different distances and days. It tells you when it switches on.'],
           control: button('What it heard', () => { parts.select('learning'); heard(); speakerBox.scrollIntoView({ block: 'nearest' }); }, { cls: 'vp-next' }) });
-      row.querySelector('.st-main').prepend(ring(progressOf(pr, rulesOf, active), active ? '✓' : ''));
+      if (!active) row.querySelector('.st-main').append(factsList(pr, rulesOf));
       rows.push(row);
     }
     if (!on) rows.push(setRow({ title: 'Not on yet', short: 'Speech to text for the house speaker is not switched on here.', cls: 'vp-off' }));
@@ -185,9 +191,7 @@ export function yourVoice(body) {
     const pr = s.progress || { labelled: 0, days: 0, window: 0, hits: 0, held: 0, missing: [] };
     const active = s.state === 'active';
     const rules = rulesOf;
-    // Its quality: how far your own recordings score above what it needs; the numbers behind ⓘ.
-    const margin = s.own ? s.own[0] - s.threshold : null;
-    const word = margin == null ? 'Not tested yet' : margin >= 0.2 ? 'Clear' : margin >= 0.08 ? 'Good' : 'Weak';
+    // Its scores: your own recordings' range beside what it needs (no made-up grade).
     const own = s.own ? `Your own samples score ${s.own[0].toFixed(2)} to ${s.own[1].toFixed(2)}.` : '';
     const others = s.others ? ` ${s.others} other voices score at most ${Number(s.others_top).toFixed(2)}.` : '';
     const speakerNeeds = s.speaker_threshold != null ? ` At the speaker it needs ${Number(s.speaker_threshold).toFixed(2)}.` : '';
@@ -199,7 +203,7 @@ export function yourVoice(body) {
         + `${pr.missing && pr.missing.length ? ` Still needed: ${pr.missing.join('; ')}.` : ''}`),
       h('p', {}, `${own}${others} It needs ${s.threshold.toFixed(2)} for a recording here${s.tested_others ? ` (raised by ${s.tested_others} other voice${s.tested_others === 1 ? '' : 's'} you let it hear)` : ''}.${speakerNeeds}`));
     printBox.replaceChildren(
-      setRow({ title: 'Quality', cls: 'vp-quality', short: s.own ? `${word}: your samples score ${s.own[0].toFixed(2)}–${s.own[1].toFixed(2)}; it needs ${s.threshold.toFixed(2)}` : word,
+      setRow({ title: 'Quality', cls: 'vp-quality', short: s.own ? `Your samples score ${s.own[0].toFixed(2)}–${s.own[1].toFixed(2)}; it needs ${s.threshold.toFixed(2)}` : 'Not tested yet',
         more: details }),
       setRow({ title: 'Voice print', cls: 'vp-made', short: `${plural(s.samples, 'sample')}${s.since ? ` · ${active ? 'recognising' : 'learning'} since ${day(s.since)}` : ''}` }),
       recordRow,
