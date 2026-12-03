@@ -76,7 +76,8 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['na
   await ctx.close();
 }
 
-// Desktop: the arrows stay put.
+// Desktop: ‹ stays put; › follows the month's name, hugging it as on a phone (Greg, 3 Dec: on the Fold they were far
+// apart; Béré's 30 Nov fixed width gave way to it).
 for (const [w, hgt] of [[1280, 800], [1440, 900]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt } });
   const page = await ctx.newPage();
@@ -84,9 +85,10 @@ for (const [w, hgt] of [[1280, 800], [1440, 900]]) {
   for (const m of ['2028-05-01', '2027-09-01', '2027-10-01', '2026-07-01', '2026-02-01']) {
     await page.goto(`${BASE}/#/calendar/month/${m}`); await page.waitForTimeout(700);
     const [p, n] = [await page.locator('.cal-nav .cal-step').first().boundingBox(), await page.locator('.cal-nav .cal-step').last().boundingBox()];
-    xs.push([Math.round(p.x), Math.round(n.x), (await page.locator('.cal-title').innerText()).trim()]);
+    const t = await page.locator('.cal-title').boundingBox();
+    xs.push([Math.round(p.x), Math.round(n.x), (await page.locator('.cal-title').innerText()).trim(), Math.round(n.x - (t.x + t.width))]);
   }
-  ok(new Set(xs.map(([a]) => a)).size === 1 && new Set(xs.map(([, b]) => b)).size === 1, `${w}: ‹ and › stay put from month to month (${JSON.stringify(xs)})`);
+  ok(new Set(xs.map(([a]) => a)).size === 1 && xs.every(([, , , gap]) => gap >= 0 && gap < 10), `${w}: ‹ stays put from month to month, › hugs the name (${JSON.stringify(xs)})`);
   await ctx.close();
 }
 await browser.close();

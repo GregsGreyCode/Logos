@@ -18,12 +18,13 @@ const box = (page, sel) => page.locator(sel).first().boundingBox();
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await page.goto(BASE + '#/calendar/month'); await page.waitForTimeout(1500);
+  // (Greg, 3 Dec: the key at the top at every width, as on a desktop; calendar_consistent)
   const [g, k] = [await box(page, '.cal-month'), await box(page, '.cal-legend')];
-  ok(g && k && k.y >= g.y + g.height - 1, `phone: grid, then the key (${Math.round(g.y + g.height)} ≤ ${Math.round(k.y)})`);
+  ok(g && k && k.y + k.height <= g.y + 1, `phone: the key, then the grid (${Math.round(k.y + k.height)} ≤ ${Math.round(g.y)})`);
   await page.screenshot({ path: `${OUT}/calendar-fast-phone-key.png`, fullPage: true });
   await page.locator('.cal-views button', { hasText: 'List' }).tap(); await page.waitForTimeout(600);
   const [d, k2] = [await box(page, '.cal-agenda'), await box(page, '.cal-legend')];
-  ok(d && k2 && k2.y >= d.y + d.height - 1, 'phone List: the key under the list');
+  ok(d && k2 && k2.y + k2.height <= d.y + 1, 'phone List: the key over the list');
   await page.locator('.cal-chip', { hasText: 'Household' }).tap(); await page.waitForTimeout(150);
   ok((await page.locator('.cal-chip', { hasText: 'Household' }).getAttribute('aria-pressed')) === 'false', 'the key still switches a calendar off');
   await page.locator('.cal-chip', { hasText: 'Household' }).tap();

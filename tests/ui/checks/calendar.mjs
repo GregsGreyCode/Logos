@@ -190,7 +190,8 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   ok(await link.isVisible() && (await link.innerText()).trim() === 'Calendar', 'Calendar in the side menu');
   await link.click(); await page.waitForTimeout(1200);
   ok((await link.getAttribute('aria-current')) === 'page', 'and lit while open');
-  ok(await page.locator('.page-band h1', { hasText: 'Calendar' }).isVisible(), 'its title in the band');
+  // (Greg, 3 Dec: the side menu names the screen, so the band starts with the month; "Calendar" for a screen reader)
+  ok(await page.locator('.page-band h1', { hasText: 'Calendar' }).count() === 1 && await page.locator('.page-band .cal-title').isVisible(), 'the band names it for a screen reader, the month shown');
   const grid = await page.locator('.cal-month').boundingBox(), band = await page.locator('.cal-body').boundingBox();
   ok(grid && band && grid.width >= band.width - 2 && await page.locator('.cal-side').count() === 0, `the month has the whole width, nothing beside it (${grid && Math.round(grid.width)} of ${band && Math.round(band.width)})`);
   ok(await page.locator('.cal-day.today .cal-pill').count() >= 2, 'a desktop month shows the events by name');

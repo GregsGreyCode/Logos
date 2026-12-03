@@ -61,8 +61,9 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
     await page.goto(`${BASE}/#/calendar/list/${today}`); await page.waitForTimeout(900);
     const span = page.locator('.cal-span');
     ok(await span.isVisible() && (await span.locator('[aria-checked="true"]').innerText()).trim() === '4 weeks', `${w}: the span is there, 4 weeks unless chosen`);
-    const nb = await page.locator('.cal-nav').boundingBox(), sb = await span.boundingBox();
-    ok(sb.x >= nb.x + nb.width - 1 && Math.abs((sb.y + sb.height / 2) - (nb.y + nb.height / 2)) < 6, `${w}: beside the range, on its line`);
+    // (Greg, 3 Dec: one design at every width) first over the days, under the calendars, at their left edge
+    const kb = await page.locator('.cal-keyrow').boundingBox(), sb = await span.boundingBox(), ab = await page.locator('.cal-agenda').boundingBox();
+    ok(sb.y >= kb.y + kb.height - 1 && sb.y + sb.height <= ab.y + 1 && Math.abs(sb.x - ab.x) < 2, `${w}: first over the days, under the calendars`);
     const t4 = await page.locator('.cal-title').textContent(), n4 = await page.locator('.cal-agenda > .cal-col').last().getAttribute('data-day');
     const asked = []; page.on('request', (r) => { if (r.url().includes('/api/v2/calendar?')) asked.push(new URL(r.url()).search); });
     await span.locator('[data-span="3m"]').click(); await page.waitForTimeout(800);
@@ -94,7 +95,7 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
   await ctx.close();
 }
 
-// Phone: one column; the span on its own row under Month · List, inside the screen.
+// Phone: one column; the span on its own row over the days (under Month · List and the calendars), inside the screen.
 {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
   const saved = {}; await withPrefs(ctx, saved);
@@ -105,8 +106,9 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
   ok(c.length >= 3 && new Set(c.map((k) => k.x)).size === 1, `phone: one column (${c.length} days)`);
   const fit = await page.evaluate(() => { const s = document.querySelector('.cal-span'), v = document.querySelector('.cal-views');
     const r = s.getBoundingClientRect(), t = v.getBoundingClientRect();
-    return { inside: r.left >= 0 && r.right <= innerWidth, below: r.top >= t.bottom - 1, buttons: [...s.children].every((b) => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().height >= 30) }; });
-  ok(fit.inside && fit.below && fit.buttons, `phone: the span fits, under Month · List, no word cut (${JSON.stringify(fit)})`);
+    const k = document.querySelector('.cal-keyrow').getBoundingClientRect(), a = document.querySelector('.cal-agenda').getBoundingClientRect();
+    return { inside: r.left >= 0 && r.right <= innerWidth, below: r.top >= t.bottom - 1 && r.top >= k.bottom - 1 && r.bottom <= a.top + 1, buttons: [...s.children].every((b) => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().height >= 30) }; });
+  ok(fit.inside && fit.below && fit.buttons, `phone: the span fits, over the days, no word cut (${JSON.stringify(fit)})`);
   await page.locator('.cal-span [data-span="3m"]').tap(); await page.waitForTimeout(700);
   ok(/–/.test(await page.locator('.cal-title').textContent()) && saved.calendar_list === '3m', `phone: 3 months chosen (${await page.locator('.cal-title').textContent()})`);
   ok(await page.$eval('.cal-title-text', (t) => t.scrollWidth <= t.clientWidth + 1), `phone: the 3 months' range is not cut short`);

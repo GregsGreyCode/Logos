@@ -18,14 +18,13 @@
 .cal-nav { gap: 2px; }
 .cal-nav .cal-title { margin: 0 2px; }
 .cal-nav .cal-title-btn { margin-left: 0; }
-/* The month's name keeps one width, so ‹ and › never move as you step through the months (Béré, 30 Nov):
-   "September 2026" is the widest; a shorter one sits in the middle of the same space. */
-@media (min-width: 600px) {
-  .cal-nav .cal-title { flex: none; min-width: 11.5em; text-align: center; }
-  .cal-nav .cal-title-btn { justify-content: center; width: 100%; }
-}
-/* Today shows only once you have stepped away from today: greyed out it read as broken (Greg, 29 Nov). Its place is kept so the arrows stay put. */
-.cal-today:disabled { visibility: hidden; }
+/* The arrows hug the month's name at every width, as on a phone (Greg, 3 Dec: on the Fold they were far apart); ‹ stays
+   put, › follows the name. */
+.cal-nav .cal-title { flex: 0 1 auto; margin: 0; text-align: left; }
+.cal-nav .cal-title-btn { padding: 2px 4px; white-space: nowrap; gap: 2px; }
+.cal-nav .cal-title-text { overflow: hidden; text-overflow: ellipsis; }
+/* Today shows only once you have stepped away from today: greyed out it read as broken (Greg, 29 Nov). */
+.cal-today:disabled { display: none; }
 /* Go to a date (Greg, 30 Nov): under the month's name, centred on it, on the screen. */
 .cal-jump.card { position: fixed; z-index: 40; width: 280px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 10px;
   display: flex; flex-direction: column; gap: 8px; margin: 0; background: var(--raised); border: 1px solid var(--line);
@@ -43,30 +42,40 @@
 .cal-jump-foot { display: flex; justify-content: center; align-self: stretch; }
 .cal-jump-foot .btn { margin: 0; }
 .cal-views button { min-height: 30px; }
-/* The list's span beside its range (Greg, 2 Dec): 2 weeks · 4 weeks · 3 months. */
+/* The list's span over its days (Greg, 2 Dec; first in the list at every width, 3 Dec): 2 weeks · 4 weeks · 3 months. */
 .cal-span[hidden] { display: none; }
+.cal-span { align-self: flex-start; }
 .cal-span button { min-height: 30px; white-space: nowrap; }
 .cal-span button[aria-checked="true"] { background: var(--surface); color: var(--ink); }
-@media (min-width: 600px) { .cal-band > .cal-span { flex: none; } }
-.cal-legend { display: flex; flex-wrap: wrap; gap: 8px; }
-/* Wider than a phone (Béré, 1 Dec): one top row, "Calendar  ‹ December 2026 ›  [the calendars]  Today · Month… · Add";
-   the calendars come on it only when the row still fits on one line (calendar.js placeKey), else on the row under it,
-   above the calendar. A narrow window lets the tools go under the month inside the band. */
+.cal-list-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* One design at every width (Greg, 3 Dec): the header row (‹ December 2026 ›, Today once you have stepped away, then
+   Month · List and Add at its end); under it the calendars, one row that scrolls sideways, faded at an edge with more
+   beyond it (calendar.js), Colours last; then what was said and the drafts; then the month or the list. */
 .cal-bar[hidden], .cal-keyrow[hidden] { display: none; }
+.cal-keyrow { min-width: 0; }
+.cal-legend { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.cal-legend::-webkit-scrollbar { display: none; }
+.cal-legend > .cal-chip { flex: none; white-space: nowrap; }
+.cal-legend.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
+.cal-legend.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px); mask-image: linear-gradient(90deg, transparent, #000 48px); }
+.cal-legend.more-left.more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
 @media (min-width: 600px) {
-  .page > header.page-band.cal-band { justify-content: flex-start; flex-wrap: wrap; gap: 8px 20px; padding-top: 12px; padding-bottom: 12px; }
-  .page > header.page-band.cal-band.with-key { flex-wrap: nowrap; }
-  .cal-band > h1, .cal-band > .cal-nav, .cal-band > .cal-tools, .cal-band > .cal-legend { flex: none; }
-  .cal-band > .cal-tools { margin-left: auto; }
+  .page > header.page-band.cal-band { justify-content: flex-start; flex-wrap: wrap; gap: 8px 12px; padding-top: 12px; padding-bottom: 12px; }
+  .cal-band > .cal-nav { flex: 0 1 auto; }
+  .cal-band > .cal-tools { flex: none; margin-left: auto; }
   .cal-band .cal-title { font-size: 22px; }
-  .cal-band > .cal-legend { flex-wrap: nowrap; }
-  .cal-keyrow > .cal-legend { flex-wrap: wrap; }
-  .cal-keyrow:has(> .cal-span:not([hidden])) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  .cal-keyrow > .cal-span { flex: none; }
 }
-/* The key sits under the calendar (Greg, 27 Nov): under the month grid. */
+/* Beside the rail (600–1099 px) a little smaller, so the row stays one line from 720 px; narrower, Month · List and Add
+   go under the month inside the band, at its end. */
+@media (min-width: 600px) and (max-width: 1099px) {
+  .cal-band .cal-title { font-size: 20px; }
+  .cal-band .cal-tools { gap: 6px; }
+  .cal-band .cal-views button { padding: 0 10px; }
+  .cal-band .cal-add { padding: 0 12px 0 8px; gap: 4px; }
+}
 .cal-month-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-/* List: the words in a readable column; on a wide screen the month beside them, the key under it (28 Nov). */
+/* List: the words in a readable column; on a wide screen the month beside them (28 Nov). */
 .cal-split { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cal-aside { display: contents; }
 .cal-aside-month { display: none; }
@@ -91,7 +100,7 @@
 @media (min-width: 1100px) {
   /* The month fills the screen's height: six weeks between the bar and the key. */
   .cal-month { grid-template-rows: auto; grid-auto-rows: minmax(max(72px, calc((100dvh - 290px) / 6)), auto); }
-  .page.calendar:has(> .cal-keyrow:not([hidden])) .cal-month { grid-auto-rows: minmax(max(72px, calc((100dvh - 340px) / 6)), auto); }
+  .page.calendar:has(> .cal-keyrow:not([hidden])) .cal-month { grid-auto-rows: minmax(max(72px, calc((100dvh - 330px) / 6)), auto); }
   .cal-day { min-height: 0; }
   .cal-title { white-space: nowrap; }
 }
@@ -127,7 +136,7 @@
 .cal-pill { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: break-word; font-size: 12px; line-height: 16px; padding-block: 1px;
   padding: 0 6px; border-radius: 5px; border-left: 3px solid var(--cal); background: color-mix(in srgb, var(--cal) 12%, transparent); }
 .cal-pill.all-day { background: color-mix(in srgb, var(--cal) 26%, transparent); }
-.cal-pill .cal-ev-time { color: var(--muted); }
+.cal-pill .cal-ev-time { color: var(--muted); font-size: .9em; font-variant-numeric: tabular-nums; }
 /* An event over several days: one bar per week row, in the day it starts that week and as wide as its --n days there
    (each day is its content, its padding either side and a 1 px line), over the days after it, which keep its lane
    free with a gap. Rounded only where it really starts and ends; its title once, cut short with "…". */
@@ -146,6 +155,22 @@
 .cal-more { font-size: 12px; color: var(--muted); padding-left: 6px; }
 .cal-dots { display: none; gap: 3px; justify-content: center; }
 .cal-dots .dot { width: 6px; height: 6px; }
+/* The month's days scale with its width, the same parts at every size (Greg, 3 Dec). A day narrower than 110 px (the
+   month narrower than 770): the title only (calendar.js pillOf). Narrower than 90 px (630), as on a phone: smaller
+   words, so a title still says what is on (Béré, 28 Nov: dots alone did not; 30 Nov: "Anniv…" said nothing), up to
+   three then "+2 more", each over two lines before the "…", breaking between words where it can. */
+.cal-month { container: calmonth / inline-size; }
+@container calmonth (max-width: 769.9px) { .cal-pill .cal-ev-time { display: none; } }
+@container calmonth (max-width: 629.9px) {
+  .cal-day { --cal-pad: 2px; min-height: 58px; align-items: stretch; padding: 3px var(--cal-pad); gap: 2px; }
+  .cal-num { font-size: 13px; line-height: 20px; align-self: center; }
+  .cal-pill { -webkit-line-clamp: 2; font-size: 10px; line-height: 13px; padding: 0 3px; border-radius: 3px; border-left-width: 2px; overflow-wrap: break-word; hyphens: auto; }
+  .cal-pill.span, .cal-pill.gap, .cal-pill.lane { height: 14px; padding-block: 0; }
+  .cal-pill.span.starts { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
+  .cal-pill.span.ends { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
+  .cal-more { font-size: 10px; padding-left: 2px; line-height: 12px; }
+  .cal-dow { padding: 4px 0; text-align: center; font-size: 11px; }
+}
 
 /* An event (a day's card, the list): every word shows (Greg, 27 Nov: "most of the
    explanations are cut off"). Its time, its colour, then its title over whose it is; titles wrap, never "…". */
@@ -262,9 +287,9 @@
 /* Phone: a compact month (dots instead of titles), the picked day under it; the week as a list of days. */
 @media (max-width: 599px) {
   .page.calendar { padding: 12px 16px 24px; gap: 12px; }
-  /* The bar in two short rows (Greg, 28 Nov: "not super clear and you have to scroll more than necessary"):
-     ‹ November 2026 › and Today; then Month · List. Add is a round button over the screen's corner. */
-  .page.calendar { gap: 8px; padding-top: 8px; padding-bottom: 88px; }   /* (room under the last event for the round Add) */
+  /* The header row (Greg, 28 Nov; 3 Dec): ‹ November 2026 › is in the top bar, so the row is Today (once you have
+     stepped away), Month · List and a compact Add. */
+  .page.calendar { gap: 8px; padding-top: 8px; }
   .cal-bar { justify-content: flex-start; gap: 6px; }
   .cal-nav { order: 1; flex: 1 1 0; justify-content: flex-start; }
   .cal-tools { display: contents; }
@@ -275,26 +300,11 @@
   .cal-tools .cal-today { order: 2; flex: none; min-height: 36px; }
   .cal-views { order: 3; flex: 1 1 100%; }
   .cal-views button { flex: 1 1 0; justify-content: center; padding: 0 6px; min-height: 32px; }
-  .cal-tools .btn.small.cal-add { position: fixed; z-index: 15; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
-    width: 56px; height: 56px; min-height: 56px; padding: 0; margin: 0; border-radius: 50%; justify-content: center; gap: 0; font-size: 0;
-    box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
-  .cal-tools .btn.small.cal-add .icon { width: 26px; height: 26px; }
-  .cal-legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  /* Add, compact, at the end of the row (Greg, 3 Dec: the round one over the corner hid "+1 more"). */
+  .cal-tools .btn.small.cal-add { order: 4; flex: none; min-height: 32px; padding: 0 12px 0 8px; gap: 4px; }
+  .cal-legend { margin: 0 -16px; padding: 0 16px; }
   .cal-views button { min-width: 0; }
   .cal-chip { flex: none; min-height: 32px; }
-  /* A phone's month shows the events by name too (Béré, 28 Nov: dots alone did not say what was on): up to three,
-     then "+2". Each title runs over two lines before the "…" (Béré, 30 Nov: "Anniv…" said nothing), breaking between
-     words where it can. */
-  .cal-day { --cal-pad: 2px; min-height: 58px; align-items: stretch; padding: 3px var(--cal-pad); gap: 2px; }
-  .cal-num { font-size: 13px; line-height: 20px; }
-  .cal-num { align-self: center; }
-  .cal-pill { -webkit-line-clamp: 2; font-size: 10px; line-height: 13px; padding: 0 3px; border-radius: 3px; border-left-width: 2px; overflow-wrap: break-word; hyphens: auto; }
-  .cal-pill .cal-ev-time { display: none; }
-  .cal-pill.span, .cal-pill.gap, .cal-pill.lane { height: 14px; padding-block: 0; }
-  .cal-pill.span.starts { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
-  .cal-pill.span.ends { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
-  .cal-more { font-size: 10px; padding-left: 2px; line-height: 12px; }
-  .cal-dow { padding: 4px 0; text-align: center; font-size: 11px; }
   /* A day's sheet on a phone: the time over the words, so they have the whole width. */
   .cal-event.full { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
   .cal-event.full .dot { order: 1; margin-top: .45em; }
@@ -313,11 +323,9 @@
   .cal-nav-up .cal-bar { flex-wrap: nowrap; }
   .cal-nav-up .cal-views { order: 1; flex: 1 1 auto; min-width: 0; }
   .cal-nav-up .cal-tools .cal-today { order: 2; }
-  .cal-nav-up .cal-tools .cal-today:disabled { display: none; }
-  /* The list's span: a row of its own under Month · List, the three the same width. */
-  .cal-nav-up .cal-bar:has(> .cal-span:not([hidden])) { flex-wrap: wrap; }
-  .cal-bar > .cal-span { order: 4; flex: 1 1 100%; }
-  .cal-bar > .cal-span button { flex: 1 1 0; justify-content: center; padding: 0 6px; min-height: 32px; min-width: 0; }
+  /* The list's span: the three the same width. */
+  .cal-span { align-self: stretch; }
+  .cal-span button { flex: 1 1 0; justify-content: center; padding: 0 6px; min-height: 32px; min-width: 0; }
 }
 @media (max-width: 359px) { .topbar > .cal-nav .cal-title { font-size: 16px; } }
 
@@ -351,7 +359,7 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 
 /* Draft events (C6): above the calendar, one card each, Add and Discard; what was added on its own and the trusted
    senders fold away under them. */
-.cal-drafts { display: grid; gap: .5rem; margin: 0 0 .75rem; }
+.cal-drafts { display: grid; gap: .5rem; margin: 0; }
 .cal-drafts > .label { margin: 0; }
 .cal-draft { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
   padding: .6rem .75rem; border-left: 3px dashed var(--accent, currentColor); }
@@ -371,8 +379,6 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .en-strip.full .en-strip-fill { opacity: 1; }
 .en-strip.over { background: color-mix(in srgb, var(--en-over) 25%, transparent); }
 .en-strip.over .en-strip-fill { background: var(--en-over); opacity: 1; }
-.en-strip-words { position: absolute; right: 4px; bottom: 6px; font: 600 10px/12px var(--font-body); color: var(--muted); }
-.en-strip.over .en-strip-words { color: var(--warn-ink); }
 .cal-day.rest, .cal-col.rest {
   background-image: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--ok) 16%, transparent) 7px 10px); }
 .en-week-line { margin: 0 0 6px; font-size: var(--t-sm); color: var(--muted); }
@@ -429,8 +435,6 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .en-what summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 .en-what p { margin: 0 0 8px; color: var(--muted); }
 @media (max-width: 599px) {
-  .en-strip { height: 3px; }
-  .en-strip-words { display: none; }
   .en-num { min-width: 76px; }
   .en-rule-name { flex-basis: calc(100% - 70px); }
   .en-stepper { margin-left: 58px; }

@@ -1,6 +1,7 @@
 // The Calendar on a desktop (Greg, 28 Nov: "on desktop the placement of everything isn't very good"), at 1280×800,
-// 1440×900 and 1920×1080. The bar is one row: ‹ Today › and the period as the heading (one line; it opens the date
-// picker), the views and Add on the right. Month: the grid fills the screen's height (six weeks and the key in view)
+// 1440×900 and 1920×1080. The bar is one row: ‹ period › as the heading (one line; it opens the date picker), Today
+// once you have stepped away, the views and Add on the right; the calendars on the row under it (Greg, 3 Dec: the same
+// at every width, calendar_consistent). Month: the grid fills the screen's height (six weeks in view)
 // and its width (Greg, 2 Dec: a day opens in a card over it). List: the words in a readable column, the month to
 // jump about in beside them with the key under it. Nothing scrolls sideways.
 import { createRequire } from 'module';
@@ -36,27 +37,27 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
       const [p, n] = document.querySelectorAll('.cal-nav .cal-step'), t = document.querySelector('.cal-title').getBoundingClientRect();
       const a = p.getBoundingClientRect(), b = n.getBoundingClientRect(), td = document.querySelector('.cal-today');
       return { p: p.getAttribute('aria-label'), n: n.getAttribute('aria-label'), pt: p.title, around: a.right <= t.left + 1 && b.left >= t.right - 1 && b.left - t.right < 16 && t.left - a.right < 16,
-        todayApart: !document.querySelector('.cal-nav').contains(td), disabled: td.disabled && getComputedStyle(td).visibility === 'hidden' };
+        todayApart: !document.querySelector('.cal-nav').contains(td), disabled: td.disabled && getComputedStyle(td).display === 'none' };
     });
     ok(nav.p === `Previous ${unit}` && nav.n === `Next ${unit}` && nav.pt === nav.p, `${w} ${v}: the arrows say "${nav.p}" / "${nav.n}"`);
     ok(nav.around, `${w} ${v}: the arrows sit either side of the period`);
     ok(nav.todayApart && nav.disabled, `${w} ${v}: Today is its own button, hidden while today is shown`);
-    // The calendars at the top (Béré, 1 Dec): on the title row when it all fits there (1920), else on the row under it,
-    // above the calendar; the month's name on the same line as "Calendar" either way.
+    // The calendars at the top (Béré, 1 Dec), on the row under the title band at every width (Greg, 3 Dec), above the
+    // calendar; the side bar names the screen, so "Calendar" is there for a screen reader only.
     const top = await page.evaluate(() => {
-      const r = (s) => document.querySelector(s).getBoundingClientRect(), mid = (b) => b.top + b.height / 2;
-      const h1 = r('.cal-band > h1'), t = r('.cal-title'), k = r('.cal-legend'), body = r('.cal-body');
-      return { titleLine: Math.abs(mid(h1) - mid(t)) < 6, inBand: !!document.querySelector('.cal-band > .cal-legend'),
-        keyLine: Math.abs(mid(h1) - mid(k)) < 6, above: k.bottom <= body.top + 1, bandOneLine: r('.cal-band').height < 80 };
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const band = r('.cal-band'), h1 = r('.cal-band > h1'), k = r('.cal-legend'), body = r('.cal-body');
+      return { h1: document.querySelector('.cal-band > h1').textContent === 'Calendar' && h1.width <= 1, under: k.top >= band.bottom - 1,
+        above: k.bottom <= body.top + 1, bandOneLine: band.height < 80 };
     });
-    ok(top.titleLine && top.bandOneLine, `${w} ${v}: "Calendar", the month and the tools on one row`);
-    ok(w >= 1920 ? top.inBand && top.keyLine : !top.inBand && top.above, `${w} ${v}: the calendars ${w >= 1920 ? 'on that row too' : 'on the row under it, above the calendar'}`);
+    ok(top.h1 && top.bandOneLine, `${w} ${v}: the month and the tools on one row ("Calendar" for a screen reader)`);
+    ok(top.under && top.above, `${w} ${v}: the calendars on the row under it, above the calendar`);
     if (v === 'month') {
-      const [g, b, k] = [await box(page, '.cal-month'), await box(page, '.cal-body'), await box(page, '.cal-legend')];
+      const [g, b] = [await box(page, '.cal-month'), await box(page, '.cal-body')];
       ok(g.width >= b.width - 2 && await page.locator('.cal-side').count() === 0, `${w} month: the grid has the whole width, nothing beside it (${Math.round(g.width)} of ${Math.round(b.width)})`);
-      // (on an 800 px tall screen a busy week may push the key a little below)
+      // (on an 800 px tall screen a busy week may push the last week a little below)
       const room = hgt >= 900 ? 1 : 120;
-      ok(k.y + k.height <= hgt + room, `${w} month: six weeks and the key fit the screen (${Math.round(k.y + k.height)} ≤ ${hgt}${room > 1 ? ' + ' + room : ''})`);
+      ok(g.y + g.height <= hgt + room, `${w} month: six weeks fit the screen (${Math.round(g.y + g.height)} ≤ ${hgt}${room > 1 ? ' + ' + room : ''})`);
       // A week's row is a sixth of the room whatever the month, so a month of five weeks (December 2026) is a row
       // shorter than one of six (November): compared with the weeks shown, not the date the check runs ("671 px").
       const weeks = (await page.locator('.cal-month .cal-day').count()) / 7;
@@ -66,8 +67,9 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
       ok(cut === 0, `${w} month: no event name runs out of its cell sideways (${cut})`);
     }
     if (v === 'list') {
-      const [c, a, m] = [await box(page, '.cal-agenda'), await box(page, '.cal-aside'), await box(page, '.cal-aside-month')];
-      ok(a && m && a.x > c.x + c.width && Math.abs(a.y - c.y) < 2, `${w} ${v}: the month beside the words, tops in line`);
+      // (the list's column starts with its span, 2 weeks · 4 weeks · 3 months)
+      const [c, a, m, col] = [await box(page, '.cal-agenda'), await box(page, '.cal-aside'), await box(page, '.cal-aside-month'), await box(page, '.cal-list-main')];
+      ok(a && m && a.x > c.x + c.width && Math.abs(a.y - col.y) < 2, `${w} ${v}: the month beside the words, tops in line`);
       // (from 1500 px the days go two or three to a row: calendar_list_layout; each day still a readable width)
       const day = await box(page, '.cal-agenda > .cal-col');
       ok(day.width <= 761 && (w >= 1500 || c.width <= 761), `${w} ${v}: the words in a readable column (a day ${Math.round(day.width)} px)`);
@@ -138,7 +140,8 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
 }
 
 // A 320 px phone: "‹ period ›" in the top bar where "Calendar" was (Greg, 29 Nov), between the logo and the bell, on one
-// line; the views first on the page under it, Today hidden while today is shown; Add round in the corner; nothing sideways.
+// line; the views first on the page under it, Today hidden while today is shown; a compact Add at the end of their row
+// (Greg, 3 Dec: no round one over the corner); nothing sideways.
 {
   const ctx = await browser.newContext({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
@@ -155,10 +158,11 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
           && t.top >= top.top && t.bottom <= top.bottom, oneLine: t.height < line * 1.5,
         noName: !name.offsetParent, today: getComputedStyle(document.querySelector('.cal-today')).display === 'none',
         row2: vw.top >= top.bottom && vw.top - top.bottom < 24,
-        add: ad.right > innerWidth - 40 && ad.bottom <= bar.top - 4 && Math.abs(ad.width - ad.height) < 2,
+        add: ad.right <= innerWidth && ad.left >= vw.right - 1 && Math.abs((ad.top + ad.height / 2) - (vw.top + vw.height / 2)) < 4 && ad.bottom <= bar.top - 4
+          && getComputedStyle(document.querySelector('.cal-add')).position !== 'fixed' && /Add/.test(document.querySelector('.cal-add').textContent),
         th: Math.round(t.height), lh: line, wide: document.documentElement.scrollWidth > innerWidth + 1, text: document.querySelector('.cal-title').textContent };
     });
-    ok(r.row1 && r.oneLine && r.noName && r.today && r.row2 && r.add && !r.wide, `320 ${v}: "‹ ${r.text} ›" in the top bar in place of its name, the views first under it, Add round in the corner (${JSON.stringify(r)})`);
+    ok(r.row1 && r.oneLine && r.noName && r.today && r.row2 && r.add && !r.wide, `320 ${v}: "‹ ${r.text} ›" in the top bar in place of its name, the views first under it, Add at their end (${JSON.stringify(r)})`);
     await page.screenshot({ path: `${OUT}/calendar-320-${v}-bar.png` });
   }
   await ctx.close();
