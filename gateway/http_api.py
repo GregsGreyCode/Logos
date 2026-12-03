@@ -769,6 +769,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _models_catalogue.register(app)
     from gateway import voice_converse as _voice_converse  # Voice V1: the house speaker, through Home Assistant
     _voice_converse.register(app)
+    from gateway import voice_timing as _voice_timing    # how long each speaker turn took, end to end (numbers only)
+    _voice_timing.register(app, _hermes_home / _voice_timing.FILE)
     from gateway import speaker_voice as _speaker_voice  # Voice V1.2: each agent in its own voice on the speaker
     _speaker_voice.register(app)
     from gateway import speaker_say as _speaker_say      # Voice V3.1: agents speak up on the speaker

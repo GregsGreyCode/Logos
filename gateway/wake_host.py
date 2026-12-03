@@ -267,7 +267,7 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
                 agent = str(row["agent"])
                 _last_woken = now
                 _last_row = {"id": str(row.get("id") or ""), "agent": agent, "how": str(row.get("how") or "spotter"),
-                             "at": now}
+                             "at": now, "heard_at": float(row["at"])}     # heard_at: for the turn's timing
                 logger.info("voice: woken by %r -> %s", str(row.get("phrase") or "")[:40], agent)
                 if conversation_id:
                     _conversations[conversation_id] = (agent, now + CONVERSATION_S)
@@ -277,7 +277,7 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
                 _pressed.clear()
                 agent = str(held[-1][0])
                 _last_woken = now
-                _last_row = {"id": "", "agent": agent, "how": "button", "at": now}
+                _last_row = {"id": "", "agent": agent, "how": "button", "at": now, "heard_at": float(held[-1][1])}
                 logger.info("voice: the button held -> %s", agent)
                 if conversation_id:
                     _conversations[conversation_id] = (agent, now + CONVERSATION_S)
@@ -334,7 +334,8 @@ def woken_since(t: float) -> bool:
 
 
 def last_detection(since: float) -> Optional[dict]:
-    """The detection handed out at or after ``since``: ``{id, agent, how}`` (how: spotter or recheck)."""
+    """The detection handed out at or after ``since``: ``{id, agent, how, at, heard_at}`` (how: spotter, recheck or
+    button; at: when it was handed out; heard_at: when the wake word was heard or the button pressed)."""
     return dict(_last_row) if _last_row and _last_row["at"] >= since else None
 
 

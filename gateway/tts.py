@@ -205,6 +205,56 @@ class Voices:
             return self._loaded[vid][0]
 
 
+# Read as it comes (Greg, 3 Dec; ``TTS_STREAMING=1``, off by default): Home Assistant sends an answer in pieces
+# (SynthesizeStart, SynthesizeChunk..., the whole text once more as Synthesize, SynthesizeStop) when the conversation
+# agent streams it, and plays the audio as it arrives. Each sentence is read as soon as it is complete, so the first
+# words are heard while the rest is still being written. The voice comes from the first piece's mark. With it on, Home
+# Assistant uses this way for every request, a single piece included.
+_SENTENCE = re.compile(r"[.!?…]+[\"'”’»)\]]*\s+")
+
+
+def streaming_on(env: Optional[Mapping[str, str]] = None) -> bool:
+    return (os.environ if env is None else env).get("TTS_STREAMING", "").strip() in ("1", "on", "true", "yes")
+
+
+def take_sentences(buf: str) -> Tuple[list, str]:
+    """(complete sentences, what is left) of the text received so far. A wrong split only splits the audio."""
+    out, start = [], 0
+    for m in _SENTENCE.finditer(buf):
+        piece = buf[start:m.end()].strip()
+        if piece:
+            out.append(piece)
+        start = m.end()
+    return out, buf[start:]
+
+
+class Piece:
+    """One streamed request: the voice (from its first marked words) and the words not read yet."""
+
+    def __init__(self, requested: Optional[str]) -> None:
+        self.requested, self.vid, self.agent, self.buf, self.chars = requested, None, None, "", 0
+
+    def add(self, text: str, state: Mapping) -> list:
+        """The sentences now ready to read (marks taken off)."""
+        self.buf += str(text or "")
+        if self.vid is None and unmark(self.buf)[0].strip():
+            self.vid, self.agent = choose(self.buf, self.requested, state)
+        if self.vid is None:
+            return []
+        done, self.buf = take_sentences(unmark(self.buf)[0])
+        self.chars += sum(len(d) for d in done)
+        return done
+
+    def finish(self, state: Mapping) -> list:
+        """What is left, at the end."""
+        if self.vid is None:
+            self.vid, self.agent = choose(self.buf, self.requested, state)
+        rest = " ".join(unmark(self.buf)[0].split())
+        self.buf = ""
+        self.chars += len(rest)
+        return [rest] if rest else []
+
+
 def info_event():
     from wyoming.info import Attribution, Info, TtsProgram, TtsVoice
     piper = Attribution(name="rhasspy", url="https://github.com/OHF-Voice/piper1-gpl")
@@ -213,7 +263,8 @@ def info_event():
               for vid, (name, accent, who) in VOICES.items()]
     return Info(tts=[TtsProgram(name="logos", description="Logos: each agent in its own voice",
                                 attribution=Attribution(name="Logos", url="https://github.com/GregsGreyCode/Logos"),
-                                installed=True, version="1", voices=voices)]).event()
+                                installed=True, version="1", voices=voices,
+                                supports_synthesize_streaming=streaming_on())]).event()
 
 
 def make_handler(voices: Voices, state_path: str, lock):
@@ -222,17 +273,65 @@ def make_handler(voices: Voices, state_path: str, lock):
     from wyoming.info import Describe
     from wyoming.ping import Ping, Pong
     from wyoming.server import AsyncEventHandler
-    from wyoming.tts import Synthesize
+    from wyoming.tts import Synthesize, SynthesizeChunk, SynthesizeStart, SynthesizeStop, SynthesizeStopped
 
     info = info_event()
+    streaming = streaming_on()
 
     class Handler(AsyncEventHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.piece: Optional[Piece] = None     # a streamed request in progress
+            self.audio_started = False
+
+        async def say(self, vid: str, text: str) -> None:
+            """Read ``text`` in ``vid``: AudioStart once per request, then the audio as it is made."""
+            async with lock:                     # one at a time
+                voice = await asyncio.to_thread(voices.get, vid)
+                config = None
+                if model_of(vid)[1] is not None:
+                    from piper import SynthesisConfig
+                    config = SynthesisConfig(speaker_id=model_of(vid)[1])
+                chunks = iter(voice.synthesize(text, syn_config=config))
+                while True:
+                    chunk = await asyncio.to_thread(next, chunks, None)
+                    if chunk is None:
+                        break
+                    if not self.audio_started:
+                        await self.write_event(AudioStart(rate=chunk.sample_rate, width=chunk.sample_width,
+                                                          channels=chunk.sample_channels).event())
+                        self.audio_started = True
+                    await self.write_event(AudioChunk(audio=chunk.audio_int16_bytes, rate=chunk.sample_rate,
+                                                      width=chunk.sample_width, channels=chunk.sample_channels).event())
+
         async def handle_event(self, event) -> bool:
             if Describe.is_type(event.type):
                 await self.write_event(info)
                 return True
             if Ping.is_type(event.type):
                 await self.write_event(Pong().event())
+                return True
+            if streaming and SynthesizeStart.is_type(event.type):
+                start = SynthesizeStart.from_event(event)
+                self.piece, self.audio_started = Piece(start.voice.name if start.voice else None), False
+                self.started = time.monotonic()
+                return True
+            if self.piece is not None and SynthesizeChunk.is_type(event.type):
+                for sentence in self.piece.add(SynthesizeChunk.from_event(event).text[:MAX_TEXT], read_state(state_path)):
+                    await self.say(self.piece.vid, sentence)
+                return True
+            if self.piece is not None and Synthesize.is_type(event.type):
+                return True                      # the whole text again, for servers that do not stream: read already
+            if self.piece is not None and SynthesizeStop.is_type(event.type):
+                piece, self.piece = self.piece, None
+                for rest in piece.finish(read_state(state_path)):
+                    await self.say(piece.vid, rest)
+                if not self.audio_started:       # nothing to say: an empty, well-formed answer
+                    await self.write_event(AudioStart(rate=22050, width=2, channels=1).event())
+                await self.write_event(AudioStop().event())
+                await self.write_event(SynthesizeStopped().event())
+                print(f"{piece.vid} for {piece.agent or 'Home Assistant'}: {piece.chars} characters, as they came, in "
+                      f"{time.monotonic() - self.started:.1f} s", flush=True)
                 return True
             if not Synthesize.is_type(event.type):
                 return False                     # it only speaks: anything else ends the connection

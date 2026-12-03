@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import re
@@ -413,6 +414,179 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
         return "failed", FAILED
 
 
+# ── thinking at the speaker (Greg, 3 Dec) ─────────────────────────────────────────────────────────────────────────
+# Since 27 Nov the model guard answers every speaker request without thinking (gateway/model_guard.py
+# quick_for_speaker). The agent's "Think before answering at the speaker" setting (``speaker_think`` in its
+# definition, Agents › Settings; per turn, no restart) chooses: "asked" (the default: no thinking unless the person
+# asks for it, "think about it", "take your time", "réfléchis bien", "prends ton temps") or "always". A thinking
+# turn carries THINK_RULE, whose words (model_guard.THINK_MARK) tell the guard to leave the request as hermes sent it.
+# A turn without thinking is also asked for one or two sentences. Chat turns are not touched: they think as before.
+THINK_ASKED, THINK_ALWAYS = "asked", "always"
+THINK_CHOICES = (THINK_ASKED, THINK_ALWAYS)
+SPEAKER_THINK_DEFAULT = THINK_ASKED
+THINK_RULE = "Take your time with this one: think it through before you answer, then say the answer briefly."
+SHORT_RULE = "Keep the spoken answer to one or two short sentences."
+ASKS_TO_THINK = re.compile(r"\b(think (about (it|this|that)|carefully|hard|it (through|over))|take your time|"
+                           r"r[ée]fl[ée]chis(sez)?( bien)?|prends? ton temps|prenez votre temps)\b", re.I)
+
+
+def think_mode(definition: Mapping[str, Any]) -> str:
+    v = (definition or {}).get("speaker_think")
+    return v if v in THINK_CHOICES else SPEAKER_THINK_DEFAULT
+
+
+def thinks(definition: Mapping[str, Any], text: str) -> bool:
+    """This speaker turn may think first: the agent is set to Always, or the person asked it to."""
+    return think_mode(definition) == THINK_ALWAYS or bool(ASKS_TO_THINK.search(str(text or "")))
+
+
+# ── speaking sooner (Greg, 3 Dec) ───────────────────────────────────────────────────────────────────────────────
+# Home Assistant's conversation agent answers once per turn, and an announcement (assist_satellite.announce) cancels
+# the pipeline that is running (Home Assistant 2026.2, assist_satellite/entity.py async_internal_announce:
+# ``await self._cancel_running_pipeline()``), so a filler sent that way would cut the real answer. Instead the
+# integration may ask for the answer as it comes (``"stream": true``; LOGOS_VOICE_STREAM=1 here): a line of JSON per
+# piece (application/x-ndjson), which it hands to Home Assistant's chat log as deltas, and Home Assistant streams them
+# to the text to speech (docs/voice.md, "Speaking sooner"):
+#
+#   {"type": "speech", "speech": "<words>", "filler": true}    nothing yet after FILLER_S: "One moment."
+#   {"type": "speech", "speech": "<words>"}                    the first sentence, as soon as it is complete
+#   {"type": "speech", "speech": "<words>"}                    the rest, once the answer is done
+#   {"type": "end", "speech": "<the whole answer>", "conversation_id", "agent", "continue"}
+#
+# Only the first sentence goes early: the rest waits for the end, where an offer of more help may still be dropped.
+STREAM_ENV = "LOGOS_VOICE_STREAM"
+FILLER_S = 1.8
+FILLER = {"en": "One moment.", "fr": "Un instant."}
+THINKING_FILLER = {"en": "Let me think.", "fr": "Je réfléchis."}
+
+
+def streaming_on(env: Optional[Mapping[str, str]] = None) -> bool:
+    return (env if env is not None else os.environ).get(STREAM_ENV, "").strip().lower() in ("1", "on", "true", "yes")
+
+
+def filler_for(lang: str, thinking: bool) -> str:
+    words = THINKING_FILLER if thinking else FILLER
+    return words.get(lang, words["en"])
+
+
+#: Words before a full stop that do not end a sentence (English and French).
+_ABBREV = {"mr", "mrs", "ms", "dr", "st", "mt", "jr", "sr", "vs", "approx", "fig",
+           "mme", "mlle", "mm", "ste", "av", "bd", "env", "cf", "tél", "tel"}
+_END = re.compile(r"([.!?…]+)((?:[ \u00a0\u202f]?[\"'”’»)\]])*)(\s+)")       # French: « … » with a space inside
+
+
+def split_sentences(text: str) -> tuple[list, str]:
+    """(complete sentences, what is left) of a growing answer. A sentence ends with . ! ? or … then a space (a
+    French "Bonjour ! Ça va ?" too), not after an abbreviation ("Dr.", "M.", "Mme."), an initial, or when the next
+    word starts in lower case."""
+    out: list = []
+    start = 0
+    for m in _END.finditer(text):
+        end = m.end()
+        nxt = text[end:end + 1]
+        if m.group(1) == ".":
+            before = re.search(r"([^\W\d_]+|\d+)\.?$", text[start:m.start()] + "")
+            word = before.group(1) if before else ""
+            if word.casefold().replace(".", "") in _ABBREV or (len(word) == 1 and word.isalpha() and word.isupper()):
+                continue
+        if nxt and (nxt.islower() or nxt.isdigit()):
+            continue
+        piece = text[start:m.start() + len(m.group(1)) + len(m.group(2))].strip()
+        if piece:
+            out.append(piece)
+        start = end
+    return out, text[start:]
+
+
+def first_sentence(text: str) -> str:
+    done, _ = split_sentences(text)
+    return done[0] if done else ""
+
+
+def rest_after(full: str, said: str) -> str:
+    """What is left to say of the whole answer ``full`` once ``said`` has been spoken: the rest when it starts with
+    it, else all of it (what was said early was the agent's preamble before a tool, not the answer's start)."""
+    norm = lambda s: " ".join(s.split())                                    # noqa: E731
+    f, s = norm(full), norm(said)
+    if s and f.startswith(s):
+        return f[len(s):].strip()
+    return f
+
+
+async def answer_deltas(client: Any, text: str, *, session_id: str, instructions: str):
+    """The answer's text as it is written (hermes ``message.delta``), then ``("done", final)`` or ``("failed", "")``.
+    Yields ``("delta", text)`` pieces. Raises HermesError when the run cannot start."""
+    run_id = await client.start_run(text, session_id=session_id, instructions=instructions)
+    parts: list = []
+    async for ev in client.stream_events(run_id):
+        if ev.type == "token":
+            parts.append(ev.text)
+            yield "delta", ev.text
+        elif ev.type == "run_completed":
+            yield "done", (ev.text or "".join(parts))
+            return
+        elif ev.terminal:
+            yield "failed", ""
+            return
+    yield ("done", "".join(parts)) if parts else ("failed", "")
+
+
+async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after: float = FILLER_S,
+                            wait: float = WAIT_S, clock: Any = time.monotonic) -> tuple[str, str, str, bool]:
+    """Run a turn whose pieces are spoken as they come: ``send(words, filler)`` (awaited) says the filler after
+    ``filler_after`` seconds with nothing to say yet (once), and the first sentence as soon as it is complete.
+    Returns (outcome, the whole answer, what was already said of it, whether the filler was said). The caller says
+    the rest (it may still change it: an offer dropped, the wording for French). ``deltas`` is
+    :func:`answer_deltas` (or a fake in tests)."""
+    from gateway.hermes_client import HermesError
+    started = clock()
+    state = {"buf": "", "said": "", "filler": False}
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            async for kind, piece in deltas:
+                await queue.put((kind, piece))
+                if kind != "delta":
+                    return
+            await queue.put(("failed", ""))
+        except HermesError as e:
+            logger.warning("voice: the run broke: %s", e)
+            await queue.put(("failed", ""))
+
+    task = asyncio.ensure_future(pump())
+    try:
+        while True:
+            left = wait - (clock() - started)
+            if left <= 0:
+                return "slow", SLOW, state["said"], state["filler"]
+            timeout = left
+            if not state["filler"] and not state["said"]:
+                timeout = max(0.0, min(left, filler_after - (clock() - started)))
+            try:
+                kind, piece = await asyncio.wait_for(queue.get(), timeout=timeout)
+            except asyncio.TimeoutError:
+                if not state["filler"] and not state["said"] and clock() - started >= filler_after - 1e-3:
+                    state["filler"] = True
+                    await send(filler, True)
+                continue
+            if kind == "done":
+                return "ok", piece, state["said"], state["filler"]
+            if kind == "failed":
+                return "failed", FAILED, state["said"], state["filler"]
+            state["buf"] += piece
+            # "[not for me]" (a follow-up not meant for it) is never spoken: anything starting with "[" waits.
+            if not state["said"] and not state["buf"].lstrip().startswith("["):
+                first = first_sentence(state["buf"])
+                words = spoken(first) if first else ""
+                if words:
+                    state["said"] = first
+                    await send(words, False)
+    finally:
+        if not task.done():
+            task.cancel()          # not the run itself: it finishes in the agent and its answer stays in the session
+
+
 # ── a turn the agent could not take (Greg, 3 Dec) ─────────────────────────────────────────────
 # Normally the agent posts each exchange at the speaker in its chat itself (infra/agent-plugins/logos-speaker-chat).
 # When the AI computer is off or the agent cannot be reached it never gets the words, so nothing was posted and the
@@ -569,12 +743,31 @@ async def handle_converse(request: "Any") -> "Any":
     heard = speech_lang.detect(text)           # V3.4: Home Assistant's "language" is the pipeline's
     lang = speaker_voice.answer_language(agent, heard)       # a language switched off: the agent's main one
 
-    def answer(outcome: str, words: str) -> "web.Response":
+    # End-to-end timing (Greg, 3 Dec; gateway/voice_timing.py): numbers only, one record per turn.
+    timing: dict = {"heard": None, "thinking": False, "stream": False, "filler": False, "first_at": None}
+
+    def record(path: str, outcome: str) -> None:
+        try:
+            from gateway import voice_timing
+            store = request.app.get("voice_timings")
+            if store is None:
+                return
+            rec = store.add({"path": path, "agent": agent, "outcome": outcome, "thinking": timing["thinking"],
+                             "stream": timing["stream"], "filler": timing["filler"],
+                             **voice_timing.stages(asked_at, timing["first_at"], time.time(),
+                                                   (detection or {}).get("heard_at"), timing["heard"])})
+            logger.info("voice timing: %s", voice_timing.log_line(rec))
+        except Exception as e:                      # never the speaker's problem
+            logger.info("voice timing: not kept (%s)", type(e).__name__)
+
+    def finish(outcome: str, words: str, path: str = "model") -> dict:
+        """The reply for Home Assistant: {"speech", "conversation_id", "agent", "continue"}."""
         if outcome == "ok" and NOT_FOR_ME in str(words or "").lower():
             chains.pop(device, None)                # not said to it: silence, the mic closed
             logger.info("voice: %s via %s: not meant for it, not answered", agent, device[:12])
             learned(outcome, str(words or ""))
-            return web.json_response({"speech": "", "conversation_id": session_id, "agent": agent, "continue": False})
+            record(path, "not_for_me")
+            return {"speech": "", "conversation_id": session_id, "agent": agent, "continue": False}
         said = spoken(presence.spoken_part(words)) or FAILED
         offered = request.app["voice_offered"]                     # session -> when it last offered more help
         if has_offer(said) and fast_home.homeish(text):
@@ -593,8 +786,14 @@ async def handle_converse(request: "Any") -> "Any":
         logger.info("voice: %s via %s: %s in %.1fs (%s)", agent, device[:12], outcome, time.monotonic() - started, lang)
         chains[device] = (followups, time.monotonic())          # when this answer was given: the follow-up window
         learned(outcome, said)
-        return web.json_response({"speech": speech, "conversation_id": session_id, "agent": agent,
-                                  "continue": outcome == "ok" and keep_listening(text, said, followups)})
+        record(path, outcome)
+        return {"speech": speech, "said": said, "conversation_id": session_id, "agent": agent,
+                "continue": outcome == "ok" and keep_listening(text, said, followups)}
+
+    def answer(outcome: str, words: str, path: str = "model") -> "web.Response":
+        out = finish(outcome, words, path)
+        out.pop("said", None)
+        return web.json_response(out)
 
     from gateway import timers_api
 
@@ -603,6 +802,7 @@ async def handle_converse(request: "Any") -> "Any":
         stats.observe(agent, "quick-command", "fast", "ok", took)
         logger.info("voice: %s by %s via %s in %.2fs", got.intent, agent, device[:12], took)
         learned("ok", got.reply, got.intent)
+        record("basic" if str(got.intent or "").startswith("basic_") else "timer", "ok")
         if got.ask:
             chains[device] = (followups, time.monotonic())     # "The pasta one or the eggs one?": the answer is heard
         return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply) if got.reply else "",
@@ -629,15 +829,16 @@ async def handle_converse(request: "Any") -> "Any":
 
     links = request.app.get("agent_links")
     if links is None:
-        return answer("down", DOWN)
+        return answer("down", DOWN, "down")
     try:
         definition = await asyncio.to_thread(links.runtime.load, agent)
     except Exception as e:  # unknown agent
         logger.warning("voice: %s unreachable: %s", agent, e)
-        return answer("down", DOWN)
+        return answer("down", DOWN, "down")
 
     # VO.2: who is speaking, from their voice (gateway/voice_id.py). A personal agent answers only its people.
     who = await voice_id.identify(request.app, text)
+    timing["heard"] = getattr(who, "heard", None) if who is not None else None    # Logos's speech to text: its times
     # Timers (Greg, 2 Dec; gateway/timers_api.py): "set a pasta timer for 8 minutes", "how long left?", "cancel the
     # timer" are done at once, without the agent, for anyone at the speaker (a guest cooking too). Before the voice
     # checks: a timer is nobody's private business. "The pasta one or the eggs one?" listens for the answer.
@@ -666,11 +867,11 @@ async def handle_converse(request: "Any") -> "Any":
             who = voice_id.Who(voice_id.vp.UNSURE, enrolled=who.enrolled, active=who.active)
         owners = voice_id._owners(definition)
         if owners is not None and definition.get("role") != "household" and suspect in owners:
-            return answer("refused", impostor.refusal(voice_id.display_name(suspect)))
+            return answer("refused", impostor.refusal(voice_id.display_name(suspect)), "refused")
     learn["who"] = who
     refused = voice_id.refusal(definition, who)
     if refused:
-        return answer("refused", refused)
+        return answer("refused", refused, "refused")
 
     # Quick commands (Greg, 1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
     # agent (which need not even be running), answered in a few words, and the conversation closes: a one-time
@@ -685,6 +886,7 @@ async def handle_converse(request: "Any") -> "Any":
         stats.observe(agent, "quick-command", "fast", "ok", took)
         logger.info("voice: fast-home %s by %s via %s in %.2fs", quick.intent, agent, device[:12], took)
         learned("ok", quick.reply, quick.intent)
+        record("quick", "ok")
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": False})
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
@@ -709,7 +911,7 @@ async def handle_converse(request: "Any") -> "Any":
         asyncio.ensure_future(post_not_done(request.app, links.runtime, agent, definition,
                                             without_wake(text, agent, definition), why,
                                             who.username if who is not None and who.known else ""))
-        return answer(why, DOWN if why == "down" else OFF)
+        return answer(why, DOWN if why == "down" else OFF, why)
 
     try:
         await links.health(agent)
@@ -728,17 +930,48 @@ async def handle_converse(request: "Any") -> "Any":
     except Exception as e:
         logger.warning("voice: waking the model failed: %s", e)
 
+    timing["thinking"] = thinks(definition, text)                    # the agent's setting, or the person asked
+    timing["stream"] = bool(body.get("stream")) and streaming_on()     # the integration takes pieces, and it is on
     measured.update(model=model_of(definition),
                     turn="first" if await is_first(client, session_id) else "followup")
     # D2: private details out loud only while the speaker's own phone is home (gateway/presence.py).
     private_ok = await presence.at_home(who.username if who is not None and who.known else None)
     instructions = " ".join(p for p in (voice_id.instructions(INSTRUCTIONS, who), voice_id.learning_line(definition, who),
                                         presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else "",
-                                        language_rule(heard, lang),
+                                        THINK_RULE if timing["thinking"] else SHORT_RULE, language_rule(heard, lang),
                                         quick.handover) if p)
-    outcome, words = await collect(client, voice_id.tagged(without_wake(text, agent, definition), who),
-                                   session_id=session_id, instructions=instructions)
-    return answer(outcome, words)
+    asked = voice_id.tagged(without_wake(text, agent, definition), who)
+    if not timing["stream"]:
+        outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions)
+        return answer(outcome, words)
+
+    # Spoken as it comes (above, "speaking sooner"): a line of JSON per piece.
+    resp = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
+    await resp.prepare(request)
+
+    async def send(words: str, filler: bool) -> None:
+        if timing["first_at"] is None:
+            timing["first_at"] = time.time()
+        timing["filler"] = timing["filler"] or filler
+        line = {"type": "speech", "speech": speaker_voice.said(request.app, agent, words), **({"filler": True} if filler else {})}
+        await resp.write((json.dumps(line) + "\n").encode())
+
+    from gateway.hermes_client import HermesError
+    try:
+        outcome, words, early, _ = await speak_as_it_comes(
+            answer_deltas(client, asked, session_id=session_id, instructions=instructions), send,
+            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S)
+    except HermesError as e:
+        logger.warning("voice: could not start a run: %s", e)
+        outcome, words, early = "down", DOWN, ""
+    out = finish(outcome, words)
+    said = out.pop("said", "") or ""
+    rest = rest_after(said, spoken(early)) if early and out["speech"] else said
+    if rest:
+        await resp.write((json.dumps({"type": "speech", "speech": speaker_voice.said(request.app, agent, rest)}) + "\n").encode())
+    await resp.write((json.dumps({"type": "end", **out}) + "\n").encode())
+    await resp.write_eof()
+    return resp
 
 
 async def _wake_signals(runtime: Any, text: str, detection: Optional[dict], followup: bool, answered: str = "") -> None:

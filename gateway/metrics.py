@@ -252,6 +252,9 @@ async def handle_metrics(request: web.Request) -> web.Response:
     voice = request.app.get("voice_stats")                    # the house speaker's answer times (voice_converse)
     if voice is not None:
         body += voice.render()
+        timings = request.app.get("voice_timings")           # end to end, the last 7 days (voice_timing)
+        if timings is not None:
+            body += timings.render()
         try:                                                  # misheard per week, wake misses, clips kept
             from gateway import voice_learn
             body += await asyncio.to_thread(voice_learn.render)

@@ -185,6 +185,88 @@ without it.
   the question arrives, against 35 s of reading, so it would save little once the prompt is kept
   warm anyway.
 
+### Thinking at the speaker (3 Dec)
+
+Since 27 Nov the model guard answers every house-speaker request without thinking
+(`model_guard.quick_for_speaker` sets `reasoning_effort: "none"`; llama-server honours it for qwen3.6,
+measured 3 Dec: a short question took 10.2 s and 600 tokens of reasoning with thinking, 0.7 s and
+22 tokens without). Chat turns are never touched: they think as before.
+
+Each agent that speaks at the speaker has **Think before answering at the speaker** in Agents ›
+Settings (`speaker_think` in its settings overlay):
+
+- **Only when asked** (the default, what has been live since 27 Nov): no thinking, and the agent is
+  asked for one or two sentences. Saying "think about it", "think it through", "take your time",
+  "réfléchis bien" or "prends ton temps" makes that one turn think first.
+- **Always**: every speaker turn thinks first. Slower: 3 Dec, three short questions on the real
+  model took 14 to 16 s to the first word with thinking, against 0.2 to 0.8 s without.
+
+A thinking turn carries `voice_converse.THINK_RULE`, whose words (`model_guard.THINK_MARK`) tell the
+guard to leave that request as hermes sent it. The setting is read by Logos on every turn: it applies
+from the next question, with no restart (it is left out of the "Applies when it restarts" check). The
+guard has to be the new one for a thinking turn to think (`scripts/logos-deploy` recreates it).
+`SPEAKER_THINK_DEFAULT` in `gateway/voice_converse.py` is the default for an agent with no choice made.
+
+### Speaking sooner (3 Dec, off until the integration and the voices are updated)
+
+Home Assistant waits for the conversation agent's whole answer before reading it out, unless the
+agent streams. Two things would make the speaker start talking sooner:
+
+- **A filler**: no words after 1.8 s (`FILLER_S`), the speaker says "One moment." ("Un instant."),
+  or "Let me think." ("Je réfléchis.") on a thinking turn, once, in the agent's voice, then the answer.
+- **The first sentence early**: as soon as the agent has written its first sentence, it is said;
+  the rest follows when the answer is done (so a trailing "anything else?" can still be dropped).
+
+An announcement cannot carry the filler: `assist_satellite.announce` cancels the pipeline that is
+running (Home Assistant 2026.2, `async_internal_announce` calls `_cancel_running_pipeline()`), which
+would cut the real answer. So it goes through streaming instead, which needs three pieces:
+
+1. **Logos** (done, off by default): `POST /api/v2/voice/converse` with `"stream": true` and
+   `LOGOS_VOICE_STREAM=1` in Logos's environment answers with one line of JSON per piece
+   (`application/x-ndjson`): `{"type": "speech", "speech", "filler"?}` pieces, then
+   `{"type": "end", "speech", "conversation_id", "agent", "continue"}` (`speech` there is the whole
+   answer, for the chat log). Quick commands, timers and the basics still answer with one JSON object.
+   Without the switch, `"stream": true` is ignored.
+2. **The speaker voices** (done, off by default): `TTS_STREAMING=1` in `~/.config/logos/speaker`
+   makes `logos-tts` say it takes text as it comes (Wyoming `supports_synthesize_streaming`) and read
+   each sentence as soon as it is complete. With it on, Home Assistant uses that way for every request
+   to these voices. The voice comes from the first piece's mark.
+3. **The `logos` integration** (in `logos-voice-pe`, not changed here): `_attr_supports_streaming =
+   True`, `"stream": true` in its request, and for an `application/x-ndjson` answer, each `speech`
+   piece handed to `chat_log.async_add_delta_content_stream` as an assistant delta (an ordinary JSON
+   answer handled as before). Home Assistant starts streaming to the voices only after more than 60
+   characters (`STREAM_RESPONSE_CHARS`), so the first piece is padded with spaces past that.
+
+Turn them on together: the integration first (it handles either answer), then the voices, then
+`LOGOS_VOICE_STREAM=1`. What it saves, measured 3 Dec on a short prompt without thinking: the first
+sentence was ready 0.25 to 0.45 s before the whole answer (answers are one or two sentences). The
+bigger gain is the filler: the slow turns (p90 10.4 s) are the ones with a tool call or a prompt the
+model had to read again, and those get "One moment." at 1.8 s instead of silence.
+
+### How long a turn takes, end to end (3 Dec)
+
+Every turn at the speaker is timed, numbers only (`gateway/voice_timing.py`; kept 7 days in
+`~/.logos/voice-timings.jsonl`): the kind of answer (`model`, `quick`, `timer`, `basic`, `refused`,
+`down`, `off`), whether the model thought first, whether a filler was said, and
+
+| Stage | From → to |
+| --- | --- |
+| `wake_s` | the wake word heard (Logos's wake service) or the button pressed → Logos has the words |
+| `stt_s` | Logos's own speech to text finished → Logos has the words (Home Assistant's hop) |
+| `speech_s` | how long the question was (Logos's speech to text) |
+| `first_s` | Logos has the words → the first words go back (a filler, the first sentence, or the answer) |
+| `answer_s` | Logos has the words → the whole answer goes back |
+
+Not known: when the person stopped talking (Home Assistant does not pass its pipeline's timings to the
+conversation agent), how long Home Assistant's own speech to text took when it is not Logos's, and
+how long the text to speech and playback took after Logos answered. `stt_s` and `speech_s` are only
+there when someone has a voice print (that is when Logos asks its speech to text about the words).
+
+Where to see it: Settings › Metrics › House speaker speed (typical and slow, per kind of answer, with
+and without thinking, and a chart of the typical times per day; whoever manages Logos), each turn's
+`voice timing:` line in the gateway log, and `/metrics`: `logos_voice_e2e_seconds{path,stage,thinking}`
+(a histogram of the last 7 days). `GET /api/v2/voice/timings?days=7` gives the summary as JSON.
+
 ### In the chat (V1.3, 27 Nov)
 
 Every exchange at the speaker also shows in the agent's chat: its main Matrix room (`home_room`, where

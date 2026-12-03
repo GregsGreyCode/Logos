@@ -4,7 +4,7 @@ changed by the people it belongs to (and by whoever manages Logos), then "Save a
     GET  /api/v2/agents/{name}/settings                    everything the page shows
     PUT  /api/v2/agents/{name}/settings                    {soul | soul_reset | soul_restore, model,
                                                             display_name, voice_echo, speaker_name, mail_calendar,
-                                                            confirm}
+                                                            speaker_think, confirm}
     GET  /api/v2/agents/{name}/settings/soul/{version}     one earlier version of the personality
     POST /api/v2/agents/{name}/settings/apply              recreate the sandbox (scripts/logos-agent up)
     GET  /api/v2/agents/{name}/settings/apply              how that is going
@@ -43,7 +43,7 @@ POLL_S = 5.0
 UP_TIMEOUT_S = 600.0
 MAX_LINES = 40
 RUNNING = ("waiting", "restarting")
-CHAT_KEYS = ("display_name", "voice_echo", "speaker_name")
+CHAT_KEYS = ("display_name", "voice_echo", "speaker_name", "speaker_think")
 
 
 def _err(status: int, error: str, message: str = "", **extra) -> web.Response:
@@ -287,6 +287,10 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         chat["speaker_name"] = {"value": str(agent.get("speaker_name") or ""), "default": str(plain.get("speaker_name") or ""),
                                 "locked": lock.get("speaker_name"),
                                 "wake": [p["phrase"] for p in wake_host.phrases_of(name, agent)]}
+        # Think before answering at the speaker (Greg, 3 Dec): read by Logos each turn, so no restart.
+        from gateway import voice_converse
+        chat["speaker_think"] = {"value": voice_converse.think_mode(agent),
+                                 "default": voice_converse.think_mode(plain), "locked": lock.get("speaker_think")}
     return {
         "name": name, "display_name": str(agent.get("display_name") or name),
         "shared": owners is None or len(owners) > 1,
@@ -352,6 +356,17 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
             new.pop("voice_echo", None)
         else:
             new["voice_echo"] = body["voice_echo"]
+    if "speaker_think" in body:
+        from gateway import voice_converse
+        refuse_locked("speaker_think")
+        if not _speaks(plain):
+            raise S.Invalid("This agent does not speak on the house speaker.")
+        if body["speaker_think"] not in voice_converse.THINK_CHOICES:
+            raise S.Invalid("Think before answering is Only when asked or Always.")
+        if body["speaker_think"] == voice_converse.think_mode(plain):
+            new.pop("speaker_think", None)
+        else:
+            new["speaker_think"] = body["speaker_think"]
     if "mail_calendar" in body:
         # C6, from Settings › Email: the person whose mail it is, or whoever manages Logos (not another owner of a
         # shared agent: it is about that person's mail).

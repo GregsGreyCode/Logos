@@ -260,7 +260,18 @@ FAKE['/api/v2/agents/greg/settings'] = {'name': 'greg', 'display_name': "Greg's 
 # The Household agent's settings too (one agent bar, 28 Nov: switching agent on Settings keeps you on Settings).
 FAKE['/api/v2/agents/household/settings'] = {**FAKE['/api/v2/agents/greg/settings'], 'name': 'household', 'display_name': 'Household agent', 'shared': True,
   'chat': {'display_name': {'value': 'Household agent', 'default': 'Household agent', 'locked': None},
-           'voice_echo': {'value': False, 'default': False, 'locked': None}}}
+           'voice_echo': {'value': False, 'default': False, 'locked': None},
+           'speaker_think': {'value': 'asked', 'default': 'asked', 'locked': None}}}
+# How fast the house speaker answered, the last 7 days (gateway/voice_timing.py summary), for Settings › Metrics.
+FAKE['/api/v2/voice/timings'] = {'days': 7, 'turns': 46, 'paths': {
+    'model': {'turns': 30, 'fillers': 9, 'answer_s': {'p50': 5.1, 'p90': 10.4, 'n': 30}, 'first_s': {'p50': 1.8, 'p90': 2.4, 'n': 30},
+              'wake_s': {'p50': 4.2, 'p90': 6.0, 'n': 24}},
+    'model_quick': {'turns': 26, 'fillers': 7, 'answer_s': {'p50': 4.6, 'p90': 8.9, 'n': 26}, 'first_s': {'p50': 1.8, 'p90': 2.2, 'n': 26}},
+    'model_thinking': {'turns': 4, 'fillers': 2, 'answer_s': {'p50': 14.0, 'p90': 22.5, 'n': 4}, 'first_s': {'p50': 1.8, 'p90': 1.9, 'n': 4}},
+    'quick': {'turns': 12, 'fillers': 0, 'answer_s': {'p50': 0.13, 'p90': 0.3, 'n': 12}, 'first_s': {'p50': 0.13, 'p90': 0.3, 'n': 12}},
+    'timer': {'turns': 4, 'fillers': 0, 'answer_s': {'p50': 0.2, 'p90': 0.4, 'n': 4}, 'first_s': {'p50': 0.2, 'p90': 0.4, 'n': 4}}},
+  'daily': [{'day': f'2026-11-{d:02d}', 'turns': 4 + d % 3, 'first_p50': 1.8, 'answer_p50': 4.0 + (d % 4)} for d in range(27, 31)]
+           + [{'day': f'2026-12-0{d}', 'turns': 5, 'first_p50': 1.7, 'answer_p50': 5.1 - d * 0.5} for d in range(1, 4)]}
 FAKE['/api/v2/agents/greg/settings/soul/20261127T101500Z-ab12'] = {'text': SOUL + "\nKeep it short.\n"}
 FAKE['/api/v2/agents/greg/settings/apply'] = {'state': 'done', 'message': "Greg's agent is back, with the new settings.", 'seconds': 58, 'started': 1, 'finished': 59,
   'by': 'greg', 'lines': ['model: not checked or loaded (--no-model-load)', 'greg: Ready']}
@@ -570,10 +581,14 @@ class H(http.server.BaseHTTPRequestHandler):
             out = json.loads(json.dumps(FAKE['/api/v2/agents/greg/settings']))
             if 'soul' in body: out['soul'].update(text=body['soul'], custom=True)
             if 'voice_echo' in body: out['chat']['voice_echo']['value'] = bool(body['voice_echo'])
+            if 'speaker_think' in body:
+                if body['speaker_think'] not in ('asked', 'always'):
+                    return self.send(400, json.dumps({'error': 'invalid', 'message': 'Think before answering is Only when asked or Always.'}).encode(), 'application/json')
+                out['chat']['speaker_think'] = {'value': body['speaker_think'], 'default': 'asked', 'locked': None}
             if 'display_name' in body: out['chat']['display_name']['value'] = out['display_name'] = body['display_name'].strip()
             if 'model' in body: out['model'].update(default=body['model']['default'], context_length=body['model']['context_length'])
             # As the gateway: a new name is used at once (nothing to restart for); the rest waits for a restart.
-            pending = bool(set(body) - {'display_name', 'speaker_name', 'confirm'})
+            pending = bool(set(body) - {'display_name', 'speaker_name', 'speaker_think', 'confirm'})   # speaker_think: read per turn
             return self.send(200, json.dumps({**out, 'pending': pending, 'changed': sorted(body), 'warnings': []}).encode(), 'application/json')
         self.send(200, b'{"routines": {}}', 'application/json')
 http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[2])), H).serve_forever()

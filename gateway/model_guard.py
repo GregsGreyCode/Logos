@@ -330,6 +330,7 @@ def usage(tail: bytes) -> dict:
 # day's date, the hourly brain index). The model only reuses a prefix it computed itself, so the
 # warm-up has to send exactly the same tools and system message as hermes does: the guard copies them.
 WARM_MARK = "spoken aloud to the house speaker"  # in gateway.voice_converse.INSTRUCTIONS (a test checks)
+THINK_MARK = "think it through before you answer"  # in gateway.voice_converse.THINK_RULE: this speaker turn may think
 WARM_EVERY = 900.0      # seconds between warm-ups of one prompt (GUARD_WARM_EVERY; 0 turns them off)
 WARM_IDLE = 60.0        # only once no chat request has started or ended for this long
 WARM_HOLD = 90.0        # a speaker request waits at most this long for a warm-up of its own prompt
@@ -478,7 +479,11 @@ def quick_for_speaker(path: str, body: bytes) -> bytes:
     misheard "This is the list." while the speaker gave up after 45 s. The voice instructions already
     ask for a short answer; this makes the model start it at once. Only the end of the request changes
     (how the answer begins), so the instructions LM Studio holds (:class:`Warmer`) still match.
-    ``GUARD_SPEAKER_THINKING=1`` leaves speaker requests as hermes sent them."""
+    ``GUARD_SPEAKER_THINKING=1`` leaves speaker requests as hermes sent them.
+
+    One turn may think (Greg, 3 Dec): when the agent's "Think before answering at the speaker" setting is
+    Always, or the person asked ("think about it", "take your time"), Logos adds :data:`THINK_MARK` to that
+    turn's instructions (gateway/voice_converse.py THINK_RULE), and the request goes as hermes sent it."""
     if os.environ.get("GUARD_SPEAKER_THINKING") == "1" or not path.split("?", 1)[0].endswith("/chat/completions"):
         return body
     if WARM_MARK.encode() not in body:
@@ -491,8 +496,11 @@ def quick_for_speaker(path: str, body: bytes) -> bytes:
     if not isinstance(msgs, list):
         return body
     head = itertools.takewhile(lambda m: isinstance(m, dict) and m.get("role") in ("system", "developer"), msgs)
+    head = [m for m in head]
     if not any(WARM_MARK in str(m.get("content")) for m in head):
         return body
+    if any(THINK_MARK in str(m.get("content")) for m in head):
+        return body                                  # this turn may think (see above)
     req["reasoning_effort"] = "none"
     return json.dumps(req).encode()
 

@@ -459,3 +459,20 @@ def test_mail_calendar_only_its_person_or_the_admin(client, repo, env):
     assert view["mail_calendar"]["value"] is False and "alpha.local.yaml" in view["mail_calendar"]["locked"]
     (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))
     assert s == 400 and "alpha.local.yaml" in out["message"]
+
+
+def test_think_before_answering_at_the_speaker_applies_without_a_restart(client, env, monkeypatch):
+    """Greg, 3 Dec: Only when asked (the default) or Always; read by Logos each turn, so nothing is pending."""
+    make, *_ = client
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert "speaker_think" not in view["chat"]                     # an agent that does not speak: no row
+    monkeypatch.setattr(api, "_speaks", lambda definition: True)
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["chat"]["speaker_think"] == {"value": "asked", "default": "asked", "locked": None}
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"speaker_think": "always"}))
+    assert s == 200 and out["changed"] == ["speaker_think"] and out["pending"] is False
+    assert out["chat"]["speaker_think"]["value"] == "always" and S.overlay(env, "alpha") == {"speaker_think": "always"}
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"speaker_think": "sometimes"}))
+    assert s == 400 and "Only when asked or Always" in out["message"]
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"speaker_think": "asked"}))
+    assert s == 200 and S.overlay(env, "alpha") == {}              # back to the default: nothing kept

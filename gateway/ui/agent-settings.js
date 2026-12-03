@@ -261,6 +261,26 @@ export async function agentSettingsView(root, name) {
       hint: () => `The speaker wakes to "${(c.speaker_name.wake || [])[0] || `Hey ${c.speaker_name.value}`}". One or two words; "Hey" is added.` });
     chatRows.push(spkR);
   }
+  // Think before answering at the speaker (Greg, 3 Dec): read by Logos on every turn, so it applies from the next
+  // question, without a restart. Chats always think, as before.
+  let thinkPick = null;
+  if (c.speaker_think) {
+    let thinkV = c.speaker_think.value, thinkRow = null;
+    thinkPick = choice({ name: 'speaker-think', id: 'speaker-think', label: 'Think before answering at the speaker', value: thinkV,
+      disabled: !!c.speaker_think.locked,
+      options: [{ value: 'asked', label: 'Only when asked', short: 'Fast; "think about it" makes it think' },
+        { value: 'always', label: 'Always', short: 'Slower, every time' }],
+      onPick: async (val) => {
+        if (await put({ speaker_think: val }, thinkRow)) thinkV = val;
+        thinkPick.setValue(thinkV);
+      } });
+    if (c.speaker_think.locked) thinkPick.dataset.off = '1';
+    thinkRow = setRow({ title: 'Think before answering at the speaker', short: 'Thinking first is slower, and better for harder questions.',
+      cls: 'speaker-think-row', keep: c.speaker_think.locked ? [c.speaker_think.locked] : [], control: thinkPick,
+      more: ['Only when asked: it answers at once, in a sentence or two, unless you say "think about it" or "take your time" (in French "réfléchis bien" or "prends ton temps"); then it thinks first.',
+        'Always: it thinks before every answer at the speaker. Slower, by a few seconds or more. Its answers in chats always think first, whatever is chosen here.'] });
+    chatRows.push(thinkRow);
+  }
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
 
@@ -323,7 +343,7 @@ export async function agentSettingsView(root, name) {
     }, 2000);
   }
   // Everything that changes a setting, held still while the agent restarts (not Earlier versions).
-  const editable = () => [soulRow.querySelector('.soul-edit'), resetRow.button, modelPick, windowPick, nameR.opener, echo, spkR && spkR.opener].filter(Boolean);
+  const editable = () => [soulRow.querySelector('.soul-edit'), resetRow.button, modelPick, windowPick, nameR.opener, echo, spkR && spkR.opener, thinkPick].filter(Boolean);
   for (const el of editable()) if (el.disabled) el.dataset.off = '1';
   if (!canModel) modelPick.dataset.off = '1';
 

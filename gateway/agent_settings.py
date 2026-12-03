@@ -42,7 +42,9 @@ HISTORY_KEEP = 20
 DISPLAY_NAME_MAX = 40
 #: The only keys settings.yaml may set. Anything else in the file is ignored, so an edit there can
 #: never reach owners, policy, providers, budgets or anything secret.
-ALLOWED = ("display_name", "voice_echo", "speaker_name", "speaker_wake")
+ALLOWED = ("display_name", "voice_echo", "speaker_name", "speaker_wake", "speaker_think")
+#: Read by Logos on every turn, not by the agent's sandbox: changing them needs no restart.
+LIVE_KEYS = ("speaker_think",)
 MODEL_KEYS = ("default", "context_length", "vision")
 #: Of the agent's ``mail:`` block, only whether dates in new email become calendar suggestions (C6, Settings › Email).
 MAIL_KEYS = ("calendar",)
@@ -352,7 +354,8 @@ def check_model(choice: Any, choices: List[dict], current: Mapping[str, Any],
 def fingerprint(env: Mapping[str, str], name: str) -> str:
     path = soul_file(env, name)
     soul = path.read_text() if path else ""
-    return hashlib.sha256(json.dumps([overlay(env, name), soul], sort_keys=True).encode()).hexdigest()[:16]
+    over = {k: v for k, v in overlay(env, name).items() if k not in LIVE_KEYS}
+    return hashlib.sha256(json.dumps([over, soul], sort_keys=True).encode()).hexdigest()[:16]
 
 
 def mark_applied(env: Mapping[str, str], name: str, now: Optional[float] = None) -> None:
