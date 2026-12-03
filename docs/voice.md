@@ -882,6 +882,33 @@ few milliseconds instead of the model's seven seconds:
   stop, volume_unknown, volume_failed).
 - Nothing is posted in the agent's chat for these.
 
+### Scenes and lists at once (3 Dec)
+
+Two more kinds of request are done by Logos without the model (a few milliseconds and one house call, instead of five
+seconds and up to twenty), for anyone at the speaker the agent answers, after the voice checks (as the lights):
+
+| To | Say (for example) | Answer |
+|---|---|---|
+| Set a scene | "turn on Relax", "activate the Relax scene", "set the living room to Relax", "Relax in the living room", "mets la scène Détente", "mets le salon en Détente" | "Done: Relax in the living room." |
+| Add to a list | "add milk to the shopping list", "put bin bags on the list", "add eggs and butter to shopping", "ajoute du lait à la liste de courses" | "Added milk to the shopping list." |
+| Take off a list | "remove eggs from the shopping list", "take eggs off the list", "cross eggs off the list", "enlève les œufs de la liste" | "Removed eggs from the shopping list." |
+| Hear a list | "what's on the shopping list?", "read me the list", "qu'est-ce qu'il y a sur la liste ?" | "On the shopping list: milk, eggs and bread." (up to 8, then "and 4 more") |
+
+- **Only the whole request**, and only the house's own scene names and lists: "turn on the TV", "add a dentist
+  appointment to my calendar", "what's on tonight", "put the kettle on" go to the agent as before.
+- **The same scene in several rooms** ("Relax" in the living room and the bedroom): a room said in the sentence
+  decides; else the room of the speaker that heard it (its `assist_satellite`'s area in Home Assistant, from
+  `TIMER_SPEAKERS`, else `ANNOUNCE_ENTITY`), else "Which room: bedroom or living room?" and the speaker listens for
+  the answer (no wake word), as a timer's "the pasta one or the eggs one?". "Both" does both, "never mind" neither.
+- **Undo** ("undo", "put it back", "no", "no, the bedroom") within two minutes puts each light the scene changed back as
+  it was (on or off, brightness, white or colour); a list change is undone too (an added item taken off again).
+- **Lists**: which list, and when a personal list is used, is in [house.md](house.md#lists-at-once-3-dec).
+- **The chat**: the exchange is posted in the agent's chat afterwards, as a timer's (the question back is not; its
+  answer is, with the request). Not a personal list's in a chat others read.
+- **Counted, never the words**: the log has the kind ("quick: list_add (speaker, 3 since start)"), `/metrics` has
+  `logos_quick_commands_total{kind,where}` (kinds: scene, scene_which, scene_none, scene_undo, list_add, list_remove,
+  list_tick, list_read, list_which, list_none, list_unknown, list_undo; where: speaker or chat).
+
 ### The speaker's button (3 Dec)
 
 Settings › Speaker › **The speaker's button**, for the household (its admin changes it, everyone sees it):

@@ -928,8 +928,12 @@ def test_the_plugin_offers_one_light_call_that_worked_at_the_end_of_the_reply(mo
     assert turn("b", "lounge and hall off", [("mcp_house_set_lights", {"targets": ["Lounge"], "on": False}, "{}"),
                                              ("mcp_house_set_lights", {"targets": ["Hall"], "on": False}, "{}")]) is None
     assert turn("c", "attic on", [("mcp_house_set_lights", {"targets": ["Attic"], "on": True}, "Not done: no room")]) is None
-    assert turn("d", "cosy lounge", [("mcp_house_activate_scene", {"scene": "Relax"}, "{}")]) is None
     assert sent == []
+    # One scene (3 Dec, Greg: scenes and lists are offered too): sent with the tool it was.
+    assert turn("d", "cosy lounge", [("mcp_house_activate_scene", {"scene": "Relax"}, "{}")]) == \
+        f"Done, the lounge is dark.\n\n{question}"
+    assert sent[-1]["call"] == {"scene": "Relax", "tool": "activate_scene"}
+    sent.clear()
     # In the chat, the question waits in the Matrix chat the words came from (as op: try names it).
     src = {"platform": "matrix", "chat_id": "!r", "user_id": "@sam:example.org"}
     asyncio.run(p.admitted(session_key="k", source=src, text="make it dark in the lounge"))

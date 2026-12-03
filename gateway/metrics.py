@@ -260,6 +260,9 @@ async def handle_metrics(request: web.Request) -> web.Response:
             body += await asyncio.to_thread(voice_learn.render)
         except Exception:
             pass
+    fast = request.app.get("fast_home")                       # scenes and lists done without the model (3 Dec)
+    if fast is not None and hasattr(fast, "render_counts"):
+        body += fast.render_counts()
     servers = request.app.get("model_server_metrics")          # the model PC's own numbers (model_server_metrics)
     if servers is not None:
         body += await servers.render(runtime)

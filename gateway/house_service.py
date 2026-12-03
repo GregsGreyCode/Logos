@@ -434,6 +434,7 @@ class House:
         # lights pass), and a Hue scene sets its room (only a room sent whole passes).
         rooms_by_name = {norm(self.name(s)): rid for rid, s in self.groups.items()}
         self.scenes = {}
+        self.scene_lights: Dict[str, List[str]] = {}     # scene -> the single lights it sets (for a quick undo)
         for eid, s in self.by_id.items():
             if not eid.startswith("scene."):
                 continue
@@ -442,10 +443,13 @@ class House:
             if isinstance(sets, list) and sets:
                 if all(m in self.lights or (m in self.groups and m not in self.split) for m in sets):
                     self.scenes[eid] = s
+                    self.scene_lights[eid] = sorted({l for m in sets for l in self._leaves(m, self.by_id)
+                                                     if l in self.lights})
             elif a.get("group_name"):
                 rid = rooms_by_name.get(norm(a.get("group_name")))
                 if rid is not None and rid not in self.split:
                     self.scenes[eid] = s
+                    self.scene_lights[eid] = sorted(l for l in self._leaves(rid, self.by_id) if l in self.lights)
         # The rooms: the areas, plus any group no area is named after (a zone). Without areas: the groups.
         self.areas = registry is not None
         self.rooms: Dict[str, Dict[str, Any]] = dict(self.groups)
@@ -560,7 +564,18 @@ class House:
             raise Refused(f"That is more than {MAX_TARGETS} lights at once; name rooms instead.")
         return unique
 
+    def scene_view(self, eid: str) -> Dict[str, str]:
+        """A scene as Logos's quick commands see it: its own name and its room ("Relax", "Living Room")."""
+        a = self.scenes[eid].get("attributes") or {}
+        room = str(a.get("group_name") or "")
+        if not room:                                  # Home Assistant's own scene: the one room of all it sets
+            rooms = {self.room_of(l) for l in self.scene_lights.get(eid) or []}
+            room = rooms.pop() if len(rooms) == 1 else ""
+        return {"id": eid, "name": str(a.get("name") or self.name(self.scenes[eid])), "room": room}
+
     def resolve_scene(self, scene: str, room: str = "") -> str:
+        if scene in self.scenes and not room:         # its id, as fast_index gave it (Logos's quick commands)
+            return scene
         want, where = norm(scene), norm(room)
         found = []
         for eid, s in self.scenes.items():
@@ -724,7 +739,7 @@ class Service:
         return out
 
     def set_lights(self, agent: str, targets: List[str], on: Any, brightness: Any = None, kelvin: Any = None,
-                   color: str = "", transition: Any = None, quick: bool = False) -> Dict[str, Any]:
+                   color: str = "", transition: Any = None, quick: bool = False, rgb: Any = None) -> Dict[str, Any]:
         """``quick`` (Logos's quick commands, gateway/fast_home.py; never in the agents' tool list): the
         same checks and the same call, but no wait for the lights to report back; the answer says what
         each light was before (for undo) instead of what it is after."""
@@ -754,6 +769,12 @@ class Service:
                     if not re.fullmatch(r"[a-z]{3,20}", str(color).strip().lower().replace(" ", "")):
                         raise Refused("A colour is one plain name, like 'red', 'orange' or 'warmwhite'.")
                     data["color_name"] = str(color).strip().lower().replace(" ", "")
+                if rgb not in (None, "") and not color and kelvin in (None, ""):
+                    # A colour as it was read (light_view's "rgb"): how a quick undo puts a scene's colours back.
+                    if not (isinstance(rgb, list) and len(rgb) == 3 and all(isinstance(c, int) and not isinstance(c, bool)
+                                                                            and 0 <= c <= 255 for c in rgb)):
+                        raise Refused("rgb is three numbers from 0 to 255.")
+                    data["rgb_color"] = list(rgb)
         except (TypeError, ValueError):
             raise Refused("Brightness, kelvin and transition are numbers.")
         self.ha.service("light", "turn_on" if on else "turn_off", data)
@@ -774,7 +795,7 @@ class Service:
             out["not_reachable"] = unavailable
         return out
 
-    def fast_index(self, agent: str) -> Dict[str, Any]:
+    def fast_index(self, agent: str, speaker: str = "") -> Dict[str, Any]:
         """What Logos's quick commands match words against (gateway/fast_home.py): the lights and rooms
         this agent may control (the same filter as its own tools), with ids, rooms and states. Not in
         the agents' tool list; Logos calls it with the agent's own token, so it sees what the agent sees."""
@@ -787,7 +808,13 @@ class Service:
                            **({"brightness": v["brightness"]} if "brightness" in v else {})})
         rooms = [{"id": rid, "name": h.name(h.rooms[rid]), "kind": h.room_kind(rid), "lights": h.members(rid)}
                  for rid in sorted(h.rooms)]
-        return {"lights": lights, "rooms": rooms}
+        out: Dict[str, Any] = {"lights": lights, "rooms": rooms}
+        if "scene" in (self.agents[agent].get("domains") or []):
+            out["scenes"] = [h.scene_view(eid) for eid in sorted(h.scenes)]
+        # The room of the house speaker that heard it (an assist_satellite's area), for "which room?" (3 Dec).
+        if speaker and re.fullmatch(r"assist_satellite\.[a-z0-9_]+", speaker):
+            out["speaker_room"] = str(((self.ha.registry() or {}).get(speaker) or {}).get("area") or "")
+        return out
 
     def list_scenes(self, agent: str, room: str = "") -> Dict[str, Any]:
         self._need(agent, "scene")
@@ -804,15 +831,25 @@ class Service:
         self.log(f"{agent} list_scenes{' ' + room if room else ''}")
         return {"scenes": [{"room": r, "scenes": sorted(n)} for r, n in sorted(by_room.items())]}
 
-    def activate_scene(self, agent: str, scene: str, room: str = "") -> Dict[str, Any]:
+    def activate_scene(self, agent: str, scene: str, room: str = "", quick: bool = False) -> Dict[str, Any]:
+        """``quick`` (Logos's quick commands; never in the agents' tool list): the answer also says what each
+        light the scene sets was before (state, brightness, white or colour), so it can be put back."""
         self._need(agent, "scene")
         h = self.house(agent)
         eid = h.resolve_scene(scene, room)
+        before = []
+        if quick:
+            for l in h.scene_lights.get(eid) or []:
+                v = light_view(h.lights[l])
+                before.append({"id": l, **{k: v[k] for k in ("state", "brightness", "kelvin", "rgb") if k in v}})
         self.ha.service("scene", "turn_on", {"entity_id": eid})
         a = h.scenes[eid].get("attributes") or {}
-        self.log(f"{agent} activate_scene {eid}")
-        return {"activated": {"scene": str(a.get("name") or h.name(h.scenes[eid])),
-                              "room": str(a.get("group_name") or "")}}
+        self.log(f"{agent} activate_scene {eid}" + (" (quick)" if quick else ""))
+        out: Dict[str, Any] = {"activated": {"scene": str(a.get("name") or h.name(h.scenes[eid])),
+                                             "room": str(a.get("group_name") or "")}}
+        if quick:
+            out["before"] = before
+        return out
 
 
     # lists: the shared ones in Home Assistant, and each person's own (Greg, 28 Nov)
@@ -1558,10 +1595,11 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "set_lights": lambda: svc.set_lights(agent, args.get("targets") or [], args.get("on"),
                                                  args.get("brightness"), args.get("kelvin"),
                                                  args.get("color") or "", args.get("transition"),
-                                                 quick=args.get("quick") is True),
-            "fast_index": lambda: svc.fast_index(agent),
+                                                 quick=args.get("quick") is True, rgb=args.get("rgb")),
+            "fast_index": lambda: svc.fast_index(agent, str(args.get("speaker") or "")),
             "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or ""),
-            "activate_scene": lambda: svc.activate_scene(agent, args.get("scene") or "", args.get("room") or ""),
+            "activate_scene": lambda: svc.activate_scene(agent, args.get("scene") or "", args.get("room") or "",
+                                                         quick=args.get("quick") is True),
             "list_items": lambda: svc.list_items(agent, args.get("list") or "", args.get("done"), shared),
             "add_items": lambda: svc.add_items(agent, args.get("list") or "", args.get("items"), shared),
             "create_list": lambda: svc.create_list(agent, args.get("name"), shared),

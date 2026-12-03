@@ -14,7 +14,7 @@ told (a note in it, as for scheduled messages), so "did you turn the kitchen off
 - **The tool** ``undo_quick_command`` (``instead``: what they meant) is for when the person tells the
   agent a quick command was wrong in other words.
 - **Learning, asked first**: a home request the agent did itself with exactly one ``set_lights`` call that
-  worked is sent to Logos (the person's words and that call, ``op: offer``) as the reply is finished
+  worked (or, 3 Dec, one ``activate_scene``, or one ``add_items``/``remove_items`` on a list) is sent to Logos (the person's words and that call, ``op: offer``) as the reply is finished
   (``transform_llm_output``). Logos saves nothing yet: it answers one short question, put at the end of the
   agent's reply ("Want me to remember “make it cosy” for the lounge lights?"). The person's next message, a
   yes or a no, is answered by Logos (``op: try``) without the model; anything else goes on as usual. No
@@ -239,7 +239,7 @@ def before_model(user_message=None, turn_id=None, session_id=None, **_):
 
 def _house_tool(name: str) -> str:
     n = str(name or "")
-    for tool in ("set_lights", "activate_scene", "list_lights", "list_scenes"):
+    for tool in ("set_lights", "activate_scene", "list_lights", "list_scenes", "add_items", "remove_items"):
         if n == tool or (n.endswith("_" + tool) and "house" in n):
             return tool
     return ""
@@ -253,10 +253,14 @@ def tool_done(tool_name=None, args=None, result=None, turn_id=None, status=None,
         turn = _turns.get(turn_id)
         if turn is None:
             return None
+        ok = status in (None, "ok", "success") and not str(result or "").lstrip().startswith("Not done")
         if tool == "set_lights":
-            ok = status in (None, "ok", "success") and not str(result or "").lstrip().startswith("Not done")
             turn["lights"].append(dict(args or {}) if ok else None)
-        elif tool in ("activate_scene",) or str(tool_name or "") == "undo_quick_command":
+        elif tool in ("activate_scene", "add_items", "remove_items"):
+            # One scene or one list change, and nothing else: offered as a quick command too (3 Dec). The call says
+            # which tool it was; a set_lights call is sent as before, without one.
+            turn["lights"].append({**dict(args or {}), "tool": tool} if ok else None)
+        elif str(tool_name or "") == "undo_quick_command":
             turn["other"] += 1
     return None
 

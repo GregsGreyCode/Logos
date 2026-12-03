@@ -193,6 +193,46 @@ call), all of it Logos; on the LAN add Home Assistant's own state read and call.
 off by household via … in 0.05s` or `chat: fast-home off by household (3 ms to Home Assistant)`: the intent, never
 the words.
 
+### Scenes as quick commands (3 Dec)
+
+The house's scenes are matched too (`fast_home.match_scene`, `gateway/fast_home_api.py`): "turn on Relax", "set the
+living room to Relax", "Relax in the living room", "mets la scène Détente". The service's `fast_index` lists the scenes
+the agent may set (with the `scene` domain): each one's own name and room (a Hue scene's `name` and `group_name`, Home
+Assistant's own scene the one room of what it sets), and, given a speaker's `assist_satellite`, that speaker's area
+(`speaker_room`), so "turn on Relax" with Relax in two rooms is the speaker's room, else "Which room: …?". A light, room
+or the household's word of that name wins over a scene. Logos activates it with `activate_scene` (its id, `quick:
+true`: the answer then also says what each light it sets was, its state, brightness and white or colour), so "undo"
+puts each back (`set_lights` with `rgb` for a colour; quick undo only). See [voice.md](voice.md#scenes-and-lists-at-once-3-dec).
+
+A command made in Settings › Quick commands may set a scene: **What it does › Does: A scene**, then which one (the
+house's scenes, by room). **The offer to remember** works for scenes too: the agent's one `activate_scene` that worked
+for a short request is offered ("Want me to remember “bedtime mood” to set Relax in the bedroom?"), with the same
+rules as a light call. The agents' plugin now sends the call with its `tool` (`activate_scene`, `add_items`,
+`remove_items`; a call without one is a `set_lights`, as before).
+
+### Lists at once (3 Dec)
+
+`gateway/quick_lists.py`: "add milk to the shopping list", "remove eggs from the list", "what's on the list?" (and
+French) are done through the house service like the agent's own list tools, with an agent's own house token, before the
+model; at the speaker and in the chat (`op: try`, after timers). Only the whole request, and only a list.
+
+- **Which list.** "The list" or "shopping"/"courses": the household's shopping list (the one list whose name says
+  shopping, groceries or courses); with none and only one household list, that one; else "Which list: chores or
+  ideas?" and the answer is listened for. A list named without the word "list" counts only when the house has it.
+- **Who may use which.** Anyone at the speaker may use the household's lists (like a timer). A person's own list only
+  when the voice is recognised for certain as that person (voice id "known"; in the chat, whoever wrote), through
+  their own agent's token, so the house service still decides whose lists those are. Not sure who it is: the personal
+  list is not read, changed or guessed at, and nothing goes on a household list instead (a private item would land
+  where everyone sees it): "There's no household list called games. I only use personal lists when I know who's
+  speaking." The agent never gets those words, so it cannot do it for them either.
+- **Undo** takes an added item off again (a removed one is put back).
+- **The chat post** at the speaker is as a timer's, except a personal list's in a chat that is not its person's own.
+- **Remembered list commands.** A fixed phrase the agent handled with one `add_items` or `remove_items` of 1 to 3 plain
+  items on a household list is offered as a quick command ("we're out of milk" → "Want me to remember “we're out of
+  milk” to add milk to the shopping list?"). The command keeps the list and those very items: it is for fixed phrases,
+  not templates; "add X to the list" needs no command, as it works for any item already, so it is never offered. Not a
+  personal list, nor items with details or a due date. In Settings it shows what it does in words; delete it to change it.
+
 ## The shared lists
 
 The shopping list and the to-do lists live in **Home Assistant** (decided 20 Nov): one copy, which

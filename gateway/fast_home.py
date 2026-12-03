@@ -151,9 +151,12 @@ def answer_to_offer(text: Any) -> str:
     return ""
 
 
-def offer_question(phrase: str, targets_text: str, lang: str = "en") -> str:
-    """The one short question that ends the agent's reply when its words could become a quick command."""
+def offer_question(phrase: str, targets_text: str, lang: str = "en", doing: str = "") -> str:
+    """The one short question that ends the agent's reply when its words could become a quick command.
+    ``doing``: what it does, said as a verb ("add milk to the shopping list"), instead of the lights' names."""
     p = " ".join(str(phrase).split()).rstrip(".!?")
+    if doing:
+        return f"Je retiens « {p} » pour {doing} ?" if lang == "fr" else f"Want me to remember “{p}” to {doing}?"
     if lang == "fr":
         return f"Je retiens « {p} » pour {targets_text} ?"
     return f"Want me to remember “{p}” for the {targets_text}?"
@@ -204,11 +207,20 @@ class Target:
 
 
 @dataclass
+class Scene:
+    id: str
+    name: str                       # its own name ("Relax"), as the house names it
+    room: str                       # the room it is for ("Living Room"), or ""
+
+
+@dataclass
 class Catalogue:
     """The house service's ``fast_index`` for one agent, plus the household's words for things."""
     lights: Dict[str, Dict[str, Any]]
     targets: List[Target]
     keys: Dict[Tuple[str, ...], List[int]] = field(default_factory=dict)
+    scenes: List[Scene] = field(default_factory=list)
+    speaker_room: str = ""          # the room of the speaker that heard it, when the house knows it
 
     @classmethod
     def build(cls, index: Mapping[str, Any], words: Sequence[Mapping[str, Any]] = ()) -> "Catalogue":
@@ -224,7 +236,9 @@ class Catalogue:
                 targets.append(Target(str(r["id"]), str(r.get("name") or r["id"]), "room", members))
         for eid, l in lights.items():
             targets.append(Target(eid, str(l.get("name") or eid), "light", [eid]))
-        cat = cls(lights, targets)
+        scenes = [Scene(str(x["id"]), str(x.get("name") or x["id"]), str(x.get("room") or ""))
+                  for x in index.get("scenes") or [] if isinstance(x, Mapping) and str(x.get("id") or "").startswith("scene.")]
+        cat = cls(lights, targets, scenes=scenes, speaker_room=str(index.get("speaker_room") or ""))
         for i, t in enumerate(targets):
             for form in cat._forms(t):
                 cat.keys.setdefault(form, [])
@@ -455,6 +469,138 @@ def step_to(match_: Match, cat: Catalogue) -> int:
     return max(LOWEST, min(100, now + match_.step))
 
 
+# ── scenes (Greg, 3 Dec): "turn on Relax", "set the living room to Relax", "mets la scène Détente" ─────────────
+
+#: Little words dropped when a scene's or a room's name is compared.
+_ARTICLES = {"the", "a", "an", "my", "our", "le", "la", "les", "l", "du", "de", "des", "au", "aux", "d"}
+_S_X = r"(?:the |la |le |l )?(?P<x>.+?)"
+_S_R = r"(?:the |la |le |les |l )?(?P<r>.+?)"
+#: The shapes a scene request takes: ``x`` the scene (maybe with its room, "living room relax"), ``r`` a room said
+#: apart from it. Only the whole sentence; a scene name that is not one of the house's matches nothing.
+_SCENE_GRAMMAR = [re.compile(p) for p in [
+    rf"^(?:set|put|switch|turn|change|make) {_S_R}(?: lights?)? (?:to|into) {_S_X}(?: scene| mode)?$",
+    rf"^(?:turn on|switch on|put on|activate|start|apply|recall|enable|switch to|change to|go to|set) (?:the )?"
+    rf"(?:scene )?{_S_X}(?: scene)?(?: (?:in|for) {_S_R})?$",
+    rf"^{_S_X}(?: scene)? (?:in|for) {_S_R}$",
+    rf"^{_S_X} scene(?: on)?$",
+    rf"^(?:mets|met|mettre|passe|passer) {_S_R} (?:en|sur) (?:mode |scene |ambiance )?(?P<x>.+?)$",
+    rf"^(?:mets|met|mettre|active|activer|lance|lancer|allume|allumer|demarre|applique) (?:la |l )?"
+    rf"(?:scene |ambiance |lambiance )(?P<x>.+?)(?: (?:dans|au|a|pour) {_S_R})?$",
+    rf"^(?:active|activer|lance|lancer|applique) {_S_X}(?: (?:dans|au|a|pour) {_S_R})?$",
+    rf"^(?:la )?(?:scene|ambiance) (?P<x>.+?)(?: (?:dans|au|a|pour) {_S_R})?$",
+]]
+
+
+def _bare(phrase: str) -> Tuple[str, ...]:
+    return tuple(w for w in normalise(phrase).split() if w not in _ARTICLES)
+
+
+def same_name(said: Sequence[str], name: Sequence[str]) -> bool:
+    """The same words, a light typo allowed in each long word; "living" is not "living room"."""
+    return bool(said) and _close(list(said), list(name))
+
+
+def room_is(said: str, room: str) -> bool:
+    """A room said ("the living room", "salon") is this room."""
+    a, b = _bare(said), _bare(room)
+    return same_name(a, b) or (len(a) + 1 == len(b) and b[-1] in ("room", "piece") and same_name(a, b[:-1]))
+
+
+@dataclass
+class SceneMatch:
+    """A scene asked for: every scene of that name (several rooms may have it), the room said if one was."""
+    scenes: List[Scene]
+    room: str = ""
+    key: str = ""
+
+
+def _scenes_named(words: Tuple[str, ...], cat: Catalogue, room: str = "") -> List[Scene]:
+    """Scenes called ``words``, or (no room said) called the end or the start of them with the rest their room
+    ("living room relax", the name Hue gives it)."""
+    hits = [sc for sc in cat.scenes if same_name(words, _bare(sc.name)) and (not room or room_is(room, sc.room))]
+    if hits or room:
+        return hits
+    for sc in cat.scenes:
+        name, where = _bare(sc.name), _bare(sc.room)
+        if not where or not name or len(words) <= len(name):
+            continue
+        if (same_name(words[-len(name):], name) and room_is(" ".join(words[:-len(name)]), sc.room)) or \
+                (same_name(words[:len(name)], name) and room_is(" ".join(words[len(name):]), sc.room)):
+            hits.append(sc)
+    return hits
+
+
+def match_scene(text: Any, cat: Catalogue) -> Optional[SceneMatch]:
+    """A scene of the house, asked for in a whole sentence; None when it is not one (or names a room without it)."""
+    s = normalise(text)
+    if not s or not cat.scenes or len(s.split()) > MAX_WORDS:
+        return None
+    for pat in _SCENE_GRAMMAR:
+        m = pat.match(s)
+        if not m:
+            continue
+        x = _bare(m.group("x"))
+        room = (m.groupdict().get("r") or "").strip()
+        if room and not any(room_is(room, sc.room) for sc in cat.scenes):
+            continue                                       # "relax in the garden": no such room's scene
+        hits = _scenes_named(x, cat, room) if x else []
+        if hits:
+            return SceneMatch(hits, room, skeleton(s))
+    return None
+
+
+def scene_rooms(scenes: Sequence[Scene], lang: str = "en") -> str:
+    """"living room or bedroom", "salon ou chambre": the rooms to choose from, as the house names them."""
+    rooms = [sc.room.lower() or ("ailleurs" if lang == "fr" else "elsewhere") for sc in scenes]
+    joiner = " ou " if lang == "fr" else " or "
+    return rooms[0] if len(rooms) == 1 else ", ".join(rooms[:-1]) + joiner + rooms[-1]
+
+
+def which_room(scenes: Sequence[Scene], lang: str = "en") -> str:
+    return (f"Quelle pièce : {scene_rooms(scenes, lang)} ?" if lang == "fr"
+            else f"Which room: {scene_rooms(scenes, lang)}?")
+
+
+_BOTH = re.compile(r"^(?:both|both of them|all|all of them|everywhere|les deux|tous|toutes|partout)$")
+_NEITHER = re.compile(r"^(?:no|nope|none|neither|never mind|nevermind|forget it|cancel|leave it|non|aucun|aucune|"
+                      r"laisse tomber|rien|annule|pas la peine)$")
+
+
+def pick_room(text: Any, scenes: Sequence[Scene]) -> Optional[List[Scene]]:
+    """The answer to "Which room: living room or bedroom?": the scenes picked, ``[]`` for none of them, None when
+    it is not an answer (then the question is dropped and the agent answers)."""
+    s = normalise(text)
+    s = re.sub(r"^(?:in |dans |au |a )?(?:the |la |le |les |l )?", "", s)
+    s = re.sub(r"(?:\s+(?:one|please|lights?|stp|merci))+$", "", s).strip()
+    if _BOTH.match(s):
+        return list(scenes)
+    if _NEITHER.match(s):
+        return []
+    hits = [sc for sc in scenes if room_is(s, sc.room)]
+    return hits if len(hits) == 1 else None
+
+
+def scene_label(sc: Scene, lang: str = "en") -> str:
+    """"Relax in the living room", "Relax, salon"."""
+    if not sc.room:
+        return sc.name
+    return f"{sc.name}, {sc.room.lower()}" if lang == "fr" else f"{sc.name} in the {sc.room.lower()}"
+
+
+def scene_sentence(scenes: Sequence[Scene], lang: str = "en") -> str:
+    said = (" et " if lang == "fr" else " and ").join(scene_label(s, lang) for s in scenes)
+    return f"C'est fait : scène {said}." if lang == "fr" else f"Done: {said}."
+
+
+def scene_entry(scene_id: str, cat: Catalogue, agent: str = "") -> Dict[str, Any]:
+    """A command's entry for a scene (Settings: "What it does" › a scene). ValueError when the house has none such."""
+    sc = next((x for x in cat.scenes if x.id == scene_id), None)
+    if sc is None:
+        raise ValueError("That is not a scene this house has.")
+    return {"action": "scene", "entities": [sc.id], "names": {sc.id: sc.name}, "room": sc.room,
+            "what": scene_label(sc), "does": f"{scene_label(sc)} (scene)", "agent": agent}
+
+
 # ── undo and corrections ─────────────────────────────────────────────────────────────────────
 
 #: Always an undo of the last quick command (within the window), even after other messages.
@@ -561,8 +707,10 @@ HEARD_DAYS = 30                  # and each for this long after it was last hear
 
 def _signature(entry: Mapping[str, Any]) -> str:
     """Exactly what an entry does (not who it is for): the same call, the same command."""
+    extra = [str(entry.get("list") or ""), [str(i) for i in entry.get("items") or []]] \
+        if str(entry.get("action") or "").startswith("list_") else []      # a list command: which list, what items
     return json.dumps([sorted(str(e) for e in entry.get("entities") or [])] +
-                      [entry.get(k) if entry.get(k) not in ("", None) else None for k in _SAME], sort_keys=True)
+                      [entry.get(k) if entry.get(k) not in ("", None) else None for k in _SAME] + extra, sort_keys=True)
 
 
 def command_label(cmd: Mapping[str, Any]) -> Tuple[str, str]:
@@ -572,6 +720,10 @@ def command_label(cmd: Mapping[str, Any]) -> Tuple[str, str]:
         m = re.match(r"^(.*?) (?:at \d+%|on|off)(?: \(.*\))?$", str(cmd.get("does") or ""))
         what_ = m.group(1) if m else ", ".join((cmd.get("names") or {}).values()) or ", ".join(cmd.get("entities") or [])
     action = cmd.get("action")
+    if action == "scene":
+        return what_, "scene"
+    if action in ("list_add", "list_remove"):
+        return what_, "list"
     how = "off" if action == "off" else f"on, {cmd.get('brightness')}%" if action == "brightness" else "on"
     extra = [f"{k} {cmd[k]}" for k in ("kelvin", "color") if cmd.get(k) and action != "off"]
     return what_, ", ".join([how, *extra])
@@ -747,7 +899,7 @@ class Library:
 
     def _new_command(self, entry: Mapping[str, Any], source: str) -> str:
         cid = "c" + secrets.token_hex(5)
-        keep = ("entities", "names", "action", "brightness", "kelvin", "color", "what", "does")
+        keep = ("entities", "names", "action", "brightness", "kelvin", "color", "what", "does", "room", "list", "items")
         self.data["commands"][cid] = {**{k: entry[k] for k in keep if entry.get(k) not in (None, "")},
                                       "agent": str(entry.get("agent") or ""), "source": source, "at": self.clock(),
                                       "phrases": {}}
@@ -820,9 +972,14 @@ class Library:
         self.save()
 
     def valid(self, entry: Mapping[str, Any], cat: Catalogue) -> bool:
-        """A learnt call still points at lights that exist under the names they had."""
+        """A learnt call still points at lights (or the scene) that exist under the names they had."""
         names = entry.get("names") or {}
         ids = entry.get("entities") or []
+        if str(entry.get("action") or "").startswith("list_"):
+            return bool(entry.get("list")) and bool(entry.get("items"))   # the house service says if the list has gone
+        if entry.get("action") == "scene":
+            scenes = {sc.id: sc for sc in cat.scenes}
+            return len(ids) == 1 and ids[0] in scenes and names.get(ids[0], scenes[ids[0]].name) == scenes[ids[0]].name
         by_id = {t.id: t for t in cat.targets}
         return bool(ids) and all(i in by_id and (i not in names or names[i] == by_id[i].name) for i in ids)
 
@@ -856,6 +1013,9 @@ class Library:
             m = match(said, cat)
             if m is not None:
                 return key, f"“{q}” already means {built_in(m, cat)}, without a command."
+            sm = match_scene(said, cat)
+            if sm is not None:
+                return key, f"“{q}” already means the {sm.scenes[0].name} scene, without a command."
         return key, ""
 
     def add_phrase(self, cid: str, text: Any, cat: Optional[Catalogue] = None) -> str:
@@ -910,12 +1070,12 @@ class Library:
         c = self.data["commands"].get(cid)
         if c is None:
             raise KeyError(cid)
-        for k in ("entities", "names", "action", "brightness", "what", "does"):
+        for k in ("entities", "names", "action", "brightness", "what", "does", "room"):
             if entry.get(k) in (None, ""):
                 c.pop(k, None)
             else:
                 c[k] = entry[k]
-        if c.get("action") == "off":
+        if c.get("action") in ("off", "scene"):
             for k in ("kelvin", "color"):
                 c.pop(k, None)
         other = next((o for o, oc in self.data["commands"].items() if o != cid and _signature(oc) == _signature(c)
@@ -943,6 +1103,9 @@ class Library:
                              key=lambda p: (-p["uses"], -float(p["at"] or 0)))
             out.append({"id": cid, "what": what_, "how": how, "does": f"{what_} · {how}",
                         "action": c.get("action") or "on", "brightness": c.get("brightness"),
+                        **({"scene": (list(c.get("entities") or []) or [""])[0]} if c.get("action") == "scene" else {}),
+                        **({"list": c.get("list"), "items": list(c.get("items") or [])}
+                           if str(c.get("action") or "").startswith("list_") else {}),
                         "entities": list(c.get("entities") or []), "names": dict(c.get("names") or {}),
                         "agent": str(c.get("agent") or ""), "source": c.get("source") or "learned",
                         "uses": sum(p["uses"] for p in phrases), "at": c.get("at"), "phrases": phrases})
@@ -1081,6 +1244,9 @@ def entry_from_call(call: Mapping[str, Any], cat: Catalogue) -> Optional[Dict[st
 
 
 def describe(entry: Mapping[str, Any], cat: Catalogue) -> str:
+    if entry.get("action") == "scene":
+        sc = next((x for x in cat.scenes if x.id in (entry.get("entities") or [])), None)
+        return f"{scene_label(sc)} (scene)" if sc else str(entry.get("does") or "a scene")
     by_id = {t.id: t for t in cat.targets}
     ts = [by_id[i] for i in entry.get("entities") or [] if i in by_id]
     t = what(ts, cat) if ts else ", ".join(entry.get("entities") or [])

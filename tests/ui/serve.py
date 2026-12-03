@@ -110,12 +110,19 @@ def _quick():
              'rooms': [{'id': 'area.office', 'name': 'Office', 'lights': ['light.desk_office', 'light.desk_strip']},
                        {'id': 'area.lounge', 'name': 'Lounge', 'lights': ['light.lounge_floor', 'light.lounge_ceiling']},
                        {'id': 'area.bedroom', 'name': 'Bedroom', 'lights': ['light.bedside']},
-                       {'id': 'area.kitchen', 'name': 'Kitchen', 'lights': ['light.kitchen']}]}
+                       {'id': 'area.kitchen', 'name': 'Kitchen', 'lights': ['light.kitchen']}],
+             # 3 Dec: the house's scenes, a command may set one (made-up names).
+             'scenes': [{'id': 'scene.lounge_relax', 'name': 'Relax', 'room': 'Lounge'},
+                        {'id': 'scene.bedroom_relax', 'name': 'Relax', 'room': 'Bedroom'},
+                        {'id': 'scene.kitchen_bright', 'name': 'Bright', 'room': 'Kitchen'}]}
     cat = _fh.Catalogue.build(house)
     with tempfile.TemporaryDirectory() as d:
         lib = _fh.Library({'HOME': d}, 'household', clock=lambda: now - 3600)
         desk = lib.create(_fh.entry_for(['area.office'], True, 80, cat), ['work mode', 'the disk lights on', 'start work', 'desk time', 'office bright please'], cat)
         lib.create(_fh.entry_for(['area.lounge'], False, None, cat), ['lounge to sleep', 'goodnight lounge'], cat)
+        lib.create(_fh.scene_entry('scene.lounge_relax', cat), ['film night', 'movie time'], cat)
+        lib.learn('we are out of milk', {'action': 'list_add', 'list': 'Shopping list', 'items': ['Milk'], 'entities': [], 'names': {},
+                                         'what': 'milk on the shopping list', 'does': 'milk on the shopping list', 'agent': 'household'})
         lib.learn('reading light please', {**_fh.entry_from_call({'targets': ['Bedside'], 'on': True, 'brightness': 50}, cat), 'agent': 'household'})
         for _ in range(4): lib.used(_fh.skeleton('the disk lights on'))
         lib.clock = lambda: now - 1200
@@ -128,7 +135,8 @@ def _quick():
                                                       'who': 'sam', 'agent': 'household', 'undone': False, 'can_undo': True}]}
     targets = [{'id': t.id, 'name': t.name, 'kind': t.kind, 'room': cat.room_of(t.id) if t.kind == 'light' else '', 'lights': len(t.lights)} for t in cat.targets]
     targets.sort(key=lambda t: (t['kind'] != 'room', t['name'].lower()))
-    return out, {'targets': targets, 'reachable': True}, desk
+    scenes = sorted(house['scenes'], key=lambda x: (x['room'].lower(), x['name'].lower()))
+    return out, {'targets': targets, 'scenes': scenes, 'reachable': True}, desk
 FAKE['/api/v2/quick-commands'], FAKE['/api/v2/quick-commands/house'], _QUICK_DESK = _quick()
 _b = io.BytesIO(); _w = wave.open(_b, 'wb'); _w.setframerate(22050); _w.setsampwidth(2); _w.setnchannels(1); _w.writeframes(b'\0\0' * 66150); _w.close(); SAMPLE = _b.getvalue()
 # Sites the agents may reach (E6): made-up sites, enough of them for "Show more" (28 Nov).

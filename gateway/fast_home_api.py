@@ -88,6 +88,8 @@ DEFINITION_FOR = 30.0           # seconds a loaded definition is reused
 TOKEN_FOR = 300.0
 MAX_TEXT = 300                  # a chat message longer than this is not a quick command
 OFFER_S = 600.0                 # a "Want me to remember …?" not answered by then is dropped
+ASK_S = 40.0                    # "Which room: …?" waits this long for its answer (as a timer's "which one?")
+SCENE_NAMES_FOR = 300.0         # seconds the house's scene names are reused to tell whether words could be a scene
 
 
 #: Words that say a request was more than one light command (a time, a reminder, a second thing): never learnt.
@@ -102,6 +104,18 @@ class Offer:
     household: str
     phrase: str
     entry: Dict[str, Any]
+    lang: str
+    at: float
+
+
+@dataclass
+class SceneAsk:
+    """"Which room: living room or bedroom?", waiting for its answer where it was asked."""
+    agent: str
+    household: str
+    scenes: List[Any]
+    text: str
+    key: str
     lang: str
     at: float
 
@@ -245,6 +259,9 @@ class Result:
     note: str = ""                  # what the agent's session is told (chat)
     handover: str = ""              # undone, but the correction is for the agent: what it should know
     to_ha_s: Optional[float] = None  # seconds from the words to the Home Assistant call
+    ask: bool = False               # the reply asks something back ("Which room: …?"): the speaker listens for it
+    asked: str = ""                 # the answer to such a question: the request it answers (for the chat post)
+    private: bool = False           # a personal list's: not posted in a chat others read
 
     def as_dict(self) -> Dict[str, Any]:
         return {"handled": self.handled, "reply": self.reply, "intent": self.intent, "note": self.note,
@@ -279,6 +296,11 @@ class FastHome:
         self.offers: Dict[Tuple[str, str], Offer] = {}   # (agent, context) -> the one suggestion waiting there
         self._defs: Dict[str, Tuple[dict, float]] = {}
         self.posts.update(self._load_held())             # turns held before a restart of Logos (3 Dec)
+        self.scene_asks: Dict[str, SceneAsk] = {}        # context -> "Which room: …?" waiting for its answer
+        self._scene_words: Dict[str, Tuple[List[Tuple[str, ...]], float]] = {}   # agent -> its scenes' names, lately
+        self.counts: Dict[Tuple[str, str], int] = {}     # (kind, speaker or chat) -> how many, for /metrics
+        from gateway import quick_lists
+        self.lists = quick_lists.Lists(self)             # "add milk to the shopping list" (3 Dec)
 
     # helpers
 
@@ -303,8 +325,56 @@ class FastHome:
     def library(self, hid: str) -> fh.Library:
         return fh.Library(self.env, hid, clock=self.clock)
 
-    def catalogue(self, agent: str) -> fh.Catalogue:
-        return fh.Catalogue.build(self.call(agent, "fast_index", {}), self.words())
+    def catalogue(self, agent: str, speaker: str = "") -> fh.Catalogue:
+        cat = fh.Catalogue.build(self.call(agent, "fast_index", {"speaker": speaker} if speaker else {}), self.words())
+        self._scene_words[agent] = ([fh._bare(sc.name) for sc in cat.scenes], time.monotonic())
+        return cat
+
+    def count(self, kind: str, context: str) -> None:
+        """One more scene or list command (``kind``), at the speaker or in the chat: /metrics, and the log."""
+        where = "speaker" if str(context).startswith("speaker:") else "chat"
+        with self.lock:
+            n = self.counts[(kind, where)] = self.counts.get((kind, where), 0) + 1
+        logger.info("quick: %s (%s, %d since start)", kind, where, n)
+
+    def render_counts(self) -> str:
+        from gateway.metrics import esc
+        with self.lock:
+            rows = sorted(self.counts.items())
+        if not rows:
+            return ""
+        out = ["# HELP logos_quick_commands_total Scenes and lists done at once by Logos, without the model, by kind.",
+               "# TYPE logos_quick_commands_total counter"]
+        out += [f'logos_quick_commands_total{{kind="{esc(k)}",where="{w}"}} {n}' for (k, w), n in rows]
+        return "\n".join(out) + "\n"
+
+    def _sceneish(self, agent: str, text: str) -> bool:
+        """Worth asking the house for its scenes: "scene" said, or one of its scenes' names (as read lately), or,
+        when not read lately, the shape of a scene request. Keeps ordinary speech away from the house service."""
+        s = fh.normalise(text)
+        if re.search(r"\b(?:scene|scenes|ambiance)\b", s):
+            return True
+        got = self._scene_words.get(agent)
+        if got is not None and time.monotonic() - got[1] < SCENE_NAMES_FOR:
+            words = s.split()
+            return any(n and any(fh.same_name(words[i:i + len(n)], n) for i in range(len(words) - len(n) + 1))
+                       for n in got[0])
+        return any(p.match(s) for p in fh._SCENE_GRAMMAR)
+
+    def _speaker_room(self, agent: str, context: str, cat: fh.Catalogue) -> str:
+        """The room of the speaker that heard it (its assist_satellite's area in Home Assistant), or ""."""
+        if cat.speaker_room or not context.startswith("speaker:"):
+            return cat.speaker_room
+        try:
+            from gateway import timers_api
+            conf = timers_api.speaker_conf(self.env)
+            entity = conf["speakers"].get(context[len("speaker:"):]) or conf["entity"] or ""
+            if not entity:
+                return ""
+            return str(self.call(agent, "fast_index", {"speaker": entity}).get("speaker_room") or "")
+        except Exception as e:
+            logger.info("fast-home: the speaker's room could not be read (%s)", type(e).__name__)
+            return ""
 
     def _last(self, hid: str, context: Optional[str], agent: Optional[str] = None, fresh: bool = False) -> Optional[Action]:
         now = self.clock()
@@ -331,8 +401,8 @@ class FastHome:
         if on and brightness is not None:
             args["brightness"] = int(brightness)
         for k, v in (extra or {}).items():
-            if on and k in ("kelvin", "color"):
-                args[k] = v
+            if on and k in ("kelvin", "color", "rgb") and v not in (None, ""):
+                args[k] = list(v) if k == "rgb" else v
         return self.call(agent, "set_lights", args)
 
     def _run(self, agent: str, m: fh.Match, cat: fh.Catalogue, t0: float) -> Tuple[Dict[str, Any], float, Optional[int]]:
@@ -361,14 +431,25 @@ class FastHome:
         return a
 
     def _restore(self, a: Action) -> None:
-        groups: Dict[Tuple[str, Optional[int]], List[str]] = {}
+        if a.action.startswith("list_"):                   # a list change: the items taken off again, or put back
+            tool = "remove_items" if a.action == "list_add" else "add_items"   # added again, a ticked one is open again
+            self.call(str(a.extra.get("via") or a.agent), tool,
+                      {"list": a.extra.get("list"), "items": list(a.extra.get("items") or []),
+                       "shared": bool(a.extra.get("shared", True))})
+            a.undone = True
+            return
+        groups: Dict[Tuple[Any, ...], List[str]] = {}
         for b in a.before:
             state = str(b.get("state"))
             if state not in ("on", "off"):
                 continue                                   # unavailable: nothing to put back
-            groups.setdefault((state, b.get("brightness") if state == "on" else None), []).append(str(b["id"]))
-        for (state, level), ids in sorted(groups.items(), key=lambda g: (g[0][0], g[0][1] or 0)):
-            self._switch(a.agent, ids, state == "on", level)
+            on = state == "on"
+            # A scene changed colours too (3 Dec): its lights go back to their white or colour as well.
+            colour = (b.get("kelvin"), tuple(b.get("rgb") or ()) or None) if on else (None, None)
+            groups.setdefault((state, b.get("brightness") if on else None, *colour), []).append(str(b["id"]))
+        for (state, level, kelvin, rgb), ids in sorted(groups.items(), key=lambda g: (g[0][0], g[0][1] or 0, str(g[0][2:]))):
+            extra = {"kelvin": kelvin} if kelvin else {"rgb": list(rgb)} if rgb else {}
+            self._switch(a.agent, ids, state == "on", level, extra)
         a.undone = True
 
     # the entry points
@@ -395,6 +476,9 @@ class FastHome:
             return Result()
         with self.lock:
             lib = self.library(hid)                     # read again inside the lock: Settings may have just changed it
+            answered = self._scene_answer(agent, text, context, who, lang, t0, lib)
+            if answered is not None:
+                return answered
             kind, instead = fh.undo_kind(text)
             if kind:
                 last = self._last(hid, context, fresh=kind != "undo")
@@ -404,18 +488,26 @@ class FastHome:
             if hit is not None and str(hit[1].get("agent") or "") not in ("", agent):
                 hit = None              # a learnt phrase is that agent's own (Greg, 1 Dec: Home's phrase fired in Finn's chat);
                 #                         one made in Settings ("" agent) is the household's, for any of its agents
-            if hit is None and not fh.homeish(text):
+            if hit is not None and str(hit[1].get("action") or "").startswith("list_"):
+                return self._list_command(agent, hid, context, who, text, hit[0], hit[1], lang, lib)
+            if hit is None and not fh.homeish(text) and not self._sceneish(agent, text):
                 self._mark_stale(hid, context)
                 return Result()
             try:
                 cat = self.catalogue(agent)
-            except HouseRefused as e:
-                logger.info("fast-home: %s: no catalogue (%s)", agent, str(e)[:80])
+            except Exception as e:                   # the house service said no, or is not there: the agent answers
+                logger.info("fast-home: %s: no catalogue (%s)", agent, str(e)[:80] if isinstance(e, HouseRefused)
+                            else type(e).__name__)
                 return Result()
             m: Optional[fh.Match] = None
             if hit is not None:
                 key, entry = hit
-                if lib.valid(entry, cat):
+                if entry.get("action") == "scene":
+                    if lib.valid(entry, cat):
+                        scenes = [sc for sc in cat.scenes if sc.id in (entry.get("entities") or [])]
+                        return self._do_scene(agent, hid, context, who, text, scenes, key,
+                                              str(entry.get("source") or "learned"), lang, t0, lib)
+                elif lib.valid(entry, cat):
                     m = fh.from_entry(key, entry, cat)
                 # else: a light renamed or gone (or not this agent's): the agent answers. The command stays, for
                 # Settings to show and the household to put right (3 Dec: it may have many phrases, typed by hand).
@@ -425,6 +517,9 @@ class FastHome:
                     m = None
             if (m is None or m.confidence < fh.CONFIDENT or not m.targets
                     or any(not l.startswith("light.") for t in m.targets for l in t.lights)):
+                sm = fh.match_scene(text, cat) if hit is None else None
+                if sm is not None and not lib.blocked(sm.key):
+                    return self._scene_matched(agent, hid, context, who, text, sm, lang, t0, lib, cat)
                 self._mark_stale(hid, context)
                 return Result()
             if m.action == "query":
@@ -442,6 +537,137 @@ class FastHome:
             reply = fh.sentence(m, cat, lang, level)
             return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha)
 
+    # scenes (Greg, 3 Dec)
+
+    def _scene_matched(self, agent: str, hid: str, context: str, who: str, text: str, sm: fh.SceneMatch, lang: str,
+                       t0: float, lib: fh.Library, cat: fh.Catalogue) -> Result:
+        """One scene: done. The same name in several rooms and no room said: the speaker's own room, else "Which
+        room: living room or bedroom?", and the answer is listened for."""
+        scenes = sm.scenes
+        if len(scenes) > 1:
+            here = self._speaker_room(agent, context, cat)
+            mine = [sc for sc in scenes if here and fh.room_is(here, sc.room)]
+            if len(mine) == 1:
+                scenes = mine
+        if len(scenes) > 1:
+            self.scene_asks[context] = SceneAsk(agent, hid, scenes, text, sm.key, lang, self.clock())
+            self._mark_stale(hid, context)
+            self.count("scene_which", context)
+            return Result(True, fh.which_room(scenes, lang), "scene_which", ask=True)
+        return self._do_scene(agent, hid, context, who, text, scenes, sm.key, "grammar", lang, t0, lib)
+
+    def _scene_answer(self, agent: str, text: str, context: str, who: str, lang: str, t0: float,
+                      lib: fh.Library) -> Optional[Result]:
+        """The answer to "Which room: …?", asked here a moment ago; None when it is not one (the question is over)."""
+        q = self.scene_asks.pop(context, None)
+        if q is None or q.agent != agent or self.clock() - q.at > ASK_S or not text:
+            return None
+        chosen = fh.pick_room(text, q.scenes)
+        if chosen is None:
+            return None
+        if not chosen:
+            self.count("scene_none", context)
+            return Result(True, "D'accord, je n'y touche pas." if q.lang == "fr" else "Okay, I left it.", "scene_none",
+                          asked=q.text)
+        out = self._do_scene(agent, q.household, context, who, q.text, chosen, q.key, "grammar", q.lang, t0, lib)
+        out.asked = q.text
+        return out
+
+    def _do_scene(self, agent: str, hid: str, context: str, who: str, text: str, scenes: List[fh.Scene], key: str,
+                  source: str, lang: str, t0: float, lib: fh.Library) -> Result:
+        if not scenes:
+            return Result()
+        before: List[Dict[str, Any]] = []
+        to_ha = time.monotonic() - t0
+        try:
+            for sc in scenes:
+                out = self.call(agent, "activate_scene", {"scene": sc.id, "quick": True})
+                before += [b for b in out.get("before") or [] if isinstance(b, dict)]
+        except HouseRefused as e:
+            logger.info("fast-home: %s: the house service refused a scene (%s); the agent will answer", agent, str(e)[:80])
+            return Result()
+        self._mark_stale(hid, context)
+        rooms = [sc.room.lower() for sc in scenes if sc.room]
+        a = Action(id=secrets.token_hex(6), at=self.clock(), household=hid, agent=agent, context=context, who=who,
+                   phrase=" ".join(str(text).split())[:80], key=key, source=source, action="scene",
+                   entities=[sc.id for sc in scenes], before=before,
+                   targets_text=(" and ".join(rooms) + " lights") if rooms else "lights",
+                   does=" and ".join(f"{fh.scene_label(sc)} (scene)" for sc in scenes),
+                   extra={"scene": scenes[0].name})
+        self.recent.setdefault(hid, collections.deque(maxlen=RECENT)).append(a)
+        if source in ("learned", "corrected", "you"):
+            lib.used(key)
+        reply = fh.scene_sentence(scenes, lang)
+        self.count("scene", context)
+        return Result(True, reply, "scene", self._note(who, text, reply), to_ha_s=to_ha)
+
+    def _scene_instead(self, last: Action, instead: str, back: str, text: str, lang: str, t0: float) -> Result:
+        """"No, the bedroom" after a scene: put back, then the same scene in the room they meant."""
+        try:
+            cat = self.catalogue(last.agent)
+        except HouseRefused:
+            cat = None
+        name = fh._bare(str(last.extra.get("scene") or ""))
+        room = re.sub(r"^(?:in |dans )?(?:the |la |le |l )?", "", fh.normalise(instead))
+        hits = [sc for sc in (cat.scenes if cat is not None else []) if fh.same_name(fh._bare(sc.name), name)
+                and fh.room_is(room, sc.room)]
+        if len(hits) != 1:
+            return Result(False, back, "undo_handover", handover=HANDOVER.format(asked=last.phrase, did=last.does))
+        done = self._do_scene(last.agent, last.household, last.context, last.who, last.phrase, hits, last.key,
+                              "corrected", lang, t0, self.library(last.household))
+        if not done.handled:
+            return Result(True, back, "undo")
+        reply = f"{back} {done.reply}"
+        return Result(True, reply, "correct", self._note("", text, reply), to_ha_s=done.to_ha_s)
+
+    # lists: the household's quick commands that add or remove a fixed item ("we're out of milk"), and undo
+
+    def _list_command(self, agent: str, hid: str, context: str, who: str, text: str, key: str,
+                      entry: Mapping[str, Any], lang: str, lib: fh.Library) -> Result:
+        from gateway import quick_lists as ql
+        opt = ql.Option(str(entry.get("list") or ""), "shared", agent)
+        items = [str(i) for i in entry.get("items") or []]
+        lang = lang if lang in ("en", "fr") else "en"
+        try:
+            if entry.get("action") == "list_add":
+                out = self.call(agent, "add_items", {"list": opt.name, "items": items, "shared": True})
+                done = list(out.get("added") or []) + list(out.get("back_on_the_list") or [])
+                reply = ql.said_added(done, list(out.get("already_on_it") or []), opt.name, lang)
+            else:
+                out = self.call(agent, "remove_items", {"list": opt.name, "items": items, "shared": True})
+                done = list(out.get("removed") or [])
+                reply = ql.said_removed(done, [], opt.name, lang)
+        except HouseRefused as e:
+            logger.info("fast-home: %s: the house service refused a list command (%s)", agent, str(e)[:80])
+            return Result()
+        intent = str(entry.get("action"))
+        if done:
+            self.record_list(agent, context, who, text, intent, opt, done, key=key,
+                             source=str(entry.get("source") or "learned"), hid=hid)
+        lib.used(key)
+        self.count(intent, context)
+        return Result(True, reply, intent, self._note(who, text, reply))
+
+    def record_list(self, agent: str, context: str, who: str, text: str, action: str, opt: Any, items: List[str],
+                    key: str = "", source: str = "grammar", hid: Optional[str] = None) -> None:
+        """A list change, kept for "undo" like a light command: an add taken off again, a removal put back."""
+        if hid is None:
+            try:
+                hid = self.household(self.definition(agent))
+            except Exception:
+                hid = None
+        if not hid:
+            return
+        with self.lock:
+            a = Action(id=secrets.token_hex(6), at=self.clock(), household=hid, agent=agent, context=context, who=who,
+                       phrase=" ".join(str(text).split())[:80], key=key, source=source, action=action, entities=[],
+                       before=[], targets_text=str(opt.name),
+                       does=f"{', '.join(items)} {'on' if action == 'list_add' else 'off'} {opt.name}",
+                       extra={"list": opt.name, "items": list(items), "via": opt.agent,
+                              "shared": getattr(opt, "kind", "shared") == "shared"})
+            self._mark_stale(hid, context)
+            self.recent.setdefault(hid, collections.deque(maxlen=RECENT)).append(a)
+
     def _note(self, who: str, heard: str, reply: str) -> str:
         return NOTE.format(who=f"{who} " if who else "They ", heard=" ".join(heard.split())[:200], reply=reply)
 
@@ -453,6 +679,23 @@ class FastHome:
             return Result(True, "I couldn't put it back just now." if lang != "fr" else "Je n'ai pas pu remettre comme avant.",
                           "undo_failed")
         lib.undone(last.key, last.source)
+        if last.action.startswith("list_"):
+            from gateway import quick_lists as ql
+            items = ql.joined(list(last.extra.get("items") or []), lang)
+            where = ql.label(str(last.extra.get("list") or ""), lang)
+            back = (f"Remis comme avant : {items}, {where}." if lang == "fr" else
+                    f"Put back: {items} {'off' if last.action == 'list_add' else 'back on'} {where}.")
+            self.count("list_undo", last.context)
+            if instead:
+                return Result(False, back, "undo_handover", handover=HANDOVER.format(asked=last.phrase, did=last.does))
+            return Result(True, back, "undo", self._note("", text, back))
+        if last.action == "scene":
+            back = (f"Remis comme avant : {last.targets_text}." if lang == "fr"
+                    else f"Put back: {last.targets_text} as they were.")
+            self.count("scene_undo", last.context)
+            if instead:
+                return self._scene_instead(last, instead, back, text, lang, t0)
+            return Result(True, back, "undo", self._note("", text, back))
         back = fh.put_back(last.before, last.targets_text, lang)
         if not instead:
             return Result(True, back, "undo", self._note("", text, back))
@@ -505,8 +748,10 @@ class FastHome:
     def _candidate(self, agent: str, phrase: str, call: Mapping[str, Any],
                    definition: Optional[Mapping[str, Any]] = None
                    ) -> Optional[Tuple[str, fh.Library, Dict[str, Any], fh.Catalogue]]:
-        """(household, library, entry, catalogue) when the agent's one light call for ``phrase`` could be a quick
-        command: short, says what to do by itself, not built in already, not declined lately, lights only."""
+        """(household, library, entry, catalogue) when the agent's one house call for ``phrase`` could be a quick
+        command: short, says what to do by itself, not built in already, not declined lately. The call is a
+        ``set_lights`` (lights only), an ``activate_scene`` or (3 Dec) one ``add_items``/``remove_items`` on a household
+        list, its ``tool`` named in it (a call without one is a ``set_lights``, as older plugins send)."""
         definition = definition if definition is not None else self.definition(agent)
         phrase = " ".join(str(phrase or "").split())
         if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
@@ -527,6 +772,24 @@ class FastHome:
             return None
         if fh.match(phrase, cat) is not None and not lib.blocked(fh.skeleton(phrase)):
             return None                                   # the built-in words have it already
+        if fh.match_scene(phrase, cat) is not None and not lib.blocked(fh.skeleton(phrase)):
+            return None                                   # a scene's own words, already
+        tool = str(call.get("tool") or "set_lights")
+        if tool == "activate_scene":
+            entry = scene_from_call(call, cat)
+            if entry is None or not fh.learnable(phrase, [entry["names"][entry["entities"][0]], entry.get("room") or ""]):
+                return None
+            return hid, lib, {**entry, "agent": agent}, cat
+        if tool in ("add_items", "remove_items"):
+            from gateway import quick_lists
+            if quick_lists.parse(phrase) is not None:
+                return None                               # "add milk to the list": built in, for any item already
+            entry = self._list_from_call(agent, tool, call)
+            if entry is None or not fh.learnable(phrase, entry["items"]):
+                return None
+            return hid, lib, {**entry, "agent": agent}, cat
+        if tool != "set_lights":
+            return None
         entry = fh.entry_from_call(call, cat)
         if entry is not None:
             lit = {l for t in cat.targets if t.id in entry["entities"] for l in t.lights}
@@ -559,13 +822,41 @@ class FastHome:
         phrase = " ".join(str(phrase).split())
         lang = lang if lang in ("en", "fr") else _lang_of(phrase)
         by_id = {t.id: t for t in cat.targets}
-        targets_text = fh.what([by_id[i] for i in entry["entities"] if i in by_id], cat)
+        doing = doing_text(entry, lang)
+        targets_text = "" if doing else fh.what([by_id[i] for i in entry["entities"] if i in by_id], cat)
         with self.lock:
             now = self.clock()
             for k in [k for k, o in self.offers.items() if now - o.at >= OFFER_S]:
                 del self.offers[k]
             self.offers[(agent, context)] = Offer(agent, hid, phrase, entry, lang, now)   # only the latest
-        return fh.offer_question(phrase, targets_text, lang)
+        return fh.offer_question(phrase, targets_text, lang, doing=doing)
+
+    def _list_from_call(self, agent: str, tool: str, call: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+        """One add or remove of 1 to 3 plain items on one household list, as a command's entry; None otherwise (a
+        personal list: its person's own business, never a phrase the household's speaker does)."""
+        if call.get("shared") in (False, "false", "False"):
+            return None
+        items = call.get("items")
+        items = [items] if isinstance(items, str) else items
+        if not isinstance(items, list) or not 1 <= len(items) <= 3 or not all(isinstance(i, str) and 0 < len(i.strip()) <= 60
+                                                                               for i in items):
+            return None                                   # details or due dates: not a fixed phrase's business
+        from gateway import quick_lists as ql
+        want = ql.bare(str(call.get("list") or ""))
+        try:
+            lists = [str(l.get("list") or "") for l in (self.call(agent, "list_items", {"shared": True}).get("lists") or [])
+                     if l.get("kind", "shared") == "shared"]
+        except HouseRefused:
+            return None
+        hits = [n for n in lists if ql.bare(n) == want] if want else (lists if len(lists) == 1 else [])
+        if len(hits) != 1:
+            return None
+        items = [" ".join(i.split()) for i in items]
+        action = "list_add" if tool == "add_items" else "list_remove"
+        where = ql.label(hits[0])
+        what_ = f"{ql.joined(items)} {'on' if action == 'list_add' else 'off'} {where}"
+        return {"action": action, "list": hits[0], "items": items, "entities": [], "names": {}, "what": what_,
+                "does": what_}
 
     def _take_offer(self, agent: str, context: str) -> Optional[Offer]:
         with self.lock:
@@ -755,6 +1046,34 @@ def when_heard(at: float, now: float) -> str:
     return f"At {clock}." if then[:3] == time.localtime(now)[:3] else f"Yesterday at {clock}."
 
 
+def scene_from_call(call: Mapping[str, Any], cat: fh.Catalogue) -> Optional[Dict[str, Any]]:
+    """An agent's ``activate_scene`` call (``scene``, ``room``) as a command's entry: the one scene it named."""
+    said, room = str(call.get("scene") or ""), str(call.get("room") or "")
+    hits = [sc for sc in cat.scenes if sc.id == said] or \
+        [sc for sc in cat.scenes if fh.same_name(fh._bare(said), fh._bare(sc.name)) and (not room or fh.room_is(room, sc.room))]
+    if len(hits) != 1:
+        return None
+    return fh.scene_entry(hits[0].id, cat)
+
+
+def doing_text(entry: Mapping[str, Any], lang: str = "en") -> str:
+    """What a scene or list command does, as a verb for "Want me to remember “…” to …?"; "" for lights."""
+    action = entry.get("action")
+    if action == "scene":
+        name = (list((entry.get("names") or {}).values()) or ["the scene"])[0]
+        room = str(entry.get("room") or "").lower()
+        if lang == "fr":
+            return f"mettre la scène {name}" + (f", {room}" if room else "")
+        return f"set {name}" + (f" in the {room}" if room else "")
+    if action in ("list_add", "list_remove"):
+        from gateway import quick_lists as ql
+        items, where = ql.joined(list(entry.get("items") or []), lang), ql.label(str(entry.get("list") or ""), lang)
+        if lang == "fr":
+            return f"{'ajouter' if action == 'list_add' else 'retirer'} {items} {'à' if action == 'list_add' else 'de'} {where}"
+        return f"{'add' if action == 'list_add' else 'take'} {items} {'to' if action == 'list_add' else 'off'} {where}"
+    return ""
+
+
 def _lang_of(text: str) -> str:
     try:
         from gateway import speech_lang
@@ -781,13 +1100,18 @@ async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words:
     if fast is None:
         return Result()
     try:
-        out = await asyncio.to_thread(fast.attempt, agent, words, f"speaker:{device}", who, lang, definition,
-                                      offer_context(agent, session_id=session) or None)
+        # The household's lists first (3 Dec, gateway/quick_lists.py): no house call unless the words are a list's.
+        out = await asyncio.to_thread(fast.lists.attempt, agent, words, f"speaker:{device}", who, lang, definition)
+        if not out.handled:
+            out = await asyncio.to_thread(fast.attempt, agent, words, f"speaker:{device}", who, lang, definition,
+                                          offer_context(agent, session_id=session) or None)
     except Exception as e:                       # never the speaker's problem: the agent answers instead
         logger.warning("fast-home: failed at the speaker (%s)", type(e).__name__)
         return Result()
-    if out.handled:
-        fast.queue_post(agent, words, out.reply, who)
+    # Posted in the agent's chat like a timer's answer; not a question back (its answer is, with the request), nor
+    # a personal list's in a chat that is not its person's own.
+    if out.handled and not out.ask and not out.private:
+        fast.queue_post(agent, out.asked or words, out.reply, who)
     return out
 
 
@@ -839,6 +1163,13 @@ async def handle_agent(request: Any) -> Any:
         timed = await timers_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
         if timed.handled:
             return web.json_response(timed.as_dict())
+        # In a person's own agent's chat, whoever writes is that person (the chat lets in no one else).
+        from gateway import house_host
+        mine = who or house_host.list_owner(await asyncio.to_thread(fast.definition, agent))
+        listed = await asyncio.to_thread(fast.lists.attempt, agent, text, context, mine)
+        if listed.handled:
+            listed.note = listed.note or fast._note(who, text, listed.reply)
+            return web.json_response(listed.as_dict())
         out = await asyncio.to_thread(fast.attempt, agent, text, context, who)
         if out.handled:
             logger.info("chat: fast-home %s by %s%s", out.intent, agent,
@@ -961,7 +1292,9 @@ async def handle_house(request: Any) -> Any:
     from aiohttp import web
     fast, hid, _, house = await _mine(request)
     cat = await asyncio.to_thread(fast.house_catalogue, hid, _runtime(request.app)) if house else None
-    return web.json_response({"targets": _targets(cat), "reachable": cat is not None})
+    scenes = sorted(({"id": sc.id, "name": sc.name, "room": sc.room} for sc in (cat.scenes if cat is not None else [])),
+                    key=lambda x: (x["room"].lower(), x["name"].lower()))
+    return web.json_response({"targets": _targets(cat), "scenes": scenes, "reachable": cat is not None})
 
 
 async def _body(request: Any) -> Dict[str, Any]:
@@ -984,6 +1317,10 @@ def _entry_of(body: Mapping[str, Any], cat: Optional[fh.Catalogue]) -> Dict[str,
     """The command's entry from the page's choices; ValueError with the reason."""
     if cat is None:
         raise ValueError("The house could not be asked just now: try again in a moment.")
+    if body.get("scene") not in (None, ""):                # "What it does" › a scene (3 Dec)
+        if not isinstance(body["scene"], str):
+            raise ValueError("That is not something a quick command can do.")
+        return fh.scene_entry(body["scene"], cat)
     on, bri = body.get("on"), body.get("brightness")
     if not isinstance(on, bool) or not isinstance(body.get("entities"), list) or (
             bri is not None and (isinstance(bri, bool) or not isinstance(bri, int))):
@@ -1038,9 +1375,11 @@ async def handle_change(request: Any) -> Any:
             c = lib.command(cid)
             if c is None:
                 raise KeyError(cid)
+            if str(c.get("action") or "").startswith("list_"):
+                raise ValueError("A list command does what it was taught: delete it to change it.")
             entry = _entry_of(body, cat)
             for k in ("kelvin", "color"):                # a learnt colour stays while it is on
-                if c.get(k) and entry["action"] != "off":
+                if c.get(k) and entry["action"] not in ("off", "scene"):
                     entry[k] = c[k]
             entry["does"] = fh.describe(entry, cat)
             return lib.change(cid, entry)

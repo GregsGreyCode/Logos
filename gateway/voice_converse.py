@@ -887,8 +887,10 @@ async def handle_converse(request: "Any") -> "Any":
         logger.info("voice: fast-home %s by %s via %s in %.2fs", quick.intent, agent, device[:12], took)
         learned("ok", quick.reply, quick.intent)
         record("quick", "ok")
+        if quick.ask:                                   # "Which room: …?" / "Which list: …?": the answer is heard
+            chains[device] = (followups, time.monotonic())
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
-                                  "conversation_id": session_id, "agent": agent, "continue": False})
+                                  "conversation_id": session_id, "agent": agent, "continue": quick.ask})
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
     # Counted too (/metrics), to see which kinds are worth adding as quick commands (Greg, 3 Dec).
     if fast_home.homeish(text):
