@@ -100,7 +100,7 @@ def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], us
     from gateway import home, notify_prefs
     items: List[Dict[str, Any]] = []
     d = home.drafts(runtime, username)
-    from gateway.calendar_service import same_title
+    from gateway.calendar_service import same_thing as same_title
     shown: List[Mapping[str, Any]] = []
     for x in d.get("drafts") or [] if not d.get("error") else []:
         # The same event suggested more than once (made before 2 Dec, when propose_event let such twins in): one line

@@ -71,6 +71,27 @@ def same_title(a: str, b: str) -> bool:
     return any(long_[i:i + len(short)] == short for i in range(len(long_) - len(short) + 1))
 
 
+#: Words that say what kind of message it is, not which thing (Greg, 3 Dec: each Amazon email about one parcel asked
+#: again, "Parcel delivery — Google TV Streamer (4K)" beside "Google TV Streamer delivery" already in the calendar).
+FILLER = set("""a an the your you my our of for from to on in at by is are be with and or this that it its now new
+parcel package delivery delivered delivering deliver arriving arrives arrival due expected shipment shipped dispatched
+order ordered update updated reminder confirmation confirmed booking booked""".split())
+
+
+def thing_words(title: str) -> set:
+    return {w for w in title_words(title) if w not in FILLER and len(w) > 1}
+
+
+def same_thing(a: str, b: str) -> bool:
+    """The same thing, told again: the same title (see same_title), or most of the words that name it in common,
+    two at least ("Google TV Streamer delivery" / "Parcel delivery — Google TV Streamer (4K)")."""
+    if same_title(a, b):
+        return True
+    x, y = thing_words(a), thing_words(b)
+    common = x & y
+    return bool(x and y) and len(common) >= 2 and len(common) >= 0.6 * min(len(x), len(y))
+
+
 class Yearly:
     """One kind of yearly date kept in its own shared calendar, changed only with its own tools: the marker this
     service writes on each, the year it began (when known), and how it is titled and spoken of."""
@@ -1560,20 +1581,56 @@ class Service:
         address = sender_address(sender)
         if sender and not address:
             raise Refused("sender is the email address the email came from, e.g. 'info@dentist.example'.")
-        # The same event again (Greg, 2 Dec: one email's event showed several times in Notifications): the same day and
-        # the same title, whatever its capitals, punctuation or extra words ("Backup renewal" / "backup renewal due"), or
-        # the same title at another time that day. One the person discarded is not asked about again.
-        same = [r for r in self.drafts.run("SELECT * FROM drafts WHERE person = ? AND substr(start, 1, 10) = ? "
-                                           "AND status IN ('open', 'added', 'discarded')", (person, show(s, tz)[:10]))
-                if same_title(r["title"], title)]
+        # The same event again (Greg, 2 Dec: one email's event showed several times in Notifications; 3 Dec: each email
+        # about one parcel asked again). The same thing that day, or, from the same sender, within a week (a delivery
+        # moved to another day). One the person discarded is not asked about again; one waiting is brought up to date;
+        # one already in the calendar is changed to match without asking (it is the same event), and the person told.
+        day = show(s, tz)[:10]
+        lo, hi = ((dt.date.fromisoformat(day) + dt.timedelta(days=d)).isoformat() for d in (-7, 7))
+        same = [r for r in self.drafts.run("SELECT * FROM drafts WHERE person = ? AND substr(start, 1, 10) BETWEEN ? AND ? "
+                                           "AND status IN ('open', 'added', 'discarded')", (person, lo, hi))
+                if same_thing(r["title"], title) and (r["start"][:10] == day or (address and r["sender"] == address))]
         if same:
-            r = sorted(same, key=lambda r: ("discarded", "open", "added").index(r["status"]))[-1]
+            r = sorted(same, key=lambda r: (("discarded", "open", "added").index(r["status"]), r["start"][:10] == day))[-1]
             if r["status"] == "discarded":
                 return {"already": self._draft_out(r, tz),
                         "note": "Your person discarded this event already; nothing new was made. Do not propose it again "
                                 "unless they ask for it."}
-            return {"already": self._draft_out(r, tz),
-                    "note": "This is already proposed or in the calendar; nothing new was made."}
+            when, loc = show(s, tz), str(location or "")[:MAX_TEXT]
+            vaguer = len(when) == 10 and len(r["start"]) > 10 and r["start"][:10] == when   # "that day", when the time is known
+            changed = (not vaguer and (when != r["start"] or e_txt != (r["end_"] or ""))) or bool(loc and loc != (r["location"] or ""))
+            if not changed:
+                return {"already": self._draft_out(r, tz),
+                        "note": "This is already proposed or in the calendar, as it is; nothing new was made."}
+            if r["status"] == "open":
+                self.drafts.run("UPDATE drafts SET start = ?, end_ = ?, location = ? WHERE id = ?",
+                                (when, e_txt, loc or r["location"], r["id"]))
+                self.log(f"{agent} propose_event {r['id']} updated")
+                return {"updated": self._draft_out(self.drafts.get(person, r["id"]), tz),
+                        "note": "The draft already waiting was brought up to date; nothing new was made. No need to ask again."}
+            if r["event_id"]:
+                try:
+                    self.update_event(agent, r["event_id"], start=when, end=e_txt, location=loc or None)
+                except Refused as exc:
+                    return {"already": self._draft_out(r, tz),
+                            "note": f"This is in the calendar already; it could not be changed ({exc}). Tell your person "
+                                    f"in one line what the new email says."}
+                self.drafts.run("UPDATE drafts SET start = ?, end_ = ?, location = ? WHERE id = ?",
+                                (when, e_txt, loc or r["location"], r["id"]))
+                self.log(f"{agent} propose_event {r['id']} moved the event")
+                return {"updated_event": self._draft_out(self.drafts.get(person, r["id"]), tz),
+                        "note": "It was in the calendar already, so it was changed to match the new email, without asking. "
+                                "Tell your person in one line what changed."}
+            return {"already": self._draft_out(r, tz), "note": "This is already in the calendar; nothing new was made."}
+        # Already in the calendar without a draft (added by hand or by an agent): nothing new is asked about
+        try:
+            there = [e for e in self.list_events(agent, day, day).get("events") or [] if same_thing(e.get("title") or "", title)]
+        except Refused:
+            there = []
+        if there:
+            return {"already": {"title": there[0]["title"], "start": there[0]["start"], "id": there[0]["id"]},
+                    "note": "This is already in the calendar; nothing new was made. If the time is different, change that "
+                            "event (update_event) and tell your person in one line."}
         did = uuid.uuid4().hex[:10]
         now = self.clock().timestamp()
         self.drafts.run("INSERT INTO drafts (id, person, created, calendar, title, start, end_, location, notes, source, "

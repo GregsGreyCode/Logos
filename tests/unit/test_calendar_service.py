@@ -850,7 +850,7 @@ def test_the_same_event_proposed_again_is_one_draft_and_a_discarded_one_is_not_a
     for title, when in (("backup plan renewal", "2026-12-09 09:00"), ("Backup plan renewal due", "2026-12-09"),
                         ("Backup Plan: renewal", "2026-12-09 12:00")):
         again = dsvc.propose_event("greg", "personal", title, when, sender="billing@backup.example")
-        assert again["already"]["id"] == d["id"], title
+        assert (again.get("already") or again.get("updated"))["id"] == d["id"], title       # never a second one
     assert [x["id"] for x in dsvc.list_drafts("greg")["drafts"]] == [d["id"]]
     other = dsvc.propose_event("greg", "personal", "Backup plan renewal", "2026-12-10 09:00")
     assert "draft" in other                                                   # another day is another event
@@ -858,6 +858,38 @@ def test_the_same_event_proposed_again_is_one_draft_and_a_discarded_one_is_not_a
     back = dsvc.propose_event("greg", "personal", "Backup plan renewal", "2026-12-09 09:00")
     assert back["already"]["id"] == d["id"] and "discarded" in back["note"]
     assert d["id"] not in [x["id"] for x in dsvc.list_drafts("greg")["drafts"]]
+
+
+def test_each_email_about_one_parcel_updates_it_and_never_asks_again(dsvc):
+    """Greg, 3 Dec: every Amazon email about one parcel offered another "add to calendar" beside the event already
+    there. The same thing, told again, brings the draft or the event up to date instead."""
+    first = dsvc.propose_event("greg", "personal", "Google TV Streamer delivery", "2026-12-03 08:00", "2026-12-03 22:00",
+                               sender="shipment-tracking@shop.example")["draft"]
+    dsvc.accept_draft("greg", first["id"])
+    later = dsvc.propose_event("greg", "personal", "Parcel delivery — Google TV Streamer (4K)", "2026-12-03 18:00",
+                               "2026-12-03 22:00", sender="shipment-tracking@shop.example")
+    assert "updated_event" in later and "without asking" in later["note"]
+    ev = [e for e in dsvc.list_events("greg", "2026-12-03", "2026-12-03")["events"] if "Streamer" in e["title"]]
+    assert len(ev) == 1 and ev[0]["start"].endswith("18:00")
+    moved = dsvc.propose_event("greg", "personal", "Your Google TV Streamer is now arriving Friday", "2026-12-04 12:00",
+                               "2026-12-04 16:00", sender="shipment-tracking@shop.example")
+    assert "updated_event" in moved                                            # moved to another day: same sender
+    assert [e["title"] for e in dsvc.list_events("greg", "2026-12-03", "2026-12-05")["events"] if "Streamer" in e["title"]] \
+        == ["Google TV Streamer delivery"]
+    again = dsvc.propose_event("greg", "personal", "Google TV Streamer (4K) delivery", "2026-12-04 12:00", "2026-12-04 16:00",
+                               sender="shipment-tracking@shop.example")
+    assert "already" in again                                                  # nothing new to say: left alone
+    assert dsvc.list_drafts("greg")["drafts"] == []
+    other = dsvc.propose_event("greg", "personal", "Kettle delivery", "2026-12-04 12:00", sender="shipment-tracking@shop.example")
+    assert "draft" in other                                                    # another parcel is another event
+    by_hand = dsvc.add_event("greg", "personal", "Dentist check-up", "2026-12-08 09:00")
+    assert "already" in dsvc.propose_event("greg", "personal", "Dentist check-up reminder", "2026-12-08 09:00")
+
+
+def test_same_thing():
+    assert cs.same_thing("Google TV Streamer delivery", "Parcel delivery — Google TV Streamer (4K)")
+    assert not cs.same_thing("Dunelm parcel: cushions", "Dunelm parcel: lamp shade")
+    assert not cs.same_thing("Kettle delivery", "Google TV Streamer delivery")
 
 
 def test_same_title():
