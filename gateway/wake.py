@@ -268,6 +268,10 @@ def pcm_to_float(audio: bytes) -> "array.array":
 class Gain:
     """Raises quiet speech before the spotter hears it (Greg, 28 Nov: "Hey Finn" from across the room was missed).
 
+    Off by default since 3 Dec (``WAKE_GAIN=1`` in ~/.config/logos/speaker turns it on): the Voice PE's audio chip
+    applies its own automatic gain before the audio leaves the speaker, so this was a second one on top. Off, it
+    changes nothing in the sound and still reports the levels.
+
     The keyword model was trained on speech at ordinary loudness; a name said a few metres from the speaker
     reaches it 15-25 dB quieter. Each chunk is scaled so that the loudest 100 ms of the last two seconds
     sits near ``TARGET_DB``, by at most ``MAX_DB`` and never down (and never so far that a peak clips); silence (below ``FLOOR_DB``) is left as it is,
@@ -404,7 +408,9 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
     events_path = events_path or os.path.join(os.path.dirname(heard_path), EVENTS_FILE)
     maybes: dict = {}                 # phrase id -> when the second check last turned it down (monotonic)
 
-    def event(kind: str, pid: str, gain: "Gain", **extra) -> None:
+    # Named note, not event: inside handle_event(self, event) the Wyoming event hides a function called event, and
+    # every "maybe" then ended the stream with "Event object is not callable" (3 Dec).
+    def note(kind: str, pid: str, gain: "Gain", **extra) -> None:
         try:
             note_event(events_path, {"kind": kind, "id": pid, **gain.numbers(), **extra})
         except OSError as e:
@@ -426,7 +432,9 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             self.rate = 16000
             self.quiet_until = 0.0
             self.detected = False
-            self.gain = Gain(os.environ.get("WAKE_GAIN", "1") != "0")
+            # Off unless WAKE_GAIN=1 (3 Dec): the speaker's own audio chip already levels what it sends (automatic gain),
+            # and a second gain on top raised the room with the voice. The levels are still measured and logged.
+            self.gain = Gain(os.environ.get("WAKE_GAIN", "0") == "1")
             self.lstream = None
             self.willing = None
             self.recent: list = []    # the last CHECK_S of audio (after the gain), for the second check
@@ -458,9 +466,9 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             self.detected = True
             at_ms = int(self.samples * 1000 / rate)
             recheck = how.startswith("second check")
-            event("recheck" if recheck else "detect", pid, self.gain)
+            note("recheck" if recheck else "detect", pid, self.gain)
             if now - maybes.pop(pid, -1e9) <= RETRY_S:
-                event("retry", pid, self.gain)     # said again after a "maybe": the first try was missed
+                note("retry", pid, self.gain)     # said again after a "maybe": the first try was missed
             try:
                 note_heard(heard_path, {"agent": p["agent"], "id": pid, "phrase": p["phrase"],
                                         "how": "recheck" if recheck else "spotter"})
@@ -535,7 +543,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                         await self._detect(pid, p, rate, f"second check, {took:.2f} s")
                     else:
                         maybes[pid] = time.monotonic()
-                        event("maybe", pid, self.gain, answered=words is not None)
+                        note("maybe", pid, self.gain, answered=words is not None)
                         print(f"maybe {p['phrase']!r}: {'no answer from speech-to-text' if words is None else 'not the name'} "
                               f"({took:.2f} s); {self.gain.levels()}", flush=True)
                 return True
