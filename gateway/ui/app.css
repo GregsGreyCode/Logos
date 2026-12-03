@@ -2099,7 +2099,8 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 @keyframes dialog-in { from { transform: scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
 [data-anim="off"] .ask-panel, [data-anim="off"] .ask-scrim { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { .ask-panel, .ask-scrim { animation: none; transition: none; } }
-html.dialog-open, html.dialog-open body { overflow: hidden; }
+html.dialog-open { overflow: hidden; }
+/* Held where it was under a dialog, not sent to the top (util.js dialog, Greg 3 Dec) */
 
 /* Voice notes, images and files in a chat, and 📎 to send one (Greg, 22 Nov). */
 .mx-voice { display: flex; align-items: center; gap: 10px; min-width: 220px; }

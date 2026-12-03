@@ -342,7 +342,7 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
     openDialogs.splice(openDialogs.indexOf(me), 1);
     document.removeEventListener('keydown', key, true);
     document.removeEventListener('focusin', keepIn);
-    if (!openDialogs.length) document.documentElement.classList.remove('dialog-open');
+    if (!openDialogs.length) { document.documentElement.classList.remove('dialog-open'); document.documentElement.style.removeProperty('--page-at'); holdPlace(); }
     if (opener && opener.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
     if (onClose) onClose();
   };
@@ -403,6 +403,12 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
   }
   document.addEventListener('keydown', key, true);
   document.addEventListener('focusin', keepIn);
+  // Where the page was (Greg, 3 Dec: a choice in Settings opened its sheet and the page jumped to the top): stopping
+  // the page from scrolling under a dialog sets it back to the top on a phone, so it is put back where it was.
+  const pageAt = (document.scrollingElement || document.documentElement).scrollTop;
+  const holdPlace = () => { const s = document.scrollingElement || document.documentElement; if (Math.abs(s.scrollTop - pageAt) > 1) s.scrollTop = pageAt; };
+  if (!document.documentElement.classList.contains('dialog-open'))
+    document.documentElement.style.setProperty('--page-at', `${-pageAt}px`);       // the page held still, where it was
   document.documentElement.classList.add('dialog-open');
   document.body.append(layer);
   panel.focus({ preventScroll: true });

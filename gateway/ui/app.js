@@ -184,7 +184,21 @@ function lightTabs(name) {
   glow.place();
 }
 
+// Where each screen was scrolled to (Greg, 3 Dec: "keep you where you need to be"): a new screen starts at its top,
+// and Back (the arrow, the phone's swipe, the browser's) returns to the place you left. Chats keep their own rule:
+// they open at the newest message.
+const placeOf = new Map();
+let wentBack = false, shownHash = location.hash, stepAt = 0;
+document.addEventListener('click', (e) => { if (e.target.closest?.('.topbar-back, .subpage-back')) wentBack = true; }, true);
+window.addEventListener('scroll', () => { if (!document.documentElement.classList.contains('dialog-open')) placeOf.set(shownHash, window.scrollY); }, { passive: true });
+
 async function route() {
+  // Back: the browser's or the phone's (an earlier step in the history: each step is stamped with when it was
+  // made, since a hash link and Back look alike to the page), or the screen's own back arrow
+  let step = history.state && history.state.logosStep;
+  if (!step) { step = Date.now(); try { history.replaceState({ ...(history.state || {}), logosStep: step }, ''); } catch (e) { /* no history */ } }
+  const back = wentBack || (stepAt > 0 && step < stepAt); wentBack = false; stepAt = step;
+  shownHash = location.hash;
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
   // A chat's ?beside=… (the second chat beside it on a wide screen, Greg 28 Nov) is not part of the path.
@@ -237,11 +251,17 @@ async function route() {
     requestAnimationFrame(go);
   }
   root.replaceChildren(box);
-  window.scrollTo(0, 0);                 // every screen starts at its top
+  window.scrollTo(0, 0);                 // every screen starts at its top (Back puts it where it was, below)
+  const was = back && name !== 'chat' ? placeOf.get(location.hash) || 0 : 0;
   progress(true);
   state.refresh = null;                  // a screen says here how to refresh itself (pull down); else it is drawn again
   const done = await views[name](box, rest, state);
   if (mine === visit) progress(false);
+  if (mine === visit && was > 0) {
+    // Back: once the screen has drawn, to where it was; again a moment later, for what it loads after it draws
+    const put = () => { if (mine === visit && Math.abs(window.scrollY - was) > 2 && window.scrollY < 4) window.scrollTo(0, was); };
+    requestAnimationFrame(put); setTimeout(put, 350); setTimeout(put, 900);
+  }
   if (mine === visit) tips.show(tips.keyFor(name, rest), () => mine === visit);    // F41: first visit only
   if (mine === visit) cleanup = done; else if (done) done();
 }
