@@ -764,6 +764,42 @@ Assistant's were, and nothing else changes for the lights: Logos's quick command
 - **Deploying it** changes the plugin and each agent's environment and network policy (the `fast_home` door now opens
   for every agent), so the deploy's `logos-agent up` recreates the agents' containers.
 
+### The time, the date, the volume and "never mind" (3 Dec)
+
+With "Prefer handling commands locally" off, everything said at the speaker reaches Logos. Timers and lights were
+already answered without the model; these are the rest of what Home Assistant's local intents answered at once, now
+answered by Logos the same way (`gateway/speaker_basics.py`), for anyone at the speaker, before the voice checks, in a
+few milliseconds instead of the model's seven seconds:
+
+| To | Say (for example) | Answer |
+|---|---|---|
+| The time | "what time is it", "what's the time", "tell me the time", "quelle heure est-il", "il est quelle heure" | "It's 7:42." / "Il est 19 h 42." |
+| The date | "what day is it", "what's the date today", "what's today's date", "on est quel jour", "quel jour sommes-nous" | "It's Thursday the 3rd of December." / "On est le jeudi 3 décembre." |
+| Tomorrow | "what day is it tomorrow", "what's tomorrow's date", "demain c'est quel jour" | "Tomorrow is Friday the 4th of December." |
+| Louder, quieter | "volume up", "louder", "turn the volume down", "quieter", "monte le son", "moins fort" | "Volume 60%." (10 points a step) |
+| A volume | "set the volume to 40 (percent)", "volume 60", "mets le volume à 30", "volume à cinquante" | "Volume 40%." |
+| Mute | "mute", "unmute", "coupe le son", "remets le son" | "Muted." / "Sound back on." |
+| Nothing after all | "stop", "never mind", "cancel", "forget it", "laisse tomber", "annule" | nothing: the turn ends, the mic closes |
+
+- **Only the whole request.** The words must be one of these and nothing more (politeness and the agent's name
+  aside). "What time is my dentist appointment", "what time is it in Tokyo", "what day is the bin collection", "turn
+  the TV volume up", "stop the music in the kitchen", "annule mon rendez-vous" go to the agent as before.
+- **The time and date** are the agent's time zone (its definition's `timezone`), in the language it answers in.
+- **The volume** is the speaker that heard it: its `media_player` in Home Assistant. Logos takes it from
+  `SPEAKER_PLAYERS=<device id>:media_player.x, …` in `~/.config/logos/speaker` when set, else from the speaker's
+  `assist_satellite` (`TIMER_SPEAKERS`, else `ANNOUNCE_ENTITY`, as a timer rings) with the Voice PE's naming:
+  `assist_satellite.<name>_assist_satellite` -> `media_player.<name>_media_player`. It uses Logos's own non-admin Home
+  Assistant account, for fixed calls on that one entity: its state, `media_player.volume_set` and
+  `media_player.volume_mute`. No speaker known: "I can't change this speaker's volume."; Home Assistant out of reach:
+  "Sorry, the volume didn't change."
+- **"Stop" with nothing to stop.** A ringing timer is stopped first, as before; a "never mind" to "Want me to
+  remember …?" is the quick commands' no. With something playing on that speaker (music, a radio) "stop" goes to the
+  agent as before; otherwise the turn ends without a word.
+- **Counted, never the words**: the log has the kind ("voice: basic_time (3 since start)"), and `/metrics` has
+  `logos_voice_basics_total{kind="time"}` (time, date, tomorrow, volume_up, volume_down, volume_set, mute, unmute,
+  stop, volume_unknown, volume_failed).
+- Nothing is posted in the agent's chat for these.
+
 ### The speaker's button (3 Dec)
 
 Settings › Speaker › **The speaker's button**, for the household (its admin changes it, everyone sees it):

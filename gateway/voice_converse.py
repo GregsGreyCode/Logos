@@ -320,6 +320,7 @@ class Stats:
         self.turns: dict = {}   # (agent, model, turn, outcome) -> [bucket counts..., sum, count]
         self.probe: dict = {}   # (agent, model, turn) -> (seconds, outcome, timestamp)
         self.missed: dict = {}  # agent -> turns that sounded like a quick command and were not one (never the words)
+        self.basics: dict = {}  # intent -> the time, the date, the volume, a stop, answered without the model
 
     def observe(self, agent: str, model: str, turn: str, outcome: str, seconds: float) -> None:
         row = self.turns.setdefault((agent, model, turn, outcome), [0] * len(BUCKETS) + [0.0, 0])
@@ -356,6 +357,11 @@ class Stats:
                     "# TYPE logos_voice_quick_missed_total counter"]
             for agent, n in sorted(self.missed.items()):
                 out.append(f'logos_voice_quick_missed_total{{agent="{esc(agent)}"}} {n}')
+        if self.basics:
+            out += ["# HELP logos_voice_basics_total Time, date, volume and stop at the speaker, answered without the model.",
+                    "# TYPE logos_voice_basics_total counter"]
+            for intent, n in sorted(self.basics.items()):
+                out.append(f'logos_voice_basics_total{{kind="{esc(intent.removeprefix("basic_"))}"}} {n}')
         return "\n".join(out) + ("\n" if out else "")
 
 
@@ -462,6 +468,31 @@ def _not_understood(fast: Any, agent: str, words: str, definition: Mapping[str, 
         fast.not_understood(agent, words, definition)
     except Exception as e:
         logger.warning("voice: what was not understood was not kept (%s)", type(e).__name__)
+
+
+async def _basics(app: Any, agent: str, definition: Mapping[str, Any], text: str, device: str, lang: str,
+                  session_id: str) -> "Optional[Any]":
+    """The time, the date, the volume, or a stop with nothing to stop (gateway/speaker_basics.py), done and answered
+    as a ``timers_api.Result``; None when it is none of them (the agent answers). Never raises."""
+    from gateway import fast_home_api, speaker_basics, timers_api
+    try:
+        try:
+            names = [p["phrase"] for p in wake_host.phrases_of(agent, definition or {})]
+        except Exception:
+            names = []
+        ask = speaker_basics.match(without_wake(text, agent, definition), names)
+        if ask is None:
+            return None
+        if ask.kind == "stop":
+            fast = app.get("fast_home")         # "never mind" to "Want me to remember …?": quick commands settle it
+            ctx = fast_home_api.offer_context(agent, session_id=session_id)
+            if fast is not None and ctx and getattr(fast, "offers", {}).get((agent, ctx)) is not None:
+                return None
+        handled, reply, intent = await asyncio.to_thread(speaker_basics.answer, ask, definition, device, lang)
+    except Exception as e:
+        logger.warning("voice: speaker basics failed (%s)", type(e).__name__)
+        return None
+    return timers_api.Result(True, reply, intent) if handled else None
 
 
 async def handle_converse(request: "Any") -> "Any":
@@ -614,6 +645,15 @@ async def handle_converse(request: "Any") -> "Any":
                                         who.username if who is not None and who.known else "", lang)
     if timed.handled:
         return timer_answer(timed)
+    # The time, the date, the speaker's volume, and "stop"/"never mind" with nothing to stop (Greg, 3 Dec;
+    # gateway/speaker_basics.py): what Home Assistant's local intents answered at once, answered here, for anyone.
+    basic = await _basics(request.app, agent, definition, text, device, lang, session_id)
+    if basic is not None:
+        stats.basics[basic.intent] = stats.basics.get(basic.intent, 0) + 1
+        logger.info("voice: %s (%d since start)", basic.intent, stats.basics[basic.intent])
+        if basic.intent == "basic_stop":
+            chains.pop(device, None)                    # nothing to stop: the conversation is over
+        return timer_answer(basic)
     # Words that claim to be someone whose voice this clearly is not (gateway/impostor.py, Greg 27 Nov).
     suspect, extra = await check_claim(request.app, session_id, text, who, agent, definition)
     # VO.3: learn from it afterwards (labelled when its person's agent's name woke the speaker). Never waited for.

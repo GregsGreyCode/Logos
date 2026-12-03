@@ -282,7 +282,7 @@ def test_voice_converse_answers_with_the_agent_called(heard, monkeypatch, tmp_pa
     auth = {"Authorization": f"Bearer {vc.token()}"}
     import time
     write({"agent": "greg", "phrase": "Hey Finn", "at": time.time()})
-    status, out = _post(app, auth, {"text": "what time is it", "device_id": "pe1", "conversation_id": "c1"})
+    status, out = _post(app, auth, {"text": "what is on tonight", "device_id": "pe1", "conversation_id": "c1"})
     assert status == 200 and out["agent"] == "greg" and out["conversation_id"].startswith("voice-greg-pe1-")
     status, out = _post(app, auth, {"text": "and tomorrow?", "device_id": "pe1", "conversation_id": "c1"})
     assert out["agent"] == "greg"                                        # the follow-up stays with Finn
