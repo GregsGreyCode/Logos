@@ -85,6 +85,15 @@ FAKE['/api/v2/speaker'] = {'on': True, 'problem': '', 'voices': [{'id': i, 'name
   'more': [{'code': 'de', 'name': 'German'}, {'code': 'es', 'name': 'Spanish'}, {'code': 'it', 'name': 'Italian'}]}
 for _a in FAKE['/api/v2/speaker']['agents']: _a.update(languages=['en', 'fr'], last_used=None)
 FAKE['/api/v2/speaker']['agents'][0]['last_used'] = int(datetime.datetime.now().timestamp()) - 600
+# Settings › Speaker › The speaker's button (3 Dec): the household's choices, as gateway/speaker_button.py gives them.
+FAKE['/api/v2/speaker/button'] = {'household': 'household', 'press': 'Stops what is playing', 'hold': 'household', 'double': 'nothing',
+  'can_change': True, 'options': {
+    'hold': [{'value': 'household', 'label': 'Talk to Household agent', 'short': "The household's agent"},
+             {'value': 'greg', 'label': "Talk to Greg's agent", 'short': 'Answers only its own people'},
+             {'value': 'nothing', 'label': 'Nothing', 'short': 'Holding it does nothing'}],
+    'double': [{'value': 'nothing', 'label': 'Nothing', 'short': 'A double press does nothing'},
+               {'value': 'stop_timers', 'label': 'Stop all timers', 'short': 'Ringing or not, every timer of the household'},
+               {'value': 'quick:lounge cosy', 'label': '“make the lounge cosy”', 'short': 'Quick command: lounge lights on at 40%'}]}}
 _b = io.BytesIO(); _w = wave.open(_b, 'wb'); _w.setframerate(22050); _w.setsampwidth(2); _w.setnchannels(1); _w.writeframes(b'\0\0' * 66150); _w.close(); SAMPLE = _b.getvalue()
 # Sites the agents may reach (E6): made-up sites, enough of them for "Show more" (28 Nov).
 _SITE = lambda h, **kw: {'host': h, 'port': 443, 'by': 'greg', 'at': 1795300000, **kw}
@@ -475,6 +484,14 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Greg's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
     def do_PUT(self):
+        if self.path == '/api/v2/speaker/button':
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            b = FAKE['/api/v2/speaker/button']
+            for k in ('hold', 'double'):
+                if k in body:
+                    if body[k] not in [o['value'] for o in b['options'][k]]: return self.send(400, b'{"error": "bad_choice"}', 'application/json')
+                    b[k] = body[k]
+            return self.send(200, json.dumps(b).encode(), 'application/json')
         if self.path.endswith('/speaker-languages'):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             on = [l for l in ('en', 'fr') if l not in body.get('off', [])]

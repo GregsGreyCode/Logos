@@ -14,7 +14,10 @@ The words and the timers themselves are :mod:`gateway.timers` (pure). This runs 
   of your own), every ``RING_EVERY_S`` for up to ``RING_FOR_S``, until someone says "stop" (or "Hey Home, stop",
   "OK", "thanks") at the speaker, taps Stop on Home or in Notifications, or it rings out. A timer set away from the
   speaker (the chat, an agent, Home) rings there only while its person's phone is home, or when Logos cannot tell.
-  While one rings, "Stop" is a wake word of its own (gateway/wake_host.py), so the name is not needed.
+  While one rings, "Stop" is a wake word of its own (gateway/wake_host.py), so the name is not needed; heard, the
+  ringing loop stops it at once. During the ring itself the speaker does not stream (an announcement stops its
+  microphone stream), so there its own "Stop" word and its button work, through gateway/speaker_button.py (3 Dec).
+  Anything made only of stop words ("stop stop", "cancel it", "Okay Home, stop") stops it without the model.
 - **The phone**: the person who set it gets a phone alert (Settings › Notifications › Timers, Alert by default), and a
   ringing timer is in Notifications, with Stop, until it is stopped.
 - **Home**: the Timers widget (gateway/widgets.py kind ``timers``, drawn in gateway/ui/widgets.js) lists them, counts
@@ -105,6 +108,11 @@ class Timers:
         self.pending: Dict[str, Pending] = {}
         self.on_speaker: Dict[str, bool] = {}       # timer id -> rings on the speaker (decided when it starts ringing)
         self.changed: Optional[Callable[[], None]] = None       # called after a change (the ringing loop wakes)
+        # How each ringing timer was stopped (STOPPED_BY), for the log's counts; and the last stop by the stop word
+        # (when, what to say), so the speaker can still say "Timer stopped." once its run ends (3 Dec).
+        self.ended_by: Dict[str, str] = {}
+        self.stop_counts: Dict[str, int] = {}
+        self.word_stop: Optional[Tuple[float, str]] = None
 
     def _changed(self) -> None:
         if self.changed is not None:
@@ -112,6 +120,30 @@ class Timers:
                 self.changed()
             except Exception:
                 pass
+
+    def stop_ringing(self, how: str, household: Optional[str] = None, label: str = "") -> List[tm.Timer]:
+        """Stop what rings (in ``household``; None: everywhere), noting ``how`` (one of STOPPED_BY)."""
+        with self.store.lock:
+            ringing = self.store.ringing(household)
+            hit = [t for t in ringing if not label or tm.same_label(t.label, label)] or ringing
+            done = [t for t in (self.store.stop(t.id) for t in hit) if t is not None]
+            for t in done:
+                self.ended_by[t.id] = how
+        if done:
+            self._changed()
+        return done
+
+    def stop_all(self, household: str, how: str = "button") -> List[tm.Timer]:
+        """Every timer of the household: the ringing ones stopped, the others cancelled (the button's "Stop all timers")."""
+        with self.store.lock:
+            live = self.store.live(household)
+            for t in live:
+                if t.state == tm.RINGING:
+                    self.ended_by[t.id] = how
+            done = [t for t in (self.store.cancel(t.id) for t in live) if t is not None]
+        if done:
+            self._changed()
+        return done
 
     # ── the words ────────────────────────────────────────────────────────────────────────────
 
@@ -138,10 +170,11 @@ class Timers:
                                                                      if who and t.who == who and t.household != household]
             if ringing:
                 stop, lab = tm.is_stop(text)
-                if stop:
+                if stop or tm.stops_ringing(text):
                     hit = [t for t in ringing if not lab or tm.same_label(t.label, lab)] or ringing
                     for t in hit:
-                        self.store.stop(t.id)
+                        if self.store.stop(t.id) is not None:
+                            self.ended_by[t.id] = "words"
                     self._changed()
                     lg = lang or tm.lang_of(tm.normalise(text))
                     return Result(True, tm.said_change("stop", hit, now, lg), "timer_stop")
@@ -151,7 +184,8 @@ class Timers:
             lg = lang or cmd.lang
             if cmd.action == "cancel" and ringing and not cmd.label and not cmd.every:
                 for t in ringing:
-                    self.store.stop(t.id)
+                    if self.store.stop(t.id) is not None:
+                        self.ended_by[t.id] = "words"
                 self._changed()
                 return Result(True, tm.said_change("stop", ringing, now, lg), "timer_stop")
             if cmd.action == "set":
@@ -202,9 +236,12 @@ class Timers:
             return Result(True, "D'accord, je n'y touche pas." if p.lang == "fr" else "Okay, I left them.", "timer_none")
         return self._apply(p.action, chosen, p.seconds, p.lang, now)
 
-    def _apply(self, action: str, found: Sequence[tm.Timer], seconds: int, lang: str, now: float) -> Result:
+    def _apply(self, action: str, found: Sequence[tm.Timer], seconds: int, lang: str, now: float,
+               how: str = "words") -> Result:
         done: List[tm.Timer] = []
         for t in found:
+            if action == "cancel" and t.state == tm.RINGING:
+                self.ended_by[t.id] = how
             got = {"cancel": lambda: self.store.cancel(t.id), "pause": lambda: self.store.pause(t.id),
                    "resume": lambda: self.store.resume(t.id), "add": lambda: self.store.extend(t.id, seconds)}[action]()
             if got is not None:
@@ -248,6 +285,9 @@ class Timers:
         return t if t is not None and (t.household == household or (who and t.who == who)) else None
 
     def change(self, tid: str, op: str, seconds: int = 0) -> Optional[tm.Timer]:
+        t = self.store.get(tid)
+        if t is not None and t.state == tm.RINGING and op in ("stop", "cancel"):
+            self.ended_by[tid] = "app"
         got = {"pause": lambda: self.store.pause(tid), "resume": lambda: self.store.resume(tid),
                "cancel": lambda: self.store.cancel(tid), "stop": lambda: self.store.stop(tid),
                "add": lambda: self.store.extend(tid, seconds)}[op]()
@@ -317,7 +357,7 @@ class Timers:
                 secs = tm.parse_duration(str(body.get("duration") or ""))
                 if not secs:
                     return {"done": False, "tell": "Say how much to add: seconds, or words like '2 minutes'."}
-            out = self._apply(action, found, int(secs or 0), "en", now)
+            out = self._apply(action, found, int(secs or 0), "en", now, how="agent")
             return {"done": True, "said": out.reply, "tell": "Say this in a few words."}
         return {"done": False, "tell": "Unknown action."}
 
@@ -442,7 +482,37 @@ async def _stopped(app: Any, t: tm.Timer) -> None:
 
 # ── "Stop" as a wake word while one rings ────────────────────────────────────────────────────
 
-STOP_PHRASES = ("Stop", "Stop the timer", "Stop the alarm")
+STOP_PHRASES = ("Stop", "Stop it", "Okay stop", "Stop the timer", "Stop the alarm", "Cancel the timer")
+#: How a ringing timer was stopped, for the log's counts (never the words): the stop word (heard by Logos's wake word
+#: service between rings, or by the speaker itself during a ring), "stop" and the like after the name, the speaker's
+#: button, Home or Notifications, an agent (the model), or nobody (it rang out).
+STOPPED_BY = ("stop word", "speaker stop word", "words", "button", "app", "agent", "rang out")
+STOP_WORD_HITS = ("stop word", "speaker stop word")
+WORD_STOP_SAY_S = 30.0          # the speaker's run after "Stop" ends within this: it still says "Timer stopped."
+STOP_POLL_S = 0.5               # while one rings, how often heard.json is looked at for "Stop"
+
+
+def note_ended(svc: "Timers", t: tm.Timer) -> str:
+    """A timer stopped ringing: count how (one log line, numbers only). Returns how."""
+    how = svc.ended_by.pop(t.id, "") or ("rang out" if t.how == "rang_out" else "other")
+    svc.stop_counts[how] = svc.stop_counts.get(how, 0) + 1
+    hits = sum(svc.stop_counts.get(k, 0) for k in STOP_WORD_HITS)
+    misses = sum(n for k, n in svc.stop_counts.items() if k not in STOP_WORD_HITS and k != "rang out")
+    logger.info("timers: ringing ended by %s after %d ring%s (stop word: %d hit%s, %d stopped another way)",
+                how, t.rings, "" if t.rings == 1 else "s", hits, "" if hits == 1 else "s", misses)
+    return how
+
+
+def stop_by_word(app: Any, how: str) -> List[tm.Timer]:
+    """The stop word was heard (``how``: "stop word" or "speaker stop word"): every ringing timer stops at once,
+    without waiting for the speaker's run to end. What to say is kept for that run's end (:func:`stop_at_speaker`)."""
+    svc: Optional[Timers] = app.get("timers")
+    if svc is None:
+        return []
+    hit = svc.stop_ringing(how)
+    if hit:
+        svc.word_stop = (svc.clock(), tm.said_change("stop", hit, svc.clock(), hit[0].lang))
+    return hit
 
 
 async def wake_words(app: Any, ringing: bool) -> None:
@@ -470,6 +540,7 @@ async def _loop(app: Any) -> None:
     loop = asyncio.get_running_loop()
     svc.changed = lambda: loop.call_soon_threadsafe(wake.set)
     was_ringing: set = set()
+    since = 0.0                                     # "Stop" heard after this counts (the ringing started)
     while True:
         try:
             for ev in svc.store.tick():
@@ -477,10 +548,15 @@ async def _loop(app: Any) -> None:
                     asyncio.ensure_future(ring(app, ev.timer, ev.first))
                 else:
                     logger.info("timers: rang out unanswered")
+            if was_ringing and await asyncio.to_thread(_stop_heard, since):
+                stop_by_word(app, "stop word")      # 3 Dec: at once, not when the speaker's run ends
             now_ringing = {t.id for t in svc.store.ringing(None)}
+            if now_ringing and not was_ringing:
+                since = time.time()
             for gone in was_ringing - now_ringing:
                 t = svc.store.get(gone)
                 if t is not None:
+                    note_ended(svc, t)
                     asyncio.ensure_future(_stopped(app, t))
                 svc.on_speaker.pop(gone, None)
             was_ringing = now_ringing
@@ -489,9 +565,19 @@ async def _loop(app: Any) -> None:
             logger.warning("timers: tick failed: %s", e)
         wake.clear()
         try:
-            await asyncio.wait_for(wake.wait(), timeout=svc.store.next_due())
+            due = svc.store.next_due()
+            await asyncio.wait_for(wake.wait(), timeout=min(due, STOP_POLL_S) if was_ringing else due)
         except asyncio.TimeoutError:
             pass
+
+
+def _stop_heard(since: float) -> bool:
+    """Logos's wake word service heard a stop phrase since ``since`` (each detection counted once). Never raises."""
+    try:
+        from gateway import wake_host
+        return wake_host.stop_heard(since)
+    except Exception:
+        return False
 
 
 async def _start(app: Any) -> None:
@@ -546,16 +632,17 @@ async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words:
     return out
 
 
-def stop_at_speaker(app: Any, device: str) -> Result:
-    """Woken by "Stop" (the wake word while one rings), and nothing else heard: the ringing stops."""
+def stop_at_speaker(app: Any, device: str, how: str = "stop word") -> Result:
+    """Woken by "Stop" (the wake word while one rings), or "Hey Home, stop" (``how``: words): the ringing stops.
+    Stopped already by the stop word a moment ago (the ringing loop does it at once): "Timer stopped." all the same."""
     svc: Optional[Timers] = app.get("timers")
     if svc is None:
         return Result()
-    hit = svc.store.ringing(None)
-    for t in hit:
-        svc.store.stop(t.id)
-    svc._changed()
+    hit = svc.stop_ringing(how)
     if not hit:
+        done, svc.word_stop = svc.word_stop, None
+        if done and svc.clock() - done[0] <= WORD_STOP_SAY_S:
+            return Result(True, done[1], "timer_stop")
         return Result(True, "", "timer_stop_none")
     return Result(True, tm.said_change("stop", hit, svc.clock(), hit[0].lang), "timer_stop")
 

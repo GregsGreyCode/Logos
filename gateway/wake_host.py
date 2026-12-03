@@ -251,6 +251,7 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
               now: Optional[float] = None) -> Optional[str]:
     """The agent a speaker request is for: the one whose name was just heard, else the one this
     conversation started with, else None. Never raises."""
+    global _last_woken, _last_row
     now = time.time() if now is None else now
     try:
         with _lock:
@@ -264,11 +265,20 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
                 if len(_used) > 200:
                     _used.difference_update(sorted(_used)[:100])
                 agent = str(row["agent"])
-                global _last_woken, _last_row
                 _last_woken = now
                 _last_row = {"id": str(row.get("id") or ""), "agent": agent, "how": str(row.get("how") or "spotter"),
                              "at": now}
                 logger.info("voice: woken by %r -> %s", str(row.get("phrase") or "")[:40], agent)
+                if conversation_id:
+                    _conversations[conversation_id] = (agent, now + CONVERSATION_S)
+                return agent
+            held = [(a, t) for a, t in _pressed if 0 <= now - t <= PRESS_S]
+            if held:                                      # the button held to talk: as if its name was heard
+                _pressed.clear()
+                agent = str(held[-1][0])
+                _last_woken = now
+                _last_row = {"id": "", "agent": agent, "how": "button", "at": now}
+                logger.info("voice: the button held -> %s", agent)
                 if conversation_id:
                     _conversations[conversation_id] = (agent, now + CONVERSATION_S)
                 return agent
@@ -279,6 +289,38 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
     except Exception as e:
         logger.warning("voice: could not tell which agent was called: %s", e)
     return None
+
+
+_stops_seen: set = set()                # stop-phrase detections the ringing loop has acted on ("at" values)
+
+
+def stop_heard(since: float, env: Optional[Mapping[str, str]] = None) -> bool:
+    """A stop phrase ("Stop", only a wake word while a timer rings) was detected at or after ``since`` and not acted on
+    yet. Read by gateway/timers_api.py's ringing loop, which stops the timer at once. Leaves the detection for
+    :func:`agent_for` (the speaker's run still ends with "Timer stopped.")."""
+    ids = stop_ids()
+    with _lock:
+        new = [float(r["at"]) for r in _heard(env)
+               if (str(r.get("id") or "") in ids or _id(str(r.get("phrase") or "")) in ids)
+               and float(r.get("at") or 0) >= since and float(r["at"]) not in _stops_seen]
+        _stops_seen.update(new)
+        if len(_stops_seen) > 100:
+            _stops_seen.difference_update(sorted(_stops_seen)[:50])
+    return bool(new)
+
+
+# ── The speaker's button (Greg, 3 Dec): "Hold" talks to an agent without its name ──────────
+
+PRESS_S = 20.0                          # the press to the words: the speaker's "Yes?", then speaking
+_pressed: List[tuple] = []              # [(agent, at)]: a hold of the button, waiting for its words
+
+
+def press(agent: str, now: Optional[float] = None) -> None:
+    """The speaker's button was held to talk to ``agent``: the next request (within ``PRESS_S``) goes to it, as if its
+    name had woken the speaker (gateway/speaker_button.py)."""
+    now = time.time() if now is None else now
+    with _lock:
+        _pressed[:] = [(agent, now)]
 
 
 def in_use(env: Optional[Mapping[str, str]] = None) -> bool:
@@ -300,6 +342,8 @@ def forget() -> None:
     with _lock:
         _used.clear()
         _conversations.clear()
+        _pressed.clear()
+        _stops_seen.clear()
 
 
 # ── The container ──────────────────────────────────────────────────────────────────────────

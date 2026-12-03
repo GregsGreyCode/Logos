@@ -655,6 +655,28 @@ def is_stop(text: Any) -> Tuple[bool, str]:
     return True, lab
 
 
+#: While one rings, words made only of these stop it (Greg, 3 Dec: "Hey Home, stop" went to the model): "stop stop",
+#: "cancel it", "turn the timer off", "that's enough", "silence the alarm". At least one of _STOP_VERBS must be there.
+_STOP_VERBS = {"stop", "cancel", "enough", "silence", "dismiss", "quiet", "off", "end", "kill", "shush", "mute",
+               "arrete", "arreter", "annule", "annuler", "coupe", "couper", "eteins", "suffit", "chut", "stopper"}
+_STOP_FILL = {"the", "my", "it", "that", "this", "now", "please", "ok", "okay", "all", "timer", "timers", "alarm",
+              "alarms", "ringing", "noise", "sound", "beeping", "turn", "switch", "shut", "thats", "thanks", "thank",
+              "you", "right", "alright", "yes", "yeah", "le", "la", "les", "l", "ce", "ca", "minuteur", "minuteurs",
+              "alarme", "reveil", "merci", "c", "est", "bon", "tout", "toi", "oui", "and", "so", "just", "go",
+              "hey", "hi"}
+
+
+def stops_ringing(text: Any, names: Sequence[str] = ()) -> bool:
+    """While a timer rings: are these words a stop? :func:`is_stop`, or only stop words and fillers ("stop stop",
+    "cancel it", "okay Home, stop"). ``names``: the agent's spoken names, also allowed ("home")."""
+    if is_stop(text)[0]:
+        return True
+    words = normalise(text).split() or plain(text).lower().split()
+    allowed = _STOP_FILL | {w for n in names for w in normalise(n).split()}
+    return bool(words) and len(words) <= 8 and all(w in _STOP_VERBS or w in allowed for w in words) \
+        and any(w in _STOP_VERBS for w in words)
+
+
 def timerish(text: Any) -> bool:
     """The words mention a timer or an alarm at all."""
     return bool(_TIMER_WORD.search(normalise(text)))
@@ -1081,8 +1103,10 @@ def said_change(action: str, timers: Sequence[Timer], now: float, lang: str = "e
             return f"{len(timers)} minuteurs annulés." if fr else f"All {len(timers)} timers cancelled." \
                 if not all(t.kind == "alarm" for t in timers) else f"All {len(timers)} alarms cancelled."
         t = timers[0]
-        if action == "stop":
-            return "C'est arrêté." if fr else "Stopped."
+        if action == "stop":            # Greg, 3 Dec: say what stopped ("Timer stopped.")
+            if t.kind == "alarm":
+                return "Réveil arrêté." if fr else "Alarm stopped."
+            return "Minuteur arrêté." if fr else "Timer stopped."
         if t.kind == "alarm":
             return "Réveil annulé." if fr else "Alarm cancelled."
         lab = t.said or t.label

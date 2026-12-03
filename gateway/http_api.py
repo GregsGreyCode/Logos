@@ -779,6 +779,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _timers_api.register(app)
     from gateway import voice_id as _voice_id           # Voice VO.2: who is speaking; Settings › Your voice
     _voice_id.register(app)
+    from gateway import speaker_button as _speaker_button  # the speaker's button: hold to talk, double press (3 Dec)
+    _speaker_button.register(app)
     from gateway import wake_host as _wake_host  # Voice VW.1: the speaker wakes to each agent's name
     _wake_host.register(app)
     from gateway import voice_learn as _voice_learn  # the speaker learns: opt-in clips, mistakes, wake tuning

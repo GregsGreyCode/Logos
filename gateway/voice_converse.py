@@ -604,17 +604,24 @@ async def handle_converse(request: "Any") -> "Any":
         return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply) if got.reply else "",
                                   "conversation_id": session_id, "agent": agent, "continue": got.ask})
 
-    # A timer ringing: "stop", "OK", "thanks" stop it at once, before anything else (Greg, 2 Dec).
+    # A timer ringing: "stop", "OK", "thanks" stop it at once, before anything else (Greg, 2 Dec). Woken by the stop
+    # word itself (a wake word only while one rings): that stopped it already, whatever was said after (3 Dec).
     timers_svc = request.app.get("timers")
+    det = wake_host.last_detection(asked_at) if fresh else None
+    if det and det.get("id") in wake_host.stop_ids():
+        return timer_answer(timers_api.stop_at_speaker(request.app, device))
     if timers_svc is not None and timers_svc.store.ringing(None):
-        det = wake_host.last_detection(asked_at) if fresh else None
         try:                                                    # "Hey Home, stop": the words after the name
-            words = without_wake(text, agent, await asyncio.to_thread(links.runtime.load, agent)) if links else text
+            spoken_def = await asyncio.to_thread(links.runtime.load, agent) if links else {}
         except Exception:
-            words = text
-        if (det and det.get("id") in wake_host.stop_ids()) or timers_api.tm.is_stop(words)[0] \
-                or timers_api.tm.is_stop(text)[0]:
-            return timer_answer(timers_api.stop_at_speaker(request.app, device))
+            spoken_def = {}
+        words = without_wake(text, agent, spoken_def)
+        try:
+            names = [p["phrase"] for p in wake_host.phrases_of(agent, spoken_def or {})]
+        except Exception:
+            names = []
+        if timers_api.tm.stops_ringing(words, names) or timers_api.tm.stops_ringing(text, names):
+            return timer_answer(timers_api.stop_at_speaker(request.app, device, how="words"))
 
     links = request.app.get("agent_links")
     if links is None:
@@ -639,7 +646,8 @@ async def handle_converse(request: "Any") -> "Any":
     # VO.3: learn from it afterwards (labelled when its person's agent's name woke the speaker). Never waited for.
     if who is not None and who.heard:
         claim = impostor.claimed(text, await asyncio.to_thread(_people)) or impostor.suspect_for(request.app, session_id)
-        asyncio.ensure_future(voice_id.collect(request.app, who, definition, bool(woken), claim))
+        named = bool(woken) and (detection or {}).get("how") != "button"     # a held button names nobody's voice
+        asyncio.ensure_future(voice_id.collect(request.app, who, definition, named, claim))
     if suspect:
         if who is not None and who.username == suspect:      # a borderline match does not count now
             who = voice_id.Who(voice_id.vp.UNSURE, enrolled=who.enrolled, active=who.active)

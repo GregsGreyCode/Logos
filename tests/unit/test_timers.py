@@ -301,7 +301,7 @@ def test_stop_while_ringing_and_french(tmp_path):
     assert t.handle("stop", **kw).handled is False                       # nothing rings: "stop" is not ours
     clock.t += 300
     t.store.tick()
-    assert t.handle("arrête", **kw).reply == "C'est arrêté." and t.store.ringing("h") == []
+    assert t.handle("arrête", **kw).reply == "Minuteur arrêté." and t.store.ringing("h") == []
 
 
 def test_an_alarm(tmp_path):
@@ -390,7 +390,7 @@ def test_stop_is_a_wake_word_only_while_one_rings(tmp_path, monkeypatch):
     asyncio.run(api.wake_words(app, True))
     asyncio.run(api.wake_words(app, True))                  # no change: not written again
     asyncio.run(api.wake_words(app, False))
-    assert [len(c) for c in calls] == [3, 0] and calls[0][0]["phrase"] == "Stop"
+    assert [len(c) for c in calls] == [len(api.STOP_PHRASES), 0] and calls[0][0]["phrase"] == "Stop"
     assert "stop" in wake_host.stop_ids()
 
 
@@ -448,7 +448,7 @@ def test_at_the_speaker_stop_stops_a_ringing_timer_first(speaker_home, tmp_path)
     links = FakeLinks(down=True)
     links.runtime.load = lambda name: {**HOUSEHOLD, "speaker_name": "Home"}
     (out,), _ = _speak(tmp_path, links, t, "Hey Home, stop.")
-    assert tts.unmark(out["speech"])[0] == "Stopped." and t.store.ringing(None) == []
+    assert tts.unmark(out["speech"])[0] == "Timer stopped." and t.store.ringing(None) == []
 
 
 def test_at_the_speaker_anything_else_still_goes_to_the_agent(speaker_home, tmp_path):
@@ -552,10 +552,116 @@ def test_woken_by_the_stop_wake_word_with_nothing_heard(speaker_home, tmp_path, 
     monkeypatch.setattr(wake_host, "agent_for", lambda conversation_id="", env=None, now=None: "household")
     monkeypatch.setattr(wake_host, "last_detection", lambda since: {"id": "stop", "agent": "household", "how": "spotter"})
     (out,), _ = _speak(tmp_path, FakeLinks(down=True), t, NOTHING_HEARD)
-    assert tts.unmark(out["speech"])[0] == "Stopped." and out["continue"] is False and t.store.ringing(None) == []
+    assert tts.unmark(out["speech"])[0] == "Timer stopped." and out["continue"] is False and t.store.ringing(None) == []
 
 
 def test_ordinary_words_are_not_looked_up(tmp_path):
     t, _ = svc(tmp_path)
     assert not t.worth_a_look("what's the weather", "speaker:pe1")
     assert t.worth_a_look("set a timer for 2 minutes", "speaker:pe1")
+
+
+# ── Stop, 3 Dec: "Stop" while it rang was not heard, and "Hey Home, …" went to the model ──────
+
+@pytest.mark.parametrize("text", ["stop", "Stop, stop.", "cancel", "cancel it", "Cancel the timer.", "silence the timer",
+                                  "turn the timer off", "that's enough", "OK, Home, stop.", "Home stop", "stop the timers",
+                                  "arrête", "annule le minuteur", "Okay, thank you."])
+def test_while_it_rings_these_stop_it(text):
+    assert tm.stops_ringing(text, ["Hey Home", "Home"])
+
+
+@pytest.mark.parametrize("text", ["stop the music", "turn off the lights", "cancel my meeting", "what's the time",
+                                  "the timer is done", "set a timer for 5 minutes", "home"])
+def test_while_it_rings_these_do_not(text):
+    assert not tm.stops_ringing(text, ["Hey Home", "Home"])
+
+
+@pytest.mark.parametrize("said", ["Hey Home, stop stop.", "Okay Home, cancel it.", "Hey Home, cancel the timer.",
+                                  "Hey Home, turn the timer off."])
+def test_at_the_speaker_stop_in_other_words_never_reaches_the_model(speaker_home, tmp_path, said):
+    t, clock = svc(tmp_path)
+    t.handle("set a timer for 1 minute", context="x", household="household")
+    clock.t += 60
+    t.store.tick()
+    links = FakeLinks()
+    links.runtime.load = lambda name: {**HOUSEHOLD, "speaker_name": "Home"}
+    (out,), _ = _speak(tmp_path, links, t, said)
+    assert tts.unmark(out["speech"])[0] == "Timer stopped." and t.store.ringing(None) == []
+    assert links._client.started == [] and list(t.ended_by.values()) == ["words"]
+
+
+def test_cancel_the_timer_while_nothing_rings_is_still_done_without_the_model(speaker_home, tmp_path):
+    t, _ = svc(tmp_path)
+    t.handle("set a timer for 5 minutes", context="x", household="household")
+    links = FakeLinks()
+    links.runtime.load = lambda name: {**HOUSEHOLD, "speaker_name": "Home"}
+    (out,), _ = _speak(tmp_path, links, t, "Hey Home, cancel the timer.")
+    assert tts.unmark(out["speech"])[0] == "Timer cancelled." and links._client.started == []
+    assert t.store.live("household") == []
+
+
+def test_the_stop_word_stops_it_at_once_then_the_speaker_says_so(speaker_home, tmp_path, monkeypatch, caplog):
+    """The ringing loop looks for "Stop" in the wake word service's heard.json while one rings and stops it at once;
+    the speaker's run then ends with nothing heard, and still says "Timer stopped."."""
+    import logging
+    from gateway import wake, wake_host
+    from gateway.stt import NOTHING_HEARD
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    wake_host.forget()
+    t, clock = svc(tmp_path)
+    t.handle("set a secret pasta timer for 1 minute", context="x", household="household")
+    clock.t += 60
+    t.store.tick()
+    folder = wake_host.state_dir()
+    folder.mkdir(parents=True)
+    app = {"timers": t}
+
+    async def run():
+        task = asyncio.ensure_future(api._loop(app))
+        await asyncio.sleep(0.3)                             # it sees the ringing
+        assert t.store.ringing(None)
+        wake.note_heard(str(folder / wake_host.HEARD_FILE), {"agent": "household", "id": "stop", "phrase": "Stop"})
+        await asyncio.sleep(1.2)                             # within a poll or two
+        task.cancel()
+    asyncio.run(run())
+    assert t.store.ringing(None) == [] and t.ended_by == {} and t.stop_counts == {"stop word": 1}
+    assert "ringing ended by stop word after 1 ring (stop word: 1 hit, 0 stopped another way)" in caplog.text
+    assert "pasta" not in caplog.text and "secret" not in caplog.text
+    (out,), _ = _speak(tmp_path, FakeLinks(down=True), t, NOTHING_HEARD)
+    assert tts.unmark(out["speech"])[0] == "Timer stopped." and out["continue"] is False
+    wake_host.forget()
+
+
+def test_woken_by_stop_then_more_words_still_only_stops(speaker_home, tmp_path, monkeypatch):
+    from gateway import wake_host
+    t, clock = svc(tmp_path)
+    t.handle("set a timer for 1 minute", context="x", household="household")
+    clock.t += 60
+    t.store.tick()
+    monkeypatch.setattr(wake_host, "agent_for", lambda conversation_id="", env=None, now=None: "household")
+    monkeypatch.setattr(wake_host, "woken_since", lambda since: True)
+    monkeypatch.setattr(wake_host, "last_detection", lambda since: {"id": "stop", "agent": "household", "how": "spotter"})
+    links = FakeLinks()
+    (out,), _ = _speak(tmp_path, links, t, "thanks a lot, that smells lovely")
+    assert tts.unmark(out["speech"])[0] == "Timer stopped." and links._client.started == []
+
+
+def test_how_each_ringing_ended_is_counted(tmp_path, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    t, clock = svc(tmp_path)
+    for how in ("app", "agent", "rang out"):
+        x = t.store.add(60, "", household="h")
+        clock.t += 60
+        t.store.tick()
+        if how == "app":
+            t.change(x.id, "stop")
+        elif how == "agent":
+            t.agent_op({"action": "cancel", "id": x.id}, "household", "h", "")
+        else:
+            clock.t += tm.RING_FOR_S
+            t.store.tick()
+        assert api.note_ended(t, t.store.get(x.id)) == how
+    assert t.stop_counts == {"app": 1, "agent": 1, "rang out": 1}
+    assert "(stop word: 0 hits, 2 stopped another way)" in caplog.text

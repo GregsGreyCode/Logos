@@ -650,11 +650,18 @@ When a timer ends Logos asks Home Assistant to announce it on the speaker (`assi
 Assistant's chime, then "Your pasta timer is done." in the agent's voice, again every 20 seconds for up to five
 minutes, until it is stopped:
 
-- at the speaker: "stop", "OK", "thanks", "stop the timer", in French too, or with the agent's name ("Hey Home,
-  stop"). **While a timer rings, "Stop" is a wake word of its own** (also "Stop the timer", "Stop the alarm"):
-  Logos adds it to the wake words (`names.json`, gateway/wake_host.py) and takes it away when nothing rings, so
-  the name is not needed. The speaker picks a new wake word up when it next starts listening, which it does after
-  each announcement;
+- at the speaker: "stop", "OK", "thanks", "stop the timer", "cancel it", "turn the timer off", "that's enough", in
+  French too, or with the agent's name ("Hey Home, stop", "Okay Home, stop stop"): anything made only of stop words
+  stops it, never the model. **While a timer rings, "Stop" is a wake word of its own** (also "Stop it", "Okay stop",
+  "Stop the timer", "Stop the alarm", "Cancel the timer"): Logos adds it to the wake words (`names.json`,
+  gateway/wake_host.py) and takes it away when nothing rings, so the name is not needed. The speaker picks a new wake
+  word up when it next starts listening, which it does after each announcement. Heard, it stops the timer at once
+  (the ringing loop looks for it twice a second), and the speaker then says "Timer stopped.";
+- **during the ring itself** (3 Dec): the speaker does not stream while it plays an announcement, so Logos's wake
+  words hear nothing then. The speaker's own "Stop" word (on from a second into every announcement) and its button
+  are what work during a ring: they cut the ring short on the speaker, and with the Logos firmware (repo
+  `logos-voice-pe`, the **Stop** event) and its Home Assistant integration Logos is told and the timer stops. Without
+  them the ring is cut short but comes back 20 seconds later;
 - on Home (the Timers widget, Stop), or in Notifications: a ringing timer is under Needs you, with Stop and +1 min,
   until it is stopped or rings out;
 - it rings out by itself after five minutes.
@@ -662,6 +669,10 @@ minutes, until it is stopped:
 It rings on the speaker it was set at when `TIMER_SPEAKERS` names it, else on the announcement speaker
 (`ANNOUNCE_ENTITY`). A timer set elsewhere (a chat, an agent, Home) rings on the speaker only while its person's
 phone is home (gateway/presence.py), or when Logos cannot tell. Quiet hours do not apply: you asked for it.
+
+How each ringing timer ended is logged as counts only ("ringing ended by stop word after 2 rings (stop word: 3 hits,
+1 stopped another way)"): the stop word heard by Logos or by the speaker, words after the name, the button, Home or
+Notifications, an agent, or rang out. Never the words.
 
 Whoever set it gets a phone alert, once, when it starts ringing: Settings › Notifications › **Timers** (Alert by
 default; Quiet or Off). The alert goes away when the timer is stopped.
@@ -694,6 +705,22 @@ Put an alarm sound in Home Assistant's `media` folder for `TIMER_SOUND`. The dev
   with the lights); `timers: false` in an agent's definition turns them off.
 - **Deploying it** changes the plugin and each agent's environment and network policy (the `fast_home` door now opens
   for every agent), so the deploy's `logos-agent up` recreates the agents' containers.
+
+### The speaker's button (3 Dec)
+
+Settings › Speaker › **The speaker's button**, for the household (its admin changes it, everyone sees it):
+
+- **Press**: stops what is playing (the speaker's own, fixed). A ringing Logos timer stops too.
+- **Hold**: talk to the household's agent (the default), to another agent of the household that speaks at the
+  speaker, or nothing. The speaker says "Yes?" in that agent's voice and listens; no name needed. Someone's own agent
+  still answers only its people.
+- **Double press**: nothing (the default), stop all timers (ringing or not), or one of the household's quick commands.
+
+The speaker sends the presses to Home Assistant (the Voice PE's **Button press** event entity; the press and its "Stop"
+word through the Logos firmware's **Stop** entity); Logos's Home Assistant integration passes each to
+`POST /api/v2/voice/button` (the speaker's token, as for converse) and does what Logos answers: start a conversation,
+announce something, or nothing (gateway/speaker_button.py; kept in `~/.logos/speaker-button/<household>.json`).
+Hold and Double press need the integration 0.2.0; the Stop event needs the Logos firmware.
 
 ### Agents speak up (V3.1, 27 Nov)
 

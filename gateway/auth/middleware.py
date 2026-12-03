@@ -36,6 +36,7 @@ _PUBLIC_PATHS = frozenset({
     "/sw.js",          # F37: the service worker (code, no data); the browser fetches it to update
     "/metrics",        # Prometheus: off unless switched on in Settings; checks its own bearer token (gateway/metrics.py)
     "/api/v2/voice/converse",  # the house speaker (Home Assistant); checks its own token (gateway/voice_converse.py)
+    "/api/v2/voice/button",  # the house speaker's button (Home Assistant); checks the same token (gateway/speaker_button.py)
     "/api/v2/alert-text",  # an agent's first words for a phone alert; checks the agent's own token
                            # (gateway/alert_text.py), and the sandbox may reach only this path
     "/api/v2/models-dev/api.json",  # the public models.dev catalogue, read only, for hermes in the sandboxes
