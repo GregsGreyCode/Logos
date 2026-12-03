@@ -281,7 +281,7 @@ function speakerSpeed() {
   const s = slot();
   getJSON('/api/v2/voice/timings?days=7').then((d) => {
     const rows = speedRows(d);
-    const note = 'The last 7 days, from Logos getting the words. Typical: half the turns were faster; slow: 9 in 10 were.';
+    const note = 'Last 7 days. Typical: half were faster. Slow: 9 in 10 were.';
     if (!rows.length) {
       s.fill(group('House speaker speed', { cls: 'speaker-speed', note }, setRow({ title: 'No turns yet', short: 'Ask the speaker something and it shows here.' })));
       return;
