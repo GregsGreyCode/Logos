@@ -862,12 +862,26 @@ Home, what's on tomorrow?", clean, in room noise at 10 dB SNR, and 20 dB quieter
 - **Cost while it listens:** 3.4 % of one core (AMD Ryzen AI 9 HX 370) and 83 MB, streaming two
   minutes of quiet room noise.
 
+#### What the speaker sends, and the second gain (3 Dec)
+
+The Voice PE's audio chip (XMOS) cancels its own speaker, suppresses noise and levels the sound (automatic
+gain) before the audio leaves the device; the firmware streams that levelled output. On 2 and 3 Dec the names
+arrived here with their loudest 100 ms at -5 and -9 dBFS and the room at -45 to -51 dBFS: already as loud as
+speech gets, so Logos's own gain (28 Nov, up to 18 dB) was at 0 dB for every name and only ever raised the room
+between them. It is now **off by default**; `WAKE_GAIN=1` in `~/.config/logos/speaker` turns it back on (the
+container is recreated on the next `logos-agent up`). The levels are measured and logged either way.
+
+Also 3 Dec: every "maybe" (the second check turning a name down) ended the speaker's stream with an error
+(`'Event' object is not callable`), so the speaker stopped listening for a second and the near-miss was never
+noted; wake word tuning therefore had no misses to work from. Fixed.
+
 #### Turning the wake words on
 
 1. Add to `~/.config/logos/speaker` on the Logos machine:
 
    ```
    WAKE_PORT=10400          # turns them on; listens on TTS_BIND (or WAKE_BIND)
+   WAKE_GAIN=1              # optional, off by default: raise quiet speech (up to 18 dB) before the spotter
    ```
 
 2. `scripts/logos-agent up household`. The first time it builds `logos-wake:1` from

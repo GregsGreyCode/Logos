@@ -8,6 +8,7 @@ Two halves, beside the speaker voices (gateway/tts_host.py):
 
       TTS_BIND=192.0.2.20      # this machine's LAN address, shared with the speaker voices
       WAKE_PORT=10400          # turns the wake words on (Wyoming's usual port for them)
+      WAKE_GAIN=1              # optional: raise quiet speech before the spotter (off by default)
 
   It starts on the ``up`` of an agent that speaks on the speaker (``speaker_voice:`` or
   ``speaker_name:``).
@@ -103,7 +104,7 @@ def _parse_env(text: str) -> dict:
 
 
 def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
-    """``{"bind", "port"}`` from ~/.config/logos/speaker; None when the wake words are off (no
+    """``{"bind", "port", "gain"}`` from ~/.config/logos/speaker; None when the wake words are off (no
     file, or no WAKE_PORT in it)."""
     env = os.environ if env is None else env
     path = config_dir(env) / SETTINGS_FILE
@@ -124,7 +125,7 @@ def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]
         port = 0
     if not 1 <= port <= 65535:
         raise WakeError(f"{path}: WAKE_PORT must be a port number")
-    return {"bind": bind, "port": port}
+    return {"bind": bind, "port": port, "gain": values.get("WAKE_GAIN", "0") == "1"}
 
 
 # ── The names ──────────────────────────────────────────────────────────────────────────────
@@ -368,6 +369,7 @@ class WakeHost:
                      "-v", f"{folder}:/state", "-v", f"{SERVER_FILE}:/app/wake.py:ro",
                      "-e", "WAKE_STATE=/state", "-e", f"WAKE_PORT={PORT}", "-e", "HOME=/tmp",
                      *(["-e", f"WAKE_CHECK={check}"] if check else []),
+                     "-e", f"WAKE_GAIN={1 if conf.get('gain') else 0}",
                      IMAGE, "python", "/app/wake.py"])
         self.wait(conf)
         return True

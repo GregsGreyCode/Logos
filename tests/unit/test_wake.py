@@ -166,7 +166,8 @@ def test_settings_need_wake_port(tmp_path):
     assert wake_host.settings(env_for(tmp_path)) is None
     assert wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\n")) is None        # speaker voices only
     assert wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\n")) == \
-        {"bind": "192.0.2.20", "port": 10400}
+        {"bind": "192.0.2.20", "port": 10400, "gain": False}
+    assert wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\nWAKE_GAIN=1\n"))["gain"] is True
     assert wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_BIND=0.0.0.0\nWAKE_PORT=1\n"))["bind"] == "0.0.0.0"
     for bad in ("TTS_BIND=lan\nWAKE_PORT=10400\n", "TTS_BIND=192.0.2.20\nWAKE_PORT=99999\n"):
         with pytest.raises(wake_host.WakeError):
@@ -372,6 +373,24 @@ def test_the_wake_container_is_told_where_speech_to_text_is(tmp_path, monkeypatc
     from gateway import wake_host
     src = open(wake_host.__file__).read()
     assert "WAKE_CHECK=" in src and "stt_host.settings" in src
+
+
+def test_a_maybe_does_not_end_the_stream():
+    """3 Dec: handle_event(self, event) hid the function that notes a near-miss, also called event, so every "maybe"
+    raised "'Event' object is not callable" and the speaker's stream ended. Nothing in the handler may call event(...)."""
+    import ast
+    tree = ast.parse(open(wake.__file__).read())
+    handler = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == "handle_event")
+    hidden = {a.arg for a in handler.args.args}
+    called = {n.func.id for n in ast.walk(handler) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert not (hidden & called)
+
+
+def test_the_gain_is_off_unless_asked_for(tmp_path):
+    from gateway import wake_host
+    src = open(wake.__file__).read()
+    assert 'os.environ.get("WAKE_GAIN", "0") == "1"' in src
+    assert "WAKE_GAIN=" in open(wake_host.__file__).read()
 
 
 # ── quiet while a voice message is recorded (28 Nov) ────────────────────────
