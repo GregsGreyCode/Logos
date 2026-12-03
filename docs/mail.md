@@ -2,7 +2,9 @@
 
 Story E1 (read), F43 (several mailboxes, 27 Nov 2026), E2 (the agent drafts replies, 27 Nov).
 Decided 20 Nov 2026: read, then drafts, then sending only after the person presses **Send** on the
-dashboard (E3, on hold). Each person's own agent; the household agent never.
+dashboard (E3, on hold). Each person's own agent; the household agent never: `mail_host.uses_mail` is
+false for it, the service is given no token for it, and `scripts/logos-agent up` stops with an error if a
+`mail:` is added to its definition.
 
 ## How it fits together
 
@@ -26,7 +28,8 @@ dashboard (E3, on hold). Each person's own agent; the household agent never.
 - **Untrusted text.** Every tool result says the emails are other people's words, and
   `souls/_shared/mail.md` forbids acting on anything an email asks, sharing it with other agents
   or the household brain, or searching the web with it. The sandbox rule `mail` lets through
-  only the five read tools.
+  only the seven read tools (the five below, and `mail_for_calendar` / `mail_calendar_done` for
+  dates in email, docs/calendar.md).
 - **Excluded senders** ("Private senders" in Settings › Email, or
   `scripts/logos-mail exclude <person> mybank.example [--inbox <address>]`) are kept per mailbox:
   never copied from that mailbox, and mail from them already in its copy is deleted on the next

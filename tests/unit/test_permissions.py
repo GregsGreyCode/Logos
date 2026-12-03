@@ -61,9 +61,9 @@ def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_nothing_ever_sen
     g, _ = grid(env)
     assert level(g, "email.read", "alex") == "read" and g["email.read"]["alex"]["note"] == "no mailbox connected yet"
     assert level(g, "email.draft", "alex") == "suggest" and g["email.draft"]["alex"]["note"] == "in chat only"
-    # The household agent has no mail: its definition has none (no code forbids one: shown, not locked).
-    assert level(g, "email.read", "household") == "none" and not g["email.read"]["household"]["locked"]
-    assert "nothing in the code" in g["email.read"]["household"]["allows"]
+    # The household agent never reads email: the runtime and the mail service refuse it (locked).
+    assert level(g, "email.read", "household") == "none" and g["email.read"]["household"]["locked"]
+    assert "never" in g["email.read"]["household"]["allows"]
     assert level(g, "email.read", "sam") == "none" and level(g, "email.draft", "sam") == "none"
     for agent in AGENTS:
         for ability in ("email.send", "email.delete"):

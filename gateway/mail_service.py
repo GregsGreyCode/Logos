@@ -633,7 +633,11 @@ class Service:
 
     def __init__(self, store: Store, agents: Dict[str, dict], mailboxes: Dict[str, dict],
                  log: Callable[[str], None] = print):
-        self.store, self.agents, self.mailboxes, self.log = store, agents, mailboxes, log
+        self.store, self.mailboxes, self.log = store, mailboxes, log
+        # The household agent never reads email: an entry marked as it (a hand-made config) gets no token.
+        self.agents = {n: a for n, a in agents.items() if a.get("role") != "household"}
+        for n in sorted(set(agents) - set(self.agents)):
+            log(f"{n}: the household agent never reads email; its token is refused")
         self.adopt()
 
     def adopt(self) -> None:

@@ -186,10 +186,13 @@ email = area("email", "Email")
 def _email_read(g: Agent, f: Facts) -> dict:
     from gateway import mail_host
     src = g.src("mail.enabled", "mail.person")
+    if kind_of(g.a) == "household":
+        return cell("none", "Cannot read any email: the household agent never does.",
+                    MAIL_SERVICE + " (no token for it) and the agent runtime (`mail_host.uses_mail`; `up` refuses a "
+                    "`mail:` on it)", "the code", locked=True,
+                    why="It is shared by everyone in the household, so it never reads anyone's email.")
     if not mail_host.uses_mail(g.a):
-        extra = (" The household agent has no email because its definition has no `mail:`; nothing in the code would "
-                 "stop one being added (docs/permissions.md)." if kind_of(g.a) == "household" else "")
-        return cell("none", "Cannot read any email." + extra, MAIL_SERVICE, src)
+        return cell("none", "Cannot read any email.", MAIL_SERVICE, src)
     n = len(f.mailboxes(mail_host.person_of(g.a)))
     note = f"{n} mailboxes" if n > 1 else "" if n else "no mailbox connected yet"
     return cell("read", "Reads its person's own mailboxes: new mail, threads, search. Never anyone else's.",

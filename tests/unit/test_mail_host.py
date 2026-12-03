@@ -75,7 +75,8 @@ def test_up_passes_logins_on_stdin_and_locks_the_container_down(tmp_path):
     assert mh.MailHost(rt).up() is True
     (config,) = [i for i in rt.inputs if i]
     cfg = json.loads(config)
-    assert cfg["agents"] == {"bere": {"token": "tb", "person": "bere"}, "greg": {"token": "tg", "person": "greg"}}
+    assert cfg["agents"] == {"bere": {"token": "tb", "person": "bere", "role": "person"},
+                             "greg": {"token": "tg", "person": "greg", "role": "person"}}
     (bid,) = cfg["mailboxes"]
     box = cfg["mailboxes"][bid]
     assert mh.BOX_ID.match(bid) and box["person"] == "greg" and box["refresh_token"] == "SECRET-R"
@@ -90,6 +91,27 @@ def test_up_passes_logins_on_stdin_and_locks_the_container_down(tmp_path):
 def test_who_uses_mail():
     assert mh.uses_mail({"mail": {"enabled": True, "person": "greg"}})
     assert not mh.uses_mail({"mail": {"enabled": True}}) and not mh.uses_mail({"role": "household"})
+
+
+def test_the_household_agent_never_reads_email_even_with_a_mail_block():
+    home = {"role": "household", "mail": {"enabled": True, "person": "greg"}}
+    assert not mh.uses_mail(home)
+    with pytest.raises(ValueError, match="household agent never reads email"):
+        mh.refuse_household("household", home)
+    mh.refuse_household("household", {"role": "household"})                     # none: fine
+    mh.refuse_household("greg", {"mail": {"enabled": True, "person": "greg"}})  # a person's agent: fine
+    cfg = mh.service_config({"household": home, "greg": {"mail": {"enabled": True, "person": "greg"}}},
+                            {"household": "th", "greg": "tg"}, {})
+    assert list(cfg["agents"]) == ["greg"]                                       # no token for it
+
+
+def test_up_gives_the_household_agent_no_mail_token(tmp_path):
+    env = write_box(tmp_path, "greg", {"kind": "gmail", "address": "g@gmail.example", "app_password": "pw"})
+    agents = {**AGENTS, "household": {"role": "household", "mail": {"enabled": True, "person": "greg"}}}
+    rt = FakeRuntime(env, agents, {**HOMES, "logos-home-household": "LOGOS_MAIL_TOKEN=th\n"})
+    assert mh.MailHost(rt).up() is True
+    (config,) = [i for i in rt.inputs if i]
+    assert "household" not in json.loads(config)["agents"] and '"th"' not in config
 
 
 def test_one_file_per_mailbox_and_the_old_file_moves_once(tmp_path):

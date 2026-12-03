@@ -1945,6 +1945,7 @@ class AgentRuntime:
         agent = self.load(name)
         try:
             _sibling("model_gateway").require_local_only(name, agent)
+            _sibling("mail_host").refuse_household(name, agent)
         except ValueError as e:
             raise AgentRuntimeError(str(e))
         if (agent.get("telegram") or {}).get("enabled"):

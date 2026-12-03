@@ -79,6 +79,16 @@ def test_each_agent_sees_only_its_own_persons_mail(svc):
         svc.mail_new("household")
 
 
+def test_the_service_refuses_a_token_marked_household(tmp_path):
+    seen = []
+    s = ms.Service(ms.Store(str(tmp_path / "m.db")),
+                   {"greg": {"token": "tg", "person": "greg"},
+                    "home": {"token": "th", "person": "greg", "role": "household"}}, {}, log=seen.append)
+    assert s.agent_for_token("tg") == "greg"
+    assert s.agent_for_token("th") is None                                       # its token opens nothing
+    assert any("household agent never reads email" in m for m in seen)
+
+
 def test_excluded_senders_are_never_stored(svc):
     assert svc.store.query("SELECT id FROM messages WHERE from_addr LIKE '%mybank%'", ()) == []
 

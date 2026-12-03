@@ -15,7 +15,9 @@ per person, ``<person>.json``; it is moved into the folder the first time it is 
 The service (``gateway/mail_service.py``, container ``logos-mail``) gets those files as one
 read-only config, keeps its copy of the mail and Microsoft's rotating token in the
 ``logos-mail-state`` volume, and answers the agents on the Docker bridge (MCP, one token per agent).
-An agent definition opts in with ``mail: {enabled: true, person: greg}``; the household agent has none.
+An agent definition opts in with ``mail: {enabled: true, person: greg}``. The household agent never reads
+email: ``uses_mail`` is false for it whatever its definition says, the service is given no token for it (and
+refuses one marked household), and ``scripts/logos-agent up`` stops with an error if a ``mail:`` is added to it.
 """
 from __future__ import annotations
 
@@ -43,9 +45,22 @@ class MailError(Exception):
     pass
 
 
+def is_household(agent: Mapping[str, Any]) -> bool:
+    """The household's agent (Home): shared by everyone in the household, so it never reads anyone's email."""
+    return agent.get("role") == "household"
+
+
 def uses_mail(agent: Mapping[str, Any]) -> bool:
     mail = agent.get("mail") or {}
-    return bool(mail.get("enabled")) and bool(mail.get("person"))
+    return bool(mail.get("enabled")) and bool(mail.get("person")) and not is_household(agent)
+
+
+def refuse_household(name: str, agent: Mapping[str, Any]) -> None:
+    """ValueError when the household agent's definition (or its settings) switches email on."""
+    if is_household(agent) and (agent.get("mail") or {}).get("enabled"):
+        raise ValueError(f"{name}: the household agent never reads email (it is shared by everyone in the "
+                         "household). Remove the mail section from its definition; a person's email goes to "
+                         "that person's own agent (docs/mail.md).")
 
 
 def person_of(agent: Mapping[str, Any]) -> str:
@@ -189,7 +204,8 @@ def mailboxes(env: Mapping[str, str], people) -> Dict[str, dict]:
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
                    boxes: Mapping[str, dict]) -> dict:
-    return {"agents": {n: {"token": tokens[n], "person": person_of(a)} for n, a in sorted(agents.items())},
+    return {"agents": {n: {"token": tokens[n], "person": person_of(a), "role": a.get("role") or "person"}
+                       for n, a in sorted(agents.items()) if uses_mail(a)},           # never the household agent
             "mailboxes": dict(sorted(boxes.items()))}
 
 

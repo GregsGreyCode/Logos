@@ -611,6 +611,12 @@ network_policies:
         with pytest.raises(AgentRuntimeError, match="Telegram is no longer supported"):
             rt(repo).up("alpha")
 
+    def test_mail_on_the_household_agent_is_refused(self, repo):
+        (repo / "agents" / "alpha.local.yaml").write_text(
+            "role: household\nmail:\n  enabled: true\n  person: alex\n")
+        with pytest.raises(AgentRuntimeError, match="household agent never reads email"):
+            rt(repo).up("alpha")
+
     POLICY_NB = POLICY + """\
   noticeboard:
     endpoints:
