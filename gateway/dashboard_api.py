@@ -2481,6 +2481,35 @@ async def handle_calendar_change(request: web.Request) -> web.Response:
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 
+async def handle_calendar_types(request: web.Request) -> web.Response:
+    """Event types (Béré, 3 Dec): the calendars a person adds on the Calendar screen, each with a name, a colour and
+    the people of their household who have access. GET /api/v2/calendar/types — theirs and the ones shared with them,
+    and whom they may give access; POST /api/v2/calendar/types/save {key?, name, colour?, shared_with} — add one or
+    change one of their own; POST /api/v2/calendar/types/delete {key, events: move|delete|count, to?}."""
+    from gateway import home
+    user = _user(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}, status=503)
+    if request.method == "GET":
+        out = await asyncio.to_thread(home.calendar_types, runtime, user["username"])
+        return web.json_response(out, status=_energy_status(out))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    what = request.match_info.get("what")
+    if what not in ("save", "delete"):
+        return web.json_response({"error": "bad_request"}, status=400)
+    async with request.app.setdefault("calendar_types_lock", asyncio.Lock()):     # one change at a time: one file
+        fn = home.calendar_type_save if what == "save" else home.calendar_type_delete
+        out = await asyncio.to_thread(fn, runtime, user["username"], body)
+    if not out.get("error") and body.get("events") != "count":
+        _calendar_changed(request.app)
+    return web.json_response(out, status=_energy_status(out))
+
+
 def _energy_status(out: Dict[str, Any]) -> int:
     err = out.get("error")
     return 200 if not err else 403 if err == "no_calendar" else 400 if err in ("refused", "bad_month", "bad_request") else 503
@@ -2776,6 +2805,8 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/calendar/senders/forget", require_csrf(handle_calendar_drafts))
     app.router.add_get("/api/v2/calendar/energy", handle_calendar_energy)                # F52
     app.router.add_post("/api/v2/calendar/energy/{what}", require_csrf(handle_calendar_energy))
+    app.router.add_get("/api/v2/calendar/types", handle_calendar_types)                  # event types (Béré, 3 Dec)
+    app.router.add_post("/api/v2/calendar/types/{what}", require_csrf(handle_calendar_types))
     app.router.add_post("/api/v2/calendar/{action}", require_csrf(handle_calendar_change))
     app.router.add_get("/api/v2/home/lights", handle_home_lights)
     app.router.add_post("/api/v2/home/lights", require_csrf(handle_home_lights))

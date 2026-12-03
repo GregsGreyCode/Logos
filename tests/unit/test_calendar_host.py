@@ -310,7 +310,7 @@ def test_a_persons_further_calendar_is_theirs_and_seen_only_by_those_it_names():
     # sees it on the Calendar screen and Home and never changes it; Robin's agent, the household agent and Sam: nothing.
     people = ["alex", "robin", "sam"]
     extras = ch.clean_extras({"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin", "nobody", "alex"]}]}, people)
-    assert extras == {"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin"]}]}
+    assert extras == {"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin"], "shared_with": []}]}
     toks = {"alex": "ta", "robin": "tr", "household": "th"}
     keys = {p: "k" + p for p in people}
     cfg = ch.service_config(EXTRA_AGENTS, toks, people, "pw", keys, None, keys, extras)["agents"]
@@ -373,3 +373,57 @@ def test_setup_makes_a_further_calendar_in_its_owners_account_only(tmp_path):
     assert not (top / "robin" / "training").exists() and not (top / "robin" / "view-alex" / "training").exists()
     assert not (top / "nobody").exists() and not (top / "robin" / "evil").exists()
     assert not (top / "robin" / "personal").exists()      # an account's own calendar is never made from this list
+
+
+def test_an_event_type_shared_with_someone_is_theirs_to_see_and_change_and_no_agents_but_the_owners():
+    # Béré, 3 Dec: an event type made on the Calendar screen names the people who have access.
+    people = ["alex", "robin", "sam"]
+    extras = ch.clean_extras({"alex": [{"key": "trips-ab12", "name": "Trips", "shared_with": ["robin", "alex", "nobody"],
+                                        "seen_by": ["robin"]}]}, people)
+    assert extras["alex"][0]["shared_with"] == ["robin"] and extras["alex"][0]["seen_by"] == []
+    toks = {"alex": "ta", "robin": "tr", "household": "th"}
+    keys = {p: "k" + p for p in people}
+    cfg = ch.service_config(EXTRA_AGENTS, toks, people, "pw", keys, None, keys, extras)["agents"]
+    path = "/alex/trips-ab12/"
+    for who in ("edit:alex", "edit:robin", "person:alex", "person:robin", "alex"):
+        assert cfg[who]["full"]["trips-ab12"]["path"] == path, who
+    assert cfg["edit:robin"]["full"]["trips-ab12"]["owner"] == "alex" and "trips-ab12" not in cfg["edit:robin"]["read"]
+    for who in ("robin", "household", "person:sam", "edit:sam"):          # Robin's agent, the household agent, Sam: nothing
+        assert path not in json.dumps(cfg[who]), who
+    assert ch.shared_extras("sam", extras) == {} and list(ch.shared_extras("robin", extras)) == ["trips-ab12"]
+
+
+class _TypesHost(ch.CalendarHost):
+    """The host with its machine parts taken out: the file is real, nothing is started."""
+    def __init__(self, env):
+        self.rt = type("RT", (), {"env": env})()
+        self.ups = 0
+    def people(self): return ["alex", "robin", "sam"]
+    def agents(self): return EXTRA_AGENTS
+    def homes(self, agents=None): return ["alex", "robin"]
+    def up(self): self.ups += 1; return True
+
+
+def test_event_types_are_added_changed_listed_and_removed_in_the_file(tmp_path):
+    host = _TypesHost({"XDG_CONFIG_HOME": str(tmp_path)})
+    assert host.types_for("alex") == {"types": [], "people": [{"username": "alex", "name": "Alex"}, {"username": "robin", "name": "Robin"}]}
+    key = host.new_key("Été à Rome!")
+    assert key[:-4] == "t-rome-" and len(key) == 11 and ch.NAME_RE.match(key)
+    assert host.new_key("123") .startswith("type-") and host.new_key("") .startswith("type-")
+    host.add_calendar("alex", key, "Trips", colour="#00aa55", shared_with=["robin"])
+    assert oct(ch.extras_file(host.rt.env).stat().st_mode & 0o777) == "0o600" and host.ups == 1
+    mine = host.types_for("alex")["types"]
+    assert mine == [{"key": key, "name": "Trips", "colour": "#00aa55", "owner": "alex", "mine": True, "shared_with": ["robin"]}]
+    theirs = host.types_for("robin")["types"]
+    assert theirs[0]["mine"] is False and theirs[0]["owner"] == "alex" and host.types_for("sam")["types"] == []
+    # renamed: its colour and who has access stay unless given
+    host.add_calendar("alex", key, "Travel")
+    assert host.types_for("alex")["types"][0] == {**mine[0], "name": "Travel"}
+    host.add_calendar("alex", key, "Travel", shared_with=[])
+    assert host.types_for("alex")["types"][0]["shared_with"] == [] and host.types_for("robin")["types"] == []
+    with pytest.raises(ch.CalendarError):
+        host.add_calendar("alex", key, "Travel", shared_with=["nobody"])
+    with pytest.raises(ch.CalendarError):
+        host.remove_calendar("robin", key)                 # not theirs
+    host.remove_calendar("alex", key)
+    assert host.types_for("alex")["types"] == [] and json.loads(ch.extras_file(host.rt.env).read_text()) == {}

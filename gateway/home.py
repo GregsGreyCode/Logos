@@ -154,6 +154,8 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
                            "busy_only": str(c.get("access") or "").startswith("busy")})
             if c.get("extra"):                  # a person's further calendar of their own: shown by its name, in its colour
                 listed[-1].update(extra=True, colour=str(c.get("colour") or ""))
+                if c.get("mine"):
+                    listed[-1]["mine"] = True
     listed.sort(key=lambda c: calendar_order(c["key"]))
     return {"start": span[0].isoformat(), "end": span[1].isoformat(),
             "today": today_in(str(definition.get("timezone") or "UTC")).isoformat(),
@@ -342,6 +344,106 @@ def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mappi
         return rpc_result((post or _post)(host.service_url(), _call(tool, args), token))
     except ValueError as e:                        # the service said no: its words, without "Not done: "
         return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}
+    except Exception:
+        return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
+# ── Event types (Béré, 3 Dec): the calendars a person adds on the Calendar screen ──
+# What she calls an event type is a further calendar of the person's own (calendar_host extras): a name, a colour
+# and the people of their household who have access (they see it and change its events). Only the person who made
+# it renames it, changes who has access, or deletes it; deleting first moves its events to another calendar or
+# deletes them, as they choose. Its colour on someone's screen stays their own pick (calendar_colours).
+TYPE_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_TYPES = 20
+
+
+def _calendar_back(host: Any, username: str, post=None, tries: int = 40, pause: float = 0.25) -> None:
+    """A change to who has access restarts the calendar service: wait (10 s at most) until it answers again, so the
+    screen's next read does not land in the gap."""
+    token = host.reader_token(username)
+    for _ in range(tries if token else 0):
+        try:
+            rpc_result((post or _post)(host.service_url(), _call("list_calendars", {}), token))
+            return
+        except Exception:
+            time.sleep(pause)
+
+
+def calendar_types(runtime: Any, username: str) -> Dict[str, Any]:
+    from gateway import calendar_host
+    try:
+        host = calendar_host.CalendarHost(runtime)
+        if username not in host.people():
+            return {"error": "no_calendar", "message": "You have no calendar here."}
+        return host.types_for(username)
+    except Exception:
+        return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
+def calendar_type_save(runtime: Any, username: str, body: Mapping[str, Any]) -> Dict[str, Any]:
+    """Add one (no ``key``) or change one's name and who has access (``key``): ``{name, colour?, shared_with: [..]}``."""
+    from gateway import calendar_host
+    name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()
+    colour = str(body.get("colour") or "")
+    shared = body.get("shared_with")
+    key = str(body.get("key") or "")
+    if not name or len(name) > 40:
+        return {"error": "refused", "message": "Give it a name (40 letters at most)."}
+    if colour and not TYPE_COLOUR.match(colour):
+        return {"error": "refused", "message": "That is not a colour."}
+    if shared is not None and (not isinstance(shared, list) or not all(isinstance(p, str) for p in shared)):
+        return {"error": "refused", "message": "That is not who has access."}
+    try:
+        host = calendar_host.CalendarHost(runtime)
+        have = host.types_for(username)
+        allowed = {p["username"] for p in have["people"]}
+        if username not in host.people():
+            return {"error": "no_calendar", "message": "You have no calendar here."}
+        if shared is not None and set(shared) - allowed:
+            return {"error": "refused", "message": "Access is for the people of your household."}
+        mine = {t["key"]: t for t in have["types"] if t["mine"]}
+        taken = {t["name"].lower() for t in have["types"] if t["key"] != key} | {"household", "other", "birthdays", "anniversaries"}
+        if name.lower() in taken:
+            return {"error": "refused", "message": f"There is already one called {name}."}
+        if key and key not in mine:
+            return {"error": "refused", "message": "Only the person who made it changes it."}
+        if not key and len(mine) >= MAX_TYPES:
+            return {"error": "refused", "message": f"{MAX_TYPES} of your own at most."}
+        key = key or host.new_key(name)
+        host.add_calendar(username, key, name, colour=colour.lower(),
+                          shared_with=None if shared is None else [p for p in shared if p != username])
+        _calendar_back(host, username)
+        return {"key": key, **host.types_for(username)}
+    except calendar_host.CalendarError as e:
+        return {"error": "refused", "message": str(e)[:200]}
+    except Exception:
+        return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
+def calendar_type_delete(runtime: Any, username: str, body: Mapping[str, Any], post=None) -> Dict[str, Any]:
+    """Delete one of the person's own: ``{key, events: "move"|"delete"|"count", to?}``. Its events are moved to
+    ``to`` or deleted first (with their editor key: the calendar service checks it is theirs); "count" only says
+    how many there are."""
+    from gateway import calendar_host
+    key, what, to = str(body.get("key") or ""), str(body.get("events") or ""), str(body.get("to") or "")
+    if not CALENDAR_KEY.match(key) or what not in ("move", "delete", "count") or (what == "move" and not CALENDAR_KEY.match(to)):
+        return {"error": "refused", "message": "Say whether its events are moved (and where) or deleted."}
+    try:
+        host = calendar_host.CalendarHost(runtime)
+        token = host.reader_token(username, calendar_host.EDITOR)
+        if not token:
+            return {"error": "no_calendar", "message": "You have no calendar here."}
+        args = {"calendar": key, **({"to": to} if what == "move" else {}), **({"peek": True} if what == "count" else {})}
+        out = rpc_result((post or _post)(host.service_url(), _call("empty_calendar", args), token))
+        if what == "count":
+            return out
+        host.remove_calendar(username, key)
+        _calendar_back(host, username, post)
+        return {**out, **host.types_for(username)}
+    except ValueError as e:
+        return {"error": "refused", "message": re.sub(r"^Not done:\s*", "", str(e))[:300]}
+    except calendar_host.CalendarError as e:
+        return {"error": "refused", "message": str(e)[:200]}
     except Exception:
         return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
 

@@ -548,7 +548,9 @@ export async function calendarView(root, rest, state) {
     todayBtn.title = todayBtn.disabled ? `This ${view === 'list' ? 'list' : view} has today in it` : 'Go to today';
   }
 
+  let palNow = null;                             // the colours and names as last drawn (the event types pop-up reads them)
   function drawLegend(pal) {
+    palNow = pal;
     const cals = (data && data.calendars) || [];
     legend.hidden = !cals.length;
     legend.replaceChildren(...cals.map((c) => {
@@ -561,17 +563,23 @@ export async function calendarView(root, rest, state) {
         saveHidden(hidden); draw();
       });
       return b;
-    }), h('button', { type: 'button', class: 'cal-chip cal-colours', title: 'Choose each calendar\'s colour', onclick: (ev) => colours(pal, ev.currentTarget) }, 'Colours'));
+    }), h('button', { type: 'button', class: 'cal-chip cal-colours cal-types', title: 'Event types: add, edit, delete', 'aria-label': 'Event types: add, edit, delete',
+      onclick: (ev) => colours(pal, ev.currentTarget) }, icon(ICONS.gear)));
     keyRow.hidden = legend.hidden;
     requestAnimationFrame(fadeKey);
   }
 
-  // Your colours: one picker per calendar, saved with your login; Reset brings back the usual ones.
+  // Event types (Béré, 3 Dec: "a settings button that opens a pop-up: add a new event type, edit an event type,
+  // delete an event type"). What she calls an event type is each chip here: a calendar. One you add has a name, a
+  // colour and the people of your household who have access (they see it and change its events); only you rename
+  // it, change who has access, or delete it, and deleting asks whether its events move to another type or go with
+  // it. A colour is your own pick on your screen, for every type, as the Colours button it replaces did (Greg,
+  // 29 Nov), saved with your login; Reset brings back the usual ones.
   function colours(pal, opener) {
     const cals = (data && data.calendars) || [];
     const own = { ...picked() };
     const resolved = (c) => {                    // what the colour is now, as #rrggbb, for the picker to start from
-      const probe = h('span', { style: `color:${pal[c.key].colour};position:absolute;opacity:0` });
+      const probe = h('span', { style: `color:${((palNow || pal)[c.key] || {}).colour || 'gray'};position:absolute;opacity:0` });
       document.body.append(probe);
       const m = getComputedStyle(probe).color.match(/\d+/g) || [128, 128, 128];
       probe.remove();
@@ -582,21 +590,129 @@ export async function calendarView(root, rest, state) {
       if (!(await setPref(COLOURS, next))) { msg.textContent = 'Your colours could not be saved just now: try again in a moment.'; return; }
       msg.textContent = ''; draw();
     };
-    const rows = cals.map((c) => {
-      const input = h('input', { type: 'color', id: `cal-col-${c.key}`, value: own[c.key] || resolved(c) });
-      input.addEventListener('change', () => { own[c.key] = input.value.toLowerCase(); save({ ...own }); });
-      return h('label', { class: 'cal-colour-row', for: `cal-col-${c.key}` }, input, h('span', {}, pal[c.key].name));
-    });
+    let types = null;                            // { types: [{key, name, colour, owner, mine, shared_with}], people: [{username, name}] }
+    let busy = false;
+    const addBox = h('div', {}), editBox = h('div', { class: 'cal-colour-list' }), delBox = h('div', {});
+    const nameOf = (c) => ((palNow || pal)[c.key] || {}).name || c.name;
+    const mineOf = (key) => ((types && types.types) || []).find((t) => t.key === key && t.mine) || null;
+    // Who has access: everyone in your household, you ticked and fixed.
+    const accessList = (id, chosen) => h('fieldset', { class: 'cal-type-access' }, h('legend', {}, 'Who has access'),
+      ...((types && types.people) || []).map((p, i) => h('label', { class: 'cal-type-person' },
+        h('input', { type: 'checkbox', name: id, value: p.username, checked: i === 0 || chosen.includes(p.username) ? '' : null, disabled: i === 0 ? '' : null }),
+        h('span', {}, i === 0 ? `${p.name} (you)` : p.name))));
+    const chosenIn = (box) => [...box.querySelectorAll('.cal-type-access input:checked:not(:disabled)')].map((i) => i.value);
+    // One change sent; the pop-up and the calendar behind it are drawn again from what the server then says.
+    async function send(what, body, done) {
+      if (busy) return null;
+      busy = true; msg.textContent = 'Saving…';
+      let r = null;
+      try { r = await (await api(`/api/v2/calendar/types/${what}`, { method: 'POST', body })).json(); }
+      catch (e) { busy = false; msg.textContent = 'That could not be saved just now: try again in a moment.'; return null; }
+      busy = false;
+      if (!r || r.error) { msg.textContent = (r && r.message) || 'That could not be saved just now.'; return null; }
+      if (body.events === 'count') { msg.textContent = ''; return r; }
+      if (r && r.types) types = { types: r.types, people: r.people || (types && types.people) || [] };
+      await changed(done);
+      msg.textContent = done;
+      drawAll();
+      return r;
+    }
+    function drawAdd() {
+      if (!types) { addBox.replaceChildren(h('p', { class: 'when' }, types === null ? 'Loading…' : 'Event types cannot be added just now.')); return; }
+      const name = h('input', { type: 'text', id: 'cal-type-name', maxlength: '40', placeholder: 'e.g. Travel', autocomplete: 'off' });
+      const colour = h('input', { type: 'color', id: 'cal-type-colour', value: '#0ea5e9', 'aria-label': 'Its colour' });
+      const access = accessList('cal-type-new', []);
+      const go = h('button', { type: 'button', class: 'btn', id: 'cal-type-add' }, 'Add');
+      go.addEventListener('click', async () => {
+        if (!name.value.trim()) { msg.textContent = 'Give it a name.'; name.focus(); return; }
+        const r = await send('save', { name: name.value.trim(), colour: colour.value.toLowerCase(), shared_with: chosenIn(addBox) }, `${name.value.trim()} is added.`);
+        if (r && r.key && own[r.key]) { delete own[r.key]; save({ ...own }); }
+      });
+      addBox.replaceChildren(h('div', { class: 'cal-type-line' }, colour, h('label', { class: 'visually-hidden', for: 'cal-type-name' }, 'Its name'), name), access, h('div', { class: 'row' }, go));
+    }
+    let editing = '';
+    function drawEdit() {
+      const now = (data && data.calendars) || cals;
+      editBox.replaceChildren(...now.map((c) => {
+        const input = h('input', { type: 'color', id: `cal-col-${c.key}`, value: own[c.key] || resolved(c) });
+        input.addEventListener('change', () => { own[c.key] = input.value.toLowerCase(); save({ ...own }); });
+        const t = mineOf(c.key);
+        const row = h('label', { class: 'cal-colour-row', for: `cal-col-${c.key}` }, input, h('span', {}, nameOf(c)));
+        if (!t) return row;
+        const open = editing === c.key;
+        const edit = h('button', { type: 'button', class: 'btn quiet cal-type-edit', 'aria-expanded': String(open), onclick: () => { editing = open ? '' : c.key; drawEdit(); } }, open ? 'Close' : 'Edit');
+        const wrap = h('div', { class: 'cal-type-own', 'data-key': c.key }, h('div', { class: 'cal-type-line' }, row, edit));
+        if (open) {
+          const name = h('input', { type: 'text', maxlength: '40', value: t.name, 'aria-label': 'Its name', autocomplete: 'off' });
+          const go = h('button', { type: 'button', class: 'btn' }, 'Save');
+          go.addEventListener('click', async () => {
+            if (!name.value.trim()) { msg.textContent = 'Give it a name.'; name.focus(); return; }
+            if (await send('save', { key: c.key, name: name.value.trim(), shared_with: chosenIn(wrap) }, `${name.value.trim()} is saved.`)) editing = '';
+            drawEdit();
+          });
+          wrap.append(h('div', { class: 'cal-type-form' }, name, accessList(`cal-type-${c.key}`, t.shared_with || []), h('div', { class: 'row' }, go)));
+        }
+        return wrap;
+      }));
+    }
+    let deleting = '';
+    function drawDelete(count = 0) {
+      const mine = ((types && types.types) || []).filter((t) => t.mine);
+      if (!types) { delBox.replaceChildren(h('p', { class: 'when' }, types === null ? 'Loading…' : 'Event types cannot be deleted just now.')); return; }
+      if (!mine.length) { delBox.replaceChildren(h('p', { class: 'when' }, 'Only the ones you added can be deleted: you have added none yet.')); return; }
+      delBox.replaceChildren(...mine.map((t) => {
+        const wrap = h('div', { class: 'cal-type-own', 'data-key': t.key }, h('div', { class: 'cal-type-line' }, h('span', { class: 'cal-type-name' }, t.name),
+          h('button', { type: 'button', class: `btn quiet cal-type-del${deleting === t.key ? '' : ' danger-text'}`, onclick: async () => {
+            if (deleting === t.key) { deleting = ''; drawDelete(); return; }
+            const n = await send('delete', { key: t.key, events: 'count' });
+            if (!n) return;
+            deleting = t.key; drawDelete(n.events || 0);
+          } }, deleting === t.key ? 'Keep it' : 'Delete')));
+        return wrap;
+      }));
+      const t = mine.find((x) => x.key === deleting);
+      if (!t) return;
+      const wrap = delBox.querySelector(`[data-key="${CSS.escape(t.key)}"]`);
+      const others = ((data && data.calendars) || []).filter((c) => c.key !== t.key && (data.can_change || []).includes(c.key) && !YEARLY[c.key]);
+      const to = h('select', { 'aria-label': 'Move its events to' }, others.map((c) => h('option', { value: c.key }, nameOf(c))));
+      const gone = (what) => send('delete', what, `${t.name} is deleted.`).then((r) => { if (r) deleting = ''; drawDelete(); });
+      wrap.append(h('div', { class: 'cal-type-form' },
+        h('p', {}, count ? `${t.name} has ${count} event${count === 1 ? '' : 's'}. What happens to ${count === 1 ? 'it' : 'them'}?` : `${t.name} has no events.`),
+        count && others.length ? h('div', { class: 'cal-type-line' }, h('span', {}, 'Move to'), to,
+          h('button', { type: 'button', class: 'btn cal-type-move', onclick: () => gone({ key: t.key, events: 'move', to: to.value }) }, 'Move and delete the type')) : null,
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn danger cal-type-gone', onclick: () => gone({ key: t.key, events: 'delete' }) },
+          count ? `Delete the type and its ${count} event${count === 1 ? '' : 's'}` : 'Delete the type'))));
+    }
+    // First only the three choices (Béré, 3 Dec: "initially just add, edit and delete; a click opens that part");
+    // each part has a way back to them.
+    let mode = '';
+    const PARTS = { add: ['Add a new event type', addBox], edit: ['Edit an event type', editBox], delete: ['Delete an event type', delBox] };
+    const bodyBox = h('div', { class: 'cal-types-body' });
     const reset = h('button', { type: 'button', class: 'btn quiet', onclick: async () => {
       for (const k of Object.keys(own)) delete own[k];
       await save({});
-      for (const c of cals) { const i = document.getElementById(`cal-col-${c.key}`); if (i) i.value = resolved(c); }
-    } }, 'Reset');
-    const d = dialog({ label: 'Calendar colours', cls: 'cal-colours-panel', opener },
-      h('h2', {}, 'Calendar colours'), h('p', { class: 'when' }, 'Only your screen changes.'),
-      h('div', { class: 'cal-colour-list' }, rows), msg,
-      h('div', { class: 'row' }, reset, h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'Done')));
-    focusIfKeyboard(rows[0] && rows[0].querySelector('input'));
+      drawEdit();
+    } }, 'Reset colours');
+    function drawAll() {
+      drawAdd(); drawEdit(); drawDelete();
+      if (!mode) {
+        bodyBox.replaceChildren(h('div', { class: 'cal-types-menu' }, Object.entries(PARTS).map(([k, [title]]) =>
+          h('button', { type: 'button', class: 'btn quiet cal-types-pick', 'data-part': k, onclick: () => { mode = k; msg.textContent = ''; drawAll(); focusIfKeyboard(bodyBox.querySelector('input, button.cal-type-del')); } },
+            h('span', {}, title), h('span', { 'aria-hidden': 'true' }, '›')))));
+        return;
+      }
+      const [title, box] = PARTS[mode];
+      bodyBox.replaceChildren(...[
+        h('button', { type: 'button', class: 'btn quiet cal-types-back', onclick: () => { mode = ''; editing = ''; deleting = ''; msg.textContent = ''; drawAll(); } }, '‹ Back'),
+        h('h3', {}, title),
+        mode === 'edit' ? h('p', { class: 'when' }, 'A colour changes only your screen. The ones you added can also be renamed and shared.') : null,
+        box, mode === 'edit' ? h('div', { class: 'row' }, reset) : null].filter(Boolean));
+    }
+    const d = dialog({ label: 'Event types', cls: 'cal-colours-panel cal-types-panel', opener },
+      h('h2', {}, 'Event types'), bodyBox, msg,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'Done')));
+    drawAll();
+    getJSON('/api/v2/calendar/types').then((t) => { types = t && Array.isArray(t.types) ? t : false; drawAll(); }).catch(() => { types = false; drawAll(); });
   }
 
   // One event: its time, colour and title, whose, and (in the Day view, where there is room: Greg, 27 Nov) where and

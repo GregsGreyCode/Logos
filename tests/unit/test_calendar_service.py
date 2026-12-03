@@ -920,3 +920,38 @@ def test_a_persons_further_calendar_is_changed_by_them_seen_by_the_one_it_names_
     assert listed["training"]["extra"] is True and listed["training"]["colour"] == "#0ea5e9"
     assert listed["training"]["access"].startswith("read only") and "extra" not in listed["personal"]
     assert svc.list_events("greg", "2026-11-21")["events"] == []          # his agent: nothing of it
+
+
+def test_an_event_type_is_emptied_only_by_the_person_who_made_it_moved_or_deleted(svc):
+    # Béré, 3 Dec: deleting an event type asks whether its events move to another type or go with it.
+    svc.dav.cals["/bere/trips/"] = {}
+    entry = {"path": "/bere/trips/", "label": "Trips", "extra": True, "colour": "#0ea5e9", "owner": "bere", "shared_with": ["greg"]}
+    own = {"personal": {"path": "/bere/personal/", "label": "Your own calendar"}, "trips": entry}
+    svc.dav.cals.setdefault("/bere/personal/", {})
+    svc.agents["edit:bere"] = {"timezone": "Europe/London", "person": "bere", "editor": True, "busy": {}, "read": {}, "full": own}
+    svc.agents["bere"] = {"timezone": "Europe/London", "person": "bere", "busy": {}, "read": {}, "full": own}
+    svc.agents["edit:greg"] = {"timezone": "Europe/London", "person": "greg", "editor": True, "busy": {}, "read": {},
+                               "full": {"personal": {"path": "/greg/personal/", "label": "Your own calendar"}, "trips": entry}}
+    svc.add_event("edit:bere", "trips", "Rome", "2026-11-21 09:00")
+    svc.add_event("edit:greg", "trips", "Train", "2026-11-22 09:00")          # shared with him: his to change too
+    svc.add_event("edit:bere", "trips", "Yoga", "2026-11-23 09:00", repeat="weekly")
+    listed = {c["name"]: c for c in svc.calendars("edit:greg")["calendars"]}
+    assert listed["trips"]["extra"] is True and "mine" not in listed["trips"]
+    assert {c["name"]: c for c in svc.calendars("edit:bere")["calendars"]}["trips"]["mine"] is True
+    for who in ("edit:greg", "bere", "greg"):                                  # not theirs, or an agent
+        with pytest.raises(cs.Refused, match="Only the person who made it"):
+            svc.empty_calendar(who, "trips")
+    with pytest.raises(cs.Refused):
+        svc.empty_calendar("edit:bere", "personal")                           # never a calendar that is not an added type
+    assert svc.empty_calendar("edit:bere", "trips", peek=True) == {"calendar": "trips", "events": 3}
+    assert len(svc.dav.cals["/bere/trips/"]) == 3
+    for bad in ("trips", "birthdays", "nope"):
+        with pytest.raises(cs.Refused):
+            svc.empty_calendar("edit:bere", "trips", to=bad)
+    assert svc.empty_calendar("edit:bere", "trips", to="personal") == {"calendar": "trips", "events": 3, "moved_to": "personal"}
+    assert svc.dav.cals["/bere/trips/"] == {}
+    titles = sorted(e["title"] for e in svc.list_events("edit:bere", "2026-11-21", "2026-11-23")["events"] if e["calendar"] == "personal")
+    assert titles == ["Rome", "Train", "Yoga"]
+    svc.add_event("edit:bere", "trips", "Again", "2026-11-24 09:00")
+    assert svc.empty_calendar("edit:bere", "trips") == {"calendar": "trips", "events": 1, "deleted": True}
+    assert svc.dav.cals["/bere/trips/"] == {}

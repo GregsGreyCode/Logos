@@ -676,3 +676,60 @@ def test_energy_fields_in_a_change_are_checked():
     check = home.energy_check_args({"calendar": "personal", "start": "2026-12-08 19:00", "energy": "light", "id": "personal/a.ics",
                                     "title": "", "notes": "secret"})
     assert check == {"calendar": "personal", "start": "2026-12-08 19:00", "energy": "light", "id": "personal/a.ics"}
+
+
+class _TypesHost:
+    """Event types (3 Dec): the host's file as a dict; who is in the household is fixed."""
+    kept, calls = {}, []
+    def __init__(self, rt): pass
+    def people(self): return ["bere", "greg", "sam"]
+    def reader_token(self, name, kind=""): return "tok-edit-" + name if kind and name in ("greg", "bere") else ""
+    def service_url(self): return "http://svc/mcp"
+    def new_key(self, name): return name.lower() + "-ab12"
+    def types_for(self, name):
+        return {"types": [{**t, "mine": t["owner"] == name} for t in self.kept.values() if name == t["owner"] or name in t["shared_with"]],
+                "people": [{"username": p, "name": p.title()} for p in [name] + [q for q in ("bere", "greg") if q != name]]}
+    def add_calendar(self, owner, key, name, seen_by=None, colour="", shared_with=None):
+        was = self.kept.get(key, {})
+        self.kept[key] = {"key": key, "name": name, "colour": colour or was.get("colour") or "#e11d48", "owner": owner,
+                          "shared_with": was.get("shared_with", []) if shared_with is None else shared_with}
+    def remove_calendar(self, owner, key):
+        self.calls.append(("remove", owner, key)); self.kept.pop(key)
+
+
+def test_event_types_are_added_changed_and_deleted_only_by_the_person_who_made_them(monkeypatch):
+    from gateway import calendar_host
+    monkeypatch.setattr(calendar_host, "CalendarHost", _TypesHost)
+    _TypesHost.kept, _TypesHost.calls = {}, []
+    rt = object()
+    assert [p["username"] for p in home.calendar_types(rt, "bere")["people"]] == ["bere", "greg"]
+    assert home.calendar_types(rt, "nobody")["error"] == "no_calendar"
+    for bad in ({"name": " "}, {"name": "x" * 41}, {"name": "Trips", "colour": "red"}, {"name": "Trips", "shared_with": "greg"},
+                {"name": "Trips", "shared_with": ["sam"]},            # not of her household
+                {"name": "household"}):                                # a name already on the screen
+        assert home.calendar_type_save(rt, "bere", bad)["error"] == "refused", bad
+    out = home.calendar_type_save(rt, "bere", {"name": "  Trips ", "colour": "#00AA55", "shared_with": ["bere", "greg"]})
+    assert out["key"] == "trips-ab12" and out["types"] == [{"key": "trips-ab12", "name": "Trips", "colour": "#00aa55", "owner": "bere",
+                                                             "shared_with": ["greg"], "mine": True}]
+    assert home.calendar_type_save(rt, "bere", {"name": "trips"})["message"] == "There is already one called trips."
+    # Greg has access but did not make it: he neither renames nor deletes it
+    assert home.calendar_type_save(rt, "greg", {"key": "trips-ab12", "name": "Mine now"})["message"] == "Only the person who made it changes it."
+    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel"})["types"][0]["shared_with"] == ["greg"]   # access kept
+    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "shared_with": []})["types"][0]["shared_with"] == []
+    # deleting: its events counted, then moved or deleted by the calendar service with her own key, then the type goes
+    seen = []
+    def post(url, body, token):
+        req = json.loads(body)["params"]
+        seen.append((token, req["name"], req["arguments"]))
+        if token != "tok-edit-bere":
+            return {"result": {"isError": True, "content": [{"type": "text", "text": "Not done: Only the person who made it empties or deletes it, on the Calendar screen."}]}}
+        return tool({"calendar": "trips-ab12", "events": 2})
+    for bad in ({"key": "trips-ab12"}, {"key": "trips-ab12", "events": "move"}, {"key": "../x", "events": "delete"}):
+        assert home.calendar_type_delete(rt, "bere", bad, post=post)["error"] == "refused" and not seen
+    assert home.calendar_type_delete(rt, "sam", {"key": "trips-ab12", "events": "delete"}, post=post)["error"] == "no_calendar"
+    assert home.calendar_type_delete(rt, "greg", {"key": "trips-ab12", "events": "delete"}, post=post)["message"].startswith("Only the person")
+    assert home.calendar_type_delete(rt, "bere", {"key": "trips-ab12", "events": "count"}, post=post) == {"calendar": "trips-ab12", "events": 2}
+    assert "trips-ab12" in _TypesHost.kept and _TypesHost.calls == []
+    out = home.calendar_type_delete(rt, "bere", {"key": "trips-ab12", "events": "move", "to": "household"}, post=post)
+    assert seen[-1] == ("tok-edit-bere", "empty_calendar", {"calendar": "trips-ab12", "to": "household"})
+    assert out["types"] == [] and _TypesHost.calls == [("remove", "bere", "trips-ab12")]

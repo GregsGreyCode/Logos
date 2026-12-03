@@ -397,9 +397,12 @@ def clean_extras(raw: Any, people: List[str]) -> Dict[str, List[dict]]:
             taken.add(key)                               # one key, one calendar, whoever looks
             colour = str(cal.get("colour") or "")
             seen_by = cal.get("seen_by") if isinstance(cal.get("seen_by"), list) else []
+            shared = cal.get("shared_with") if isinstance(cal.get("shared_with"), list) else []
+            shared = sorted({str(p) for p in shared if str(p) in people and str(p) != owner})
             out.setdefault(owner, []).append({
                 "key": key, "name": name[:60], "colour": colour if COLOUR_RE.match(colour) else EXTRA_COLOUR,
-                "seen_by": sorted({str(p) for p in seen_by if str(p) in people and str(p) != owner})})
+                "shared_with": shared,
+                "seen_by": sorted({str(p) for p in seen_by if str(p) in people and str(p) != owner and str(p) not in shared})})
     return out
 
 
@@ -411,16 +414,29 @@ def load_extras(env: Mapping[str, str], people: List[str]) -> Dict[str, List[dic
 
 
 def extra_calendars(name: str, extras: Extras) -> Tuple[Dict[str, dict], Dict[str, dict]]:
-    """``(own, seen)`` for one person: their own further calendars, and the ones of others that name them."""
+    """``(own, seen)`` for one person: their own further calendars, and the ones of others that name them
+    (``seen_by``: seen, never changed). The ones shared with them to change are :func:`shared_extras`."""
     own, seen = {}, {}
     for owner, cals in sorted((extras or {}).items()):
         for cal in cals:
-            entry = {"path": f"/{owner}/{cal['key']}/", "label": cal["name"], "extra": True, "colour": cal["colour"]}
             if owner == name:
-                own[cal["key"]] = entry
+                own[cal["key"]] = _extra_entry(owner, cal)
             elif name in cal["seen_by"]:
-                seen[cal["key"]] = entry
+                seen[cal["key"]] = _extra_entry(owner, cal)
     return own, seen
+
+
+def _extra_entry(owner: str, cal: Mapping[str, Any]) -> dict:
+    return {"path": f"/{owner}/{cal['key']}/", "label": cal["name"], "extra": True, "colour": cal["colour"],
+            "owner": owner, "shared_with": list(cal.get("shared_with") or [])}
+
+
+def shared_extras(name: str, extras: Extras) -> Dict[str, dict]:
+    """Another person's further calendars that ``name`` has access to (Béré, 3 Dec: an event type made on the
+    Calendar screen names the people who have access): they see it and change its events on the Calendar screen;
+    only its owner renames it, changes who has access, or deletes it."""
+    return {cal["key"]: _extra_entry(owner, cal) for owner, cals in sorted((extras or {}).items()) for cal in cals
+            if owner != name and name in (cal.get("shared_with") or [])}
 
 
 def calendars_for(agent: Mapping[str, Any], people: List[str],
@@ -514,6 +530,7 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
     own, seen = extra_calendars(name, extras)
     full.update(own)
+    full.update(shared_extras(name, extras))
     full.update(seen)
     return {"full": full, "read": {}, "busy": {}, "read_only": True}
 
@@ -534,6 +551,7 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
     own, seen = extra_calendars(name, extras)        # their own further calendars: theirs to change; another's: seen only
     full.update(own)
+    full.update(shared_extras(name, extras))      # shared with them: its events are theirs to change too
     return {"full": full, "read": seen, "busy": {}, "person": name, "editor": True}
 
 
@@ -815,9 +833,11 @@ class CalendarHost:
             f.write(password + "\n")
         return path
 
-    def add_calendar(self, owner: str, key: str, name: str, seen_by: Optional[List[str]] = None, colour: str = "") -> None:
+    def add_calendar(self, owner: str, key: str, name: str, seen_by: Optional[List[str]] = None, colour: str = "",
+                     shared_with: Optional[List[str]] = None) -> None:
         """A further private calendar of ``owner``'s own (see :data:`Extras`): written to the file on this machine
-        (0600), made in the volume, and the calendar service told. Given again, its name, colour and who sees it change."""
+        (0600), made in the volume, and the calendar service told. Given again, its name, colour and who sees it
+        change. ``shared_with``: the people who have access (see it and change its events); None keeps who had it."""
         people = self.people()
         name = str(name or "").strip()
         if owner not in people:
@@ -828,7 +848,7 @@ class CalendarHost:
             raise CalendarError("the calendar needs a name")
         if colour and not COLOUR_RE.match(colour):
             raise CalendarError(f"{colour!r} is not a colour (#rrggbb)")
-        unknown = [p for p in seen_by or [] if p not in people]
+        unknown = [p for p in list(seen_by or []) + list(shared_with or []) if p not in people]
         if unknown:
             raise CalendarError(f"{', '.join(unknown)}: no calendar account")
         path = extras_file(self.rt.env)
@@ -839,15 +859,62 @@ class CalendarHost:
         raw = raw if isinstance(raw, dict) else {}
         if any(c.get("key") == key for o, cals in raw.items() if o != owner for c in cals):
             raise CalendarError(f"{key!r} is already someone else's calendar")
+        was = next((c for c in raw.get(owner) or [] if isinstance(c, dict) and c.get("key") == key), {})
         mine = [c for c in raw.get(owner) or [] if c.get("key") != key]
-        mine.append({"key": key, "name": name, "colour": colour or EXTRA_COLOUR,
-                     "seen_by": sorted(set(seen_by or []) - {owner})})
+        entry = {"key": key, "name": name, "colour": colour or was.get("colour") or EXTRA_COLOUR,
+                 "seen_by": sorted(set(seen_by or []) - {owner})}
+        shared = was.get("shared_with") if shared_with is None else shared_with
+        if shared:
+            entry["shared_with"] = sorted(set(shared) - {owner})
+        mine.append(entry)
         raw[owner] = mine
+        self._write_extras(raw)
+        self.up()
+
+    def _write_extras(self, raw: Mapping[str, Any]) -> None:
+        path = extras_file(self.rt.env)
         path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(json.dumps(raw, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+
+    def remove_calendar(self, owner: str, key: str) -> None:
+        """Take one of ``owner``'s further calendars away: out of the file, so no one sees it any more. Whatever is
+        still in it stays in the volume (the Calendar screen moves or deletes its events first)."""
+        try:
+            raw = json.loads(extras_file(self.rt.env).read_text())
+        except (OSError, ValueError):
+            raw = {}
+        mine = [c for c in (raw.get(owner) if isinstance(raw, dict) else None) or [] if isinstance(c, dict)]
+        if not any(c.get("key") == key for c in mine):
+            raise CalendarError(f"{owner} has no calendar {key!r}")
+        raw[owner] = [c for c in mine if c.get("key") != key]
+        if not raw[owner]:
+            del raw[owner]
+        self._write_extras(raw)
         self.up()
+
+    def new_key(self, name: str) -> str:
+        """A key for a calendar made on the Calendar screen: from its name, with a few random letters, so a new
+        one never lands on the folder of one deleted before (whose events would come back)."""
+        slug = re.sub(r"[^a-z0-9]+", "-", str(name or "").lower().encode("ascii", "ignore").decode()).strip("-")[:18].strip("-")
+        if not slug or not slug[0].isalpha():
+            slug = "type"
+        return f"{slug}-{secrets.token_hex(2)}"
+
+    def types_for(self, name: str) -> Dict[str, Any]:
+        """What the Calendar screen's event types pop-up shows ``name``: the further calendars they own or have
+        access to (with who has access), and the people they may give access to (their household's)."""
+        people = self.people()
+        agents = self.agents()
+        household = self.homes(agents)
+        extras = load_extras(self.rt.env, people)
+        own, _ = extra_calendars(name, extras)
+        out = [{"key": k, "name": v["label"], "colour": v["colour"], "owner": v["owner"], "mine": v["owner"] == name,
+                "shared_with": v["shared_with"]}
+               for k, v in list(own.items()) + list(shared_extras(name, extras).items())]
+        peers = [p for p in people if p != name and may_see(name, p, household)]
+        return {"types": out, "people": [{"username": p, "name": person_label(p, agents)} for p in [name] + peers]}
 
     def remove_person(self, name: str) -> str:
         """F38: they can no longer sign in, and nobody sees their calendar any more (it stays in the volume).

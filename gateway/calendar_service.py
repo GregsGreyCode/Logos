@@ -1108,7 +1108,9 @@ class Service:
         access = "read only" if a.get("read_only") else "read and change"
         # A person's further calendar of their own (calendar_host extras) says so, with its colour: the Calendar screen
         # shows it by its name, and asks no kind of plan for it.
-        more = lambda v: {"extra": True, "colour": str(v.get("colour") or "")} if v.get("extra") else {}
+        me = self._me(agent) if a.get("editor") or a.get("read_only") else None
+        more = lambda v: {"extra": True, "colour": str(v.get("colour") or ""),
+                          **({"mine": True} if me and v.get("owner") == me else {})} if v.get("extra") else {}
         return {"calendars": [{"name": k, "shows": v["label"], "access": access, **more(v)} for k, v in (a.get("full") or {}).items()]
                 + [{"name": k, "shows": v["label"], "access": "read only (see, never change)", **more(v)} for k, v in (a.get("read") or {}).items()]
                 + [{"name": k, "shows": v["label"], "access": "busy times only"} for k, v in (a.get("busy") or {}).items()],
@@ -1438,6 +1440,39 @@ class Service:
             self._changed(path)
         self.log(f"{agent} cancel_event {event_id}")
         return {"cancelled": {"id": event_id, "title": title}}
+
+    def empty_calendar(self, agent: str, calendar: str, to: str = "", peek: Any = False) -> Dict[str, Any]:
+        """Before a further calendar of the person's own is deleted on the Calendar screen (Béré, 3 Dec): every
+        event in it moved to another calendar they may change (``to``), or deleted (no ``to``); ``peek`` only counts.
+        Only with the person's own editor key, and only for a calendar that is theirs (never by an agent)."""
+        me = self.agents[agent]
+        cal = (me.get("full") or {}).get(str(calendar or ""))
+        if not me.get("editor") or not cal or not cal.get("extra") or cal.get("owner") != self._me(agent):
+            raise Refused("Only the person who made it empties or deletes it, on the Calendar screen.")
+        lo, hi = dt.datetime(1900, 1, 1, tzinfo=dt.timezone.utc), dt.datetime(2200, 1, 1, tzinfo=dt.timezone.utc)
+        names = sorted({name for name, _ in self.dav.items(cal["path"], lo, hi)})
+        if peek:
+            return {"calendar": calendar, "events": len(names)}
+        dest = None
+        if to:
+            if to == calendar or to in YEARLY:
+                raise Refused("Pick another calendar to move its events to.")
+            dest = self._full(agent, to)
+        done = 0
+        try:
+            for name in names:
+                path = cal["path"] + urllib.parse.quote(name)
+                ics, etag = self.dav.get(path)
+                if dest is not None:
+                    self.dav.put(dest["path"] + urllib.parse.quote(name), ics)   # If-None-Match: never over another event
+                self.dav.delete(path, etag)
+                done += 1
+        finally:
+            self._changed(cal["path"])
+            if dest is not None:
+                self._changed(dest["path"])
+        self.log(f"{agent} empty_calendar {calendar} {'moved' if dest is not None else 'deleted'} {done}")
+        return {"calendar": calendar, "events": done, **({"moved_to": to} if dest is not None else {"deleted": True})}
 
     # birthdays (F53) and anniversaries (30 Nov): the only repeating events an agent may add or change
 
@@ -2421,6 +2456,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "protect_rest": lambda: svc.protect_rest(agent, args.get("start"), args.get("end") or "", args.get("title") or ""),
             "suggest_energy_rules": lambda: svc.suggest_energy(agent, args.get("rules"), args.get("why") or ""),
             # The person's own, from Settings › Calendar only (not in TOOLS: no agent's sandbox lets them through).
+            "empty_calendar": lambda: svc.empty_calendar(agent, args.get("calendar"), str(args.get("to") or ""),
+                                                         args.get("peek") or False),
             "energy_settings": lambda: svc.energy_settings(agent),
             "set_energy": lambda: svc.set_energy(agent, args.get("settings"), str(args.get("suggestion") or "")),
             "add_birthday": lambda: svc.add_birthday(agent, args.get("name"), args.get("date")),

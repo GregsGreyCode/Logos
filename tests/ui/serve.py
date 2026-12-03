@@ -215,10 +215,36 @@ def _cal_events():
 def calendar_range(q):
     a, b = q.get('start', [d])[0], q.get('end', [d])[0]
     ev = [e for e in _cal_events() if e['start'][:10] <= b and (e['end'] or e['start'])[:10] >= a]
-    return {'start': a, 'end': b, 'today': d, 'agent': 'greg', 'can_change': ['personal', 'household', 'other'], 'busy': [], 'events': ev,
+    return {'start': a, 'end': b, 'today': d, 'agent': 'greg', 'can_change': ['personal', 'household', 'other'] + [t['key'] for t in TYPES], 'busy': [],
+            'events': ev + [e for t in TYPES for e in t['events'] if a <= d <= b],
             'calendars': [{'key': 'personal', 'name': 'Your own calendar', 'busy_only': False}, {'key': 'household', 'name': 'Household', 'busy_only': False},
-                          {'key': 'other', 'name': 'Other', 'busy_only': False},
-                          {'key': 'bere', 'name': 'Béré', 'busy_only': False}]}
+                          {'key': 'other', 'name': 'Other', 'busy_only': False}]
+                         + [{'key': t['key'], 'name': t['name'], 'busy_only': False, 'extra': True, 'colour': t['colour'], 'mine': True} for t in TYPES]
+                         + [{'key': 'bere', 'name': 'Béré', 'busy_only': False}]}
+# Event types (3 Dec): the calendars a person adds on the Calendar screen, kept until ?reset=1. A new one gets two
+# made-up events today, so deleting it has something to move or delete; TYPE_POSTS is what the page sent.
+TYPES, TYPE_POSTS = [], []
+def types_out():
+    return {'types': [{k: t[k] for k in ('key', 'name', 'colour', 'shared_with')} | {'owner': 'greg', 'mine': True} for t in TYPES],
+            'people': [{'username': 'greg', 'name': 'Greg'}, {'username': 'bere', 'name': 'Béré'}]}
+def types_change(what, b):
+    TYPE_POSTS.append([what, b])
+    if what == 'save':
+        name = str(b.get('name') or '').strip()
+        if any(t['name'].lower() == name.lower() and t['key'] != b.get('key') for t in TYPES): return 400, {'error': 'refused', 'message': f'There is already one called {name}.'}
+        if b.get('key'):
+            t = next(t for t in TYPES if t['key'] == b['key']); t.update(name=name, shared_with=b.get('shared_with', t['shared_with']))
+            return 200, {'key': t['key'], **types_out()}
+        key = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') + '-ab12'
+        TYPES.append({'key': key, 'name': name, 'colour': b.get('colour') or '#e11d48', 'shared_with': b.get('shared_with') or [],
+                      'events': [{'id': f'{key}/{i}.ics', 'calendar': key, 'title': f'{name} thing {i}', 'start': f'{d} 1{i}:00', 'end': f'{d} 1{i}:30', 'all_day': False,
+                                  'location': '', 'notes': '', 'repeats': False} for i in (1, 2)]})
+        return 200, {'key': key, **types_out()}
+    t = next((t for t in TYPES if t['key'] == b.get('key')), None)
+    if not t: return 400, {'error': 'refused', 'message': 'Only the person who made it empties or deletes it, on the Calendar screen.'}
+    if b.get('events') == 'count': return 200, {'calendar': t['key'], 'events': len(t['events'])}
+    TYPES.remove(t)
+    return 200, {'calendar': t['key'], 'events': len(t['events']), **({'moved_to': b['to']} if b.get('events') == 'move' else {'deleted': True}), **types_out()}
 # Agent settings (E6): Greg's agent, its soul, two models, the chat settings; a restart that goes well.
 SOUL = "# General\n\nYou are a peer assistant.\n\n## Avoid\n\nNo emojis. No sycophancy.\n"
 FAKE['/api/v2/agents/greg/settings'] = {'name': 'greg', 'display_name': "Greg's agent", 'shared': False, 'pending': False, 'apply': {'state': 'idle'},
@@ -463,6 +489,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
+        if p == '/api/v2/calendar/types':
+            if 'reset=1' in self.path: TYPES.clear(); TYPE_POSTS.clear()
+            if 'posts=1' in self.path: return self.send(200, json.dumps(TYPE_POSTS).encode(), 'application/json')
+            return self.send(200, json.dumps(types_out()).encode(), 'application/json')
         if p == '/api/v2/calendar':
             import urllib.parse as _u
             return self.send(200, json.dumps(calendar_range(_u.parse_qs(self.path.partition('?')[2]))).encode(), 'application/json')
@@ -508,6 +538,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/auth/invite/check' and body.get('token') != 'GOODTOKEN': return self.send(410, json.dumps({'error': 'invite_unusable', 'message': 'This invitation link cannot be used.'}).encode(), 'application/json')
         if p.startswith('/api/v2/lists/'):
             code, out = lists_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p.startswith('/api/v2/calendar/types/'):
+            code, out = types_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
         got = vault_post(p)
         if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
         if p == '/api/v2/updates':

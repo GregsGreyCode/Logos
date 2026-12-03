@@ -104,6 +104,19 @@ scripts/logos-calendar add-calendar alex training "Training" --seen-by robin --c
 - Given again with the same key, the command changes its name, colour and who sees it. The calendar lives at
   `/<owner>/<key>/` in the volume; taking it out of the file hides it from everyone and keeps its events.
 
+**Event types** (3 Dec): on the Calendar screen the settings icon beside the calendar chips opens a pop-up to add,
+edit and delete event types. An event type is one of these further calendars, made by the person themselves:
+
+- **Add**: a name, a colour, and who of their household has access (themselves always). People with access see it
+  and add, change and cancel its events on the Calendar screen (`shared_with` in the file; `seen_by` stays "see only").
+- **Edit**: anyone picks their own colour for any calendar (only their screen changes). The person who made a type
+  also renames it and changes who has access.
+- **Delete**: only by the person who made it. It asks whether its events move to another calendar they may change
+  or are deleted with it; the calendar service does that with their own key (`empty_calendar`, not an agent tool),
+  then the type leaves the file.
+- The owner's own agent sees and changes it, as above; no other agent does, and it counts in no energy budget.
+- Each change restarts the calendar service (a few seconds) so the new access applies at once.
+
 **Agent rules** live in `souls/_shared/calendar.md`:
 - Your own person's requests go straight in.
 - Anything another agent proposes waits for your person's yes.
