@@ -807,7 +807,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const all = keepMine(room.getLiveTimeline().getEvents());
     if (!threadId || isNew) return all;
     const rootEv = all.find((e) => e.getId() === threadId) || rootOf(threadId);
-    return [rootEv, ...all.filter((e) => e.threadRootId === threadId && e.getId() !== threadId)].filter(Boolean);
+    // A reaction, an edit or a take-back carries no conversation of its own (the library gives it none), so the ones
+    // about a message of this conversation come along (Béré, 3 Dec: a 👍 inside a conversation was sent and never shown).
+    const here = new Set([threadId, ...all.filter((e) => e.threadRootId === threadId).map((e) => e.getId())]);
+    const about = (e) => {
+      if (e.getType() === 'm.room.redaction') return true;
+      const rel = e.getContent()['m.relates_to'] || e.getWireContent()?.['m.relates_to'];
+      return !!rel && (rel.rel_type === 'm.annotation' || rel.rel_type === 'm.replace') && here.has(rel.event_id);
+    };
+    return [rootEv, ...all.filter((e) => e.getId() !== threadId && (e.threadRootId === threadId || about(e)))].filter(Boolean);
   }
   // What you sent from this page stays on it (Greg, 1 Dec: a message to Mira went from the chat as it was sent, and
   // came back only after a refresh; the server had it, Mira answered it). The library's own copy of each one is kept
