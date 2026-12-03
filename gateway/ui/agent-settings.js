@@ -6,6 +6,7 @@
 import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet } from './util.js';
 import { agentBar } from './agents-void.js';
 import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks } from './setting.js';
+import { reveal } from './settings-search.js';
 
 const n = (x) => Number(x || 0).toLocaleString();
 
@@ -338,5 +339,6 @@ export async function agentSettingsView(root, name) {
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));
   if (job.state !== 'idle') follow(job); else banner();
+  reveal(root);                // a Settings search result led here: its row, in view and highlighted
   return () => { alive = false; clearTimeout(poll); clearTimeout(hideDone); };
 }

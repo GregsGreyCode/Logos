@@ -3765,3 +3765,12 @@ button.run-row { cursor: pointer; }
 .mute-small { margin: 4px 10px 2px; font-size: var(--t-xs, 12px); }
 .group-mute svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; vertical-align: -3px; }
 .chat-mute-btn[hidden] { display: none; }
+
+/* Settings search, every row deep (settings-search.js): a result is the row's title and where it is. */
+.set-hits[hidden] { display: none; }
+.set-hits-list { display: flex; flex-direction: column; gap: 2px; }
+.set-hit { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 12px; border-radius: var(--r-ctl);
+  color: var(--ink); text-decoration: none; }
+.set-hit:hover, .set-hit:focus-visible { background: var(--chip); }
+.set-hit-title { font: 500 var(--t-md) var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-hit-path { color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

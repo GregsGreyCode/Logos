@@ -217,3 +217,9 @@ section:has(> .look-mode.single) { display: none; }
 .settings-body, .settings-cards { gap: 28px; }
 /* A desktop-only first row hidden on a phone: the next row is the first one seen, so no line over it. */
 @media (max-width: 599px) { .st-list > .st-row.wide-only:first-child + .st-row { border-top: 0; } }
+/* A Settings search result opened here: the row lights up for a moment. */
+.st-row.st-found { animation: st-found 2.4s ease-out; border-radius: var(--r-ctl); }
+@keyframes st-found { 0%, 45% { background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft), 0 0 0 10px var(--accent-text, var(--accent)); }
+  100% { background: transparent; box-shadow: 0 0 0 8px transparent, 0 0 0 10px transparent; } }
+@media (prefers-reduced-motion: reduce) { .st-row.st-found { animation: none; background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); } }
+[data-anim="off"] .st-row.st-found { animation: none; background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); }

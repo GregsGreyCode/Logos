@@ -21,6 +21,7 @@ import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
 import * as notices from './notices.js';
 import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot } from './setting.js';
+import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -1412,28 +1413,37 @@ function agentsGroup(agentsP, sitesP, id = null) {
     ...(own ? [row({ href: `#/brain/${encodeURIComponent(own.name)}/about-me.md`, name: 'About me', glyph: 'user', value: 'How your agent answers you', cls: ' set-about-me' })] : []),
     ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []),
     ...(agents.length ? [row({ href: '#/settings/skills', name: 'Skills', glyph: 'doc', value: skillsSummary().catch(() => ''), cls: ' set-skills', current: id === 'skills' })] : []));
-    filterIndex(sec.closest('.set-index'));
+    const nav = sec.closest('.set-index');
+    if (nav) { nav.searchAgents = agents; filterIndex(nav); }
   }).catch(() => sec.remove());
   return sec;
 }
 
-// The search at the top of the list: rows whose name or value has the words; empty groups fold away.
+// The search at the top of the list: the pages whose name or value has the words (empty groups fold away), and under
+// "In the pages" every row of every page that has them (settings-search.js), each opening its page at the row.
 let lastQuery = '';
 function filterIndex(nav) {
   if (!nav) return;
   const q = lastQuery.trim().toLowerCase();
+  const hits = nav.querySelector('.set-hits');
+  const found = q && nav.searchWith ? searchRows(q, searchEntries({ ...nav.searchWith, agents: nav.searchAgents || [] })) : [];
+  if (hits) {
+    hits.hidden = !found.length;
+    hits.list.replaceChildren(...found.map((e) => h('a', { href: e.href, class: 'set-hit', onclick: (ev) => { ev.preventDefault(); openFound(e); } },
+      h('span', { class: 'set-hit-title' }, e.title), h('span', { class: 'set-hit-path' }, e.path.join(' › ')))));
+  }
   let any = false;
   for (const r of nav.querySelectorAll('.set-row, .set-profile')) {
     const hit = !q || r.textContent.toLowerCase().includes(q);
     r.hidden = !hit;
     any = any || hit;
   }
-  for (const g of nav.querySelectorAll('.set-group')) {
+  for (const g of nav.querySelectorAll('.set-group:not(.set-hits)')) {
     g.hidden = !!q && ![...g.querySelectorAll('.set-row')].some((r) => !r.hidden);
   }
   for (const el of nav.querySelectorAll('.set-version')) el.hidden = !!q;
   const none = nav.querySelector('.set-nomatch');
-  if (none) none.hidden = !q || any;
+  if (none) none.hidden = !q || any || found.length > 0;
 }
 
 function index(state, id, extra = {}) {
@@ -1448,11 +1458,12 @@ function index(state, id, extra = {}) {
     oninput: (e) => { lastQuery = e.target.value; filterIndex(nav); },
     onkeydown: (e) => {
       if (e.key === 'Escape') { e.target.value = ''; lastQuery = ''; filterIndex(nav); }
-      if (e.key === 'Enter') { const first = [...nav.querySelectorAll('.set-row')].find((r) => !r.hidden && r.href); if (first) first.click(); }
+      if (e.key === 'Enter') { const first = [...nav.querySelectorAll('.set-row')].find((r) => !r.hidden && r.href) || nav.querySelector('.set-hit'); if (first) first.click(); }
     } });
   const nav = h('nav', { class: 'set-index', 'aria-label': 'Settings' },
     h('label', { class: 'set-search' }, icon(ICONS.search), search,
       h('kbd', { class: 'set-kbd wide-only', 'aria-hidden': 'true' }, /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl K')),
+    hitsGroup(),
     extra.attention || '',
     h('a', { href: '#/settings/account', class: 'set-profile', 'aria-current': id === 'account' ? 'page' : null },
       h('span', { class: 'set-avatar', 'aria-hidden': 'true' }, (shownName || '?').trim().charAt(0).toUpperCase()),
@@ -1469,8 +1480,16 @@ function index(state, id, extra = {}) {
       h('button', { type: 'button', class: 'set-row set-danger', onclick: () => { const b = document.querySelector('.logout-btn'); if (b) b.click(); } },
         h('span', { class: 'set-icon' }, icon(ICONS.logout)), h('span', { class: 'set-name' }, 'Sign out'))),
     versionLine(state));
+  nav.searchWith = { sections: SECTIONS.filter((s) => !s.admin || isAdmin), admin: isAdmin, wide: matchMedia(WIDE).matches };
   filterIndex(nav);
   return nav;
+}
+function hitsGroup() {
+  const list = h('div', { class: 'set-hits-list' });
+  const sec = h('section', { class: 'set-group set-hits', 'aria-label': 'In the pages', hidden: true },
+    h('h2', { class: 'set-group-title' }, 'In the pages'), list);
+  sec.list = list;
+  return sec;
 }
 
 // The end of the list, as in Element X: which Logos this is (the commit, and when it was made).
@@ -1563,6 +1582,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'whatsnew') done = whatsNewPage(body);
   else if (id === 'skills') done = skillsPage(body, sub || '', wide);
   else if (id === 'updates') done = await updatesView(body, [], state, true);
+  reveal(body);                // a search result led here: its row, in view and highlighted
   // Turning a foldable or resizing across the line: the other layout.
   const mq = matchMedia(WIDE);
   const flip = () => { if (root.contains(page)) settingsView(root, [section, sub], state); };
