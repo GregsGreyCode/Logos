@@ -38,10 +38,12 @@ matrix:                           # the household's own Matrix server (docs/matr
 advisor:                        # ask Claude, each question approved on the dashboard first (docs/advisor.md)
   enabled: true
   person: bere
+  calendar: true                # C6: dates in new email become draft events (docs/calendar.md)
 
 mail:                           # Béré's own email, read only (docs/mail.md); connect with scripts/logos-mail
   enabled: true
   person: bere
+  calendar: true                # C6: dates in new email become draft events (docs/calendar.md)
 
 house:                          # the lights and their scenes, through the house service (docs/house.md)
   enabled: true
