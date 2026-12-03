@@ -28,7 +28,7 @@ model:
   gateway: true
   # No paid fallbacks: the brain stays local (gateway/model_gateway.py BRAIN_STAYS_LOCAL).
 budget:
-  monthly_usd: 1                # a test agent has no business spending more
+  monthly_usd: 1                # a cap on paid model spend; unused: paid models are refused (BRAIN_STAYS_LOCAL)
 
 matrix:                           # the household's own Matrix server (gateway/matrix_host.py)
   enabled: true

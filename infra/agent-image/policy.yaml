@@ -107,7 +107,7 @@ network_policies:
 
   calendar:                        # the household's calendars, through the Logos calendar service
                                    # (gateway/calendar_service.py). Inspected as MCP: only the
-                                   # handshake, the tool list and its six tools get through.
+                                   # handshake, the tool list and the 23 tools below get through.
                                    # logos-agent fills in the address, or removes this rule.
     endpoints:
       - host: 192.0.2.1
@@ -134,10 +134,12 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  house:                           # the lights, through the Logos house service (gateway/house_service.py).
-                                   # Household agent only. Inspected as MCP: the handshake, the tool
-                                   # list and the tools for its domains. logos-agent fills in the
-                                   # address and the tools, or removes this rule.
+  house:                           # lights, scenes and lists, through the Logos house service
+                                   # (gateway/house_service.py). Any agent with `house: {enabled: true}`
+                                   # (the household agent and the people's own agents). Inspected as MCP:
+                                   # the handshake, the tool list and the tools for its domains (move_list
+                                   # and delete_list only for a person's own agent, their personal lists).
+                                   # logos-agent fills in the address and the tools, or removes this rule.
     endpoints:
       - host: 192.0.2.1
         port: 8098
@@ -407,7 +409,9 @@ network_policies:
   fast_home:                       # quick commands (gateway/fast_home_api.py, plugin logos-fast-home): a short
                                    # chat message goes to Logos first, and "kitchen lights off" is done at once
                                    # with the agent's own house permissions; learning and undo. The dashboard,
-                                   # one path, POST only. Removed for agents without the lights.
+                                   # one path, POST only. Timers (gateway/timers_api.py) come through the same
+                                   # door, so it is kept for every agent with a sandbox, lights or not; removed
+                                   # only for an agent with `timers: false` and no lights.
     endpoints:
       - host: 192.0.2.1
         port: 8091
@@ -449,5 +453,6 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  # api.anthropic.com is NOT listed here. It comes from the provider profile in
-  # infra/openshell/providers/anthropic.yaml, which also binds the API key to that host.
+  # No paid cloud model is reachable: the brain stays local (gateway/model_gateway.py BRAIN_STAYS_LOCAL),
+  # so `logos-agent up` refuses a model provider key (`providers: [anthropic]`) and boundary.yaml has no
+  # rule for one.

@@ -79,16 +79,6 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  anthropic:                       # Claude, for nightly consolidation (granted by a provider profile, not policy.yaml)
-    endpoints:
-      - host: api.anthropic.com
-        port: 443
-        protocol: rest
-        enforcement: enforce
-        access: read-write
-    binaries:
-      - path: /opt/hermes/tools/python-*/bin/python3*
-
   noticeboard:                     # the only channel to other agents (gateway/noticeboard.py): its two tools
     endpoints:
       - host: 192.0.2.1
@@ -208,7 +198,7 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  calendar:                        # the household's calendars, through the Logos calendar service: its six tools
+  calendar:                        # the household's calendars, through the Logos calendar service: the 23 tools below
     endpoints:
       - host: 192.0.2.1
         port: 8095

@@ -77,27 +77,29 @@ Stage 2 is meant to turn those into checks.
 
 ## Where the code and the docs disagreed (found 3 Dec, while building this)
 
-- **The household agent and email.** "The household agent never reads email" is not enforced in code. It
-  holds only because `agents/household.yaml` has no `mail:` block. `mail_host.uses_mail` checks only
-  `enabled` and `person`. The page shows this as No access without a lock. Stage 2 should add the role
-  check to `uses_mail`.
-- **Household calendar writes.** An agent's change to Household (and Other) is direct in code. The
-  "owner's OK through the noticeboard" rule (30 Nov) is for other people's own calendars only.
-- **Mail tools.** `docs/mail.md` says the `mail` rule lets through five read tools. It lets through seven,
-  adding `mail_for_calendar` and `mail_calendar_done`.
-- **Calendar tools.** The `calendar` rule's comment (policy.yaml and boundary.yaml) says "six tools". It
-  lists 23.
-- **The `changes` rule.** policy.yaml, boundary.yaml and `docs/web-reader.md` allow `POST /changelog`,
-  but the rendered rule allows only `GET /changes/**`. The changes job's `POST /changelog` from the
-  sandbox looks blocked.
-- **Stale comments.** policy.yaml's `house` comment says "household agent only", and the `fast_home`
-  comment says it is removed without the lights. In fact it is kept for timers.
-- **`docs/house.md`** lists `todo.get_items` among the allowed services, and it is not in `SERVICES`. It
-  says four list tools; there are seven, plus two for personal lists. Its "never" list leaves out
-  `water_heater`.
-- **Spend caps.** The `budget.monthly_usd` "hard cap on paid spend" comments, and boundary.yaml's
-  `anthropic` rule "for nightly consolidation", describe paid models that `BRAIN_STAYS_LOCAL` refuses.
-- **A stray key.** `agents/bere.yaml` has a `calendar: true` under `advisor:` that nothing reads.
+All but one were fixed the same day:
+
+- **The household agent and email** (fixed). "The household agent never reads email" is now enforced in
+  code: `mail_host.uses_mail` is false for it, the mail service is given no token for it (and refuses
+  one marked household), and `scripts/logos-agent up` stops with an error if a `mail:` is added to it.
+  The page shows it as No access, locked.
+- **Household calendar writes** (not a bug, as decided). An agent's change to Household (and Other) is
+  direct in code. The "owner's OK through the noticeboard" rule (30 Nov) is for other people's own
+  calendars only.
+- **Mail tools** (fixed). `docs/mail.md` now says the `mail` rule lets through seven read tools,
+  including `mail_for_calendar` and `mail_calendar_done`.
+- **Calendar tools** (fixed). The `calendar` rule's comment (policy.yaml and boundary.yaml) said "six
+  tools"; it lists 23.
+- **The `changes` rule** (fixed). The rendered rule allowed only `GET /changes/**`, so the changes
+  job's `POST /changelog` (the Docmost Changelog page) was refused since 30 Nov. It now allows both;
+  the job logs a line when the post fails, and fills in the missed days of the last week by itself.
+- **Stale comments** (fixed). policy.yaml's `house` comment said "household agent only", and the
+  `fast_home` comment said it is removed without the lights; it is kept for timers.
+- **`docs/house.md`** (fixed): `todo.get_items` is a read the service makes itself, not one of
+  `SERVICES`; seven list tools plus two for personal lists; `water_heater` is in the "never" list.
+- **Spend caps** (fixed). The `budget.monthly_usd` comments now say the cap is unused while paid models
+  are refused, and boundary.yaml's unused `anthropic` rule is gone.
+- **A stray key** (fixed). `agents/bere.yaml` had a `calendar: true` under `advisor:` that nothing read.
 
 ## Stage 2 and 3: making it editable
 

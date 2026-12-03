@@ -19,7 +19,7 @@ model:
   gateway: true                 # model calls go through the model gateway (docs/model-gateway.md)
   # No paid fallbacks: the brain stays local (gateway/model_gateway.py BRAIN_STAYS_LOCAL).
 budget:
-  monthly_usd: 1               # hard cap on paid model spend a month; beyond it only the local model answers
+  monthly_usd: 1               # a cap on paid model spend; unused: paid models are refused (BRAIN_STAYS_LOCAL)
 consolidation:
   enabled: true
   schedule: "30 2 * * *"        # in the agent's timezone; before the 03:00 fresh session

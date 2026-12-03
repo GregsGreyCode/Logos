@@ -28,12 +28,13 @@ which agent made each change.
   - a room, zone or group with an excluded (or never-allowed) member is switched light by light,
     never as a whole, and its Hue scenes are not offered; a Home Assistant scene is offered only
     when everything it sets is an allowed light or room;
-  - only `light.turn_on`, `light.turn_off`, `scene.turn_on`, `todo.get_items`, `todo.add_item`,
-    `todo.update_item` and `todo.remove_item` can ever be called. Nothing the agent sends is
-    passed on as a service name or as raw data. The one exception is `create_list`, which uses
+  - only `light.turn_on`, `light.turn_off`, `scene.turn_on`, `todo.add_item`, `todo.update_item`
+    and `todo.remove_item` can ever be called to change something (`SERVICES` in
+    `gateway/house_service.py`); `todo.get_items`, a read, is called by the service itself to show a
+    list. Nothing the agent sends is passed on as a service name or as raw data. The one exception is `create_list`, which uses
     a separate, optional admin login for a single kind of call (see [Creating lists](#creating-lists));
-  - locks, alarms, heating, blinds, cameras, sirens and valves are refused in code, whatever a
-    definition says. They need a confirmation step first (story H2).
+  - locks, alarms, heating, blinds, cameras, sirens, valves and water heaters are refused in code
+    (`NEVER`), whatever a definition says. They need a confirmation step first (story H2).
 - The sandbox rule `house` lets through only the MCP handshake and the tools for the agent's
   domains (`infra/agent-image/policy.yaml`, filled in by `logos-agent`).
 - The container has its own Docker network (`logos-house`) so it can reach Home Assistant on the
@@ -237,7 +238,9 @@ model; at the speaker and in the chat (`op: try`, after timers). Only the whole 
 
 The shopping list and the to-do lists live in **Home Assistant** (decided 20 Nov): one copy, which
 everyone in the household sees in the Home Assistant app, and which every agent with `todo` in `house.domains`
-works through the four list tools (each person's own agent and the household agent). Agents never keep a
+works through the seven list tools (each person's own agent and the household agent): `list_items`,
+`add_items`, `change_item`, `move_item`, `tick_items`, `remove_items` and `create_list`; a person's own
+agent also has `move_list` and `delete_list` for their personal lists. Agents never keep a
 list in their brain (`souls/_shared/lists.md`).
 
 - **The lists are Home Assistant to-do entities** (`todo.*`). The Shopping list

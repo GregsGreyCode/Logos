@@ -7,12 +7,13 @@ be limited to some devices):
 
   * Only the domains in the agent's definition (``light`` and ``scene`` to start with), minus
     anything in its ``exclude`` list.
-  * Only these Home Assistant services can ever be called: ``light.turn_on``,
-    ``light.turn_off``, ``scene.turn_on``, and for the shared lists ``todo.get_items``,
-    ``todo.add_item``, ``todo.update_item`` and ``todo.remove_item``. Nothing the agent sends is
-    passed through as a service name or as raw service data.
-  * Locks, alarms, heating, covers and cameras are refused whatever the definition says: they
-    need a confirmation step this service does not have yet.
+  * Only these Home Assistant services can ever be called to change something (``SERVICES``):
+    ``light.turn_on``, ``light.turn_off``, ``scene.turn_on``, and for the shared lists
+    ``todo.add_item``, ``todo.update_item`` and ``todo.remove_item``; ``todo.get_items`` (a read) is
+    called by the service itself to show a list. Nothing the agent sends is passed through as a
+    service name or as raw service data.
+  * Locks, alarms, heating, covers, cameras, sirens, valves and water heaters (``NEVER``) are
+    refused whatever the definition says: they need a confirmation step this service does not have yet.
 
 The shared lists (shopping, to-do) are Home Assistant to-do lists (``todo.*``), so Greg and Béré
 see the same list in the Home Assistant app and every agent with the ``todo`` domain works on it.

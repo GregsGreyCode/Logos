@@ -65,7 +65,9 @@ ANTHROPIC_API_KEY=sk-ant-... openshell provider create \
   --name anthropic --type anthropic --credential ANTHROPIC_API_KEY
 ```
 
-Agents attach it with `providers: [anthropic]` in `agents/<name>.yaml`. Inside the sandbox
+No agent attaches it today: the brain stays local (`gateway/model_gateway.py` `BRAIN_STAYS_LOCAL`),
+so `scripts/logos-agent up` refuses `providers: [anthropic]`, and `boundary.yaml` has no rule for
+`api.anthropic.com`. How it worked when it was attached: inside the sandbox
 `ANTHROPIC_API_KEY` is a placeholder (`openshell:resolve:env:...`); the gateway swaps in the real
 key only in the `x-api-key` header of requests to `api.anthropic.com`, and only for the hermes
 Python interpreter. Verified: the API answers 200 with the placeholder, and the same placeholder

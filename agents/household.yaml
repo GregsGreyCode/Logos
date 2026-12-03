@@ -42,7 +42,7 @@ model:
   vision: true                  # it sees photos sent in a chat (LM Studio lists it as a vision model)
   # No paid fallbacks: the brain stays local (gateway/model_gateway.py BRAIN_STAYS_LOCAL).
 budget:
-  monthly_usd: 10               # hard cap on paid model spend a month; beyond it only the local model answers
+  monthly_usd: 10               # a cap on paid model spend; unused: paid models are refused (BRAIN_STAYS_LOCAL)
 
 matrix:                           # the household's own Matrix server (docs/matrix.md)
   enabled: true

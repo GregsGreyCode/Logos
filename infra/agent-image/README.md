@@ -61,7 +61,6 @@ connect, and only to:
 | Rule | Destination | Notes |
 | --- | --- | --- |
 | `lm_studio` | `192.0.2.117:1234` (HTTP) | Private address, so pinned with `allowed_ips` |
-| `anthropic` | `api.anthropic.com:443` | Nightly consolidation on Claude |
 
 `192.0.2.117` is a placeholder. Put the real LM Studio address in the untracked
 `agents/<name>.local.yaml` (`model.base_url`); `scripts/logos-agent up` then rewrites the `lm_studio`
