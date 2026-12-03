@@ -36,6 +36,13 @@ window.__mx.addEvent = (roomId, content, sender) => { const r = client.getRoom(r
 window.__mx.addThread = (roomId, title, reply) => { const r = client.getRoom(roomId); const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, ME);
   const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: reply || 'Done.', 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, GA); ev.threadRootId = root.id;
   r.events.push(root, ev); emit('Room.timeline', root, r); emit('Room.timeline', ev, r); return root.id; };
+// A conversation whose first message is further back than the page holds (conv_titles_far): only its replies are in the
+// room; the first message comes from the server when asked for by itself (fetchRoomEvent), after `wait` ms.
+window.__mx.far = {};
+window.__mx.addFarThread = (roomId, title, sender, wait = 0, replies = 2) => { const r = client.getRoom(roomId); const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, sender || ME, 60 * 24 * 5);
+  window.__mx.far[root.id] = { root, wait, asked: 0 };
+  for (let i = 0; i < replies; i++) { const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: `Reply ${i + 1} in ${title}`, 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, i % 2 ? ME : GA); ev.threadRootId = root.id; r.events.push(ev); emit('Room.timeline', ev, r); }
+  return root.id; };
 // The library losing your newest message from the room (chat_sent_stays), and getting it back where it was.
 window.__mx.dropLastMine = (roomId) => { const r = client.getRoom(roomId); const i = r.events.map((e) => e.s).lastIndexOf(ME); if (i < 0) return -1; window.__mx.dropped = [i, r.events.splice(i, 1)[0]]; return i; };
 window.__mx.restoreMine = (roomId) => { const r = client.getRoom(roomId); const [i, ev] = window.__mx.dropped || []; if (!ev) return; r.events.splice(i, 0, ev); window.__mx.dropped = null; emit('Room.timeline', ev, r); };
@@ -58,6 +65,9 @@ const client = {
   invite: async (id, u) => { (window.__mx.invited ||= []).push([id, u]); return {}; },
   mxcUrlToHttp: (mxc) => (window.__mx.blobs || {})[mxc] || null,
   getAccessToken: () => 'tok',
+  fetchRoomEvent: async (roomId, id) => { const f = window.__mx.far[id]; if (!f) throw new Error('M_NOT_FOUND'); f.asked += 1;
+    if (f.wait) await new Promise((ok) => setTimeout(ok, f.wait)); if (f.gone) throw new Error('M_NOT_FOUND'); return f.root; },
+  getEventMapper: () => (raw) => raw,
   uploadContent: async (blob, opts) => { const id = `mxc://test/up${Object.keys(window.__mx.blobs ||= {}).length}`; window.__mx.blobs[id] = URL.createObjectURL(blob); (window.__mx.uploads ||= []).push({ id, opts, size: blob.size }); return { content_uri: id }; },
   setPusher: async (p) => { (window.__mx.pushers ||= []).push(p); return {}; },
   // A reaction appears in the chat as it does from the server; a take-back is accepted but, as on Greg's phone

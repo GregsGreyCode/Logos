@@ -17,6 +17,7 @@ import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark, viewPill } from './agents-void.js';
 import { getPref } from './prefs.js';
 import { keepDraft } from './drafts.js';
+import { peek, keep } from './cache.js';
 import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
 
 const ARCHIVE_DAYS = 30;
@@ -505,6 +506,36 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   let replyMap = new Map();                // thread root id -> { count, last }
   let lastReceipt = null;                  // the event this browser last marked as read
   let briefs = new Map();                  // scheduled-message thread root id -> the message itself
+  // A conversation's title is its first message, and the page holds only the room's recent messages. One whose
+  // first message is further back than that showed as "Conversation" until enough history happened to load
+  // (Béré, 3 Dec: two conversations lost their titles). So a first message the page does not
+  // hold is asked for by itself, once, and the titles last shown are kept on this device and used meanwhile.
+  const farRoots = new Map();              // thread root id -> its message, fetched | 'asking' | 'failed'
+  const keptTitles = (room && peek(`chat.titles.${room.roomId}`)?.v) || {};
+  function rootOf(id) {
+    const ev = room.findEventById(id);
+    if (ev) return ev;
+    const far = farRoots.get(id);
+    if (far && typeof far !== 'string') return far;
+    if (!far) askRoot(id);
+    return null;
+  }
+  // Still locked (its key on its way): not yet a title to show or keep.
+  const readable = (ev) => !!ev && !(ev.getType() === 'm.room.encrypted' && !ev.isDecryptionFailure?.());
+  const askedTimes = new Map();
+  async function askRoot(id) {
+    farRoots.set(id, 'asking'); askedTimes.set(id, (askedTimes.get(id) || 0) + 1);
+    try {
+      const ev = c.getEventMapper()(await c.fetchRoomEvent(room.roomId, id));
+      if (ev.isEncrypted?.() && c.decryptEventIfNeeded) await c.decryptEventIfNeeded(ev);
+      farRoots.set(id, ev);
+    } catch (e) {
+      farRoots.set(id, 'failed');
+      // Asked again in a while, three times at most (one the server no longer has stays "Conversation").
+      if (askedTimes.get(id) < 3) setTimeout(() => { if (alive && farRoots.get(id) === 'failed') { farRoots.delete(id); redraw(); } }, 30000);
+    }
+    if (alive) redraw();
+  }
   function thinking(text) {
     const box = h('div', { class: 'mx-steps' }, loading());
     const d = h('details', { class: 'mx-think', ontoggle: async () => {
@@ -726,10 +757,18 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   function threadsNow() {
     if (!room) return [];
     const since = Date.now() - THREAD_DAYS * 86400000;
-    return [...replyMap].filter(([id]) => !room.findEventById(id)?.isDecryptionFailure())
-      .filter(([id, r]) => !(briefs.has(id) && r.count <= 1))
-      .map(([id, r]) => ({ id, title: titleOf(room.findEventById(id)), last: r.last }))
-      .filter((t) => t.last >= since).sort((a, b) => b.last - a.last);
+    const list = [...replyMap].map(([id, r]) => ({ id, root: rootOf(id), count: r.count, last: r.last }))
+      .filter((t) => !t.root?.isDecryptionFailure() && !(briefs.has(t.id) && t.count <= 1) && t.last >= since)
+      // Its first message still on its way: the title it had last time; one never listed waits for it (a scheduled
+      // message nobody answered is not a conversation, and only its first message says so). Not to be had: "Conversation".
+      .filter((t) => t.root || keptTitles[t.id] || farRoots.get(t.id) === 'failed')
+      .map((t) => ({ id: t.id, known: readable(t.root), title: readable(t.root) ? titleOf(t.root) : keptTitles[t.id] || 'Conversation', last: t.last }))
+      .sort((a, b) => b.last - a.last);
+    let changed = false;
+    for (const t of list) if (t.known && keptTitles[t.id] !== t.title) { keptTitles[t.id] = t.title; changed = true; }
+    if (Object.keys(keptTitles).length > 60) for (const id of Object.keys(keptTitles)) if (!replyMap.has(id)) { delete keptTitles[id]; changed = true; }
+    if (changed) keep(`chat.titles.${room.roomId}`, keptTitles);
+    return list;
   }
   const convList = h('div', { class: 'convs' });
   function drawLists() {
@@ -767,7 +806,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   function eventsNow() {
     const all = keepMine(room.getLiveTimeline().getEvents());
     if (!threadId || isNew) return all;
-    const rootEv = all.find((e) => e.getId() === threadId) || room.findEventById(threadId);
+    const rootEv = all.find((e) => e.getId() === threadId) || rootOf(threadId);
     return [rootEv, ...all.filter((e) => e.threadRootId === threadId && e.getId() !== threadId)].filter(Boolean);
   }
   // What you sent from this page stays on it (Greg, 1 Dec: a message to Mira went from the chat as it was sent, and
@@ -810,7 +849,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       const r = e.threadRootId;
       if (r && r !== e.getId() && e.getType() === 'm.room.message') {
         n.set(r, { count: (n.get(r)?.count || 0) + 1, last: e.getTs() });
-        const root = room.findEventById(r);
+        const root = rootOf(r);
         if (!briefs.has(r) && cronJob(root) && e.getSender() === root.getSender()) briefs.set(r, e);
       }
     }
@@ -865,7 +904,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       && !(ev.getContent()['m.relates_to']?.rel_type === 'm.replace') && !ev.isRedacted()
       && (!inMain || group || !ev.threadRootId || ev.threadRootId === ev.getId()));
     if (isNew) { log.replaceChildren(none('A new conversation: write its first message below. It becomes its title.')); return; }
-    if (threadId) { const t = shown[0]; convTitle.textContent = t ? titleOf(t) : 'Conversation'; }
+    if (threadId) { const t = rootOf(threadId); convTitle.textContent = readable(t) ? titleOf(t) : keptTitles[threadId] || 'Conversation'; }
     const older = h('button', { type: 'button', class: 'linkish mx-older', onclick: async (e) => {
       e.target.textContent = 'Loading…'; await c.scrollback(room, 30); draw(false);
     } }, 'Earlier messages');
