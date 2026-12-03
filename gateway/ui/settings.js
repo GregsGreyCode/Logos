@@ -19,7 +19,7 @@ import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
 import * as notices from './notices.js';
-import { setRow, explain, intro, sidePanel, toggle, choice } from './setting.js';
+import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton } from './setting.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -59,20 +59,27 @@ const heading = (text) => h('h2', { class: 'label' }, text);
 const savedNote = () => h('p', { class: 'when appearance-note', role: 'status' });
 const say = async (note, p) => { note.textContent = (await p) ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; };
 
-// One row of colours: six tested swatches, any colour, and (for your own colours) back to the look's.
-function colourRow(name, help, list, value, onPick, resettable) {
-  const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': name });
-  const paint = (v) => {
-    swatches.replaceChildren(
-      ...list.map((c) => h('button', { type: 'button', class: 'swatch-btn', role: 'radio', 'aria-checked': String(c === v),
-        'aria-label': c, title: c, style: `background:${c}`, onclick: () => { paint(c); onPick(c); } })),
+// One colour, as a row (Greg, 3 Dec: rows of one shape): its name, one short line, and the colour now with ›, opening
+// a sheet of six tested swatches, any colour, and (for your own colours) back to the look's.
+function colourRow(name, help, list, value, onPick, resettable, usual = 'var(--accent)') {
+  let now = value || '';
+  const dot = h('span', { class: 'st-colour-dot', 'aria-hidden': 'true' });
+  const words = (v) => (v ? 'Custom' : (resettable ? 'Look’s own' : 'Usual'));
+  const btn = valueButton({ value: words(now), label: name, cls: 'st-colour-pick', onOpen: () => {
+    let close = null;
+    const choose = (c) => { now = c; paintBtn(); onPick(c); if (close) close(); };
+    const swatches = h('div', { class: 'swatches st-picker', role: 'radiogroup', 'aria-label': name },
+      ...list.map((c) => h('button', { type: 'button', class: 'swatch-btn', role: 'radio', 'aria-checked': String(c === now),
+        'aria-label': c, title: c, style: `background:${c}`, onclick: () => choose(c) })),
       h('label', { class: 'swatch-pick', title: 'Any colour' }, h('span', { class: 'btn-words' }, 'Any colour'),
-        h('input', { type: 'color', value: v || list[0], 'aria-label': `${name}: any colour`,
-          onchange: (e) => { paint(e.target.value); onPick(e.target.value); } })),
-      ...(resettable && v ? [h('button', { type: 'button', class: 'swatch-reset', onclick: () => { paint(''); onPick(''); } }, 'The look’s own')] : []));
-  };
-  paint(value);
-  return h('div', { class: 'colour-row' }, h('div', { class: 'who' }, h('strong', {}, name), h('span', { class: 'when' }, help)), swatches);
+        h('input', { type: 'color', value: now || list[0], 'aria-label': `${name}: any colour`, onchange: (e) => choose(e.target.value) })),
+      ...(resettable && now ? [h('button', { type: 'button', class: 'swatch-reset', onclick: () => choose('') }, 'The look’s own')] : []));
+    close = sheet({ title: name, body: [h('p', { class: 'when' }, help), swatches] });
+  } });
+  const paintBtn = () => { btn.setValue(words(now)); dot.style.background = now || usual; };
+  btn.prepend(dot);
+  paintBtn();
+  return setRow({ title: name, short: help, control: btn, cls: 'colour-row' });
 }
 
 function appearance() {
@@ -80,55 +87,50 @@ function appearance() {
   const cNote = savedNote(), mNote = savedNote();
   const mine = myColours();
   const pickMine = (key) => (c) => { setMine({ [key]: c }); say(cNote, setPref(key, c)); };
-  const agentsBox = h('div', { class: 'settings-choices' }, h('p', { class: 'none' }, 'Loading…'));
+  const agentsList = loading('rows', 2);
   // Agent colours: the same for everyone. You set those you may use (your own, the household's).
   getJSON('/api/v2/agents').then((d) => {
-    // Agents you cannot recolour: one line of their dots, set by their owners.
+    // Agents you cannot recolour: one row, their dots, set by their owners.
     const others = d.others || [];
-    const fixed = others.length ? [h('div', { class: 'colour-row' },
-      h('div', { class: 'who' }, h('strong', {}, 'Other agents'), h('span', { class: 'when' }, 'Set by their owners')),
-      h('div', { class: 'swatches fixed-list' }, others.map((a) => h('span', { class: 'fixed-agent', title: a.display_name },
+    const fixed = others.length ? [setRow({ title: 'Other agents', short: 'Set by their owners', cls: 'colour-row',
+      control: h('span', { class: 'fixed-list' }, others.map((a) => h('span', { class: 'fixed-agent', title: a.display_name },
         agentColour(a.name) ? h('span', { class: 'swatch-fixed', style: `background:${agentColour(a.name)}` })
-          : h('span', { class: `dot ${a.name}`, style: 'width:20px;height:20px' }), a.display_name.replace(/\s+agent$/i, '')))))] : [];
-    agentsBox.replaceChildren(...(d.agents || []).map((a) => colourRow(a.display_name,
+          : h('span', { class: `dot ${a.name}`, style: 'width:20px;height:20px' })))) })] : [];
+    agentsList.replaceWith(...(d.agents || []).map((a) => colourRow(a.display_name,
       a.shared ? 'Shared: either of you can change it' : 'Everyone sees this colour', SWATCHES.agent, agentColour(a.name),
       (c) => { setAgentColour(a.name, c); say(cNote, api(`/api/v2/agents/${a.name}/colour`, { method: 'PUT', body: { colour: c } }).then((r) => r.ok)); },
-      false)), ...fixed);
-  }).catch(() => agentsBox.replaceChildren(h('p', { class: 'none' }, 'The agents could not be listed just now.')));
+      false, `var(--agent-${a.name}, var(--${a.name}, var(--accent)))`)), ...fixed);
+  }).catch(() => agentsList.replaceWith(setRow({ title: 'Agent colours', short: 'They could not be listed just now.' })));
   const motion = getPref('motion', 'calm'), names = getPref('names', 'always');
   const pickMotion = (v) => { setMotion(v, null); say(mNote, setPref('motion', v)); };
   const pickNames = (v) => { setMotion(null, v); say(mNote, setPref('names', v)); };
   const anim = getPref('animations', 'on');
-  const aNote = savedNote();
-  const pickAnim = (v) => { setAnimations(v); say(aNote, setPref('animations', v)); };
+  const pickAnim = (v) => { setAnimations(v); say(mNote, setPref('animations', v)); };
   const MOTION_SAYS = { full: 'The agents wander around the Agents screen, breathe, and cycle their colour while they think.',
     calm: 'The agents drift slowly and breathe gently.', still: 'The agents stay where they are and do not move.' };
   const ANIM_SAYS = { on: 'Screens slide in when you swipe, content fades in, and loading shows soft placeholders.',
     off: 'Screens change at once, with nothing sliding, fading or shimmering.' };
+  looksBox.classList.add('st-picker');
+  modeBox.classList.add('st-list');
   return [
-    h('section', { 'aria-label': 'Look' }, looksBox),
-    h('section', { 'aria-label': 'Light or dark' }, modeBox, note),
-    // Colours are set once: folded away behind one line on a phone (Greg, 21 Nov); open already on a desktop (30 Nov).
-    h('details', { class: 'colours-more', ...(matchMedia(WIDE).matches ? { open: '' } : {}) }, h('summary', {}, h('span', {}, 'Colours'), h('span', { class: 'when' }, 'Yours and the agents\'')),
-    h('section', { 'aria-label': 'Your colours' }, heading('Your colours'),
+    // The looks stay pictures to choose from (Greg, 3 Dec: "genuinely visual"), under the same heading as every group.
+    h('section', { class: 'st-group look-group', 'aria-label': 'Look' }, h('h2', { class: 'st-h' }, 'Look'), looksBox, modeBox, note),
+    group('Colours', { cls: 'colours-group', after: cNote },
       colourRow('Primary and glow', 'Buttons, links, the glow', SWATCHES.primary, mine.primary, pickMine('primary'), true),
       colourRow('Attention', 'Anything waiting on you, and its badge', SWATCHES.attention, mine.attention, pickMine('attention'), true),
-      h('p', { class: 'when' }, 'Colours may be adjusted slightly to stay readable.')),
-    h('section', { 'aria-label': 'Agent colours' }, heading('Agent colours'), agentsBox, cNote)),
+      agentsList),
     // Two separate choices (Greg, 22 Nov): how much the agents move, and whether the screens animate.
-    h('section', { 'aria-label': 'Agent movement' },
+    group('Movement', { after: mNote },
       setRow({ title: 'Agent movement', short: 'How much the agents move on the Agents screen.', more: optionWords(MOTION_SAYS),
         control: choice({ name: 'motion', label: 'Agent movement', value: motion, onPick: pickMotion,
           options: [{ value: 'full', label: 'Full', short: 'Wander, breathe and change colour' }, { value: 'calm', label: 'Calm', short: 'Drift slowly and breathe' },
-            { value: 'still', label: 'Still', short: 'Stay where they are' }] }) })),
-    h('section', { 'aria-label': 'Animations' },
+            { value: 'still', label: 'Still', short: 'Stay where they are' }] }) }),
       setRow({ title: 'Animations', short: 'Screens slide and fade as they change.', more: optionWords(ANIM_SAYS), labelFor: 'set-anim',
-        control: toggle({ id: 'set-anim', label: 'Animations', checked: anim !== 'off', onChange: (on) => pickAnim(on ? 'on' : 'off') }) }), aNote),
-    h('section', { 'aria-label': 'Agent names', class: 'wide-only' },
-      setRow({ title: 'Agent names on their marks', short: 'Under each agent on the Agents screen.',
+        control: toggle({ id: 'set-anim', label: 'Animations', checked: anim !== 'off', onChange: (on) => pickAnim(on ? 'on' : 'off') }) }),
+      setRow({ title: 'Agent names on their marks', short: 'Under each agent on the Agents screen.', cls: 'wide-only',
         more: optionWords({ 'on hover': 'Shown when you point at a mark (always shown on a phone).', always: 'Each mark has its name and mood under it.' }),
         control: choice({ name: 'names', label: 'Agent names', value: names, onPick: pickNames,
-          options: [{ value: 'hover', label: 'On hover', short: 'When you point at a mark' }, { value: 'always', label: 'Always', short: 'Name and mood under each mark' }] }) }), mNote),
+          options: [{ value: 'hover', label: 'On hover', short: 'When you point at a mark' }, { value: 'always', label: 'Always', short: 'Name and mood under each mark' }] }) })),
   ];
 }
 // "Full: …", "Calm: …": what each choice of a row does, for its "more".
@@ -143,21 +145,24 @@ function homePage(admin) {
     const row = document.querySelector('.set-row[href="#/settings/home"] .set-value');      // the list beside, on a desktop
     if (row) row.textContent = HOME_SAYS[value];
   };
-  return [h('section', { 'aria-label': 'Phone layout' },
+  return [group('Your phone', { label: 'Phone layout', after: note },
     setRow({ title: 'Phone layout', short: 'Which widgets Home shows on your phone.',
       more: optionWords({ 'same as desktop': "The phone shows the desktop's widgets, at the same sizes, in its order (down, then across).",
         'its own': 'The phone keeps its own widgets, order and sizes. Change them with Edit on Home, on the phone. The desktop stays as it is.' }),
       control: choice({ name: 'phone_layout', label: 'Phone layout', value: phoneMode(), onPick: pickLayout,
         options: [{ value: 'same', label: 'Same as desktop', short: "The desktop's widgets, in its order" }, { value: 'own', label: 'Its own', short: 'Set with Edit on Home, on the phone' }] }) }),
-    note), bottomBar(admin)];
+    bottomBar(admin))];
 }
 
 // F51 (Greg, 29-30 Nov): choose your phone's bottom bar. Tick the screens, move them up or down; Home is always first,
 // then up to four more, then your initial. A screen off the bar is in the account panel (your initial). Kept with your login.
+// One row (3 Dec): the screens on the bar now, opening a sheet with the list to tick and order.
 function bottomBar(admin) {
   const note = savedNote();
   const list = h('ol', { class: 'tab-picks', 'aria-label': 'Bottom bar' });
   const screens = Object.keys(TAB_SCREENS).filter((s) => admin || !TAB_SCREENS[s].admin);
+  const now = () => phoneTabs(admin).map((t) => TAB_SCREENS[t].name).join(', ');
+  let btn = null;
   const draw = () => {
     const tabs = phoneTabs(admin);
     const full = tabs.length >= MAX_TABS;
@@ -176,20 +181,24 @@ function bottomBar(admin) {
           h('button', { type: 'button', class: 'place-btn', 'aria-label': `Move ${name} down`, title: 'Down', disabled: i === tabs.length - 1, onclick: () => move(i, 1) }, '↓')] : []));
     };
     list.replaceChildren(...tabs.map(row), ...screens.filter((s) => !tabs.includes(s)).map(row));
+    if (btn) btn.setValue(now());
   };
+  btn = valueButton({ value: now(), label: 'Bottom bar', cls: 'tab-bar-pick', onOpen: () => {
+    draw();
+    sheet({ title: 'Bottom bar', body: [h('p', { class: 'when' }, `Home first, then up to ${MAX_TABS - 1} more, then your initial. Those not ticked are under your initial.`),
+      list, h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => { say(note, setPhoneTabs(DEFAULT_TABS)); draw(); } }, 'Reset')), note] });
+  } });
   draw();
-  return explain(h('section', { 'aria-label': 'Bottom bar' }, heading('Bottom bar'), list,
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => { say(note, setPhoneTabs(DEFAULT_TABS)); draw(); } }, 'Reset')),
-    note), { short: `Home first, then up to ${MAX_TABS - 1} more, then your initial.`,
+  return setRow({ title: 'Bottom bar', short: `Home first, then up to ${MAX_TABS - 1} more.`, cls: 'tab-bar-row', control: btn,
     more: `The screens along the bottom of your phone, in this order: Home first, then up to ${MAX_TABS - 1} more, then your initial. Those not ticked are under your initial.` });
 }
 
 function tips() {
   const note = savedNote();
   // F41: the first-visit tips, once more (each screen shows its tips again next time it opens).
-  return [h('section', { 'aria-label': 'Tips' },
-    h('p', { class: 'when' }, 'Each screen shows a few tips the first time you open it.'),
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => say(note, resetTips()) }, 'Show the tips again')), note)];
+  return [group('Tips', { after: note },
+    actionRow({ title: 'First-visit tips', short: 'Each screen shows a few the first time you open it.', label: 'Show again',
+      btnAttrs: { 'aria-label': 'Show the tips again' }, onClick: () => say(note, resetTips()) }))];
 }
 
 // Prometheus (F42, Greg 23 Nov): off until switched on here. The token is shown once; only its hash is kept.
@@ -208,93 +217,106 @@ function metricsPage() {
       credentials: ${token}
     static_configs:
       - targets: ['${location.host}']`;
-  const copy = (text, what) => navigator.clipboard ? h('button', { type: 'button', class: 'btn quiet small', onclick: async () => {
+  const copy = (text, what) => (navigator.clipboard ? button(`Copy ${what}`, async () => {
     try { await navigator.clipboard.writeText(text); msg.textContent = `${what} copied.`; } catch (e) { msg.textContent = 'Could not copy: select it instead.'; }
-  } }, `Copy ${what}`) : '';
+  }) : '');
+  // What it shares, in the page's one line and its More (Greg, 3 Dec: text on demand).
+  const top = intro({ title: 'Metrics', short: 'Prometheus or Grafana at home can read how the agents are doing.',
+    keep: 'Numbers only: never a message, a person, a room or a key.',
+    more: ['Which agents are running, how many messages each sent today, and whether the AI computer answers: agent names, counts, times, and 0 or 1 for "is it running". Prometheus must send the token; without it the address does not exist.',
+      h('p', { class: 'mono' }, 'logos_agent_up · logos_agent_messages_today · logos_agent_messages_total · logos_agent_last_message_timestamp_seconds · logos_model_up · logos_widget_needs · logos_info')] });
   function showOff() {
-    box.replaceChildren(emptyState({ icon: 'chart', heading: 'Metrics are off',
-      text: 'Turn them on to let Prometheus or Grafana at home read how your agents are doing: which are running, how many messages each sent today, and whether the AI computer answers.',
-      action: { label: 'Turn on', admin: true, ask: 'to turn them on', onclick: async () => {
+    box.replaceChildren(top, group('Metrics', { after: msg },
+      actionRow({ title: 'Metrics', short: 'Off', label: 'Turn on', onClick: async () => {
         msg.textContent = 'Turning it on…';
         const d = await put({ enabled: true });
         if (!d) { msg.textContent = 'Could not turn it on just now.'; return; }
         msg.textContent = ''; showOn(d.token);
-      } } }), msg, about());
-  }
-  function about() {
-    return h('details', { class: 'colours-more' }, h('summary', {}, h('span', {}, 'What it shares'), h('span', { class: 'when' }, 'Numbers only')),
-      h('p', { class: 'when' }, 'Agent names, counts, times, and 0 or 1 for "is it running". Never a message, a person, a room or a key. Prometheus must send the token below; without it the address does not exist.'),
-      h('p', { class: 'when mono' }, 'logos_agent_up · logos_agent_messages_today · logos_agent_messages_total · logos_agent_last_message_timestamp_seconds · logos_model_up · logos_widget_needs · logos_info'));
+      } })));
   }
   function showOn(token) {
-    const parts = [h('p', {}, token ? 'On. Copy this now: it is shown once, and Logos keeps only a scrambled copy.' : 'On. The token was shown when you turned it on; Logos keeps only a scrambled copy of it.')];
+    const parts = [];
     if (token) {
-      parts.push(h('p', { class: 'mono w-token' }, token), copy(token, 'token'),
-        h('p', { class: 'when' }, 'For Prometheus (prometheus.yml):'), h('pre', { class: 'w-config' }, config(token)), copy(config(token), 'config'));
+      parts.push(group('Your token', { note: 'Copy it now: it is shown once, and Logos keeps only a scrambled copy.' },
+        setRow({ title: 'Token', short: 'Prometheus sends it with each request.', control: copy(token, 'token') }),
+        setRow({ title: 'For Prometheus', short: 'prometheus.yml', control: copy(config(token), 'config') })),
+      h('div', { class: 'st-content' }, h('p', { class: 'mono w-token' }, token), h('pre', { class: 'w-config' }, config(token))));
     }
-    parts.push(h('p', { class: 'when' }, 'Lost it? Make a new token: the old one stops working.'),
-      h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'btn quiet', onclick: async () => {
-          if (!await ask({ title: 'Make a new token?', text: 'Whatever uses the old token stops getting numbers until you give it the new one.', yes: 'New token' })) return;
-          const d = await put({ enabled: true, rotate: true });
-          if (d) showOn(d.token); else msg.textContent = 'Could not make a new token just now.';
-        } }, 'New token'),
-        h('button', { type: 'button', class: 'btn quiet danger', onclick: async () => {
-          if (!await ask({ title: 'Turn metrics off?', text: 'The address stops existing and the token is forgotten.', yes: 'Turn off', danger: true })) return;
-          if (await put({ enabled: false })) showOff(); else msg.textContent = 'Could not turn it off just now.';
-        } }, 'Turn off')), msg, about());
-    box.replaceChildren(...parts);
+    parts.push(group('Metrics', { after: msg },
+      setRow({ title: 'Metrics', short: token ? 'On' : 'On. The token was shown when you turned it on.' }),
+      actionRow({ title: 'New token', short: 'Lost it? The old one stops working.', label: 'New token', onClick: async () => {
+        if (!await ask({ title: 'Make a new token?', text: 'Whatever uses the old token stops getting numbers until you give it the new one.', yes: 'New token' })) return;
+        const d = await put({ enabled: true, rotate: true });
+        if (d) showOn(d.token); else msg.textContent = 'Could not make a new token just now.';
+      } }),
+      actionRow({ title: 'Turn metrics off', short: 'The address stops existing.', label: 'Turn off', danger: true, onClick: async () => {
+        if (!await ask({ title: 'Turn metrics off?', text: 'The address stops existing and the token is forgotten.', yes: 'Turn off', danger: true })) return;
+        if (await put({ enabled: false })) showOff(); else msg.textContent = 'Could not turn it off just now.';
+      } })));
+    box.replaceChildren(top, ...parts);
   }
   getJSON('/api/v2/metrics').then((d) => (d.enabled ? showOn(null) : showOff()))
     .catch(() => box.replaceChildren(emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can set this', action: { admin: true } })));
   return [box];
 }
 
+// Your account (3 Dec: rows): the username, which never changes; the name and the password each open a small form.
 function account(state) {
-  const field = (id, label, type, extra = {}) => {
-    const input = h('input', { id, type, ...extra });
-    return [h('label', { for: id, class: 'field-label' }, label), input];
-  };
-  const [nl, name] = field('acc-name', 'Name', 'text', { value: state.me.display_name || '', autocomplete: 'name' });
-  const [cl, cur] = field('acc-cur', 'Current password', 'password', { autocomplete: 'current-password' });
-  const [pl, next] = field('acc-new', 'New password', 'password', { autocomplete: 'new-password', placeholder: 'At least 8 characters' });
   const note = h('p', { class: 'result when', role: 'status' });
-  return [h('form', { class: 'settings-form form', 'aria-label': 'Your account', onsubmit: async (e) => {
-    e.preventDefault();
-    const body = { display_name: name.value.trim() };
-    if (next.value) { body.current_password = cur.value; body.new_password = next.value; }
+  const send = async (body) => {
     const r = await api('/users/me', { method: 'PATCH', body });
     const out = await r.json().catch(() => ({}));
     note.textContent = r.ok ? 'Saved.' : (out.message || out.error || 'Could not save.');
-    if (r.ok) {
-      state.me.display_name = body.display_name; cur.value = ''; next.value = '';
+    return r.ok;
+  };
+  const nameBtn = valueButton({ value: state.me.display_name || '', label: 'Name', cls: 'acc-name-pick', onOpen: () => {
+    const name = h('input', { id: 'acc-name', type: 'text', value: state.me.display_name || '', autocomplete: 'name' });
+    const msg = h('p', { class: 'when', role: 'status' });
+    let close = null;
+    close = sheet({ title: 'Your name', body: h('form', { class: 'settings-form form st-form', 'aria-label': 'Your name', onsubmit: async (e) => {
+      e.preventDefault();
+      const body = { display_name: name.value.trim() };
+      if (!await send(body)) { msg.textContent = note.textContent; return; }
+      state.me.display_name = body.display_name; nameBtn.setValue(body.display_name);
       for (const el of document.querySelectorAll('.who')) el.textContent = body.display_name;
-    }
-  } },
-  h('p', { class: 'when' }, `Username: ${state.me.username} (it never changes)`),
-  nl, name, cl, revealable(cur), pl, revealable(next),
-  h('p', { class: 'when' }, 'Leave blank to keep your password.'),
-  h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Save')), note)];
+      close();
+    } }, h('label', { for: 'acc-name', class: 'field-label' }, 'Name'), name, h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Save')), msg) });
+    setTimeout(() => name.focus(), 0);
+  } });
+  const passBtn = valueButton({ value: 'Change', label: 'Password', cls: 'acc-pass-pick', onOpen: () => {
+    const cur = h('input', { id: 'acc-cur', type: 'password', autocomplete: 'current-password' });
+    const next = h('input', { id: 'acc-new', type: 'password', autocomplete: 'new-password', placeholder: 'At least 8 characters' });
+    const msg = h('p', { class: 'when', role: 'status' });
+    let close = null;
+    close = sheet({ title: 'Change your password', body: h('form', { class: 'settings-form form st-form', 'aria-label': 'Change your password', onsubmit: async (e) => {
+      e.preventDefault();
+      if (!next.value) { msg.textContent = 'Write the new password first.'; return; }
+      if (!await send({ display_name: state.me.display_name || '', current_password: cur.value, new_password: next.value })) { msg.textContent = note.textContent; return; }
+      close();
+    } }, h('label', { for: 'acc-cur', class: 'field-label' }, 'Current password'), revealable(cur),
+    h('label', { for: 'acc-new', class: 'field-label' }, 'New password'), revealable(next),
+    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Save')), msg) });
+    setTimeout(() => cur.focus(), 0);
+  } });
+  return [group('Your account', { after: note },
+    setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
+    setRow({ title: 'Name', short: 'Shown in Logos and in chats.', control: nameBtn }),
+    setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }))];
 }
 
 function chat() {
   const note = h('p', { class: 'when appearance-note', role: 'status' });
   const saved = async (p) => { note.textContent = (await p) ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; };
-  return [
-    h('section', { 'aria-label': 'Chats panel', class: 'wide-only' },
-      setRow({ title: 'Chats panel (desktop)', short: 'The list of chats beside a conversation.',
-        more: optionWords({ 'slides away': 'Shows for a moment when a chat opens, then tucks away; the Chats button brings it back.',
-          'stays open': 'Always beside the conversation; hide it with its own button.' }),
-        control: choice({ name: 'panel', label: 'Chats panel', value: getPref('panel', 'slide'), onPick: (v) => saved(setPref('panel', v)),
-          options: [{ value: 'slide', label: 'Slides away', short: 'Tucks away after a moment' }, { value: 'open', label: 'Stays open', short: 'Always beside the conversation' }] }) })),
+  return [group('Chat', { label: 'In each conversation', after: note },
+    setRow({ title: 'Chats panel (desktop)', short: 'The list of chats beside a conversation.', cls: 'wide-only',
+      more: optionWords({ 'slides away': 'Shows for a moment when a chat opens, then tucks away; the Chats button brings it back.',
+        'stays open': 'Always beside the conversation; hide it with its own button.' }),
+      control: choice({ name: 'panel', label: 'Chats panel', value: getPref('panel', 'slide'), onPick: (v) => saved(setPref('panel', v)),
+        options: [{ value: 'slide', label: 'Slides away', short: 'Tucks away after a moment' }, { value: 'open', label: 'Stays open', short: 'Always beside the conversation' }] }) }),
     // "Show scheduled jobs" is gone (21 Nov): scheduled messages arrive in the chat itself now.
-    h('section', { 'aria-label': 'In each conversation' },
-      setRow({ title: 'Show thinking', short: "The agent's reasoning and each tool it used, under its reply.", labelFor: 'set-thinking',
-        control: toggle({ id: 'set-thinking', label: 'Show thinking', checked: !!getPref('thinking', false), onChange: (on) => saved(setPref('thinking', on)) }) }),
-      note),
-  ];
+    setRow({ title: 'Show thinking', short: 'The agent’s reasoning and tools, under its reply.', labelFor: 'set-thinking',
+      control: toggle({ id: 'set-thinking', label: 'Show thinking', checked: !!getPref('thinking', false), onChange: (on) => saved(setPref('thinking', on)) }) }))];
 }
-
 // M1: connect this browser as one of your Matrix devices, unlock it with the recovery key, and see
 // or sign out your devices. Two steps (Greg, 21 Nov): password, then recovery key.
 function matrix(state, redraw) {
@@ -310,13 +332,14 @@ function matrix(state, redraw) {
     const pass = h('input', { id: 'mx-pass', type: 'password', autocomplete: 'current-password' });
     const msg = note();
     const go = h('button', { type: 'submit', class: 'btn' }, 'Connect');
-    box.replaceChildren(steps(0), h('form', { class: 'settings-form', onsubmit: async (e) => {
+    box.replaceChildren(intro({ title: 'Chats & devices', short: 'Connect this device to your chats.',
+      more: 'The same encrypted messages as on your other devices. Your chat password is used once and never kept.' }),
+    steps(0), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true; msg.textContent = 'Connecting… the first time this browser fetches about 2 MB.';
       try { await mx.connect(me, pass.value); pass.value = ''; show(); }
       catch (err) { msg.textContent = err.httpStatus === 403 ? 'That password was not accepted.' : `Could not connect: ${err.message}`; go.disabled = false; }
     } },
-    h('p', {}, 'Connect this device to your chats: the same encrypted messages as on your other devices.'),
     ...field('mx-user', 'Your chat account', h('input', { id: 'mx-user', type: 'text', value: me, readonly: true })),
     ...field('mx-pass', 'Chat password (used once, never kept)', revealable(pass)),
     h('div', { class: 'row' }, go), msg));
@@ -327,7 +350,10 @@ function matrix(state, redraw) {
       placeholder: 'EsTc 7Q2b Wd9P …' });
     const msg = note();
     const go = h('button', { type: 'submit', class: 'btn' }, 'Unlock');
-    box.replaceChildren(steps(1), h('form', { class: 'settings-form', onsubmit: async (e) => {
+    box.replaceChildren(intro({ title: 'Chats & devices', short: 'Enter your recovery key to unlock this device.',
+      more: ['Your recovery key is the long code saved when your chats were set up (the Household Admin has a copy if you cannot find yours). It proves this device is yours and unlocks your earlier messages. It is used once and not kept.',
+        'Or confirm it from another of your devices that is already connected: it shows up there as a new device.'] }),
+    steps(1), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true; msg.textContent = 'Unlocking, then verifying this browser… this can take up to half a minute.';
       try {
@@ -335,31 +361,23 @@ function matrix(state, redraw) {
         if (out.verified) show(); else { msg.textContent = 'The key was accepted but this device is not confirmed yet. Try again, or confirm it from another of your devices that is already connected.'; go.disabled = false; }
       } catch (err) { msg.textContent = /key|decode|checksum|parity/i.test(err.message) ? 'That recovery key was not accepted. Check it and try again.' : `Could not unlock: ${err.message}`; go.disabled = false; }
     } },
-    h('p', {}, 'Enter your recovery key: the long code saved when your chats were set up (the Household Admin has a copy if you cannot find yours). It proves this device is yours and unlocks your earlier messages. It is used once and not kept.'),
     ...field('mx-key', 'Recovery key', key),
-    h('div', { class: 'row' }, go), msg,
-    h('p', { class: 'when' }, 'Or confirm it from another of your devices that is already connected: it shows up there as a new device.')));
+    h('div', { class: 'row' }, go), msg));
   }
 
-  // Done (Greg, 22 Nov: the person need not know the plumbing): one line saying all is well; the
-  // devices folded away, with the old ones marked and signed out together.
+  // Done (Greg, 22 Nov: the person need not know the plumbing): one row saying all is well; the devices one line
+  // each (3 Dec), tapping one opens its details and Sign out; the old ones signed out together; Disconnect last.
   async function stepDone() {
-    const list = h('div', { class: 'rows' }, loading());
+    const list = h('div', {}, loading('rows', 2));
     const msg = note();
-    const disconnect = h('button', { type: 'button', class: 'btn danger mx-disconnect', onclick: async () => {
-      if (!await ask({ title: 'Disconnect this device?', text: 'It signs out of your chats here and forgets its keys. You can connect it again with your password and recovery key.', yes: 'Disconnect', danger: true })) return;
-      await mx.disconnect(); show();
-    } }, 'Disconnect this device');
-    const thisCard = h('section', { class: 'mx-card', 'aria-label': 'This device' },
-      h('div', { class: 'mx-card-top' },
-        h('span', { class: 'mx-ok-dot', 'aria-hidden': 'true' }, '✓'),
-        h('div', { class: 'mx-card-text' }, h('strong', {}, 'Connected and secure'),
-          h('span', { class: 'when' }, `This browser is a verified device of ${me}.`))),
-      h('div', { class: 'mx-card-actions' }, disconnect,
-        h('span', { class: 'when' }, 'Signs out of your chats here and forgets its keys. You can connect it again later.')));
-    const head = h('div', { class: 'mx-list-head' }, h('div', { class: 'mx-card-text' }, h('h3', { class: 'mx-h' }, 'Your devices'), h('span', { class: 'when mx-count' }, '')));
-    const fold = h('section', { class: 'mx-devices', 'aria-label': 'Your devices' }, head, list);
-    box.replaceChildren(thisCard, fold, msg);
+    const thisDevice = setRow({ title: 'Connected and secure', short: `This browser is a verified device of ${me}.`, cls: 'mx-this' });
+    const devGroup = group('Your devices', { cls: 'mx-devices', list, after: msg });
+    const disconnect = actionRow({ title: 'Disconnect this device', short: 'Signs out of your chats here and forgets its keys.', label: 'Disconnect', danger: true,
+      btnCls: 'mx-disconnect', onClick: async () => {
+        if (!await ask({ title: 'Disconnect this device?', text: 'It signs out of your chats here and forgets its keys. You can connect it again with your password and recovery key.', yes: 'Disconnect', danger: true })) return;
+        await mx.disconnect(); show();
+      } });
+    box.replaceChildren(group('This device', thisDevice), devGroup, group('', { cls: 'mx-end' }, disconnect));
     const devs = (await mx.devices()).sort((a, b) => Number(b.here) - Number(a.here) || b.lastSeen - a.lastSeen);
     const plain = (n) => String(n || 'A device').replace(/^Logos \((.*)\)$/, 'Logos · $1');
     // Old: not used for three days, not verified (agents ignore it anyway), or an older copy of a device
@@ -368,13 +386,12 @@ function matrix(state, redraw) {
     const old = (d, i) => !d.here && (!d.verified || !d.lastSeen || d.lastSeen < week
       || devs.slice(0, i).some((x) => plain(x.name) === plain(d.name)));
     const olds = devs.filter(old);
-    head.querySelector('.mx-count').textContent = `${devs.length} device${devs.length === 1 ? '' : 's'}${olds.length ? ` · ${olds.length} not used lately` : ''}`;
     const signOut = async (targets, button) => {
       const pw = await ask({ title: targets.length === 1 ? `Sign out "${plain(targets[0].name)}"?` : `Sign out ${targets.length} old devices?`,
         text: targets.length === 1 ? 'It will need to sign in again to read your chats.' : targets.map((d) => plain(d.name)).join(', '),
         yes: 'Sign out', danger: true, password: 'Your chat password' });
       if (!pw) return;
-      button.disabled = true;
+      if (button) button.disabled = true;
       let done = 0;
       for (const d of targets) {
         try { await mx.signOut(d.id, pw); done += 1; }
@@ -383,14 +400,25 @@ function matrix(state, redraw) {
       if (done) msg.textContent = `Signed out ${done} device${done === 1 ? '' : 's'}.`;
       stepDone();
     };
-    list.replaceChildren(...devs.map((d, i) => h('div', { class: `row-item mx-device${d.here ? ' here' : ''}` },
-      h('span', { class: 'row-main' }, plain(d.name), d.here ? h('span', { class: 'mx-here' }, 'This device') : null),
-      h('span', { class: `row-meta ${old(d, i) ? 'warn' : 'ok'}` },
-        [d.here ? 'in use now' : d.lastSeen ? `last used ${when(d.lastSeen / 1000)}` : 'never used',
-          !d.verified ? 'not trusted: agents ignore it' : '', old(d, i) && d.verified ? 'not used lately' : ''].filter(Boolean).join(' · ')),
-      d.here ? null : h('button', { type: 'button', class: 'btn quiet small mx-signout', onclick: (e) => signOut([d], e.target) }, 'Sign out'))));
-    if (olds.length) head.append(h('button', { type: 'button', class: 'btn quiet small mx-clean', onclick: (e) => signOut(olds, e.target) },
-      `Sign out ${olds.length} old device${olds.length === 1 ? '' : 's'}`));
+    const status = (d, i) => [d.here ? 'in use now' : d.lastSeen ? `last used ${when(d.lastSeen / 1000)}` : 'never used',
+      !d.verified ? 'not trusted: agents ignore it' : '', old(d, i) && d.verified ? 'not used lately' : ''].filter(Boolean).join(' · ');
+    // One device's details: its full name, how it is doing, and Sign out.
+    const details = (d, i) => {
+      let close = null;
+      const out = button('Sign out', async (e) => { if (close) close(); await signOut([d], e.target); }, { danger: true, cls: 'mx-signout' });
+      close = sheet({ title: plain(d.name), body: h('div', { class: 'st-details' },
+        h('p', { class: `when ${old(d, i) ? 'warn' : 'ok'}` }, status(d, i)),
+        !d.verified ? h('p', { class: 'when' }, 'Not trusted: your agents ignore messages from it.') : '',
+        h('p', { class: 'when mono' }, d.id || ''),
+        h('div', { class: 'st-list' }, setRow({ title: 'Sign out', short: 'It will need to sign in again.', control: out }))) });
+    };
+    list.replaceChildren(
+      ...(olds.length ? [actionRow({ title: `${olds.length} old device${olds.length === 1 ? '' : 's'}`, short: 'Not used lately, or not trusted.',
+        label: 'Sign out all', btnCls: 'mx-clean', onClick: (e) => signOut(olds, e.target) })] : []),
+      ...devs.map((d, i) => (d.here
+        ? setRow({ title: plain(d.name), short: `This device · ${status(d, i)}`, cls: 'mx-device here' })
+        : openRow({ title: plain(d.name), short: status(d, i), cls: `mx-device${old(d, i) ? ' old' : ''}`, onOpen: () => details(d, i), label: `${plain(d.name)}: ${status(d, i)}` }))));
+    devGroup.querySelector('.st-h').textContent = `Your devices · ${devs.length}`;
   }
 
   async function show() {
@@ -401,28 +429,27 @@ function matrix(state, redraw) {
       h('button', { type: 'button', class: 'btn quiet', onclick: async () => { await mx.disconnect(); show(); } }, 'Start again')); }
   }
   show();
-  return [h('section', { 'aria-label': 'This device' }, heading('This device'), box)];
+  return [h('section', { 'aria-label': 'This device', class: 'mx-page' }, box)];
 }
-
 // Phone notifications (F37): on or off for this device, a test, and your other devices that have them.
+// 3 Dec (Greg: one row shape): each a row; the page's explanation one line with More.
 function notifications(state, focus = '') {
-  const box = h('div', { class: 'settings-body-inner' }, loading());
+  const box = h('div', {}, loading('rows', 2));
   const msg = h('p', { class: 'when', role: 'status' });
   async function show() {
-    if (!state.me.matrix_id) { box.replaceChildren(emptyState({ icon: 'bell', heading: 'Chat is not set up on this Logos', text: 'Phone alerts come from your chats.', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })); return; }
+    if (!state.me.matrix_id) { box.replaceChildren(setRow({ title: 'Phone notifications', short: 'Chat is not set up on this Logos.' }), privacy); return; }
     if (!mx.saved()) {
-      box.replaceChildren(emptyState({ icon: 'bell', heading: 'Connect this device to your chats first', text: 'Phone alerts come from them.',
-        action: { label: 'Chats & devices', href: '#/settings/matrix' } }));
+      box.replaceChildren(openRow({ title: 'Phone notifications', short: 'Connect this device to your chats first.', href: '#/settings/matrix' }), privacy);
       return;
     }
     const st = await push.status().catch(() => 'off');
     const info = await getJSON('/api/v2/push').catch(() => ({ devices: [] }));
     const busy = (b) => { for (const el of box.querySelectorAll('button:not(.st-info)')) el.disabled = b; };
-    const act = (label, fn, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: async () => {
+    const act = (fn) => async () => {
       busy(true); msg.textContent = '';
       try { await fn(); } catch (e) { msg.textContent = e.message; }
       busy(false); show();
-    } }, label);
+    };
     // What this phone is set to stays in view; why, under ⓘ. A browser that blocks or cannot show them is a warning: always shown.
     const words = {
       on: { short: 'On for this phone.', more: 'Your agents\' messages, and the people in your groups, arrive as notifications.' },
@@ -431,13 +458,12 @@ function notifications(state, focus = '') {
       unsupported: { keep: 'This browser cannot show notifications. On Android, open Logos from its icon on your home screen (in Chrome).' },
     }[st] || {};
     const others = (info.devices || []).filter((d) => d.pushkey !== (localStorage.getItem('logos.push.pushkey') || ''));
-    box.replaceChildren(setRow({ title: 'Phone notifications', ...words,
-      control: st === 'on' ? act('Turn off', () => push.turnOff(), 'btn quiet') : st === 'off' ? act('Turn on', () => push.turnOn()) : null }),
-      ...(st === 'on' ? [h('div', { class: 'row' }, act('Send a test', async () => { msg.textContent = (await push.test()) ? 'Sent: it should appear in a few seconds.' : 'The test could not be sent.'; }, 'btn quiet'))] : []),
-      ...(others.length ? [h('p', { class: 'when' }, `Also on: ${others.map((d) => d.device || 'another device').join(', ')}.`)] : []),
-      msg);
+    box.replaceChildren(setRow({ title: 'Phone notifications', ...words, cls: 'notify-phone',
+      control: st === 'on' ? button('Turn off', act(() => push.turnOff())) : st === 'off' ? button('Turn on', act(() => push.turnOn())) : null }),
+    ...(st === 'on' ? [actionRow({ title: 'Send a test', short: 'It should appear in a few seconds.', label: 'Send', btnAttrs: { 'aria-label': 'Send a test' },
+      onClick: act(async () => { msg.textContent = (await push.test()) ? 'Sent: it should appear in a few seconds.' : 'The test could not be sent.'; }) })] : []),
+    ...(others.length ? [setRow({ title: 'Also on', short: others.map((d) => d.device || 'another device').join(', '), cls: 'notify-others' })] : []), privacy);
   }
-  show();
   // What an alert shows (Greg, 23 Nov): who wrote it, or nothing but "Logos · New message" (nothing about who
   // or which chat on the lock screen). Messages are end-to-end encrypted: an alert never has their words.
   // What your lock screen shows is privacy: the short line says it for the choice made, always in view.
@@ -445,15 +471,20 @@ function notifications(state, focus = '') {
   const SAYS = { who: 'Shows who wrote, or the group, and for an agent\'s reply its first words: "Household agent · The green bin goes out tonight". A person\'s message says only "New message".',
     private: 'Shows only "Logos · New message", with no name or group on your lock screen.' };
   const LOCK = { who: 'Lock screen: who wrote, and an agent’s first words.', private: 'Lock screen: only “Logos · New message”.' };
-  const privacy = h('section', { 'aria-label': 'What an alert shows' },
-    setRow({ title: 'What an alert shows', short: LOCK[getPref('alerts', 'who')] || LOCK.who, more: optionWords({ 'who wrote it': SAYS.who, nothing: SAYS.private }),
-      control: choice({ name: 'alerts', label: 'What an alert shows', value: getPref('alerts', 'who'),
-        onPick: (v) => { privacy.querySelector('.st-short').textContent = LOCK[v]; say(cNote, setPref('alerts', v)); },
-        options: [{ value: 'who', label: 'Who wrote it', short: 'The sender, and an agent’s first words' }, { value: 'private', label: 'Nothing', short: 'Only “Logos · New message”' }] }) }),
-    cNote);
+  const privacy = setRow({ title: 'What an alert shows', short: LOCK[getPref('alerts', 'who')] || LOCK.who, more: optionWords({ 'who wrote it': SAYS.who, nothing: SAYS.private }),
+    cls: 'notify-privacy',
+    control: choice({ name: 'alerts', label: 'What an alert shows', value: getPref('alerts', 'who'),
+      onPick: (v) => { privacy.querySelector('.st-short').textContent = LOCK[v]; say(cNote, setPref('alerts', v)); },
+      options: [{ value: 'who', label: 'Who wrote it', short: 'The sender, and an agent’s first words' }, { value: 'private', label: 'Nothing', short: 'Only “Logos · New message”' }] }) });
+  show();
   const settingsP = getJSON('/api/v2/notifications/settings');
   settingsP.catch(() => {});
-  return [pauseSection(settingsP), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
+  return [
+    intro({ title: 'Notifications', short: 'Phone alerts, and which kinds you get.',
+      more: ['Alert: in Notifications and on your phone. Quiet: in Notifications only. Off: not shown at all.',
+        'Messages are end-to-end encrypted: an alert never has their words.'] }),
+    group('This phone', { cls: 'notify-this-phone', list: box, after: [msg, cNote] }),
+    pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
 }
 
 // On screen (Greg, 2 Dec): where the page's own messages appear on a computer (notices.js: can't reach Logos, Logos has
@@ -463,20 +494,18 @@ function onScreen() {
   const note = savedNote(), rNote = savedNote();
   // Two rows (setting.js): the corner, its picture beside the dropdown (in the sheet on a phone); and what an update does.
   const pic = (v) => () => h('span', { class: 'note-corner-pic', 'data-c': v });
-  return h('section', { 'aria-label': 'On screen', class: 'notify-on-screen' }, heading('On screen'),
-    setRow({ title: 'Where messages appear', short: 'On this computer; on a phone, under the top bar.', cls: 'note-corner-row',
+  return group('On screen', { cls: 'notify-on-screen', after: [note, rNote] },
+    setRow({ title: 'Where messages appear', short: 'On this computer; a phone shows them under the top bar.', cls: 'note-corner-row',
       more: 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar.',
       control: choice({ name: 'notice_corner', label: 'Where messages appear on this computer', value: getPref('notice_corner', 'tr'),
         onPick: (v) => { notices.setCorner(v); say(note, setPref('notice_corner', v)); },
         options: Object.entries(notices.CORNERS).map(([v, label]) => ({ value: v, label, pic: pic(v) })) }) }),
-    note,
-    setRow({ title: 'When Logos has been updated', short: 'While you are on it: ask first, or reload by itself.', cls: 'update-reload-row',
+    setRow({ title: 'When Logos has been updated', short: 'Ask first, or reload by itself.', cls: 'update-reload-row',
       more: optionWords({ 'ask me': 'A message says Logos has been updated, with a Reload button.',
         'reload by itself': 'The page starts over by itself once nothing is being typed.' }),
       control: choice({ name: 'update_reload', label: 'When Logos has been updated', value: getPref('update_reload', 'ask'),
         onPick: (v) => say(rNote, setPref('update_reload', v)),
-        options: [{ value: 'ask', label: 'Ask me', short: 'A message offers Reload' }, { value: 'auto', label: 'Reload by itself', short: 'When I’m not typing' }] }) }),
-    rNote);
+        options: [{ value: 'ask', label: 'Ask me', short: 'A message offers Reload' }, { value: 'auto', label: 'Reload by itself', short: 'When I’m not typing' }] }) }));
 }
 
 // Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications
@@ -497,8 +526,8 @@ function kindRow(k, control, cls = '', attrs = {}) {
     keep: k.locked ? `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}` : [] });
 }
 function kindSections(settingsP, focus) {
-  const kinds = h('div', { class: 'notify-kinds st-list' }, loading('rows', 4));
-  const convos = h('div', { class: 'notify-kinds st-list' }, loading('rows', 2));
+  const kinds = h('div', { class: 'notify-kinds' }, loading('rows', 4));
+  const convos = h('div', { class: 'notify-kinds' }, loading('rows', 2));
   const note = savedNote(), cNote = savedNote();
   settingsP.then((d) => {
     const levels = {};
@@ -526,20 +555,19 @@ function kindSections(settingsP, focus) {
     // From a widget's Alerts… link in Home › Edit: #/settings/notifications/<widget>, its line in view.
     const target = focus && kinds.querySelector(`[data-widget="${CSS.escape(focus)}"]`);
     if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus', 'st-focus'); });
-  }).catch(() => { kinds.replaceChildren(h('p', { class: 'none' }, 'These choices could not be loaded just now.')); convos.replaceChildren(); });
+  }).catch(() => { kinds.replaceChildren(setRow({ title: 'Kinds of notification', short: 'These choices could not be loaded just now.' })); convos.replaceChildren(); });
   return [
-    explain(h('section', { 'aria-label': 'Kinds of notification' }, heading('Kinds of notification'), kinds, note),
-      { short: 'Alert: also on your phone. Quiet: in Notifications only.',
-        more: 'Alert: in Notifications and on your phone. Quiet: in Notifications only. Off: not shown at all.' }),
-    explain(h('section', { 'aria-label': 'Agent conversations' }, heading('Agent conversations'), convos, cNote),
-      { short: 'What the agents tell and ask each other.', keep: 'A request waiting on you always shows.' }),
+    group('Kinds of notification', { label: 'Kinds of notification', list: kinds, after: note }),
+    // A request waiting on you is safety: it stays in view.
+    group('Agent conversations', { label: 'Agent conversations', list: convos, after: cNote, note: 'A request waiting on you always shows.' }),
   ];
 }
 
 // Do not disturb: no phone alerts for an hour, or until tomorrow morning. Safety alerts, and an agent waiting on
 // you, still come through. Kept with your login (notify_mute_until), so every device is quiet. When your mornings
 // start is yours to set (Greg, 30 Nov), weekdays and weekends apart (morning_time, morning_time_weekend), here or by
-// telling your own agent.
+// telling your own agent. 3 Dec (Greg: no pills): one row, Off / For 1 hour / Until tomorrow morning; one row for the
+// morning, its two times in a sheet.
 const MORNING = '07:00';
 const weekend = (d) => d.getDay() === 0 || d.getDay() === 6;
 // The next morning after now: today's, if it is still to come (a pause set at 2 am), else tomorrow's, each at that
@@ -554,7 +582,6 @@ export function morning(times = {}, now = new Date()) {
   return now.getTime() / 1000 + 86400;
 }
 function pauseSection(settingsP) {
-  const box = h('div', { class: 'settings-body-inner' });
   const note = savedNote(), mNote = savedNote();
   const times = { weekday: getPref('morning_time', MORNING), weekend: getPref('morning_time_weekend', MORNING) };
   const KEY = { weekday: 'morning_time', weekend: 'morning_time_weekend' };
@@ -562,47 +589,55 @@ function pauseSection(settingsP) {
     'aria-label': `Your morning starts at, ${label.toLowerCase()}`, 'data-which': which,
     onchange: (e) => {
       if (!/^\d\d:\d\d$/.test(e.target.value)) return;
-      times[which] = e.target.value; say(mNote, setPref(KEY[which], times[which]));
+      times[which] = e.target.value; say(mNote, setPref(KEY[which], times[which])); paintTimes();
     } });
   const boxes = { weekday: picker('weekday', 'Weekdays'), weekend: picker('weekend', 'Weekends') };
+  const timesWords = () => (times.weekday === times.weekend ? times.weekday : `${times.weekday} · ${times.weekend}`);
+  const timesBtn = valueButton({ value: timesWords(), label: 'Your morning starts at', cls: 'notify-morning-pick', onOpen: () => {
+    sheet({ title: 'Your morning starts at', body: h('div', { class: 'st-form notify-mornings' },
+      h('p', { class: 'when' }, 'When “Until tomorrow morning” ends, and the earliest a birthday alert arrives.'),
+      h('label', { class: 'field-label' }, 'Weekdays', boxes.weekday), h('label', { class: 'field-label' }, 'Weekends', boxes.weekend), mNote) });
+  } });
+  const paintTimes = () => timesBtn.setValue(timesWords());
+  let current = null;
   const draw = (until) => {
     const on = until && until > Date.now() / 1000;
+    let short = 'No phone alerts for a while.';
     if (on) {
       const d = new Date(until * 1000);
       const sameDay = d.toDateString() === new Date().toDateString();
-      const when = `${sameDay ? '' : 'tomorrow '}${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-      box.replaceChildren(h('p', { class: 'notify-paused' }, `Paused until ${when}. Safety alerts and agents waiting on you still come through.`),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => set(0) }, 'Resume now')));
-    } else {
-      box.replaceChildren(h('p', { class: 'when' }, 'No phone alerts for a while. Everything still shows in Notifications.'),
-        h('div', { class: 'row' },
-          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(Date.now() / 1000) + 3600) }, 'For 1 hour'),
-          h('button', { type: 'button', class: 'btn quiet', onclick: () => set(Math.round(morning(times))) }, 'Until tomorrow morning')));
+      short = `Paused until ${sameDay ? '' : 'tomorrow '}${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
     }
+    const value = !on ? 'off' : until - Date.now() / 1000 <= 3600 + 60 ? 'hour' : 'morning';
+    const row = setRow({ title: 'Pause phone alerts', short, cls: `notify-pause${on ? ' paused' : ''}`,
+      keep: 'Safety alerts and agents waiting on you still come through.',
+      control: choice({ name: 'pause', label: 'Pause phone alerts', value, onPick: (v) => set(v === 'hour' ? Math.round(Date.now() / 1000) + 3600 : v === 'morning' ? Math.round(morning(times)) : 0),
+        options: [{ value: 'off', label: on ? 'Resume now' : 'Off', short: on ? 'Phone alerts come again' : 'Phone alerts as usual' },
+          { value: 'hour', label: 'For 1 hour', short: 'Everything still shows in Notifications' },
+          { value: 'morning', label: 'Until tomorrow morning', short: `Until ${timesWords().split(' · ')[0]} (your morning)` }] }) });
+    if (on) row.querySelector('.st-short').classList.add('notify-paused');
+    return row;
   };
-  const set = (until) => { draw(until); say(note, setPref('notify_mute_until', until)); };
-  draw(Number(getPref('notify_mute_until', 0)) || 0);
+  const set = (until) => { const fresh = draw(until); current.replaceWith(fresh); current = fresh; say(note, setPref('notify_mute_until', until)); };
+  current = draw(Number(getPref('notify_mute_until', 0)) || 0);
   // Your own agent may have changed them since this page loaded (it can, when you tell it): the server's word wins.
   settingsP.then((d) => {
     for (const [which, key] of Object.entries(KEY)) {
       if (d[key] && document.activeElement !== boxes[which]) { times[which] = d[key]; boxes[which].value = d[key]; }
     }
+    paintTimes();
   }).catch(() => {});
-  return h('section', { 'aria-label': 'Pause phone alerts' }, heading('Pause phone alerts'), box, note,
+  return group('Quiet times', { label: 'Pause phone alerts', after: note }, current,
     setRow({ title: 'Your morning starts at', short: 'When “Until tomorrow morning” ends.', cls: 'notify-morning-set',
       more: 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change these when you tell it.',
-      control: h('span', { class: 'notify-mornings' },
-        h('label', {}, h('span', { class: 'when' }, 'Weekdays'), boxes.weekday),
-        h('label', {}, h('span', { class: 'when' }, 'Weekends'), boxes.weekend)) }), mNote);
+      control: timesBtn }));
 }
-
 // F40 Email (Greg, 23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
 // (links straight to Google's pages); Outlook.com with Microsoft's sign-in code, through the one Logos app
 // that whoever manages Logos adds once (walked through below). Only your own mailboxes; read only.
 // F43 (27 Nov): several mailboxes, Gmail and Outlook mixed: one card each, and "Add another mailbox".
 function email(body) {
   let alive = true, timer = null, adding = false;
-  const openPrivate = new Set();            // the mailboxes whose private senders are unfolded
   const box = h('div', { class: 'mail-box' }, loading('rows', 2));
   const msg = h('p', { class: 'when', role: 'status' });
   // What the agent may do with your mail is privacy: it stays in view, shortened; the rest is in the intro's "more".
@@ -616,9 +651,8 @@ function email(body) {
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   const errOf = async (r) => { const d = await r.json().catch(() => ({})); return d.message || d.error || 'That did not work.'; };
 
-  async function load(keepOpen = false) {
+  async function load() {
     clearTimeout(timer);
-    if (!keepOpen) openPrivate.clear();
     let d;
     try { d = await getJSON('/api/v2/mail'); } catch (e) { box.replaceChildren(h('p', { class: 'none' }, 'Email settings could not be loaded just now.')); return; }
     if (!alive) return;
@@ -635,53 +669,72 @@ function email(body) {
   function card(m, many) {
     const hl = m.health;
     const state = !hl ? 'Starting to read it…' : hl.error ? `The last refresh failed: ${hl.error}` : hl.synced ? `Up to date, checked ${checked(hl.synced)}` : 'Copying your recent mail…';
+    const name = m.address || 'Your mailbox';
+    const n = m.exclude.length;
+    // One line a mailbox (Greg, 3 Dec): its address and how it is doing; tapping it opens the rest.
+    return openRow({ title: name, short: `${m.kind === 'gmail' ? 'Gmail' : 'Outlook.com'} · ${state}${n ? ` · ${n} private` : ''}`,
+      cls: `mail-card${hl && hl.error ? ' bad' : ''}`, attrs: { 'data-box': m.id }, label: `${name}: ${state}`, onOpen: () => openBox(m.id, many) });
+  }
+  // A mailbox's details, in a sheet: how it is doing, its private senders (each with Remove, and a field to add one),
+  // and Disconnect at its foot. Drawn again when the page loads again, while it is open.
+  let shown = null;                   // { id, body } of the open sheet
+  function details(m, many) {
+    const hl = m.health;
+    const state = !hl ? 'Starting to read it…' : hl.error ? `The last refresh failed: ${hl.error}` : hl.synced ? `Up to date, checked ${checked(hl.synced)}` : 'Copying your recent mail…';
+    const name = m.address || 'Your mailbox';
     const sender = h('input', { type: 'text', placeholder: 'mybank.example', 'aria-label': `A sender to keep private in ${m.address || 'this mailbox'}`,
       autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
     const exclude = async (s, remove = false) => {
       const r = await api('/api/v2/mail/exclude', { method: 'POST', body: { box: m.id, sender: s, remove } });
       msg.textContent = r.ok ? '' : await errOf(r); if (r.ok) load(true);
     };
-    // The mailbox and everything about it in one card (Greg, 23 Nov: the senders list below it looked
-    // bizarre): who it is and how it is doing, private senders folded away, and Disconnect at its foot.
-    // Private senders are kept per mailbox.
-    const n = m.exclude.length;
-    const priv = h('details', { class: 'mail-private', open: openPrivate.has(m.id) },
-      h('summary', {}, h('span', {}, 'Private senders'), h('span', { class: 'when' }, n ? `${n} kept out` : 'None')),
-      h('p', { class: 'when' }, `Your agent never sees email from these${many ? ' in this mailbox' : ''}: a bank or a doctor, say. A whole domain or one address.`),
-      n ? h('div', { class: 'mail-chips' }, m.exclude.map((s) => h('span', { class: 'mail-chip' }, s,
-        h('button', { type: 'button', 'aria-label': `Let your agent read mail from ${s} again`, onclick: () => exclude(s, true) }, '✕')))) : '',
-      h('form', { class: 'mail-add', onsubmit: (e) => { e.preventDefault(); if (sender.value.trim()) exclude(sender.value.trim()); } },
-        sender, h('button', { type: 'submit', class: 'btn quiet small' }, 'Add')));
-    priv.addEventListener('toggle', () => { if (priv.open) openPrivate.add(m.id); else openPrivate.delete(m.id); });
-    const name = m.address || 'Your mailbox';
-    return h('div', { class: 'card mail-card', 'data-box': m.id },
-      h('div', { class: 'mail-who' }, h('span', { class: `status ${hl && hl.error ? 'down' : 'up'}`, 'aria-hidden': 'true' }),
-        h('div', {}, h('strong', {}, name), h('p', { class: 'when' }, `${m.kind === 'gmail' ? 'Gmail' : 'Outlook.com'} · ${state}`))),
-      priv,
-      h('div', { class: 'mail-foot' }, h('button', { type: 'button', class: 'linkish danger-text', 'aria-label': `Disconnect ${name}`, onclick: async () => {
-        if (!await ask({ title: many ? `Disconnect ${name}?` : 'Disconnect your email?',
-          text: 'Your agent stops reading it, and Logos forgets the login. Its copy of this mail is removed.', yes: 'Disconnect', danger: true })) return;
-        const r = await api(`/api/v2/mail?box=${encodeURIComponent(m.id)}`, { method: 'DELETE' }); msg.textContent = r.ok ? 'Disconnected.' : await errOf(r); load();
-      } }, 'Disconnect')));
+    return h('div', { class: 'st-details mail-details', 'data-box': m.id },
+      h('p', { class: 'when' }, `${m.kind === 'gmail' ? 'Gmail' : 'Outlook.com'} · ${state}`),
+      group('Private senders', { cls: 'mail-private', note: `Your agent never sees email from these${many ? ' in this mailbox' : ''}.` },
+        ...m.exclude.map((s) => setRow({ title: s, cls: 'mail-chip', control: button('Remove', () => exclude(s, true), { attrs: { 'aria-label': `Let your agent read mail from ${s} again` } }) }))),
+      h('form', { class: 'mail-add st-form', onsubmit: (e) => { e.preventDefault(); if (sender.value.trim()) exclude(sender.value.trim()); } },
+        h('div', { class: 'row' }, sender, h('button', { type: 'submit', class: 'btn quiet small' }, 'Add'))),
+      h('div', { class: 'st-list' }, actionRow({ title: 'Disconnect', short: 'Your agent stops reading it; its copy is removed.', label: 'Disconnect', danger: true,
+        btnAttrs: { 'aria-label': `Disconnect ${name}` }, onClick: async () => {
+          if (!await ask({ title: many ? `Disconnect ${name}?` : 'Disconnect your email?',
+            text: 'Your agent stops reading it, and Logos forgets the login. Its copy of this mail is removed.', yes: 'Disconnect', danger: true })) return;
+          const r = await api(`/api/v2/mail?box=${encodeURIComponent(m.id)}`, { method: 'DELETE' }); msg.textContent = r.ok ? 'Disconnected.' : await errOf(r);
+          if (shown && shown.close) shown.close();
+          load();
+        } })));
+  }
+  let lastBoxes = [];
+  function openBox(id, many) {
+    const m = lastBoxes.find((x) => x.id === id);
+    if (!m) return;
+    const body = h('div', { class: 'mail-sheet' }, details(m, many));
+    const close = sheet({ title: m.address || 'Your mailbox', body, onClose: () => { shown = null; } });
+    shown = { id, body, close };
   }
 
   function connected(d, boxes) {
+    box.classList.remove('st-form');
     const many = boxes.length > 1;
-    box.replaceChildren(h('div', { class: 'mail-list' }, ...boxes.map((m) => card(m, many))),
-      h('button', { type: 'button', class: 'btn quiet mail-more', onclick: () => { adding = true; msg.textContent = ''; choose(d, true); } },
-        '+ Add another mailbox'));
+    lastBoxes = boxes;
+    box.replaceChildren(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many)),
+      actionRow({ title: 'Another mailbox', short: 'Gmail or Outlook, mixed.', label: 'Add', btnCls: 'mail-more', btnAttrs: { 'aria-label': 'Add another mailbox' },
+        onClick: () => { adding = true; msg.textContent = ''; choose(d, true); } })));
+    if (shown) {
+      const m = boxes.find((x) => x.id === shown.id);
+      if (m) shown.body.replaceChildren(details(m, many)); else if (shown.close) shown.close();
+    }
   }
 
   function choose(d, more = false) {
+    box.classList.remove('st-form');
     const pick = (kind) => (kind === 'gmail' ? gmail() : outlook(d));
-    box.replaceChildren(h('p', {}, more ? 'Which email is the other mailbox?' : 'Which email do you use?'),
-      h('div', { class: 'row mail-choose' },
-        h('button', { type: 'button', class: 'btn quiet', onclick: () => pick('gmail') }, 'Gmail'),
-        h('button', { type: 'button', class: 'btn quiet', onclick: () => pick('outlook') }, 'Outlook.com / Hotmail')),
-      more ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: back }, 'Back')) : '');
+    box.replaceChildren(group(more ? 'Which email is the other mailbox?' : 'Which email do you use?', { cls: 'mail-choose' },
+      openRow({ title: 'Gmail', short: 'With an app password', label: 'Gmail', onOpen: () => pick('gmail') }),
+      openRow({ title: 'Outlook.com / Hotmail', short: 'With a sign-in code from Microsoft', label: 'Outlook.com / Hotmail', onOpen: () => pick('outlook') })),
+    more ? h('button', { type: 'button', class: 'st-back linkish', onclick: back }, '‹ Back') : '');
   }
-
   function gmail() {
+    box.classList.add('st-form');           // a walk-through: typed fields and steps
     const addr = h('input', { id: 'mail-addr', type: 'email', autocomplete: 'email', placeholder: 'you@gmail.com' });
     const pw = h('input', { id: 'mail-pw', type: 'password', autocomplete: 'off', placeholder: 'abcd efgh ijkl mnop' });
     const go = h('button', { type: 'submit', class: 'btn' }, 'Connect');
@@ -703,6 +756,7 @@ function email(body) {
   }
 
   function outlook(d) {
+    box.classList.add('st-form');           // a walk-through: typed fields and steps
     if (!d.outlook_ready && !d.is_admin) {
       box.replaceChildren(emptyState({ icon: 'mail', heading: 'Outlook is not set up on this Logos yet', text: 'It is added once for everyone, then you can connect here.', action: { admin: true, ask: 'to add it' } }),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => load() }, 'Back')));
@@ -723,6 +777,7 @@ function email(body) {
   }
 
   function showCode(d) {
+    box.classList.add('st-form');           // a walk-through: typed fields and steps
     const s = d.signin;
     box.replaceChildren(h('ol', { class: 'plain mail-steps' },
       step(1, h('strong', {}, 'Open Microsoft\'s sign-in page'), h('p', {}, ext(s.url, s.url.replace(/^https:\/\//, '')))),
@@ -741,6 +796,7 @@ function email(body) {
 
   // Once per Logos, by whoever manages it: the one app registration every Outlook.com user signs in through.
   function outlookApp() {
+    box.classList.add('st-form');           // a walk-through: typed fields and steps
     const id = h('input', { id: 'mail-app', type: 'text', autocomplete: 'off', placeholder: '1a2b3c4d-…', spellcheck: 'false' });
     box.replaceChildren(h('p', {}, 'One-time setup for this Logos (about 5 minutes). After this, everyone connects Outlook with a code.'),
       h('ol', { class: 'plain mail-steps' },
@@ -773,10 +829,10 @@ function speaker(body) {
   const msg = h('p', { class: 'when', role: 'status' });
   const top = h('div', { class: 'speaker-top' });
   const box = h('div', { class: 'settings-body-inner speaker-agents' }, loading('rows', 3));
-  body.replaceChildren(h('section', { 'aria-label': 'Speaker' }, top,
+  body.replaceChildren(h('section', { 'aria-label': 'Speaker' },
     intro({ title: 'Speaker', short: 'Each agent’s languages and voice at the house speaker.',
       more: 'Each agent answers the house speaker in the languages switched on here, in the voice chosen for each. A change applies from its next answer.' }),
-    box, msg));
+    top, box, msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
   player.addEventListener('ended', stop);
@@ -816,14 +872,30 @@ function speaker(body) {
           h('span', {}, h('strong', {}, v.name), h('span', { class: 'when' }, `${v.accent} ${v.who}${v.id === usual ? ' · its usual voice' : ''}`))),
         playBtn(v, note))));
   }
+  // One language's sheet (3 Dec: rows of one shape): whether the agent speaks it (a switch; the last one on stays on),
+  // then every voice, grouped by language, each with its sample.
   function picker(a, first, redraw) {
     const note = h('p', { class: 'when appearance-note', role: 'status' });
+    const lang = (data.installed || []).find((l) => l.code === first) || { code: first, name: LANG_NAMES[first] || first };
+    const on = a.languages || ['en'];
+    const isOn = on.includes(first);
+    const sw = toggle({ id: `lang-${a.name}-${first}`, label: `${a.display_name} speaks ${lang.name}`, checked: isOn, disabled: isOn && on.length === 1,
+      onChange: async (want, e) => {
+        e.target.disabled = true;
+        const next = want ? [...(a.languages || ['en']), first] : (a.languages || ['en']).filter((c) => c !== first);
+        if (!await setLanguages(a, next, note)) e.target.checked = !want;
+        const now = a.languages || ['en'];
+        e.target.disabled = now.includes(first) && now.length === 1;
+        redraw();
+      } });
     const groups = (data.installed || []).map((l) => {
       const voices = (data.voices || []).filter((v) => (v.lang || 'en') === l.code);
       return h('section', { class: 'pick-group', 'aria-label': l.name, 'data-lang': l.code }, h('h3', { class: 'label' }, l.name),
         choiceList(a, voices, l.code, note, redraw));
     });
-    sheet({ title: `${a.display_name}'s voice`, body: [note, ...groups], onClose: stop });
+    sheet({ title: `${a.display_name}'s voice`, body: [h('div', { class: 'st-list speaker-lang-switch' },
+      setRow({ title: `Speaks ${lang.name}`, short: on.length === 1 && isOn ? 'At least one language stays on.' : 'Off: answered in its main language.', labelFor: sw.input.id, control: sw })),
+    note, ...groups], onClose: stop });
     const at = document.querySelector(`.pick-group[data-lang="${first}"]`);
     if (at && first !== 'en') at.scrollIntoView({ block: 'start' });
   }
@@ -839,7 +911,7 @@ function speaker(body) {
     const more = data.more || [];
     const admin = isAdmin();
     sheet({ title: 'Add a language', body: [
-      h('p', { class: 'when' }, `${a.display_name} can speak every language listed on its card: switch one on there. `
+      h('p', { class: 'when' }, `${a.display_name} can speak every language listed under it: switch one on there. `
         + 'The speech to text understands these too, but Logos has no voice for them yet:'),
       h('div', { class: 'rows' }, more.map((l) => h('div', { class: 'row-item lang-more' }, h('strong', {}, l.name),
         h('span', { class: 'when' }, 'Needs a voice installed first')))),
@@ -847,42 +919,36 @@ function speaker(body) {
         : h('p', { class: 'empty-ask' }, `Ask ${adminName()} to add a voice for one.`),
     ] });
   }
+  // An agent: a group of its own, one row a language (its voice, or that it is off), More languages last.
   function agentCard(a) {
-    const card = h('section', { class: 'card speaker-agent', 'aria-label': `${a.display_name}'s voice` });
+    const card = group(a.display_name, { cls: 'speaker-agent', label: `${a.display_name}'s voice` });
     const note = h('p', { class: 'when appearance-note', role: 'status' });
     function draw() {
       const on = a.languages || ['en'];
       const status = [a.speaks ? 'Answers the speaker' : 'Not on the speaker yet: this is how it will sound',
-        a.shared ? 'shared: either of you can change it' : '', a.last_used ? `last answered ${when(a.last_used).toLowerCase()}` : ''].filter(Boolean).join(' · ');
+        a.shared ? 'shared' : '', a.last_used ? `last answered ${when(a.last_used).toLowerCase()}` : ''].filter(Boolean).join(' · ');
       const main = on[0];
       const rows = (data.installed || []).map((l) => {
         const [key] = keyOf(l.code);
         const v = (data.voices || []).find((x) => x.id === a[key]) || { id: a[key], name: a[key], accent: '', who: '' };
         const isOn = on.includes(l.code);
-        const sw = h('input', { type: 'checkbox', id: `lang-${a.name}-${l.code}`, checked: isOn ? '' : null,
-          disabled: isOn && on.length === 1 ? '' : null, 'aria-label': `${a.display_name} speaks ${l.name}`, onchange: async (e) => {
-            const want = e.target.checked ? [...on, l.code] : on.filter((c) => c !== l.code);
-            e.target.disabled = true;
-            if (!await setLanguages(a, want, note)) e.target.checked = !e.target.checked;
-            draw();
-          } });
-        return h('div', { class: `speaker-lang${isOn ? '' : ' off'}`, 'data-lang': l.code },
-          h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
-          h('div', { class: 'speaker-lang-text' }, h('strong', {}, l.name),
-            h('span', { class: 'when' }, isOn ? v.name : `Off: answered in ${LANG_NAMES[main] || main} instead`)),
-          isOn ? playBtn(v, note) : null,
-          isOn ? h('button', { type: 'button', class: 'btn quiet small voice-change', 'aria-label': `Change ${a.display_name}'s ${l.name} voice`,
-            onclick: () => picker(a, l.code, draw) }, 'Change') : null);
+        return setRow({ title: l.name, short: isOn ? `${v.accent || ''} ${v.who || ''}`.trim() || 'Its voice' : `Off: answered in ${LANG_NAMES[main] || main} instead`,
+          cls: `speaker-lang${isOn ? '' : ' off'}`, attrs: { 'data-lang': l.code },
+          control: valueButton({ value: isOn ? v.name : 'Off', label: `${a.display_name}'s ${l.name} voice`, cls: 'voice-change', onOpen: () => picker(a, l.code, draw) }) });
       });
-      card.replaceChildren(h('div', { class: 'speaker-agent-head' }, h('h2', {}, a.display_name), h('p', { class: 'when speaker-status' }, status)),
-        h('h3', { class: 'label' }, 'Languages'), h('div', { class: 'speaker-langs' }, ...rows),
-        h('button', { type: 'button', class: 'linkish speaker-add', onclick: () => addLanguage(a) }, '+ Add a language'), note);
+      const hnote = h('p', { class: 'when st-hnote speaker-status' }, status);
+      const head = card.querySelector('.st-h');
+      for (const old of card.querySelectorAll('.speaker-status')) old.remove();
+      head.after(hnote);
+      card.list.replaceChildren(...rows, ...(a.shared ? [setRow({ title: 'Shared', short: 'Either of you can change it.', cls: 'speaker-shared' })] : []),
+        openRow({ title: 'More languages', short: 'Those Logos has no voice for yet', cls: 'speaker-add', onOpen: () => addLanguage(a) }));
+      if (!note.isConnected) card.append(note);
     }
     draw();
     return card;
   }
   function serviceLine(d) {
-    if (d.on) return h('p', { class: 'when speaker-service' }, h('span', { class: 'status up', 'aria-hidden': 'true' }), ' Speaker voices on');
+    if (d.on) return group('House speaker', setRow({ title: 'Speaker voices', short: 'On', cls: 'speaker-service' }));
     return emptyState({ icon: 'speaker', heading: d.problem ? 'The speaker voices are not working' : 'The speaker voices are off',
       text: d.problem || 'Home Assistant reads answers in its own voice until they are switched on. What you choose here is kept for then.',
       action: { label: 'How to turn them on', admin: true, ask: 'to switch them on', onclick: (e) => {
@@ -901,24 +967,21 @@ function speaker(body) {
 }
 
 // Sites the agents may reach (E6; its own page since 28 Nov, Greg: "weird to see without paging, as that's
-// going to become a lot over time"). By agent, folded; a search; ten rows each, then "Show more". Edit
-// takes a site away, lifts a Deny early, or adds a site by hand (the server checks it as it checks an answer).
+// going to become a lot over time"). By agent, a group each; a search; ten rows each, then "Show more". 3 Dec (Greg:
+// lists one line each): a site opens its details, where it can be taken away or a Deny lifted early; "Add a site"
+// adds one by hand (the server checks it as it checks an answer).
 const SITES_PAGE = 10;
 function sitesPage(body) {
-  let alive = true, editing = false, data = null, query = '';
+  let alive = true, data = null, query = '';
   const shown = {};                    // agent -> how many rows are unfolded
-  const openAgents = new Set();
   const msg = h('p', { class: 'when', role: 'status' });
   const list = h('div', { class: 'sites-agents' }, loading('rows', 3));
   const search = h('input', { type: 'search', placeholder: 'Search sites', 'aria-label': 'Search sites', autocomplete: 'off',
     oninput: (e) => { query = e.target.value.trim().toLowerCase(); draw(); } });
-  const edit = h('button', { type: 'button', class: 'btn quiet small sites-edit', 'aria-pressed': 'false', onclick: () => {
-    editing = !editing; edit.textContent = editing ? 'Done' : 'Edit'; edit.setAttribute('aria-pressed', String(editing)); draw();
-  } }, 'Edit');
   body.replaceChildren(h('section', { 'aria-label': 'Sites' },
     intro({ title: 'Sites', short: 'What the agents may reach beyond Logos itself.',
       more: 'What the agents may reach beyond Logos itself. An agent asks its people when a site is refused; they choose Allow once, Always allow or Deny.' }),
-    h('div', { class: 'sites-tools' }, h('label', { class: 'set-search' }, icon(ICONS.search), search), edit), list, msg));
+    h('div', { class: 'sites-tools' }, h('label', { class: 'set-search st-search' }, icon(ICONS.search), search)), list, msg));
   const site = (e) => (Number(e.port) === 443 ? e.host : `${e.host}:${e.port}`);
   const until = (e) => new Date(e.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const post = async (path, body2) => {
@@ -928,41 +991,43 @@ function sitesPage(body) {
     if (r && r.ok) load();
     return r && r.ok;
   };
+  const WHAT = { always: 'Always allowed', once: 'Allowed once', deny: 'Denied' };
+  const status = (kind, e) => (kind === 'always' ? `${WHAT[kind]}${e.by ? ` · by ${e.by}` : ''}` : `${WHAT[kind]} · until ${until(e)}`);
+  // One site's details: what is allowed, and Remove (or Lift, for a Deny of your own agent).
+  function details(a, kind, e) {
+    let close = null;
+    const act = kind === 'deny'
+      ? (a.yours ? actionRow({ title: 'Lift the deny', short: 'The agent may ask again.', label: 'Lift', btnAttrs: { 'aria-label': `Lift the deny on ${site(e)} for ${a.display_name}` },
+        onClick: async (ev) => { ev.target.disabled = true; if (await post(`/api/v2/network-sites/${encodeURIComponent(a.name)}/undeny`, { host: e.host, port: e.port })) close(); else ev.target.disabled = false; } }) : null)
+      : actionRow({ title: 'Remove', short: `${a.display_name} asks again next time.`, label: 'Remove', danger: true, btnAttrs: { 'aria-label': `Remove ${site(e)} from ${a.display_name}` },
+        onClick: async (ev) => { ev.target.disabled = true; if (await post(`/api/v2/network-sites/${encodeURIComponent(a.name)}/remove`, { host: e.host, port: e.port })) close(); else ev.target.disabled = false; } });
+    close = sheet({ title: site(e), body: h('div', { class: 'st-details' }, h('p', { class: 'when' }, `${a.display_name} · ${status(kind, e)}`),
+      act ? h('div', { class: 'st-list' }, act) : '') });
+  }
+  function addSite(a) {
+    const input = h('input', { type: 'text', placeholder: 'example.org', 'aria-label': `A site ${a.display_name} may always reach`,
+      autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    const note = h('p', { class: 'when', role: 'status' });
+    let close = null;
+    close = sheet({ title: 'Add a site', body: h('form', { class: 'mail-add site-add st-form', onsubmit: async (e) => {
+      e.preventDefault();
+      const [host, port] = input.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').split(':');
+      if (!host) return;
+      if (await post(`/api/v2/network-sites/${encodeURIComponent(a.name)}/add`, { host, port: Number(port) || 443 })) close(); else note.textContent = msg.textContent;
+    } }, h('p', { class: 'when' }, `${a.display_name} may always reach it.`), h('div', { class: 'row' }, input, h('button', { type: 'submit', class: 'btn quiet small' }, 'Add')), note) });
+    setTimeout(() => input.focus(), 0);
+  }
   function agentBlock(a) {
     const rows = [...a.always.map((e) => ['always', e]), ...a.once.map((e) => ['once', e]), ...a.deny.map((e) => ['deny', e])]
       .filter(([, e]) => !query || site(e).toLowerCase().includes(query));
     const n = shown[a.name] || SITES_PAGE;
-    const WHAT = { always: 'Always allowed', once: 'Allowed once', deny: 'Denied' };
-    const line = ([kind, e]) => h('div', { class: `row-item site-row site-${kind}` },
-      h('span', { class: 'row-main' }, h('span', { class: 'site-name' }, site(e)),
-        h('span', { class: 'when block' }, kind === 'always' ? `${WHAT[kind]}${e.by ? ` · by ${e.by}` : ''}` : `${WHAT[kind]} · until ${until(e)}`)),
-      editing && kind !== 'deny' ? h('button', { type: 'button', class: 'btn small quiet danger', 'aria-label': `Remove ${site(e)} from ${a.display_name}`, onclick: async (ev) => {
-        ev.target.disabled = true;
-        if (!await post(`/api/v2/network-sites/${encodeURIComponent(a.name)}/remove`, { host: e.host, port: e.port })) ev.target.disabled = false;
-      } }, 'Remove') : null,
-      editing && kind === 'deny' && a.yours ? h('button', { type: 'button', class: 'btn small quiet', 'aria-label': `Lift the deny on ${site(e)} for ${a.display_name}`, onclick: async (ev) => {
-        ev.target.disabled = true;
-        if (!await post(`/api/v2/network-sites/${encodeURIComponent(a.name)}/undeny`, { host: e.host, port: e.port })) ev.target.disabled = false;
-      } }, 'Lift') : null);
-    const add = editing && a.yours ? (() => {
-      const input = h('input', { type: 'text', placeholder: 'example.org', 'aria-label': `A site ${a.display_name} may always reach`,
-        autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
-      return h('form', { class: 'mail-add site-add', onsubmit: async (e) => {
-        e.preventDefault();
-        const [host, port] = input.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').split(':');
-        if (host) await post(`/api/v2/network-sites/${encodeURIComponent(a.name)}/add`, { host, port: Number(port) || 443 });
-      } }, input, h('button', { type: 'submit', class: 'btn quiet small' }, 'Add'));
-    })() : null;
     const counts = `${a.always.length + a.once.length} allowed${a.deny.length ? `, ${a.deny.length} denied` : ''}`;
-    const d = h('details', { class: 'colours-more site-agent', 'data-agent': a.name, open: openAgents.has(a.name) || !!query },
-      h('summary', {}, h('span', {}, a.display_name), h('span', { class: 'when' }, counts)),
-      rows.length ? h('div', { class: 'rows' }, rows.slice(0, n).map(line))
-        : h('p', { class: 'none' }, query ? 'No site matches.' : 'Only Logos itself.'),
-      rows.length > n ? h('button', { type: 'button', class: 'btn ghost small sites-more', onclick: () => { shown[a.name] = n + SITES_PAGE * 3; draw(); } },
-        `Show ${Math.min(rows.length - n, SITES_PAGE * 3)} more`) : null,
-      add);
-    d.addEventListener('toggle', () => { if (d.open) openAgents.add(a.name); else openAgents.delete(a.name); });
-    return d;
+    const line = ([kind, e]) => openRow({ title: site(e), short: status(kind, e), cls: `site-row site-${kind}`, onOpen: () => details(a, kind, e) });
+    return group(`${a.display_name} · ${counts}`, { cls: 'site-agent', label: a.display_name, attrs: { 'data-agent': a.name } },
+      ...(rows.length ? rows.slice(0, n).map(line) : [setRow({ title: query ? 'No site matches' : 'Only Logos itself', cls: 'site-none' })]),
+      rows.length > n ? actionRow({ title: `${Math.min(rows.length - n, SITES_PAGE * 3)} more`, short: `${n} of ${rows.length} shown`, label: 'Show',
+        btnCls: 'sites-more', onClick: () => { shown[a.name] = n + SITES_PAGE * 3; draw(); } }) : null,
+      a.yours && !query ? actionRow({ title: 'Add a site', short: `${a.display_name} may always reach it.`, label: 'Add', btnCls: 'site-add-open', onClick: () => addSite(a) }) : null);
   }
   function draw() {
     if (!data) return;
@@ -973,13 +1038,11 @@ function sitesPage(body) {
   async function load() {
     try { data = await getJSON('/api/v2/network'); } catch (e) { list.replaceChildren(h('p', { class: 'none' }, 'The sites could not be loaded just now.')); return; }
     if (!alive) return;
-    if (!openAgents.size && (data.agents || []).length === 1) openAgents.add(data.agents[0].name);
     draw();
   }
   load();
   return () => { alive = false; };
 }
-
 // "7 allowed, 2 denied": the summary on the Sites row (Settings › Agents, and People).
 export async function sitesSummary() {
   const n = await getJSON('/api/v2/network');
@@ -997,25 +1060,50 @@ function yourVoice(body) {
   let alive = true, mode = 'enrol', add = false, rulesOf = null;
   const status = h('p', { class: 'when', role: 'status' });
   const introBox = h('div', {}, loading('rows', 2));
-  const printBox = h('div', { class: 'settings-body-inner voiceprint-now' });
-  const testBox = h('section', { 'aria-label': 'Test it', hidden: true });
-  const speakerBox = h('section', { 'aria-label': 'At the house speaker', hidden: true });
-  const deleteBox = h('section', { 'aria-label': 'Delete your voice print', hidden: true });
-  const peopleBox = h('section', { 'aria-label': 'Everyone\'s voice', hidden: true });
-  const learnBox = h('section', { 'aria-label': 'Help the speaker learn' });
-  const wakeBox = h('section', { 'aria-label': 'Wake words', hidden: true });
+  const printBox = h('div', { class: 'voiceprint-now' });
   const stateNote = h('p', { class: 'when', role: 'status' });
   const testNote = h('p', { class: 'when appearance-note', role: 'status' });
-  const heardList = h('div', { class: 'settings-choices voiceprint-heard' });
+  const heardList = h('div', { class: 'voiceprint-heard' });
   const prompt = h('blockquote', { class: 'voiceprint-prompt' });
   const what = h('p', { class: 'when' });
   const rec = createRecorder({ agent: '', raw: true, maxSeconds: 45, say: (t) => { status.replaceChildren(t || ''); },
     onWords: () => {}, onAudio: (blob) => upload(blob) });
   const label = (t) => { rec.mic.setAttribute('aria-label', t); rec.mic.title = t; };
+  // The recorder (3 Dec: text on demand): what to read and the microphone, shown once Record (or a test) is pressed.
+  const recForm = h('div', { class: 'st-form voiceprint-rec', hidden: true }, what, prompt,
+    h('form', { class: 'voiceprint-form', onsubmit: (e) => e.preventDefault() }, rec.mic, rec.bar));
+  const showRec = () => { recForm.hidden = false; };
+  const recordRow = actionRow({ title: 'Record my voice', short: 'About 25 seconds of reading aloud.', label: 'Record', cls: 'voiceprint-record',
+    onClick: () => { showRec(); rec.mic.focus(); } });
+  // Testing uses the same microphone: the next recording is scored instead of added.
+  const testWith = (m, text) => { mode = m; testNote.textContent = text; showRec(); rec.start(); };
+  const testBox = group('Test it', { label: 'Test it', after: testNote },
+    actionRow({ title: 'Your own voice', short: 'Say anything for five seconds, then tap ■.', label: 'Test', btnAttrs: { 'aria-label': 'Test: me' },
+      onClick: () => testWith('me', 'Listening for you…') }),
+    actionRow({ title: 'Someone else', short: 'Hand it over: they say anything.', label: 'Test', btnAttrs: { 'aria-label': 'Test: someone else' },
+      onClick: () => testWith('other', 'Hand it over: someone else, say anything…') }));
+  const speakerBox = group('At the house speaker', { label: 'At the house speaker', list: heardList },
+    actionRow({ title: 'What it heard', short: 'In the last 30 minutes, newest first.', label: 'Check', btnAttrs: { 'aria-label': 'Check what it heard' },
+      more: 'What the speaker heard in the last 30 minutes, newest first. To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.',
+      onClick: () => heard() }));
+  const checkRow = heardList.firstChild;
+  const peopleBox = group('Everyone\'s voice', { label: 'Everyone\'s voice' });
+  const learnBox = h('section', { 'aria-label': 'Help the speaker learn' });
+  const wakeBox = h('section', { 'aria-label': 'Wake words', hidden: true });
+  const deleteBox = group('Delete', { label: 'Delete your voice print' },
+    actionRow({ title: 'Delete my voice print', label: 'Delete', danger: true, btnAttrs: { 'aria-label': 'Delete my voice print' },
+      keep: 'The house speaker stops recognising you until you record again.',
+      onClick: async () => {
+        if (!await ask({ title: 'Delete your voice print?', text: 'The house speaker will no longer recognise you. You can record it again at any time.', yes: 'Delete', danger: true })) return;
+        const r = await api('/api/v2/voiceprint', { method: 'DELETE' }).catch(() => null);
+        status.textContent = r && r.ok ? 'Your voice print was deleted.' : 'It could not be deleted just now.';
+        if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(checkRow); showPrint({ summary: null }); }
+      } }));
+  testBox.hidden = speakerBox.hidden = deleteBox.hidden = peopleBox.hidden = true;
   body.replaceChildren(
-    h('section', { 'aria-label': 'Your voice' }, introBox, printBox),
-    h('section', { 'aria-label': 'Record' }, heading('Record'), what, prompt,
-      h('form', { class: 'voiceprint-form', onsubmit: (e) => e.preventDefault() }, rec.mic, rec.bar), status),
+    h('section', { 'aria-label': 'Your voice' }, introBox),
+    group('Your voice print', { label: 'Your voice print', list: printBox, after: stateNote }),
+    group('Record', { label: 'Record', after: [recForm, status] }, recordRow),
     testBox, speakerBox, learnBox, peopleBox, wakeBox, deleteBox);
   const learn = voiceLearn(learnBox, wakeBox, { onPrint: (summary) => showPrint({ summary }) });
   const quality = (q) => (q ? `I heard ${Number(q.speech || 0).toFixed(1)} s of speech${q.clipped ? ', too loud' : ''}, ${Number(q.snr || 0) >= 15 ? 'clean' : 'a little noisy'} (${Math.round(q.snr || 0)} dB).` : '');
@@ -1023,8 +1111,9 @@ function yourVoice(body) {
     const s = d.summary;
     testBox.hidden = speakerBox.hidden = deleteBox.hidden = !s;
     if (!s) {
-      printBox.replaceChildren(h('p', { class: 'none' }, 'No voice print yet.'));
+      printBox.replaceChildren(setRow({ title: 'No voice print yet', short: 'Record one below.', cls: 'voiceprint-state' }));
       what.textContent = `Tap the microphone and read all of this aloud (about ${d.seconds || 25} seconds; it stops by itself at 45), then tap ■. A quiet room is best.`;
+      recordRow.querySelector('.st-title').textContent = 'Record my voice';
       add = false; label('Record my voice');
       return;
     }
@@ -1037,34 +1126,36 @@ function yourVoice(body) {
     const speakerNeeds = s.speaker_threshold != null ? ` At the speaker it needs ${Number(s.speaker_threshold).toFixed(2)}.` : '';
     // VO.3 (Greg, 28 Nov): it learns first, from the speaker itself, and only recognises you once it is sure.
     const active = s.state === 'active';
-    const reset = h('button', { type: 'button', class: 'btn quiet', onclick: async () => {
-      if (!await ask({ title: 'Start learning again?', text: 'The speaker stops recognising you until it has tested itself again. What it has learned is kept.', yes: 'Start again' })) return;
-      const r = await api('/api/v2/voiceprint/state', { method: 'POST', body: { state: 'learning' } }).catch(() => null);
-      const got = r ? await r.json().catch(() => ({})) : {};
-      stateNote.textContent = r && r.ok ? 'It is learning your voice again.' : 'That did not work just now.';
-      if (r && r.ok) showPrint({ summary: got.summary });
-    } }, 'Start learning again');
-    // Where it is stays in view (and, while it learns, what that means for privacy); the long words go under ⓘ.
     const pct = Math.round(rules.rate * 100);
+    // The numbers, for whoever wants them: under ⓘ (the side panel on a desktop).
+    const details = h('div', { class: 'voiceprint-details' },
+      h('p', {}, `${s.samples} samples: ${s.samples - s.speaker} from your recording, ${s.speaker} from the speaker (${pr.labelled} when you called your agent, on ${pr.days || 0} day${pr.days === 1 ? '' : 's'}).`
+        + `${pr.held ? ` ${pr.held} did not sound like you and were held back.` : ''}`),
+      active ? '' : h('p', {}, `It switches on with ${rules.samples} recordings from the speaker on ${rules.days} different days, `
+        + `recognising you in ${Math.round(rules.rate * 100)}% of the last ${rules.window}, and never taking anyone else for you.`
+        + `${pr.missing && pr.missing.length ? ` Still needed: ${pr.missing.join('; ')}.` : ''}`),
+      h('p', {}, `${own}${others} It needs ${s.threshold.toFixed(2)} for a recording here${s.tested_others ? ` (raised by ${s.tested_others} other voice${s.tested_others === 1 ? '' : 's'} you let it hear)` : ''}.${speakerNeeds}`));
+    // Where it is stays in view (and, while it learns, what that means for privacy); the long words go under ⓘ.
     printBox.replaceChildren(
       active
         ? setRow({ title: 'Recognising you', cls: 'voiceprint-state', short: pr.window ? `Recognised you ${pr.hits} of the last ${times(pr.window)} at the speaker.` : 'The house speaker knows your voice.',
           more: [`The house speaker knows your voice: ${lastN} at the speaker.`,
-            'Your own agent answers only you there, and Home knows it is you who asked. If it gets worse, it goes back to learning and tells you.'] })
+            'Your own agent answers only you there, and Home knows it is you who asked. If it gets worse, it goes back to learning and tells you.', details] })
         : setRow({ title: 'Learning your voice', cls: 'voiceprint-state', short: `${pr.labelled} recording${pr.labelled === 1 ? '' : 's'} from the speaker; it switches on at ${pct}%.`,
           keep: 'Until it switches on, your agent answers anyone, and nothing private is said out loud.',
           more: [`${pr.labelled} recording${pr.labelled === 1 ? '' : 's'} from the speaker, ${lastN}. It switches on at ${pct}%.`,
             'Just use the speaker as usual: every time you call your own agent by its name it learns a little more, from different distances and days. '
-            + 'Until it switches on, your agent answers anyone who says its name, and nothing private is said out loud. It tells you when it switches on.'] }),
-      h('details', { class: 'voiceprint-details' }, h('summary', {}, 'Details'),
-        h('p', { class: 'when' }, `${s.samples} samples: ${s.samples - s.speaker} from your recording, ${s.speaker} from the speaker (${pr.labelled} when you called your agent, on ${pr.days || 0} day${pr.days === 1 ? '' : 's'}).`
-          + `${pr.held ? ` ${pr.held} did not sound like you and were held back.` : ''}`),
-        active ? '' : h('p', { class: 'when' }, `It switches on with ${rules.samples} recordings from the speaker on ${rules.days} different days, `
-          + `recognising you in ${Math.round(rules.rate * 100)}% of the last ${rules.window}, and never taking anyone else for you.`
-          + `${pr.missing && pr.missing.length ? ` Still needed: ${pr.missing.join('; ')}.` : ''}`),
-        h('p', { class: 'when' }, `${own}${others} It needs ${s.threshold.toFixed(2)} for a recording here${s.tested_others ? ` (raised by ${s.tested_others} other voice${s.tested_others === 1 ? '' : 's'} you let it hear)` : ''}.${speakerNeeds}`)),
-      active || pr.window ? h('div', { class: 'row' }, reset) : '', stateNote);
+            + 'Until it switches on, your agent answers anyone who says its name, and nothing private is said out loud. It tells you when it switches on.', details] }),
+      ...(active || pr.window ? [actionRow({ title: 'Start learning again', short: 'Until it is sure of you again.', label: 'Start again',
+        btnAttrs: { 'aria-label': 'Start learning again' }, onClick: async () => {
+          if (!await ask({ title: 'Start learning again?', text: 'The speaker stops recognising you until it has tested itself again. What it has learned is kept.', yes: 'Start again' })) return;
+          const r = await api('/api/v2/voiceprint/state', { method: 'POST', body: { state: 'learning' } }).catch(() => null);
+          const got = r ? await r.json().catch(() => ({})) : {};
+          stateNote.textContent = r && r.ok ? 'It is learning your voice again.' : 'That did not work just now.';
+          if (r && r.ok) showPrint({ summary: got.summary });
+        } })] : []));
     what.textContent = 'Recording again adds to your voice print: a different room or distance helps.';
+    recordRow.querySelector('.st-title').textContent = 'Record more of my voice';
     add = true; label('Record more of my voice');
   }
   async function load() {
@@ -1080,7 +1171,7 @@ function yourVoice(body) {
         'It is a strong hint, not a lock: a recording of your voice could fool it.'],
       more: ['Logos learns to tell who is speaking at the house speaker from their voice. Once it is sure it is you, Home answers for you ("what\'s on today?" is your day), and your own agent answers only you.',
         'Logos keeps numbers that describe your voice (a voice print), never the recording. Only you can see, change or delete yours. It is a strong hint, not a lock: a recording of your voice could fool it.'] }),
-      ...(d.on ? [] : [h('p', { class: 'none' }, 'Speech to text for the house speaker is not switched on on this Logos yet.')]));
+    ...(d.on ? [] : [h('p', { class: 'none' }, 'Speech to text for the house speaker is not switched on on this Logos yet.')]));
     prompt.textContent = d.prompt || '';
     showPrint(d);
   }
@@ -1104,61 +1195,38 @@ function yourVoice(body) {
       showPrint({ summary: d.summary });
     } catch (e) { out.textContent = 'That did not work. Try again.'; } finally { rec.mic.disabled = false; mode = 'enrol'; }
   }
-  // Testing uses the same microphone: the next recording is scored instead of added.
-  const testWith = (m, text) => { mode = m; testNote.textContent = text; rec.start(); };
-  testBox.replaceChildren(heading('Test it'),
-    h('p', { class: 'when' }, 'Say anything for five seconds or so, then tap ■.'),
-    h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => testWith('me', 'Listening for you…') }, 'Test: me'),
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => testWith('other', 'Hand it over: someone else, say anything…') }, 'Test: someone else')),
-    testNote);
   const clock = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // What the speaker heard: one row each, its time, how it scored, and That was me / Not me.
   async function heard() {
-    heardList.replaceChildren(loading('rows', 1));
+    heardList.replaceChildren(checkRow, loading('rows', 1));
     const d = await getJSON('/api/v2/voiceprint/heard').catch(() => ({ heard: [] }));
     if (!alive) return;
     const rows = d.heard || [];
-    if (!rows.length) { heardList.replaceChildren(h('p', { class: 'none' }, d.problem || 'Nothing heard at the speaker in the last 30 minutes.')); return; }
-    heardList.replaceChildren(...rows.map((r) => {
-      const note = h('span', { class: 'when' });
-      const what = r.added ? 'added to your voice' : r.held ? `held back: ${r.held}` : r.recognised ? 'recognised as you' : 'not recognised';
-      const fix = (claim) => h('button', { type: 'button', class: 'btn quiet', onclick: async (ev) => {
+    if (!rows.length) { heardList.replaceChildren(checkRow, setRow({ title: 'Nothing heard', short: d.problem || 'Nothing at the speaker in the last 30 minutes.', cls: 'voiceprint-heard-none' })); return; }
+    heardList.replaceChildren(checkRow, ...rows.map((r) => {
+      const what2 = r.added ? 'added to your voice' : r.held ? `held back: ${r.held}` : r.recognised ? 'recognised as you' : 'not recognised';
+      const row = setRow({ title: clock(r.at || (Date.now() / 1000 - r.ago)), short: `${Number(r.speech || 0).toFixed(1)} s · scored ${r.score.toFixed(2)} · ${what2}`, cls: 'voiceprint-heard-row' });
+      const fix = (claim) => button(claim ? 'That was me' : 'Not me', async (ev) => {
         ev.target.disabled = true;
         const res = await api(`/api/v2/voiceprint/heard/${r.id}`, { method: claim ? 'POST' : 'DELETE' }).catch(() => null);
         const got = res ? await res.json().catch(() => ({})) : {};
-        note.textContent = res && res.ok ? (claim ? ' Added: it will know you better at the speaker.' : ' Taken out of your voice.') : ` ${got.message || 'That did not work.'}`;
+        row.querySelector('.st-short').textContent = res && res.ok ? (claim ? 'Added: it will know you better at the speaker.' : 'Taken out of your voice.') : (got.message || 'That did not work.');
         if (res && res.ok) showPrint({ summary: got.summary });
-      } }, claim ? 'That was me' : 'Not me');
-      return h('div', { class: 'voice-row voiceprint-heard-row' },
-        h('span', {}, h('strong', {}, clock(r.at || (Date.now() / 1000 - r.ago))), h('span', { class: 'when' },
-          ` · ${Number(r.speech || 0).toFixed(1)} s · scored ${r.score.toFixed(2)} · ${what}`), note),
-        r.added ? fix(false) : fix(true));
+      });
+      row.querySelector('.st-main').append(h('div', { class: 'st-control' }, r.added ? fix(false) : fix(true)));
+      return row;
     }));
   }
-  speakerBox.replaceChildren(heading('At the house speaker'),
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: heard }, 'Check what it heard')), heardList);
-  explain(speakerBox, { short: 'What the speaker heard in the last 30 minutes.',
-    more: 'What the speaker heard in the last 30 minutes, newest first. To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.' });
   async function people() {
     const d = await getJSON('/api/v2/voiceprint/people').catch(() => null);
     if (!alive || !d || !(d.people || []).length) return;
     peopleBox.hidden = false;
-    peopleBox.replaceChildren(heading('Everyone\'s voice'), h('div', { class: 'settings-choices' }, ...d.people.map((p) =>
-      h('div', { class: 'voice-row voiceprint-person' }, h('span', {}, h('strong', {}, p.display_name), h('span', { class: 'when' },
-        ` · ${p.state === 'active' ? 'recognising' : 'learning'} · ${p.labelled} from the speaker · ${p.window ? `${p.hits} of the last ${p.window}` : 'not tested yet'}`))))));
+    peopleBox.list.replaceChildren(...d.people.map((p) => setRow({ title: p.display_name, cls: 'voiceprint-person',
+      short: `${p.state === 'active' ? 'Recognising' : 'Learning'} · ${p.labelled} from the speaker · ${p.window ? `${p.hits} of the last ${p.window}` : 'not tested yet'}` })));
   }
-  deleteBox.replaceChildren(heading('Delete'),
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn danger', onclick: async () => {
-      if (!await ask({ title: 'Delete your voice print?', text: 'The house speaker will no longer recognise you. You can record it again at any time.', yes: 'Delete', danger: true })) return;
-      const r = await api('/api/v2/voiceprint', { method: 'DELETE' }).catch(() => null);
-      status.textContent = r && r.ok ? 'Your voice print was deleted.' : 'It could not be deleted just now.';
-      if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(); showPrint({ summary: null }); }
-    } }, 'Delete my voice print')));
-  explain(deleteBox, { keep: 'The house speaker stops recognising you until you record again.' });
   load();
   return () => { alive = false; rec.destroy(); learn.destroy(); };
 }
-
 // What each row says it is set to now, and whether something there is wrong: {value, problem}. A promise
 // where it has to be asked for. "Not set up yet" is not a problem; broken is (28 Nov).
 function statusOf(id, state) {

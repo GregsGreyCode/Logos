@@ -7,7 +7,7 @@
 // it waits for those to end. Settings › Notifications › Show what's new after updates turns it off.
 import { h, api, getJSON, dialog, loading, emptyState } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { setRow, toggle } from './setting.js';
+import { setRow, toggle, intro, group } from './setting.js';
 
 const CHECK_EVERY = 15 * 60000;          // while the app stays open
 const AT_MOST = 5 * 60000;               // coming back to the screen asks again after this long
@@ -85,15 +85,17 @@ export function start() {
   setInterval(() => check(true), CHECK_EVERY);
 }
 
-// Settings › What's new: the last 30 days, the same words, for everyone.
+// Settings › What's new: the last 30 days, the same words, for everyone. One line at the top (Greg, 3 Dec); the days'
+// changes are content (.st-content), not settings; the switch is a row at the foot, as on every Settings page.
 export function whatsNewPage(body) {
   let alive = true;
-  body.replaceChildren(h('p', { class: 'when' }, 'What changed in Logos, day by day, over the last 30 days.'), loading('rows', 4));
+  const top = () => intro({ title: "What's new", short: 'What changed in Logos over the last 30 days.' });
+  body.replaceChildren(top(), loading('rows', 4));
   getJSON(withZone('/api/v2/whats-new/history')).then((d) => {
     if (!alive) return;
     const groups = (d && d.groups) || [];
-    body.replaceChildren(h('p', { class: 'when' }, 'What changed in Logos, day by day, over the last 30 days.'),
-      groups.length ? h('div', { class: 'wn-body wn-page' }, ...lines(groups, 0))
+    body.replaceChildren(top(),
+      groups.length ? h('div', { class: 'wn-body wn-page st-content' }, ...lines(groups, 0))
         : emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' }),
       showSwitch());
   }).catch(() => {
@@ -102,13 +104,13 @@ export function whatsNewPage(body) {
   return () => { alive = false; };
 }
 
-// Settings › Notifications (and the foot of Settings › What's new): the pop-up after updates, on or off.
-export function showSwitch() {
+// Settings › Notifications (and the foot of Settings › What's new): the pop-up after updates, on or off. A group of
+// its own, under its heading.
+export function showSwitch({ title = 'After updates' } = {}) {
   const note = h('p', { class: 'when appearance-note', role: 'status' });
-  return h('section', { 'aria-label': "What's new", class: 'wn-switch' },
+  return group(title, { label: "What's new", cls: 'wn-switch', after: note },
     setRow({ title: "Show what's new after updates", short: 'Once a day, the first time you open Logos after an update.', labelFor: 'wn-on',
       control: toggle({ id: 'wn-on', label: "Show what's new after updates", checked: getPref('whats_new', 'on') !== 'off',
         onChange: async (on) => { note.textContent = (await setPref('whats_new', on ? 'on' : 'off'))
-          ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; } }) }),
-    note);
+          ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; } }) }));
 }

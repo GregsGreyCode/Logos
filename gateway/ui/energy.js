@@ -3,7 +3,7 @@
 // turn them on; the Calendar screen shows a load bar a week, days kept free striped, and a warning in the form before
 // saving. Nothing is ever blocked: you decide. Everything goes through your own keys (gateway/home.py energy_call).
 import { h, api, getJSON, loading, ask } from './util.js';
-import { setRow } from './setting.js';
+import { setRow, intro, group, actionRow, button, choice, toggle } from './setting.js';
 
 const PATH = '/api/v2/me/energy';
 // The rules, in the order and words people see them; `at` says which side of the number the rule is on.
@@ -15,7 +15,7 @@ export const RULE_WORDS = {
   quiet: { name: 'Quiet weekends', at: 'at least', unit: (n) => `${n} a month` },
   heavy: { name: 'A big event counts as', at: '', unit: (n) => `${n} outings`, hint: 'A wedding, a trip, a long day' },
   recovery: { name: 'Quiet days after a big event', at: '', unit: (n) => `${n} day${n === 1 ? '' : 's'}` },
-  long: { name: 'Long time with friends counts as big', at: '', unit: (n) => `${n} hours or more`, hint: 'Out or at yours: a whole evening' },
+  long: { name: 'Long time with friends counts as big', at: '', unit: (n) => `${n} hours+`, hint: 'Out or at yours: a whole evening' },
 };
 // What kind of plan an event is, as the form offers it (Greg, 2 Dec: it is social energy, and each person says what
 // each kind costs them, in Settings). The event keeps it: X-LOGOS-ENERGY. The older tags are still shown.
@@ -50,25 +50,21 @@ async function save(body) {
   return { ok: true, d };
 }
 
-// A number with − and + (44 px each), its words beside: "3 a week".
-function stepper(id, value, [lo, hi], words, onSet) {
-  let n = value;
-  const out = h('output', { class: 'en-num', id: `${id}-v`, 'aria-live': 'polite' }, words(n));
-  const less = h('button', { type: 'button', class: 'btn quiet en-step', 'aria-label': 'Less' }, '−');
-  const more = h('button', { type: 'button', class: 'btn quiet en-step', 'aria-label': 'More' }, '+');
-  const sync = () => { out.textContent = words(n); less.disabled = n <= lo; more.disabled = n >= hi; };
-  less.addEventListener('click', () => { if (n > lo) { n -= 1; sync(); onSet(n); } });
-  more.addEventListener('click', () => { if (n < hi) { n += 1; sync(); onSet(n); } });
-  sync();
-  return h('span', { class: 'en-stepper', role: 'group', 'aria-label': id }, less, out, more);
-}
+const range = ([lo, hi]) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
-// Settings › Calendar: the energy budget.
+// Settings › Calendar: the energy budget (Greg, 3 Dec: every Settings page one shape). Its one line with More; off, one
+// row with Turn on (two questions first); on, each rule a row whose value is Off or its number, what each kind of plan
+// costs you, the weekly check-in, and Turn off last.
 export function energyPage(body) {
-  let alive = true, data = null;
+  let alive = true, data = null, asking = false;
   const msg = h('p', { class: 'when en-msg', role: 'status' });
   const box = h('div', { class: 'en-page' }, loading('rows', 3));
-  body.replaceChildren(h('section', { 'aria-label': 'Energy budget' }, h('h2', { class: 'label' }, 'Energy budget'), box, msg));
+  body.replaceChildren(h('section', { 'aria-label': 'Energy budget' },
+    intro({ title: 'Energy budget', short: 'The calendar says when plans pile up.',
+      more: ['When the calendar fills up, Logos says so: too many evenings out, too many days in a row, no quiet weekend left. Your agent says it too, and offers another date. Nothing is ever blocked: you decide.',
+        'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you. Time with friends that runs long counts as big, at yours or out.',
+        'Your own calendar counts for you, Household for everyone in it, Other for no one. Events added on a phone count as an outing until you say what they are: the event shows it as a guess.'] }),
+    box, msg));
 
   async function put(payload, done) {
     msg.textContent = 'Saving…';
@@ -76,103 +72,82 @@ export function energyPage(body) {
     if (!alive) return false;
     if (!r.ok) { msg.textContent = r.message; return false; }
     data = r.d; msg.textContent = done || 'Saved.';
+    asking = false;
     draw();
     return true;
   }
 
-  // Off: what it does, and Turn on with two questions first (Greg: "a few questions when switched on").
-  function offCard() {
-    const go = h('button', { type: 'button', class: 'btn en-on' }, 'Turn on');
-    const card = h('div', { class: 'card en-intro' },
-      h('h3', {}, 'A calendar that protects your energy'),
-      h('p', {}, 'When the calendar fills up, Logos says so: too many evenings out, too many days in a row, no quiet weekend left. Your agent says it too, and offers another date.'),
-      h('p', { class: 'when' }, 'Nothing is ever blocked. You decide.'),
-      h('div', { class: 'row' }, go));
-    go.addEventListener('click', () => card.replaceWith(questions()));
-    return card;
+  // Off: one row, and Turn on asks two questions first (Greg: "a few questions when switched on").
+  function offView() {
+    return group('Energy budget', { cls: 'en-intro' },
+      actionRow({ title: 'Energy budget', short: 'Off. Nothing is ever blocked: you decide.', label: 'Turn on', btnCls: 'en-on',
+        onClick: () => { asking = true; draw(); } }));
   }
   function questions() {
     const lim = data.limits || {};
     let week = data.rules.week.n, after = data.rules.recovery.on ? data.rules.recovery.n : 0;
-    const afterOpts = [[0, 'I’m fine the next day'], [1, 'A quiet day after'], [2, 'Two quiet days after']];
-    const radios = h('div', { class: 'en-choice', role: 'radiogroup', 'aria-label': 'After a big day' },
-      afterOpts.map(([v, words]) => h('label', { class: 'en-radio' },
-        h('input', { type: 'radio', name: 'en-after', value: String(v), checked: v === after ? '' : null, onchange: () => { after = v; } }), words)));
-    const start = h('button', { type: 'button', class: 'btn' }, 'Start');
-    const cancel = h('button', { type: 'button', class: 'btn quiet' }, 'Not now');
-    const card = h('div', { class: 'card en-questions' },
-      h('h3', {}, 'Two questions first'),
-      h('div', { class: 'en-q' }, h('p', {}, 'How many evenings or days out a week feel right?'),
-        h('p', { class: 'when' }, 'Anything outside the house counts, a work evening too.'),
-        stepper('en-q-week', week, lim.week || [1, 14], (n) => `${n} a week`, (n) => { week = n; })),
-      h('div', { class: 'en-q' }, h('p', {}, 'After a big day (a wedding, a trip), what do you need?'), radios),
-      h('p', { class: 'when' }, 'You can change everything after, and each rule can be switched off.'),
-      h('div', { class: 'row' }, start, cancel));
-    start.addEventListener('click', () => put({ settings: { on: true, rules: { week: { on: true, n: week },
-      recovery: after ? { on: true, n: after } : { on: false } } } }, 'On. The calendar and your agent keep an eye on it now.'));
-    cancel.addEventListener('click', () => card.replaceWith(offCard()));
-    return card;
+    const start = button('Start', () => put({ settings: { on: true, rules: { week: { on: true, n: week },
+      recovery: after ? { on: true, n: after } : { on: false } } } }, 'On. The calendar and your agent keep an eye on it now.'), { cls: 'en-start' });
+    const cancel = button('Not now', () => { asking = false; draw(); }, { cls: 'en-cancel' });
+    return group('Two questions first', { cls: 'en-questions' },
+      setRow({ title: 'Outings a week', short: 'Evenings or days out that feel right.', cls: 'en-q',
+        more: 'Anything outside the house counts, a work evening too.',
+        control: choice({ name: 'en-q-week', id: 'en-q-week', label: 'Outings a week', value: String(week), onPick: (v) => { week = Number(v); },
+          options: range(lim.week || [1, 14]).map((n) => ({ value: String(n), label: `${n} a week` })) }) }),
+      setRow({ title: 'After a big day', short: 'A wedding, a trip: what you need after.', cls: 'en-q',
+        control: choice({ name: 'en-q-after', id: 'en-q-after', label: 'After a big day', value: String(after), onPick: (v) => { after = Number(v); },
+          options: [[0, 'Fine next day'], [1, 'One quiet day'], [2, 'Two quiet days']].map(([v, label]) => ({ value: String(v), label })) }) }),
+      setRow({ title: 'Turn it on', short: 'You can change everything after.', cls: 'en-q-go', control: h('span', { class: 'en-q-buttons' }, start, cancel) }));
   }
+  // A rule: Off, or its number ("at most 3 a week").
   function ruleRow(k) {
     const r = data.rules[k], w = RULE_WORDS[k], lim = (data.limits || {})[k] || [0, 9];
-    const sw = h('input', { type: 'checkbox', id: `en-${k}`, checked: r.on ? '' : null, 'aria-label': w.name,
-      onchange: (e) => put({ settings: { rules: { [k]: { on: e.target.checked } } } }, `${w.name}: ${e.target.checked ? 'on' : 'off'}.`) });
-    return h('div', { class: `en-rule${r.on ? '' : ' off'}`, 'data-rule': k },
-      h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
-      h('span', { class: 'en-rule-name' }, h('strong', {}, w.name), w.at || w.hint ? h('span', { class: 'when block' }, w.at || w.hint) : ''),
-      r.on ? stepper(`en-${k}-n`, r.n, lim, w.unit, (n) => put({ settings: { rules: { [k]: { n } } } }, `${w.name}: ${w.unit(n)}.`)) : '');
+    return setRow({ title: w.name, short: w.hint || (w.at ? `${w.at.charAt(0).toUpperCase()}${w.at.slice(1)}` : ''), cls: `en-rule${r.on ? '' : ' off'}`,
+      attrs: { 'data-rule': k },
+      control: choice({ name: `en-${k}`, id: `en-${k}`, label: w.name, value: r.on ? String(r.n) : 'off',
+        onPick: (v) => (v === 'off' ? put({ settings: { rules: { [k]: { on: false } } } }, `${w.name}: off.`)
+          : put({ settings: { rules: { [k]: r.on ? { n: Number(v) } : { on: true, n: Number(v) } } } }, `${w.name}: ${w.unit(Number(v))}.`)),
+        options: [{ value: 'off', label: 'Off' }, ...range(lim).map((n) => ({ value: String(n), label: w.unit(n) }))] }) });
   }
   // What each kind of plan costs you (Greg, 2 Dec: everyone has their own).
-  function weightsCard() {
-    const w = data.weights || {};
-    return h('div', { class: 'card en-weights', role: 'group', 'aria-label': 'What each plan costs you' },
-      h('h3', { class: 'field-label' }, 'What each plan costs you'),
-      h('p', { class: 'when' }, 'Your own: someone else in the house may feel these differently.'),
-      TAGS.map(([k, words]) => {
-        const sel = h('select', { id: `en-w-${k}`, 'aria-label': `${words} costs`,
-          onchange: (e) => put({ settings: { weights: { [k]: e.target.value } } }, `${words}: ${e.target.selectedOptions[0].textContent.toLowerCase()}.`) },
-          LEVEL_WORDS.map(([v, lw]) => h('option', { value: v, selected: w[k] === v ? '' : null }, lw)));
-        return h('div', { class: 'en-rule en-weight', 'data-kind': k },
-          h('span', { class: 'en-rule-name' }, h('strong', {}, words), h('span', { class: 'when block' }, KIND_HINTS[k])), sel);
-      }));
+  function weightsGroup() {
+    const wt = data.weights || {};
+    return group('What each plan costs you', { cls: 'en-weights', note: 'Your own: someone else may feel these differently.' },
+      ...TAGS.map(([k, words]) => setRow({ title: words, short: KIND_HINTS[k], cls: 'en-weight', attrs: { 'data-kind': k },
+        control: choice({ name: `en-w-${k}`, id: `en-w-${k}`, label: `${words} costs`, value: wt[k] || 'normal',
+          onPick: (v) => put({ settings: { weights: { [k]: v } } }, `${words}: ${(LEVEL_WORDS.find(([x]) => x === v) || [v, v])[1].toLowerCase()}.`),
+          options: LEVEL_WORDS.map(([value, label]) => ({ value, label })) }) })));
   }
-  function suggestionCard() {
+  function suggestionGroup() {
     const s = data.suggestion;
     if (!s || !s.rules) return '';
     const lines = Object.entries(s.rules).filter(([k]) => RULE_WORDS[k]).map(([k, v]) =>
-      h('li', {}, `${RULE_WORDS[k].name}: ${RULE_WORDS[k].unit(v.n ?? data.rules[k].n)}${v.on === false ? ' (off)' : ''}`));
-    return h('div', { class: 'card en-suggest', role: 'group', 'aria-label': 'Your agent suggests' },
-      h('h3', {}, 'Your agent suggests'),
-      s.why ? h('p', { class: 'when' }, `You said: ${s.why}`) : '', h('ul', {}, lines),
-      h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'btn', onclick: () => put({ suggestion: 'use' }, 'Your new numbers are in.') }, 'Use these'),
-        h('button', { type: 'button', class: 'btn quiet', onclick: () => put({ suggestion: 'dismiss' }, 'Kept as they were.') }, 'No thanks')));
+      `${RULE_WORDS[k].name}: ${RULE_WORDS[k].unit(v.n ?? data.rules[k].n)}${v.on === false ? ' (off)' : ''}`);
+    return group('Your agent suggests', { cls: 'en-suggest' },
+      setRow({ title: lines.join(' · '), short: s.why ? `You said: ${s.why}` : '',
+        control: h('span', { class: 'en-q-buttons' }, button('Use these', () => put({ suggestion: 'use' }, 'Your new numbers are in.')),
+          button('No thanks', () => put({ suggestion: 'dismiss' }, 'Kept as they were.'))) }));
   }
   function onView() {
-    const checkin = h('input', { type: 'checkbox', id: 'en-checkin', role: 'switch', checked: data.checkin ? '' : null, 'aria-label': 'Weekly check-in',
-      onchange: (e) => put({ settings: { checkin: e.target.checked } }, e.target.checked ? 'Your agent asks on Mondays how last week felt.' : 'No Monday question.') });
-    const off = h('button', { type: 'button', class: 'btn quiet en-off' }, 'Turn off');
-    off.addEventListener('click', async () => {
+    const off = async () => {
       if (await ask({ title: 'Turn the energy budget off?', text: 'Your rules are kept for when you turn it on again.', yes: 'Turn off' })) {
         put({ settings: { on: false } }, 'Off. Your rules are kept.');
       }
-    });
-    const reset = h('button', { type: 'button', class: 'linkish small en-reset' }, 'Back to the usual numbers');
-    reset.addEventListener('click', () => put({ settings: { rules: data.defaults.rules, weights: data.defaults.weights } }, 'Back to the usual numbers.'));
+    };
     return [
-      suggestionCard(),
-      h('p', { class: 'when en-lead' }, 'On. The calendar warns before you save, and your agent offers another date. Nothing is blocked.'),
-      h('div', { class: 'card en-rules', role: 'group', 'aria-label': 'Your rules' }, Object.keys(RULE_WORDS).map(ruleRow), reset),
-      weightsCard(),
-      h('div', { class: 'card en-more' },
+      suggestionGroup(),
+      group('Your rules', { cls: 'en-rules' }, ...Object.keys(RULE_WORDS).map(ruleRow)),
+      weightsGroup(),
+      group('More', { cls: 'en-more' },
         setRow({ title: 'Weekly check-in', labelFor: 'en-checkin', short: 'Your agent asks on Mondays how last week felt.',
           more: 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.',
-          control: h('label', { class: 'switch' }, checkin, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) }),
-        h('p', { class: 'when en-rest-moved' }, 'To keep days free: on the Calendar, + then Keep free.')),
-      h('details', { class: 'en-what' }, h('summary', {}, 'What counts'),
-        h('p', {}, 'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you (above). Time with friends that runs long counts as big, at yours or out.'),
-        h('p', {}, 'Your own calendar counts for you, Household for everyone in it, Other for no one. Events added on a phone count as an outing until you say what they are: the event shows it as a guess.')),
-      h('div', { class: 'row' }, off)];
+          control: toggle({ id: 'en-checkin', label: 'Weekly check-in', checked: !!data.checkin,
+            onChange: (on) => put({ settings: { checkin: on } }, on ? 'Your agent asks on Mondays how last week felt.' : 'No Monday question.') }) }),
+        setRow({ title: 'Keep days free', short: 'On the Calendar: + then Keep free.', cls: 'en-rest-moved' }),
+        actionRow({ title: 'Back to the usual numbers', short: 'Every rule and cost as they started.', label: 'Reset', btnCls: 'en-reset',
+          onClick: () => put({ settings: { rules: data.defaults.rules, weights: data.defaults.weights } }, 'Back to the usual numbers.') }),
+        actionRow({ title: 'Turn off', short: 'Your rules are kept.', label: 'Turn off', danger: true, btnCls: 'en-off', onClick: off })),
+    ];
   }
   function draw() {
     if (!alive) return;
@@ -180,7 +155,7 @@ export function energyPage(body) {
       box.replaceChildren(h('p', { class: 'none' }, data && data.error === 'no_calendar' ? 'There is no calendar for you yet.' : 'The energy budget could not be read just now.'));
       return;
     }
-    box.replaceChildren(...(data.on ? onView() : [offCard()]).filter(Boolean));
+    box.replaceChildren(...(data.on ? onView() : [asking ? questions() : offView()]).filter(Boolean));
   }
   energySettings(true).then((d) => { data = d; draw(); });
   return () => { alive = false; };

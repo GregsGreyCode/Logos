@@ -2,27 +2,43 @@
 // and their household agent. An admin makes a new (empty) household, renames one, moves a person to another
 // household or out of all of them, and deletes an empty one. People outside a household see none of its
 // calendars: a move changes that at once (gateway/households_api.py).
-import { h, api, getJSON, loading, emptyState, ask } from './util.js';
+// The same rows as every Settings page (Greg, 3 Dec): a group per household (its name, its agent, its people with the
+// household they are in as a choice, its add-ons as switches, Delete last in red); forms in a sheet.
+import { h, api, getJSON, loading, emptyState, ask, sheet } from './util.js';
+import { setRow, intro, group, actionRow, button, choice, toggle, valueButton } from './setting.js';
 
 const PATH = '/api/v2/households';
 const AGENT_STATE = { running: 'Running', stopped: 'Not running', none: '' };
 
 export function householdsPage(body) {
-  let alive = true, data = null, renaming = null;
+  let alive = true, data = null, close = null;
   const msg = h('p', { class: 'when', role: 'status' });
   const list = h('div', { class: 'hh-list' }, loading('rows', 3));
-  const name = h('input', { id: 'hh-new-name', type: 'text', maxlength: 40, autocomplete: 'off', placeholder: 'For example: The Rivers' });
-  const addForm = h('form', { class: 'settings-form hh-new', 'aria-label': 'New household', onsubmit: async (ev) => {
-    ev.preventDefault();
-    const n = name.value.trim();
-    if (!n) { msg.textContent = 'Give it a name first.'; name.focus(); return; }
-    if (await send(PATH, 'POST', { name: n }, `${n} added. Move people into it below.`)) name.value = '';
-  } },
-  h('label', { for: 'hh-new-name', class: 'field-label' }, 'New household'), name,
-  h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Add household')));
+  const shut = () => { if (close) { const c = close; close = null; c(); } };
+
+  // A name, in a sheet: a new household, or renaming one.
+  function nameSheet({ title, id, value = '', submit, onSave }) {
+    const name = h('input', { id, type: 'text', maxlength: 40, autocomplete: 'off', value, placeholder: 'For example: The Rivers' });
+    const note = h('p', { class: 'when', role: 'status' });
+    const form = h('form', { class: `settings-form st-form${id === 'hh-new-name' ? ' hh-new' : ' hh-rename'}`, 'aria-label': title, onsubmit: async (ev) => {
+      ev.preventDefault();
+      const n = name.value.trim();
+      if (!n) { note.textContent = msg.textContent = 'Give it a name first.'; name.focus(); return; }
+      if (await onSave(n)) shut(); else note.textContent = msg.textContent;
+    } },
+    h('label', { for: id, class: 'field-label' }, 'Name'), name,
+    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, submit),
+      h('button', { type: 'button', class: 'btn quiet', onclick: shut }, 'Cancel')), note);
+    close = sheet({ title, body: form, onClose: () => { close = null; } });
+    setTimeout(() => name.focus(), 0);
+  }
+  const addRow = actionRow({ title: 'New household', short: 'Its own agent, shared calendars and lists.', label: 'Add', btnCls: 'hh-add',
+    onClick: () => nameSheet({ title: 'New household', id: 'hh-new-name', submit: 'Add household',
+      onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added. Move people into it below.`) }) });
   body.replaceChildren(h('section', { 'aria-label': 'Households', class: 'hh-page' },
-    h('p', { class: 'when' }, 'Each household has its own household agent, shared calendars and lists. People outside a household see none of its calendars.'),
-    list, addForm, msg));
+    intro({ title: 'Households', short: 'Who is in which household, and its agent.',
+      more: 'Each household has its own household agent, shared calendars and lists. People outside a household see none of its calendars.' }),
+    list, group('', { label: 'New household' }, addRow), msg));
 
   async function send(path, method, payload, done) {
     msg.textContent = 'Saving…';
@@ -30,26 +46,21 @@ export function householdsPage(body) {
     const out = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) { msg.textContent = out.message || 'That did not save just now.'; return false; }
     data = out;
-    renaming = null;
     msg.textContent = done || 'Saved.';
     draw();
     return true;
   }
 
-  const options = (current) => [
-    ...data.households.map((x) => h('option', { value: x.id, selected: x.id === current || null }, x.name)),
-    h('option', { value: '', selected: !current || null }, 'No household')];
-
   function person(p, current) {
-    const pick = h('select', { class: 'hh-move', 'aria-label': `Household of ${p.display_name}`, onchange: async (ev) => {
-      const to = ev.target.value;
-      const where = to ? data.households.find((x) => x.id === to).name : 'no household';
-      ev.target.disabled = true;
-      if (!await send(`${PATH}/people/${encodeURIComponent(p.username)}`, 'PUT', { household: to },
-        `${p.display_name} moved to ${where}. Their calendars follow in a minute.`)) { ev.target.value = current; ev.target.disabled = false; }
-    } }, options(current));
-    return h('div', { class: 'row-item hh-person', 'data-user': p.username },
-      h('span', { class: 'row-main' }, h('strong', {}, p.display_name), h('span', { class: 'when block' }, `@${p.username}`)), pick);
+    const pick = choice({ name: `hh-move-${p.username}`, label: `Household of ${p.display_name}`, value: current,
+      options: [...data.households.map((x) => ({ value: x.id, label: x.name })), { value: '', label: 'No household', short: 'Sees only their own calendar' }],
+      onPick: async (to) => {
+        const where = to ? data.households.find((x) => x.id === to).name : 'no household';
+        if (!await send(`${PATH}/people/${encodeURIComponent(p.username)}`, 'PUT', { household: to },
+          `${p.display_name} moved to ${where}. Their calendars follow in a minute.`)) pick.setValue(current);
+      } });
+    pick.classList.add('hh-move');
+    return setRow({ title: p.display_name, short: `@${p.username}`, control: pick, cls: 'hh-person', attrs: { 'data-user': p.username } });
   }
 
   async function setUp(x, btn) {
@@ -63,20 +74,52 @@ export function householdsPage(body) {
   }
 
   const STEP = { ok: 'Done', failed: 'Failed', skipped: 'Skipped', running: 'Working…', waiting: 'Waiting' };
-  function agentLine(x) {
-    const parts = [];
-    if (!x.agent && x.agent_state !== 'setting_up') parts.push(h('p', { class: 'when hh-agent' }, 'No household agent yet'));
-    else if (x.agent) parts.push(h('p', { class: 'when hh-agent' }, [x.agent_name, AGENT_STATE[x.agent_state]].filter(Boolean).join(' · ')));
-    if ((x.setup || []).length) {
-      parts.push(h('ul', { class: 'hh-steps', 'aria-label': 'Setting up its agent' }, ...x.setup.map((s) =>
-        h('li', { class: `hh-step ${s.state}` }, h('span', {}, s.label), h('span', { class: 'when' }, [STEP[s.state] || s.state, s.detail].filter(Boolean).join(': '))))));
-    }
-    if (!x.first && (!x.agent || x.agent_state === 'needs_attention') && x.agent_state !== 'setting_up') {
-      const btn = h('button', { type: 'button', class: 'btn quiet hh-setup', onclick: (ev) => setUp(x, ev.currentTarget) },
-        x.agent ? 'Try again' : 'Set up this household’s agent');
-      parts.push(btn);
-    }
-    return parts;
+  function agentRow(x) {
+    const state = !x.agent && x.agent_state !== 'setting_up' ? 'No household agent yet'
+      : x.agent ? [x.agent_name, AGENT_STATE[x.agent_state]].filter(Boolean).join(' · ') : 'Setting up…';
+    const canSetUp = !x.first && (!x.agent || x.agent_state === 'needs_attention') && x.agent_state !== 'setting_up';
+    const steps = (x.setup || []).length ? h('ul', { class: 'hh-steps', 'aria-label': 'Setting up its agent' }, ...x.setup.map((s) =>
+      h('li', { class: `hh-step ${s.state}` }, h('span', {}, s.label), h('span', { class: 'when' }, [STEP[s.state] || s.state, s.detail].filter(Boolean).join(': '))))) : null;
+    return setRow({ title: 'Household agent', short: h('span', { class: 'hh-agent' }, state), cls: 'hh-agent-row',
+      control: canSetUp ? button(x.agent ? 'Try again' : 'Set up', (ev) => setUp(x, ev.currentTarget),
+        { cls: 'hh-setup', attrs: { 'aria-label': x.agent ? 'Try setting up this household’s agent again' : 'Set up this household’s agent' } }) : null,
+      after: steps });
+  }
+
+  // Phase 4: the household's add-ons, each a switch. Home Assistant and the speaker are the first household's alone.
+  const LISTS = { live: 'Lists are in Home Assistant.', prepared: 'Lists are kept by Logos until Home Assistant is on.', off: '' };
+  function addonRows(x) {
+    return (data.addons || []).map((a) => {
+      const blocked = !x.first && a.first_only;
+      const short = blocked ? a.first_only : a.id === 'lists' && x.addons.lists && LISTS[x.lists_mode] ? h('span', { class: 'hh-lists-mode' }, LISTS[x.lists_mode]) : '';
+      const sw = toggle({ id: `hh-${x.id}-${a.id}`, label: `${a.label} for ${x.name}`, checked: !!x.addons[a.id], disabled: !!blocked,
+        onChange: async (on, e) => {
+          e.target.disabled = true;
+          if (!await send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { addons: { [a.id]: on } },
+            `${a.label}: ${on ? 'on' : 'off'} for ${x.name}. Its agents restart to take it in.`)) {
+            e.target.checked = !on; e.target.disabled = false;
+          }
+        } });
+      return setRow({ title: a.label, short, labelFor: `hh-${x.id}-${a.id}`, control: sw, cls: `hh-addon${blocked ? ' off' : ''}`, attrs: { 'data-addon': a.id } });
+    });
+  }
+
+  function card(x) {
+    const rename = valueButton({ value: x.name, label: `Rename ${x.name}`, cls: 'hh-rename-btn',
+      onOpen: () => nameSheet({ title: `Rename ${x.name}`, id: `hh-name-${x.id}`, value: x.name, submit: 'Save',
+        onSave: (n) => send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { name: n }, 'Renamed.') }) });
+    const people = x.members.length ? x.members.map((p) => person(p, x.id)) : [setRow({ title: 'People', short: 'No one yet.', cls: 'hh-empty' })];
+    const canDelete = !x.first && !x.agent && !x.members.length;
+    return group(x.name, { cls: 'hh-card', label: x.name, attrs: { 'data-household': x.id } },
+      setRow({ title: 'Name', control: rename, cls: 'hh-name' }),
+      agentRow(x), ...people, ...addonRows(x),
+      canDelete ? actionRow({ title: 'Delete this household', short: 'It has no one in it and no agent.', label: 'Delete', danger: true,
+        btnAttrs: { 'aria-label': `Delete ${x.name}` },
+        onClick: async () => {
+          if (await ask({ title: `Delete ${x.name}?`, text: 'It has no one in it and no agent.', yes: 'Delete', danger: true })) {
+            send(`${PATH}/${encodeURIComponent(x.id)}`, 'DELETE', undefined, `${x.name} deleted.`);
+          }
+        } }) : null);
   }
 
   let timer = null;
@@ -89,49 +132,6 @@ export function householdsPage(body) {
     }).catch(() => {});
   }
 
-  function card(x) {
-    const title = renaming === x.id
-      ? h('form', { class: 'hh-rename', 'aria-label': `Rename ${x.name}`, onsubmit: (ev) => {
-        ev.preventDefault();
-        send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { name: ev.target.querySelector('input').value }, 'Renamed.');
-      } }, h('input', { type: 'text', value: x.name, maxlength: 40, 'aria-label': 'Name' }),
-      h('button', { type: 'submit', class: 'btn small' }, 'Save'),
-      h('button', { type: 'button', class: 'btn small quiet', onclick: () => { renaming = null; draw(); } }, 'Cancel'))
-      : h('div', { class: 'hh-head' }, h('h2', {}, x.name),
-        h('button', { type: 'button', class: 'btn small quiet', 'aria-label': `Rename ${x.name}`, onclick: () => { renaming = x.id; draw(); } }, 'Rename'),
-        !x.first && !x.agent && !x.members.length ? h('button', { type: 'button', class: 'btn small quiet danger', 'aria-label': `Delete ${x.name}`, onclick: async () => {
-          if (await ask({ title: `Delete ${x.name}?`, text: 'It has no one in it and no agent.', yes: 'Delete', danger: true })) {
-            send(`${PATH}/${encodeURIComponent(x.id)}`, 'DELETE', undefined, `${x.name} deleted.`);
-          }
-        } }, 'Delete') : null);
-    const people = x.members.length ? h('div', { class: 'rows' }, ...x.members.map((p) => person(p, x.id)))
-      : h('p', { class: 'none' }, 'No one yet.');
-    return h('section', { class: 'card hh-card', 'data-household': x.id, 'aria-label': x.name }, title, ...agentLine(x), people, addons(x));
-  }
-
-  // Phase 4: the household's add-ons, each a switch. Home Assistant and the speaker are the first household's alone.
-  const LISTS = { live: 'Lists are in Home Assistant.', prepared: 'Lists are kept by Logos until Home Assistant is on.', off: '' };
-  function addons(x) {
-    const rows = (data.addons || []).map((a) => {
-      const blocked = !x.first && a.first_only;
-      const sw = h('input', { type: 'checkbox', id: `hh-${x.id}-${a.id}`, checked: x.addons[a.id] ? '' : null, disabled: blocked ? '' : null,
-        'aria-label': `${a.label} for ${x.name}`, onchange: async (e) => {
-          e.target.disabled = true;
-          if (!await send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { addons: { [a.id]: e.target.checked } },
-            `${a.label}: ${e.target.checked ? 'on' : 'off'} for ${x.name}. Its agents restart to take it in.`)) {
-            e.target.checked = !e.target.checked; e.target.disabled = false;
-          }
-        } });
-      return h('div', { class: `hh-addon${blocked ? ' off' : ''}`, 'data-addon': a.id },
-        h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
-        h('span', {}, h('strong', {}, a.label), blocked ? h('span', { class: 'when block' }, a.first_only) : ''));
-    });
-    if (!rows.length) return '';
-    return h('div', { class: 'hh-addons', role: 'group', 'aria-label': `Add-ons for ${x.name}` },
-      h('h3', { class: 'field-label' }, 'Add-ons'), ...rows,
-      LISTS[x.lists_mode] ? h('p', { class: 'when hh-lists-mode' }, LISTS[x.lists_mode]) : '');
-  }
-
   function draw() {
     if (!data || !alive) return;
     if (!data.households.length) {
@@ -139,16 +139,14 @@ export function householdsPage(body) {
         text: 'There is no household agent here, so everyone sees everyone’s calendars. Add a household to start.' }));
       return;
     }
-    const outside = data.outside.length ? h('section', { class: 'card hh-card hh-outside', 'aria-label': 'Not in a household' },
-      h('div', { class: 'hh-head' }, h('h2', {}, 'Not in a household')),
-      h('p', { class: 'when' }, 'They see only their own calendar.'),
-      h('div', { class: 'rows' }, ...data.outside.map((p) => person(p, '')))) : '';
+    const outside = data.outside.length ? group('Not in a household', { cls: 'hh-card hh-outside', label: 'Not in a household', note: 'They see only their own calendar.' },
+      ...data.outside.map((p) => person(p, ''))) : '';
     list.replaceChildren(...data.households.map(card), outside);
   }
 
   getJSON(PATH).then((d) => { data = d; draw(); if (d.households.some((x) => x.agent_state === 'setting_up')) refresh(); })
     .catch(() => list.replaceChildren(h('p', { class: 'none' }, 'The households could not be loaded just now.')));
-  return () => { alive = false; clearTimeout(timer); };
+  return () => { alive = false; clearTimeout(timer); shut(); };
 }
 
 // "2 households": the row's value in Settings.

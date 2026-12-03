@@ -46,7 +46,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const row = page.locator('.set-row', { hasText: 'Metrics' });
   ok(await row.count() === 1 && (await row.locator('.set-value').textContent()) === 'Off', `${n}: Settings › Metrics, "Off"`);
   await row.first().click(); await page.waitForTimeout(800);
-  ok(await page.getByRole('button', { name: 'Turn on' }).count() === 1 && /Numbers only/.test(await page.locator('details.colours-more').textContent()), `${n}: off, with what it would share`);
+  ok(await page.getByRole('button', { name: 'Turn on' }).count() === 1 && /Numbers only/.test(await page.locator('.settings-body .st-intro').textContent()), `${n}: off, with what it would share`);
   await page.getByRole('button', { name: 'Turn on' }).click(); await page.waitForTimeout(600);
   ok(await page.locator('.w-token').textContent() === TOKEN, `${n}: on: the token, shown`);
   const cfg = await page.locator('.w-config').textContent();

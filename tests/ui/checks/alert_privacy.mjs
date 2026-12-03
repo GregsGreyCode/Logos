@@ -9,8 +9,9 @@ const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMo
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 const puts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/me/prefs')) puts.push(r.postData()); });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/notifications`); await page.waitForTimeout(2000);
-const sec = page.locator('section[aria-label="What an alert shows"]');
-ok(await sec.isVisible(), 'Phone alerts has "What an alert shows"');
+// 3 Dec: one row in the "This phone" group, not its own section.
+const sec = page.locator('.notify-privacy');
+ok(await sec.isVisible() && /What an alert shows/.test(await sec.innerText()), 'Phone alerts has "What an alert shows"');
 ok(await sec.locator('.st-pick').getAttribute('data-value') === 'who' && /who wrote/.test(await sec.locator('.st-short').innerText()), 'who wrote it, by default, and the lock screen line says so');
 await sec.locator('.st-pick').tap(); await page.waitForTimeout(300);
 await page.locator('.pick-panel .st-option', { hasText: 'Nothing' }).tap(); await page.waitForTimeout(400);

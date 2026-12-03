@@ -37,10 +37,10 @@
 [data-look="pop"] .btn.quiet, [data-look="pop"] .btn.ghost { background: var(--surface); color: var(--ink); }
 [data-look="pop"] .btn.danger { background: var(--surface); color: var(--bad); border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
 /* Boxes: a thick outline and a hard shadow */
-[data-look="pop"] .card, [data-look="pop"] .home-list-card, [data-look="pop"] .hud-cell, [data-look="pop"] .mx-card, [data-look="pop"] .done-group,
+[data-look="pop"] .card, [data-look="pop"] .home-list-card, [data-look="pop"] .hud-cell, [data-look="pop"] .done-group,
 [data-look="pop"] .feed, [data-look="pop"] .home-list, [data-look="pop"] .mx-devices .rows { background: var(--card-bg); border: var(--card-border); border-radius: var(--r-card); box-shadow: var(--card-shadow); }
 [data-look="pop"] .feed { padding: 4px 16px; }
-[data-look="pop"][data-theme="dark"] .card, [data-look="pop"][data-theme="dark"] .home-list-card, [data-look="pop"][data-theme="dark"] .mx-card { border-color: var(--line); }
+[data-look="pop"][data-theme="dark"] .card, [data-look="pop"][data-theme="dark"] .home-list-card { border-color: var(--line); }
 [data-look="pop"] .feed-item, [data-look="pop"] .row-item { border-color: var(--line); }
 /* The menu: chunky pills; the current one filled pink with an outline */
 [data-look="pop"] .nav { background: var(--ground); border-right: 2px solid var(--ink); }

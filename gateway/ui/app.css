@@ -1055,9 +1055,6 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .settings-form input.mono { font-family: var(--font-mono); letter-spacing: 0.04em; }
 .mx-ok { padding: 14px 16px; border-radius: var(--r-card); background: color-mix(in srgb, var(--ok) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); }
-.mx-device { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-.mx-device .row-meta { grid-column: 1; }
-.mx-device .mx-signout { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .row-meta.warn { color: var(--warn-ink); }
 
 /* M2: chat as your Matrix room */
@@ -3018,39 +3015,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
   .home-reset { margin-left: auto; }
 }
 @media (max-width: 1099px) { .grip-layer { display: none; } }
-
-
-/* Settings > Chats & devices (Greg, 23 Nov: "the layout and sign out and disconnect is just so poor"): a card for this device with
-   Disconnect in its own place and said what it does; the devices as a card of rows, each with a proper Sign out button; the
-   clean-up of old devices beside the list's title. Same 24 px between sections on every width. */
-.mx-card, .mx-devices { display: flex; flex-direction: column; gap: 16px; max-width: 720px; }
-.mx-card { padding: 20px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); margin-bottom: 28px; }
-.mx-card-top { display: flex; align-items: center; gap: 14px; }
-.mx-ok-dot { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-weight: 700;
-  background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
-.mx-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.mx-card-text strong { font-size: var(--t-md, 16px); }
-.mx-card-actions { display: flex; align-items: center; gap: 16px; padding-top: 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
-.mx-card-actions .when { flex: 1 1 220px; }
-.mx-disconnect { flex: none; margin: 0; }
-.mx-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.mx-h { margin: 0; font-size: var(--t-md, 16px); font-weight: 600; }
-.mx-devices .rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); overflow: hidden; }
-.mx-devices .mx-device { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; padding: 14px 16px; border: 0; border-top: 1px solid var(--line); }
-.mx-devices .mx-device:first-child { border-top: 0; }
-.mx-devices .mx-device.here { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.mx-devices .mx-device .row-meta { grid-column: 1; }
-.mx-devices .mx-signout { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
-.mx-here { margin-left: 10px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: var(--accent-text); vertical-align: middle; }
-.mx-clean { margin: 0; }
-@media (max-width: 599px) {
-  .mx-card { padding: 16px; margin-bottom: 24px; }
-  .mx-card-actions { flex-direction: column; align-items: stretch; gap: 10px; }
-  .mx-disconnect { width: 100%; }
-  .mx-list-head { align-items: flex-start; flex-direction: column; gap: 10px; }
-  .mx-clean { align-self: stretch; width: 100%; }
-  .mx-card-actions .when { flex: none; }
-}
+/* Settings > Chats & devices: rows of one shape (setting.js, 3 Dec). */
 
 /* ── The Brain, redesigned to match the rest (Greg, 24 Nov) ─────────────────────────────────────────────────────────────────
    Band: the title, the chat's own agent switcher, and the Chat | Brain | Routines pill. The page list: a search field and one
@@ -3329,19 +3294,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .people-add { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
 .people-add form { align-self: stretch; }
 
-/* Speaker: each agent a card; its languages with a switch, the voice, ▶ and Change. */
-.speaker-agents { gap: 14px; }
-.speaker-agent { display: flex; flex-direction: column; gap: 10px; }
-.speaker-agent-head h2 { margin: 0; font-size: 18px; }
-.speaker-agent-head p { margin: 2px 0 0; }
-.speaker-langs { display: flex; flex-direction: column; gap: 6px; }
-.speaker-lang { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 0; border-top: 1px solid var(--line); }
-.speaker-lang:first-child { border-top: 0; }
-.speaker-lang .switch { flex: none; }
-.speaker-lang-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.speaker-lang.off .speaker-lang-text strong { color: var(--muted); }
-.speaker-add { align-self: flex-start; }
-.speaker-service { display: flex; align-items: center; gap: 6px; margin: 0; }
+/* Speaker: each agent a group of rows (setting.js), one a language. */
 .lang-more { display: flex; justify-content: space-between; gap: 10px; }
 /* The voice picker: a sheet on a phone, a dialog on a desktop. */
 .pick-panel { max-height: min(86vh, 760px); overflow: hidden; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }

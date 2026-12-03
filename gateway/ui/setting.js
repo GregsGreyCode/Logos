@@ -90,9 +90,77 @@ export function explain(section, { short = '', keep = [], more = null, title = '
   return section;
 }
 
-// The page's own introduction: what the side panel shows first. Its short line stays on the page.
+// The page's own introduction (Greg, 3 Dec): one line at the top, "More ›" opening the rest in place, on every screen.
+// Lines that must stay (privacy, safety, cost) are kept in view. On a desktop the side panel shows it first too.
 export function intro({ short = '', keep = [], more = null, title = '' }) {
-  return setRow({ short, keep, more, cls: 'st-intro', attrs: { 'data-st-title': title } });     // the title: for the side panel only
+  const row = setRow({ short, keep, cls: 'st-intro', attrs: { 'data-st-title': title } });     // the title: for the side panel only
+  const words = nodes(more);
+  if (!words.length) return row;
+  const moreEl = h('div', { class: 'st-more st-intro-more', id: uid('st-more'), hidden: true, 'data-title': title }, ...words);
+  const btn = h('button', { type: 'button', class: 'st-more-btn', 'aria-expanded': 'false', 'aria-controls': moreEl.id }, 'More ›');
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = moreEl.hidden;
+    moreEl.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'Less' : 'More ›';
+  });
+  (row.querySelector('.st-short') || row.querySelector('.st-head')).append(' ', btn);
+  row.append(moreEl);
+  keepDescribing(row);
+  return row;
+}
+
+// A group of rows under one heading, between hairlines (every page the same: Greg, 3 Dec). The title may be empty;
+// an options object may come first: { label, cls, attrs, note (one short line under the heading, or a line that must
+// stay: privacy, safety), list (a list element of its own, filled later; it gets .st-list), after (status lines) }.
+export function group(title, ...rows) {
+  const first = rows[0];
+  const opts = first && !(first instanceof Node) && !Array.isArray(first) && typeof first === 'object' ? rows.shift() : {};
+  const list = opts.list || h('div', {});
+  list.classList.add('st-list');
+  list.append(...rows.flat().filter(Boolean));
+  const sec = h('section', { class: `st-group${opts.cls ? ` ${opts.cls}` : ''}`, 'aria-label': opts.label || title || null, ...(opts.attrs || {}) },
+    title ? h('h2', { class: 'st-h' }, title) : null, opts.note ? h('p', { class: 'when st-hnote' }, opts.note) : null,
+    list, ...[opts.after || []].flat().filter(Boolean));
+  sec.list = list;
+  return sec;
+}
+
+// A small button on the right of a row, for an action ("Send a test", "Turn off"); danger: red words, last on the page.
+export function button(label, onClick, { danger = false, cls = '', attrs = {} } = {}) {
+  const b = h('button', { type: 'button', class: `btn quiet small st-btn${danger ? ' st-danger' : ''}${cls ? ` ${cls}` : ''}`, ...attrs }, label);
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+export function actionRow({ title, short = '', keep = [], more = null, label, onClick, danger = false, cls = '', attrs = {}, btnCls = '', btnAttrs = {} }) {
+  const b = button(label, onClick, { danger, cls: btnCls, attrs: btnAttrs });
+  const row = setRow({ title, short, keep, more, cls: `st-action${cls ? ` ${cls}` : ''}`, attrs, control: b });
+  row.button = b;
+  return row;
+}
+
+// One line of a list (a skill, a device, a mailbox): its name and a short status, the whole line opening its details
+// (a page: href; or a sheet: onOpen), › on the right. Long words are cut to one line.
+export function openRow({ title, short = '', value = '', href = null, onOpen = null, cls = '', attrs = {}, label = '' }) {
+  const inner = [h('span', { class: 'st-text' }, h('span', { class: 'st-head' }, h('strong', { class: 'st-title st-clip' }, title)),
+    short ? h('span', { class: 'when st-short st-clip' }, short) : null),
+  value ? h('span', { class: 'st-value st-clip' }, value) : null,
+  h('span', { class: 'st-caret', 'aria-hidden': 'true' }, '›')];
+  const a = href ? h('a', { href, class: 'st-main st-open', 'aria-label': label || null }, ...inner)
+    : h('button', { type: 'button', class: 'st-main st-open', 'aria-label': label || null, 'aria-haspopup': 'dialog' }, ...inner);
+  if (onOpen) a.addEventListener('click', (e) => { e.preventDefault(); onOpen(e); });
+  return h('div', { class: `st-row st-link${cls ? ` ${cls}` : ''}`, ...attrs }, a);
+}
+
+// The value with ›, opening a sheet (phone) or a dialog (desktop) with what is set there (two times, a name).
+export function valueButton({ value, label, onOpen, cls = '', disabled = false }) {
+  const shown = h('span', { class: 'st-pick-value' }, value);
+  const btn = h('button', { type: 'button', class: `st-pick st-pick-open${cls ? ` ${cls}` : ''}`, 'aria-haspopup': 'dialog', 'aria-label': `${label}: ${value}`, disabled: disabled ? '' : null },
+    shown, h('span', { class: 'st-pick-caret', 'aria-hidden': 'true' }, '›'));
+  btn.setValue = (v) => { shown.textContent = v; btn.setAttribute('aria-label', `${label}: ${v}`); };
+  btn.addEventListener('click', () => { btn.focus({ preventScroll: true }); onOpen(btn); });
+  return btn;
 }
 
 // The side panel beside a page (desktop), and the page's scope that feeds it. `layout` gets .st-panel-on while the
@@ -159,13 +227,13 @@ export function toggle({ id = uid('st-switch'), label, checked = false, disabled
 
 // A choice of two or more: options [{ value, label, short }]. A desktop: a <select>. A phone: a button with the value,
 // opening a sheet of radios. Either way .setValue(v) changes what it shows, without onPick.
-export function choice({ name, label, options, value, onPick }) {
+export function choice({ name, label, options, value, onPick, id = null, disabled = false }) {
   const find = (v) => options.find((o) => o.value === v) || options[0];
   // An option may bring a small picture (o.pic(): a node), as the corner a message appears in: beside the dropdown for
   // the one chosen, and beside each option in the phone's sheet.
   const pics = options.some((o) => o.pic);
   if (!matchMedia(TOUCH_MEDIA).matches) {
-    const sel = h('select', { class: 'st-select', name, 'aria-label': label, 'data-choice': name },
+    const sel = h('select', { class: 'st-select', name, id, disabled: disabled ? '' : null, 'aria-label': label, 'data-choice': name },
       options.map((o) => h('option', { value: o.value, selected: o.value === value ? '' : null }, o.label)));
     const pic = pics ? h('span', { class: 'st-pic', 'aria-hidden': 'true' }) : null;
     const paintPic = () => { if (pic) pic.replaceChildren(find(sel.value).pic ? find(sel.value).pic() : ''); };
@@ -179,7 +247,7 @@ export function choice({ name, label, options, value, onPick }) {
   }
   let now = value;
   const shown = h('span', { class: 'st-pick-value' });
-  const btn = h('button', { type: 'button', class: 'st-pick', 'aria-haspopup': 'dialog', 'data-choice': name, 'data-value': now },
+  const btn = h('button', { type: 'button', class: 'st-pick', id: id ? `${id}-pick` : null, disabled: disabled ? '' : null, 'aria-haspopup': 'dialog', 'data-choice': name, 'data-value': now },
     shown, h('span', { class: 'st-pick-caret', 'aria-hidden': 'true' }, '›'));
   const paint = () => { shown.textContent = find(now).label; btn.dataset.value = now; btn.setAttribute('aria-label', `${label}: ${find(now).label}`); };
   paint();

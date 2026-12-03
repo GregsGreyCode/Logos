@@ -38,7 +38,7 @@
 [data-look="paper"] .btn.danger { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
 [data-look="paper"] .linkish { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 /* Hairlines, not boxes: cards and rows sit on the page with a rule */
-[data-look="paper"] .card, [data-look="paper"] .home-list-card, [data-look="paper"] .hud-cell, [data-look="paper"] .mx-card, [data-look="paper"] .done-group { background: transparent; border: 0; border-top: 1px solid var(--ink); border-radius: 0; box-shadow: none; }
+[data-look="paper"] .card, [data-look="paper"] .home-list-card, [data-look="paper"] .hud-cell, [data-look="paper"] .done-group { background: transparent; border: 0; border-top: 1px solid var(--ink); border-radius: 0; box-shadow: none; }
 [data-look="paper"] .home-list-card, [data-look="paper"] .mx-devices .rows { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
 [data-look="paper"] .feed { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0; }
 [data-look="paper"] .feed-item, [data-look="paper"] .row-item { border-color: var(--line); }

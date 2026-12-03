@@ -1,6 +1,7 @@
 // Settings › Skills (30 Nov): what each agent taught itself, and the household's shared library. A Skills row in
 // Settings' Agents group with how many are shared; the page lists the library, then each agent's own skills (another
-// person's agent: names only, nothing to open); a skill opens on its own page (phone: back to Skills); Share runs the
+// person's agent: names only, nothing to open), one line each, named in words ("Plant care": 3 Dec); a skill opens on
+// its own page with its id, who made it and when (phone: back to Skills, its name in the top bar); Share runs the
 // check, a blocked one says which rule on which line and opens an editor, a passed one shows the exact text before the
 // last Share; a shared skill can be unshared after a question. Made-up skills. Honours $PORT.
 import { createRequire } from 'module';
@@ -54,10 +55,12 @@ for (const phone of [true, false]) {
   await tap(row); await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/settings/skills'), `${n}: the row opens the Skills page`);
   ok(await page.locator('.skills-library .skill-row').count() === 2, `${n}: the household's library first, one row per shared skill`);
-  ok(/Shared by Greg from Greg's agent.*version 2.*taken by 1 agent/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"]').textContent()), `${n}: who shared it, from which agent, its version and who took it`);
+  ok(/Bin day/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"] .st-title').textContent())
+    && /Shared by Greg/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"]').textContent()), `${n}: a shared skill named in words, and who shared it`);
   const greg = page.locator('.skills-agent[data-agent="greg"]');
-  ok(await greg.locator('a.skill-row').count() === 2 && /Shared/.test(await greg.locator('[data-skill="greg~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
-  ok(/Made .*not used yet/.test(await greg.locator('[data-skill="greg~plant-care"]').textContent()), `${n}: when it was made and whether it was used`);
+  ok(await greg.locator('.skill-row a.st-open').count() === 2 && /Shared/.test(await greg.locator('[data-skill="greg~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
+  ok(/not used yet/.test(await greg.locator('[data-skill="greg~plant-care"]').textContent())
+    && (await greg.locator('[data-skill="greg~plant-care"] .st-title').textContent()) === 'Plant care', `${n}: one line: its name in words, whether it was used`);
   const bere = page.locator('.skills-agent[data-agent="bere"]');
   ok(/names only/.test(await bere.locator('h2').textContent()) && await bere.locator('a').count() === 0 && await bere.locator('.skill-row.locked').count() === 1,
     `${n}: another person's agent: the name and line only, nothing to open`);
@@ -67,15 +70,17 @@ for (const phone of [true, false]) {
   await page.screenshot({ path: `${OUT}/skills-${n}.png`, fullPage: phone });
 
   // One skill: its text and Share.
-  await tap(greg.locator('[data-skill="greg~plant-care"]')); await page.waitForTimeout(1000);
+  await tap(greg.locator('[data-skill="greg~plant-care"] .st-open')); await page.waitForTimeout(1000);
   ok(page.url().endsWith('#/settings/skills/greg~plant-care') || page.url().endsWith('#/settings/skills/greg%7Eplant-care'), `${n}: a skill opens on its own page`);
   ok(/Water the plants/.test(await page.locator('.skill-one').textContent()) && /# Plants/.test(await page.locator('.skill-text').textContent()), `${n}: its text`);
   ok(/1 file \(references\/ferns\.md\): only the text above is shared/.test(await page.locator('.skill-one').textContent()), `${n}: its extra files are named, and not shared`);
-  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings/skills"]').isVisible() && /plant-care/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to Skills; the top bar names the skill`);
+  ok(/plant-care/.test(await page.locator('.skill-one .skill-id').textContent()) && /Made .*not used yet/.test(await page.locator('.skill-one').textContent()),
+    `${n}: its page keeps its id, when it was made and whether it was used`);
+  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings/skills"]').isVisible() && /Plant care/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to Skills; the top bar names the skill`);
   else ok(await page.locator('.skills-back').isVisible(), `${n}: a link back to all skills`);
   if (phone) {
     const b = await page.locator('.skill-share').boundingBox();
-    ok(b && b.height >= 44, `${n}: Share is a 44 px target`);
+    ok(b && b.height >= 36, `${n}: Share is a 36 px target (a small button on its row)`);
   }
   await tap(page.locator('.skill-share')); await page.waitForTimeout(500);
   ok(sent.check.length === 1 && sent.check[0].text === undefined, `${n}: Share checks the skill as the agent has it`);
@@ -103,7 +108,7 @@ for (const phone of [true, false]) {
 
   // A shared skill: its text, Unshare after a question.
   await page.goto(`${BASE}/#/settings/skills/shared~meal-plan-d4e5f6`); await page.waitForTimeout(1200);
-  ok(/Look in the fridge/.test(await page.locator('.skill-text').textContent()) && /Shared by Béré from Béré's agent/.test(await page.locator('.skill-one').textContent()), `${n}: a shared skill opens with who shared it`);
+  ok(/Look in the fridge/.test(await page.locator('.skill-text').textContent()) && /Béré from Béré's agent/.test(await page.locator('.skill-one .skill-by').textContent()) && /version 1/.test(await page.locator('.skill-one').textContent()), `${n}: a shared skill opens with who shared it`);
   await tap(page.locator('.skill-unshare')); await page.waitForTimeout(400);
   ok(/Agents that already took a copy keep theirs/.test(await page.locator('.ask-panel').textContent()), `${n}: Unshare asks first, and says copies stay`);
   await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(800);

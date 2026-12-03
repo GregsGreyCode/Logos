@@ -3,7 +3,10 @@
 // the other agents' skill names, never their text. Share runs the privacy check first: blocked says which rule on
 // which line and lets you edit; passed shows the exact text for a last yes. Agents search the library before
 // writing a skill of their own, and take a copy that is then theirs.
+// One line a skill (Greg, 3 Dec): its name in words ("Birthday management", not "birthday-management") and a short
+// status; the line opens its own page with everything else (its id, who made it, its text) and its actions.
 import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
+import { setRow, intro, group, actionRow, openRow } from './setting.js';
 
 const PATH = '/api/v2/skills';
 const HREF = '#/settings/skills';
@@ -14,16 +17,26 @@ const sub = (s) => encodeURIComponent(s);
 export const skillHref = (agent, name) => `${HREF}/${sub(`${agent}~${name}`)}`;
 const sharedHref = (id) => `${HREF}/${sub(`shared~${id}`)}`;
 
-// "bin-day" from the address's last part: the phone's top bar shows it.
+// "birthday-management" → "Birthday management": a skill's name as people read it (its id stays on its page).
+export function readable(name) {
+  const t = String(name || '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+}
+
+// The skill's name in words, from the address's last part: the phone's top bar shows it.
 export function skillTitle(part) {
-  const [, name] = decodeURIComponent(part || '').split('~');
-  return name || 'Skills';
+  const [kind, name] = decodeURIComponent(part || '').split('~');
+  if (!name) return 'Skills';
+  return readable(kind === 'shared' ? name.replace(/-[0-9a-f]{6}$/, '') : name);
 }
 
 function metaOf(s) {
   return [s.made && `Made ${day(s.made)}`, s.changed && s.changed !== s.made && `changed ${day(s.changed)}`,
     s.used ? `used ${day(s.used)}` : 'not used yet'].filter(Boolean).join(' · ');
 }
+// The row's one line: shared or from the library, and when it was last used.
+const statusOf = (s) => [s.shared_id ? 'Shared' : '', s.library_id ? 'From the library' : '', s.used ? `used ${day(s.used)}` : 'not used yet']
+  .filter(Boolean).join(' · ');
 
 const tags = (s) => [s.shared_id ? h('span', { class: 'chip-tag on' }, 'Shared') : null,
   s.library_id ? h('span', { class: 'chip-tag' }, 'From the library') : null].filter(Boolean);
@@ -36,7 +49,8 @@ export function skillsPage(body, part, wide) {
   if (part && kind) { skillOne(body, kind, rest.join('~'), wide, () => alive); return stop; }
   const list = h('div', { class: 'skills-list' }, loading('rows', 4));
   body.replaceChildren(h('section', { 'aria-label': 'Skills', class: 'skills' },
-    h('p', { class: 'when' }, 'What the agents taught themselves, to do something again the same way. Share one and it goes into the household’s library: every agent looks there before writing a skill of its own.'),
+    intro({ title: 'Skills', short: 'What the agents taught themselves, to do it again.',
+      more: 'What the agents taught themselves, to do something again the same way. Share one and it goes into the household’s library: every agent looks there before writing a skill of its own.' }),
     list));
   getJSON(PATH).then((d) => { if (alive) { last = d; draw(list, d); } })
     .catch(() => list.replaceChildren(h('p', { class: 'none' }, 'The skills could not be loaded just now.')));
@@ -45,36 +59,29 @@ export function skillsPage(body, part, wide) {
 
 function draw(list, d) {
   const lib = d.library || [];
-  const libRows = lib.length ? h('div', { class: 'rows' }, ...lib.map((e) => h('a', { href: sharedHref(e.id), class: 'row-item skill-row', 'data-shared': e.id },
-    h('strong', {}, e.name), e.description ? h('span', { class: 'when block' }, e.description) : null,
-    h('span', { class: 'when block' }, [`Shared by ${e.shared_by_name} from ${e.from_agent_name}`, day(e.shared_at), e.version > 1 && `version ${e.version}`,
-      e.taken.length && `taken by ${e.taken.length} agent${e.taken.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')))))
-    : h('p', { class: 'none' }, 'Nothing shared yet. Open one of your agents’ skills and press Share.');
+  const libRows = lib.length ? lib.map((e) => openRow({ title: readable(e.name), href: sharedHref(e.id), cls: 'skill-row', attrs: { 'data-shared': e.id },
+    short: [`Shared by ${e.shared_by_name}`, day(e.shared_at)].filter(Boolean).join(' · ') }))
+    : [h('p', { class: 'none' }, 'Nothing shared yet. Open one of your agents’ skills and press Share.')];
   const groups = (d.agents || []).map((a) => {
     const mine = (d.skills || []).filter((s) => s.agent === a.name);
-    const head = h('h2', { class: 'label' }, a.display_name, a.yours ? '' : h('span', { class: 'when' }, ' · names only'));
     let rows;
-    if ((d.unreadable || []).includes(a.name)) rows = h('p', { class: 'none' }, `${a.display_name}’s skills could not be read just now.`);
-    else if (!mine.length) rows = h('p', { class: 'none' }, 'No skills of its own yet.');
+    if ((d.unreadable || []).includes(a.name)) rows = [h('p', { class: 'none' }, `${a.display_name}’s skills could not be read just now.`)];
+    else if (!mine.length) rows = [h('p', { class: 'none' }, 'No skills of its own yet.')];
     else {
-      rows = h('div', { class: 'rows' }, ...mine.map((s) => {
-        const inner = [h('span', { class: 'skill-head' }, h('strong', {}, s.name), ...tags(s)),
-          s.description ? h('span', { class: 'when block' }, s.description) : null, h('span', { class: 'when block' }, metaOf(s))];
-        return s.readable ? h('a', { href: skillHref(s.agent, s.name), class: 'row-item skill-row', 'data-skill': `${s.agent}~${s.name}` }, ...inner)
-          : h('div', { class: 'row-item skill-row locked', 'data-skill': `${s.agent}~${s.name}` }, ...inner);
-      }));
+      rows = mine.map((s) => (s.readable
+        ? openRow({ title: readable(s.name), short: statusOf(s), href: skillHref(s.agent, s.name), cls: 'skill-row', attrs: { 'data-skill': `${s.agent}~${s.name}` } })
+        : setRow({ title: readable(s.name), short: statusOf(s), cls: 'skill-row locked', attrs: { 'data-skill': `${s.agent}~${s.name}` } })));
     }
-    return h('section', { class: 'skills-agent', 'data-agent': a.name }, head, rows);
+    return group(`${a.display_name}${a.yours ? '' : ' · names only'}`, { cls: 'skills-agent', label: a.display_name, attrs: { 'data-agent': a.name } }, ...rows);
   });
   if (!groups.length && !lib.length) {
     list.replaceChildren(emptyState({ icon: 'bulb', heading: 'No skills yet', text: 'An agent writes a skill when it works out how to do something it will do again.' }));
     return;
   }
-  list.replaceChildren(h('section', { class: 'skills-library', 'aria-label': 'Shared with the household' },
-    h('h2', { class: 'label' }, 'Shared with the household'), libRows), ...groups);
+  list.replaceChildren(group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
 }
 
-const backLink = (wide) => (wide ? h('a', { href: HREF, class: 'btn quiet small skills-back' }, '‹ All skills') : null);
+const backLink = (wide) => (wide ? h('a', { href: HREF, class: 'st-back skills-back' }, '‹ All skills') : null);
 
 async function listing() {
   if (!last) last = await getJSON(PATH).catch(() => null);
@@ -83,7 +90,7 @@ async function listing() {
 
 // One of your own agents' skills: its text, and Share.
 async function skillOne(body, agent, name, wide, alive) {
-  const box = h('section', { class: 'skill-one', 'aria-label': name }, loading('rows', 3));
+  const box = h('section', { class: 'skill-one', 'aria-label': readable(name) }, loading('rows', 3));
   body.replaceChildren(h('div', { class: 'skill-wrap' }, backLink(wide) || '', box));
   const [d, got] = await Promise.all([listing(), getJSON(`${PATH}/text?agent=${sub(agent)}&name=${sub(name)}`).catch(() => null)]);
   if (!alive()) return;
@@ -91,15 +98,19 @@ async function skillOne(body, agent, name, wide, alive) {
   const s = ((d && d.skills) || []).find((x) => x.agent === agent && x.name === name) || {};
   const who = (((d && d.agents) || []).find((a) => a.name === agent) || {}).display_name || agent;
   const msg = h('p', { class: 'when', role: 'status' });
-  const flow = h('div', { class: 'skill-flow' });
+  const flow = h('div', { class: 'skill-flow st-form' });
   const text = h('pre', { class: 'skill-text' }, got.text);
   const files = got.files.length ? h('p', { class: 'when' }, `It also has ${got.files.length} file${got.files.length === 1 ? '' : 's'} (${got.files.slice(0, 3).join(', ')}${got.files.length > 3 ? '…' : ''}): only the text above is shared.`) : null;
-  const shareBtn = h('button', { type: 'button', class: 'btn skill-share', onclick: () => check(null) }, s.shared_id ? 'Share again' : 'Share');
-  const actions = h('div', { class: 'row' }, shareBtn,
-    s.shared_id ? h('a', { href: sharedHref(s.shared_id), class: 'btn quiet' }, 'In the library') : null);
-  box.replaceChildren(h('h2', { class: 'skill-name' }, name, ...tags(s)),
-    h('p', { class: 'when' }, [who, metaOf(s)].join(' · ')), s.description ? h('p', {}, s.description) : '',
-    text, files || '', actions, flow, msg);
+  const share = actionRow({ title: 'Share', short: 'Into the household’s library, after a privacy check.', label: s.shared_id ? 'Share again' : 'Share',
+    btnCls: 'skill-share', onClick: () => check(null) });
+  const shareBtn = share.button;
+  const actions = group('', { label: 'Share' }, share,
+    s.shared_id ? openRow({ title: 'In the library', short: 'The shared copy', href: sharedHref(s.shared_id), cls: 'skill-in-library' }) : null);
+  box.replaceChildren(h('h2', { class: 'skill-name' }, readable(name), ...tags(s)),
+    group('', { label: 'About this skill' },
+      setRow({ title: 'Agent', short: who }), setRow({ title: 'Id', short: name, cls: 'skill-id' }), setRow({ title: 'History', short: metaOf(s) })),
+    h('div', { class: 'st-content skill-content' }, s.description ? h('p', {}, s.description) : '', text, files || ''),
+    actions, flow, msg);
 
   async function post(path, payload) {
     const r = await api(path, { method: 'POST', body: payload }).catch(() => null);
@@ -167,20 +178,24 @@ function libraryOne(body, id, wide, alive) {
     if (!got) { box.replaceChildren(h('p', { class: 'none' }, 'This skill is not in the library any more.')); return; }
     const e = ((d && d.library) || []).find((x) => x.id === id) || {};
     const msg = h('p', { class: 'when', role: 'status' });
-    box.replaceChildren(h('h2', { class: 'skill-name' }, got.name, h('span', { class: 'chip-tag on' }, 'Shared')),
-      h('p', { class: 'when' }, [`Shared by ${e.shared_by_name || got.shared_by} from ${e.from_agent_name || got.from_agent}`, day(got.shared_at),
-        got.version > 1 && `version ${got.version}`, (e.taken || []).length && `taken by ${e.taken.length}`].filter(Boolean).join(' · ')),
-      got.description ? h('p', {}, got.description) : '',
-      h('pre', { class: 'skill-text' }, got.text),
-      e.may_unshare ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet danger skill-unshare', onclick: async (ev) => {
-        if (!await ask({ title: `Take ${got.name} out of the library?`, text: 'Agents that already took a copy keep theirs.', yes: 'Unshare', danger: true })) return;
-        ev.target.disabled = true;
-        const r = await api(`${PATH}/library/${sub(id)}/unshare`, { method: 'POST', body: {} }).catch(() => null);
-        if (r && r.ok) { last = null; location.hash = HREF; return; }
-        const out = r ? await r.json().catch(() => ({})) : {};
-        msg.textContent = out.message || 'It could not be taken out just now.';
-        ev.target.disabled = false;
-      } }, 'Unshare')) : '',
+    box.replaceChildren(h('h2', { class: 'skill-name' }, readable(got.name), h('span', { class: 'chip-tag on' }, 'Shared')),
+      group('', { label: 'About this skill' },
+        setRow({ title: 'Shared by', short: `${e.shared_by_name || got.shared_by} from ${e.from_agent_name || got.from_agent}`, cls: 'skill-by' }),
+        setRow({ title: 'Id', short: got.name, cls: 'skill-id' }),
+        setRow({ title: 'History', short: [day(got.shared_at), `version ${got.version || 1}`, (e.taken || []).length ? `taken by ${e.taken.length}` : 'not taken yet'].filter(Boolean).join(' · ') })),
+      h('div', { class: 'st-content skill-content' },
+        got.description ? h('p', {}, got.description) : '',
+        h('pre', { class: 'skill-text' }, got.text)),
+      e.may_unshare ? group('', { label: 'Unshare' }, actionRow({ title: 'Unshare', short: 'Agents that took a copy keep theirs.', label: 'Unshare', danger: true,
+        btnCls: 'skill-unshare', onClick: async (ev) => {
+          if (!await ask({ title: `Take ${readable(got.name)} out of the library?`, text: 'Agents that already took a copy keep theirs.', yes: 'Unshare', danger: true })) return;
+          ev.target.disabled = true;
+          const r = await api(`${PATH}/library/${sub(id)}/unshare`, { method: 'POST', body: {} }).catch(() => null);
+          if (r && r.ok) { last = null; location.hash = HREF; return; }
+          const out = r ? await r.json().catch(() => ({})) : {};
+          msg.textContent = out.message || 'It could not be taken out just now.';
+          ev.target.disabled = false;
+        } })) : '',
       msg);
   });
 }

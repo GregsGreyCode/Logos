@@ -1,4 +1,4 @@
-// Greg, 30 Nov: on a desktop the Look page's colours are open already (a phone keeps them folded), and in Sorbet pop the
+// Greg, 30 Nov: the Look page's colours are in view (3 Dec: rows, each opening its swatches), and in Sorbet pop the
 // search boxes look like the look's other boxes: Settings' search is one outlined pill (no box inside it), the Brain's search
 // has the same thick outline and fill as the rest.
 import { createRequire } from 'module';
@@ -12,10 +12,10 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
     const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
     await ctx.route('**/api/v2/me', async (route) => { const res = await route.fetch(); const d = await res.json(); d.look = { look: 'pop', mode }; await route.fulfill({ json: d }); });
     const page = await ctx.newPage();
-    await page.goto(`${BASE}#/settings/look`); await page.waitForTimeout(1800);
-    const det = page.locator('details.colours-more').first();
-    const open = (await det.count()) ? await det.evaluate((e) => e.open) : null;
-    if (mode === 'light') ok(mob ? open !== true : open === true, `${n}: the colours are ${mob ? 'not opened for you' : 'open'} on the Look page`);
+    await page.goto(`${BASE}#/settings/appearance`); await page.waitForTimeout(1800);
+    // 3 Dec (Greg: rows of one shape): the colours are rows like every setting, in view on both, each opening its swatches.
+    const rows = await page.locator('.colours-group .colour-row').count();
+    if (mode === 'light') ok(rows >= 3 && await page.locator('.colours-group').isVisible(), `${n}: the colours are rows in view on the Look page (${rows})`);
     if (!mob) {
       const inner = await page.locator('.set-search input').evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth));
       const outer = await page.locator('.set-search').evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth));

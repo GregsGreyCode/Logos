@@ -115,13 +115,14 @@ for (const role of ['admin', 'user']) {
   await ctx.close();
 }
 
-// Metrics (admin only): off is an empty state with Turn on.
+// Metrics (admin only): off is one row, Off, with Turn on (3 Dec: rows of one shape).
 {
   const page = await browser.newPage(DESK);
   page.on('pageerror', (e) => errs.push(e.message));
   await page.route('**/api/v2/metrics', (r) => r.fulfill({ json: { enabled: false } }));
   await page.goto(`${BASE}/#/settings/metrics`); await page.waitForTimeout(1800);
-  ok(/Metrics are off/.test(await page.locator('.empty-state').textContent()) && await page.locator('.empty-state').getByRole('button', { name: 'Turn on' }).count() === 1, 'Metrics off: an empty state with Turn on');
+  const off = page.locator('.settings-body .st-row', { hasText: 'Metrics' });
+  ok(/Off/.test(await off.first().textContent()) && await off.first().getByRole('button', { name: 'Turn on' }).count() === 1, 'Metrics off: a row saying Off, with Turn on');
   await page.close();
 }
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);

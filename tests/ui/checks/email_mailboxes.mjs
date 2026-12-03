@@ -30,13 +30,13 @@ for (const [label, opts] of sizes) {
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/email`); await page.waitForTimeout(1500);
-  ok(await page.locator('.mail-card').count() === 1 && await page.getByRole('button', { name: '+ Add another mailbox' }).count() === 1,
-    `${label}: one card, and Add another mailbox`);
-  await press(page.getByRole('button', { name: '+ Add another mailbox' })); await page.waitForTimeout(300);
+  ok(await page.locator('.mail-card').count() === 1 && await page.getByRole('button', { name: 'Add another mailbox' }).count() === 1,
+    `${label}: one line, and Add another mailbox`);
+  await press(page.getByRole('button', { name: 'Add another mailbox' })); await page.waitForTimeout(300);
   ok(await page.getByText('Which email is the other mailbox?').count() === 1, `${label}: it asks which kind`);
   await press(page.getByRole('button', { name: 'Back' })); await page.waitForTimeout(400);
   ok(await page.locator('.mail-card').count() === 1, `${label}: Back returns to the mailboxes`);
-  await press(page.getByRole('button', { name: '+ Add another mailbox' })); await page.waitForTimeout(300);
+  await press(page.getByRole('button', { name: 'Add another mailbox' })); await page.waitForTimeout(300);
   await press(page.getByRole('button', { name: 'Gmail' })); await page.waitForTimeout(300);
   await page.fill('#mail-addr', 'greg@gmail.example'); await page.fill('#mail-pw', 'abcd efgh ijkl mnop');
   await press(page.getByRole('button', { name: 'Connect' })); await page.waitForTimeout(700);
@@ -45,23 +45,24 @@ for (const [label, opts] of sizes) {
      && await cards.nth(1).getByText('greg@gmail.example').count() === 1, `${label}: the second mailbox is added, not swapped in`);
   ok((await cards.nth(1).innerText()).includes('Gmail') && (await cards.nth(0).innerText()).includes('Outlook.com'),
     `${label}: Gmail and Outlook side by side`);
-  // private senders belong to one mailbox
-  await press(cards.nth(1).locator('.mail-private summary')); await page.waitForTimeout(200);
-  await cards.nth(1).locator('input[aria-label^="A sender to keep private"]').fill('doctor.example');
-  await press(cards.nth(1).getByRole('button', { name: 'Add' })); await page.waitForTimeout(500);
+  // private senders belong to one mailbox: its details open in a sheet (3 Dec: one line a mailbox)
+  await press(cards.nth(1).locator('.st-open')); await page.waitForTimeout(300);
+  const sh = page.locator('.pick-panel');
+  await sh.locator('input[aria-label^="A sender to keep private"]').fill('doctor.example');
+  await press(sh.getByRole('button', { name: 'Add', exact: true })); await page.waitForTimeout(500);
   const ex = sent.find(([m, p]) => p.endsWith('/exclude'));
   ok(ex && ex[2].box === 'cccc0002' && ex[2].sender === 'doctor.example', `${label}: a private sender is kept for that mailbox only`);
-  ok(await page.locator('.mail-card').nth(1).locator('.mail-chip', { hasText: 'doctor.example' }).count() === 1
-     && await page.locator('.mail-card').nth(0).locator('.mail-chip', { hasText: 'doctor.example' }).count() === 0
-     && await page.locator('.mail-card').nth(1).locator('.mail-private[open]').count() === 1, `${label}: its chip shows on its card, and the fold stays open`);
+  ok(await sh.locator('.mail-chip', { hasText: 'doctor.example' }).count() === 1 && /1 private/.test(await page.locator('.mail-card').nth(1).innerText()), `${label}: it shows in that mailbox's sheet and line, and the sheet stays open`);
+  await press(sh.locator('.pick-close')); await page.waitForTimeout(300);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   ok(wide, `${label}: no sideways scrolling`);
   // (a full-page shot resizes the window, and the desktop layout then draws the page again)
   await page.screenshot({ path: `${process.argv[2]}/mail-two-${label}.png`, fullPage: label === 'phone' });
   // disconnect only one of them
+  await press(page.locator('.mail-card').nth(0).locator('.st-open')); await page.waitForTimeout(300);
   await press(page.getByRole('button', { name: 'Disconnect greg@hotmail.example' })); await page.waitForTimeout(300);
   ok(await page.locator('.ask-layer').getByText('Disconnect greg@hotmail.example?').count() === 1, `${label}: Disconnect names the mailbox`);
-  await press(page.locator('.ask-layer').getByRole('button', { name: 'Disconnect' })); await page.waitForTimeout(600);
+  await press(page.locator('.ask-layer').last().getByRole('button', { name: 'Disconnect', exact: true })); await page.waitForTimeout(600);
   ok(sent.some(([m, p]) => m === 'DELETE' && p.endsWith('?box=aaaa0001')) && await page.locator('.mail-card').count() === 1
      && await page.locator('.mail-card').getByText('greg@gmail.example').count() === 1, `${label}: only that mailbox goes`);
   ok(errs.length === 0, `${label}: no page errors ${errs.join('|')}`);

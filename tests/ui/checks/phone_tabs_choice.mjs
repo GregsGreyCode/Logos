@@ -18,6 +18,9 @@ const panel = () => page.$$eval('#acct-sheet .sheet-row[data-view]', (rs) => rs.
 
 await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1800);
 ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `the bar starts as Home, Agents, Calendar, Lists (${await tabs()})`);
+// One row (3 Dec): the bar's screens now, opening a sheet with the list to tick and order.
+ok(/Home, Agents, Calendar, Lists/.test(await page.locator('.tab-bar-row').textContent()), 'Settings › Home: one row saying what is on the bar');
+await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
 const picks = page.locator('.tab-pick');
 ok(await picks.count() === 11, `every screen can be chosen, People, Models and Claude Advisor for whoever manages Logos (${await picks.count()})`);
 ok(await picks.first().locator('input').isDisabled() && await picks.first().locator('input').isChecked(), 'Home is ticked and stays');
@@ -54,6 +57,7 @@ await page.screenshot({ path: `${process.argv[2]}/phone-tabs-choice-lists.png` }
 
 // Reset
 await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1200);
+await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
 await page.locator('.tab-picks + .row').getByRole('button', { name: 'Reset' }).click(); await page.waitForTimeout(300);
 ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `Reset brings back the usual bar (${await tabs()})`);
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);

@@ -49,14 +49,19 @@ const RESULT = {
   failed: ['Failed', 'bad'],
 };
 
-// One row of a list (as Settings' rows, not a link): an icon, words, a quiet value on the right.
-function line({ glyph = null, mark = null, name, value = '', title = null, cls = '' }) {
-  return h('div', { class: `set-row no-link upd-row${cls ? ` ${cls}` : ''}` },
-    h('span', { class: 'set-icon' }, mark || (glyph ? icon(ICONS[glyph]) : '')),
-    h('span', { class: 'set-name' }, name),
-    value ? h('span', { class: 'set-value', title }, value) : '');
+// One row of a list, as every Settings row (setting.js, Greg 3 Dec): a mark and the words, a quiet value on the right,
+// and (Recent updates) a small button after it. Nothing here is a setting: no switch, no choice.
+function line({ glyph = null, mark = null, name, value = '', title = null, cls = '', control = null }) {
+  const m = mark || (glyph ? icon(ICONS[glyph]) : null);
+  return h('div', { class: `st-row upd-row${cls ? ` ${cls}` : ''}` },
+    h('div', { class: 'st-main' },
+      h('div', { class: 'st-text' }, h('div', { class: 'st-head' }, m ? h('span', { class: 'upd-mark' }, m) : null,
+        h('span', { class: 'st-title set-name' }, name))),
+      value || control ? h('div', { class: 'st-control upd-value' }, value ? h('span', { class: 'st-value set-value', title }, value) : null, control) : null));
 }
-const group = (title, rows, extra = []) => [h('h2', { class: 'set-group-title' }, title), ...rows, ...extra];
+// A group's heading, an optional short line under it, and its rows between hairlines (setting.js's .st-group look).
+const group = (title, rows, extra = [], note = '') => [h('h2', { class: 'st-h' }, title),
+  note ? h('p', { class: 'when st-hnote' }, note) : '', h('div', { class: 'st-list' }, ...rows), ...extra].filter(Boolean);
 const dot = (kind) => h('span', { class: `upd-dot ${kind}`, 'aria-hidden': 'true' });
 
 // "Rebuild the agent image (several minutes)" -> ["Rebuild the agent image", "several minutes"]
@@ -82,13 +87,13 @@ export async function updatesView(root, _args, state, embedded = false) {
     if (last && alive) render(last);
   }).catch(() => {});
 
-  const top = h('section', { class: 'upd-top', 'aria-label': 'Update status' });
+  const top = h('section', { class: 'st-group upd-top', 'aria-label': 'Update status' });
   const note = h('p', { class: 'when upd-note', role: 'status' });
-  const newBox = h('section', { class: 'set-group upd-new', 'aria-label': "What's new" });
-  const restartBox = h('section', { class: 'set-group upd-restart', 'aria-label': 'What will restart' });
-  const stepsBox = h('section', { class: 'set-group upd-steps', 'aria-label': 'Steps' });
-  const lastBox = h('section', { class: 'set-group upd-last', 'aria-label': 'Last update' });
-  const histBox = h('section', { class: 'set-group upd-history', 'aria-label': 'Recent updates' });
+  const newBox = h('section', { class: 'st-group upd-new', 'aria-label': "What's new" });
+  const restartBox = h('section', { class: 'st-group upd-restart', 'aria-label': 'What will restart' });
+  const stepsBox = h('section', { class: 'st-group upd-steps', 'aria-label': 'Steps' });
+  const lastBox = h('section', { class: 'st-group upd-last', 'aria-label': 'Last update' });
+  const histBox = h('section', { class: 'st-group upd-history', 'aria-label': 'Recent updates' });
 
   // The log: one box kept across refreshes, so it stays open and keeps its scroll while an update runs.
   let logOpen = false;
@@ -98,14 +103,15 @@ export async function updatesView(root, _args, state, embedded = false) {
     try { await navigator.clipboard.writeText(pre.textContent); copied.textContent = 'Copied.'; } catch (e) { copied.textContent = 'Could not copy: select the text instead.'; }
     setTimeout(() => { copied.textContent = ''; }, 2500);
   } }, 'Copy');
-  const logBox = h('div', { class: 'upd-log', id: 'upd-log', hidden: true }, pre, h('div', { class: 'upd-log-bar' }, copied, copyBtn));
-  const chev = h('span', { class: 'set-chevron' }, icon(ICONS.chevron));
-  const toggle = h('button', { type: 'button', class: 'set-row upd-log-toggle', 'aria-expanded': 'false', 'aria-controls': 'upd-log',
-    onclick: () => { logOpen = !logOpen; showLog(); } },
-  h('span', { class: 'set-icon' }, icon(ICONS.doc)), h('span', { class: 'set-name' }, 'Show the log'), chev);
+  const logBox = h('div', { class: 'upd-log st-content', id: 'upd-log', hidden: true }, pre, h('div', { class: 'upd-log-bar' }, copied, copyBtn));
+  // The log: a row with a small Show / Hide button; the log itself opens under the rows.
+  const logBtn = h('button', { type: 'button', class: 'btn quiet small st-btn upd-log-toggle', 'aria-expanded': 'false', 'aria-controls': 'upd-log',
+    onclick: () => { logOpen = !logOpen; showLog(); } }, 'Show');
+  const toggle = line({ glyph: 'doc', name: 'Log', control: logBtn, cls: 'upd-log-row' });
   function showLog() {
-    toggle.setAttribute('aria-expanded', String(logOpen));
-    toggle.querySelector('.set-name').textContent = logOpen ? 'Hide the log' : 'Show the log';
+    logBtn.setAttribute('aria-expanded', String(logOpen));
+    logBtn.textContent = logOpen ? 'Hide' : 'Show';
+    logBtn.setAttribute('aria-label', logOpen ? 'Hide the log' : 'Show the log');
     logBox.hidden = !logOpen;
   }
   function setLog(text) {
@@ -116,7 +122,7 @@ export async function updatesView(root, _args, state, embedded = false) {
   }
 
   function button(label, primary, onclick) {
-    return h('button', { type: 'button', class: primary ? 'btn' : 'btn quiet', disabled: busy || null, onclick }, label);
+    return h('button', { type: 'button', class: `btn small st-btn${primary ? '' : ' quiet'}`, disabled: busy || null, onclick }, label);
   }
   const checkAgain = () => button('Check again', false, async () => {
     busy = true; note.textContent = 'Checking…'; if (last) render(last);
@@ -137,14 +143,14 @@ export async function updatesView(root, _args, state, embedded = false) {
   function backControl(opt, sha, label) {
     if (!opt) return ['', ''];
     if (opt.ok) {
-      return [h('button', { type: 'button', class: 'btn quiet small upd-back', disabled: busy || null,
+      return [h('button', { type: 'button', class: 'btn quiet small st-btn upd-back', disabled: busy || null,
         title: `Go back to version ${short(sha)}`, 'aria-label': `${label} (${short(sha)})`,
         onclick: () => confirmBack(sha) }, label), ''];
     }
     const why = opt.reason || "Can't go back past a bigger change.";
     const more = (opt.reasons || []).slice(1);
     const whyLine = h('p', { class: 'when upd-why', hidden: true }, why, ...more.map((m) => h('span', { class: 'upd-why-more' }, m)));
-    const btn = h('button', { type: 'button', class: 'btn quiet small upd-noback', title: [why, ...more].join('\n'),
+    const btn = h('button', { type: 'button', class: 'btn quiet small st-btn upd-noback', title: [why, ...more].join('\n'),
       'aria-expanded': 'false', onclick: () => {
         whyLine.hidden = !whyLine.hidden; btn.setAttribute('aria-expanded', String(!whyLine.hidden));
       } }, h('span', { class: 'upd-lock', 'aria-hidden': 'true' }, icon(ICONS.lock)), h('span', { class: 'upd-noback-text' }, "Can't go back"));
@@ -226,16 +232,23 @@ export async function updatesView(root, _args, state, embedded = false) {
     let backRow = '';
     if (!d.running && (s.state === 'problems' || s.state === 'failed') && s.before && (d.back || {})[s.before]) {
       const [ctrl, why] = backControl(d.back[s.before], s.before, 'Go back to the previous version');
-      backRow = h('div', { class: 'upd-prev' }, h('span', { class: 'when' }, `Before it: ${short(s.before)}`), ctrl, why);
+      backRow = h('div', { class: 'st-row upd-prev' },
+        h('div', { class: 'st-main' }, h('div', { class: 'st-text' }, h('div', { class: 'st-head' }, h('strong', { class: 'st-title' }, 'Previous version')),
+          h('span', { class: 'when st-short' }, `Before it: ${short(s.before)}`)), h('div', { class: 'st-control' }, ctrl)), why);
     }
-    top.className = `upd-top ${kind}`;
+    // The status is a row as every Settings row: its mark and title, one short line, the button on the right.
+    top.className = `st-group upd-top ${kind}`;
     top.replaceChildren(
-      h('div', { class: 'upd-status' },
-        kind === 'busy' ? h('span', { class: 'upd-spin', 'aria-hidden': 'true' }) : dot(kind),
-        h('div', { class: 'upd-status-text' }, h('strong', {}, title), sub ? h('span', { class: 'when' }, sub) : ''),
-        btn || ''),
-      backRow,
-      p && p.refused && !d.running ? h('p', { class: 'notice upd-refused' }, p.refused) : '',
+      h('div', { class: 'st-list' },
+        h('div', { class: 'st-row upd-status' },
+          h('div', { class: 'st-main' },
+            h('div', { class: 'st-text upd-status-text' },
+              h('div', { class: 'st-head' }, kind === 'busy' ? h('span', { class: 'upd-spin', 'aria-hidden': 'true' }) : dot(kind), h('strong', { class: 'st-title' }, title)),
+              sub ? h('span', { class: 'when st-short' }, sub) : ''),
+            btn ? h('div', { class: 'st-control' }, btn) : '')),
+        backRow),
+      // Why this machine cannot update is a warning: it stays in view.
+      p && p.refused && !d.running ? h('p', { class: 'notice upd-refused st-content' }, p.refused) : '',
       note);
   }
 
@@ -255,8 +268,7 @@ export async function updatesView(root, _args, state, embedded = false) {
     if (p.package) r.push(line({ glyph: 'file', name: 'Logos itself is reinstalled', value: 'a minute or so' }));
     for (const a of p.agents || []) r.push(line({ glyph: 'agents', name: names[a] || a, value: 'about a minute without replies' }));
     r.push(line({ glyph: 'gear', name: 'Background services', value: 'only those that changed' }));
-    restartBox.replaceChildren(...group('What will restart', r,
-      [h('p', { class: 'when upd-foot' }, 'Brains, memory and Matrix logins are kept.')]));
+    restartBox.replaceChildren(...group('What will restart', r, [], 'Brains, memory and Matrix logins are kept.'));
   }
 
   function renderSteps(d) {
@@ -292,7 +304,7 @@ export async function updatesView(root, _args, state, embedded = false) {
           value: s.before === s.after ? 'nothing new' : `${short(s.before)} → ${short(s.after)}`, cls: 'upd-span' }));
       }
     }
-    const err = s && s.error && !d.running ? h('p', { class: 'notice upd-error' }, s.error) : '';
+    const err = s && s.error && !d.running ? h('p', { class: 'notice upd-error st-content' }, s.error) : '';
     setLog([s && s.before && s.after && s.before !== s.after ? `Version ${short(s.before)} → ${short(s.after)}` : '', ...(d.output || [])].filter(Boolean).join('\n'));
     if (hasLog) rows.push(toggle);
     lastBox.replaceChildren(...group(d.running ? 'This update' : 'Last update', rows, [err, hasLog ? logBox : ''].filter(Boolean)));
@@ -307,11 +319,11 @@ export async function updatesView(root, _args, state, embedded = false) {
     histBox.replaceChildren(...group('Recent updates', rows.flatMap((x) => {
       const [, kind] = RESULT[x.state] || ['', 'unknown'];
       const at = x.finished || x.started;
-      const row = line({ mark: dot(kind), name: absolute(at), value: [h('span', { class: 'upd-from' }, `${short(x.before)} → `), short(x.after)],
-        title: x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded', cls: 'upd-past' });
       const [ctrl, why] = backControl(back[x.after], x.after, 'Go back');
-      if (ctrl) { row.classList.add('upd-backable'); row.append(ctrl); }
-      return why ? [row, why] : [row];
+      const row = line({ mark: dot(kind), name: absolute(at), value: [h('span', { class: 'upd-from' }, `${short(x.before)} → `), short(x.after)],
+        title: x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded', cls: `upd-past${ctrl ? ' upd-backable' : ''}`, control: ctrl || null });
+      if (why) row.append(why);          // the reason, under the row, on a tap
+      return [row];
     })));
   }
 

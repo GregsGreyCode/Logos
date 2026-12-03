@@ -1,5 +1,7 @@
 // Agent settings (E6): #/agents/<name>/settings on a phone and a desktop. Personality with a preview of
 // what changes and its history, the model, the chat settings, and "Save and restart" with its progress.
+// Since 3 Dec (one shape for every Settings page): groups of rows; the editor opens with Edit, earlier versions in a
+// sheet, the model and window are dropdowns (a desktop) or a value that opens a sheet (a phone), the name a value too.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -17,7 +19,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   ok(await link.isVisible(), `${label}: Routines links to the agent's settings`);
   await link.click(); await page.waitForTimeout(1500);
   ok(page.url().endsWith('#/agents/greg/settings'), `${label}: it opens #/agents/greg/settings`);
-  const heads = await page.$$eval('.settings-card h2', (els) => els.map((e) => e.textContent));
+  const heads = await page.$$eval('.agent-settings .st-group > .st-h', (els) => els.map((e) => e.textContent));
   ok(heads.join('|') === 'Personality|Model|Chat|Apply', `${label}: four sections (${heads})`);
   const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   ok(width <= 0, `${label}: nothing wider than the screen (${width})`);
@@ -28,10 +30,13 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
     ok(items.join('|') === 'Chat|Brain|Files|Routines|Activity|Settings', `phone: the menu has Settings (${items})`);
     await page.locator('.agent-bar .agent-menu > summary').tap();
   }
-  // Personality: the text, a count, a preview of what changes.
+  // Personality: the text (behind Edit), a count, a preview of what changes.
   const soul = page.locator('#soul-text');
+  ok(!(await soul.isVisible()), `${label}: the long text is folded away until Edit`);
+  await page.locator('.soul-row .soul-edit').click(); await page.waitForTimeout(150);
+  ok(await soul.isVisible(), `${label}: Edit opens it under its row`);
   ok((await soul.inputValue()).startsWith('# General'), `${label}: the agent's own soul is in the box`);
-  ok((await page.locator('.chip-tag').first().innerText()) === 'The default', `${label}: it says it is the default`);
+  ok((await page.locator('.soul-row .st-short').innerText()) === 'The default', `${label}: it says it is the default`);
   await soul.fill((await soul.inputValue()) + '\nAnswer in French when spoken to in French.\n');
   ok((await page.locator('.soul-count').innerText()).includes('of 8,000 characters'), `${label}: a character count`);
   ok((await page.locator('.apply-status').innerText()).includes('One change not saved yet'), `${label}: it says a change is waiting`);
@@ -40,20 +45,34 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   ok(added.some((t) => t.includes('Answer in French')), `${label}: the preview shows the added line (${added})`);
   ok(await page.locator('.soul-preview .diff-line.del').count() === 0, `${label}: and nothing removed`);
   // History: compare an earlier version.
-  await page.locator('.soul-history > summary').click();
-  ok((await page.locator('.soul-version').count()) === 2, `${label}: two earlier versions`);
-  await page.locator('.soul-version').first().locator('button', { hasText: 'Compare' }).click(); await page.waitForTimeout(300);
-  ok((await page.locator('.soul-old .diff').count()) === 1, `${label}: an earlier version compares with the text`);
-  // Model and chat settings.
-  const models = await page.locator('#model-pick option').allInnerTexts();
-  ok(models.length === 2 && models[0].includes('(default)') && models[1].includes('not loaded'), `${label}: the models on offer (${models})`);
-  ok((await page.locator('#model-window option').allInnerTexts()).some((t) => t.startsWith('65,536 tokens (default)')), `${label}: the context window, default marked`);
-  ok(await page.locator('#chat-name').inputValue() === "Greg's agent", `${label}: its name`);
+  ok(/2 kept/.test(await page.locator('.soul-history').innerText()), `${label}: Earlier versions says how many`);
+  await page.locator('.soul-history .st-open').click(); await page.waitForTimeout(300);
+  ok((await page.locator('.ask-panel .soul-version').count()) === 2, `${label}: two earlier versions, in a sheet`);
+  await page.locator('.ask-panel .soul-version').first().locator('button', { hasText: 'Compare' }).click(); await page.waitForTimeout(300);
+  ok((await page.locator('.ask-panel .soul-old .diff').count()) === 1, `${label}: an earlier version compares with the text`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  // Model and chat settings: a dropdown on a desktop; on a phone the value, opening a sheet of the choices.
+  const optionsOf = async (id) => {
+    if (label === 'desktop') return page.locator(`#${id} option`).allInnerTexts();
+    await page.locator(`#${id}-pick`).tap(); await page.waitForTimeout(300);
+    const got = await page.locator('.ask-panel .st-option').allInnerTexts();
+    await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+    return got;
+  };
+  const models = await optionsOf('model-pick');
+  ok(models.length === 2 && models[0].includes('(default)'), `${label}: the models on offer (${models})`);
+  ok(label === 'desktop' ? /loaded · sees photos/.test(await page.locator('.model-row .st-short').innerText()) : models[1].includes('not loaded'),
+    `${label}: whether each is loaded, and what it can do`);
+  ok((await optionsOf('model-window')).some((t) => t.startsWith('65,536 tokens (default)')), `${label}: the context window, default marked`);
+  ok(/Greg's agent/.test(await page.locator('.chat-name-open').innerText()), `${label}: its name, as the row's value`);
+  await page.locator('.chat-name-open').click(); await page.waitForTimeout(300);
+  ok(await page.locator('.ask-panel #chat-name').inputValue() === "Greg's agent", `${label}: its name opens to be changed`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
   ok(await page.locator('#chat-echo').count() === 1, `${label}: voice note text on or off`);
   ok(await page.locator('a[href="#/settings/speaker"]').isVisible(), `${label}: its speaker voice links to Settings › House speaker`);
   await page.screenshot({ path: `${process.argv[2]}/agent_settings_${label}.png`, fullPage: true });
   // Save and restart: saves the soul, asks, starts the restart, shows its progress, then that it is back.
-  await page.locator('button', { hasText: 'Save and restart the agent' }).click(); await page.waitForTimeout(400);
+  await page.locator('.apply-go .st-btn', { hasText: 'Save and restart' }).click(); await page.waitForTimeout(400);
   ok(reqs.some((r) => r.startsWith('PUT /api/v2/agents/greg/settings') && r.includes('Answer in French')), `${label}: the soul is saved`);
   ok(await page.locator('.ask-panel').isVisible() && (await page.locator('.ask-panel').innerText()).includes('about a minute'), `${label}: it asks first, saying how long`);
   await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(300);

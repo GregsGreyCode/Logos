@@ -8,9 +8,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 
-// "Restart the agent" asks first ("Restart …?"): a confirm on top of the agent's settings.
+// "Restart" (the agent's Apply group) asks first ("Restart …?"): a confirm on top of the agent's settings.
 async function openAsk(page) {
-  const btn = page.locator('button', { hasText: /^(Save and restart|Restart) the agent$/ });
+  const btn = page.locator('.apply-go .st-btn', { hasText: /^(Save and restart|Restart)$/ });
   await btn.evaluate((el) => { el.dataset.opener = '1'; });
   await btn.click(); await page.waitForTimeout(500);
   return page.locator('.ask-panel');

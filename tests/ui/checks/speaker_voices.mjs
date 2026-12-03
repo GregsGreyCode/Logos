@@ -23,30 +23,37 @@ for (const phone of [true, false]) {
   ok(page.url().endsWith('#/settings/speaker'), `${n}: it opens its own page`);
   if (phone) ok((await page.locator('#screen-name').textContent()) === 'Speaker', `${n}: titled as the row is named`);
   else ok((await page.locator('.set-crumb-page').textContent()) === 'Speaker', `${n}: Settings › Speaker over the page`);
-  ok(/Speaker voices on/.test(await page.locator('.speaker-service').textContent()), `${n}: how the speaker is doing is one small line`);
+  ok(/Speaker voices\s*On/.test(await page.locator('.speaker-service').textContent()), `${n}: how the speaker is doing is one small line`);
 
+  // 3 Dec (rows of one shape): each agent a group, a row a language with its voice and ›, opening the voices.
   const home = page.locator('section[aria-label="Household agent\'s voice"]');
   ok(await home.locator('.speaker-lang').count() === 2, `${n}: Household: English and French, each a line`);
-  ok(await home.locator('.speaker-lang input[type=checkbox]:checked').count() === 2, `${n}: both on`);
+  ok(await home.locator('.speaker-lang.off').count() === 0, `${n}: both on`);
   ok(/Northern English/.test(await home.locator('.speaker-lang[data-lang="en"]').textContent())
     && /Tom/.test(await home.locator('.speaker-lang[data-lang="fr"]').textContent()), `${n}: with the voice for each`);
-  ok(/either of you/.test(await home.textContent()) && /last answered/.test(await home.locator('.speaker-status').textContent()), `${n}: shared, and when it last answered, in its status line`);
+  ok(/either of you/i.test(await home.textContent()) && /last answered/.test(await home.locator('.speaker-status').textContent()), `${n}: shared, and when it last answered, under its name`);
   ok(/Not on the speaker yet/.test(await page.locator('section[aria-label="Greg\'s agent\'s voice"]').textContent()), `${n}: an agent not on the speaker says so`);
   const fits = await page.$$eval('.speaker-lang', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
   ok(fits, `${n}: every line fits the screen`);
   if (phone) await page.screenshot({ path: `${OUT}/speaker-${n}.png`, fullPage: true });
 
-  // ▶ beside the current voice.
-  await tap(home.locator('.speaker-lang[data-lang="en"] .voice-play')); await page.waitForTimeout(700);
-  ok(asked.some((a) => a.startsWith('GET /api/v2/speaker/sample?voice=en_GB-northern_english_male-medium')), `${n}: ▶ plays the current voice`);
-
-  // Languages: French off, then English can no longer be switched off (one stays on).
-  await tap(home.locator('.speaker-lang[data-lang="fr"] .switch')); await page.waitForTimeout(600);
+  // Languages, in a language's sheet: French off, then English can no longer be switched off (one stays on).
+  const langSheet = page.locator('.pick-panel[aria-label="Household agent\'s voice"]');
+  await tap(home.locator('.speaker-lang[data-lang="fr"] .voice-change')); await page.waitForTimeout(400);
+  await tap(langSheet.locator('.speaker-lang-switch .switch')); await page.waitForTimeout(600);
   ok(asked.some((a) => a.startsWith('PUT /api/v2/agents/household/speaker-languages') && a.includes('"off":["fr"]')), `${n}: switching French off saves it`);
+  await tap(langSheet.locator('.pick-close')); await page.waitForTimeout(300);
   ok(/answered in English instead/.test(await home.locator('.speaker-lang[data-lang="fr"]').textContent()), `${n}: and says it is answered in English instead`);
-  ok(await home.locator('.speaker-lang[data-lang="en"] input').isDisabled(), `${n}: the last language on cannot be switched off`);
-  await tap(home.locator('.speaker-lang[data-lang="fr"] .switch')); await page.waitForTimeout(600);
+  await tap(home.locator('.speaker-lang[data-lang="en"] .voice-change')); await page.waitForTimeout(400);
+  ok(await langSheet.locator('.speaker-lang-switch input').isDisabled(), `${n}: the last language on cannot be switched off`);
+  // ▶ beside the current voice, in the list.
+  await tap(langSheet.locator('.pick-group[data-lang="en"] .voice-row', { hasText: 'Northern English' }).locator('.voice-play')); await page.waitForTimeout(700);
+  ok(asked.some((a) => a.startsWith('GET /api/v2/speaker/sample?voice=en_GB-northern_english_male-medium')), `${n}: ▶ plays the current voice`);
+  await tap(langSheet.locator('.pick-close')); await page.waitForTimeout(300);
+  await tap(home.locator('.speaker-lang[data-lang="fr"] .voice-change')); await page.waitForTimeout(400);
+  await tap(langSheet.locator('.speaker-lang-switch .switch')); await page.waitForTimeout(600);
   ok(asked.some((a) => a.includes('speaker-languages') && a.includes('"off":[]')), `${n}: and back on`);
+  await tap(langSheet.locator('.pick-close')); await page.waitForTimeout(300);
 
   // Add a language: only what Logos can speak; the rest says what it needs.
   await tap(home.locator('.speaker-add')); await page.waitForTimeout(300);

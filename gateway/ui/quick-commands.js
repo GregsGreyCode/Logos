@@ -1,8 +1,9 @@
 // Settings › Quick commands (Greg, 1 Dec): light commands Logos does at once, without the agent
 // (gateway/fast_home_api.py). The switch for the household, the last few it did (Undo while it still can),
 // and the phrases it learnt from the agent (Remove). Anyone in the household sees and changes them.
+// The same rows as every Settings page (Greg, 3 Dec): one line each, a small button on the right.
 import { h, api, getJSON, when, loading, emptyState } from './util.js';
-import { setRow, explain } from './setting.js';
+import { setRow, group, button } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
 const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', blocked: 'Undone twice' };
@@ -17,15 +18,15 @@ export function quickCommandsPage(body) {
   } });
   const recent = h('div', { class: 'rows qc-recent' }, loading('rows', 2));
   const phrases = h('div', { class: 'rows qc-phrases' }, loading('rows', 2));
-  body.replaceChildren(h('section', { 'aria-label': 'Quick commands' },
-    setRow({ title: 'Quick commands', labelFor: 'qc-on', cls: 'qc-switch', short: 'Simple light commands done at once, without the agent.',
-      more: ['Simple light commands (“kitchen lights off”, “dim the lounge”, “is the hall light on?”) are done at once, at the speaker and in the chat, without waiting for the agent. Say “undo” or “no, the lounge” within two minutes to put one right.',
-        h('p', { id: 'qc-on-help' }, 'Off: the agent works out every request itself, a little slower.')],
-      control: h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) }),
-    h('h3', { class: 'label' }, 'Last quick commands'), recent,
-    explain(h('div', {}, h('h3', { class: 'label' }, 'Learnt phrases'), phrases), { short: 'Done at once next time. Remove one to let the agent decide.',
-      more: 'Words the agent turned into a light command, done at once next time. Remove one to let the agent work it out again.' }),
-    msg));
+  body.replaceChildren(
+    group('', { label: 'Quick commands' },
+      setRow({ title: 'Quick commands', labelFor: 'qc-on', cls: 'qc-switch', short: 'Simple light commands done at once, without the agent.',
+        more: ['Simple light commands (“kitchen lights off”, “dim the lounge”, “is the hall light on?”) are done at once, at the speaker and in the chat, without waiting for the agent. Say “undo” or “no, the lounge” within two minutes to put one right.',
+          h('p', { id: 'qc-on-help' }, 'Off: the agent works out every request itself, a little slower.')],
+        control: h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) })),
+    group('Last quick commands', { list: recent }),
+    group('Learnt phrases', { list: phrases, note: 'Done at once next time. Remove one to let the agent decide.' }),
+    msg);
 
   async function send(method, path, payload, done) {
     msg.textContent = 'Saving…';
@@ -39,23 +40,20 @@ export function quickCommandsPage(body) {
 
   function recentRow(a) {
     const said = [when(a.at), a.who, a.undone ? 'undone' : ''].filter(Boolean).join(' · ');
-    return h('div', { class: 'row-item qc-row', 'data-id': a.id },
-      h('span', { class: 'row-main' }, h('strong', {}, a.does),
-        h('span', { class: 'when block' }, `“${a.phrase}” · ${said}`)),
-      a.can_undo ? h('button', { type: 'button', class: 'btn small quiet', 'aria-label': `Undo ${a.does}`, onclick: async (e) => {
+    return setRow({ title: a.does, short: `“${a.phrase}” · ${said}`, cls: 'qc-row', attrs: { 'data-id': a.id },
+      control: a.can_undo ? button('Undo', async (e) => {
         e.target.disabled = true;
         if (!await send('POST', `${PATH}/undo`, { id: a.id }, 'Put back.')) e.target.disabled = false;
-      } }, 'Undo') : null);
+      }, { attrs: { 'aria-label': `Undo ${a.does}` } }) : null });
   }
 
   function phraseRow(p) {
-    return h('div', { class: 'row-item qc-row', 'data-key': p.key },
-      h('span', { class: 'row-main' }, h('strong', {}, `“${p.phrase}”`),
-        h('span', { class: 'when block' }, [p.does, SOURCE[p.source] || '', p.uses ? `used ${p.uses} time${p.uses === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))),
-      h('button', { type: 'button', class: 'btn small quiet danger', 'aria-label': `Remove ${p.phrase}`, onclick: async (e) => {
+    return setRow({ title: `“${p.phrase}”`, short: [p.does, SOURCE[p.source] || '', p.uses ? `used ${p.uses} time${p.uses === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '),
+      cls: 'qc-row', attrs: { 'data-key': p.key },
+      control: button('Remove', async (e) => {
         e.target.disabled = true;
         if (!await send('POST', `${PATH}/forget`, { key: p.key }, 'Removed.')) e.target.disabled = false;
-      } }, 'Remove'));
+      }, { danger: true, attrs: { 'aria-label': `Remove ${p.phrase}` } }) });
   }
 
   function draw() {

@@ -78,10 +78,15 @@ await reloadRow.locator('.st-pick').tap(); await page.waitForTimeout(300);
 await page.locator('.pick-panel .st-option:has(input[value="auto"])').tap(); await page.waitForTimeout(400);
 ok(puts.some((p) => JSON.stringify(p) === '{"update_reload":"auto"}'), 'When Logos has been updated: Reload by itself, saved');
 const pause = page.locator('section[aria-label="Pause phone alerts"]');
-await pause.locator('button', { hasText: 'For 1 hour' }).tap(); await page.waitForTimeout(400);
+// One row (3 Dec: no pills): Off / For 1 hour / Until tomorrow morning, in a sheet on a phone.
+await pause.locator('.notify-pause .st-pick').tap(); await page.waitForTimeout(300);
+await page.locator('.pick-panel .st-option:has(input[value="hour"])').tap(); await page.waitForTimeout(400);
 const until = puts.find((p) => 'notify_mute_until' in p);
 ok(until && Math.abs(until.notify_mute_until - (Date.now() / 1000 + 3600)) < 60, 'Pause for 1 hour saves when it ends');
-ok((await pause.innerText()).includes('Paused until') && await pause.locator('button', { hasText: 'Resume now' }).isVisible(), 'and says so, with Resume');
+await pause.locator('.notify-pause .st-pick').tap(); await page.waitForTimeout(300);
+ok((await pause.innerText()).includes('Paused until') && await page.locator('.pick-panel .st-option', { hasText: 'Resume now' }).isVisible(), 'and says so, with Resume');
+await page.locator('.pick-panel .st-option:has(input[value="off"])').tap(); await page.waitForTimeout(400);
+ok(puts.at(-1).notify_mute_until === 0 && !(await pause.innerText()).includes('Paused until'), 'Resume now: alerts again');
 const fits = await page.$$eval('.notify-kind', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5));
 ok(fits, 'every row fits a phone');
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');

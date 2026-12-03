@@ -50,6 +50,8 @@ async function open(hash, mob = true, admin = false) {
 }
 
 async function record(page, seconds = 1.6) {
+  // The recorder shows once Record is pressed (3 Dec: text on demand).
+  if (await page.locator('.voiceprint-rec').isHidden()) { await page.locator('.voiceprint-record .st-btn').click(); await page.waitForTimeout(200); }
   await page.locator('.voiceprint-form .mic-btn').click(); await page.waitForTimeout(seconds * 1000);
   await page.locator('.voiceprint-form .rec-done').click(); await page.waitForTimeout(900);
 }
@@ -76,19 +78,18 @@ const now = await page.locator('.voiceprint-now').textContent();
 ok(/Learning your voice/.test(now) && /23 recordings from the speaker/.test(now) && /19 of the last 20 times/.test(now) && /switches on at 99%/.test(now),
   `it says in plain words that it is still learning, and how far along (${now})`);
 ok(/nothing private is said out loud/.test(now), 'and what that means meanwhile');
-await page.locator('.voiceprint-details summary').click(); await page.waitForTimeout(200);
 const det = await page.locator('.voiceprint-details').textContent();
 ok(/0\.81 to 0\.93/.test(det) && /120 other voices/.test(det) && /0\.56/.test(det) && /0\.52/.test(det) && /on 3 different days/.test(det) && /27 more commands/.test(det),
-  `the numbers are under Details (${det})`);
+  `the numbers are under the state's ⓘ (${det})`);
 ok(/10\.4 s of speech, clean/.test(await page.locator('.settings-body').textContent()), 'and the recording\'s');
 ok(await page.locator('section[aria-label="Test it"]').isVisible(), 'now it can be tested');
 await page.screenshot({ path: `${OUT}/your-voice-phone.png`, fullPage: true });
 
 // Test: me, then someone else.
-await page.locator('button', { hasText: 'Test: me' }).click(); await page.waitForTimeout(1600);
+await page.getByRole('button', { name: 'Test: me', exact: true }).click(); await page.waitForTimeout(1600);
 await page.locator('.voiceprint-form .rec-done').click(); await page.waitForTimeout(900);
 ok(st.posts.at(-1).step === 'me' && /You scored 0\.82 \(needs 0\.56\): recognised/.test(await page.locator('section[aria-label="Test it"]').textContent()), 'Test: me says it recognised you');
-await page.locator('button', { hasText: 'Test: someone else' }).click(); await page.waitForTimeout(1600);
+await page.getByRole('button', { name: 'Test: someone else', exact: true }).click(); await page.waitForTimeout(1600);
 await page.locator('.voiceprint-form .rec-done').click(); await page.waitForTimeout(900);
 ok(st.posts.at(-1).step === 'other' && /refused, as it should be/.test(await page.locator('section[aria-label="Test it"]').textContent()), 'Test: someone else says they were refused');
 ok(/raised by 1 other voice/.test(await page.locator('.voiceprint-details').textContent()), 'and the print says it has heard someone else');
@@ -97,7 +98,7 @@ await record(page);
 ok(st.posts.at(-1).step === 'enrol' && st.posts.at(-1).add === '1', 'recording again adds to the voice print');
 
 // At the speaker.
-await page.locator('button', { hasText: 'Check what it heard' }).click(); await page.waitForTimeout(700);
+await page.getByRole('button', { name: 'Check what it heard', exact: true }).click(); await page.waitForTimeout(700);
 const heard = page.locator('.voiceprint-heard-row');
 const first = await heard.first().textContent();
 ok(await heard.count() === 2 && /held back: did not sound like you/.test(first) && /2\.2 s/.test(first) && /\d\d:\d\d/.test(first), `what the speaker heard, newest first, with time and length (${first})`);
@@ -111,7 +112,7 @@ const fits = await page.$$eval('.settings-body *', (els) => els.every((e) => e.g
 ok(fits, 'everything fits the phone\'s width');
 
 // Delete, after asking.
-await page.locator('button', { hasText: 'Delete my voice print' }).click(); await page.waitForTimeout(400);
+await page.getByRole('button', { name: 'Delete my voice print', exact: true }).click(); await page.waitForTimeout(400);
 await page.locator('.ask-panel button[type=submit]').click();
 await page.waitForTimeout(600);
 ok(st.deleted === 1 && /was deleted/.test(await page.locator('.settings-body').textContent()) && /No voice print yet/.test(await page.locator('.voiceprint-now').textContent()), 'delete asks, then forgets it');
@@ -127,9 +128,9 @@ ok((await page.locator('.settings-layout .set-row', { hasText: 'Your voice' }).l
 const act = await page.locator('.voiceprint-now').textContent();
 ok(/Recognising you/.test(act) && /50 of the last 50 times/.test(act) && !/Learning your voice/.test(act), `recognising, with its numbers (${act})`);
 const ppl = await page.locator('section[aria-label="Everyone\'s voice"]').textContent();
-ok(/Alex/.test(ppl) && /recognising/.test(ppl) && /Sam/.test(ppl) && /learning/.test(ppl) && /6 of the last 7/.test(ppl), `an admin sees everyone's state (${ppl})`);
+ok(/Alex/.test(ppl) && /recognising/i.test(ppl) && /Sam/.test(ppl) && /learning/i.test(ppl) && /6 of the last 7/.test(ppl), `an admin sees everyone's state (${ppl})`);
 await page.screenshot({ path: `${OUT}/your-voice-desktop.png` });
-await page.locator('button', { hasText: 'Start learning again' }).click(); await page.waitForTimeout(400);
+await page.getByRole('button', { name: 'Start learning again', exact: true }).click(); await page.waitForTimeout(400);
 await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(600);
 ok(st.reset === 1 && /Learning your voice/.test(await page.locator('.voiceprint-now').textContent()), 'start learning again, after asking');
 ok(st.errs.length === 0, `no page errors on the desktop ${st.errs.join('|')}`);

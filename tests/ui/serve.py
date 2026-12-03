@@ -43,6 +43,15 @@ FAKE = {
 sys.path.insert(0, REPO)
 from gateway import notify_prefs as _np                # standard library only
 FAKE['/api/v2/notifications/settings'] = _np.settings_for({}, True, widgets=[('services', 'Services'), ('backups', 'Backups')])
+# Settings › Calendar (F52): the energy budget on, so its page is drawn in full (checks/settings_consistency.mjs);
+# checks/calendar_energy.mjs answers it for itself, starting off.
+_EN_RULES = {'week': {'on': True, 'n': 3}, 'row': {'on': True, 'n': 2}, 'evenings': {'on': True, 'n': 2}, 'weekend': {'on': False, 'n': 1},
+             'quiet': {'on': False, 'n': 1}, 'heavy': {'on': True, 'n': 2}, 'recovery': {'on': True, 'n': 1}, 'long': {'on': True, 'n': 4}}
+_EN_WEIGHTS = {'friends_out': 'normal', 'friends_home': 'normal', 'date': 'light', 'call': 'light', 'work': 'normal', 'errand': 'none', 'big': 'heavy'}
+FAKE['/api/v2/me/energy'] = {'on': True, 'checkin': False, 'rules': _EN_RULES, 'weights': _EN_WEIGHTS,
+  'defaults': {'on': False, 'checkin': False, 'rules': _EN_RULES, 'weights': _EN_WEIGHTS},
+  'limits': {'week': [1, 14], 'row': [1, 7], 'evenings': [0, 5], 'weekend': [1, 2], 'quiet': [0, 4], 'heavy': [1, 4], 'recovery': [1, 3], 'long': [2, 8]},
+  'suggestion': None, 'members': [{'key': 'alex', 'name': 'Alex'}], 'person': 'alex'}
 # Models (28 Nov): the agents' model on llama-swap, with the PC's live numbers (gateway/model_server_metrics.live).
 _SWAP_MODEL = 'qwen/qwen3.6-35b-a3b'
 FAKE['/api/v2/models'] = {'month': 'November', 'paid_providers': [], 'agents': [], 'all_agents': True, 'total': None,

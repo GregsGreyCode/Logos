@@ -1,25 +1,6 @@
-/* Settings › Households (F50): one card per household, its people with a "move to" picker each. */
-.hh-list { display: flex; flex-direction: column; gap: 14px; margin: 12px 0 18px; }
-.hh-card { display: flex; flex-direction: column; gap: 4px; }
-.hh-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.hh-head h2 { margin: 0; font-size: 17px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.hh-head .btn.small { margin-left: 0; min-height: 44px; }
-.hh-agent { margin: 0 0 4px; }
-.hh-person { flex-direction: row; align-items: center; gap: 10px; }
-.hh-person .row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.hh-move { flex: none; max-width: 48%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
-  background-color: var(--surface); color: var(--ink); font: inherit; }
-.hh-rename { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.hh-rename input { flex: 1; min-width: 0; min-height: 44px; }
-.hh-rename .btn.small { margin-left: 0; min-height: 44px; }
-.hh-addons { display: flex; flex-direction: column; margin-top: 6px; }
-.hh-addon { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.hh-addon > span { flex: 1; min-width: 0; }
-.hh-addon .switch { flex: none; }
-.hh-addon.off { opacity: .7; }
-.hh-addons h3 { margin: 8px 0 2px; }
-.hh-new .btn { margin-top: 6px; }
+/* Settings › Households (F50): one group per household, in setting.js rows (3 Dec); only the agent's setup steps are its own. */
+.hh-list { display: flex; flex-direction: column; gap: 28px; }
+.hh-addon.off .st-title { opacity: .7; }
 .hh-steps { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .hh-step { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .hh-step.failed .when { color: var(--bad); }
-.hh-setup { align-self: flex-start; min-height: 44px; margin: 2px 0 8px; }

@@ -29,7 +29,7 @@ section:has(> .look-mode.single) { display: none; }
 .st-list > .st-row.st-sub .st-title { font-weight: 500; }
 .st-list > .st-row.st-focus { background: var(--accent-soft); border-radius: var(--r-ctl); }
 /* the controls: a dropdown on a desktop, the value that opens a sheet on a phone */
-.st-select { min-height: var(--ctl-sm); width: 11.5em; max-width: 100%; padding: 0 32px 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+.st-select { min-height: var(--ctl-sm); width: 13em; max-width: 100%; padding: 0 32px 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
   background: var(--ground) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ba3b2' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
   color: var(--ink); font: inherit; appearance: none; -webkit-appearance: none; cursor: pointer; }
 .st-select:hover { border-color: var(--muted); }
@@ -78,3 +78,117 @@ section:has(> .look-mode.single) { display: none; }
 .st-with-pic { display: inline-flex; align-items: center; gap: 10px; }
 .st-pic { display: block; flex: none; width: 64px; }
 .st-pic .note-corner-pic { height: 38px; }
+
+/* One shape for every Settings page (Greg, 3 Dec: "not unified in style"): a page is its one-line intro, then groups,
+   each a heading over a list of rows between hairlines; every row the same padding and height, its control in one
+   column on the right; three kinds of control (a switch, the value with ›, a small button). */
+.settings-body, .agent-settings .settings-cards { --st-row-pad: 12px; --st-row-min: 60px; }
+.settings-body > .st-group, .settings-body > section > .st-group, .settings-cards > .st-group { margin: 0; }
+.st-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.st-group + .st-group { margin-top: 0; }
+.st-h { margin: 0 0 2px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.st-list > .st-row { padding: var(--st-row-pad) 0; min-height: var(--st-row-min); justify-content: center; box-sizing: border-box; }
+.st-list > .st-row.st-sub { min-height: 0; }
+.st-list > .st-row > .st-main { min-height: 36px; }
+.st-control > .switch { margin: 0; }
+.st-btn { margin-left: 0; white-space: nowrap; }
+.st-btn.st-danger, .st-danger { color: var(--bad); }
+.btn.quiet.st-btn.st-danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+/* a list's row that opens its details: the whole line, › on the right */
+.st-open { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.st-open:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
+.st-open .st-text { flex: 1 1 auto; }
+.st-open .st-title { font-weight: 600; }
+.st-clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.st-value { flex: 0 1 auto; max-width: 45%; color: var(--muted); }
+.st-caret { flex: none; color: var(--muted); font-size: 1.4em; line-height: 1; padding-right: 2px; }
+.st-open:hover .st-title { color: var(--accent-text, var(--ink)); }
+/* the page's one line, and More › */
+.st-intro { padding: 0 0 2px; }
+.st-intro .st-short { color: var(--muted); }
+.st-more-btn { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.st-more-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
+.st-panel-on .st-intro > .st-intro-more:not([hidden]) { display: block; }
+/* forms where words are typed (a name, a password, a word): fields under each other */
+.st-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.st-form .row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* a details sheet: the full words, then its actions as rows */
+.st-details { display: flex; flex-direction: column; gap: 12px; }
+.st-details > p { margin: 0; }
+.st-details .st-list > .st-row:first-child { border-top: 1px solid var(--line); }
+/* content that is not a setting (what changed, a skill's text, a log) */
+.st-content { min-width: 0; }
+/* the value with › on a desktop too, for what opens a sheet (two times, a name) */
+.st-pick-open { max-width: 14em; }
+@media (hover: hover) and (min-width: 820px) {
+  .st-pick { min-height: var(--ctl-sm); }
+}
+@media (hover: hover) and (min-width: 820px) {
+  /* on a desktop, what opens a dialog looks like the dropdowns beside it: one box, one width */
+  .st-pick-open { width: 13em; max-width: 100%; justify-content: space-between; padding: 0 10px 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+    background: var(--ground); color: var(--ink); font-weight: 400; text-align: left; }
+  .st-pick-open:hover { border-color: var(--muted); }
+}
+.st-hnote { margin: 0 0 2px; }
+/* a search over a long list (Sites), and the way back from a sub-page on a desktop */
+.st-search { display: flex; min-width: 0; margin-bottom: 12px; }
+.st-back { align-self: flex-start; min-height: 32px; display: inline-flex; align-items: center; color: var(--accent-text); text-decoration: none; font-weight: 600; }
+.look-mode.single { display: none; }
+/* updates page (Settings › Updates and its own screen): the status and every line are Settings rows; the older
+   .upd-* rules in app.css drew them as Element X rows, these put them back to the rows' own measures */
+.upd .st-group { gap: 4px; }
+.upd .st-list > .st-row { min-height: var(--st-row-min, 60px); padding: var(--st-row-pad, 12px) 0; background: none; border-radius: 0; cursor: default; }
+.upd .st-list > .st-row.upd-step.now { background: var(--accent-soft); border-radius: var(--r-ctl); padding-left: 8px; padding-right: 8px; }
+.upd .st-row.upd-status { display: flex; flex-direction: column; align-items: stretch; gap: 8px; border: 0; flex-wrap: nowrap; }
+.upd .upd-status .st-head { gap: 10px; }
+.upd .upd-status .st-title { font: 600 var(--t-lg) var(--font-body); color: var(--ink); }
+.upd .upd-status .upd-dot, .upd .upd-status .upd-spin { width: 12px; height: 12px; }
+.upd .upd-status .st-control .btn { flex: none; }
+.upd .upd-mark { flex: none; display: inline-grid; place-items: center; width: 20px; color: var(--muted); }
+.upd .upd-mark .icon { width: 18px; height: 18px; }
+.upd .upd-row .set-name { padding: 0; white-space: normal; line-height: 1.35; }
+.upd .upd-row > .st-main { flex-wrap: nowrap; }
+.upd .upd-row .st-value { max-width: none; white-space: normal; text-align: right; }
+.upd .st-row.upd-change .st-value, .upd .st-row.upd-span .st-value, .upd .st-row.upd-past .st-value { white-space: nowrap; }
+.upd .upd-value { gap: 8px; max-width: 55%; }
+.upd .upd-change .set-name, .upd .upd-step.done .set-name, .upd .upd-more .set-name, .upd .upd-step.todo .set-name { font-weight: 400; }
+.upd .upd-back, .upd .upd-noback { margin-left: 0; }
+.upd .upd-why { padding: 0 0 0 30px; margin: 0; }
+.upd .upd-prev .upd-why { padding: 0; }
+.upd .upd-log { margin: 4px 0 0; }
+[data-look="hud"] .upd .upd-status { background: none; border: 0; }
+.upd .upd-top.ok, .upd .upd-top.bad { color: var(--ink); }      /* the dot says how it went, not the words */
+/* agent settings page */
+.agent-settings .settings-cards { gap: 28px; }
+.agent-settings .st-intro { margin-top: 4px; }
+.soul-editor { padding-top: 4px; }
+.soul-editor[hidden] { display: none; }
+.soul-editor .soul-tools { align-items: center; }
+.soul-history-list .rows { display: flex; flex-direction: column; gap: 12px; }
+.apply-card .apply-status:empty { display: none; }
+/* energy page: Settings › Calendar is rows now; the older card styles in calendar.css (.en-rule, .en-q…) stand down */
+.en-page .st-list > .st-row.en-rule, .en-page .st-list > .st-row.en-q, .en-page .st-list > .st-row.en-rest-moved {
+  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px; margin: 0;
+  padding: var(--st-row-pad) 0; min-height: var(--st-row-min); border-top: 1px solid var(--line); }
+.en-page .st-list > .st-row.en-rule:first-child, .en-page .st-list > .st-row.en-q:first-child { border-top: 0; }
+.en-page section.en-suggest { border: 0; }
+.en-page .st-group .btn.st-btn { min-height: var(--ctl-sm); align-self: auto; }
+.en-page .en-weight select.st-select { min-height: var(--ctl-sm); min-width: 0; padding: 0 32px 0 12px; }
+.en-q-buttons { display: inline-flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* Look: the colour now, beside its value; the agents set by others, their dots */
+.st-colour-dot { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); }
+.st-colour-dot.usual { background: var(--accent); }
+.colour-row .fixed-list { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.look-group .appearance-looks { margin-bottom: 4px; }
+.st-pick-open .st-pick-value { flex: 1 1 auto; min-width: 0; text-align: left; }
+.st-group > [role="status"]:empty, .st-group > .appearance-note:empty { display: none; }
+/* the same space between groups on every page, however deep they sit */
+.settings-body, .settings-cards { gap: 28px; }
+:where(.settings-body, .settings-cards) :is(section, div):has(> .st-group) { display: flex; flex-direction: column; gap: 28px; }
+:where(.settings-body, .settings-cards) :is(section, div):has(> .st-group) > [role="status"]:empty { display: none; }
+/* Speaker: its top group and the agents' groups sit in two boxes; the same space between them as anywhere. */
+section:has(> .speaker-top) { display: flex; flex-direction: column; gap: 28px; }
+.speaker-top:empty { display: none; }
+/* A desktop-only first row hidden on a phone: the next row is the first one seen, so no line over it. */
+@media (max-width: 599px) { .st-list > .st-row.wide-only:first-child + .st-row { border-top: 0; } }

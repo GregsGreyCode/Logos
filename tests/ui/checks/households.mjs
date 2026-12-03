@@ -1,5 +1,6 @@
 // Settings › Households (F50): an admin-only row; its page lists each household with its agent and people;
-// Add household makes an empty one ("No household agent yet"); a person is moved with the picker on their row;
+// Add household (a name, in a sheet) makes an empty one ("No household agent yet"); a person is moved with the choice
+// on their row (a dropdown on a desktop, a sheet on a phone: the same rows as every Settings page, 3 Dec);
 // an empty household without an agent can be deleted; someone who does not manage Logos sees no row.
 // Made-up names. Honours $PORT.
 import { createRequire } from 'module';
@@ -65,6 +66,18 @@ for (const phone of [true, false]) {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   const s = fakeServer();
+  // Move someone: the dropdown on a desktop, the sheet of choices on a phone.
+  const move = async (user, label) => {
+    const row = page.locator(`.hh-person[data-user="${user}"]`);
+    if (!phone) { await row.locator('select').selectOption({ label }); return; }
+    await tap(row.locator('.st-pick')); await page.waitForTimeout(250);
+    await tap(page.locator('.pick-panel .st-option').filter({ has: page.locator('strong', { hasText: new RegExp(`^${label}$`) }) })); await page.waitForTimeout(100);
+  };
+  const addHousehold = async (name) => {
+    await tap(page.locator('.hh-add')); await page.waitForTimeout(250);
+    await page.locator('#hh-new-name').fill(name);
+    await tap(page.locator('form.hh-new button[type="submit"]')); await page.waitForTimeout(500);
+  };
   await page.route('**/api/v2/households**', s.handle);
 
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
@@ -79,23 +92,23 @@ for (const phone of [true, false]) {
   ok(/Not in a household/.test(await page.locator('.hh-outside').textContent()) && /Kim/.test(await page.locator('.hh-outside').textContent()), `${n}: who is in none`);
   if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings"]').isVisible(), `${n}: a back arrow to Settings`);
   const box = await page.locator('.hh-move').first().boundingBox();
-  ok(box && box.height >= 44, `${n}: the move picker is a 44 px target`);
+  ok(box && box.height >= (phone ? 44 : 36), `${n}: the move picker is a ${phone ? 44 : 36} px target`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/households-${n}.png`, fullPage: phone });
 
   // A new household.
-  await page.locator('#hh-new-name').fill('The Rivers');
-  await tap(page.locator('form.hh-new button[type="submit"]')); await page.waitForTimeout(500);
+  await addHousehold('The Rivers');
   const rivers = page.locator('.hh-card[data-household="rivers"]');
   ok(await rivers.count() === 1 && /No household agent yet/.test(await rivers.textContent()), `${n}: Add household makes an empty one with no agent yet`);
   ok(/No one yet/.test(await rivers.textContent()), `${n}: and says no one is in it`);
-  await page.locator('#hh-new-name').fill('the rivers');
-  await tap(page.locator('form.hh-new button[type="submit"]')); await page.waitForTimeout(400);
-  ok(/already a household called/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: the same name twice is refused, with why`);
+  await addHousehold('the rivers');
+  ok(/already a household called/.test(await page.locator('.hh-page > [role="status"]').textContent())
+    && /already a household called/.test(await page.locator('form.hh-new [role="status"]').textContent()), `${n}: the same name twice is refused, with why`);
+  await tap(page.locator('form.hh-new button', { hasText: 'Cancel' })); await page.waitForTimeout(300);
 
   // Move people.
-  await page.locator('.hh-person[data-user="kim"] select').selectOption('rivers'); await page.waitForTimeout(500);
-  await page.locator('.hh-person[data-user="sam"] select').selectOption('rivers'); await page.waitForTimeout(500);
+  await move('kim', 'The Rivers'); await page.waitForTimeout(500);
+  await move('sam', 'The Rivers'); await page.waitForTimeout(500);
   ok(s.calls.some(([m, p, b]) => m === 'PUT' && p.endsWith('/people/sam') && b.household === 'rivers'), `${n}: the picker moves them`);
   ok(await rivers.locator('.hh-person').count() === 2 && await first.locator('.hh-person').count() === 1, `${n}: and the page shows them in their new household`);
   ok(/Sam moved to The Rivers/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: it says what happened`);
@@ -105,8 +118,8 @@ for (const phone of [true, false]) {
 
   // Phase 2: set up the new household's agent; the steps show while it works.
   const setupBtn = rivers.locator('.hh-setup');
-  ok(/Set up this household’s agent/.test(await setupBtn.textContent()), `${n}: a new household offers to set up its agent`);
-  ok((await setupBtn.boundingBox()).height >= 44, `${n}: a 44 px target`);
+  ok(/Set up this household’s agent/.test(await setupBtn.getAttribute('aria-label')), `${n}: a new household offers to set up its agent`);
+  ok((await setupBtn.boundingBox()).height >= 36, `${n}: a 36 px target (a small button on its row)`);
   await tap(setupBtn); await page.waitForTimeout(900);
   ok(s.agentCalls === 1, `${n}: it asks for the agent once`);
   ok(await rivers.locator('.hh-step').count() === 3 && /Working…/.test(await rivers.locator('.hh-steps').textContent()), `${n}: the steps show while it is set up`);
@@ -128,8 +141,8 @@ for (const phone of [true, false]) {
 
   // Delete: only an empty household without an agent.
   ok(await first.locator('button', { hasText: 'Delete' }).count() === 0 && await rivers.locator('button', { hasText: 'Delete' }).count() === 0, `${n}: no Delete on a household with people`);
-  await page.locator('.hh-person[data-user="kim"] select').selectOption(''); await page.waitForTimeout(400);
-  await page.locator('.hh-person[data-user="sam"] select').selectOption('household'); await page.waitForTimeout(400);
+  await move('kim', 'No household'); await page.waitForTimeout(400);
+  await move('sam', 'Household'); await page.waitForTimeout(400);
   await tap(rivers.locator('button', { hasText: 'Delete' })); await page.waitForTimeout(300);
   await tap(page.locator('.ask-panel button[type="submit"]')); await page.waitForTimeout(500);
   ok(await page.locator('.hh-card[data-household="rivers"]').count() === 0, `${n}: an empty one can be deleted`);

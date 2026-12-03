@@ -82,33 +82,51 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   const tap = (loc) => (touch ? loc.tap() : loc.click());
   const wide = async () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-  // 1. Settings › Calendar: off, a clear Turn on card; two questions; then the rules.
+  // A choice (setting.js): a dropdown on a desktop (#id), the value that opens a sheet of options on a phone (#id-pick).
+  const pick = async (id, value) => {
+    if (!touch) { await page.selectOption(`#${id}`, value); return; }
+    await tap(page.locator(`#${id}-pick`)); await page.waitForTimeout(250);
+    await tap(page.locator('.ask-layer .st-option').filter({ has: page.locator(`input[value="${value}"]`) }));
+    await page.locator('.ask-layer').waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(100);
+  };
+  const valueOf = async (id) => (touch ? page.getAttribute(`#${id}-pick`, 'data-value') : page.inputValue(`#${id}`));
+
+  // 1. Settings › Calendar (Greg, 3 Dec: one row shape): off, one row with Turn on; two questions; then the rules.
   await page.goto(`${BASE}/#/settings/calendar`); await page.waitForLoadState('networkidle'); await page.waitForTimeout(600);
-  ok(await page.isVisible('.en-intro .en-on'), `${n}: Settings › Calendar starts off, with a Turn on card`);
+  ok(await page.isVisible('.en-intro .en-on'), `${n}: Settings › Calendar starts off, with a Turn on row`);
   await tap(page.locator('.en-intro .en-on')); await page.waitForTimeout(200);
   ok(await page.isVisible('.en-questions'), `${n}: Turn on asks two questions first`);
-  await tap(page.locator('.en-questions .en-step[aria-label="Less"]').first()); await page.waitForTimeout(100);
-  await tap(page.locator('.en-radio', { hasText: 'A quiet day after' })); await page.waitForTimeout(100);
+  await pick('en-q-week', '2');
+  await pick('en-q-after', '1');
   await page.screenshot({ path: `${OUT}/energy-${n}-questions.png` });     // (a full-page one redraws Settings on a desktop)
-  await tap(page.locator('.en-questions .btn', { hasText: 'Start' })); await page.waitForTimeout(500);
+  await tap(page.locator('.en-questions .st-btn', { hasText: 'Start' })); await page.waitForTimeout(500);
   const p0 = state.puts.at(-1) || {};
   ok(p0.settings && p0.settings.on === true && p0.settings.rules.week.n === 2 && p0.settings.rules.recovery.on === true && p0.settings.rules.recovery.n === 1,
     `${n}: Start saves on, 2 outings a week and a quiet day after (${JSON.stringify(p0)})`);
-  ok(await page.locator('.en-rule[data-rule]').count() === 8, `${n}: eight rules, each with its switch`);
+  ok(await page.locator('.en-rule[data-rule]').count() === 8, `${n}: eight rules, each a row with its value`);
+  ok(await valueOf('en-week') === '2' && await valueOf('en-recovery') === '1', `${n}: each rule shows its number`);
   // Greg, 2 Dec: what each kind of plan costs is each person's own.
-  ok(await page.locator('.en-weight').count() === 7 && await page.inputValue('#en-w-errand') === 'none', `${n}: seven kinds of plan, an errand costs nothing`);
-  await page.selectOption('#en-w-call', 'light'); await page.waitForTimeout(300);
+  ok(await page.locator('.en-weight').count() === 7 && await valueOf('en-w-errand') === 'none', `${n}: seven kinds of plan, an errand costs nothing`);
+  await pick('en-w-call', 'light'); await page.waitForTimeout(300);
   ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { weights: { call: 'light' } } }), `${n}: a call made light is saved as theirs`);
-  const steps = await page.locator('.en-rules .en-step').evaluateAll((els) => els.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]));
-  ok(steps.length >= 10 && steps.every(([w, h]) => w >= 44 && h >= 44), `${n}: every − and + is at least 44 px (${steps.length})`);
-  await tap(page.locator('.en-rule[data-rule="row"] .switch')); await page.waitForTimeout(300);
+  if (touch) {
+    const sizes = await page.locator('.en-rules .st-pick').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    ok(sizes.length === 8 && sizes.every((x) => x >= 44), `${n}: every rule's value is at least 44 px tall to tap (${sizes.join(', ')})`);
+  }
+  await pick('en-row', 'off'); await page.waitForTimeout(300);
   ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { rules: { row: { on: false } } } }), `${n}: a rule switches off on its own`);
+  await pick('en-row', '3'); await page.waitForTimeout(300);
+  ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { rules: { row: { on: true, n: 3 } } } }), `${n}: a number for a rule that is off turns it on`);
+  await pick('en-week', '4'); await page.waitForTimeout(300);
+  ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { rules: { week: { n: 4 } } } }), `${n}: a new number is saved alone`);
+  ok(await page.locator('.settings-body .en-step, .settings-body .en-radio').count() === 0, `${n}: no − and + or pills left in Settings`);
   ok(await wide() <= 0, `${n}: Settings › Calendar fits the width`);
   await page.screenshot({ path: `${OUT}/energy-${n}-settings.png`, fullPage: true });
   state.suggest = true;
   await page.goto(`${BASE}/#/settings`); await page.goto(`${BASE}/#/settings/calendar`); await page.waitForTimeout(1000);
   ok(await page.isVisible('.en-suggest'), `${n}: an agent's suggestion waits for a yes`);
-  await tap(page.locator('.en-suggest .btn', { hasText: 'Use these' })); await page.waitForTimeout(300);
+  await tap(page.locator('.en-suggest .st-btn', { hasText: 'Use these' })); await page.waitForTimeout(300);
   ok((state.puts.at(-1) || {}).suggestion === 'use', `${n}: Use these says yes to it`);
   state.suggest = false;
 

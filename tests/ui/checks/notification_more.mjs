@@ -33,14 +33,21 @@ await page.locator('.pick-panel .st-option:has(input[value="alert"])').tap(); aw
 ok(puts.some((p) => p.notify_levels && p.notify_levels['widget:services'] === 'alert' && p.notify_levels.homelab === 'quiet'),
   'a widget\'s Alert is saved with your login, on its own line');
 const pause = page.locator('section[aria-label="Pause phone alerts"]');
-const wd = pause.locator('input[type="time"][data-which="weekday"]'), we = pause.locator('input[type="time"][data-which="weekend"]');
-ok(await pause.locator('label', { hasText: 'Weekdays' }).count() === 1 && await pause.locator('label', { hasText: 'Weekends' }).count() === 1,
+// One row (3 Dec): "Your morning starts at · 07:00 ›", its two times in a sheet.
+ok(/07:00/.test(await pause.locator('.notify-morning-pick').textContent()), 'one row for the morning, with its time');
+await pause.locator('.notify-morning-pick').tap(); await page.waitForTimeout(400);
+const times = page.locator('.pick-panel');
+const wd = times.locator('input[type="time"][data-which="weekday"]'), we = times.locator('input[type="time"][data-which="weekend"]');
+ok(await times.locator('label', { hasText: 'Weekdays' }).count() === 1 && await times.locator('label', { hasText: 'Weekends' }).count() === 1,
   'two times: Weekdays and Weekends');
 ok(await wd.inputValue() === '07:00' && await we.inputValue() === '07:00', 'both 07:00 unless you change them');
 await wd.fill('06:40'); await wd.dispatchEvent('change');
 await we.fill('09:10'); await we.dispatchEvent('change'); await page.waitForTimeout(400);
 ok(puts.some((p) => p.morning_time === '06:40') && puts.some((p) => p.morning_time_weekend === '09:10'), 'each saved with your login');
-await pause.locator('button', { hasText: 'Until tomorrow morning' }).tap(); await page.waitForTimeout(400);
+await times.locator('.pick-close').tap(); await page.waitForTimeout(300);
+ok(/06:40 · 09:10/.test(await pause.locator('.notify-morning-pick').textContent()), 'and the row says both');
+await pause.locator('.notify-pause .st-pick').tap(); await page.waitForTimeout(300);
+await page.locator('.pick-panel .st-option:has(input[value="morning"])').tap(); await page.waitForTimeout(400);
 const until = puts.find((p) => 'notify_mute_until' in p);
 const d = until && new Date(until.notify_mute_until * 1000);
 const want = d && ((d.getDay() === 0 || d.getDay() === 6) ? [9, 10] : [6, 40]);

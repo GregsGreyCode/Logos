@@ -47,10 +47,10 @@ const rowsOf = (page) => page.$$eval('.st-row', (rows) => rows.map((r, i) => {
   const vis = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const main = r.querySelector(':scope > .st-main');
   const more = r.querySelector(':scope > .st-more');
-  const info = main && main.querySelector('.st-info');
+  const info = main && main.querySelector('.st-info, .st-more-btn');
   return { ix: i, title: (main && main.querySelector('.st-title') || {}).textContent || '', shorts: [...(main ? main.querySelectorAll('.st-short') : [])].filter(vis).length,
     moreId: more ? more.id : '', moreText: more ? more.textContent.trim() : '', moreShown: vis(more), info: !!info && vis(info), shown: vis(r),
-    controls: [...r.querySelectorAll('input, select, textarea, button:not(.st-info)')].filter((c) => c.closest('.st-row') === r)
+    controls: [...r.querySelectorAll('input, select, textarea, button:not(.st-info):not(.st-more-btn)')].filter((c) => c.closest('.st-row') === r)
       .map((c) => c.getAttribute('aria-describedby') || '') };
 }));
 
@@ -77,7 +77,7 @@ for (const p of PAGES) {
   // The keyboard: focusing a row's control (or its ⓘ) shows that row's words, wherever the pointer is.
   await page.mouse.move(2, 2);
   for (const r of withMore) {
-    const target = page.locator(`.st-row[data-ix="${r.ix}"] > .st-main .st-info`).first();
+    const target = page.locator(`.st-row[data-ix="${r.ix}"] > .st-main :is(.st-info, .st-more-btn)`).first();
     await target.focus(); await page.waitForTimeout(40);
     const panel = (await page.locator('.st-panel').textContent()).replace(/\s+/g, ' ');
     if (panel.includes(r.moreText.replace(/\s+/g, ' ').slice(0, 40))) focused += 1;
@@ -101,7 +101,7 @@ for (const p of PAGES) {
   ok(!(await page.locator('.st-panel').isVisible()), `phone ${p}: no side panel`);
   let toggled = 0;
   for (const r of withMore) {
-    const info = page.locator(`.st-row[data-ix="${r.ix}"] > .st-main .st-info`).first();
+    const info = page.locator(`.st-row[data-ix="${r.ix}"] > .st-main :is(.st-info, .st-more-btn)`).first();
     const more = page.locator(`#${r.moreId}`);
     if ((await info.getAttribute('aria-controls')) !== r.moreId) continue;
     await info.tap(); await page.waitForTimeout(80);

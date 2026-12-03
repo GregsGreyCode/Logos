@@ -1,6 +1,7 @@
 // Settings › Your voice › Help the speaker learn (2 Dec): the opt-in switch (off by default, explained), the list of
-// what was kept (time, what was heard, play, correct, Delete, Not me, Delete all), switching off offers to delete,
-// the words it learned (removable), "How the speaker is doing", and for an admin the wake words' tuning.
+// what was kept (one line each: time, what was heard; its sheet has why, play, correct, Delete, Not me; Delete all
+// last), switching off offers to delete, the words it learned (removable), "How the speaker is doing" (behind ⓘ),
+// and for an admin the wake words' tuning (3 Dec: the same rows as every Settings page).
 import { createRequire } from 'module';
 import { mkdirSync, copyFileSync } from 'fs';
 const require = createRequire(import.meta.url);
@@ -68,7 +69,8 @@ const shot = async (page, name, full = true) => {
   await page.screenshot({ path: `${OUT}/${name}`, fullPage: full });
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); copyFileSync(`${OUT}/${name}`, `${SHOTS}/${name}`); }
 };
-const confirm = async (page) => { await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(500); };
+const confirm = async (page) => { await page.locator('.ask-panel:not(.pick-panel) button[type=submit]').click(); await page.waitForTimeout(500); };
+const sheetOf = async (page, row) => { await row.locator('.st-open').click(); await page.waitForTimeout(300); return page.locator('.pick-panel'); };
 
 // Phone, not an admin: off by default, explained; switching on.
 let { page, ctx, st } = await open(true, false);
@@ -77,14 +79,18 @@ const sw = sec.locator('#vl-on');
 ok(await sec.count() === 1 && !(await sw.isChecked()), 'a "Help the speaker learn my voice" switch, off by default');
 const txt = await sec.textContent();
 ok(/Help the speaker learn my voice/.test(txt) && /Only you can listen/.test(txt) && /deleted after 90 days/.test(txt) && /never kept/.test(txt), `it says plainly what is kept and for how long (${txt.slice(0, 160)})`);
-ok(/This week: 42 things said to the speaker, 3 likely misheard \(7%\), 2 missed wake words/.test(await sec.locator('.vl-doing').textContent()), 'How the speaker is doing, in one line');
+ok(/This week: 42 things said to the speaker, 3 likely misheard \(7%\), 2 missed wake words/.test(await sec.locator('.vl-doing').textContent())
+  && /42 said, 3 likely misheard/.test(await sec.locator('.vl-doing-row .st-short').textContent()), 'How the speaker is doing, in one line (the whole sentence behind ⓘ)');
 await sec.locator('.switch').click(); await page.waitForTimeout(600);
 ok(st.puts.at(-1) && st.puts.at(-1).on === true && await sw.isChecked(), 'switching on is saved');
 await page.reload(); await page.waitForTimeout(2500);
 const rows = sec.locator('.vl-clip');
 ok(await rows.count() === 3, `the kept clips are listed (${await rows.count()})`);
 const r0 = await rows.first().textContent();
-ok(/turn of the kitchen lights/.test(r0) && /likely misheard: said again/.test(r0) && /\d\d:\d\d/.test(r0) && /woken by name/.test(r0) && /1\.8 s/.test(r0), `each says when, what was heard, and why it is likely misheard (${r0})`);
+ok(/turn of the kitchen lights/.test(r0) && /likely misheard/.test(r0) && /\d\d:\d\d/.test(r0), `one line each: when, what was heard, likely misheard (${r0})`);
+let sh = await sheetOf(page, rows.first());
+const s0 = await sh.textContent();
+ok(/likely misheard: said again/.test(s0) && /woken by name/.test(s0) && /1\.8 s/.test(s0), `its sheet says why it is likely misheard, how it woke, how long (${s0.slice(0, 120)})`);
 ok(/call zoey/.test(await rows.nth(2).textContent()) && /call Zoé/.test(await rows.nth(2).textContent()), 'a corrected one shows what was really said');
 ok(await sec.locator('.vl-word', { hasText: 'Zoé' }).count() === 1, 'the words it learned are listed');
 await shot(page, 'voice-learn-phone.png');
@@ -92,15 +98,19 @@ const fits = await page.$$eval('section[aria-label="Help the speaker learn"] *',
 ok(fits, 'everything fits the phone\'s width');
 
 // Play, correct, delete, not me, remove a word.
-await rows.first().locator('.vl-play').click(); await page.waitForTimeout(600);
+await sh.locator('.vl-play').click(); await page.waitForTimeout(600);
 ok(st.played >= 1, 'play fetches the recording');
-await rows.nth(1).locator('button', { hasText: 'Correct' }).click(); await page.waitForTimeout(200);
-await sec.locator('.vl-said').fill('add oat milk to the shopping list');
-await sec.locator('.vl-edit button', { hasText: 'Save' }).click(); await page.waitForTimeout(500);
+await sh.locator('.pick-close').click(); await page.waitForTimeout(300);
+sh = await sheetOf(page, rows.nth(1));
+await sh.locator('button', { hasText: 'Correct' }).click(); await page.waitForTimeout(200);
+await sh.locator('.vl-said').fill('add oat milk to the shopping list');
+await sh.locator('.vl-edit button', { hasText: 'Save' }).click(); await page.waitForTimeout(500);
 ok(st.patched.at(-1) === 'add oat milk to the shopping list' && /add oat milk/.test(await rows.nth(1).textContent()) && /now hear Zoé right/.test(txt + await sec.textContent()), 'a correction is saved and shown');
-await rows.nth(2).locator('button', { hasText: /^Delete$/ }).click(); await page.waitForTimeout(500);
+sh = await sheetOf(page, rows.nth(2));
+await sh.locator('button', { hasText: /^Delete$/ }).click(); await page.waitForTimeout(500);
 ok(st.deleted.includes('c1b2c3d4e5f60718') && await rows.count() === 2, 'Delete removes one');
-await rows.first().locator('button', { hasText: 'Not me' }).click(); await page.waitForTimeout(300);
+sh = await sheetOf(page, rows.first());
+await sh.locator('button', { hasText: 'Not me' }).click(); await page.waitForTimeout(300);
 await confirm(page);
 ok(st.notme === 1 && await rows.count() === 1 && /voice print was told/.test(await sec.textContent()), '"Not me" asks, deletes it and tells the voice print');
 await sec.locator('.vl-word button', { hasText: 'Remove' }).click(); await page.waitForTimeout(400);
@@ -128,7 +138,7 @@ await shot(page, 'voice-learn-desktop.png', false);
 await wk.evaluate((e) => e.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(300);
 await shot(page, 'voice-learn-desktop-wake.png', false);
-await wk.locator('button', { hasText: 'Reset tuning' }).click(); await page.waitForTimeout(300);
+await wk.locator('.st-row', { hasText: 'Reset tuning' }).locator('button.st-btn').click(); await page.waitForTimeout(300);
 await confirm(page);
 ok(st.reset === 1, 'the tuning can be reset, after asking');
 await page.locator('section[aria-label="Help the speaker learn"] button', { hasText: 'Delete all' }).click(); await page.waitForTimeout(300);

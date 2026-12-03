@@ -1,6 +1,7 @@
 // Settings › Household words (28 Nov): names speech-to-text gets wrong. A row in Settings with how many;
-// its page lists the words (people's and agents' names joined by themselves, no Remove on those); add a word,
-// edit what speech-to-text writes, remove one; an empty list says so. Made-up names. Honours $PORT.
+// its page lists the words, one line each (3 Dec), each opening a sheet with its form and Remove (people's and agents'
+// names joined by themselves, no Remove on those); add a word, edit what speech-to-text writes, remove one; an empty
+// list says so. Made-up names. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -43,8 +44,13 @@ for (const phone of [true, false]) {
   ok(/Written as Zoey, Joey/.test(await zoe.textContent()) && /Sam’s sister/.test(await zoe.textContent()), `${n}: what speech-to-text writes, and the note`);
   ok(/A person here/.test(await page.locator('.hw-row[data-word="Sam"]').textContent())
     && /An agent’s name/.test(await page.locator('.hw-row[data-word="Quill"]').textContent()), `${n}: people's and agents' names say where they come from`);
-  ok(await page.locator('.hw-row[data-word="Sam"] button', { hasText: 'Remove' }).count() === 0
-    && await zoe.locator('button', { hasText: 'Remove' }).count() === 1, `${n}: Remove only on words added by hand`);
+  const removable = async (w) => {
+    await tap(page.locator(`.hw-row[data-word="${w}"] .st-open`)); await page.waitForTimeout(250);
+    const has = await page.locator('.pick-panel button', { hasText: 'Remove' }).count();
+    await tap(page.locator('.pick-panel .pick-close')); await page.waitForTimeout(250);
+    return has;
+  };
+  ok(await removable('Sam') === 0 && await removable('Zoé') === 1, `${n}: Remove only on words added by hand`);
   if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings"]').isVisible(), `${n}: a back arrow to Settings`);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   ok(wide, `${n}: no sideways scroll`);
@@ -53,7 +59,7 @@ for (const phone of [true, false]) {
   // Add a word.
   await tap(page.locator('.hw-add')); await page.waitForTimeout(200);
   const add = page.locator('form[aria-label="Add a word"]');
-  ok(await add.isVisible() && !(await page.locator('.hw-add').isVisible()), `${n}: Add a word opens a form`);
+  ok(await add.isVisible() && await page.locator('.pick-panel form[aria-label="Add a word"]').count() === 1, `${n}: Add a word opens a form in a sheet`);
   await add.locator('input').nth(0).fill('Anaïs');
   await add.locator('input').nth(1).fill('Annie Ice,  Anise ,');
   await page.screenshot({ path: `${OUT}/household-words-add-${n}.png`, fullPage: phone });
@@ -63,7 +69,7 @@ for (const phone of [true, false]) {
   ok(await page.locator('.hw-row').count() === 4 && /Speech-to-text uses it within a minute/.test(await page.locator('[role="status"].when').last().textContent()), `${n}: the new word is listed, and when it is used`);
 
   // Edit a person's name: what speech-to-text writes for it.
-  await tap(page.locator('.hw-row[data-word="Sam"] button', { hasText: 'Edit' })); await page.waitForTimeout(200);
+  await tap(page.locator('.hw-row[data-word="Sam"] .st-open')); await page.waitForTimeout(250);
   const edit = page.locator('form[aria-label="Edit Sam"]');
   ok(await edit.locator('input').nth(0).getAttribute('readonly') !== null, `${n}: a person's name itself is not changed here`);
   await edit.locator('input').nth(1).fill('Psalm');
@@ -80,7 +86,8 @@ for (const phone of [true, false]) {
   await tap(page.locator('form[aria-label="Add a word"] button', { hasText: 'Cancel' })); await page.waitForTimeout(200);
 
   // Remove.
-  await tap(zoe.locator('button', { hasText: 'Remove' })); await page.waitForTimeout(500);
+  await tap(zoe.locator('.st-open')); await page.waitForTimeout(250);
+  await tap(page.locator('.pick-panel button', { hasText: 'Remove' })); await page.waitForTimeout(500);
   ok(!puts.at(-1).words.some((w) => w.word === 'Zoé') && await page.locator('.hw-row[data-word="Zoé"]').count() === 0, `${n}: Remove takes it off the list`);
 
   // Empty: it says so.

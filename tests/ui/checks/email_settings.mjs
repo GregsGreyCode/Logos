@@ -33,12 +33,13 @@ ok((await page.locator('[role=status]').allInnerTexts()).join(' ').includes('did
 await page.fill('#mail-pw', 'abcd efgh ijkl mnop'); await page.getByRole('button', { name: 'Connect' }).tap(); await page.waitForTimeout(600);
 ok(await page.locator('.mail-card', { hasText: 'greg@gmail.example' }).count() === 1, 'connected: the address and how it is doing');
 await page.screenshot({ path: process.argv[2] + '/mail-connected0.png' });
-await page.locator('.mail-private summary').tap(); await page.waitForTimeout(200);
-await page.fill('input[aria-label^="A sender to keep private"]', 'mybank.example'); await page.getByRole('button', { name: 'Add', exact: true }).tap(); await page.waitForTimeout(400);
-ok(await page.locator('.mail-chip', { hasText: 'mybank.example' }).count() === 1 && await page.locator('.mail-private[open]').count() === 1, 'a sender can be kept private, and the fold stays open');
+// 3 Dec (one line a mailbox): tapping it opens its details, private senders and Disconnect in a sheet.
+await page.locator('.mail-card .st-open').tap(); await page.waitForTimeout(300);
+await page.fill('input[aria-label^="A sender to keep private"]', 'mybank.example'); await page.locator('.pick-panel').getByRole('button', { name: 'Add', exact: true }).tap(); await page.waitForTimeout(400);
+ok(await page.locator('.pick-panel .mail-chip', { hasText: 'mybank.example' }).count() === 1, 'a sender can be kept private, and the sheet stays open with it');
 await page.screenshot({ path: process.argv[2] + '/mail-connected.png' });
-await page.getByRole('button', { name: 'Disconnect' }).tap(); await page.waitForTimeout(300);
-await page.locator('.ask-layer').getByRole('button', { name: 'Disconnect' }).tap(); await page.waitForTimeout(500);
+await page.locator('.pick-panel').getByRole('button', { name: /^Disconnect/ }).tap(); await page.waitForTimeout(300);
+await page.locator('.ask-layer').last().getByRole('button', { name: 'Disconnect', exact: true }).tap(); await page.waitForTimeout(500);
 ok(sent.some(([m, path]) => m === 'DELETE') && await page.getByRole('button', { name: 'Gmail' }).count() === 1, 'Disconnect, after asking');
 await page.getByRole('button', { name: 'Outlook.com / Hotmail' }).tap(); await page.waitForTimeout(300);
 ok(await page.getByText('One-time setup for this Logos').count() === 1, 'Outlook not set up: the manager gets the walkthrough');

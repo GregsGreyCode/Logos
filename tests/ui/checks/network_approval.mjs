@@ -102,12 +102,12 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
   const row = page.locator('section[aria-label="Sites"] .set-row');
   ok(/2 allowed/.test(await row.textContent()), 'people: the admin sees the sites the agents may reach, summed up');
   await row.tap(); await page.waitForTimeout(1500);
-  await page.locator('details[data-agent="greg"] summary').tap(); await page.locator('details[data-agent="household"] summary').tap(); await page.waitForTimeout(200);
   const sites = page.locator('.sites-agents');
   const text = await sites.textContent();
-  ok(text.includes('pypi.org') && text.includes('example.org:8443') && text.includes('Only Logos itself.'), 'people: per agent, with the port when not 443');
-  await page.locator('.sites-edit').tap(); await page.waitForTimeout(200);
-  await sites.getByRole('button', { name: /^Remove/ }).first().tap(); await page.waitForTimeout(300);
+  ok(text.includes('pypi.org') && text.includes('example.org:8443') && text.includes('Only Logos itself'), 'people: per agent, with the port when not 443');
+  // 3 Dec: a site opens its details, Remove in there.
+  await sites.locator('.site-row', { hasText: 'pypi.org' }).locator('.st-open').tap(); await page.waitForTimeout(300);
+  await page.locator('.pick-panel').getByRole('button', { name: /^Remove/ }).first().tap(); await page.waitForTimeout(300);
   ok(removed[0] && removed[0].includes('pypi.org'), `people: Remove takes it away (${removed[0]})`);
   await page.screenshot({ path: `${process.argv[2]}/network-people.png` });
   ok(errs.length === 0, `people: no page errors ${errs.join(' | ')}`);
