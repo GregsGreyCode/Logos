@@ -2879,9 +2879,17 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .mq-track { animation: none; } .mq { text-overflow: ellipsis; } }
 [data-anim="off"] .mq-track { animation: none; }
 /* the sign when arranging, and when it is not set up yet */
-/* Edit and ✕ sit inside the sign's own pill, at its right end, centred (Greg, 24 Nov: they hung outside it) */
-.home-band-widget .widget-bar.band-bar { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); z-index: 3; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 12px;
-  height: calc(100% - 8px); max-height: 36px; border-radius: 999px; background: var(--surface); border: 0; box-shadow: -14px 0 12px -4px var(--surface); }
+/* Set up… and ✕ where every other widget has them (Greg, 3 Dec: "the setup button on the Las Vegas sign should be in
+   the same place as the rest of the widgets"): small pills on its top edge at the right, seen on hover or focus. The sign
+   sits in the top bar, so they hang only a little above it, staying on screen. */
+.home-band-widget .widget-bar.band-bar { position: absolute; right: 8px; top: -11px; z-index: 6; height: 24px; margin: 0;
+  display: flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; box-shadow: none; pointer-events: none; }
+.home-band-widget .widget-bar.band-bar > * { pointer-events: auto; min-height: 24px; height: 24px; padding: 0 10px; border-radius: 999px;
+  background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 4px 12px rgb(0 0 0 / .35); opacity: 0; transition: opacity .12s; }
+.home-band-widget .widget-bar.band-bar > .widget-remove { min-width: 24px; padding: 0; }
+.home-band-widget:is(:hover, :focus-within) .widget-bar.band-bar > * { opacity: 1; }
+@media (hover: none) { .home-band-widget .widget-bar.band-bar > * { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .home-band-widget .widget-bar.band-bar > * { transition: none; } }
 .home-band-widget { position: relative; }
 .home-band-widget .w-card.setup { flex-direction: row; align-items: center; gap: 12px; padding: 4px 14px; border-radius: 999px; }
 .home-band-widget .w-card.setup p { display: none; }

@@ -17,7 +17,7 @@ ok(Math.abs(need.width - days[0].w) < 4, `Needs you and the days share one width
 ok(days[0].w <= 1000 && days[0].w >= 700, `a comfortable width, not the whole screen (${days[0].w}px)`);
 await p1.close();
 
-// the sign's Edit and ✕ are inside its pill
+// the sign's Set up… and ✕: within its width, on its top edge like every widget's (Greg, 3 Dec), on screen
 const kind = { widgets: [{ id: 'marquee', name: 'Las Vegas sign', who: 'home', refresh: 120, set_up: true, can_set_up: true, about: 'x', fields: [] }] };
 const DATA = { state: 'ok', summary: '', speed: 'medium', problems: [], at: Date.now() / 1000, items: [{ text: 'Welcome home', source: 'text' }, { text: 'BTC $64,210', source: 'x' }] };
 const p2 = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -31,7 +31,7 @@ await p2.locator('.home-edit-link').click(); await p2.waitForTimeout(700);
 const sign = await p2.locator('.home-band-widget .mq, .home-band-widget').first().boundingBox();
 const bar = await p2.locator('.home-band-widget .band-bar').boundingBox();
 const wrap = await p2.locator('.home-band-widget').boundingBox();
-ok(bar.x >= wrap.x && bar.x + bar.width <= wrap.x + wrap.width + 1 && bar.y >= wrap.y && bar.y + bar.height <= wrap.y + wrap.height + 1, `the sign's Edit and ✕ are inside its pill (bar ${Math.round(bar.x)}–${Math.round(bar.x + bar.width)} in ${Math.round(wrap.x)}–${Math.round(wrap.x + wrap.width)}; y ${Math.round(bar.y)}–${Math.round(bar.y + bar.height)} in ${Math.round(wrap.y)}–${Math.round(wrap.y + wrap.height)})`);
+ok(bar.x >= wrap.x && bar.x + bar.width <= wrap.x + wrap.width + 1 && bar.y >= 0 && bar.y < wrap.y && bar.y + bar.height > wrap.y, `the sign's Set up… and ✕ sit within its width, on its top edge, on screen (bar ${Math.round(bar.x)}–${Math.round(bar.x + bar.width)} in ${Math.round(wrap.x)}–${Math.round(wrap.x + wrap.width)}; y ${Math.round(bar.y)}–${Math.round(bar.y + bar.height)}, sign top ${Math.round(wrap.y)})`);
 // ✕ on a widget: gone at once while the saving takes 1.5 s
 const t0 = Date.now();
 await p2.locator('.home-widget[data-widget="lights"] .widget-remove').click();

@@ -47,6 +47,19 @@ await page.screenshot({ path: `${OUT}/las-vegas-sign.png`, clip: { x: 0, y: 0, w
 // arranging: take it off, put it back
 await page.locator('.home-edit-link').click(); await page.waitForTimeout(400);
 ok(await page.locator('.home-band-widget .widget-bar .linkish', { hasText: 'Set up…' }).count() === 1 && await page.locator('.home-band-widget .widget-remove').count() === 1, 'arranging: the sign has Set up… and ✕');
+// Its controls where every widget has them (Greg, 3 Dec): on its top edge at the right, on screen, seen on hover
+{
+  const op = () => page.locator('.home-band-widget .widget-bar .widget-setup').evaluate((e) => +getComputedStyle(e).opacity);
+  await page.mouse.move(700, 600); await page.waitForTimeout(250);
+  const hidden = await op();
+  await page.locator('.home-band-widget').hover(); await page.waitForTimeout(250);
+  const sign = await page.locator('.home-band-widget').boundingBox(), su = await page.locator('.home-band-widget .widget-setup').boundingBox(),
+    x = await page.locator('.home-band-widget .widget-remove').boundingBox();
+  ok(hidden === 0 && await op() === 1, `arranging: Set up… and ✕ show on hover, as on the other widgets (${hidden} → ${await op()})`);
+  ok(su.y < sign.y + 6 && su.y + su.height > sign.y && su.y >= 0 && x.x + x.width <= sign.x + sign.width && x.x + x.width > sign.x + sign.width - 30 && su.x < x.x,
+    `arranging: they sit on the sign's top edge at its right, on screen (sign top ${Math.round(sign.y)}, Set up… ${Math.round(su.y)}–${Math.round(su.y + su.height)})`);
+  await page.screenshot({ path: `${OUT}/las-vegas-sign-edit.png`, clip: { x: 0, y: 0, width: 1440, height: 140 } });
+}
 await page.locator('.home-band-widget .widget-remove').click(); await page.waitForTimeout(500);
 ok(st.puts.at(-1).widgets && !st.puts.at(-1).widgets.includes('marquee') && await page.locator('.home-band-widget').isHidden(), '✕ takes it off Home (kept with your login)');
 await page.locator('.home-add', { hasText: 'Las Vegas sign' }).click(); await page.waitForTimeout(600);
