@@ -18,11 +18,11 @@
 .cal-nav { gap: 2px; }
 .cal-nav .cal-title { margin: 0 2px; }
 .cal-nav .cal-title-btn { margin-left: 0; }
-/* The arrows hug the month's name at every width, as on a phone (Greg, 3 Dec: on the Fold they were far apart); ‹ stays
-   put, › follows the name. */
+/* The arrows hug the month's name at every width, as on a phone (Greg, 3 Dec: on the Fold they were far apart); the
+   name keeps the width of the year's longest month (calendar.js), so neither arrow moves from month to month. */
 .cal-nav .cal-title { flex: 0 1 auto; margin: 0; text-align: left; }
 .cal-nav .cal-title-btn { padding: 2px 4px; white-space: nowrap; gap: 2px; }
-.cal-nav .cal-title-text { overflow: hidden; text-overflow: ellipsis; }
+.cal-nav .cal-title-text { overflow: hidden; text-overflow: ellipsis; text-align: center; }
 /* Today shows only once you have stepped away from today: greyed out it read as broken (Greg, 29 Nov). */
 .cal-today:disabled { display: none; }
 /* Go to a date (Greg, 30 Nov): under the month's name, centred on it, on the screen. */
@@ -155,12 +155,12 @@
 .cal-more { font-size: 12px; color: var(--muted); padding-left: 6px; }
 .cal-dots { display: none; gap: 3px; justify-content: center; }
 .cal-dots .dot { width: 6px; height: 6px; }
-/* The month's days scale with its width, the same parts at every size (Greg, 3 Dec). A day narrower than 110 px (the
-   month narrower than 770): the title only (calendar.js pillOf). Narrower than 90 px (630), as on a phone: smaller
+/* The month's days scale with its width, the same parts at every size (Greg, 3 Dec). A day narrower than 105 px (the
+   month narrower than 735: a Fold's inner screen shows times): the title only (calendar.js pillOf). Narrower than 90 px (630), as on a phone: smaller
    words, so a title still says what is on (Béré, 28 Nov: dots alone did not; 30 Nov: "Anniv…" said nothing), up to
    three then "+2 more", each over two lines before the "…", breaking between words where it can. */
 .cal-month { container: calmonth / inline-size; }
-@container calmonth (max-width: 769.9px) { .cal-pill .cal-ev-time { display: none; } }
+@container calmonth (max-width: 734.9px) { .cal-pill .cal-ev-time { display: none; } }
 @container calmonth (max-width: 629.9px) {
   .cal-day { --cal-pad: 2px; min-height: 58px; align-items: stretch; padding: 3px var(--cal-pad); gap: 2px; }
   .cal-num { font-size: 13px; line-height: 20px; align-self: center; }
@@ -295,7 +295,7 @@
   .cal-tools { display: contents; }
   .cal-nav .cal-title { flex: 0 1 auto; margin: 0; font-size: 18px; text-align: left; }
   .cal-nav .cal-title-btn { padding: 2px 4px; white-space: nowrap; gap: 2px; }
-  .cal-nav .cal-title-text { overflow: hidden; text-overflow: ellipsis; }
+  .cal-nav .cal-title-text { overflow: hidden; text-overflow: ellipsis; text-align: center; }
   .cal-nav .cal-step { width: 34px; min-height: 36px; }
   .cal-tools .cal-today { order: 2; flex: none; min-height: 36px; }
   .cal-views { order: 3; flex: 1 1 100%; }

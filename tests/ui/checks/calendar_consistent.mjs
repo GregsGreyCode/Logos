@@ -99,7 +99,7 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
     ok(r.stripWords === 0, `${tag}: no "1/3" on the energy bars`);
     if (v === 'month') {
       ok(r.timed > 0 && r.own.length === 0, `${tag}: an event's time is never on a line of its own (${r.own.join(' | ')})`);
-      ok(r.cellW >= 110 ? r.shown === r.timed : r.shown === 0, `${tag}: a ${r.cellW} px day shows ${r.cellW >= 110 ? 'the time before the title' : 'the title only'} (${r.shown} of ${r.timed} times)`);
+      ok(r.cellW >= 105 ? r.shown === r.timed : r.shown === 0, `${tag}: a ${r.cellW} px day shows ${r.cellW >= 105 ? 'the time before the title' : 'the title only'} (${r.shown} of ${r.timed} times)`);
       ok(r.lines <= 2, `${tag}: an event takes at most two lines (${r.lines})`);
       ok(r.more.length > 0 && r.more.every((t) => /^\+\d+ more$/.test(t)) && !r.counts, `${tag}: what does not fit says "+N more" (${r.more.join(', ')})`);
       ok(r.moreCovered === 0 && r.over.length === 0, `${tag}: nothing covers the month or its "+N more" (${r.over.join(', ')})`);

@@ -380,6 +380,7 @@ export async function calendarView(root, rest, state) {
   // Its arrows sit on it, "‹ November 2026 ›", and say what they step by; Today is a button of its own (Greg, 28 Nov:
   // "Today and the arrows don't make a lot of sense").
   const titleText = h('span', { class: 'cal-title-text', 'aria-live': 'polite' });
+  const holdWidth = {};
   const prev = h('button', { type: 'button', class: 'btn quiet small cal-step', 'data-step': '-1' }, icon(['M15 6l-6 6 6 6']));
   const next = h('button', { type: 'button', class: 'btn quiet small cal-step', 'data-step': '1' }, icon(ICONS.chevron));
   const todayBtn = h('button', { type: 'button', class: 'btn quiet small cal-today' }, 'Today');
@@ -520,6 +521,15 @@ export async function calendarView(root, rest, state) {
       ? `${a.getDate()}–${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`
       : `${a.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(a) })} – ${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`);
     titleText.textContent = view === 'month' ? d.toLocaleDateString([], { month: 'long', year: 'numeric' }) : fromTo();
+    // The arrows stay where they are from month to month (Béré, 30 Nov), hugging the name (Greg, 3 Dec): the name keeps
+    // the width of the year's longest month, centred in it.
+    try {
+      const f = getComputedStyle(titleText), c = (holdWidth.c ||= document.createElement('canvas').getContext('2d'));
+      c.font = `${f.fontWeight} ${f.fontSize} ${f.fontFamily}`;
+      const widest = view === 'month' ? Math.max(...Array.from({ length: 12 }, (_, m) =>
+        c.measureText(new Date(d.getFullYear(), m, 1).toLocaleDateString([], { month: 'long', year: 'numeric' })).width)) : 0;
+      titleText.style.minWidth = widest ? `${Math.ceil(widest) + 2}px` : '';
+    } catch (e) { /* no canvas: as it is */ }
     for (const [btn, word] of [[prev, 'Previous'], [next, 'Next']]) { btn.setAttribute('aria-label', `${word} ${unit()}`); btn.title = `${word} ${unit()}`; }
     for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.view === view));
     spanSel.hidden = view !== 'list';
@@ -742,7 +752,7 @@ export async function calendarView(root, rest, state) {
     };
     // A day's own event; above a bar's lane it keeps to one line, so the bars stay in line across the days.
     // One rule at every width (Greg, 3 Dec): the title, up to two lines; where the day is wide enough (calendar.css,
-    // 110 px) its time is a small prefix on the first line, held to the title's first word so it is never on a line
+    // 105 px) its time is a small prefix on the first line, held to the title's first word so it is never on a line
     // of its own; a narrower day shows the title only.
     const pillOf = (e, i, key, oneLine) => {
       const timed = !e.all_day && timeOf(e.start) && String(e.start).slice(0, 10) === key;

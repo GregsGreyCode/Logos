@@ -76,8 +76,8 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['na
   await ctx.close();
 }
 
-// Desktop: ‹ stays put; › follows the month's name, hugging it as on a phone (Greg, 3 Dec: on the Fold they were far
-// apart; Béré's 30 Nov fixed width gave way to it).
+// Desktop: both arrows stay put from month to month (Béré, 30 Nov), hugging the name (Greg, 3 Dec: on the Fold they
+// were far apart): the name keeps the width of the year's longest month.
 for (const [w, hgt] of [[1280, 800], [1440, 900]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt } });
   const page = await ctx.newPage();
@@ -88,7 +88,9 @@ for (const [w, hgt] of [[1280, 800], [1440, 900]]) {
     const t = await page.locator('.cal-title').boundingBox();
     xs.push([Math.round(p.x), Math.round(n.x), (await page.locator('.cal-title').innerText()).trim(), Math.round(n.x - (t.x + t.width))]);
   }
-  ok(new Set(xs.map(([a]) => a)).size === 1 && xs.every(([, , , gap]) => gap >= 0 && gap < 10), `${w}: ‹ stays put from month to month, › hugs the name (${JSON.stringify(xs)})`);
+  const nx = xs.map(([, b]) => b);
+  ok(new Set(xs.map(([a]) => a)).size === 1 && Math.max(...nx) - Math.min(...nx) <= 3 && xs.every(([, , , gap]) => gap >= 0 && gap < 10),
+    `${w}: ‹ and › stay put from month to month, hugging the name (${JSON.stringify(xs)})`);
   await ctx.close();
 }
 await browser.close();
