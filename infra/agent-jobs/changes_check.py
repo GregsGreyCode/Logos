@@ -122,8 +122,10 @@ def send(e, days, path=SENT, post=None):
     body = {"days": [{"date": d.isoformat(), "text": t} for d, t in sorted(todo.items())]}
     try:
         (post or _post)(e, body)
-    except Exception:
-        return []                             # tried again tomorrow while the day is in the last week
+    except Exception as err:                  # tried again tomorrow while the day is in the last week
+        print(f"changelog: Docmost did not take {len(todo)} day(s) ({type(err).__name__}: {err}); "
+              "will try again at the next run", file=sys.stderr)
+        return []
     for d, t in todo.items():
         done[d.isoformat()] = hashlib.sha256(t.encode()).hexdigest()[:16]
     keep = sorted(done)[-60:]
@@ -152,8 +154,8 @@ def keep(jobs, today, e, marks=None, brain=BRAIN, output=OUTPUT, sent_path=SENT,
         # Docmost: these days, and the kept days of the last week the reader has not confirmed yet.
         recent = {d: t for d, t in {**existing, **days}.items() if 0 <= (today - d).days <= CATCH_UP}
         send(e, recent, sent_path, post)
-    except Exception:
-        pass                                  # never stops the plain list going out
+    except Exception as err:                  # never stops the plain list going out
+        print(f"changelog: {type(err).__name__}: {err}", file=sys.stderr)
 
 
 def _read_brain(brain, today):

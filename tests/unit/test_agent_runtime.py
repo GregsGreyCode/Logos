@@ -952,7 +952,8 @@ network_policies:
         assert rules["web"]["endpoints"][0]["rules"][-1]["allow"]["tool"] == {"any": art.HOUSEHOLD_READER_TOOLS}
         ep = rules["changes"]["endpoints"][0]
         assert (ep["host"], ep["port"]) == ("172.17.0.1", 8097)
-        assert ep["rules"] == [{"allow": {"method": "GET", "path": "/changes/**"}}]
+        assert ep["rules"] == [{"allow": {"method": "GET", "path": "/changes/**"}},
+                               {"allow": {"method": "POST", "path": "/changelog"}}]   # the changelog page
 
     POLICY_HEALTH = """
 version: 1

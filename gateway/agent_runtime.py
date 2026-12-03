@@ -1670,7 +1670,7 @@ class AgentRuntime:
             rules.pop("web", None)
             rules.pop("weather", None)
         if wh.uses_changes(agent):
-            point("changes", wh.WebHost(self).changes_url(), rest_rules=[("GET", "/changes/**")])
+            point("changes", wh.WebHost(self).changes_url(), rest_rules=[("GET", "/changes/**"), ("POST", "/changelog")])
         else:
             rules.pop("changes", None)
         if wh.uses_web(agent) or wh.uses_changes(agent):

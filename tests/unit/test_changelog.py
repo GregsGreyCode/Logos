@@ -234,6 +234,24 @@ def test_a_reader_that_is_down_never_stops_the_plain_list(tmp_path, monkeypatch,
             brain=str(tmp_path / "brain"), output=str(tmp_path / "out"), sent_path=str(tmp_path / "sent.json"),
             fetch=fetch_for(), post=boom)
     assert (tmp_path / "brain" / "changelog" / "2026-11.md").exists() and not (tmp_path / "sent.json").exists()
+    out = capsys.readouterr()
+    assert out.out == ""                                                  # nothing extra goes to the chat
+    assert "changelog: Docmost did not take" in out.err and "OSError: down" in out.err   # but the log says why
+
+
+def test_days_kept_while_the_reader_refused_are_sent_at_the_next_run(tmp_path):
+    # The brain kept the last days, but the reader never took them (no changelog-sent.json):
+    # the next run hands every kept day of the last week to Docmost in one go.
+    e = {"LOGOS_CHANGES_URL": "http://r/changes", "LOGOS_CHANGES_TOKEN": "t"}
+    args = dict(brain=str(tmp_path / "brain"), output=str(tmp_path / "out"), sent_path=str(tmp_path / "sent.json"),
+                fetch=fetch_for())
+    days = {TODAY - datetime.timedelta(days=i): f"- kept line {i}" for i in range(1, 4)}
+    book.write_brain(str(tmp_path / "brain"), days)
+    sent = []
+    cc.keep([job("changes-daily", "error")], TODAY, e, post=lambda e, body: sent.append(body), **args)
+    dates = [d["date"] for d in sent[0]["days"]]
+    assert set(dates) >= {d.isoformat() for d in days} | {TODAY.isoformat()}
+    assert (tmp_path / "sent.json").exists()
 
 
 # ── the reader ───────────────────────────────────────────────────────────
