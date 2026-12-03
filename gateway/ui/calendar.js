@@ -91,7 +91,12 @@ export function daysOf(e) {
 // says Calendar Béré"): "Your calendar", "Household", "Béré's calendar". Someone else's is never offered to change.
 // The calendars a person may change from this screen: their own, Household and Other (yellow, Greg 29 Nov).
 const CHANGEABLE_KEYS = ['personal', 'household', 'other'];
+// A person's further calendars of their own (3 Dec; the server says which: extra): each goes by its own name, never
+// "<name>'s calendar", and asks no kind of plan (it counts in no energy budget).
+const extraNames = new Map();
+const noEnergy = (key) => NO_ENERGY.includes(key) || extraNames.has(key);
 export function ownerOf(key, name) {
+  if (extraNames.has(key)) return extraNames.get(key);
   if (key === 'personal') return 'Your calendar';
   if (key === 'household') return 'Household';
   if (key === 'other') return 'Other';
@@ -109,10 +114,12 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const picked = () => { const v = getPref(COLOURS, {}); return v && typeof v === 'object' ? v : {}; };
 function paletteFor(d, me) {
   const out = {}, own = picked();
+  extraNames.clear();
+  for (const c of d.calendars || []) if (c.extra) extraNames.set(c.key, c.name);
   (d.calendars || []).forEach((c, i) => {
     const cls = String(c.key === 'personal' ? me : c.key).replace(/[^a-z0-9_-]/gi, '');
     const mine = HEX.test(own[c.key] || '') ? own[c.key] : '';
-    out[c.key] = { cls: mine ? '' : cls, colour: mine || `var(--agent-${cls}, var(--${cls}, ${FALLBACK[i % FALLBACK.length]}))`,
+    out[c.key] = { cls: mine || c.extra ? '' : cls, colour: mine || (c.extra && HEX.test(c.colour || '') ? c.colour : `var(--agent-${cls}, var(--${cls}, ${FALLBACK[i % FALLBACK.length]}))`),
       name: c.key === 'personal' ? 'Yours' : c.name, owner: ownerOf(c.key, c.name) };
   });
   return out;
@@ -989,7 +996,7 @@ export async function calendarView(root, rest, state) {
   }
   // F52: an event added on a phone has no word on what it takes, so it counts as an outing, a guess; one tap says.
   function guessFix(e, msg, close) {
-    if (!energy || !e.energy_guessed || !canChange(e) || e.repeats || NO_ENERGY.includes(e.calendar)) return null;
+    if (!energy || !e.energy_guessed || !canChange(e) || e.repeats || noEnergy(e.calendar)) return null;
     return h('div', { class: 'en-fix', role: 'group', 'aria-label': 'What it really is' },
       h('p', { class: 'when' }, 'Counted as an outing: a guess. What kind of plan is it?'),
       h('div', { class: 'en-fix-row' }, TAGS.map(([v, words]) => h('button', { type: 'button', class: 'btn quiet small', 'data-tag': v, onclick: async () => {
@@ -1042,7 +1049,7 @@ export async function calendarView(root, rest, state) {
         // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; an anniversary since
         // when and how many years; without a year, neither.
         bornOf(e) ? [h('dt', {}, bornOf(e).label), h('dd', {}, bornOf(e).date), h('dt', {}, bornOf(e).ageLabel), h('dd', {}, bornOf(e).age)] : null,
-        energy && e.energy && !e.busy && !NO_ENERGY.includes(e.calendar) ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
+        energy && e.energy && !e.busy && !noEnergy(e.calendar) ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
         series(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, RULE_WORDS[e.rule] || 'Yes')] : null,
         yearlyOf(e) && !bornOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Every year')] : null,
         e.notes ? [h('dt', {}, 'Notes'), h('dd', { class: 'cal-notes' }, e.notes)] : null),
@@ -1196,7 +1203,7 @@ export async function calendarView(root, rest, state) {
       if (r) { f.from.hidden = false; f.to.hidden = true; }
       endCol.hidden = r; arrow.hidden = r;
       for (const el of [allDayRow, where, notes, alerts]) if (r) el.hidden = true;
-      if (part) part.el.hidden = b || r || NO_ENERGY.includes(f.calendar.value);
+      if (part) part.el.hidden = b || r || noEnergy(f.calendar.value);
       // Keep free: a title (Rest day unless given), its first and last day; nothing else, in your own calendar.
       restSaid.hidden = !rest;
       if (rest) {
@@ -1244,7 +1251,7 @@ export async function calendarView(root, rest, state) {
       if (f.from.value) fromWas = f.from.value;
     });
     if (part) {
-      for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday() || rem || rest || NO_ENERGY.includes(f.calendar.value); part.changed(); });
+      for (const el of [f.calendar, f.allDay, f.date, f.from, f.to, f.endDate]) el.addEventListener('change', () => { part.el.hidden = isBday() || rem || rest || noEnergy(f.calendar.value); part.changed(); });
       part.changed();
     }
     const msg = h('p', { class: 'when', role: 'status' });
@@ -1284,7 +1291,7 @@ export async function calendarView(root, rest, state) {
         // Sent only when it changed: an alert set on a phone (one Logos does not read) is never wiped by a save here.
         const al = alertValue();
         if (!rem && al !== (e ? alert0 : null)) payload.alert = al === null ? 'none' : String(al);
-        if (part && !rem && !NO_ENERGY.includes(f.calendar.value)) {
+        if (part && !rem && !noEnergy(f.calendar.value)) {
           const v = part.value();
           if (v.energy && (part.touched() || !e)) payload.energy = v.energy;
         }

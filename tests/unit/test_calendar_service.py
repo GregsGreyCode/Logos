@@ -895,3 +895,28 @@ def test_same_thing():
 def test_same_title():
     assert cs.same_title("Dentist", "dentist!") and cs.same_title("Renewal", "Plan renewal due")
     assert not cs.same_title("Dentist", "Dental") and not cs.same_title("", "x")
+
+
+def test_a_persons_further_calendar_is_changed_by_them_seen_by_the_one_it_names_and_asks_no_kind_of_plan(svc):
+    # 3 Dec (calendar_host extras): Béré's own further calendar, which Greg sees with his own keys and never changes.
+    svc.dav.cals["/bere/training/"] = {}
+    entry = {"path": "/bere/training/", "label": "Training", "extra": True, "colour": "#0ea5e9"}
+    svc.agents["bere"] = {"timezone": "Europe/London", "person": "bere", "read": {}, "busy": {},
+                          "full": {"personal": {"path": "/bere/personal/", "label": "Béré's own calendar"}, "training": entry}}
+    svc.agents["edit:greg"] = {"timezone": "Europe/London", "person": "greg", "editor": True, "busy": {},
+                               "full": {"personal": {"path": "/greg/personal/", "label": "Your own calendar"}},
+                               "read": {"training": entry}}
+    made = svc.add_event("bere", "training", "Long run", "2026-11-21 09:00", "2026-11-21 11:00")
+    mine = svc.list_events("bere", "2026-11-21")["events"]
+    assert mine[0]["id"].startswith("training/")
+    assert [(e["title"], e["calendar"]) for e in mine] == [("Long run", "training")] and "energy" not in mine[0]
+    his = svc.list_events("edit:greg", "2026-11-21")["events"]
+    assert [(e["title"], e["calendar"], e.get("read_only")) for e in his] == [("Long run", "training", True)]
+    for change in (lambda: svc.add_event("edit:greg", "training", "X", "2026-11-21 19:00"),
+                   lambda: svc.cancel_event("edit:greg", his[0]["id"])):
+        with pytest.raises(cs.Refused, match="never change"):
+            change()
+    listed = {c["name"]: c for c in svc.calendars("edit:greg")["calendars"]}
+    assert listed["training"]["extra"] is True and listed["training"]["colour"] == "#0ea5e9"
+    assert listed["training"]["access"].startswith("read only") and "extra" not in listed["personal"]
+    assert svc.list_events("greg", "2026-11-21")["events"] == []          # his agent: nothing of it

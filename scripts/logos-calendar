@@ -6,6 +6,10 @@ Usage:
   scripts/logos-calendar status                           is it running, who has an account
   scripts/logos-calendar add-person <name> [display name]  an account, a personal calendar and the Household link
   scripts/logos-calendar reset-password <name>            a new password for someone
+  scripts/logos-calendar add-calendar <owner> <key> "<Name>" [--seen-by a,b] [--colour #rrggbb]
+                                                          a further private calendar of <owner>'s own: they and their
+                                                          agent see and change it, the people in --seen-by only see it
+                                                          (Calendar screen and Home), no one else and no other agent
   scripts/logos-calendar down                             stop it (calendars are kept in the volume)
 
 A new password is written to ~/.config/logos/calendar-<name>-password (mode 0600). Type it into
@@ -44,6 +48,13 @@ def main(a):
         elif a[1:2] == ["reset-password"] and len(a) == 3:
             path = host.add_person(a[2], reset=True)
             print(f"{a[2]}: new password in {path}")
+        elif a[1:2] == ["add-calendar"] and len(a) >= 5:
+            opts = dict(zip(a[5::2], a[6::2]))
+            if set(opts) - {"--seen-by", "--colour"} or len(a[5:]) % 2:
+                print(__doc__)
+                return 2
+            host.add_calendar(a[2], a[3], a[4], [p for p in opts.get("--seen-by", "").split(",") if p], opts.get("--colour", ""))
+            print(f"{a[2]}: calendar {a[4]!r} is there" + (f", seen by {opts['--seen-by']}" if opts.get("--seen-by") else ""))
         elif a[1:2] == ["down"]:
             host.down()
             print("calendar: stopped (calendars kept in the volume)")

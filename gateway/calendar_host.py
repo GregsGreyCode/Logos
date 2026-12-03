@@ -46,7 +46,7 @@ import os
 import re
 import secrets
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 CONTAINER = "logos-calendar"
 VOLUME = "logos-calendar"
@@ -231,6 +231,14 @@ for name in people:
     if add and add["name"] == name and not os.path.isdir(f"{home}/personal"):
         os.makedirs(f"{home}/personal")
         write(f"{home}/personal/.Radicale.props", add["props"], 0o644)
+    # A person's further calendars of their own (calendar-extra.json): made once, never linked into anyone else's account.
+    for extra in req.get("extras") or []:
+        if extra.get("owner") == name and re.fullmatch(r"[a-z][a-z0-9-]{1,30}", str(extra.get("key") or "")) \
+                and extra["key"] not in ("personal", "household", "other", "birthdays", "anniversaries") \
+                and not extra["key"].startswith("view-") and extra["key"] not in people \
+                and not os.path.lexists(f"{home}/{extra['key']}"):
+            os.makedirs(f"{home}/{extra['key']}")
+            write(f"{home}/{extra['key']}/.Radicale.props", extra["props"], 0o644)
     # Household, Other, Birthdays (F53) and Anniversaries are the household's own (Greg, 29 Nov): linked only into its members' accounts,
     # taken away from anyone else (None: no household agent, so everyone). F50: each household its own, under its own folder.
     members, homes = req.get("members"), req.get("homes")
@@ -357,9 +365,67 @@ AGENT_LABELS = {
 }
 
 
+# A person's further calendars of their own (3 Dec): private ones beside "personal", named in a file on this machine
+# (never in the repository), each seen by the people it names and by no one else:
+#   {"alex": [{"key": "training", "name": "Training", "colour": "#e11d48", "seen_by": ["robin"]}]}
+# The owner and the owner's own agent see and change it. The people in seen_by see it on their Calendar screen and
+# Home and never change it; their agents, the household agent and the phones get nothing of it. It counts in no
+# energy budget and is no one's busy time.
+Extras = Optional[Mapping[str, List[Mapping[str, Any]]]]
+RESERVED_KEYS = ("personal", "household", "other", "birthdays", "anniversaries")
+COLOUR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+EXTRA_COLOUR = "#e11d48"
+
+
+def extras_file(env: Mapping[str, str]) -> Path:
+    base = env.get("XDG_CONFIG_HOME") or str(Path(env.get("HOME") or os.path.expanduser("~")) / ".config")
+    return Path(base) / "logos" / "calendar-extra.json"
+
+
+def clean_extras(raw: Any, people: List[str]) -> Dict[str, List[dict]]:
+    """The file's calendars that can be used: an owner with an account, a key that is no other calendar's (nor a
+    person's name: theirs is listed under it), a name; seen_by only people with an account. The rest is left out."""
+    out: Dict[str, List[dict]] = {}
+    if not isinstance(raw, dict):
+        return out
+    taken = set(RESERVED_KEYS) | set(people)
+    for owner in sorted(raw):
+        for cal in raw[owner] if isinstance(raw[owner], list) else []:
+            key, name = (str(cal.get("key") or ""), str(cal.get("name") or "").strip()) if isinstance(cal, dict) else ("", "")
+            if owner not in people or not NAME_RE.match(key) or key.startswith("view-") or key in taken or not name:
+                continue
+            taken.add(key)                               # one key, one calendar, whoever looks
+            colour = str(cal.get("colour") or "")
+            seen_by = cal.get("seen_by") if isinstance(cal.get("seen_by"), list) else []
+            out.setdefault(owner, []).append({
+                "key": key, "name": name[:60], "colour": colour if COLOUR_RE.match(colour) else EXTRA_COLOUR,
+                "seen_by": sorted({str(p) for p in seen_by if str(p) in people and str(p) != owner})})
+    return out
+
+
+def load_extras(env: Mapping[str, str], people: List[str]) -> Dict[str, List[dict]]:
+    try:
+        return clean_extras(json.loads(extras_file(env).read_text()), people)
+    except (OSError, ValueError):
+        return {}
+
+
+def extra_calendars(name: str, extras: Extras) -> Tuple[Dict[str, dict], Dict[str, dict]]:
+    """``(own, seen)`` for one person: their own further calendars, and the ones of others that name them."""
+    own, seen = {}, {}
+    for owner, cals in sorted((extras or {}).items()):
+        for cal in cals:
+            entry = {"path": f"/{owner}/{cal['key']}/", "label": cal["name"], "extra": True, "colour": cal["colour"]}
+            if owner == name:
+                own[cal["key"]] = entry
+            elif name in cal["seen_by"]:
+                seen[cal["key"]] = entry
+    return own, seen
+
+
 def calendars_for(agent: Mapping[str, Any], people: List[str],
                   agents: Optional[Mapping[str, Mapping[str, Any]]] = None,
-                  household: Any = None) -> Dict[str, dict]:
+                  household: Any = None, extras: Extras = None) -> Dict[str, dict]:
     """What one agent may see: ``full`` calendars (details, changes), ``read`` ones (the other people's,
     in full but never changed: so it can tell when they are free) and ``busy`` ones (times only)."""
     cal = agent.get("calendar") or {}
@@ -374,6 +440,9 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
             raise CalendarError(f"agent {agent.get('name')}: calendar.person {person!r} has no calendar account")
         full = {"personal": {"path": f"/{person}/personal/", "label": f"{person_label(person, agents or {})}'s own calendar"},
                 **full}
+        for key, entry in extra_calendars(person, extras)[0].items():      # their person's further calendars: no one else's
+            full[key] = {**entry, "label": f"{entry['label']} ({person_label(person, agents or {})}'s own, private: "
+                                           "say nothing of it to anyone else or their agents)"}
     read = {}
     viewer = person or (None if agent.get("role") == "household" else "")
     viewer_home = str(agent.get("household_id") or FIRST_HOUSEHOLD) if viewer is None else None
@@ -433,7 +502,7 @@ def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
 
 
 def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]],
-                     household: Any = None) -> Dict[str, dict]:
+                     household: Any = None, extras: Extras = None) -> Dict[str, dict]:
     """What a person sees on their phone: their own calendar, Household and everyone else's, all read-only."""
     full = {"personal": {"path": f"/{name}/personal/", "label": "Your own calendar"}}
     homes = homes_map(household)
@@ -443,11 +512,14 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
     for other in people:
         if other != name and may_see(name, other, household):
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
+    own, seen = extra_calendars(name, extras)
+    full.update(own)
+    full.update(seen)
     return {"full": full, "read": {}, "busy": {}, "read_only": True}
 
 
 def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]],
-                     household: Any = None) -> Dict[str, dict]:
+                     household: Any = None, extras: Extras = None) -> Dict[str, dict]:
     """What a person may change themselves on the Calendar screen (Greg, 30 Nov): their own calendar, the
     household's, and the own calendars of the other people in their household (Béré may write in Greg's).
     Someone outside the household gets their own calendar only. Their agent never gets this: an agent changes another
@@ -460,26 +532,28 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
     for other in people:
         if other != name and may_see(name, other, household):    # outside the household: nothing of anyone's
             full[other] = {"path": f"/{other}/personal/", "label": person_label(other, agents)}
-    return {"full": full, "read": {}, "busy": {}, "person": name, "editor": True}
+    own, seen = extra_calendars(name, extras)        # their own further calendars: theirs to change; another's: seen only
+    full.update(own)
+    return {"full": full, "read": seen, "busy": {}, "person": name, "editor": True}
 
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
                    password: str, readers: Optional[Mapping[str, str]] = None,
-                   household: Any = None, editors: Optional[Mapping[str, str]] = None) -> dict:
+                   household: Any = None, editors: Optional[Mapping[str, str]] = None, extras: Extras = None) -> dict:
     if household is None:
         household = household_people(agents)
     out = {"radicale": f"http://{CONTAINER}:{PORT}", "user": SERVICE_USER, "password": password,
            "agents": {n: {"token": tokens[n], "timezone": str(a.get("timezone") or "UTC"),
-                          **calendars_for(a, people, agents, household)} for n, a in sorted(agents.items())}}
+                          **calendars_for(a, people, agents, household, extras)} for n, a in sorted(agents.items())}}
     tz_of = {(a.get("calendar") or {}).get("person"): str(a.get("timezone") or "UTC") for a in agents.values()}
     for name, token in sorted((readers or {}).items()):
         if name in people:
             out["agents"][READER + name] = {"token": token, "timezone": tz_of.get(name) or "UTC",
-                                            **reader_calendars(name, people, agents, household)}
+                                            **reader_calendars(name, people, agents, household, extras)}
     for name, token in sorted((editors or {}).items()):
         if name in people:
             out["agents"][EDITOR + name] = {"token": token, "timezone": tz_of.get(name) or "UTC",
-                                            **editor_calendars(name, people, agents, household)}
+                                            **editor_calendars(name, people, agents, household, extras)}
     out["people"] = energy_people(people, agents, household, tz_of)
     return out
 
@@ -544,6 +618,15 @@ class CalendarHost:
                "birthdays_props": calendar_props("Birthdays", BIRTHDAYS_COLOUR),
                "anniversaries_props": calendar_props("Anniversaries", ANNIVERSARIES_COLOUR), "add": add, "service": SERVICE_USER,
                **self.walls_request(), **extra}
+        try:                                    # the file as written: the setup makes only those whose owner has an account
+            raw = json.loads(extras_file(self.rt.env).read_text())
+        except (OSError, ValueError):
+            raw = {}
+        req["extras"] = [{"owner": o, "key": str(c.get("key") or ""),
+                          "props": calendar_props(str(c.get("name") or ""), str(c.get("colour") or EXTRA_COLOUR))}
+                         for o, cals in (raw.items() if isinstance(raw, dict) else []) if isinstance(cals, list)
+                         for c in cals if isinstance(c, dict) and str(c.get("name") or "").strip()
+                         and str(c.get("key") or "") not in RESERVED_KEYS and not str(c.get("key") or "").startswith("view-")]
         out = self._in_image(SETUP, json.dumps(req), ROOT)
         found = json.loads(out.strip().splitlines()[-1])
         self._service_password = found["service_password"]
@@ -642,7 +725,7 @@ class CalendarHost:
             return False
         config = json.dumps(service_config(agents, tokens, people, self._service_password,
                                            self.reader_tokens(people), household,
-                                           self.reader_tokens(people, EDITOR)), indent=1,
+                                           self.reader_tokens(people, EDITOR), load_extras(self.rt.env, people)), indent=1,
                             sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self._service_running() and self._service_label() == stamp:
@@ -731,6 +814,40 @@ class CalendarHost:
         with os.fdopen(fd, "w") as f:
             f.write(password + "\n")
         return path
+
+    def add_calendar(self, owner: str, key: str, name: str, seen_by: Optional[List[str]] = None, colour: str = "") -> None:
+        """A further private calendar of ``owner``'s own (see :data:`Extras`): written to the file on this machine
+        (0600), made in the volume, and the calendar service told. Given again, its name, colour and who sees it change."""
+        people = self.people()
+        name = str(name or "").strip()
+        if owner not in people:
+            raise CalendarError(f"{owner} has no calendar account")
+        if not NAME_RE.match(key) or key.startswith("view-") or key in RESERVED_KEYS or key in people:
+            raise CalendarError(f"{key!r} is not a usable key (lowercase letters, digits, dashes; not another calendar's or a person's name)")
+        if not name:
+            raise CalendarError("the calendar needs a name")
+        if colour and not COLOUR_RE.match(colour):
+            raise CalendarError(f"{colour!r} is not a colour (#rrggbb)")
+        unknown = [p for p in seen_by or [] if p not in people]
+        if unknown:
+            raise CalendarError(f"{', '.join(unknown)}: no calendar account")
+        path = extras_file(self.rt.env)
+        try:
+            raw = json.loads(path.read_text())
+        except (OSError, ValueError):
+            raw = {}
+        raw = raw if isinstance(raw, dict) else {}
+        if any(c.get("key") == key for o, cals in raw.items() if o != owner for c in cals):
+            raise CalendarError(f"{key!r} is already someone else's calendar")
+        mine = [c for c in raw.get(owner) or [] if c.get("key") != key]
+        mine.append({"key": key, "name": name, "colour": colour or EXTRA_COLOUR,
+                     "seen_by": sorted(set(seen_by or []) - {owner})})
+        raw[owner] = mine
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(raw, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+        self.up()
 
     def remove_person(self, name: str) -> str:
         """F38: they can no longer sign in, and nobody sees their calendar any more (it stays in the volume).

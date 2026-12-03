@@ -297,3 +297,79 @@ def test_without_the_gateway_the_login_name_is_read_from_the_auth_db(monkeypatch
         c.execute("CREATE TABLE users (username TEXT, display_name TEXT)")
         c.execute("INSERT INTO users VALUES ('bere', 'Béré')")
     assert ch.person_label("bere", {"bere": {"display_name": "Mira", "calendar": {"person": "bere"}}}) == "Béré"
+
+
+EXTRA_AGENTS = {"alex": {"display_name": "Alex's agent", "calendar": {"enabled": True, "person": "alex"}},
+                "robin": {"display_name": "Robin's agent", "calendar": {"enabled": True, "person": "robin"}},
+                "household": {"role": "household", "owners": ["alex", "robin"],
+                              "calendar": {"enabled": True, "free_busy": {"alex": "Alex", "robin": "Robin"}}}}
+
+
+def test_a_persons_further_calendar_is_theirs_and_seen_only_by_those_it_names():
+    # 3 Dec: a private calendar of Alex's own, which Robin also sees. Alex and Alex's agent see and change it; Robin
+    # sees it on the Calendar screen and Home and never changes it; Robin's agent, the household agent and Sam: nothing.
+    people = ["alex", "robin", "sam"]
+    extras = ch.clean_extras({"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin", "nobody", "alex"]}]}, people)
+    assert extras == {"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin"]}]}
+    toks = {"alex": "ta", "robin": "tr", "household": "th"}
+    keys = {p: "k" + p for p in people}
+    cfg = ch.service_config(EXTRA_AGENTS, toks, people, "pw", keys, None, keys, extras)["agents"]
+    path = "/alex/training/"
+    own = cfg["alex"]["full"]["training"]
+    assert own["path"] == path and own["extra"] is True and own["label"].startswith("Training (")
+    assert cfg["edit:alex"]["full"]["training"]["path"] == path and cfg["edit:alex"]["full"]["training"]["label"] == "Training"
+    assert cfg["person:alex"]["full"]["training"]["path"] == path
+    # Robin: seen, never changed (an editor key's "read" is refused every change by the service)
+    assert cfg["person:robin"]["full"]["training"]["path"] == path and cfg["person:robin"]["read_only"] is True
+    assert "training" not in cfg["edit:robin"]["full"] and cfg["edit:robin"]["read"]["training"]["path"] == path
+    # no one else: not Robin's agent, not the household agent, not Sam; and it is no one's busy time
+    for who in ("robin", "household", "person:sam", "edit:sam"):
+        assert path not in json.dumps(cfg[who]), who
+    # with no file nothing changes
+    assert ch.service_config(EXTRA_AGENTS, toks, people, "pw", keys, None, keys) == \
+        ch.service_config(EXTRA_AGENTS, toks, people, "pw", keys, None, keys, {})
+    # it counts in no one's energy budget
+    assert path not in json.dumps(ch.service_config(EXTRA_AGENTS, toks, people, "pw", keys, None, keys, extras)["people"])
+
+
+@pytest.mark.parametrize("bad", [
+    {"nobody": [{"key": "x1", "name": "X"}]},                       # no account
+    {"alex": [{"key": "personal", "name": "X"}]},                   # another calendar's key
+    {"alex": [{"key": "household", "name": "X"}]},
+    {"alex": [{"key": "robin", "name": "X"}]},                      # a person's name: theirs is listed under it
+    {"alex": [{"key": "view-robin", "name": "X"}]},
+    {"alex": [{"key": "../robin/personal", "name": "X"}]},          # never a path
+    {"alex": [{"key": "ok", "name": "  "}]},                        # no name
+    {"alex": "nope"}, ["alex"], None,
+])
+def test_further_calendars_that_cannot_be_used_are_left_out(bad):
+    assert ch.clean_extras(bad, ["alex", "robin"]) == {}
+
+
+def test_two_people_cannot_have_the_same_key_and_a_bad_colour_gets_the_usual_one():
+    out = ch.clean_extras({"alex": [{"key": "training", "name": "A", "colour": "red"}],
+                           "robin": [{"key": "training", "name": "B"}]}, ["alex", "robin"])
+    assert list(out) == ["alex"] and out["alex"][0]["colour"] == ch.EXTRA_COLOUR
+
+
+def test_setup_makes_a_further_calendar_in_its_owners_account_only(tmp_path):
+    import subprocess
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "service-password").write_text("pw\n")
+    (etc / "users").write_text("logos-service:$2b$04$x\nalex:$2b$12$a\nrobin:$2b$12$r\n")
+    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service",
+           "shared_props": ch.calendar_props("Household", "#2e7d32"), "add": None, "members": ["alex", "robin"],
+           "extras": [{"owner": "alex", "key": "training", "props": ch.calendar_props("Training", "#0ea5e9")},
+                      {"owner": "nobody", "key": "x1", "props": "{}"},
+                      {"owner": "alex", "key": "../robin/evil", "props": "{}"},
+                      {"owner": "robin", "key": "personal", "props": "{}"}]}
+    for _ in range(2):                                    # again: nothing is made twice or overwritten
+        subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req),
+                       capture_output=True, text=True, check=True)
+    top = tmp_path / "collections" / "collection-root"
+    props = json.loads((top / "alex" / "training" / ".Radicale.props").read_text())
+    assert props["D:displayname"] == "Training" and props["ICAL:calendar-color"] == "#0ea5e9"
+    assert not (top / "robin" / "training").exists() and not (top / "robin" / "view-alex" / "training").exists()
+    assert not (top / "nobody").exists() and not (top / "robin" / "evil").exists()
+    assert not (top / "robin" / "personal").exists()      # an account's own calendar is never made from this list

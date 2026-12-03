@@ -87,6 +87,23 @@ Household, Other and the other household people's own calendars. Both keys are k
 **Morning briefing** (story C4): each person's agent sends the day's events and weather in
 Element X at 07:00 on weekdays and 09:00 at weekends. See `docs/briefing.md`.
 
+**A person's further calendars** (3 Dec): a private calendar of someone's own beside `personal`, for one subject,
+which the people it names also see. They are named in `~/.config/logos/calendar-extra.json` on the server (never
+in the repository) and made with:
+
+```
+scripts/logos-calendar add-calendar alex training "Training" --seen-by robin --colour '#0ea5e9'
+```
+
+- Its owner sees and changes it on the Calendar screen, and so does the owner's own agent (it is told the calendar
+  is private and to say nothing of it to anyone else or their agents).
+- The people in `--seen-by` see it on their Calendar screen and Home, and never change it.
+- No one else sees it: not the other people's agents, not the household agent (not even as busy time), not the phones'
+  calendar apps (it is linked into no one else's account).
+- It counts in no energy budget, asks no kind of plan, and sends no event alerts.
+- Given again with the same key, the command changes its name, colour and who sees it. The calendar lives at
+  `/<owner>/<key>/` in the volume; taking it out of the file hides it from everyone and keeps its events.
+
 **Agent rules** live in `souls/_shared/calendar.md`:
 - Your own person's requests go straight in.
 - Anything another agent proposes waits for your person's yes.

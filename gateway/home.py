@@ -152,6 +152,8 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
         if key:
             listed.append({"key": key, "name": re.sub(r"\s*\(.*\)\s*$", "", str(c.get("shows") or key)),
                            "busy_only": str(c.get("access") or "").startswith("busy")})
+            if c.get("extra"):                  # a person's further calendar of their own: shown by its name, in its colour
+                listed[-1].update(extra=True, colour=str(c.get("colour") or ""))
     listed.sort(key=lambda c: calendar_order(c["key"]))
     return {"start": span[0].isoformat(), "end": span[1].isoformat(),
             "today": today_in(str(definition.get("timezone") or "UTC")).isoformat(),

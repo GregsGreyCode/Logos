@@ -1106,8 +1106,11 @@ class Service:
     def calendars(self, agent: str) -> Dict[str, Any]:
         a = self.agents[agent]
         access = "read only" if a.get("read_only") else "read and change"
-        return {"calendars": [{"name": k, "shows": v["label"], "access": access} for k, v in (a.get("full") or {}).items()]
-                + [{"name": k, "shows": v["label"], "access": "read only (see, never change)"} for k, v in (a.get("read") or {}).items()]
+        # A person's further calendar of their own (calendar_host extras) says so, with its colour: the Calendar screen
+        # shows it by its name, and asks no kind of plan for it.
+        more = lambda v: {"extra": True, "colour": str(v.get("colour") or "")} if v.get("extra") else {}
+        return {"calendars": [{"name": k, "shows": v["label"], "access": access, **more(v)} for k, v in (a.get("full") or {}).items()]
+                + [{"name": k, "shows": v["label"], "access": "read only (see, never change)", **more(v)} for k, v in (a.get("read") or {}).items()]
                 + [{"name": k, "shows": v["label"], "access": "busy times only"} for k, v in (a.get("busy") or {}).items()],
                 "timezone": a.get("timezone") or "UTC"}
 
@@ -1136,7 +1139,7 @@ class Service:
                     item["reminder"] = True
                 if read_only:
                     item["read_only"] = True        # someone else's: never change it
-                tag, guessed = classify(ev) if key not in NO_ENERGY else ("", False)
+                tag, guessed = classify(ev) if key not in NO_ENERGY and not cal.get("extra") else ("", False)
                 if tag:
                     item["energy"] = tag            # F52: how much it takes; a guess for an untagged timed event
                     if guessed:
