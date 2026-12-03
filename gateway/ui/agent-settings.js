@@ -271,8 +271,10 @@ export async function agentSettingsView(root, name) {
   const bar = h('div', { class: 'apply-bar', hidden: true }, h('span', { class: 'apply-fill' }));
   const lines = h('pre', { class: 'apply-lines' });
   const linesBox = h('details', { class: 'routines-fold', hidden: true }, h('summary', {}, 'What it did'), lines);
+  // A restart is a minute without replies: said where Restart now is offered, not behind an ⓘ.
+  const restartNote = h('p', { class: 'apply-note' }, 'A restart means about a minute without replies.');
   const bannerEl = h('div', { class: 'apply-banner st-content', hidden: true, role: 'region', 'aria-label': 'Restart' },
-    h('div', { class: 'apply-banner-main' }, bannerText, restartBtn), bar, linesBox);
+    h('div', { class: 'apply-banner-main' }, bannerText, restartBtn), restartNote, bar, linesBox);
   let job = v.apply || { state: 'idle' };
   // A restart that ended a while ago (Logos keeps the last one) is not news on a page opened later.
   if (['done', 'failed'].includes(job.state) && job.finished && Date.now() / 1000 - job.finished > 120) job = { state: 'idle' };
@@ -286,6 +288,7 @@ export async function agentSettingsView(root, name) {
     bannerEl.classList.toggle('bad', state === 'failed');
     bannerEl.classList.toggle('good', state === 'done' && !v.pending);
     restartBtn.hidden = running || !v.pending;
+    restartNote.hidden = restartBtn.hidden;
     restartBtn.textContent = state === 'failed' ? 'Try again' : 'Restart now';
     bar.hidden = !running && state !== 'done';
     bar.classList.toggle('waiting', state === 'waiting');

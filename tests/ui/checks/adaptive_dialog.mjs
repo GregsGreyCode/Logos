@@ -8,9 +8,16 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 
-// "Restart" (the agent's Apply group) asks first ("Restart …?"): a confirm on top of the agent's settings.
+// "Restart now" (the agent's banner, with a change waiting for a restart) asks first ("Restart …?"): a confirm on top
+// of the agent's settings.
+async function pending(page) {
+  await page.route('**/api/v2/agents/greg/settings', async (r) => {
+    if (r.request().method() !== 'GET') return r.continue();
+    const res = await r.fetch(); r.fulfill({ response: res, json: { ...(await res.json()), pending: true } });
+  });
+}
 async function openAsk(page) {
-  const btn = page.locator('.apply-go .st-btn', { hasText: /^(Save and restart|Restart)$/ });
+  const btn = page.locator('.apply-banner .apply-restart', { hasText: /^Restart now$/ });
   await btn.evaluate((el) => { el.dataset.opener = '1'; });
   await btn.click(); await page.waitForTimeout(500);
   return page.locator('.ask-panel');
@@ -28,6 +35,7 @@ const SIZES = [
 for (const [label, opts, want] of SIZES) {
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await pending(page);
   await page.goto(`${BASE}/#/agents/greg/settings`); await page.waitForTimeout(1800);
   const { width: W, height: H } = opts.viewport;
   const panel = await openAsk(page);
@@ -96,6 +104,7 @@ for (const [label, opts, want] of SIZES) {
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
+  await pending(page);
   await page.goto(`${BASE}/#/agents/greg/settings`); await page.waitForTimeout(1800);
   const panel = await openAsk(page);
   ok(await panel.evaluate((el) => getComputedStyle(el).animationName) === 'none', 'reduced motion: the sheet does not slide in');

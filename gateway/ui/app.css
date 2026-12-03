@@ -3204,6 +3204,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
   padding: 10px 12px 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-ctl); background: var(--surface);
   box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
 .apply-banner[hidden] { display: none; }
+.apply-banner .apply-note { margin: -4px 0 0; font-size: 13px; color: var(--muted); }
 .apply-banner-main { display: flex; align-items: center; gap: 12px; }
 .apply-banner .apply-status { flex: 1; min-width: 0; font-weight: 600; }
 .apply-banner .btn.small { margin-left: 0; flex: none; }
