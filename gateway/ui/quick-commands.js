@@ -2,6 +2,7 @@
 // (gateway/fast_home_api.py). The switch for the household, the last few it did (Undo while it still can),
 // and the phrases it learnt from the agent (Remove). Anyone in the household sees and changes them.
 import { h, api, getJSON, when, loading, emptyState } from './util.js';
+import { setRow, explain } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
 const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', blocked: 'Undone twice' };
@@ -9,7 +10,7 @@ const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you'
 export function quickCommandsPage(body) {
   let alive = true, data = null, timer = null;
   const msg = h('p', { class: 'when', role: 'status' });
-  const sw = h('input', { type: 'checkbox', id: 'qc-on', 'aria-describedby': 'qc-on-help', onchange: async (e) => {
+  const sw = h('input', { type: 'checkbox', id: 'qc-on', role: 'switch', 'aria-describedby': 'qc-on-help', onchange: async (e) => {
     e.target.disabled = true;
     await send('PUT', PATH, { enabled: e.target.checked }, e.target.checked ? 'Quick commands are on.' : 'Quick commands are off: the agent does every request.');
     e.target.disabled = false;
@@ -17,15 +18,14 @@ export function quickCommandsPage(body) {
   const recent = h('div', { class: 'rows qc-recent' }, loading('rows', 2));
   const phrases = h('div', { class: 'rows qc-phrases' }, loading('rows', 2));
   body.replaceChildren(h('section', { 'aria-label': 'Quick commands' },
-    h('p', { class: 'when' }, 'Simple light commands (“kitchen lights off”, “dim the lounge”, “is the hall light on?”) are done at once, at the speaker and in the chat, without waiting for the agent. Say “undo” or “no, the lounge” within two minutes to put one right.'),
-    h('div', { class: 'speaker-lang qc-switch' },
-      h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
-      h('div', { class: 'speaker-lang-text' }, h('label', { for: 'qc-on' }, h('strong', {}, 'Quick commands')),
-        h('span', { class: 'when', id: 'qc-on-help' }, 'Off: the agent works out every request itself, a little slower.'))),
+    setRow({ title: 'Quick commands', labelFor: 'qc-on', cls: 'qc-switch', short: 'Simple light commands done at once, without the agent.',
+      more: ['Simple light commands (“kitchen lights off”, “dim the lounge”, “is the hall light on?”) are done at once, at the speaker and in the chat, without waiting for the agent. Say “undo” or “no, the lounge” within two minutes to put one right.',
+        h('p', { id: 'qc-on-help' }, 'Off: the agent works out every request itself, a little slower.')],
+      control: h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) }),
     h('h3', { class: 'label' }, 'Last quick commands'), recent,
-    h('h3', { class: 'label' }, 'Learnt phrases'),
-    h('p', { class: 'when' }, 'Words the agent turned into a light command, done at once next time. Remove one to let the agent work it out again.'),
-    phrases, msg));
+    explain(h('div', {}, h('h3', { class: 'label' }, 'Learnt phrases'), phrases), { short: 'Done at once next time. Remove one to let the agent decide.',
+      more: 'Words the agent turned into a light command, done at once next time. Remove one to let the agent work it out again.' }),
+    msg));
 
   async function send(method, path, payload, done) {
     msg.textContent = 'Saving…';

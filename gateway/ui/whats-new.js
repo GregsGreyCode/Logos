@@ -7,6 +7,7 @@
 // it waits for those to end. Settings › Notifications › Show what's new after updates turns it off.
 import { h, api, getJSON, dialog, loading, emptyState } from './util.js';
 import { getPref, setPref } from './prefs.js';
+import { setRow, toggle } from './setting.js';
 
 const CHECK_EVERY = 15 * 60000;          // while the app stays open
 const AT_MOST = 5 * 60000;               // coming back to the screen asks again after this long
@@ -104,13 +105,10 @@ export function whatsNewPage(body) {
 // Settings › Notifications (and the foot of Settings › What's new): the pop-up after updates, on or off.
 export function showSwitch() {
   const note = h('p', { class: 'when appearance-note', role: 'status' });
-  return h('section', { 'aria-label': "What's new", class: 'wn-switch' }, h('h2', { class: 'label' }, "What's new"),
-    h('div', { class: 'settings-choices' },
-      h('label', { class: 'appearance-mode choice' },
-        h('input', { type: 'checkbox', checked: getPref('whats_new', 'on') !== 'off',
-          onchange: async (e) => { note.textContent = (await setPref('whats_new', e.target.checked ? 'on' : 'off'))
-            ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; } }),
-        h('span', {}, h('strong', {}, "Show what's new after updates"),
-          h('span', { class: 'when block' }, 'Once a day, the first time you open Logos after it was updated.')))),
+  return h('section', { 'aria-label': "What's new", class: 'wn-switch' },
+    setRow({ title: "Show what's new after updates", short: 'Once a day, the first time you open Logos after an update.', labelFor: 'wn-on',
+      control: toggle({ id: 'wn-on', label: "Show what's new after updates", checked: getPref('whats_new', 'on') !== 'off',
+        onChange: async (on) => { note.textContent = (await setPref('whats_new', on ? 'on' : 'off'))
+          ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; } }) }),
     note);
 }

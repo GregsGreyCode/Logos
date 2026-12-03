@@ -41,7 +41,8 @@ SHOWN = (SHOW, OFF)
 # The list as the person sees it, in this order. ``levels``: the choices it has, in the order shown; ``default``:
 # the one used until the person chooses (else the first);
 # ``locked``: why it cannot be switched off (only for a kind that cannot); ``always``: safety, or an agent blocked
-# on the person, so a do-not-disturb lets it through too.
+# on the person, so a do-not-disturb lets it through too. ``short``: the one line Settings shows when ``text`` is longer
+# (the whole text is behind the row's ⓘ, or in the side panel on a desktop).
 GROUPS: List[Dict[str, Any]] = [
     {"id": "agent_messages", "name": "Messages from your agents",
      "text": "Replies, briefings and reminders your agents send you.", "levels": PUSHED},
@@ -49,20 +50,24 @@ GROUPS: List[Dict[str, Any]] = [
     # Who gets a phone alert: speaker_chat_alerts (push.py). Off also leaves them out of Notifications (notify.js);
     # a message in a chat cannot be taken out of the chat, so it stays there.
     {"id": "speaker_chat", "name": "At the house speaker",
+     "short": "Others talking to the speaker, posted in the agent's chat.",
      "text": "Someone else talking to the house speaker: the exchange is posted in the agent's chat. What you say "
              "there never alerts your phone (you were there), except an answer that came too late to be spoken. "
              "Off: no alert at all, not even that, and not in Notifications; it stays in the chat.",
      "levels": PUSHED, "default": QUIET},
     {"id": "people_messages", "name": "Messages from people",
+     "short": "Direct and group messages from your household.",
      "text": "Direct and group messages from the people in your household. Quiet: they wait in Chat.",
      "levels": (ALERT, QUIET), "locked": "They always stay in Chat."},
     {"id": "requests", "name": "Requests waiting on you",
      "text": "An agent asks you to accept, answer or confirm something.",
      "levels": (ALERT, QUIET), "locked": "An agent waits for your answer.", "always": True},
     {"id": "network", "name": "Sites an agent wants to reach",
+     "short": "An agent needs your yes or no to open a website.",
      "text": "An agent was stopped from opening a website and needs your yes or no.",
      "levels": (ALERT, QUIET), "locked": "The agent is stuck until you answer.", "always": True},
     {"id": "speaker", "name": "Someone at the speaker said they were you",
+     "short": "Their voice did not match yours; they were treated as a guest.",
      "text": "Their voice did not match yours, so they were treated as a guest.",
      "levels": (ALERT, QUIET), "locked": "A safety alert: you should always know.", "always": True},
     {"id": "voice", "name": "Your voice print",
@@ -72,18 +77,22 @@ GROUPS: List[Dict[str, Any]] = [
      "levels": PUSHED},
     # Greg, 2 Dec: a timer or alarm that ends (gateway/timers_api.py), to whoever set it; it rings on the speaker too.
     {"id": "timers", "name": "Timers",
+     "short": "A timer or alarm you set ends.",
      "text": "A timer or alarm you set ends. It also rings on the house speaker, and waits in Notifications, with "
              "Stop, until someone stops it.", "levels": PUSHED},
     {"id": "calendar_suggestions", "name": "Calendar suggestions",
+     "short": "Your agent found an event; it waits for Add or Discard.",
      "text": "Your agent found an event (in an email, say) and waits for your Add or Discard on the Calendar.",
      "levels": PUSHED},
     {"id": "birthdays", "name": "Birthdays",
+     "short": "Birthdays and anniversaries today or tomorrow.",
      "text": "A birthday or anniversary today or tomorrow, from the household's calendars you can see. "
              "Shown in Notifications; your phone stays quiet, unless you choose Alert (then after your morning starts).",
      "levels": PUSHED, "default": QUIET},
     # Greg, 30 Nov: a phone alert is optional for these two; Quiet (no alert) is as it was. One alert per new
     # problem, never one per refresh.
     {"id": "agent_problems", "name": "Problems with an agent",
+     "short": "An agent is not running, or the AI computer is off.",
      "text": "An agent is not running, the AI computer is off, or a phone is behind on a brain.",
      "levels": PUSHED, "default": QUIET},
     {"id": "homelab", "name": "Homelab alerts",
@@ -311,7 +320,7 @@ def settings_for(prefs: Mapping[str, Any], is_admin: bool, now: Optional[float] 
     for g in GROUPS:
         if g.get("admin") and not is_admin:
             continue
-        groups.append({"id": g["id"], "name": g["name"], "text": g["text"], "levels": list(g["levels"]),
+        groups.append({"id": g["id"], "name": g["name"], "text": g["text"], "short": g.get("short", g["text"]), "levels": list(g["levels"]),
                        "level": level(prefs, g["id"]), "locked": g.get("locked") if OFF not in g["levels"] else None})
         if g["id"] == "homelab":
             # one line each for the widgets set up here that can raise a problem (widgets.problem_widgets)

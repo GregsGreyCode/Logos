@@ -3,6 +3,7 @@
 // and you can play, correct, delete ("Not me" also tells your voice print) or delete everything. Kept 90 days.
 // An admin also sees the wake words: each phrase's strictness now, its bounds, and recent misses (levels only).
 import { h, api, getJSON, loading, ask } from './util.js';
+import { setRow, explain } from './setting.js';
 
 const BASE = '/api/v2/voice-learn';
 const heading = (text) => h('h2', { class: 'label' }, text);
@@ -25,7 +26,7 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
   const doing = h('p', { class: 'when vl-doing' });
   const list = h('div', { class: 'settings-choices vl-clips' });
   const words = h('div', { class: 'vl-words' });
-  const box = h('input', { type: 'checkbox', id: 'vl-on' });
+  const box = h('input', { type: 'checkbox', id: 'vl-on', role: 'switch' });
   box.addEventListener('change', () => toggle(box.checked));
   const deleteAll = h('button', { type: 'button', class: 'btn danger quiet', onclick: () => removeAll() }, 'Delete all');
   learnBox.replaceChildren(heading('Help the speaker learn'), loading('rows', 2));
@@ -37,11 +38,13 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
     data = d;
     box.checked = !!d.on;
     const rules = d.rules || { days: 90 };
-    learnBox.replaceChildren(heading('Help the speaker learn'),
-      h('div', { class: 'set-field set-switch' },
-        h('label', { class: 'switch' }, box, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
-        h('label', { for: 'vl-on' }, h('strong', {}, 'Help the speaker learn my voice'),
-          h('span', { class: 'when' }, ` When it is sure it was you, the speaker keeps a short recording of what you said and what it heard, so it can learn to hear you better. Only you can listen to them or delete them. They stay on this Logos and are deleted after ${rules.days} days. A voice it does not clearly recognise as yours is never kept.`))),
+    learnBox.replaceChildren(          // the row's own title names it: no section heading over it
+      // What is recorded, who may hear it and for how long is never folded away: two short lines in view.
+      setRow({ title: 'Help the speaker learn my voice', labelFor: 'vl-on', short: 'Keeps short recordings of what you said, to hear you better.',
+        keep: ['Only when it is sure it was you: another voice is never kept.',
+          `Only you can listen to them or delete them; deleted after ${rules.days} days.`],
+        more: `When it is sure it was you, the speaker keeps a short recording of what you said and what it heard, so it can learn to hear you better. Only you can listen to them or delete them. They stay on this Logos and are deleted after ${rules.days} days. A voice it does not clearly recognise as yours is never kept.`,
+        control: h('label', { class: 'switch' }, box, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) }),
       d.available ? '' : h('p', { class: 'none' }, 'Speech to text for the house speaker is not switched on on this Logos yet.'),
       doing, msg, list, words);
     draw();
@@ -137,7 +140,6 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
     wakeBox.hidden = false;
     const fmt = (x) => Number(x).toFixed(2);
     wakeBox.replaceChildren(heading('Wake words'),
-      h('p', { class: 'when' }, 'Each name\'s strictness, tuned a small step at a time from missed and false wakes (never from one alone, and never past its limits). Lower wakes more readily.'),
       h('div', { class: 'settings-choices vl-wake' }, ...d.phrases.map((p) => h('div', { class: 'vl-phrase' },
         h('div', {}, h('strong', {}, p.phrase), h('span', { class: 'when' },
           ` · ${fmt(p.threshold)}${p.threshold !== p.base ? ` (set ${fmt(p.base)})` : ''} · boost ${Number(p.boost).toFixed(2)} · limits ${fmt(p.lowest)}–${fmt(p.highest)}`)),
@@ -150,6 +152,8 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
         const r = await api(`${BASE}/wake/reset`, { method: 'POST' }).catch(() => null);
         if (r && r.ok) wake();
       } }, 'Reset tuning')));
+    explain(wakeBox, { short: 'Each name’s strictness: a lower number wakes more readily.',
+      more: 'Each name\'s strictness, tuned a small step at a time from missed and false wakes (never from one alone, and never past its limits). Lower wakes more readily.' });
   }
 
   return {

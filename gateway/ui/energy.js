@@ -3,6 +3,7 @@
 // turn them on; the Calendar screen shows a load bar a week, days kept free striped, and a warning in the form before
 // saving. Nothing is ever blocked: you decide. Everything goes through your own keys (gateway/home.py energy_call).
 import { h, api, getJSON, loading, ask } from './util.js';
+import { setRow } from './setting.js';
 
 const PATH = '/api/v2/me/energy';
 // The rules, in the order and words people see them; `at` says which side of the number the rule is on.
@@ -148,7 +149,7 @@ export function energyPage(body) {
         h('button', { type: 'button', class: 'btn quiet', onclick: () => put({ suggestion: 'dismiss' }, 'Kept as they were.') }, 'No thanks')));
   }
   function onView() {
-    const checkin = h('input', { type: 'checkbox', id: 'en-checkin', checked: data.checkin ? '' : null, 'aria-label': 'Weekly check-in',
+    const checkin = h('input', { type: 'checkbox', id: 'en-checkin', role: 'switch', checked: data.checkin ? '' : null, 'aria-label': 'Weekly check-in',
       onchange: (e) => put({ settings: { checkin: e.target.checked } }, e.target.checked ? 'Your agent asks on Mondays how last week felt.' : 'No Monday question.') });
     const off = h('button', { type: 'button', class: 'btn quiet en-off' }, 'Turn off');
     off.addEventListener('click', async () => {
@@ -164,8 +165,9 @@ export function energyPage(body) {
       h('div', { class: 'card en-rules', role: 'group', 'aria-label': 'Your rules' }, Object.keys(RULE_WORDS).map(ruleRow), reset),
       weightsCard(),
       h('div', { class: 'card en-more' },
-        h('div', { class: 'en-rule' }, h('label', { class: 'switch' }, checkin, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
-          h('span', { class: 'en-rule-name' }, h('strong', {}, 'Weekly check-in'), h('span', { class: 'when block' }, 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.'))),
+        setRow({ title: 'Weekly check-in', labelFor: 'en-checkin', short: 'Your agent asks on Mondays how last week felt.',
+          more: 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.',
+          control: h('label', { class: 'switch' }, checkin, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) }),
         h('p', { class: 'when en-rest-moved' }, 'To keep days free: on the Calendar, + then Keep free.')),
       h('details', { class: 'en-what' }, h('summary', {}, 'What counts'),
         h('p', {}, 'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you (above). Time with friends that runs long counts as big, at yours or out.'),

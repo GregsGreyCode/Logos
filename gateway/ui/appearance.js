@@ -2,6 +2,7 @@
 // login (PUT /api/v2/me/look) and remembered on this device so the page opens in it with no flash.
 // A look only restyles the same screens: nothing is reachable in one look and not another.
 import { h, api } from './util.js';
+import { setRow, choice } from './setting.js';
 
 export const LOOKS = [
   { id: 'glass', name: 'Calm glass', feel: 'Dark, translucent panels with a soft glow', modes: ['dark', 'light', 'auto'],
@@ -123,16 +124,15 @@ async function save(choice) {
 // The look and light-or-dark controls, shown in Settings > Appearance.
 export function lookControls() {
   const note = h('p', { class: 'when appearance-note', role: 'status' });
-  const modeBox = h('div', { class: 'appearance-modes', role: 'radiogroup', 'aria-label': 'Light or dark' });
+  const modeBox = h('div', { class: 'look-mode' });
+  // One row (setting.js): Light, Dark or Auto, as this look allows them.
   const paintModes = () => {
     const { look, mode } = current();
     const def = LOOKS.find((l) => l.id === look);
-    modeBox.replaceChildren(...Object.keys(MODE_NAMES).map((m) => {
-      const allowed = def.modes.includes(m);
-      return h('label', { class: `appearance-mode${allowed ? '' : ' off'}` },
-        h('input', { type: 'radio', name: 'mode', value: m, checked: m === mode, disabled: !allowed,
-          onchange: () => pick({ look, mode: m }) }), MODE_NAMES[m]);
-    }));
+    const short = { dark: 'Light text on dark', light: 'Dark text on light', auto: 'Follows this device, day and night' };
+    modeBox.replaceChildren(setRow({ title: 'Light or dark', short: 'Auto follows this device’s own setting.',
+      control: choice({ name: 'mode', label: 'Light or dark', value: mode, onPick: (m) => pick({ look, mode: m }),
+        options: Object.keys(MODE_NAMES).filter((m) => def.modes.includes(m)).map((m) => ({ value: m, label: MODE_NAMES[m], short: short[m] })) }) }));
     // A look with one mode (Terminal HUD is dark only) hides the whole Light-or-dark section.
     modeBox.classList.toggle('single', def.modes.length === 1);
   };

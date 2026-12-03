@@ -101,9 +101,10 @@ await dp.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); aw
 
 // ── Settings › Home: the same pref ──
 await page.goto(`${BASE}#/settings/home`); await page.waitForTimeout(1500);
-ok(await page.locator('input[name="phone_layout"][value="own"]').isChecked(), 'Settings › Home shows Its own, as switched on Home');
-await page.locator('label', { has: page.locator('input[name="phone_layout"][value="same"]') }).click(); await page.waitForTimeout(500);
-ok(store.phone_layout === 'same', 'Settings: Same as desktop saves the same pref');
+ok(await page.locator('.st-pick[data-choice="phone_layout"]').getAttribute('data-value') === 'own', 'Settings › Home shows Its own, as switched on Home');
+await page.locator('.st-pick[data-choice="phone_layout"]').click(); await page.waitForTimeout(300);
+await page.locator('.pick-panel .st-option', { hasText: 'Same as desktop' }).click(); await page.waitForTimeout(500);
+ok(store.phone_layout === 'same', 'Settings: Same as desktop (from the row\'s sheet) saves the same pref');
 await page.screenshot({ path: `${out}/settings-home-phone.png` });
 await page.goto(`${BASE}#/home`); await page.reload(); await page.waitForTimeout(2500);     // a fresh load: the desktop's edits too
 ok(!ids(await shown()).includes('weather') && ids(await shown()).includes(gone), 'and Home on the phone follows the desktop again');
@@ -114,9 +115,9 @@ ok((await page.locator('.set-row', { hasText: 'Home' }).locator('.set-value').te
 // A fresh login on the desktop: Settings › Home shows Its own; Same as desktop and back copies what the phone would show.
 for (const k of Object.keys(store)) delete store[k];
 await dp.goto(`${BASE}#/settings/home`); await dp.reload(); await dp.waitForTimeout(1500);
-ok(await dp.locator('input[name="phone_layout"][value="own"]').isChecked(), 'a fresh login: Settings › Home shows Its own');
-await dp.locator('label', { has: dp.locator('input[name="phone_layout"][value="same"]') }).click(); await dp.waitForTimeout(300);
-await dp.locator('label', { has: dp.locator('input[name="phone_layout"][value="own"]') }).click(); await dp.waitForTimeout(500);
+ok(await dp.locator('select[name="phone_layout"]').inputValue() === 'own', 'a fresh login: Settings › Home shows Its own (a dropdown on a desktop)');
+await dp.locator('select[name="phone_layout"]').selectOption('same'); await dp.waitForTimeout(300);
+await dp.locator('select[name="phone_layout"]').selectOption('own'); await dp.waitForTimeout(500);
 ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched in Settings (on a desktop), the phone\'s list starts as its cloned view');
 ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent() === 'Phone: its own', 'and the list beside says so at once');
 // ── Mira, 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──

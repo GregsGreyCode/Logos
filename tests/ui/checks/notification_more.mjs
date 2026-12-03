@@ -15,13 +15,21 @@ const puts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url()
 await page.goto(`${BASE}/#/settings/notifications`); await page.waitForTimeout(2000);
 const kinds = page.locator('section[aria-label="Kinds of notification"]');
 const row = (k) => kinds.locator(`.notify-kind[data-kind="${k}"]`);
-ok(await row('calendar_suggestions').locator('input[value="alert"]').isChecked(), 'Calendar suggestions: Alert by default');
-ok(await row('birthdays').locator('input[value="quiet"]').isChecked(), 'Birthdays: Quiet by default');
-ok(await row('agent_problems').locator('input[value="quiet"]').isChecked() && await row('agent_problems').locator('input[value="alert"]').count() === 1,
-  'Problems with an agent: may alert now, Quiet (as before) by default');
-ok(await row('homelab').locator('input').count() === 0, 'Homelab alerts: a heading over its widgets');
+// Each kind's choice is its row's value; on a phone it opens a sheet of the options (Greg, 2 Dec).
+const value = (k) => row(k).locator('.st-pick').getAttribute('data-value');
+async function options(k) {
+  await row(k).locator('.st-pick').tap(); await page.waitForTimeout(300);
+  return page.locator('.pick-panel .st-option input').evaluateAll((els) => els.map((e) => e.value));
+}
+ok(await value('calendar_suggestions') === 'alert', 'Calendar suggestions: Alert by default');
+ok(await value('birthdays') === 'quiet', 'Birthdays: Quiet by default');
+const probs = await options('agent_problems');
+await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+ok(await value('agent_problems') === 'quiet' && probs.includes('alert'), 'Problems with an agent: may alert now, Quiet (as before) by default');
+ok(await row('homelab').locator('.st-pick, input').count() === 0, 'Homelab alerts: a heading over its widgets');
 ok(await row('widget:services').isVisible() && await row('widget:backups').isVisible(), 'one line per widget that can raise a problem');
-await row('widget:services').locator('label', { hasText: 'Alert' }).tap(); await page.waitForTimeout(400);
+await options('widget:services');
+await page.locator('.pick-panel .st-option:has(input[value="alert"])').tap(); await page.waitForTimeout(400);
 ok(puts.some((p) => p.notify_levels && p.notify_levels['widget:services'] === 'alert' && p.notify_levels.homelab === 'quiet'),
   'a widget\'s Alert is saved with your login, on its own line');
 const pause = page.locator('section[aria-label="Pause phone alerts"]');
@@ -47,7 +55,8 @@ const morn = await page.evaluate(async () => {
 ok(JSON.stringify(morn) === JSON.stringify(['Sat Dec 05 2026 09:10', 'Mon Dec 07 2026 06:40', 'Sat Dec 05 2026 09:10']),
   `Friday night: Saturday's; Sunday night: Monday's; 2 am Saturday: that morning (${morn.join(' | ')})`);
 const bd = kinds.locator('.notify-kind[data-kind="birthdays"]');
-ok((await bd.innerText()).includes('Shown in Notifications; your phone stays quiet'), 'Birthdays says Quiet keeps the phone quiet');
+await bd.locator('.st-info').tap(); await page.waitForTimeout(200);
+ok((await bd.innerText()).includes('Shown in Notifications; your phone stays quiet'), 'Birthdays says (behind its ⓘ) that Quiet keeps the phone quiet');
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
 await page.locator('section[aria-label="Pause phone alerts"]').screenshot({ path: process.argv[2] + '/notification-morning.png' });
 await page.close();

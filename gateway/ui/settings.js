@@ -19,6 +19,7 @@ import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
 import * as notices from './notices.js';
+import { setRow, explain, intro, sidePanel, toggle, choice } from './setting.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -99,17 +100,14 @@ function appearance() {
   const pickNames = (v) => { setMotion(null, v); say(mNote, setPref('names', v)); };
   const anim = getPref('animations', 'on');
   const aNote = savedNote();
-  const tNote = savedNote();
   const pickAnim = (v) => { setAnimations(v); say(aNote, setPref('animations', v)); };
   const MOTION_SAYS = { full: 'The agents wander around the Agents screen, breathe, and cycle their colour while they think.',
     calm: 'The agents drift slowly and breathe gently.', still: 'The agents stay where they are and do not move.' };
   const ANIM_SAYS = { on: 'Screens slide in when you swipe, content fades in, and loading shows soft placeholders.',
     off: 'Screens change at once, with nothing sliding, fading or shimmering.' };
-  const motionSays = h('p', { class: 'when' }, MOTION_SAYS[motion] || '');
-  const animSays = h('p', { class: 'when' }, ANIM_SAYS[anim] || '');
   return [
     h('section', { 'aria-label': 'Look' }, looksBox),
-    h('section', { 'aria-label': 'Light or dark' }, heading('Light or dark'), modeBox, note),
+    h('section', { 'aria-label': 'Light or dark' }, modeBox, note),
     // Colours are set once: folded away behind one line on a phone (Greg, 21 Nov); open already on a desktop (30 Nov).
     h('details', { class: 'colours-more', ...(matchMedia(WIDE).matches ? { open: '' } : {}) }, h('summary', {}, h('span', {}, 'Colours'), h('span', { class: 'when' }, 'Yours and the agents\'')),
     h('section', { 'aria-label': 'Your colours' }, heading('Your colours'),
@@ -118,44 +116,39 @@ function appearance() {
       h('p', { class: 'when' }, 'Colours may be adjusted slightly to stay readable.')),
     h('section', { 'aria-label': 'Agent colours' }, heading('Agent colours'), agentsBox, cNote)),
     // Two separate choices (Greg, 22 Nov): how much the agents move, and whether the screens animate.
-    h('section', { 'aria-label': 'Agent movement' }, heading('Agent movement'),
-      h('div', { class: 'appearance-modes', role: 'radiogroup', 'aria-label': 'Agent movement' },
-        [['full', 'Full'], ['calm', 'Calm'], ['still', 'Still']]
-          .map(([v, label]) => h('label', { class: 'appearance-mode', title: MOTION_SAYS[v] },
-            h('input', { type: 'radio', name: 'motion', value: v, checked: motion === v,
-              onchange: () => { motionSays.textContent = MOTION_SAYS[v]; pickMotion(v); } }), label))),
-      motionSays),
-    h('section', { 'aria-label': 'Animations' }, heading('Animations'),
-      h('div', { class: 'appearance-modes', role: 'radiogroup', 'aria-label': 'Animations' },
-        [['on', 'On'], ['off', 'Off']]
-          .map(([v, label]) => h('label', { class: 'appearance-mode', title: ANIM_SAYS[v] },
-            h('input', { type: 'radio', name: 'animations', value: v, checked: anim === v,
-              onchange: () => { animSays.textContent = ANIM_SAYS[v]; pickAnim(v); } }), label))),
-      animSays, aNote),
-    h('section', { 'aria-label': 'Agent names', class: 'wide-only' }, heading('Agent names on their marks'),
-      h('div', { class: 'appearance-modes', role: 'radiogroup', 'aria-label': 'Agent names' },
-        [['hover', 'On hover', 'Shown when you point at a mark (always shown on a phone)'], ['always', 'Always', 'Each mark has its name and mood under it']]
-          .map(([v, label, tip]) => h('label', { class: 'appearance-mode', title: tip },
-            h('input', { type: 'radio', name: 'names', value: v, checked: names === v, onchange: () => pickNames(v) }), label))), mNote),
+    h('section', { 'aria-label': 'Agent movement' },
+      setRow({ title: 'Agent movement', short: 'How much the agents move on the Agents screen.', more: optionWords(MOTION_SAYS),
+        control: choice({ name: 'motion', label: 'Agent movement', value: motion, onPick: pickMotion,
+          options: [{ value: 'full', label: 'Full', short: 'Wander, breathe and change colour' }, { value: 'calm', label: 'Calm', short: 'Drift slowly and breathe' },
+            { value: 'still', label: 'Still', short: 'Stay where they are' }] }) })),
+    h('section', { 'aria-label': 'Animations' },
+      setRow({ title: 'Animations', short: 'Screens slide and fade as they change.', more: optionWords(ANIM_SAYS), labelFor: 'set-anim',
+        control: toggle({ id: 'set-anim', label: 'Animations', checked: anim !== 'off', onChange: (on) => pickAnim(on ? 'on' : 'off') }) }), aNote),
+    h('section', { 'aria-label': 'Agent names', class: 'wide-only' },
+      setRow({ title: 'Agent names on their marks', short: 'Under each agent on the Agents screen.',
+        more: optionWords({ 'on hover': 'Shown when you point at a mark (always shown on a phone).', always: 'Each mark has its name and mood under it.' }),
+        control: choice({ name: 'names', label: 'Agent names', value: names, onPick: pickNames,
+          options: [{ value: 'hover', label: 'On hover', short: 'When you point at a mark' }, { value: 'always', label: 'Always', short: 'Name and mood under each mark' }] }) }), mNote),
   ];
 }
+// "Full: …", "Calm: …": what each choice of a row does, for its "more".
+const optionWords = (says) => Object.entries(says).map(([k, t]) => h('p', {}, h('strong', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `), t));
 
 // Home on a phone (Greg, 28 Nov): the desktop's layout, or one of its own. The same switch as in Home's Edit (phone-layout.js).
 const HOME_SAYS = { same: 'Same on phone', own: 'Phone: its own' };
 function homePage(admin) {
   const note = savedNote();
-  const now = phoneMode();
-  const choice = (value, label, help) => h('label', { class: 'appearance-mode choice' },
-    h('input', { type: 'radio', name: 'phone_layout', value, checked: now === value, onchange: () => {
-      say(note, setPhoneMode(value));
-      const row = document.querySelector('.set-row[href="#/settings/home"] .set-value');      // the list beside, on a desktop
-      if (row) row.textContent = HOME_SAYS[value];
-    } }),
-    h('span', {}, h('strong', {}, label), h('span', { class: 'when block' }, help)));
-  return [h('section', { 'aria-label': 'Phone layout' }, heading('Phone layout'),
-    h('div', { class: 'settings-choices', role: 'radiogroup', 'aria-label': 'Phone layout' },
-      choice('same', 'Same as desktop', "The phone shows the desktop's widgets, at the same sizes, in its order (down, then across)."),
-      choice('own', 'Its own', 'The phone keeps its own widgets, order and sizes. Change them with Edit on Home, on the phone. The desktop stays as it is.')),
+  const pickLayout = (value) => {
+    say(note, setPhoneMode(value));
+    const row = document.querySelector('.set-row[href="#/settings/home"] .set-value');      // the list beside, on a desktop
+    if (row) row.textContent = HOME_SAYS[value];
+  };
+  return [h('section', { 'aria-label': 'Phone layout' },
+    setRow({ title: 'Phone layout', short: 'Which widgets Home shows on your phone.',
+      more: optionWords({ 'same as desktop': "The phone shows the desktop's widgets, at the same sizes, in its order (down, then across).",
+        'its own': 'The phone keeps its own widgets, order and sizes. Change them with Edit on Home, on the phone. The desktop stays as it is.' }),
+      control: choice({ name: 'phone_layout', label: 'Phone layout', value: phoneMode(), onPick: pickLayout,
+        options: [{ value: 'same', label: 'Same as desktop', short: "The desktop's widgets, in its order" }, { value: 'own', label: 'Its own', short: 'Set with Edit on Home, on the phone' }] }) }),
     note), bottomBar(admin)];
 }
 
@@ -185,11 +178,10 @@ function bottomBar(admin) {
     list.replaceChildren(...tabs.map(row), ...screens.filter((s) => !tabs.includes(s)).map(row));
   };
   draw();
-  return h('section', { 'aria-label': 'Bottom bar' }, heading('Bottom bar'),
-    h('p', { class: 'when' }, `The screens along the bottom of your phone, in this order: Home first, then up to ${MAX_TABS - 1} more, then your initial. Those not ticked are under your initial.`),
-    list,
+  return explain(h('section', { 'aria-label': 'Bottom bar' }, heading('Bottom bar'), list,
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => { say(note, setPhoneTabs(DEFAULT_TABS)); draw(); } }, 'Reset')),
-    note);
+    note), { short: `Home first, then up to ${MAX_TABS - 1} more, then your initial.`,
+    more: `The screens along the bottom of your phone, in this order: Home first, then up to ${MAX_TABS - 1} more, then your initial. Those not ticked are under your initial.` });
 }
 
 function tips() {
@@ -288,22 +280,17 @@ function account(state) {
 function chat() {
   const note = h('p', { class: 'when appearance-note', role: 'status' });
   const saved = async (p) => { note.textContent = (await p) ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; };
-  const panel = getPref('panel', 'slide');
-  const choice = (value, label, help) => h('label', { class: 'appearance-mode choice' },
-    h('input', { type: 'radio', name: 'panel', value, checked: panel === value, onchange: () => saved(setPref('panel', value)) }),
-    h('span', {}, h('strong', {}, label), h('span', { class: 'when block' }, help)));
-  const toggle = (key, label, help) => h('label', { class: 'appearance-mode choice' },
-    h('input', { type: 'checkbox', checked: getPref(key, false), onchange: (e) => saved(setPref(key, e.target.checked)) }),
-    h('span', {}, h('strong', {}, label), h('span', { class: 'when block' }, help)));
   return [
-    h('section', { 'aria-label': 'Chats panel', class: 'wide-only' }, heading('Chat: chats panel (desktop)'),
-      h('div', { class: 'settings-choices', role: 'radiogroup', 'aria-label': 'Chats panel' },
-        choice('slide', 'Slides away', 'Shows for a moment when a chat opens, then tucks away; the Chats button brings it back.'),
-        choice('open', 'Stays open', 'Always beside the conversation; hide it with its own button.'))),
-    h('section', { 'aria-label': 'In each conversation' }, heading('Chat: in each conversation'),
-      h('div', { class: 'settings-choices' },
-        // "Show scheduled jobs" is gone (21 Nov): scheduled messages arrive in the chat itself now.
-        toggle('thinking', 'Show thinking', "The agent's reasoning and each tool it used, under its reply.")),
+    h('section', { 'aria-label': 'Chats panel', class: 'wide-only' },
+      setRow({ title: 'Chats panel (desktop)', short: 'The list of chats beside a conversation.',
+        more: optionWords({ 'slides away': 'Shows for a moment when a chat opens, then tucks away; the Chats button brings it back.',
+          'stays open': 'Always beside the conversation; hide it with its own button.' }),
+        control: choice({ name: 'panel', label: 'Chats panel', value: getPref('panel', 'slide'), onPick: (v) => saved(setPref('panel', v)),
+          options: [{ value: 'slide', label: 'Slides away', short: 'Tucks away after a moment' }, { value: 'open', label: 'Stays open', short: 'Always beside the conversation' }] }) })),
+    // "Show scheduled jobs" is gone (21 Nov): scheduled messages arrive in the chat itself now.
+    h('section', { 'aria-label': 'In each conversation' },
+      setRow({ title: 'Show thinking', short: "The agent's reasoning and each tool it used, under its reply.", labelFor: 'set-thinking',
+        control: toggle({ id: 'set-thinking', label: 'Show thinking', checked: !!getPref('thinking', false), onChange: (on) => saved(setPref('thinking', on)) }) }),
       note),
   ];
 }
@@ -430,40 +417,40 @@ function notifications(state, focus = '') {
     }
     const st = await push.status().catch(() => 'off');
     const info = await getJSON('/api/v2/push').catch(() => ({ devices: [] }));
-    const busy = (b) => { for (const el of box.querySelectorAll('button')) el.disabled = b; };
+    const busy = (b) => { for (const el of box.querySelectorAll('button:not(.st-info)')) el.disabled = b; };
     const act = (label, fn, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: async () => {
       busy(true); msg.textContent = '';
       try { await fn(); } catch (e) { msg.textContent = e.message; }
       busy(false); show();
     } }, label);
+    // What this phone is set to stays in view; why, under ⓘ. A browser that blocks or cannot show them is a warning: always shown.
     const words = {
-      on: 'On for this phone. Your agents\' messages, and the people in your groups, arrive as notifications.',
-      off: 'Off for this phone. Turn them on to hear about new messages without opening Logos.',
-      blocked: 'Notifications are blocked for this site. Allow them in the browser\'s site settings, then come back.',
-      unsupported: 'This browser cannot show notifications. On Android, open Logos from its icon on your home screen (in Chrome).',
-    }[st];
+      on: { short: 'On for this phone.', more: 'Your agents\' messages, and the people in your groups, arrive as notifications.' },
+      off: { short: 'Off for this phone.', more: 'Turn them on to hear about new messages without opening Logos.' },
+      blocked: { keep: 'Notifications are blocked for this site. Allow them in the browser\'s site settings, then come back.' },
+      unsupported: { keep: 'This browser cannot show notifications. On Android, open Logos from its icon on your home screen (in Chrome).' },
+    }[st] || {};
     const others = (info.devices || []).filter((d) => d.pushkey !== (localStorage.getItem('logos.push.pushkey') || ''));
-    box.replaceChildren(h('p', {}, words),
-      h('div', { class: 'row' },
-        st === 'on' ? act('Turn off', () => push.turnOff(), 'btn quiet') : st === 'off' ? act('Turn on', () => push.turnOn()) : null,
-        st === 'on' ? act('Send a test', async () => { msg.textContent = (await push.test()) ? 'Sent: it should appear in a few seconds.' : 'The test could not be sent.'; }, 'btn quiet') : null),
+    box.replaceChildren(setRow({ title: 'Phone notifications', ...words,
+      control: st === 'on' ? act('Turn off', () => push.turnOff(), 'btn quiet') : st === 'off' ? act('Turn on', () => push.turnOn()) : null }),
+      ...(st === 'on' ? [h('div', { class: 'row' }, act('Send a test', async () => { msg.textContent = (await push.test()) ? 'Sent: it should appear in a few seconds.' : 'The test could not be sent.'; }, 'btn quiet'))] : []),
       ...(others.length ? [h('p', { class: 'when' }, `Also on: ${others.map((d) => d.device || 'another device').join(', ')}.`)] : []),
       msg);
   }
   show();
   // What an alert shows (Greg, 23 Nov): who wrote it, or nothing but "Logos · New message" (nothing about who
   // or which chat on the lock screen). Messages are end-to-end encrypted: an alert never has their words.
-  const choice = getPref('alerts', 'who');
+  // What your lock screen shows is privacy: the short line says it for the choice made, always in view.
   const cNote = savedNote();
   const SAYS = { who: 'Shows who wrote, or the group, and for an agent\'s reply its first words: "Household agent · The green bin goes out tonight". A person\'s message says only "New message".',
     private: 'Shows only "Logos · New message", with no name or group on your lock screen.' };
-  const says = h('p', { class: 'when' }, SAYS[choice]);
-  const privacy = h('section', { 'aria-label': 'What an alert shows' }, heading('What an alert shows'),
-    h('div', { class: 'appearance-modes', role: 'radiogroup', 'aria-label': 'What an alert shows' },
-      [['who', 'Who wrote it'], ['private', 'Nothing']].map(([v, label]) => h('label', { class: 'appearance-mode', title: SAYS[v] },
-        h('input', { type: 'radio', name: 'alerts', value: v, checked: choice === v,
-          onchange: () => { says.textContent = SAYS[v]; say(cNote, setPref('alerts', v)); } }), label))),
-    says, cNote);
+  const LOCK = { who: 'Lock screen: who wrote, and an agent’s first words.', private: 'Lock screen: only “Logos · New message”.' };
+  const privacy = h('section', { 'aria-label': 'What an alert shows' },
+    setRow({ title: 'What an alert shows', short: LOCK[getPref('alerts', 'who')] || LOCK.who, more: optionWords({ 'who wrote it': SAYS.who, nothing: SAYS.private }),
+      control: choice({ name: 'alerts', label: 'What an alert shows', value: getPref('alerts', 'who'),
+        onPick: (v) => { privacy.querySelector('.st-short').textContent = LOCK[v]; say(cNote, setPref('alerts', v)); },
+        options: [{ value: 'who', label: 'Who wrote it', short: 'The sender, and an agent’s first words' }, { value: 'private', label: 'Nothing', short: 'Only “Logos · New message”' }] }) }),
+    cNote);
   const settingsP = getJSON('/api/v2/notifications/settings');
   settingsP.catch(() => {});
   return [pauseSection(settingsP), h('section', { 'aria-label': 'This phone' }, heading('This phone'), box), privacy, onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
@@ -493,27 +480,24 @@ function onScreen() {
 
 // Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications
 // only) or Off; and per kind of agent conversation, Show or Off. Kept with your login; the server filters.
+// A kind with only Show and Off is a switch; the others a choice (setting.js). A kind that cannot be Off offers only
+// what it allows, with the reason always in view.
 const LEVEL = { alert: ['Alert', 'In Notifications and on your phone'], quiet: ['Quiet', 'In Notifications only, no phone alert'],
   show: ['Show', 'In Notifications'], off: ['Off', 'Not shown'] };
-const CONVO_LEVEL = { show: ['Show', 'In Agent conversations'], off: ['Off', 'Not shown'] };
-function levelPicker(name, label, levels, value, onPick, locked, words = LEVEL) {
-  const all = locked ? [...levels, 'off'] : levels;
-  return h('div', { class: 'appearance-modes notify-levels', role: 'radiogroup', 'aria-label': label, style: `--n:${all.length}` },
-    ...all.map((v) => {
-      const off = locked && v === 'off';
-      return h('label', { class: `appearance-mode${off ? ' off' : ''}`, title: off ? locked : words[v][1] },
-        h('input', { type: 'radio', name, value: v, checked: value === v, disabled: off, onchange: () => onPick(v) }), words[v][0]);
-    }));
+function levelControl(name, label, levels, value, onPick) {
+  if (levels.length === 2 && levels.includes('show') && levels.includes('off')) {
+    return toggle({ id: name, label, checked: value !== 'off', onChange: (on) => onPick(on ? 'show' : 'off') });
+  }
+  return choice({ name, label, value, onPick, options: levels.map((v) => ({ value: v, label: LEVEL[v][0], short: LEVEL[v][1] })) });
 }
-function kindRow(k, name, picker) {
-  return h('div', { class: 'notify-kind', 'data-kind': k.id },
-    h('div', { class: 'who' }, h('strong', {}, k.name), h('span', { class: 'when' }, k.text),
-      ...(k.locked ? [h('span',{ class: 'when notify-locked' }, `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}`)] : [])),
-    picker);
+function kindRow(k, control, cls = '', attrs = {}) {
+  const short = k.short || k.text || '';
+  return setRow({ title: k.name, short, more: short !== (k.text || '') ? k.text : null, control, cls: `notify-kind${cls}`, attrs: { 'data-kind': k.id, ...attrs },
+    keep: k.locked ? `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}` : [] });
 }
 function kindSections(settingsP, focus) {
-  const kinds = h('div', { class: 'notify-kinds' }, loading('rows', 4));
-  const convos = h('div', { class: 'notify-kinds' }, loading('rows', 2));
+  const kinds = h('div', { class: 'notify-kinds st-list' }, loading('rows', 4));
+  const convos = h('div', { class: 'notify-kinds st-list' }, loading('rows', 2));
   const note = savedNote(), cNote = savedNote();
   settingsP.then((d) => {
     const levels = {};
@@ -527,28 +511,27 @@ function kindSections(settingsP, focus) {
       const widgets = g.widgets || [];
       // Homelab alerts (Greg, 30 Nov): one line per Home widget that can raise a problem, each its own choice.
       if (widgets.length) {
-        rows.push(h('div', { class: 'notify-kind notify-head', 'data-kind': g.id },
-          h('div', { class: 'who' }, h('strong', {}, g.name), h('span', { class: 'when' }, g.text))));
+        rows.push(kindRow(g, null, ' notify-head'));
         for (const w of widgets) {
-          rows.push(h('div', { class: 'notify-kind notify-sub', 'data-kind': w.id, 'data-widget': w.widget },
-            h('div', { class: 'who' }, h('strong', {}, w.name)),
-            levelPicker(`notify-${w.widget}`, `${g.name}: ${w.name}`, w.levels, w.level, save(w.id), null)));
+          rows.push(setRow({ title: w.name, cls: 'notify-kind notify-sub st-sub', attrs: { 'data-kind': w.id, 'data-widget': w.widget },
+            control: levelControl(`notify-${w.widget}`, `${g.name}: ${w.name}`, w.levels, w.level, save(w.id)) }));
         }
-      } else rows.push(kindRow(g, g.name, levelPicker(`notify-${g.id}`, g.name, g.levels, g.level, save(g.id), g.locked)));
+      } else rows.push(kindRow(g, levelControl(`notify-${g.id}`, g.name, g.levels, g.level, save(g.id))));
     }
     kinds.replaceChildren(...rows);
     const off = new Set((d.conversations || []).filter((c) => c.level === 'off').map((c) => c.id));
-    convos.replaceChildren(...(d.conversations || []).map((c) => kindRow(c, c.name, levelPicker(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
-      (v) => { if (v === 'off') off.add(c.id); else off.delete(c.id); say(cNote, setPref('conversations_off', [...off])); }, null, CONVO_LEVEL))));
+    convos.replaceChildren(...(d.conversations || []).map((c) => kindRow(c, levelControl(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
+      (v) => { if (v === 'off') off.add(c.id); else off.delete(c.id); say(cNote, setPref('conversations_off', [...off])); }))));
     // From a widget's Alerts… link in Home › Edit: #/settings/notifications/<widget>, its line in view.
     const target = focus && kinds.querySelector(`[data-widget="${CSS.escape(focus)}"]`);
-    if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus'); });
+    if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus', 'st-focus'); });
   }).catch(() => { kinds.replaceChildren(h('p', { class: 'none' }, 'These choices could not be loaded just now.')); convos.replaceChildren(); });
   return [
-    h('section', { 'aria-label': 'Kinds of notification' }, heading('Kinds of notification'),
-      h('p', { class: 'when' }, 'Alert: in Notifications and on your phone. Quiet: in Notifications only. Off: not shown at all.'), kinds, note),
-    h('section', { 'aria-label': 'Agent conversations' }, heading('Agent conversations'),
-      h('p', { class: 'when' }, 'What the agents tell and ask each other. A request waiting on you always shows.'), convos, cNote),
+    explain(h('section', { 'aria-label': 'Kinds of notification' }, heading('Kinds of notification'), kinds, note),
+      { short: 'Alert: also on your phone. Quiet: in Notifications only.',
+        more: 'Alert: in Notifications and on your phone. Quiet: in Notifications only. Off: not shown at all.' }),
+    explain(h('section', { 'aria-label': 'Agent conversations' }, heading('Agent conversations'), convos, cNote),
+      { short: 'What the agents tell and ask each other.', keep: 'A request waiting on you always shows.' }),
   ];
 }
 
@@ -605,11 +588,11 @@ function pauseSection(settingsP) {
     }
   }).catch(() => {});
   return h('section', { 'aria-label': 'Pause phone alerts' }, heading('Pause phone alerts'), box, note,
-    h('div', { class: 'notify-morning-row' }, h('span', {}, h('strong', {}, 'Your morning starts at'),
-      h('span', { class: 'when' }, 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change these when you tell it.')),
-    h('span', { class: 'notify-mornings' },
-      h('label', {}, h('span', { class: 'when' }, 'Weekdays'), boxes.weekday),
-      h('label', {}, h('span', { class: 'when' }, 'Weekends'), boxes.weekend))), mNote);
+    setRow({ title: 'Your morning starts at', short: 'When “Until tomorrow morning” ends.', cls: 'notify-morning-set',
+      more: 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change these when you tell it.',
+      control: h('span', { class: 'notify-mornings' },
+        h('label', {}, h('span', { class: 'when' }, 'Weekdays'), boxes.weekday),
+        h('label', {}, h('span', { class: 'when' }, 'Weekends'), boxes.weekend)) }), mNote);
 }
 
 // F40 Email (Greg, 23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
@@ -621,9 +604,13 @@ function email(body) {
   const openPrivate = new Set();            // the mailboxes whose private senders are unfolded
   const box = h('div', { class: 'mail-box' }, loading('rows', 2));
   const msg = h('p', { class: 'when', role: 'status' });
+  // What the agent may do with your mail is privacy: it stays in view, shortened; the rest is in the intro's "more".
   body.replaceChildren(h('section', { 'aria-label': 'Email' },
-    h('p', { class: 'when' }, 'Your agent can read your email to tell you what needs a reply and find things for you. '
-      + 'It can never send, delete or move mail, and no other agent can see it.'), box, msg));
+    intro({ title: 'Email', short: 'Your agent reads your mail to say what needs a reply.',
+      keep: 'Read only: it never sends, deletes or moves mail. No other agent sees it.',
+      more: ['Your agent can read your email to tell you what needs a reply and find things for you. '
+        + 'It can never send, delete or move mail, and no other agent can see it.',
+      'Private senders (a bank, a doctor) are never shown to it. Disconnecting removes its copy of your mail.'] }), box, msg));
   const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   const errOf = async (r) => { const d = await r.json().catch(() => ({})); return d.message || d.error || 'That did not work.'; };
@@ -786,7 +773,8 @@ function speaker(body) {
   const top = h('div', { class: 'speaker-top' });
   const box = h('div', { class: 'settings-body-inner speaker-agents' }, loading('rows', 3));
   body.replaceChildren(h('section', { 'aria-label': 'Speaker' }, top,
-    h('p', { class: 'when' }, 'Each agent answers the house speaker in the languages switched on here, in the voice chosen for each. A change applies from its next answer.'),
+    intro({ title: 'Speaker', short: 'Each agent’s languages and voice at the house speaker.',
+      more: 'Each agent answers the house speaker in the languages switched on here, in the voice chosen for each. A change applies from its next answer.' }),
     box, msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
@@ -927,7 +915,8 @@ function sitesPage(body) {
     editing = !editing; edit.textContent = editing ? 'Done' : 'Edit'; edit.setAttribute('aria-pressed', String(editing)); draw();
   } }, 'Edit');
   body.replaceChildren(h('section', { 'aria-label': 'Sites' },
-    h('p', { class: 'when' }, 'What the agents may reach beyond Logos itself. An agent asks its people when a site is refused; they choose Allow once, Always allow or Deny.'),
+    intro({ title: 'Sites', short: 'What the agents may reach beyond Logos itself.',
+      more: 'What the agents may reach beyond Logos itself. An agent asks its people when a site is refused; they choose Allow once, Always allow or Deny.' }),
     h('div', { class: 'sites-tools' }, h('label', { class: 'set-search' }, icon(ICONS.search), search), edit), list, msg));
   const site = (e) => (Number(e.port) === 443 ? e.host : `${e.host}:${e.port}`);
   const until = (e) => new Date(e.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -1006,7 +995,7 @@ export async function sitesSummary() {
 function yourVoice(body) {
   let alive = true, mode = 'enrol', add = false, rulesOf = null;
   const status = h('p', { class: 'when', role: 'status' });
-  const intro = h('div', {}, loading('rows', 2));
+  const introBox = h('div', {}, loading('rows', 2));
   const printBox = h('div', { class: 'settings-body-inner voiceprint-now' });
   const testBox = h('section', { 'aria-label': 'Test it', hidden: true });
   const speakerBox = h('section', { 'aria-label': 'At the house speaker', hidden: true });
@@ -1023,7 +1012,7 @@ function yourVoice(body) {
     onWords: () => {}, onAudio: (blob) => upload(blob) });
   const label = (t) => { rec.mic.setAttribute('aria-label', t); rec.mic.title = t; };
   body.replaceChildren(
-    h('section', { 'aria-label': 'Your voice' }, intro, printBox),
+    h('section', { 'aria-label': 'Your voice' }, introBox, printBox),
     h('section', { 'aria-label': 'Record' }, heading('Record'), what, prompt,
       h('form', { class: 'voiceprint-form', onsubmit: (e) => e.preventDefault() }, rec.mic, rec.bar), status),
     testBox, speakerBox, learnBox, peopleBox, wakeBox, deleteBox);
@@ -1054,16 +1043,18 @@ function yourVoice(body) {
       stateNote.textContent = r && r.ok ? 'It is learning your voice again.' : 'That did not work just now.';
       if (r && r.ok) showPrint({ summary: got.summary });
     } }, 'Start learning again');
+    // Where it is stays in view (and, while it learns, what that means for privacy); the long words go under ⓘ.
+    const pct = Math.round(rules.rate * 100);
     printBox.replaceChildren(
       active
-        ? h('div', { class: 'voiceprint-state' },
-          h('p', {}, h('strong', {}, 'Recognising you. '), `The house speaker knows your voice: ${lastN} at the speaker.`),
-          h('p', { class: 'when' }, 'Your own agent answers only you there, and Home knows it is you who asked. If it gets worse, it goes back to learning and tells you.'))
-        : h('div', { class: 'voiceprint-state' },
-          h('p', {}, h('strong', {}, 'Learning your voice: '),
-            `${pr.labelled} recording${pr.labelled === 1 ? '' : 's'} from the speaker, ${lastN}. It switches on at ${Math.round(rules.rate * 100)}%.`),
-          h('p', { class: 'when' }, `Just use the speaker as usual: every time you call your own agent by its name it learns a little more, from different distances and days. `
-            + 'Until it switches on, your agent answers anyone who says its name, and nothing private is said out loud. It tells you when it switches on.')),
+        ? setRow({ title: 'Recognising you', cls: 'voiceprint-state', short: pr.window ? `Recognised you ${pr.hits} of the last ${times(pr.window)} at the speaker.` : 'The house speaker knows your voice.',
+          more: [`The house speaker knows your voice: ${lastN} at the speaker.`,
+            'Your own agent answers only you there, and Home knows it is you who asked. If it gets worse, it goes back to learning and tells you.'] })
+        : setRow({ title: 'Learning your voice', cls: 'voiceprint-state', short: `${pr.labelled} recording${pr.labelled === 1 ? '' : 's'} from the speaker; it switches on at ${pct}%.`,
+          keep: 'Until it switches on, your agent answers anyone, and nothing private is said out loud.',
+          more: [`${pr.labelled} recording${pr.labelled === 1 ? '' : 's'} from the speaker, ${lastN}. It switches on at ${pct}%.`,
+            'Just use the speaker as usual: every time you call your own agent by its name it learns a little more, from different distances and days. '
+            + 'Until it switches on, your agent answers anyone who says its name, and nothing private is said out loud. It tells you when it switches on.'] }),
       h('details', { class: 'voiceprint-details' }, h('summary', {}, 'Details'),
         h('p', { class: 'when' }, `${s.samples} samples: ${s.samples - s.speaker} from your recording, ${s.speaker} from the speaker (${pr.labelled} when you called your agent, on ${pr.days || 0} day${pr.days === 1 ? '' : 's'}).`
           + `${pr.held ? ` ${pr.held} did not sound like you and were held back.` : ''}`),
@@ -1078,13 +1069,16 @@ function yourVoice(body) {
   async function load() {
     const d = await getJSON('/api/v2/voiceprint').catch(() => null);
     if (!alive) return;
-    if (!d) { intro.replaceChildren(h('p', { class: 'none' }, 'Your voice could not be loaded just now.')); return; }
+    if (!d) { introBox.replaceChildren(h('p', { class: 'none' }, 'Your voice could not be loaded just now.')); return; }
     rulesOf = d.rules || rulesOf;
     if (d.admin) people();
     learn.load(d.admin);
-    intro.replaceChildren(
-      h('p', { class: 'when' }, 'Logos learns to tell who is speaking at the house speaker from their voice. Once it is sure it is you, Home answers for you ("what\'s on today?" is your day), and your own agent answers only you.'),
-      h('p', { class: 'when' }, 'Logos keeps numbers that describe your voice (a voice print), never the recording. Only you can see, change or delete yours. It is a strong hint, not a lock: a recording of your voice could fool it.'),
+    // What is kept, and that a recording could fool it, are never folded away (privacy): two short lines in view.
+    introBox.replaceChildren(intro({ title: 'Your voice', short: 'The house speaker learns to tell who is speaking.',
+      keep: ['Logos keeps numbers describing your voice, never the recording. Only you can see, change or delete it.',
+        'It is a strong hint, not a lock: a recording of your voice could fool it.'],
+      more: ['Logos learns to tell who is speaking at the house speaker from their voice. Once it is sure it is you, Home answers for you ("what\'s on today?" is your day), and your own agent answers only you.',
+        'Logos keeps numbers that describe your voice (a voice print), never the recording. Only you can see, change or delete yours. It is a strong hint, not a lock: a recording of your voice could fool it.'] }),
       ...(d.on ? [] : [h('p', { class: 'none' }, 'Speech to text for the house speaker is not switched on on this Logos yet.')]));
     prompt.textContent = d.prompt || '';
     showPrint(d);
@@ -1141,8 +1135,9 @@ function yourVoice(body) {
     }));
   }
   speakerBox.replaceChildren(heading('At the house speaker'),
-    h('p', { class: 'when' }, 'What the speaker heard in the last 30 minutes, newest first. To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.'),
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: heard }, 'Check what it heard')), heardList);
+  explain(speakerBox, { short: 'What the speaker heard in the last 30 minutes.',
+    more: 'What the speaker heard in the last 30 minutes, newest first. To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.' });
   async function people() {
     const d = await getJSON('/api/v2/voiceprint/people').catch(() => null);
     if (!alive || !d || !(d.people || []).length) return;
@@ -1158,6 +1153,7 @@ function yourVoice(body) {
       status.textContent = r && r.ok ? 'Your voice print was deleted.' : 'It could not be deleted just now.';
       if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(); showPrint({ summary: null }); }
     } }, 'Delete my voice print')));
+  explain(deleteBox, { keep: 'The house speaker stops recognising you until you record again.' });
   load();
   return () => { alive = false; rec.destroy(); learn.destroy(); };
 }
@@ -1383,6 +1379,9 @@ export async function settingsView(root, [section, sub], state) {
     page.append(h('header', { class: 'set-crumbs' }, h('h1', {}, h('span', { class: 'set-crumb-root' }, 'Settings'),
       h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, sec.name))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
+    // The longer words of the row pointed at or focused, beside the page (setting.js).
+    const layout = page.querySelector('.settings-layout');
+    layout.append(sidePanel(body, layout));
   }
   root.replaceChildren(page);
   try {

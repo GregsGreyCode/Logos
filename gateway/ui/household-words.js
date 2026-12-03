@@ -3,6 +3,7 @@
 // (gateway/household_words_api.py). People's and agents' own names join by themselves; anyone in the
 // household can add what speech-to-text writes for them, or another word.
 import { h, api, getJSON, loading, emptyState } from './util.js';
+import { intro } from './setting.js';
 
 const PATH = '/api/v2/household-words';
 const FROM = { person: 'A person here', agent: 'An agent’s name' };
@@ -15,7 +16,8 @@ export function householdWordsPage(body) {
   const list = h('div', { class: 'rows hw-list' }, loading('rows', 3));
   const addBtn = h('button', { type: 'button', class: 'btn quiet hw-add', onclick: () => { editing = 'new'; draw(); } }, 'Add a word');
   body.replaceChildren(h('section', { 'aria-label': 'Household words' },
-    h('p', { class: 'when' }, 'Names speech-to-text gets wrong, and what it writes instead. Logos puts them right in what the speaker hears and in voice notes, and tells the agents. People’s and agents’ names are here already.'),
+    intro({ title: 'Household words', short: 'Names speech-to-text gets wrong, and what it writes instead.',
+      more: 'Names speech-to-text gets wrong, and what it writes instead. Logos puts them right in what the speaker hears and in voice notes, and tells the agents. People’s and agents’ names are here already.' }),
     list, addBtn, msg));
 
   async function save(next, done) {

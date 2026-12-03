@@ -5,6 +5,7 @@
 // the same as scripts/logos-agent up. See docs/agent-settings.md.
 import { h, api, getJSON, loading, when, ask, modelName } from './util.js';
 import { agentBar } from './agents-void.js';
+import { setRow, explain, sidePanel } from './setting.js';
 
 const n = (x) => Number(x || 0).toLocaleString();
 
@@ -107,11 +108,13 @@ export async function agentSettingsView(root, name) {
       })) : h('p', { class: 'when' }, 'None yet: each saved version is kept here (the last 20).'));
   }
 
-  const personality = h('section', { class: 'card settings-card', 'aria-labelledby': 'set-soul' },
-    h('div', { class: 'card-head' }, h('h2', { id: 'set-soul' }, 'Personality'), badge),
-    h('p', { class: 'when' }, `How ${v.display_name} talks and what it should keep in mind. The rules every agent follows (its brain, honesty, the tools it has) are added by Logos and stay the same.`),
+  // Each card one short line; the rest behind ⓘ, or in the side panel on a desktop (setting.js).
+  const soulHead = h('div', { class: 'card-head' }, h('h2', { id: 'set-soul' }, 'Personality'), badge);
+  const personality = explain(h('section', { class: 'card settings-card', 'aria-labelledby': 'set-soul' }, soulHead,
     h('label', { for: 'soul-text', class: 'sr' }, 'Personality and instructions'), soul,
-    h('div', { class: 'row soul-tools' }, count, previewBtn, resetBtn), preview, soulNote, history);
+    h('div', { class: 'row soul-tools' }, count, previewBtn, resetBtn), preview, soulNote, history),
+  { head: soulHead, short: `How ${v.display_name} talks and what it keeps in mind.`,
+    more: `How ${v.display_name} talks and what it should keep in mind. The rules every agent follows (its brain, honesty, the tools it has) are added by Logos and stay the same.` });
 
   // ── Model ─────────────────────────────────────────────────────────────────────────────────
   const m = v.model;
@@ -138,16 +141,19 @@ export async function agentSettingsView(root, name) {
   fillWindows();
   const canModel = m.local && m.server_up && !m.locked;
   pick.disabled = windowPick.disabled = !canModel;
-  const model = h('section', { class: 'card settings-card', 'aria-labelledby': 'set-model' },
-    h('div', { class: 'card-head' }, h('h2', { id: 'set-model' }, 'Model'), m.custom ? h('span', { class: 'chip-tag on' }, 'Changed here') : null),
-    h('p', { class: 'when' }, 'The model on the AI computer that writes its answers, and how much of a conversation it can hold at once.'),
+  const modelHead = h('div', { class: 'card-head' }, h('h2', { id: 'set-model' }, 'Model'), m.custom ? h('span', { class: 'chip-tag on' }, 'Changed here') : null);
+  const model = h('section', { class: 'card settings-card', 'aria-labelledby': 'set-model' }, modelHead,
     m.locked ? h('div', { class: 'notice' }, m.locked)
       : !m.local ? h('div', { class: 'notice' }, 'This agent does not use the local model server, so its model is not changed here.')
         : !m.server_up ? h('div', { class: 'notice' }, 'The AI computer is not answering, so the models cannot be listed or changed now.') : null,
     h('label', { class: 'routine-field' }, h('span', { class: 'when' }, 'Model'), pick),
     h('label', { class: 'routine-field' }, h('span', { class: 'when' }, 'Context window'), windowPick),
-    h('p', { class: 'when' }, 'Bigger remembers more of a long chat but needs more graphics memory and is slower. Its rules and memory take about 8,000 tokens.'),
     modelNote);
+  // A bigger window costs memory and speed: that stays in view.
+  explain(model, { head: modelHead, short: 'The model that writes its answers, and how much it holds.',
+    keep: 'A bigger window remembers more, but is slower and needs more graphics memory.',
+    more: ['The model on the AI computer that writes its answers, and how much of a conversation it can hold at once.',
+      'Bigger remembers more of a long chat but needs more graphics memory and is slower. Its rules and memory take about 8,000 tokens.'] });
 
   // ── Chat ──────────────────────────────────────────────────────────────────────────────────
   const c = v.chat;
@@ -160,10 +166,9 @@ export async function agentSettingsView(root, name) {
   if (c.voice_echo) {
     echo = h('input', { type: 'checkbox', id: 'chat-echo', checked: c.voice_echo.value ? '' : null, disabled: c.voice_echo.locked ? '' : null });
     echo.addEventListener('change', dirty);
-    chatRows.push(h('div', { class: 'set-field set-switch' },
-      h('label', { class: 'switch' }, echo, h('span', { class: 'switch-track', 'aria-hidden': 'true' })),
-      h('label', { for: 'chat-echo' }, h('strong', {}, 'Show what it heard'), h('span', { class: 'when' }, ' The words of each voice note, before the answer, so you can tell it heard you right.')),
-      c.voice_echo.locked ? h('p', { class: 'when' }, c.voice_echo.locked) : null));
+    chatRows.push(setRow({ title: 'Show what it heard', labelFor: 'chat-echo', short: 'The words of each voice note, before the answer.',
+      more: 'The words of each voice note, before the answer, so you can tell it heard you right.', keep: c.voice_echo.locked || [],
+      control: h('label', { class: 'switch' }, echo, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) }));
   }
   if (c.speaker_name) {
     spk = h('input', { type: 'text', id: 'chat-speaker', maxlength: '20', value: c.speaker_name.value, disabled: c.speaker_name.locked ? '' : null });
@@ -182,11 +187,13 @@ export async function agentSettingsView(root, name) {
   const linesBox = h('details', { class: 'routines-fold', hidden: true }, h('summary', {}, 'What it did'), lines);
   const saveBtn = h('button', { type: 'button', class: 'btn quiet', onclick: () => saveAll(false) }, 'Save');
   const goBtn = h('button', { type: 'button', class: 'btn', onclick: () => saveAll(true) }, 'Save and restart the agent');
-  const apply = h('section', { class: 'card settings-card apply-card', 'aria-labelledby': 'set-apply' },
+  // A restart means a minute without replies: a warning, so in view.
+  const apply = explain(h('section', { class: 'card settings-card apply-card', 'aria-labelledby': 'set-apply' },
     h('h2', { id: 'set-apply' }, 'Apply'),
-    h('p', { class: 'when' }, `Changes are used once ${v.display_name} restarts. That takes about a minute, and it does not reply meanwhile; `
-      + 'if it is writing a reply, Logos waits for it to finish first. Its memory, brain and chats are kept.'),
-    status, bar, h('div', { class: 'row' }, goBtn, saveBtn), linesBox);
+    status, bar, h('div', { class: 'row' }, goBtn, saveBtn), linesBox),
+  { keep: `Changes are used once ${v.display_name} restarts: about a minute without replies.`,
+    more: `Changes are used once ${v.display_name} restarts. That takes about a minute, and it does not reply meanwhile; `
+      + 'if it is writing a reply, Logos waits for it to finish first. Its memory, brain and chats are kept.' });
 
   // What changed on the page since it was loaded or saved.
   function changes() {
@@ -276,7 +283,10 @@ export async function agentSettingsView(root, name) {
   const title = h('h1', { class: 'agents-title visually-hidden' }, `${v.display_name}: settings`);   // the agent bar says it (UI review, 28 Nov)
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title,
     h('p', { class: 'routines-intro' }, v.shared ? 'Shared: everyone it belongs to can change these.' : `What ${v.display_name} is like, and how it answers.`),
-    h('div', { class: 'settings-cards' }, personality, model, chat, apply)));
+    h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, personality, model, chat, apply))));
+  // The longer words of the card pointed at or focused, beside the cards on a desktop (setting.js).
+  const lay = root.querySelector('.st-layout');
+  lay.append(sidePanel(lay.firstChild, lay));
   if (v.apply && v.apply.state !== 'idle') follow(v.apply);
   return () => { alive = false; clearTimeout(poll); };
 }

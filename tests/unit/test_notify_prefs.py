@@ -331,3 +331,9 @@ def test_names_person():
     from gateway.notify_prefs import names_person
     assert names_person("Greg, the bins", ["greg", "Greg"]) and names_person("ask @greg", ["greg"])
     assert not names_person("Gregory said", ["greg"]) and not names_person("", ["greg"]) and not names_person("hi", ["g"])
+
+
+def test_each_kind_has_one_short_line():
+    # Settings shows one short line a row (Greg, 2 Dec: progressive disclosure); the whole text is behind the row's ⓘ.
+    for g in np.settings_for({}, is_admin=True)["groups"]:
+        assert g["short"] and len(g["short"].split()) <= 12, g["id"]

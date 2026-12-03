@@ -1,0 +1,188 @@
+// One way to draw a setting, for every page of Settings (Greg, 2 Dec: "progressive disclosure"). A row is its title,
+// at most one short line, and the control on the right; the longer explanation is the row's "more":
+//   - on a desktop that can point (1100 px and wider), a side panel beside the page shows the "more" of the row the
+//     pointer is on, or that has the keyboard focus (as a game's settings screen); with neither, the page's intro, or
+//     the last row shown;
+//   - on a phone, or a screen without a pointer, an ⓘ button on the row opens it in place (never on hover alone).
+// What must never be folded away (privacy and recording, costs, warnings, what cannot be undone, why a choice cannot
+// be switched off) is passed as `keep`: a line that is always shown. Screen readers get the short line, the kept
+// lines and the "more" as the control's description (aria-describedby), wherever the "more" is drawn.
+// Choices (Greg, 2 Dec: "pill options ... don't look all that good in a settings menu"): on/off is a switch; a choice
+// of two or more is a dropdown on a desktop ("Title …… [Quiet ▾]") and, on a phone, a button with the value that
+// opens a sheet of the options, each with its short line, the current one ticked.
+import { h, sheet } from './util.js';
+
+export const PANEL_MEDIA = '(min-width: 1100px) and (hover: hover)';
+const TOUCH_MEDIA = '(hover: none), (max-width: 819px)';
+let seq = 0;
+const uid = (p) => `${p}-${++seq}`;
+const nodes = (x) => (x == null || x === '' ? [] : [x].flat().filter((n) => n != null && n !== '')
+  .map((n) => (typeof n === 'string' ? h('p', {}, n) : n)));
+const CONTROLS = 'input, select, textarea, button:not(.st-info), [role="switch"]';
+
+// Every control of the row (not those of a row inside it) described by the row's short line, kept lines and more.
+function describe(row) {
+  const ids = [...row.querySelectorAll(':scope > .st-main .st-short, :scope > .st-main .st-keep, :scope > .st-more')].map((e) => e.id).filter(Boolean);
+  if (!ids.length) return;
+  for (const c of row.querySelectorAll(CONTROLS)) {
+    if (c.closest('.st-row') !== row || c.dataset.stDescribed) continue;
+    const had = (c.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    c.setAttribute('aria-describedby', [...new Set([...had, ...ids])].join(' '));
+    c.dataset.stDescribed = '1';
+  }
+}
+function keepDescribing(row) {
+  describe(row);
+  new MutationObserver(() => describe(row)).observe(row, { childList: true, subtree: true });
+}
+
+function infoButton(more, title) {
+  const btn = h('button', { type: 'button', class: 'st-info', 'aria-expanded': 'false', 'aria-controls': more.id,
+    'aria-label': `More about ${title || 'this'}`, title: 'More about this' }, h('span', { 'aria-hidden': 'true' }, 'i'));
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const row = btn.closest('.st-row');
+    const panel = row && row.closest('.st-scope') && row.closest('.st-scope').stPanel;
+    if (panel && panel.on()) { panel.show(row, true); return; }      // a desktop: the side panel
+    const open = more.hidden;
+    more.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+  });
+  return btn;
+}
+
+// The words of a row: the title with ⓘ beside it (or, with no title, the short line with ⓘ), then the short line and
+// the lines that always stay.
+function textBox({ title = '', titleEl = null, short, keep, labelFor, info }) {
+  const t = titleEl || (title ? (labelFor ? h('label', { for: labelFor, class: 'st-title' }, title) : h('strong', { class: 'st-title' }, title)) : null);
+  const s = short ? h('span', { class: 'when st-short', id: uid('st-short') }, short) : null;
+  const ks = [keep].flat().filter(Boolean).map((k) => h('span', { class: 'when st-keep', id: uid('st-keep') }, k));
+  const head = t ? h('div', { class: 'st-head' }, t, info) : h('div', { class: 'st-head' }, s, info);
+  return h('div', { class: 'st-text' }, head, t ? s : null, ...ks);
+}
+
+// One setting: { title, short, keep, more, control, after, labelFor, cls, attrs }.
+export function setRow({ title = '', short = '', keep = [], more = null, control = null, after = [], labelFor = null, cls = '', attrs = {} }) {
+  const row = h('div', { class: `st-row${cls ? ` ${cls}` : ''}`, ...attrs });
+  const moreEl = nodes(more).length ? h('div', { class: 'st-more when', id: uid('st-more'), hidden: true, 'data-title': title }, ...nodes(more)) : null;
+  const main = h('div', { class: 'st-main' }, textBox({ title, short, keep, labelFor, info: moreEl ? infoButton(moreEl, title) : null }),
+    control ? h('div', { class: 'st-control' }, control) : null);
+  row.append(main, ...(moreEl ? [moreEl] : []), ...[after].flat().filter(Boolean));
+  // A phone: the whole row opens its choice, as in a phone's own settings.
+  const pick = control && (control.classList && control.classList.contains('st-pick') ? control : null);
+  if (pick) main.addEventListener('click', (e) => { if (!e.target.closest('button, a, input, select, label')) pick.click(); });
+  keepDescribing(row);
+  return row;
+}
+
+// The same for a section that is already drawn: its heading becomes the row's title, with the short line, the kept
+// lines and ⓘ beside it; `more` goes under them. Controls added later are described too.
+export function explain(section, { short = '', keep = [], more = null, title = '', head: given = null } = {}) {
+  section.classList.add('st-row', 'st-section');
+  const head = given || section.querySelector(':scope > h2, :scope > h3');      // given: a card's own head (its title and a tag)
+  const name = title || (head ? (head.querySelector('h2, h3') || head).textContent : section.getAttribute('aria-label') || '');
+  const moreEl = nodes(more).length ? h('div', { class: 'st-more when', id: uid('st-more'), hidden: true, 'data-title': name }, ...nodes(more)) : null;
+  const holder = h('span');
+  const main = h('div', { class: 'st-main' }, textBox({ titleEl: head ? holder : null, short, keep, info: moreEl ? infoButton(moreEl, name) : null }));
+  if (head) { head.replaceWith(main); head.classList.add('st-title'); holder.replaceWith(head); } else section.prepend(main);
+  if (moreEl) main.after(moreEl);
+  keepDescribing(section);
+  return section;
+}
+
+// The page's own introduction: what the side panel shows first. Its short line stays on the page.
+export function intro({ short = '', keep = [], more = null, title = '' }) {
+  return setRow({ short, keep, more, cls: 'st-intro', attrs: { 'data-st-title': title } });     // the title: for the side panel only
+}
+
+// The side panel beside a page (desktop), and the page's scope that feeds it. `layout` gets .st-panel-on while the
+// screen is wide enough and can point.
+export function sidePanel(scope, layout) {
+  const mq = matchMedia(PANEL_MEDIA);
+  const panel = h('aside', { class: 'st-panel', 'aria-hidden': 'true' });
+  let current = null;
+  const rowOf = (el) => {
+    let r = el && el.closest ? el.closest('.st-row') : null;
+    while (r && !r.querySelector(':scope > .st-more')) r = r.parentElement && r.parentElement.closest('.st-row');
+    return r && scope.contains(r) ? r : null;
+  };
+  const strip = (n) => { const c = n.cloneNode(true); if (c.removeAttribute) c.removeAttribute('id'); for (const x of c.querySelectorAll ? c.querySelectorAll('[id]') : []) x.removeAttribute('id'); return c; };
+  const idle = () => panel.replaceChildren(h('p', { class: 'when st-panel-idle' }, 'Point at a setting, or move to it with Tab, to read more about it here.'));
+  function show(row, force = false) {
+    if (!mq.matches || !row || (row === current && !force && panel.childNodes.length)) return;
+    const more = row.querySelector(':scope > .st-more');
+    if (!more) return;
+    current = row;
+    for (const r of scope.querySelectorAll('.st-row.st-current')) r.classList.remove('st-current');
+    for (const b of scope.querySelectorAll('.st-info[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
+    row.classList.add('st-current');
+    const info = row.querySelector(':scope > .st-main .st-info');
+    if (info) info.setAttribute('aria-expanded', 'true');
+    const title = more.dataset.title || row.dataset.stTitle || '';
+    panel.replaceChildren(...(title ? [h('h2', { class: 'st-panel-title' }, title)] : []), ...[...more.childNodes].map(strip));
+  }
+  function start() {
+    if (current && current.isConnected) return;
+    current = null;
+    const first = scope.querySelector('.st-intro') || [...scope.querySelectorAll('.st-row')].find((r) => r.querySelector(':scope > .st-more'));
+    if (first && first.querySelector(':scope > .st-more')) show(first, true); else idle();
+  }
+  const flip = () => {
+    if (!layout.isConnected && panel.isConnected === false && started) { mq.removeEventListener('change', flip); return; }      // the page has gone
+    layout.classList.toggle('st-panel-on', mq.matches); if (mq.matches) start();
+  };
+  let started = false;
+  queueMicrotask(() => { started = true; });
+  scope.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') show(rowOf(e.target)); });
+  scope.addEventListener('focusin', (e) => show(rowOf(e.target)));
+  new MutationObserver(() => { if (!current || !current.isConnected) start(); }).observe(scope, { childList: true, subtree: true });
+  mq.addEventListener('change', flip);
+  scope.classList.add('st-scope');
+  scope.stPanel = { on: () => mq.matches, show };
+  flip();
+  return panel;
+}
+
+// On or off: a switch. Returns the <label class="switch">; its checkbox is .input.
+export function toggle({ id = uid('st-switch'), label, checked = false, disabled = false, onChange }) {
+  const input = h('input', { type: 'checkbox', role: 'switch', id, checked: checked ? '' : null, disabled: disabled ? '' : null, 'aria-label': label });
+  if (onChange) input.addEventListener('change', (e) => onChange(e.target.checked, e));
+  const el = h('label', { class: 'switch' }, input, h('span', { class: 'switch-track', 'aria-hidden': 'true' }));
+  el.input = input;
+  return el;
+}
+
+// A choice of two or more: options [{ value, label, short }]. A desktop: a <select>. A phone: a button with the value,
+// opening a sheet of radios. Either way .setValue(v) changes what it shows, without onPick.
+export function choice({ name, label, options, value, onPick }) {
+  const find = (v) => options.find((o) => o.value === v) || options[0];
+  if (!matchMedia(TOUCH_MEDIA).matches) {
+    const sel = h('select', { class: 'st-select', name, 'aria-label': label, 'data-choice': name },
+      options.map((o) => h('option', { value: o.value, selected: o.value === value ? '' : null }, o.label)));
+    sel.addEventListener('change', () => onPick(sel.value));
+    sel.setValue = (v) => { sel.value = v; };
+    return sel;
+  }
+  let now = value;
+  const shown = h('span', { class: 'st-pick-value' });
+  const btn = h('button', { type: 'button', class: 'st-pick', 'aria-haspopup': 'dialog', 'data-choice': name, 'data-value': now },
+    shown, h('span', { class: 'st-pick-caret', 'aria-hidden': 'true' }, '›'));
+  const paint = () => { shown.textContent = find(now).label; btn.dataset.value = now; btn.setAttribute('aria-label', `${label}: ${find(now).label}`); };
+  paint();
+  btn.setValue = (v) => { now = v; paint(); };
+  btn.addEventListener('click', () => {
+    btn.focus({ preventScroll: true });          // the sheet gives the focus back to it when it closes
+    let close = null;
+    const list = h('div', { class: 'settings-choices st-options', role: 'radiogroup', 'aria-label': label },
+      // The one ticked already: choosing it again just closes the sheet.
+      options.map((o) => h('label', { class: 'st-option', onclick: () => { if (o.value === now && close) setTimeout(close, 0); } },
+        h('input', { type: 'radio', name: `${name}-sheet`, value: o.value, checked: o.value === now ? '' : null,
+          onchange: () => { now = o.value; paint(); onPick(o.value); if (close) close(); } }),
+        h('span', { class: 'st-option-text' }, h('strong', {}, o.label), o.short ? h('span', { class: 'when block' }, o.short) : ''),
+        h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
+    close = sheet({ title: label, body: list });
+    const on = list.querySelector('input:checked');
+    if (on) on.focus({ preventScroll: true });
+  });
+  return btn;
+}
