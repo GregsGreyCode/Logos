@@ -67,7 +67,8 @@ def test_the_reader_lists_only_the_agents_own_skills_and_never_what_it_wrote(tmp
     assert [r["name"] for r in rows] == ["bin-day"]                  # not hermes's own, not the hub's
     r = rows[0]
     assert r["description"] == "Work out which bin goes out." and r["category"] == "home" and r["files"] == 1
-    assert r["made"] == 100 and r["used"] == 300 and r["changed"] >= 200 and r["library_id"] == "bin-day-abc123"
+    assert r["made"] == 100 and r["used"] == 300 and r["changed"] == 200 and r["library_id"] == "bin-day-abc123"
+    assert (r["made_by"], r["changes"], r["loads"]) == ("agent", 1, 1)          # the older calls: name at the top
 
 
 def test_the_reader_gives_one_skills_text_by_name(tmp_path):
@@ -79,7 +80,88 @@ def test_the_reader_gives_one_skills_text_by_name(tmp_path):
 
 
 def test_without_a_skills_folder_or_state_db_the_reader_says_nothing(tmp_path):
-    assert sl.parse(_read(tmp_path)) == {"skills": [], "calls": {}}
+    assert sl.parse(_read(tmp_path)) == {"skills": [], "calls": {}, "usage": {}, "ledger": []}
+
+
+def _iso(ts: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+
+
+def _hermes_home(tmp_path: Path) -> Path:
+    """hermes's own records as it writes them (tools/skill_usage.py, tools/skill_ledger.py): skill_manage with a list
+    of operations; .usage.json keyed by the folder the skill was created under; the ledger with who did what."""
+    h = tmp_path / "hermes"
+    S = h / "skills"
+    for rel, name in (("home/lamp-scenes", "lamp-scene-mapping"), ("desk-lamp", "desk-lamp"),
+                      ("productivity/essay-marking", "essay-marking"), (".archive/old-reminders", "old-reminders")):
+        (S / rel).mkdir(parents=True)
+        (S / rel / "SKILL.md").write_text(f"---\nname: {name}\ndescription: about {name}\n---\nSECRET STEPS\n")
+    T = 1_800_000_000.0
+    c = sqlite3.connect(h / "state.db")
+    c.execute("create table messages(id integer primary key, session_id text, role text, content text, tool_calls text, timestamp real)")
+    def call(n, a):
+        return json.dumps([{"id": "1", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}])
+    ops = lambda *o: {"operations": [dict(x) for x in o]}
+    rows = [  # the household agent at the speaker: two creates that failed, then one that worked
+        ("s1", call("skill_manage", ops({"name": "lamp-scenes", "action": "create", "content": "A PRIVATE WORD"})), T),
+        ("s1", call("skill_manage", ops({"name": "lamp-scenes", "action": "create", "content": "A PRIVATE WORD", "category": "home"})), T + 3),
+        ("s2", call("skill_manage", ops({"name": "desk-lamp", "action": "create", "content": "x"})), T + 86400),
+        ("s2", call("skill_manage", ops({"name": "desk-lamp", "action": "patch", "old_string": "a", "new_string": "SECRET"})), T + 86400 + 60),
+        ("s2", call("skill_manage", ops({"name": "desk-lamp", "action": "patch", "old_string": "b", "new_string": "c"})), T + 86400 + 90),
+        ("s3", call("skill_view", {"name": "desk-lamp"}), T + 2 * 86400),
+        ("s4", call("skill_view", {"name": "lamp-scene-mapping"}), T + 3 * 86400)]   # by its declared name
+    c.executemany("insert into messages(session_id, tool_calls, timestamp) values (?, ?, ?)", rows)
+    c.commit()
+    c.close()
+    usage = {
+        "desk-lamp": {"created_by": "agent", "view_count": 1, "use_count": 3, "last_viewed_at": _iso(T + 2 * 86400),
+                      "last_used_at": _iso(T + 4 * 86400), "patch_count": 2, "state": "active"},
+        "lamp-scenes": {"view_count": 1, "use_count": 1, "last_viewed_at": _iso(T + 3 * 86400), "state": "active"},
+        # written by the curator, which viewed it once while writing it; never loaded in a chat
+        "essay-marking": {"created_by": "agent", "view_count": 1, "use_count": 1, "last_viewed_at": _iso(T + 5 * 86400 + 3),
+                          "last_used_at": _iso(T + 5 * 86400 + 3), "state": "active"},
+        "old-reminders": {"view_count": 9, "use_count": 9, "state": "archived", "archived_at": _iso(T + 6 * 86400)},
+        "arxiv": {"view_count": 4}}
+    (S / ".usage.json").write_text(json.dumps(usage))
+    led = [
+        {"ts": _iso(T + 3), "actor": "agent", "action": "create", "skill": "lamp-scenes", "evidence": {"session_id": "s1"}},
+        {"ts": _iso(T + 86400), "actor": "agent", "action": "create", "skill": "desk-lamp", "evidence": {"session_id": "s2"}},
+        {"ts": _iso(T + 86400 + 60), "actor": "agent", "action": "patch", "skill": "desk-lamp", "evidence": {"session_id": "s2"},
+         "before": [{"path": "/opt/data/skills/desk-lamp/SKILL.md", "sha256": "ab"}], "after": []},
+        {"ts": _iso(T + 86400 + 90), "actor": "agent", "action": "patch", "skill": "desk-lamp", "evidence": {"session_id": "s2"}},
+        {"ts": _iso(T + 5 * 86400), "actor": "curator", "action": "create", "skill": "essay-marking", "evidence": {"session_id": "c1"}},
+        {"ts": _iso(T + 5 * 86400 + 120), "actor": "curator", "action": "patch", "skill": "essay-marking", "evidence": {"session_id": "c2"}},
+        {"ts": _iso(T + 6 * 86400), "actor": "agent", "action": "archive", "skill": "old-reminders", "evidence": {}}]
+    (S / ".curator_ledger.jsonl").write_text("\n".join(json.dumps(e) for e in led) + "\nnot json\n")
+    return h
+
+
+def test_the_facts_come_from_the_operations_hermess_usage_file_and_its_ledger(tmp_path):
+    out = _read(_hermes_home(tmp_path))
+    assert "A PRIVATE WORD" not in out and "SECRET" not in out and "sha256" not in out
+    rows = {r["name"]: r for r in sl.merge(sl.parse(out))}
+    assert set(rows) == {"lamp-scene-mapping", "desk-lamp", "essay-marking"}          # the archived one is not listed
+    T = 1_800_000_000
+    lamp, desk, essay = rows["lamp-scene-mapping"], rows["desk-lamp"], rows["essay-marking"]
+    # made: by the agent in a conversation, when the create worked (not the failed tries), from one conversation
+    assert (lamp["made"], lamp["made_by"], lamp["made_from"], lamp["changes"]) == (T + 3, "agent", 1, 0)
+    assert (lamp["loads"], lamp["used"]) == (1, T + 3 * 86400)      # its folder's count and its declared name's call: once
+    assert (desk["made_by"], desk["made_from"], desk["changes"], desk["changed"]) == ("agent", 1, 2, T + 86400 + 90)
+    assert (desk["loads"], desk["used"]) == (3, T + 4 * 86400)      # one view in a chat, two loads by a job
+    # by the background curator, from two conversations; its own view while writing is not a load
+    assert (essay["made_by"], essay["made_from"], essay["changes"], essay["loads"], essay["used"]) == ("curator", 2, 1, 0, 0)
+
+
+def test_without_hermess_files_the_chat_history_gives_the_facts(tmp_path):
+    h = _hermes_home(tmp_path)
+    (h / "skills" / ".usage.json").unlink()
+    (h / "skills" / ".curator_ledger.jsonl").unlink()
+    rows = {r["name"]: r for r in sl.merge(sl.parse(_read(h)))}
+    T = 1_800_000_000
+    assert (rows["desk-lamp"]["made"], rows["desk-lamp"]["made_by"], rows["desk-lamp"]["changes"]) == (T + 86400, "agent", 2)
+    assert (rows["lamp-scene-mapping"]["made"], rows["lamp-scene-mapping"]["loads"]) == (T, 1)   # the first create call
+    assert rows["essay-marking"]["made_by"] == "" and rows["essay-marking"]["loads"] == 0         # only its file's time
 
 
 # ── the privacy check ──────────────────────────────────────────────────────────────────────────

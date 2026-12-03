@@ -4,11 +4,14 @@ hermes lets an agent write its own skills (``skill_manage``): a ``SKILL.md`` (fr
 ``description``, then the instructions) in a folder under ``/opt/data/skills`` in its home volume. Until now each
 skill stayed with the agent that wrote it. This module adds three things (docs/skills.md):
 
-* **Settings › Skills** lists every skill each agent made: its name and one line about it, which agent, when it was
-  made and last changed, and when it was last used. The skills hermes ships (``.bundled_manifest``) and any from a
-  hub (``.hub/lock.json``) are left out. Read by a short-lived helper container with no network and the home volume
-  mounted read-only (as gateway/agent_stats.py); from hermes's ``state.db`` only the *name* and *action* of
-  ``skill_manage`` and ``skill_view`` calls are read, never what was written. A person sees their own agents'
+* **Settings › Skills** lists every skill each agent made: its name and one line about it, which agent, and facts
+  (3 Dec): who made it (the agent in a conversation, or hermes's background curator) and when, how many times it
+  was loaded and changed, and when last. The skills hermes ships (``.bundled_manifest``), any from a hub
+  (``.hub/lock.json``) and archived ones (``skills/.archive``) are left out. Read by a short-lived helper container
+  with no network and the home volume mounted read-only (as gateway/agent_stats.py); from hermes's ``state.db``
+  only the *name* and *action* of ``skill_manage`` and ``skill_view`` calls are read, never what was written; from
+  hermes's ``skills/.usage.json`` the counts and times, from ``skills/.curator_ledger.jsonl`` who did what when,
+  never the files it keeps. A person sees their own agents'
   skills in full (the household agent's too: it is theirs); whoever manages Logos also sees every other agent's
   skill names and descriptions, never another person's skill text unless it was shared.
 * **Share.** The skill's person presses Share: the Advisor's privacy filter (``web_service.Filter``: the
@@ -55,7 +58,8 @@ _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,80}")
 DOB = re.compile(r"\b(?:born|date of birth|d\.?o\.?b\.?)\b", re.I)    # as gateway/advisor_service.py
 
 # The reader: the agent's own Python, in its own image, no network, its home read-only. Prints one JSON object:
-# {"skills": [{name, description, category, files, changed, first, library_id}], "calls": {name: {made, edited, used}}}
+# {"skills": [{name, folder, description, category, files, changed, first, library_id}],
+#  "calls": {name: {made, edits, views, sessions}}, "usage": {name: {counts, times}}, "ledger": [{ts, actor, action, skill, session}]}
 # With a name as its argument it prints that one skill's SKILL.md instead ({"text", "files"}), never anything else.
 READER = r'''
 import json, os, sqlite3, sys
@@ -110,14 +114,23 @@ for root, dirs, files in os.walk(S):
     rel = os.path.relpath(root, S)
     cat = os.path.dirname(rel)
     found[name] = (text, sorted(extra)[:50])
-    out.append({"name": name, "description": str(f.get("description") or "")[:300], "category": cat,
-                "files": len(extra), "changed": max(stamps or [0]), "first": min(stamps or [0]),
+    out.append({"name": name, "folder": os.path.basename(root), "description": str(f.get("description") or "")[:300],
+                "category": cat, "files": len(extra), "changed": max(stamps or [0]), "first": min(stamps or [0]),
                 "library_id": str(f.get("library_id") or "")[:80]})
 if WANT:
     t = found.get(WANT)
     print(json.dumps({"text": t[0], "files": t[1]} if t else {"missing": True}))
     sys.exit(0)
+keys = {k for s in out for k in (s["name"], s["folder"])}
 calls = {}
+def note(name, tool, action, ts, sid):
+    if not isinstance(name, str) or not name: return
+    o = calls.setdefault(name[:64], {"made": 0, "edits": [], "views": [], "sessions": []})
+    if tool == "skill_view": o["views"].append(ts); return
+    if action == "create": o["made"] = min(o["made"] or ts, ts)
+    elif action in ("edit", "patch", "write_file", "remove_file"): o["edits"].append(ts)
+    else: return
+    if sid and sid not in o["sessions"]: o["sessions"].append(sid)
 path = os.path.join(H, "state.db")
 c = None
 if os.path.exists(path):
@@ -126,23 +139,53 @@ if os.path.exists(path):
             c = sqlite3.connect(f"file:{path}?{q}", uri=True); c.execute("select 1 from sqlite_master limit 1"); break
         except sqlite3.Error: c = None
 if c:
-    # Only the tool's name and two of its arguments (which skill; create, edit…): never what it wrote.
-    arg = "coalesce(json_extract(value, '$.function.arguments'), json_extract(value, '$.arguments'))"
-    q = ("select m.timestamp, coalesce(json_extract(value, '$.function.name'), json_extract(value, '$.name')), "
-         "case when json_valid(" + arg + ") then json_extract(" + arg + ", '$.name') end, "
-         "case when json_valid(" + arg + ") then json_extract(" + arg + ", '$.action') end "
+    # Only the tool's name, which skill and which action (create, edit…): never what it wrote. hermes's skill_manage
+    # takes a list of operations, each with its own name and action; older calls had them at the top.
+    arg = "coalesce(json_extract(t.value, '$.function.arguments'), json_extract(t.value, '$.arguments'))"
+    ok = "json_valid(" + arg + ")"
+    try: sid = "m.session_id" if "session_id" in [r[1] for r in c.execute("pragma table_info(messages)")] else "''"
+    except sqlite3.Error: sid = "''"
+    q = ("select m.timestamp, " + sid + ", coalesce(json_extract(t.value, '$.function.name'), json_extract(t.value, '$.name')), "
+         "case when " + ok + " then json_extract(" + arg + ", '$.name') end, "
+         "case when " + ok + " then json_extract(" + arg + ", '$.action') end, "
+         "case when " + ok + " and json_type(" + arg + ", '$.operations') = 'array' then (select json_group_array("
+         "json_array(json_extract(o.value, '$.name'), json_extract(o.value, '$.action'))) "
+         "from json_each(" + arg + ", '$.operations') o) end "
          "from messages m, json_each(case when json_valid(m.tool_calls) and json_type(m.tool_calls) = 'array' "
-         "then m.tool_calls else '[]' end) where m.tool_calls like '%skill%'")
+         "then m.tool_calls else '[]' end) t where m.tool_calls like '%skill%'")
     try:
-        for ts, tool, name, action in c.execute(q):
-            if tool not in ("skill_manage", "skill_view") or not isinstance(name, str): continue
-            o = calls.setdefault(name[:64], {"made": 0, "edited": 0, "used": 0})
+        for ts, sess, tool, name, action, ops in c.execute(q):
+            if tool not in ("skill_manage", "skill_view"): continue
             ts = float(ts or 0)
-            if tool == "skill_view": o["used"] = max(o["used"], ts)
-            elif action == "create": o["made"] = min(o["made"] or ts, ts)
-            elif action in ("edit", "patch", "write_file", "remove_file"): o["edited"] = max(o["edited"], ts)
+            note(name, tool, action, ts, sess)
+            try: ops = json.loads(ops) if ops else []
+            except ValueError: ops = []
+            for op in ops if isinstance(ops, list) else []:
+                if isinstance(op, list) and len(op) == 2: note(op[0], tool, op[1], ts, sess)
     except sqlite3.Error: pass
-print(json.dumps({"skills": out, "calls": calls}))
+# hermes's own records (tools/skill_usage.py, tools/skill_ledger.py): counts and times from .usage.json, and from
+# the ledger who did what (actor, action, skill, when, which conversation): never the files before or after.
+usage = {}
+try:
+    u = json.load(open(os.path.join(S, ".usage.json"), encoding="utf-8-sig"))
+    for k, v in (u.items() if isinstance(u, dict) else []):
+        if k in keys and isinstance(v, dict):
+            usage[k] = {f: v.get(f) for f in ("view_count", "use_count", "last_viewed_at", "last_used_at", "created_at", "state")}
+except Exception: pass
+ledger = []
+try:
+    with open(os.path.join(S, ".curator_ledger.jsonl"), encoding="utf-8-sig", errors="replace") as fh:
+        for line in fh:
+            try: e = json.loads(line)
+            except ValueError: continue
+            if not isinstance(e, dict) or e.get("skill") not in keys: continue
+            ev = e.get("evidence") if isinstance(e.get("evidence"), dict) else {}
+            ledger.append({"ts": str(e.get("ts") or "")[:40], "actor": str(e.get("actor") or "")[:16],
+                           "action": str(e.get("action") or "")[:32], "skill": e["skill"],
+                           "session": str(ev.get("session_id") or "")[:120]})
+except OSError: pass
+calls = {k: v for k, v in calls.items() if k in keys}
+print(json.dumps({"skills": out, "calls": calls, "usage": usage, "ledger": ledger[-2000:]}))
 '''
 
 _cache: Dict[str, tuple] = {}
@@ -183,21 +226,99 @@ def parse(out: Optional[str]) -> Optional[dict]:
         return None
     skills = [s for s in d.get("skills") or [] if isinstance(s, dict) and isinstance(s.get("name"), str)]
     calls = d.get("calls") if isinstance(d.get("calls"), dict) else {}
-    return {"skills": skills, "calls": calls}
+    usage = d.get("usage") if isinstance(d.get("usage"), dict) else {}
+    ledger = [e for e in d.get("ledger") or [] if isinstance(e, dict)]
+    return {"skills": skills, "calls": calls, "usage": usage, "ledger": ledger}
+
+
+CHANGES = {"edit", "patch", "write_file", "remove_file", "rollback", "consolidate", "rename"}
+CURATOR_NEAR = 900          # seconds: a view this close to the curator writing the skill was the curator's
+
+
+def _epoch(v: Any) -> float:
+    """hermes writes ISO times (``2026-12-01T12:49:09.47+00:00``); the chat history, seconds."""
+    if isinstance(v, (int, float)):
+        return float(v)
+    if not v:
+        return 0.0
+    from datetime import datetime, timezone
+    try:
+        t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _num(v: Any) -> int:
+    try:
+        return max(0, int(v or 0)) if not isinstance(v, bool) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def facts(s: Mapping[str, Any], raw: Mapping[str, Any]) -> dict:
+    """One skill's facts, from the chat history (the agent's skill_view / skill_manage calls), hermes's usage file and
+    its ledger, each matched by the skill's declared name and by its folder (hermes keys its own files by the name
+    the skill was created under, which is the folder).
+
+    * **made** / **made_by** / **made_from**: the ledger's (last) create: when, who (``agent``: the agent in a
+      conversation; ``curator``: hermes's background curator; ``user``: by hand) and from how many conversations
+      the create and its changes came. Without one, the create call in the chat history, else the oldest file.
+    * **changes** / **changed**: how many times, and when last (the ledger, else the chat history's edit calls).
+    * **loads** / **used**: how many times it was loaded, and when last: each skill_view call in the chat history,
+      plus loads hermes counted outside a chat (scheduled jobs, a /skill command). Views the chat history has not got
+      are the curator's own while it wrote the skill (its background review is not kept as a chat), so they count
+      only for a skill the curator never touched."""
+    keys = list(dict.fromkeys(k for k in (s.get("name"), s.get("folder")) if k))
+    calls = [raw.get("calls", {}).get(k) or {} for k in keys]
+    usage = [raw.get("usage", {}).get(k) or {} for k in keys]
+    ledger = sorted((e for e in raw.get("ledger") or [] if e.get("skill") in keys), key=lambda e: _epoch(e.get("ts")))
+
+    made, made_by, sessions, changes = 0.0, "", [], []
+    creates = [e for e in ledger if e.get("action") == "create"]
+    chat_made = min([float(c.get("made") or 0) for c in calls if c.get("made")] or [0])
+    if creates:
+        c = creates[-1]
+        made, made_by = _epoch(c.get("ts")), str(c.get("actor") or "")
+        sessions.append(c.get("session"))
+    elif chat_made:
+        made, made_by = chat_made, "agent"
+    else:
+        made = float(s.get("first") or 0)
+    if ledger:
+        for e in ledger:
+            if e.get("action") in CHANGES and _epoch(e.get("ts")) >= made:
+                changes.append(_epoch(e.get("ts")))
+                sessions.append(e.get("session"))
+    else:
+        changes = sorted(t for c in calls for t in c.get("edits") or [] if float(t) >= made)
+    if not creates:
+        sessions += [x for c in calls for x in c.get("sessions") or []]
+    sessions = {x for x in sessions if x}
+
+    curator = [_epoch(e.get("ts")) for e in ledger if e.get("actor") == "curator"]
+    views = sorted(float(t) for c in calls for t in c.get("views") or [])
+    seen = sum(_num(u.get("view_count")) for u in usage)
+    used_n = sum(_num(u.get("use_count")) for u in usage)
+    elsewhere = max(0, used_n - seen)                       # loads that were not a skill_view: jobs, /skill
+    unseen = 0 if curator else max(0, seen - len(views))   # views the chat history has not got
+    loads = len(views) + elsewhere + unseen
+    last = views[-1] if views else 0.0
+    if elsewhere or unseen:
+        t = max([_epoch(u.get(k)) for u in usage for k in ("last_used_at", "last_viewed_at")] or [0])
+        if t and not any(abs(t - c) < CURATOR_NEAR for c in curator):
+            last = max(last, t)
+    return {"made": int(made), "made_by": made_by, "made_from": len(sessions), "changes": len(changes),
+            "changed": int(max(changes or [0])), "loads": loads, "used": int(last) if loads else 0}
 
 
 def merge(raw: Mapping[str, Any]) -> List[dict]:
-    """The reader's two halves as one row per skill: made (the create call, else the oldest file), changed, used."""
+    """The reader's parts as one row per skill: its name and line, and its facts (see ``facts``)."""
     rows = []
-    calls = raw.get("calls") or {}
     for s in raw.get("skills") or []:
-        c = calls.get(s["name"]) or {}
-        made = float(c.get("made") or 0) or float(s.get("first") or 0)
-        changed = max(float(s.get("changed") or 0), float(c.get("edited") or 0), made)
         rows.append({"name": s["name"], "description": str(s.get("description") or ""), "category": str(s.get("category") or ""),
-                     "files": int(s.get("files") or 0), "made": int(made), "changed": int(changed),
-                     "used": int(float(c.get("used") or 0)), "library_id": str(s.get("library_id") or "")})
-    return sorted(rows, key=lambda r: (-r["changed"], r["name"]))
+                     "files": int(s.get("files") or 0), "library_id": str(s.get("library_id") or ""), **facts(s, raw)})
+    return sorted(rows, key=lambda r: (-max(r["changed"], r["made"]), r["name"]))
 
 
 def _run(runtime: Any, agent: str, argv: List[str]) -> Optional[str]:
@@ -531,7 +652,7 @@ async def handle_list(request: Any) -> Any:
                  "shared_by_name": people.get(e["shared_by"]) or e["shared_by"],
                  "may_unshare": admin or e["shared_by"] == user["username"]
                  or bool(agents.get(e["from_agent"], {}).get("yours"))} for e in entries]
-    rows.sort(key=lambda r: (-r["changed"], r["agent"], r["name"]))
+    rows.sort(key=lambda r: (-max(r["changed"], r["made"]), r["agent"], r["name"]))
     return web.json_response({"admin": admin, "agents": [{"name": n, **{k: a[k] for k in ("display_name", "yours", "shared_agent")}}
                                                          for n, a in agents.items()],
                               "skills": rows, "unreadable": sorted(unreadable), "library": lib_rows})

@@ -30,12 +30,17 @@ export function skillTitle(part) {
   return readable(kind === 'shared' ? name.replace(/-[0-9a-f]{6}$/, '') : name);
 }
 
-function metaOf(s) {
-  return [s.made && `Made ${day(s.made)}`, s.changed && s.changed !== s.made && `changed ${day(s.changed)}`,
-    s.used ? `used ${day(s.used)}` : 'not used yet'].filter(Boolean).join(' · ');
+// Facts, not judgements (Greg, 3 Dec): how many times and when, from the agent's chat history and hermes's own
+// records (gateway/skills_library.py facts()).
+const times = (n, last) => `${n}×${n && last ? `, last ${day(last)}` : ''}`;
+const loadedOf = (s) => (s.loads ? `loaded ${times(s.loads, s.used)}` : 'not loaded yet');
+function madeOf(s, who) {
+  const by = { agent: `by ${who} in a chat`, curator: 'by the background curator', user: 'by hand' }[s.made_by];
+  return [by, day(s.made), s.made_from && `from ${s.made_from} conversation${s.made_from === 1 ? '' : 's'}`]
+    .filter(Boolean).join(', ');
 }
-// The row's one line: shared or from the library, and when it was last used.
-const statusOf = (s) => [s.shared_id ? 'Shared' : '', s.library_id ? 'From the library' : '', s.used ? `used ${day(s.used)}` : 'not used yet']
+// The row's one line: shared or from the library, and how many times it was loaded.
+const statusOf = (s) => [s.shared_id ? 'Shared' : '', s.library_id ? 'From the library' : '', loadedOf(s)]
   .filter(Boolean).join(' · ');
 
 const tags = (s) => [s.shared_id ? h('span', { class: 'chip-tag on' }, 'Shared') : null,
@@ -108,7 +113,10 @@ async function skillOne(body, agent, name, wide, alive) {
     s.shared_id ? openRow({ title: 'In the library', short: 'The shared copy', href: sharedHref(s.shared_id), cls: 'skill-in-library' }) : null);
   box.replaceChildren(h('h2', { class: 'skill-name' }, readable(name), ...tags(s)),
     group('', { label: 'About this skill' },
-      setRow({ title: 'Agent', short: who }), setRow({ title: 'Id', short: name, cls: 'skill-id' }), setRow({ title: 'History', short: metaOf(s) })),
+      setRow({ title: 'Agent', short: who }), setRow({ title: 'Id', short: name, cls: 'skill-id' }),
+      setRow({ title: 'Made', short: madeOf(s, who) || '—', cls: 'skill-made' }),
+      setRow({ title: 'Loaded', short: s.loads ? times(s.loads, s.used) : 'not yet', cls: 'skill-loaded' }),
+      setRow({ title: 'Changed', short: s.changes ? times(s.changes, s.changed) : 'not since it was made', cls: 'skill-changed' })),
     h('div', { class: 'st-content skill-content' }, s.description ? h('p', {}, s.description) : '', text, files || ''),
     actions, flow, msg);
 

@@ -19,9 +19,14 @@ A row in Settings' Agents group, with how many skills are shared. The page lists
 - **Shared with the household**: each shared skill, who shared it, from which agent, when, its version and how
   many agents took a copy. Tap one to read it; who shared it, a person whose agent it came from, or whoever
   manages Logos can **Unshare** it.
-- **One group per agent**: each skill it made (not the ones hermes ships, nor any from a hub), its one line, when
-  it was made and last changed, and when it was last used. *Shared* and *From the library* tags say where it went
-  or came from.
+- **One group per agent**: each skill it made (not the ones hermes ships, nor any from a hub, nor archived ones),
+  its one line, and how many times it was loaded and when last ("loaded 3×, last Tuesday"). *Shared* and *From
+  the library* tags say where it went or came from. A skill's own page has three rows of facts (3 Dec: facts,
+  not judgements):
+  - **Made**: by whom (the agent in a chat, the background curator, or by hand), when, and from how many
+    conversations (the create and its changes);
+  - **Loaded**: how many times, and when last;
+  - **Changed**: how many times since it was made, and when last.
 
 Who sees what:
 
@@ -38,9 +43,19 @@ like `gateway/agent_stats.py` and `gateway/run_timeline.py`) reads:
 - each `skills/**/SKILL.md`: its name and description, its folder (a category), how many other files it has and
   when they changed; skills listed in `skills/.bundled_manifest` (hermes's own) and `skills/.hub/lock.json` are
   left out;
-- from hermes's `state.db`, only the **name** and **action** of `skill_manage` and `skill_view` calls (when a skill
-  was created, edited, last viewed), never what was written. "Made" falls back to its oldest file when there is no
-  create call.
+- from hermes's `state.db`, only the **name** and **action** of `skill_manage` and `skill_view` calls (hermes's
+  `skill_manage` takes a list of `operations`, each with its own name and action), and which conversation, never
+  what was written;
+- hermes's own records: `skills/.usage.json` (per skill, keyed by the folder it was created under: how many times
+  viewed and loaded, and when last) and `skills/.curator_ledger.jsonl` (each change: when, who (`agent`, or
+  `curator` for hermes's background curator), what, and from which conversation; never the files it keeps).
+
+Each source is matched by the skill's declared name and by its folder. Made is the ledger's create, else the
+create call in the chat history, else the oldest file. Loaded counts each `skill_view` in the chat history, plus
+loads hermes counted outside a chat (scheduled jobs, a `/skill` command); views hermes counted that the chat
+history has not got are the curator's own while writing it (its background review is not kept as a chat), so
+they count only for a skill the curator never touched. Changed counts the ledger's edits after the create, else
+the chat history's edit calls.
 
 A skill's text is read only when its own person opens it. The list is kept for a minute.
 

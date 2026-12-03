@@ -19,9 +19,9 @@ const LIST = {
     { name: 'household', display_name: 'Household agent', yours: true, shared_agent: true },
     { name: 'bere', display_name: "Béré's agent", yours: false, shared_agent: false }],
   skills: [
-    { agent: 'greg', name: 'bin-day', description: 'Work out which bin goes out this week.', made: now - 9 * 86400, changed: now - 3 * 86400, used: now - 600, files: 0, readable: true, shared_id: 'bin-day-a1b2c3', library_id: '' },
-    { agent: 'greg', name: 'plant-care', description: 'Water the plants on the right days.', made: now - 2 * 86400, changed: now - 2 * 86400, used: 0, files: 1, readable: true, shared_id: '', library_id: '' },
-    { agent: 'bere', name: 'piano-practice', description: 'Plan a week of piano practice.', made: now - 5 * 86400, changed: now - 86400, used: now - 7200, files: 0, readable: false, shared_id: '', library_id: '' }],
+    { agent: 'greg', name: 'bin-day', description: 'Work out which bin goes out this week.', made: now - 9 * 86400, made_by: 'agent', made_from: 1, changed: now - 3 * 86400, changes: 2, used: now - 600, loads: 4, files: 0, readable: true, shared_id: 'bin-day-a1b2c3', library_id: '' },
+    { agent: 'greg', name: 'plant-care', description: 'Water the plants on the right days.', made: now - 2 * 86400, made_by: 'curator', made_from: 2, changed: 0, changes: 0, used: 0, loads: 0, files: 1, readable: true, shared_id: '', library_id: '' },
+    { agent: 'bere', name: 'piano-practice', description: 'Plan a week of piano practice.', made: now - 5 * 86400, made_by: 'agent', made_from: 1, changed: now - 86400, changes: 1, used: now - 7200, loads: 1, files: 0, readable: false, shared_id: '', library_id: '' }],
   unreadable: [],
   library: [
     { id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', from_agent: 'greg', skill: 'bin-day', shared_by: 'greg', shared_by_name: 'Greg', from_agent_name: "Greg's agent", shared_at: now - 3 * 86400, first_shared: now - 3 * 86400, version: 2, taken: ['bere'], may_unshare: true },
@@ -59,8 +59,10 @@ for (const phone of [true, false]) {
     && /Shared by Greg/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"]').textContent()), `${n}: a shared skill named in words, and who shared it`);
   const greg = page.locator('.skills-agent[data-agent="greg"]');
   ok(await greg.locator('.skill-row a.st-open').count() === 2 && /Shared/.test(await greg.locator('[data-skill="greg~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
-  ok(/not used yet/.test(await greg.locator('[data-skill="greg~plant-care"]').textContent())
-    && (await greg.locator('[data-skill="greg~plant-care"] .st-title').textContent()) === 'Plant care', `${n}: one line: its name in words, whether it was used`);
+  ok(/not loaded yet/.test(await greg.locator('[data-skill="greg~plant-care"]').textContent())
+    && (await greg.locator('[data-skill="greg~plant-care"] .st-title').textContent()) === 'Plant care', `${n}: one line: its name in words, and facts`);
+  ok(/loaded 4×, last \d/.test(await greg.locator('[data-skill="greg~bin-day"]').textContent()), `${n}: how many times it was loaded, and when last`);
+  ok(!/not needed|unused|stale|not used/i.test(await page.locator('.skills-list').textContent()), `${n}: facts, no judgements`);
   const bere = page.locator('.skills-agent[data-agent="bere"]');
   ok(/names only/.test(await bere.locator('h2').textContent()) && await bere.locator('a').count() === 0 && await bere.locator('.skill-row.locked').count() === 1,
     `${n}: another person's agent: the name and line only, nothing to open`);
@@ -73,9 +75,12 @@ for (const phone of [true, false]) {
   await tap(greg.locator('[data-skill="greg~plant-care"] .st-open')); await page.waitForTimeout(1000);
   ok(page.url().endsWith('#/settings/skills/greg~plant-care') || page.url().endsWith('#/settings/skills/greg%7Eplant-care'), `${n}: a skill opens on its own page`);
   ok(/Water the plants/.test(await page.locator('.skill-one').textContent()) && /# Plants/.test(await page.locator('.skill-text').textContent()), `${n}: its text`);
+  ok(/by the background curator, .+, from 2 conversations/.test(await page.locator('.skill-one .skill-made').textContent())
+    && /not yet/.test(await page.locator('.skill-one .skill-loaded').textContent())
+    && /not since it was made/.test(await page.locator('.skill-one .skill-changed').textContent()),
+    `${n}: the skill's page: Made (by whom, when, from how many conversations), Loaded, Changed`);
   ok(/1 file \(references\/ferns\.md\): only the text above is shared/.test(await page.locator('.skill-one').textContent()), `${n}: its extra files are named, and not shared`);
-  ok(/plant-care/.test(await page.locator('.skill-one .skill-id').textContent()) && /Made .*not used yet/.test(await page.locator('.skill-one').textContent()),
-    `${n}: its page keeps its id, when it was made and whether it was used`);
+  ok(/plant-care/.test(await page.locator('.skill-one .skill-id').textContent()), `${n}: its page keeps its id`);
   if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings/skills"]').isVisible() && /Plant care/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to Skills; the top bar names the skill`);
   else ok(await page.locator('.skills-back').isVisible(), `${n}: a link back to all skills`);
   if (phone) {
