@@ -40,9 +40,6 @@ const SKILLS = { admin: true,
 const SKILL_TEXT = '---\nname: bin-day\ndescription: Work out which bin goes out.\n---\n# Bins\n\nGreen one week, black the next.\n';
 const MAIL = { agent: 'greg', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
   { id: 'aaaa0001', kind: 'outlook', address: 'someone@mail.example', exclude: ['mybank.example'], health: { synced: new Date(Date.now() - 3600e3).toISOString(), error: null } }] };
-const QUICK = { household: 'household', enabled: true, house: true, window_s: 120,
-  recent: [{ id: 'a1', at: now - 20, phrase: 'turn off the kitchen lights', does: 'kitchen lights off', who: 'sam', agent: 'household', undone: false, can_undo: true }],
-  phrases: [{ key: 'dark lounge', phrase: 'make it dark in the lounge', source: 'learned', does: 'lounge lights off', uses: 3, at: now - 3600 }] };
 const HISTORY = [{ day: '2026-12-01', label: 'Monday 1 December', items: ['Settings rows are one line each, with the rest on demand.', 'Quick commands for the lights.'] }];
 
 async function open(mob) {
@@ -63,7 +60,6 @@ async function open(mob) {
   await json('**/api/v2/skills/text?*', { agent: 'greg', name: 'bin-day', text: SKILL_TEXT, files: [] });
   await json('**/api/v2/skills/library/*', { id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', text: SKILL_TEXT, version: 2, shared_by: 'greg', shared_at: now - 86400, from_agent: 'greg', skill: 'bin-day' });
   await json('**/api/v2/mail', MAIL);
-  await json('**/api/v2/quick-commands', QUICK);
   await json('**/api/v2/metrics', { enabled: false });
   await json('**/api/v2/whats-new/history?*', { groups: HISTORY, days: 30 });
   return { ctx, page, errs };

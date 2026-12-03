@@ -24,9 +24,11 @@ covers, garage doors or heating, which always go to the agent.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import secrets
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -551,10 +553,46 @@ def library_dir(env: Mapping[str, str]) -> Path:
     return Path(env.get("LOGOS_HOME") or Path(env.get("HOME") or Path.home()) / ".logos") / "fast-home"
 
 
+#: What makes two learnt phrases the same command: exactly what it does.
+_SAME = ("action", "brightness", "kelvin", "color")
+HEARD_MAX = 50                   # "Heard but not understood": at most this many different things kept
+HEARD_DAYS = 30                  # and each for this long after it was last heard
+
+
+def _signature(entry: Mapping[str, Any]) -> str:
+    """Exactly what an entry does (not who it is for): the same call, the same command."""
+    return json.dumps([sorted(str(e) for e in entry.get("entities") or [])] +
+                      [entry.get(k) if entry.get(k) not in ("", None) else None for k in _SAME], sort_keys=True)
+
+
+def command_label(cmd: Mapping[str, Any]) -> Tuple[str, str]:
+    """("desk lights", "on, 80%"): what a command switches, and how, for Settings."""
+    what_ = str(cmd.get("what") or "")
+    if not what_:                                   # an entry from before 3 Dec: its "does" ("desk lights at 80%")
+        m = re.match(r"^(.*?) (?:at \d+%|on|off)(?: \(.*\))?$", str(cmd.get("does") or ""))
+        what_ = m.group(1) if m else ", ".join((cmd.get("names") or {}).values()) or ", ".join(cmd.get("entities") or [])
+    action = cmd.get("action")
+    how = "off" if action == "off" else f"on, {cmd.get('brightness')}%" if action == "brightness" else "on"
+    extra = [f"{k} {cmd[k]}" for k in ("kelvin", "color") if cmd.get(k) and action != "off"]
+    return what_, ", ".join([how, *extra])
+
+
+class PhraseProblem(ValueError):
+    """A phrase that cannot be added (empty, a reply, already something else): the words say why."""
+
+
 class Library:
-    """``<LOGOS_HOME>/fast-home/<household id>.json`` (0600): whether quick commands are on, the phrases
-    learnt from the agent (phrase -> the exact light call), corrections, and built-in matches that were
-    undone (blocked after ``BLOCK_AFTER``). Read and written whole; small."""
+    """``<LOGOS_HOME>/fast-home/<household id>.json`` (0600): whether quick commands are on, the household's
+    quick commands, corrections, built-in matches that were undone (blocked after ``BLOCK_AFTER``), and what was
+    heard at the speaker that sounded like a light command but was not one. Read and written whole; small.
+
+    A quick command (Greg, 3 Dec: "commands understand multiple wordings") is one thing done, with the phrases
+    that do it: ``commands: {id: {entities, names, action, brightness?, kelvin?, color?, agent, what, does,
+    source, at, phrases: {key: {phrase, source, at, used, uses}}}}``. ``agent`` is the agent that learnt it
+    (only it replays it, Greg, 1 Dec), or "" for one made in Settings (any of the household's agents). The
+    phrases are keyed by :func:`skeleton`, as they are looked up. A file from before (version 1: ``phrases: {key:
+    entry}``, one phrase each) is read as commands, the phrases that do exactly the same thing for the same agent
+    together, under an id that is the same on every read until it is saved."""
 
     def __init__(self, env: Mapping[str, str], household: str, clock=time.time):
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", household or ""):
@@ -562,6 +600,9 @@ class Library:
         self.path = library_dir(env) / f"{household}.json"
         self.clock = clock
         self.data = self._read()
+        self._reindex()
+
+    # reading and writing
 
     def _read(self) -> Dict[str, Any]:
         try:
@@ -571,23 +612,64 @@ class Library:
         if not isinstance(data, dict):
             data = {}
         data.setdefault("enabled", True)
-        for k in ("phrases", "undone", "blocked", "declined"):
+        for k in ("commands", "undone", "blocked", "declined", "heard"):
             if not isinstance(data.get(k), dict):
                 data[k] = {}
-        cutoff = self.clock() - KEEP_DAYS * 86400
-        data["phrases"] = {k: v for k, v in data["phrases"].items()
-                           if isinstance(v, dict) and float(v.get("used") or v.get("at") or 0) >= cutoff}
-        no_cutoff = self.clock() - DECLINE_DAYS * 86400
+        old = data.pop("phrases", None)
+        if isinstance(old, dict):
+            self._migrate(data["commands"], old)
+        now = self.clock()
+        cutoff = now - KEEP_DAYS * 86400
+        for cid, c in list(data["commands"].items()):
+            ph = c.get("phrases") if isinstance(c, dict) else None
+            if not isinstance(ph, dict):
+                del data["commands"][cid]
+                continue
+            # A phrase the agent taught, unused for KEEP_DAYS, is forgotten; one the household typed is kept.
+            c["phrases"] = {k: v for k, v in ph.items() if isinstance(v, dict) and (
+                v.get("source") == "you" or float(v.get("used") or v.get("at") or 0) >= cutoff)}
+            if not c["phrases"]:
+                del data["commands"][cid]
+        no_cutoff = now - DECLINE_DAYS * 86400
         data["declined"] = {k: v for k, v in data["declined"].items()
                             if isinstance(v, (int, float)) and float(v) >= no_cutoff}
+        heard_cutoff = now - HEARD_DAYS * 86400
+        data["heard"] = {k: v for k, v in data["heard"].items()
+                         if isinstance(v, dict) and float(v.get("last") or 0) >= heard_cutoff}
         return data
 
+    @staticmethod
+    def _migrate(commands: Dict[str, Any], old: Mapping[str, Any]) -> None:
+        """Version 1's phrases as commands: every phrase kept, those doing the same for the same agent together."""
+        taken = {k for c in commands.values() if isinstance(c, dict) for k in (c.get("phrases") or {})}
+        for key in sorted(old, key=lambda k: float((old[k] or {}).get("at") or 0) if isinstance(old[k], dict) else 0):
+            e = old[key]
+            if not isinstance(e, dict) or not key or key in taken:
+                continue                                    # a file half-moved already: the command has it
+            agent = str(e.get("agent") or "")
+            cid = "c" + hashlib.sha1(f"{agent}|{_signature(e)}".encode()).hexdigest()[:10]
+            c = commands.get(cid)
+            if c is None:
+                c = commands[cid] = {k: v for k, v in e.items() if k not in ("phrase", "used", "uses", "phrases")}
+                c["agent"] = agent
+                c["phrases"] = {}
+            c["phrases"][key] = {"phrase": str(e.get("phrase") or key), "source": str(e.get("source") or "learned"),
+                                 "at": e.get("at"), "used": e.get("used") or e.get("at"), "uses": int(e.get("uses") or 0)}
+            c["at"] = min(float(c.get("at") or e.get("at") or 0), float(e.get("at") or c.get("at") or 0))
+
+    def _reindex(self) -> None:
+        self._keys: Dict[str, str] = {}
+        for cid, c in self.data["commands"].items():
+            for k in c["phrases"]:
+                self._keys[k] = cid
+
     def save(self) -> None:
+        self._reindex()
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = self.path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
-            json.dump({"version": 1, **{k: v for k, v in self.data.items() if k != "version"}}, f, indent=1,
+            json.dump({"version": 2, **{k: v for k, v in self.data.items() if k != "version"}}, f, indent=1,
                       sort_keys=True, ensure_ascii=False)
         os.chmod(tmp, 0o600)
         os.replace(tmp, self.path)
@@ -603,31 +685,84 @@ class Library:
     def blocked(self, key: str) -> bool:
         return key in self.data["blocked"]
 
+    # the phrases, as they are looked up
+
+    def _entry(self, key: str) -> Optional[Dict[str, Any]]:
+        """A phrase's command as one flat entry: what it does, its agent, and the phrase's own counts."""
+        cid = self._keys.get(key)
+        if cid is None:
+            return None
+        c = self.data["commands"][cid]
+        return {**{k: v for k, v in c.items() if k != "phrases"}, **c["phrases"][key], "id": cid}
+
     def lookup(self, text: Any) -> Optional[Tuple[str, Dict[str, Any]]]:
-        """A learnt phrase: the same words, or the same with a light typo in a long word."""
+        """A phrase of a quick command: the same words, or the same with a light typo in a long word."""
         key = skeleton(text)
         if not key or reply_like(text):
             return None                                     # never a reply, even one learnt before 1 Dec
-        got = self.data["phrases"].get(key)
-        if got:
-            return key, got
+        if key in self._keys:
+            return key, self._entry(key)
         words = key.split()
-        near = [(k, v) for k, v in self.data["phrases"].items() if _close(words, k.split())]
-        return near[0] if len(near) == 1 else None
+        near = [k for k in self._keys if _close(words, k.split())]
+        return (near[0], self._entry(near[0])) if len(near) == 1 else None
+
+    def command_of(self, key: str) -> Optional[str]:
+        return self._keys.get(key)
+
+    def phrase(self, key: str) -> Optional[Dict[str, Any]]:
+        """Exactly this phrase (its key, as :meth:`listing` gives it), as one flat entry; None when it has gone."""
+        return self._entry(key)
+
+    def _same(self, entry: Mapping[str, Any]) -> Optional[str]:
+        """A command doing exactly this, for this agent (or one made in Settings, for any agent)."""
+        sig, agent = _signature(entry), str(entry.get("agent") or "")
+        hits = [cid for cid, c in self.data["commands"].items()
+                if _signature(c) == sig and str(c.get("agent") or "") in ("", agent)]
+        hits.sort(key=lambda cid: str(self.data["commands"][cid].get("agent") or "") != agent)   # its own first
+        return hits[0] if hits else None
+
+    def _put_phrase(self, cid: str, key: str, text: Any, source: str) -> None:
+        old = self._keys.get(key)
+        if old is not None and old != cid:                # a phrase does one thing: taken from where it was
+            self.data["commands"][old]["phrases"].pop(key, None)
+            if not self.data["commands"][old]["phrases"]:
+                del self.data["commands"][old]
+        now = self.clock()
+        self.data["commands"][cid]["phrases"][key] = {"phrase": " ".join(str(text).split())[:80], "source": source,
+                                                      "at": now, "used": now, "uses": 0}
+        self._keys[key] = cid
+        self.data["heard"].pop(key, None)                 # heard and not understood: understood now
+        self.data["declined"].pop(key, None)
+
+    def _trim(self) -> None:
+        """At most ``MAX_PHRASES`` phrases: the agent's longest unused go first (the household's typed ones last)."""
+        allp = [(cid, k, v) for cid, c in self.data["commands"].items() for k, v in c["phrases"].items()]
+        if len(allp) <= MAX_PHRASES:
+            return
+        allp.sort(key=lambda x: (x[2].get("source") == "you", float(x[2].get("used") or 0)))
+        for cid, k, _ in allp[: len(allp) - MAX_PHRASES]:
+            self.data["commands"][cid]["phrases"].pop(k, None)
+            if not self.data["commands"][cid]["phrases"]:
+                del self.data["commands"][cid]
+
+    def _new_command(self, entry: Mapping[str, Any], source: str) -> str:
+        cid = "c" + secrets.token_hex(5)
+        keep = ("entities", "names", "action", "brightness", "kelvin", "color", "what", "does")
+        self.data["commands"][cid] = {**{k: entry[k] for k in keep if entry.get(k) not in (None, "")},
+                                      "agent": str(entry.get("agent") or ""), "source": source, "at": self.clock(),
+                                      "phrases": {}}
+        return cid
 
     def learn(self, text: Any, entry: Mapping[str, Any], source: str = "learned",
               allow_blocked: bool = False) -> Optional[str]:
-        """Remember a phrase -> call. A correction (``allow_blocked``) replaces whatever the phrase did."""
+        """Remember a phrase -> call: added to the command that does exactly that already, else a new command.
+        A correction (``allow_blocked``) replaces whatever the phrase did."""
         key = skeleton(text)
         if not key or len(key.split()) > MAX_WORDS or reply_like(text) or (self.blocked(key) and not allow_blocked):
             return None
-        now = self.clock()
-        self.data["phrases"][key] = {**{k: v for k, v in entry.items() if v is not None}, "source": source,
-                                     "at": now, "used": now, "uses": 0, "phrase": " ".join(str(text).split())[:80]}
-        if len(self.data["phrases"]) > MAX_PHRASES:            # forget the longest unused
-            oldest = sorted(self.data["phrases"], key=lambda k: float(self.data["phrases"][k].get("used") or 0))
-            for k in oldest[: len(self.data["phrases"]) - MAX_PHRASES]:
-                del self.data["phrases"][k]
+        cid = self._same(entry) or self._new_command(entry, source)
+        self._put_phrase(cid, key, text, source)
+        self._trim()
         self.save()
         return key
 
@@ -642,17 +777,24 @@ class Library:
             self.save()
 
     def used(self, key: str) -> None:
-        e = self.data["phrases"].get(key)
-        if e is not None:
+        cid = self._keys.get(key)
+        if cid is not None:
+            e = self.data["commands"][cid]["phrases"][key]
             e["used"] = self.clock()
             e["uses"] = int(e.get("uses") or 0) + 1
             self.save()
 
     def forget(self, key: str) -> bool:
-        gone = self.data["phrases"].pop(key, None) is not None
-        if gone:
-            self.save()
-        return gone
+        """A phrase removed; a command left with none goes too."""
+        cid = self._keys.get(key)
+        if cid is None:
+            return False
+        c = self.data["commands"][cid]
+        c["phrases"].pop(key, None)
+        if not c["phrases"]:
+            del self.data["commands"][cid]
+        self.save()
+        return True
 
     def unblock(self, key: str) -> bool:
         gone = self.data["blocked"].pop(key, None) is not None
@@ -662,17 +804,19 @@ class Library:
         return gone
 
     def undone(self, key: str, source: str) -> None:
-        """A quick command was undone: a learnt phrase is forgotten; a built-in match undone
-        ``BLOCK_AFTER`` times for this phrase goes to the agent from now on."""
+        """A quick command was undone: a learnt phrase is forgotten (one the household typed in Settings stays:
+        they meant it); a built-in match undone ``BLOCK_AFTER`` times for this phrase goes to the agent from now on."""
         if not key:
             return
-        if source in ("learned", "corrected"):
-            self.data["phrases"].pop(key, None)
-        else:
-            n = int(self.data["undone"].get(key) or 0) + 1
-            self.data["undone"][key] = n
-            if n >= BLOCK_AFTER:
-                self.data["blocked"][key] = self.clock()
+        if source in ("learned", "corrected", "you"):
+            cid = self._keys.get(key)
+            if cid is not None and self.data["commands"][cid]["phrases"][key].get("source") != "you":
+                self.forget(key)
+            return
+        n = int(self.data["undone"].get(key) or 0) + 1
+        self.data["undone"][key] = n
+        if n >= BLOCK_AFTER:
+            self.data["blocked"][key] = self.clock()
         self.save()
 
     def valid(self, entry: Mapping[str, Any], cat: Catalogue) -> bool:
@@ -682,12 +826,217 @@ class Library:
         by_id = {t.id: t for t in cat.targets}
         return bool(ids) and all(i in by_id and (i not in names or names[i] == by_id[i].name) for i in ids)
 
+    # the commands, as Settings edits them (Greg, 3 Dec)
+
+    def command(self, cid: str) -> Optional[Dict[str, Any]]:
+        return self.data["commands"].get(cid)
+
+    def problem(self, text: Any, cat: Optional[Catalogue] = None, cid: Optional[str] = None) -> Tuple[str, str]:
+        """``(key, "")`` when ``text`` can be a phrase of command ``cid`` (or of a new one), else ``(key, why not)``.
+        The same normalisation as :meth:`lookup`; refused when it already means something: another command's
+        phrase, or a built-in match (``cat``: the house, when it could be asked)."""
+        said = " ".join(str(text or "").split())
+        key = skeleton(said)
+        q = said.rstrip(".!?")
+        if not key:
+            return key, "Type what is said to the speaker."
+        if len(key.split()) > MAX_WORDS:
+            return key, f"That is too long: a quick command is at most {MAX_WORDS} words."
+        if reply_like(said) or answer_to_offer(said):
+            return key, f"“{q}” is how a question is answered, so it can't be a command."
+        if undo_kind(said)[0]:
+            return key, f"“{q}” is how a quick command is undone, so it can't be one."
+        other = self._keys.get(key)
+        if other is not None:
+            if other == cid:
+                return key, f"“{q}” is already one of this command's phrases."
+            what_, how = command_label(self.data["commands"][other])
+            return key, f"“{q}” already does something else: {what_} · {how}."
+        if cat is not None and not self.blocked(key):
+            m = match(said, cat)
+            if m is not None:
+                return key, f"“{q}” already means {built_in(m, cat)}, without a command."
+        return key, ""
+
+    def add_phrase(self, cid: str, text: Any, cat: Optional[Catalogue] = None) -> str:
+        """Add a typed phrase to a command (raises :class:`PhraseProblem` with the reason)."""
+        if cid not in self.data["commands"]:
+            raise KeyError(cid)
+        key, why = self.problem(text, cat, cid)
+        if why:
+            raise PhraseProblem(why)
+        self.data["blocked"].pop(key, None)              # they asked for it: no longer left to the agent
+        self.data["undone"].pop(key, None)
+        self._put_phrase(cid, key, text, "you")
+        self._trim()
+        self.save()
+        return key
+
+    def remove_phrase(self, cid: str, key: str) -> bool:
+        c = self.data["commands"].get(cid)
+        if c is None or key not in c["phrases"]:
+            return False
+        return self.forget(key)
+
+    def create(self, entry: Mapping[str, Any], phrases: Sequence[str], cat: Optional[Catalogue] = None) -> str:
+        """A command made in Settings, with its phrases (all checked first; none saved if one is refused). One
+        doing exactly the same already gets the phrases instead. Returns the command's id."""
+        keys: List[str] = []
+        for p in phrases:
+            key, why = self.problem(p, cat)
+            if why:
+                raise PhraseProblem(why)
+            if key not in keys:
+                keys.append(key)
+        if not keys:
+            raise PhraseProblem("Add at least one phrase that says it.")
+        mine = {**entry, "agent": ""}
+        cid = self._same(mine) or self._new_command(mine, "you")
+        seen: set = set()
+        for p in phrases:
+            k = skeleton(p)
+            if k not in seen:
+                seen.add(k)
+                self.data["blocked"].pop(k, None)
+                self.data["undone"].pop(k, None)
+                self._put_phrase(cid, k, p, "you")
+        self._trim()
+        self.save()
+        return cid
+
+    def change(self, cid: str, entry: Mapping[str, Any]) -> str:
+        """What a command does, changed in Settings (targets, on or off, brightness). Made the same as another
+        command of the same agent: the two become one (its phrases move there). Returns the command's id now."""
+        c = self.data["commands"].get(cid)
+        if c is None:
+            raise KeyError(cid)
+        for k in ("entities", "names", "action", "brightness", "what", "does"):
+            if entry.get(k) in (None, ""):
+                c.pop(k, None)
+            else:
+                c[k] = entry[k]
+        if c.get("action") == "off":
+            for k in ("kelvin", "color"):
+                c.pop(k, None)
+        other = next((o for o, oc in self.data["commands"].items() if o != cid and _signature(oc) == _signature(c)
+                      and str(oc.get("agent") or "") == str(c.get("agent") or "")), None)
+        if other is not None:
+            self.data["commands"][other]["phrases"].update(c["phrases"])
+            del self.data["commands"][cid]
+            cid = other
+        self.save()
+        return cid
+
+    def delete(self, cid: str) -> bool:
+        gone = self.data["commands"].pop(cid, None) is not None
+        if gone:
+            self.save()
+        return gone
+
+    def commands(self) -> List[Dict[str, Any]]:
+        """Each command once: what it does, its phrases (most used first), the latest first."""
+        out = []
+        for cid, c in self.data["commands"].items():
+            what_, how = command_label(c)
+            phrases = sorted(({"key": k, "phrase": v.get("phrase") or k, "source": v.get("source") or "learned",
+                               "uses": int(v.get("uses") or 0), "at": v.get("at")} for k, v in c["phrases"].items()),
+                             key=lambda p: (-p["uses"], -float(p["at"] or 0)))
+            out.append({"id": cid, "what": what_, "how": how, "does": f"{what_} · {how}",
+                        "action": c.get("action") or "on", "brightness": c.get("brightness"),
+                        "entities": list(c.get("entities") or []), "names": dict(c.get("names") or {}),
+                        "agent": str(c.get("agent") or ""), "source": c.get("source") or "learned",
+                        "uses": sum(p["uses"] for p in phrases), "at": c.get("at"), "phrases": phrases})
+        out.sort(key=lambda c: -max([float(c["at"] or 0)] + [float(p["at"] or 0) for p in c["phrases"]]))
+        return out
+
     def listing(self) -> List[Dict[str, Any]]:
-        out = [{"key": k, "phrase": v.get("phrase") or k, "source": v.get("source"), "does": v.get("does") or "",
-                "uses": int(v.get("uses") or 0), "at": v.get("at")} for k, v in self.data["phrases"].items()]
+        """Every phrase on its own line (as before 3 Dec), then the built-in matches left to the agent."""
+        out = [{"key": p["key"], "phrase": p["phrase"], "source": p["source"], "does": c["does"], "uses": p["uses"],
+                "at": p["at"], "command": c["id"]} for c in self.commands() for p in c["phrases"]]
         out.sort(key=lambda e: -float(e.get("at") or 0))
         return out + [{"key": k, "phrase": k, "source": "blocked", "does": "goes to the agent", "uses": 0, "at": at}
                       for k, at in self.data["blocked"].items()]
+
+    # heard at the speaker, not understood (Greg, 3 Dec): the words, here only, never in a log
+
+    def heard(self, text: Any) -> bool:
+        """Something said at the speaker that sounded like a light command and was not one: counted, with when it
+        was last heard. Kept ``HEARD_DAYS``, at most ``HEARD_MAX`` (the longest unheard go)."""
+        said = " ".join(str(text or "").split())[:80].rstrip(".!?")
+        key = skeleton(said)
+        if not key or len(key.split()) > MAX_WORDS or key in self._keys or reply_like(said) or undo_kind(said)[0] \
+                or answer_to_offer(said):
+            return False
+        now = self.clock()
+        got = self.data["heard"].get(key)
+        if got is None:
+            got = self.data["heard"][key] = {"text": said, "count": 0, "first": now}
+        got["count"] = int(got.get("count") or 0) + 1
+        got["last"] = now
+        got["text"] = said                                  # the latest wording of it
+        if len(self.data["heard"]) > HEARD_MAX:
+            for k in sorted(self.data["heard"], key=lambda k: float(self.data["heard"][k].get("last") or 0))[
+                    : len(self.data["heard"]) - HEARD_MAX]:
+                del self.data["heard"][k]
+        self.save()
+        return True
+
+    def heard_list(self) -> List[Dict[str, Any]]:
+        out = [{"key": k, "text": v.get("text") or k, "count": int(v.get("count") or 0), "last": v.get("last")}
+               for k, v in self.data["heard"].items()]
+        out.sort(key=lambda e: -float(e["last"] or 0))
+        return out
+
+    def forget_heard(self, key: Optional[str] = None) -> int:
+        """One (``key``) or all of them. Returns how many went."""
+        if key is None:
+            n = len(self.data["heard"])
+            self.data["heard"] = {}
+        else:
+            n = 1 if self.data["heard"].pop(key, None) is not None else 0
+        if n:
+            self.save()
+        return n
+
+
+def built_in(m: "Match", cat: Catalogue) -> str:
+    """What a built-in match does, in a few words ("the kitchen lights off")."""
+    t = what(m.targets, cat)
+    if m.action == "query":
+        many = sum(len(x.lights) for x in m.targets) > 1
+        return f"asking whether the {t} {'are' if many else 'is'} on"
+    if m.action == "toggle":
+        return f"the {t} on or off"
+    if m.action == "brightness" and m.step:
+        return f"the {t} {'brighter' if m.step > 0 else 'dimmer'}"
+    if m.action == "brightness":
+        return f"the {t} at {m.brightness}%"
+    return f"the {t} {m.action}"
+
+
+def entry_for(entities: Sequence[str], on: bool, brightness: Optional[int], cat: Catalogue,
+              agent: str = "") -> Dict[str, Any]:
+    """A command's entry from Settings: the lights and rooms (as the house names them now), on or off, a brightness.
+    Raises ValueError for a target the house does not have, or one that is not a light."""
+    by_id = {t.id: t for t in cat.targets}
+    ids = list(dict.fromkeys(str(e) for e in entities or []))
+    if not ids or len(ids) > 10:
+        raise ValueError("Pick at least one light or room.")
+    picked = []
+    for i in ids:
+        t = by_id.get(i)
+        if t is None or any(not l.startswith("light.") for l in t.lights):
+            raise ValueError("One of those is not a light or room this house has.")
+        picked.append(t)
+    out: Dict[str, Any] = {"action": "on" if on else "off", "entities": ids, "names": {t.id: t.name for t in picked},
+                           "what": what(picked, cat), "agent": agent}
+    if on and brightness is not None:
+        b = int(brightness)
+        if not 1 <= b <= 100:
+            raise ValueError("Brightness is 1 to 100%.")
+        out["action"], out["brightness"] = "brightness", b
+    out["does"] = describe(out, cat)
+    return out
 
 
 def entry_from_call(call: Mapping[str, Any], cat: Catalogue) -> Optional[Dict[str, Any]]:

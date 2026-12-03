@@ -264,3 +264,10 @@ section:has(> .look-mode.single) { display: none; }
 .vp-facts .vp-fact-mark { width: 1em; text-align: center; }
 .vp-facts li.done .vp-fact-mark { color: var(--ok); }
 .vp-facts .vp-fact-have { font-variant-numeric: tabular-nums; }
+/* Quick commands (3 Dec): a command's page, the lights picker (ticks, as a choice's sheet), a heard row's two buttons. */
+.qc-name { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.qc-back { margin-bottom: 8px; }
+.qc-targets .st-option input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.qc-targets .st-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
+.qc-btns { display: inline-flex; gap: 6px; align-items: center; }
+.qc-lights .st-pick-value { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

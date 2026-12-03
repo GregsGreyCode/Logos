@@ -406,7 +406,9 @@ def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_repl
     assert not f.learn("household", "turn it up a bit", {"targets": ["Lounge"], "on": True})   # names nothing
     assert f.learn("household", "make it dark in the lounge", {"targets": ["Lounge"], "on": False})
     lib = f.library("household")
-    lib.data["phrases"]["yes"] = dict(lib.lookup("make it dark in the lounge")[1], phrase="Yes.")  # learnt before
+    cid = lib.lookup("make it dark in the lounge")[1]["id"]
+    lib.data["commands"][cid]["phrases"]["yes"] = {"phrase": "Yes.", "source": "learned", "at": lib.clock(), "used": lib.clock()}  # learnt before
+    lib.save()
     assert lib.lookup("Yes") is None and not f.attempt("household", "Yes", "c").handled
     assert fh.learnable("brighter in the lounge", ["Lounge"]) and not fh.learnable("brighter please", ["Lounge"])
     # A learnt phrase is the agent's own: Home's words do nothing in Finn's chat (Greg, 1 Dec).
@@ -509,14 +511,15 @@ def test_at_the_speaker_the_question_keeps_it_listening_and_the_yes_is_answered_
     assert f.library("household").lookup("darkness in the lounge")[1]["agent"] == "household"
 
 
-def test_a_learnt_phrase_whose_light_was_renamed_goes_to_the_agent_and_is_forgotten(tmp_path):
+def test_a_learnt_phrase_whose_light_was_renamed_goes_to_the_agent_and_is_kept_to_put_right(tmp_path):
+    # 3 Dec: a command may have many phrases, typed by hand: it is kept for Settings to show, not forgotten.
     f, svc = fast(tmp_path)
     assert f.learn("household", "top one on", {"targets": ["Lounge ceiling"], "on": True})
     for s in svc.ha.http.states:
         if s["entity_id"] == "light.lounge_ceiling":
             s["attributes"]["friendly_name"] = "Lounge pendant"
-    assert not f.attempt("household", "top one on", "c").handled
-    assert f.library("household").lookup("top one on") is None
+    assert not f.attempt("household", "top one on", "c").handled and svc.ha.http.calls == []
+    assert f.library("household").lookup("top one on") is not None
 
 
 # ── undo ─────────────────────────────────────────────────────────────────────────────────────

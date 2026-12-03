@@ -13,7 +13,7 @@ import { updatesView } from './updates.js';
 import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
-import { quickCommandsPage, quickCommandsSummary } from './quick-commands.js';
+import { quickCommandsPage, quickCommandsSummary, quickTitle } from './quick-commands.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
@@ -1332,9 +1332,11 @@ export async function settingsView(root, [section, sub], state) {
   if (!wide && id) {
     // One header (28 Nov, as Home Assistant's sub-pages): the back arrow and the page's name in the top bar.
     // A skill's own page (Settings › Skills › one skill) goes back to Skills.
-    const deep = id === 'skills' && sub;
-    page.append(subpage(deep ? { title: skillTitle(sub), back: '#/settings/skills', backLabel: 'Skills' }
-      : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
+    // A quick command's own page (Settings › Quick commands › one command) goes back to Quick commands.
+    const deep = (id === 'skills' || id === 'quick') && sub;
+    page.append(subpage(deep && id === 'quick' ? { title: quickTitle(sub), back: '#/settings/quick', backLabel: 'Quick commands' }
+      : deep ? { title: skillTitle(sub), back: '#/settings/skills', backLabel: 'Skills' }
+        : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));
   } else {
@@ -1366,7 +1368,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
-  else if (id === 'quick') done = quickCommandsPage(body);
+  else if (id === 'quick') done = quickCommandsPage(body, sub || '', wide);
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);

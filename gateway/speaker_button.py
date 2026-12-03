@@ -261,7 +261,7 @@ async def _quick(app: Any, hid: str, key: str, device: str, home: str) -> Dict[s
         return {"action": "none"}
 
     def run():
-        entry = fast.library(hid).data["phrases"].get(key)
+        entry = fast.library(hid).phrase(key)
         if not entry:
             return None, ""
         agent = str(entry.get("agent") or home)

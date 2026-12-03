@@ -236,7 +236,9 @@ its scheduled messages go; for Home, the room everyone in the household shares),
   Notifications › At the house speaker, as for the agent's own posts. The words are never logged.
 - A turn that sounded like a quick command but was not matched is counted (never its words): in the
   log, and as `logos_voice_quick_missed_total` on `/metrics`, to see which quick commands are worth
-  adding.
+  adding. Its words are kept only in the household's quick-commands library file, for Settings › Quick
+  commands › Heard but not understood (how often, when; at most 50, 30 days; one tap makes it a phrase
+  of a command; docs/house.md).
 
 Why this way: the speaker turn runs through hermes's HTTP API, which cannot post in Matrix, and Logos
 cannot write into an encrypted room as the agent (only the agent's own device holds its keys; a second

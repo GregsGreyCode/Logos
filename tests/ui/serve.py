@@ -94,6 +94,42 @@ FAKE['/api/v2/speaker/button'] = {'household': 'household', 'press': 'Stops what
     'double': [{'value': 'nothing', 'label': 'Nothing', 'short': 'A double press does nothing'},
                {'value': 'stop_timers', 'label': 'Stop all timers', 'short': 'Ringing or not, every timer of the household'},
                {'value': 'quick:lounge cosy', 'label': '“make the lounge cosy”', 'short': 'Quick command: lounge lights on at 40%'}]}}
+# Settings › Quick commands (3 Dec): the household's commands with their phrases (a misheard one too), what the speaker
+# heard and did not understand, made by the real library (gateway/fast_home.py, stdlib only) in a scratch folder, so
+# the shapes are the server's. checks/quick_commands_edit.mjs starts from these.
+def _quick():
+    import tempfile, time as _t
+    from gateway import fast_home as _fh
+    now = _t.time()
+    house = {'lights': [{'id': 'light.desk_office', 'name': 'Desk lamp', 'room': 'Office', 'state': 'off'},
+                        {'id': 'light.desk_strip', 'name': 'Desk strip', 'room': 'Office', 'state': 'off'},
+                        {'id': 'light.lounge_floor', 'name': 'Lounge floor lamp', 'room': 'Lounge', 'state': 'on', 'brightness': 60},
+                        {'id': 'light.lounge_ceiling', 'name': 'Lounge ceiling', 'room': 'Lounge', 'state': 'off'},
+                        {'id': 'light.bedside', 'name': 'Bedside', 'room': 'Bedroom', 'state': 'off'},
+                        {'id': 'light.kitchen', 'name': 'Kitchen ceiling', 'room': 'Kitchen', 'state': 'off'}],
+             'rooms': [{'id': 'area.office', 'name': 'Office', 'lights': ['light.desk_office', 'light.desk_strip']},
+                       {'id': 'area.lounge', 'name': 'Lounge', 'lights': ['light.lounge_floor', 'light.lounge_ceiling']},
+                       {'id': 'area.bedroom', 'name': 'Bedroom', 'lights': ['light.bedside']},
+                       {'id': 'area.kitchen', 'name': 'Kitchen', 'lights': ['light.kitchen']}]}
+    cat = _fh.Catalogue.build(house)
+    with tempfile.TemporaryDirectory() as d:
+        lib = _fh.Library({'HOME': d}, 'household', clock=lambda: now - 3600)
+        desk = lib.create(_fh.entry_for(['area.office'], True, 80, cat), ['work mode', 'the disk lights on', 'start work', 'desk time', 'office bright please'], cat)
+        lib.create(_fh.entry_for(['area.lounge'], False, None, cat), ['lounge to sleep', 'goodnight lounge'], cat)
+        lib.learn('reading light please', {**_fh.entry_from_call({'targets': ['Bedside'], 'on': True, 'brightness': 50}, cat), 'agent': 'household'})
+        for _ in range(4): lib.used(_fh.skeleton('the disk lights on'))
+        lib.clock = lambda: now - 1200
+        for _ in range(3): lib.heard('turn on the disc lamp')
+        lib.clock = lambda: now - 300
+        lib.heard('lounch lights off')
+        lib.data['blocked']['turn on counter'] = now - 86400
+        out = {'household': 'household', 'enabled': True, 'house': True, 'window_s': 120, 'commands': lib.commands(), 'phrases': lib.listing(),
+               'heard': lib.heard_list(), 'recent': [{'id': 'a1', 'at': int(now) - 20, 'phrase': 'turn off the kitchen lights', 'does': 'kitchen lights off',
+                                                      'who': 'sam', 'agent': 'household', 'undone': False, 'can_undo': True}]}
+    targets = [{'id': t.id, 'name': t.name, 'kind': t.kind, 'room': cat.room_of(t.id) if t.kind == 'light' else '', 'lights': len(t.lights)} for t in cat.targets]
+    targets.sort(key=lambda t: (t['kind'] != 'room', t['name'].lower()))
+    return out, {'targets': targets, 'reachable': True}, desk
+FAKE['/api/v2/quick-commands'], FAKE['/api/v2/quick-commands/house'], _QUICK_DESK = _quick()
 _b = io.BytesIO(); _w = wave.open(_b, 'wb'); _w.setframerate(22050); _w.setsampwidth(2); _w.setnchannels(1); _w.writeframes(b'\0\0' * 66150); _w.close(); SAMPLE = _b.getvalue()
 # Sites the agents may reach (E6): made-up sites, enough of them for "Show more" (28 Nov).
 _SITE = lambda h, **kw: {'host': h, 'port': 443, 'by': 'greg', 'at': 1795300000, **kw}

@@ -141,9 +141,17 @@ that speaker, where the question keeps it listening) decides: a clear yes ("yes"
 the phrase for that agent and Logos answers "Got it — “make it cosy” will do that from now on."; a clear no
 ("no", "no thanks", "non") drops it, Logos answers "Okay, I won't." and those words are not offered again for
 30 days; anything else drops the suggestion and goes to the agent as usual. A suggestion lasts ten minutes, one
-per chat. Once saved, the same words (or the same with a typo) are instant next time. A learnt phrase
-is forgotten when a light it names is renamed or gone (then the agent handles it and may teach it again), and
-after 180 days unused.
+per chat. Once saved, the same words (or the same with a typo) are instant next time. A phrase the agent taught
+is forgotten after 180 days unused. When a light a command names is renamed or gone, the agent handles its
+phrases instead and the command stays, for Settings to show ("A light here was renamed or removed: pick them
+again").
+
+**Commands, many phrases each (Greg, 3 Dec).** The library keeps *commands*: one thing done (which lights and rooms,
+on or off, a brightness) with every phrase that does it, keyed as they are looked up (`fast_home.skeleton`). A
+phrase the agent teaches that does exactly what a command does already joins it instead of making another; a
+command the agent learnt replays only for that agent (Greg, 1 Dec), one made in Settings for any of the household's
+agents. The file from before (version 1, one entry per phrase) is read as commands, the phrases doing the same for
+the same agent together, every phrase kept; it is written as version 2 at the next change.
 
 **Undo and corrections (Greg, 1 Dec: "is there a corrective path?").** Within two minutes of a quick command:
 
@@ -162,8 +170,16 @@ Learning from it: an undone learnt phrase is forgotten; a corrected one is repla
 built-in match undone twice for the same words goes to the agent from then on (listed as "Undone twice";
 Remove lets it be quick again).
 
-**Settings › Quick commands** (anyone in the household): a switch to turn quick commands off for the household
-(then the agent does everything), the last quick commands, and the learnt phrases with **Remove**.
+**Settings › Quick commands** (anyone in the household sees and changes them): a switch to turn quick commands off
+for the household (then the agent does everything); the commands, one row each ("Office lights · on, 80%", 5
+phrases), each opening its page: its phrases (Remove each; **Add a phrase**, the speaker's mishearings too, "the
+disk lights on", refused with the reason when the words already mean something: another command's phrase, a
+built-in match such as "kitchen lights off", a yes or no, an undo), what it does (the lights and rooms, on or off,
+the brightness) and **Delete command**; **New command** (pick the lights, type the phrases). **Heard but not
+understood**: what was said at the speaker that sounded like a light command and was not one, with how often and
+when, kept in the library file only (never in a log), at most 50, each for 30 days after it was last heard; **Add
+to…** makes it a phrase of a command or a new command, ✕ or **Clear** forgets it. Then the last quick commands,
+and the phrases left to the agent (undone twice) with **Remove**.
 
 **How it reaches the chat.** The `logos-fast-home` plugin (hook `post_gateway_admission`: after hermes checked
 who sent the message, before the model) posts each short message to `POST /api/v2/fast-home` (sandbox rule

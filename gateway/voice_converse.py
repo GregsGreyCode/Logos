@@ -456,6 +456,14 @@ async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[
         return ""
 
 
+def _not_understood(fast: Any, agent: str, words: str, definition: Mapping[str, Any]) -> None:
+    """Keep words that sounded like a light command and were not one, for Settings (never raises, never logs them)."""
+    try:
+        fast.not_understood(agent, words, definition)
+    except Exception as e:
+        logger.warning("voice: what was not understood was not kept (%s)", type(e).__name__)
+
+
 async def handle_converse(request: "Any") -> "Any":
     from aiohttp import web
     from gateway import agent_chat
@@ -646,6 +654,12 @@ async def handle_converse(request: "Any") -> "Any":
         logger.info("voice: not a quick command though it sounded like one (%s, %s words, name %s; %d since start)",
                     agent, len(text.split()), "taken off" if without_wake(text, agent, definition) != text else "not found",
                     stats.missed[agent])
+        # Settings › Quick commands › Heard but not understood (Greg, 3 Dec): the words, kept in the household's own
+        # library file only, to be made a phrase of a command in one tap. Never waited for.
+        fast = request.app.get("fast_home")
+        if fast is not None:
+            asyncio.ensure_future(asyncio.to_thread(_not_understood, fast, agent, without_wake(text, agent, definition),
+                                                    definition))
 
     def not_done(why: str) -> "web.Response":
         # The agent never got the words: Logos puts them in its chat, so the request is not lost (Greg, 3 Dec).

@@ -26,8 +26,21 @@ Where it runs:
     POST /api/v2/fast-home   {agent, op, ...}   Authorization: Bearer <the agent's fast-home token>
     GET  /api/v2/quick-commands                 the signed-in person's household: switch, phrases, last actions
     PUT  /api/v2/quick-commands  {enabled}
-    POST /api/v2/quick-commands/forget {key}    remove a learnt phrase (or unblock a blocked one)
+    POST /api/v2/quick-commands/forget {key}    remove a phrase (or unblock a blocked one)
     POST /api/v2/quick-commands/undo {id}       undo one of the last actions, inside the window
+    GET  /api/v2/quick-commands/house           the lights and rooms a command can switch
+    POST /api/v2/quick-commands/check {text, id?}           can these words be a phrase (of that command)? why not
+    POST /api/v2/quick-commands/commands {entities, on, brightness, phrases}   a new command, made by hand
+    PUT  /api/v2/quick-commands/commands/{id} {entities, on, brightness}       what a command does, changed
+    POST /api/v2/quick-commands/commands/{id}/phrases {text}                   a phrase added (409: why not)
+    POST /api/v2/quick-commands/commands/{id}/delete                           the command and its phrases gone
+    POST /api/v2/quick-commands/heard/forget {key?}         one thing heard and not understood, or all of them
+
+Settings (Greg, 3 Dec): a quick command is one thing done (the desk lights on at 80%) with the phrases that do it,
+the speaker's mishearings too ("the disk lights"), each added or removed by hand, and what it does editable. What was
+said at the speaker that sounded like a light command and was not understood is kept with how often and when (the
+words only in the household's own library file, never in a log; ``fh.HEARD_MAX``, ``fh.HEARD_DAYS``), to be made a
+phrase in one tap. Anyone in the household sees and changes them, as the learnt phrases before.
 
 Nothing here logs what was said: only the intent ("fast-home off"), the agent and the time taken.
 """
@@ -381,14 +394,16 @@ class FastHome:
         if not lib.enabled:
             return Result()
         with self.lock:
+            lib = self.library(hid)                     # read again inside the lock: Settings may have just changed it
             kind, instead = fh.undo_kind(text)
             if kind:
                 last = self._last(hid, context, fresh=kind != "undo")
                 if last is not None:
                     return self._undo(last, lib, instead, text, lang, t0)
             hit = lib.lookup(text)
-            if hit is not None and str(hit[1].get("agent") or "") != agent:
-                hit = None              # a learnt phrase is that agent's own (Greg, 1 Dec: Home's phrase fired in Finn's chat)
+            if hit is not None and str(hit[1].get("agent") or "") not in ("", agent):
+                hit = None              # a learnt phrase is that agent's own (Greg, 1 Dec: Home's phrase fired in Finn's chat);
+                #                         one made in Settings ("" agent) is the household's, for any of its agents
             if hit is None and not fh.homeish(text):
                 self._mark_stale(hid, context)
                 return Result()
@@ -402,8 +417,8 @@ class FastHome:
                 key, entry = hit
                 if lib.valid(entry, cat):
                     m = fh.from_entry(key, entry, cat)
-                else:
-                    lib.forget(key)                          # a light renamed or gone: learn it again
+                # else: a light renamed or gone (or not this agent's): the agent answers. The command stays, for
+                # Settings to show and the household to put right (3 Dec: it may have many phrases, typed by hand).
             if m is None:
                 m = fh.match(text, cat)
                 if m is not None and lib.blocked(m.key):
@@ -422,7 +437,7 @@ class FastHome:
                 return Result()
             self._mark_stale(hid, context)
             self._record(hid, agent, context, who, text, m, cat, list(out.get("before") or []), level)
-            if m.source in ("learned", "corrected"):
+            if m.source in ("learned", "corrected", "you"):
                 lib.used(m.key)
             reply = fh.sentence(m, cat, lang, level)
             return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha)
@@ -559,16 +574,17 @@ class FastHome:
 
     def _settle(self, o: Offer, said: str, text: str) -> Result:
         """Their yes or no to "Want me to remember …?", answered without the agent."""
-        lib = self.library(o.household)
         heard = " ".join(text.split())[:40]
+        with self.lock:
+            lib = self.library(o.household)
+            got = lib.learn(o.phrase, o.entry) if said == "yes" else lib.decline(o.phrase)
         if said == "yes":
-            if lib.learn(o.phrase, o.entry) is None:
+            if got is None:
                 reply = "Je n'ai pas pu le retenir." if o.lang == "fr" else "Sorry, I couldn't remember that one."
                 return Result(True, reply, "remember_failed", self._note("", text, reply))
             logger.info("fast-home: %s learnt a quick command (asked first)", o.agent)
             return Result(True, fh.offer_answer("yes", o.phrase, o.lang), "remembered",
                           REMEMBERED.format(phrase=o.phrase[:80], said=heard))
-        lib.decline(o.phrase)
         return Result(True, fh.offer_answer("no", o.phrase, o.lang), "declined",
                       DECLINED.format(phrase=o.phrase[:80], said=heard))
 
@@ -577,8 +593,47 @@ class FastHome:
         now = self.clock()
         with self.lock:
             recent = [a.view(now) for a in reversed(self.recent.get(hid) or ())][:10]
-        return {"household": hid, "enabled": lib.enabled, "phrases": lib.listing(), "recent": recent,
-                "window_s": int(fh.UNDO_WINDOW_S)}
+        return {"household": hid, "enabled": lib.enabled, "commands": lib.commands(), "phrases": lib.listing(),
+                "heard": lib.heard_list(), "recent": recent, "window_s": int(fh.UNDO_WINDOW_S)}
+
+    # heard at the speaker and not understood (Greg, 3 Dec)
+
+    def not_understood(self, agent: str, words: str, definition: Optional[Mapping[str, Any]] = None) -> bool:
+        """Blocking. Words said at the speaker that sounded like a light command and were not one (voice_converse),
+        kept in the household's library to be made a phrase in Settings. Not for an agent without the lights, nor
+        a household with quick commands off. The words are never logged."""
+        definition = definition if definition is not None else self.definition(agent)
+        words = " ".join(str(words or "").split())
+        if not words or not uses_fast_home(definition) or MORE.search(fh.normalise(words)):
+            return False                                # "and remind me…": a request for the agent, not a command
+        hid = self.household(definition)
+        if not hid:
+            return False
+        with self.lock:
+            lib = self.library(hid)
+            return lib.enabled and lib.heard(words)
+
+    # Settings' editing: the house as one of the household's agents sees it
+
+    def house_agent(self, hid: str, rt: Any) -> Optional[str]:
+        """The agent whose view of the house Settings uses for this household: its household agent if it has the
+        lights, else the first of its agents that has them."""
+        from gateway.households_api import agents_of
+        first = getattr(rt, "_first_household_owners", None) or (lambda: ())
+        mine = [(n, d) for n, d in sorted(agents_of(rt).items())
+                if uses_fast_home(d) and household_of(self.env, d, first) == hid]
+        mine.sort(key=lambda nd: nd[1].get("role") != "household")
+        return mine[0][0] if mine else None
+
+    def house_catalogue(self, hid: str, rt: Any) -> Optional[fh.Catalogue]:
+        agent = self.house_agent(hid, rt)
+        if agent is None:
+            return None
+        try:
+            return self.catalogue(agent)
+        except HouseRefused as e:
+            logger.info("fast-home: settings: no catalogue from %s (%s)", agent, str(e)[:80])
+            return None
 
     # the speaker's exchanges, for the agent's chat
 
@@ -866,8 +921,9 @@ async def handle_forget(request: Any) -> Any:
         return web.json_response({"error": "bad_request"}, status=400)
 
     def forget() -> bool:
-        lib = fast.library(hid)
-        return lib.forget(key) or lib.unblock(key)
+        with fast.lock:
+            lib = fast.library(hid)
+            return lib.forget(key) or lib.unblock(key)
     await asyncio.to_thread(forget)
     _audit(user, "quick_command_removed", hid)
     return web.json_response(await asyncio.to_thread(fast.listing, hid))
@@ -885,6 +941,167 @@ async def handle_undo(request: Any) -> Any:
         _audit(user, "quick_command_undone", hid)
     return web.json_response({**(await asyncio.to_thread(fast.listing, hid)), "message": out.reply,
                               "done": out.handled}, status=200 if out.handled else 409)
+
+
+def _targets(cat: Optional[fh.Catalogue]) -> List[Dict[str, Any]]:
+    """The rooms, then the lights, a command may switch (lights only, as a quick command does)."""
+    if cat is None:
+        return []
+    out = []
+    for t in cat.targets:
+        if not t.lights or any(not l.startswith("light.") for l in t.lights):
+            continue
+        out.append({"id": t.id, "name": t.name, "kind": t.kind,
+                    "room": cat.room_of(t.id) if t.kind == "light" else "", "lights": len(t.lights)})
+    out.sort(key=lambda t: (t["kind"] != "room", t["name"].lower()))
+    return out
+
+
+async def handle_house(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, _, house = await _mine(request)
+    cat = await asyncio.to_thread(fast.house_catalogue, hid, _runtime(request.app)) if house else None
+    return web.json_response({"targets": _targets(cat), "reachable": cat is not None})
+
+
+async def _body(request: Any) -> Dict[str, Any]:
+    from aiohttp import web
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text='{"error":"bad_request"}', content_type="application/json")
+    return body
+
+
+def _refused(message: str, status: int = 409) -> Any:
+    from aiohttp import web
+    return web.json_response({"error": "refused", "message": message}, status=status)
+
+
+def _entry_of(body: Mapping[str, Any], cat: Optional[fh.Catalogue]) -> Dict[str, Any]:
+    """The command's entry from the page's choices; ValueError with the reason."""
+    if cat is None:
+        raise ValueError("The house could not be asked just now: try again in a moment.")
+    on, bri = body.get("on"), body.get("brightness")
+    if not isinstance(on, bool) or not isinstance(body.get("entities"), list) or (
+            bri is not None and (isinstance(bri, bool) or not isinstance(bri, int))):
+        raise ValueError("That is not something a quick command can do.")
+    return fh.entry_for(body["entities"], on, bri, cat)
+
+
+async def handle_check(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, _, house = await _mine(request)
+    body = await _body(request)
+    cid = str(body.get("id") or "") or None
+
+    def check() -> Tuple[str, str]:
+        cat = fast.house_catalogue(hid, _runtime(request.app)) if house else None
+        return fast.library(hid).problem(str(body.get("text") or ""), cat, cid)
+    key, why = await asyncio.to_thread(check)
+    return web.json_response({"key": key, "problem": why})
+
+
+async def handle_create(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, house = await _mine(request)
+    body = await _body(request)
+    phrases = body.get("phrases")
+    if not isinstance(phrases, list) or not all(isinstance(p, str) for p in phrases) or len(phrases) > 30:
+        return web.json_response({"error": "bad_request"}, status=400)
+
+    def create() -> str:
+        cat = fast.house_catalogue(hid, _runtime(request.app)) if house else None
+        entry = _entry_of(body, cat)
+        with fast.lock:
+            return fast.library(hid).create(entry, phrases, cat)
+    try:
+        cid = await asyncio.to_thread(create)
+    except ValueError as e:                              # PhraseProblem too: the words say which and why
+        return _refused(str(e))
+    _audit(user, "quick_command_made", hid)
+    return web.json_response({**(await asyncio.to_thread(fast.listing, hid)), "id": cid})
+
+
+async def handle_change(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, house = await _mine(request)
+    cid = request.match_info["id"]
+    body = await _body(request)
+
+    def change() -> str:
+        cat = fast.house_catalogue(hid, _runtime(request.app)) if house else None
+        with fast.lock:
+            lib = fast.library(hid)
+            c = lib.command(cid)
+            if c is None:
+                raise KeyError(cid)
+            entry = _entry_of(body, cat)
+            for k in ("kelvin", "color"):                # a learnt colour stays while it is on
+                if c.get(k) and entry["action"] != "off":
+                    entry[k] = c[k]
+            entry["does"] = fh.describe(entry, cat)
+            return lib.change(cid, entry)
+    try:
+        cid = await asyncio.to_thread(change)
+    except KeyError:
+        return _refused("That command is no longer there.", 404)
+    except ValueError as e:
+        return _refused(str(e))
+    _audit(user, "quick_command_changed", hid)
+    return web.json_response({**(await asyncio.to_thread(fast.listing, hid)), "id": cid})
+
+
+async def handle_add_phrase(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, house = await _mine(request)
+    cid = request.match_info["id"]
+    body = await _body(request)
+
+    def add() -> str:
+        cat = fast.house_catalogue(hid, _runtime(request.app)) if house else None
+        with fast.lock:
+            return fast.library(hid).add_phrase(cid, str(body.get("text") or ""), cat)
+    try:
+        key = await asyncio.to_thread(add)
+    except KeyError:
+        return _refused("That command is no longer there.", 404)
+    except fh.PhraseProblem as e:
+        return _refused(str(e))
+    _audit(user, "quick_command_phrase_added", hid)
+    return web.json_response({**(await asyncio.to_thread(fast.listing, hid)), "id": cid, "key": key})
+
+
+async def handle_delete(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, _ = await _mine(request)
+    cid = request.match_info["id"]
+
+    def delete() -> bool:
+        with fast.lock:
+            return fast.library(hid).delete(cid)
+    if not await asyncio.to_thread(delete):
+        return _refused("That command is no longer there.", 404)
+    _audit(user, "quick_command_removed", hid)
+    return web.json_response(await asyncio.to_thread(fast.listing, hid))
+
+
+async def handle_forget_heard(request: Any) -> Any:
+    from aiohttp import web
+    fast, hid, user, _ = await _mine(request)
+    body = await _body(request)
+    key = body.get("key")
+    if key is not None and not isinstance(key, str):
+        return web.json_response({"error": "bad_request"}, status=400)
+
+    def forget() -> int:
+        with fast.lock:
+            return fast.library(hid).forget_heard(key)
+    await asyncio.to_thread(forget)
+    _audit(user, "quick_commands_heard_cleared", hid)
+    return web.json_response(await asyncio.to_thread(fast.listing, hid))
 
 
 def _audit(user: Mapping[str, str], action: str, hid: str) -> None:
@@ -910,3 +1127,10 @@ def register(app: Any) -> None:
     app.router.add_put(SETTINGS_PATH, require_csrf(handle_set))
     app.router.add_post(SETTINGS_PATH + "/forget", require_csrf(handle_forget))
     app.router.add_post(SETTINGS_PATH + "/undo", require_csrf(handle_undo))
+    app.router.add_get(SETTINGS_PATH + "/house", handle_house)
+    app.router.add_post(SETTINGS_PATH + "/check", require_csrf(handle_check))
+    app.router.add_post(SETTINGS_PATH + "/commands", require_csrf(handle_create))
+    app.router.add_put(SETTINGS_PATH + "/commands/{id}", require_csrf(handle_change))
+    app.router.add_post(SETTINGS_PATH + "/commands/{id}/phrases", require_csrf(handle_add_phrase))
+    app.router.add_post(SETTINGS_PATH + "/commands/{id}/delete", require_csrf(handle_delete))
+    app.router.add_post(SETTINGS_PATH + "/heard/forget", require_csrf(handle_forget_heard))
