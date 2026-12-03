@@ -217,20 +217,23 @@ its scheduled messages go; for Home, the room everyone in the household shares),
 - The phone alert works as for any agent message: Logos's own alerts show the first words
   (`logos-alert-text`), so whoever has alerts on sees "🔊 Heard at the house speaker: …".
 - **When the agent could not take it (3 Dec)**: the AI computer was off, or the agent could not be
-  reached, so it never got the words. Logos posts them in the same room, in the same form, so the
+  reached, so it never got the words. They are still put in the same room, in the same form, so the
   request is not lost:
 
       🔊 Heard at the house speaker:
       > “turn on the kitchen”
 
-      Not done: the AI computer is off.        (or: Not done: Home could not be reached.)
+      At 14:02. Not done: the AI computer is off.     (or: Not done: Home could not be reached.)
 
-  While the agent's `logos-fast-home` plugin is asking Logos for the speaker's posts (the agent is
-  running; only the model is off), the post is handed to it, as a quick command's is, and the agent's
-  own client sends it, encrypted. Otherwise Logos sends it with the agent's own Matrix login: that one
-  message is **not end-to-end encrypted** (Logos holds no keys for the room; Element X marks it), and it
-  stays on the household's own Matrix server. Either way the alert follows Settings › Notifications ›
-  At the house speaker (the person who was there is not alerted). The words are never logged.
+  Logos hands the post to the agent's `logos-fast-home` plugin, as a quick command's is, and the
+  agent's own client sends it, encrypted, like every other message in its chat. While the agent is
+  running (only the model is off) that is at once. When it is not, the post is **held** until the
+  plugin asks again (the agent is back), then sent, oldest first, with the time it was heard ("At
+  14:02.", "Yesterday at 22:10."). Held posts are kept in `~/.config/logos/speaker-held.json` (readable
+  by Logos only) so a restart of Logos does not lose them; at most 20 per agent (the oldest go first),
+  for at most a day, and removed as soon as the plugin has them. Logos never sends one itself: it holds
+  no keys for the room, so it could only send it unencrypted. The alert follows Settings ›
+  Notifications › At the house speaker, as for the agent's own posts. The words are never logged.
 - A turn that sounded like a quick command but was not matched is counted (never its words): in the
   log, and as `logos_voice_quick_missed_total` on `/metrics`, to see which quick commands are worth
   adding.

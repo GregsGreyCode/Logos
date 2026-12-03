@@ -380,12 +380,10 @@ class ChatLinks(FakeLinks):
 
 @pytest.fixture
 def matrix(monkeypatch):
-    """The agent's own Matrix login, and what Logos sent with it."""
+    """Anything Logos itself would send to Matrix (nothing: it holds no keys for the agent's room)."""
     from gateway import matrix_host as mh
     sent = []
-    monkeypatch.setattr(mh, "agent_matrix_login", lambda runtime, name: (f"@{name}-agent:example.org", "tok"))
-    monkeypatch.setattr(mh.MatrixHost, "__init__", lambda self, runtime: None)
-    monkeypatch.setattr(mh.MatrixHost, "send_as", lambda self, token, room, content: sent.append((token, room, content)) or "$ev1")
+    monkeypatch.setattr(mh.MatrixHost, "_call", lambda self, *a, **k: sent.append((a, k)) or {"event_id": "$x"})
     return sent
 
 
@@ -419,74 +417,149 @@ def _turn(links, text, fast=None):
     return out, seen["app"]
 
 
-def test_the_ai_computer_off_the_words_go_in_the_agents_chat_and_not_the_log(home, monkeypatch, matrix, caplog):
+class Clock:
+    def __init__(self, t=1_800_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def _fast(home, clock=None):
+    """Logos's real queue for the agent's logos-fast-home plugin (gateway/fast_home_api.py)."""
+    from gateway import fast_home_api as api
+    f = api.FastHome({"XDG_CONFIG_HOME": str(home)}, clock=clock or Clock())
+    f.attempt = lambda *a, **k: api.Result()           # never a quick command here
+    return f
+
+
+def _plugin_gets(f, agent="household"):
+    """What the agent's plugin gets when it next asks (``op: wait``)."""
+    return asyncio.run(f.wait_posts(agent, wait=0.01))
+
+
+def _held_file(home):
+    from gateway import fast_home_api as api
+    return home / "logos" / api.HELD_FILE
+
+
+def _when(at, now):
+    from gateway import fast_home_api as api
+    return api.when_heard(at, now)
+
+
+def _message(post):
+    """The Matrix message the agent's own client sends for a post (logos-speaker-chat's content_for)."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(vc.__file__).resolve().parent.parent / "infra" / "agent-plugins" / "logos-speaker-chat" / "__init__.py"
+    spec = importlib.util.spec_from_file_location("speaker_chat_for_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.content_for(post["heard"], post["answer"], False, None, post.get("who", ""))
+
+
+def test_the_ai_computer_off_the_turn_is_held_for_the_agent_and_not_logged(home, monkeypatch, matrix, caplog):
     _model_off(monkeypatch)
     caplog.set_level("INFO")
     links = ChatLinks(FakeClient([]))
-    out, app = _turn(links, HEARD)
+    f = _fast(home)
+    out, app = _turn(links, HEARD, fast=f)
     assert tts.unmark(out["speech"])[0] == vc.OFF and links._client.started == []
-    (token, room, content), = matrix
-    assert token == "tok" and room == "!home:example.org"
-    assert content["body"] == "🔊 Heard at the house speaker:\n> “turn on the kitchen”\n\nNot done: the AI computer is off."
-    assert content["msgtype"] == "m.notice" and content["org.logos.speaker"] == {"heard": HEARD, "late": False}
-    # the phone alert follows Settings › Notifications › At the house speaker, as for the agent's own post
-    from gateway import alert_text
-    assert alert_text.speaker_for(app["alert_speaker"], "$ev1", "@household-agent:example.org") == {"late": False, "user": None}
-    assert "kitchen" in app["alert_text"].get("$ev1")[1]
+    assert matrix == []                                                                 # Logos sends nothing itself
+    assert f.held("household") == 1
+    assert stat.S_IMODE(_held_file(home).stat().st_mode) == 0o600                       # kept on disk, Logos only
+    post, = _plugin_gets(f)
+    at = _when(f.clock(), f.clock())
+    assert at.startswith("At ") and post["answer"] == f"{at} Not done: the AI computer is off."
+    assert _message(post)["body"] == f"🔊 Heard at the house speaker:\n> “turn on the kitchen”\n\n{at} Not done: the AI computer is off."
+    assert f.held("household") == 0 and not _held_file(home).exists()                   # gone once the plugin has it
     assert not any("kitchen" in r.getMessage() for r in caplog.records)                # never the words in the log
     assert any("sounded like one" in r.getMessage() for r in caplog.records)           # counted, without the words
     assert app["voice_stats"].missed == {"household": 1}
     assert 'logos_voice_quick_missed_total{agent="household"} 1' in app["voice_stats"].render()
 
 
-def test_an_agent_that_cannot_be_reached_has_the_words_put_in_its_chat(home, monkeypatch, matrix):
-    out, _ = _turn(ChatLinks(None, down=True), HEARD)
-    assert tts.unmark(out["speech"])[0] == vc.DOWN
-    (_, _, content), = matrix
-    assert content["body"].endswith("“turn on the kitchen”\n\nNot done: Home could not be reached.")
+def test_an_agent_that_cannot_be_reached_gets_the_turn_when_its_plugin_asks_again(home, monkeypatch, matrix):
+    clock = Clock()
+    f = _fast(home, clock)
+    out, _ = _turn(ChatLinks(None, down=True), HEARD, fast=f)
+    assert tts.unmark(out["speech"])[0] == vc.DOWN and matrix == []
+    heard_at = clock.t
+    clock.t += 3 * 3600                                                                 # back three hours later
+    post, = _plugin_gets(f)
+    assert post["heard"] == HEARD
+    assert post["answer"] == f"{_when(heard_at, clock.t)} Not done: Home could not be reached."
 
 
-def test_while_its_plugin_listens_the_agent_posts_it_itself_encrypted(home, monkeypatch, matrix):
-    from gateway import fast_home_api as api
-
-    class Fast:                                      # FastHome's speaker-post queue, with the agent's plugin listening
-        def __init__(self):
-            self.posts = {}
-
-        def listening(self, agent):
-            return True
-
-        def queue_post(self, agent, heard, answer, who=""):
-            self.posts.setdefault(agent, []).append({"heard": heard, "answer": answer, "who": who})
-
-        def attempt(self, *a, **k):
-            return api.Result()
+def test_while_its_plugin_listens_the_turn_goes_to_it_at_once(home, monkeypatch, matrix):
     _model_off(monkeypatch)
-    f = Fast()
-    _turn(ChatLinks(FakeClient([])), "what's on tomorrow", fast=f)
-    assert f.posts == {"household": [{"heard": "what's on tomorrow", "answer": "Not done: the AI computer is off.", "who": ""}]}
-    assert matrix == []                              # not sent by Logos
-
-
-def test_the_plugin_counts_as_listening_only_while_it_polls():
-    from gateway import fast_home_api as api
-    now = [1000.0]
-    f = api.FastHome.__new__(api.FastHome)
-    f.clock, f.posts, f.waiters, f.polled = (lambda: now[0]), {}, {}, {}
-    assert not f.listening("household")
-    asyncio.run(f.wait_posts("household", wait=0.01))
+    f = _fast(home)
+    _plugin_gets(f)                                     # the plugin is polling
     assert f.listening("household")
-    now[0] += api.WAIT_S + 20
+    _turn(ChatLinks(FakeClient([])), "what's on tomorrow", fast=f)
+    post, = _plugin_gets(f)
+    assert post["heard"] == "what's on tomorrow" and post["answer"].endswith("Not done: the AI computer is off.")
+    assert matrix == []
+
+
+def test_held_turns_go_in_order_and_outlive_a_restart_of_logos(home):
+    clock = Clock()
+    f = _fast(home, clock)
+    for words in ("first", "second", "third"):
+        clock.t += 60
+        f.queue_post("household", words, "Not done: the AI computer is off.", "", True)
+    f.queue_post("household", "quick", "Done: kitchen lights off.")             # a quick command's: not kept on disk
+    again = _fast(home, clock)                                                  # Logos restarted
+    assert again.held("household") == 3
+    got = _plugin_gets(again)
+    assert [p["heard"] for p in got] == ["first", "second", "third"]
+    assert [p["answer"][:3] for p in got] == ["At "] * 3
+    assert _plugin_gets(again) == [] and not _held_file(home).exists()
+    assert _fast(home, clock).held("household") == 0                            # never posted twice
+
+
+def test_held_turns_go_after_a_day_and_at_most_twenty_are_kept(home):
+    from gateway import fast_home_api as api
+    clock = Clock()
+    f = _fast(home, clock)
+    for i in range(api.HOLD_MAX + 5):
+        f.queue_post("household", f"turn {i}", "Not done: the AI computer is off.", "", True)
+    assert f.held("household") == api.HOLD_MAX
+    assert _fast(home, clock).posts["household"][0]["heard"] == "turn 5"        # the oldest went first
+    clock.t += api.HOLD_S + 1
+    assert f.held("household") == 0 and _fast(home, clock).held("household") == 0
+    assert _plugin_gets(f) == [] and not _held_file(home).exists()
+
+
+def test_a_held_turn_from_the_day_before_says_yesterday():
+    import time as _t
+    now = _t.mktime((2026, 12, 3, 9, 0, 0, 0, 0, -1))
+    assert _when(now - 11 * 3600, now) == f"Yesterday at {_t.strftime('%H:%M', _t.localtime(now - 11 * 3600))}."
+    assert _when(now - 600, now) == "At 08:50."
+
+
+def test_the_plugin_counts_as_listening_only_while_it_polls(home):
+    from gateway import fast_home_api as api
+    clock = Clock()
+    f = _fast(home, clock)
+    assert not f.listening("household")
+    _plugin_gets(f)
+    assert f.listening("household")
+    clock.t += api.WAIT_S + 20
     assert not f.listening("household")
 
 
 def test_an_answered_turn_posts_nothing_extra(home, matrix):
-    out, _ = _turn(ChatLinks(FakeClient([ev("run_completed", "Done.")])), HEARD)
+    f = _fast(home)
+    out, _ = _turn(ChatLinks(FakeClient([ev("run_completed", "Done.")])), HEARD, fast=f)
     assert tts.unmark(out["speech"])[0] == "Done." and matrix == []                  # the agent posts its own
+    assert f.held("household") == 0
 
 
-def test_an_agent_without_a_chat_has_nothing_posted(home, matrix):
+def test_an_agent_without_a_chat_has_nothing_held(home, matrix):
     links = ChatLinks(None, down=True)
     links.runtime.load = lambda name: {"name": name, "model": {}}
-    _turn(links, HEARD)
-    assert matrix == []
+    f = _fast(home)
+    _turn(links, HEARD, fast=f)
+    assert matrix == [] and f.held("household") == 0

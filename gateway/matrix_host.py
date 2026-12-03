@@ -399,15 +399,6 @@ class MatrixHost:
         return {"MATRIX_ACCESS_TOKEN": login["access_token"], "MATRIX_USER_ID": login["user_id"],
                 "MATRIX_DEVICE_ID": login.get("device_id", ""), "MATRIX_PASSWORD": password}
 
-    def send_as(self, token: str, room: str, content: Mapping[str, Any]) -> str:
-        """Send one message with someone's own login (an agent's); its event id. Raises MatrixError when refused."""
-        path = (f"/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/"
-                f"logos-{secrets.token_hex(8)}")
-        done = self._call(path, dict(content), token=token, method="PUT")
-        if not done.get("event_id"):
-            raise MatrixError(f"not sent: {done.get('errcode') or 'no event id'}")
-        return str(done["event_id"])
-
 
 def agent_matrix_login(runtime: Any, name: str) -> tuple:
     """``(user id, access token)`` of an agent's own Matrix login, from its home volume's .env, or from the host

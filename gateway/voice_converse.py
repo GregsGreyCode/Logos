@@ -410,84 +410,49 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
 # ── a turn the agent could not take (Greg, 3 Dec) ─────────────────────────────────────────────
 # Normally the agent posts each exchange at the speaker in its chat itself (infra/agent-plugins/logos-speaker-chat).
 # When the AI computer is off or the agent cannot be reached it never gets the words, so nothing was posted and the
-# request was lost. Logos posts it instead, in the same room (the agent's home room), as the same message (that
-# plugin's own content_for: "🔊 Heard at the house speaker:", the words quoted, ``org.logos.speaker``), with the
-# same phone alert rule (Settings › Notifications › At the house speaker):
+# request was lost. Now the turn is handed to the agent's logos-fast-home plugin, as a quick command's exchange is,
+# and the agent's own Matrix client posts it in its home room, encrypted, as the same message (that plugin's
+# content_for: "🔊 Heard at the house speaker:", the words quoted, then "Not done: …"), with the same phone alert
+# rule (Settings › Notifications › At the house speaker).
 #
-# * while the agent's logos-fast-home plugin is asking Logos for the speaker's posts (it is running; only the model
-#   is off), the post is handed to it, as a quick command's is: the agent's own Matrix client sends it, encrypted;
-# * otherwise Logos sends it with the agent's own Matrix login (as gateway/agent_rename.py sets its name) and gives
-#   push.py the note logos-alert-text would have given. Logos holds no keys for the room, so that one message is
-#   not end-to-end encrypted; it stays on the household's own Matrix server.
-#
-# The words are never logged.
+# When the plugin is not asking just now (the agent is down), the turn is held (FastHome.queue_post(hold=True): up to
+# a day, 20 per agent, kept over a restart of Logos) and posted when it asks again, saying when it was heard
+# ("At 14:02. Not done: …"). Logos never sends it itself: it holds no keys for the room, so it could only send it
+# unencrypted (Greg, 3 Dec: "hold the speaker posts encrypted"). The words are never logged.
 NOT_DONE = {"off": "Not done: the AI computer is off.", "down": "Not done: {name} could not be reached."}
-_SPEAKER_CHAT = Path(__file__).resolve().parent.parent / "infra" / "agent-plugins" / "logos-speaker-chat" / "__init__.py"
-_speaker_chat: dict = {}
-
-
-def speaker_chat() -> Any:
-    """The agent plugin's module (standard library only), for its exact message format."""
-    if "mod" not in _speaker_chat:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("logos_speaker_chat_for_gateway", _SPEAKER_CHAT)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _speaker_chat["mod"] = mod
-    return _speaker_chat["mod"]
 
 
 def not_done_text(why: str, agent_name: str) -> str:
     return NOT_DONE[why].format(name=agent_name or "the agent")
 
 
-def send_not_done(runtime: Any, agent: str, definition: Mapping[str, Any], heard: str, answer: str,
-                  who: str = "") -> Optional[tuple]:
-    """Send it in the agent's home room with the agent's own login: ``(event id, the message's text)``, or None.
-    Blocks (reads the agent's login from its volume); never raises."""
-    from gateway import matrix_host as mh
-    room = str((definition.get("matrix") or {}).get("home_room") or "")
-    if not room or not mh.uses_matrix(definition):
-        logger.info("voice: %s has no chat to post the turn it missed in", agent)
-        return None
-    try:
-        _, token = mh.agent_matrix_login(runtime, agent)
-        if not token:
-            logger.info("voice: %s has no Matrix login here; the turn it missed was not posted", agent)
-            return None
-        content = speaker_chat().content_for(heard, answer, False, None, who)
-        return mh.MatrixHost(runtime).send_as(token, room, content), content["body"]
-    except Exception as e:
-        logger.warning("voice: the turn %s missed was not posted in its chat (%s)", agent, type(e).__name__)
-        return None
-
-
 async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[str, Any], heard: str, why: str,
                         username: str = "") -> str:
-    """Put a turn the agent did not take in its chat: "queued" (its plugin posts it), "sent" (Logos did), or ""."""
-    from gateway import alert_text
+    """Hand a turn the agent did not take to its plugin, for its chat: "queued" (it is asking now), "held" (it will
+    be posted when the plugin next asks), or "" (not posted: no words, no chat, no queue)."""
+    from gateway import matrix_host as mh
     if not heard.strip():
         return ""
     try:
+        if not (definition.get("matrix") or {}).get("home_room") or not mh.uses_matrix(definition):
+            logger.info("voice: %s has no chat to post the turn it missed in", agent)
+            return ""
+        fast = app.get("fast_home")
+        if fast is None:
+            logger.info("voice: quick commands are not running, so the turn %s missed was not kept", agent)
+            return ""
         who = await asyncio.to_thread(voice_id.display_name, username) if username else ""
         answer = not_done_text(why, str(definition.get("display_name") or agent))
-        fast = app.get("fast_home")
-        if fast is not None and fast.listening(agent):
-            fast.queue_post(agent, heard, answer, who)
+        listening = fast.listening(agent)
+        await asyncio.to_thread(fast.queue_post, agent, heard, answer, who, True)
+        if listening:
             logger.info("voice: %s's turn that was not done (%s) handed to its plugin for its chat", agent, why)
             return "queued"
-        got = await asyncio.to_thread(send_not_done, runtime, agent, definition, heard, answer, who)
-        if got is None:
-            return ""
-        event_id, body = got
-        # As logos-alert-text's note: who was there (no alert for them: they heard it), then the others' first words.
-        for key, value in (("alert_speaker", f"0:{username}"), ("alert_text", alert_text.shorten(body))):
-            if app.get(key) is not None:
-                app[key].put(event_id, agent, value)
-        logger.info("voice: posted in %s's chat that a turn was not done (%s)", agent, why)
-        return "sent"
+        logger.info("voice: %s's turn that was not done (%s) held until its plugin asks (%d waiting)", agent, why,
+                    fast.held(agent))
+        return "held"
     except Exception as e:                       # never the speaker's problem
-        logger.warning("voice: the turn %s missed was not posted (%s)", agent, type(e).__name__)
+        logger.warning("voice: the turn %s missed was not kept (%s)", agent, type(e).__name__)
         return ""
 
 

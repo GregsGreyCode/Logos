@@ -68,6 +68,9 @@ URL_ENV = "LOGOS_FAST_HOME_URL"
 RECENT = 20                     # actions kept per household (Settings shows the last 10)
 POST_KEEP_S = 120.0             # a speaker exchange not picked up by the agent's plugin by then is dropped
 WAIT_S = 25.0                   # the plugin's long poll
+HOLD_S = 24 * 3600.0            # a turn the agent could not take, held for its plugin: dropped after a day
+HOLD_MAX = 20                   # ... and at most this many per agent (the oldest go first)
+HELD_FILE = "speaker-held.json"  # in ~/.config/logos (0600): held turns outlive a restart of Logos
 DEFINITION_FOR = 30.0           # seconds a loaded definition is reused
 TOKEN_FOR = 300.0
 MAX_TEXT = 300                  # a chat message longer than this is not a quick command
@@ -262,6 +265,7 @@ class FastHome:
         self.polled: Dict[str, float] = {}               # agent -> when its plugin last asked for posts
         self.offers: Dict[Tuple[str, str], Offer] = {}   # (agent, context) -> the one suggestion waiting there
         self._defs: Dict[str, Tuple[dict, float]] = {}
+        self.posts.update(self._load_held())             # turns held before a restart of Logos (3 Dec)
 
     # helpers
 
@@ -578,22 +582,51 @@ class FastHome:
 
     # the speaker's exchanges, for the agent's chat
 
-    def queue_post(self, agent: str, heard: str, answer: str, who: str = "") -> None:
+    def queue_post(self, agent: str, heard: str, answer: str, who: str = "", hold: bool = False) -> None:
+        """A speaker exchange for the agent's plugin to post in its chat (its own client: encrypted).
+
+        ``hold``: a turn the agent could not take (gateway/voice_converse.py). Nothing else posts it (Greg, 3 Dec:
+        "hold the speaker posts encrypted": Logos holds no keys for the agent's room), so it waits until the plugin
+        next asks, for up to ``HOLD_S`` (``HOLD_MAX`` per agent, the oldest dropped first), also over a restart of
+        Logos, and then goes out in order, saying when it was heard ("At 14:02.")."""
         now = self.clock()
-        posts = [p for p in self.posts.get(agent, []) if now - p["at"] < POST_KEEP_S]
-        posts.append({"heard": heard, "answer": answer, "who": who, "at": now})
-        self.posts[agent] = posts[-10:]
+        with self.lock:
+            posts = _fresh(self.posts.get(agent, []), now)
+            post = {"heard": heard, "answer": answer, "who": who, "at": now}
+            if hold:
+                post["hold"] = True
+            posts.append(post)
+            quick = [p for p in posts if not p.get("hold")][-10:]
+            held = [p for p in posts if p.get("hold")][-HOLD_MAX:]
+            self.posts[agent] = [p for p in posts if any(p is q for q in quick + held)]
+            if hold:
+                self._save_held()
         ev = self.waiters.get(agent)
         if ev is not None:
             ev.set()
+
+    def held(self, agent: str) -> int:
+        """How many turns the agent could not take wait for its plugin."""
+        return sum(1 for p in _fresh(self.posts.get(agent, []), self.clock()) if p.get("hold"))
 
     def listening(self, agent: str) -> bool:
         """The agent's plugin is asking for posts (a long poll now, or one that ended moments ago)."""
         return self.clock() - self.polled.get(agent, -1e9) < WAIT_S + 15
 
+    def _take(self, agent: str) -> List[Dict[str, Any]]:
+        """Everything waiting for the agent, oldest first, as its plugin gets it."""
+        now = self.clock()
+        with self.lock:
+            stored = self.posts.pop(agent, [])
+            got = _fresh(stored, now)
+            if any(p.get("hold") for p in stored):
+                self._save_held()
+        return [{"heard": p["heard"], "answer": f"{when_heard(p['at'], now)} {p['answer']}", "who": p.get("who", ""),
+                 "at": p["at"]} if p.get("hold") else p for p in got]
+
     async def wait_posts(self, agent: str, wait: float = WAIT_S) -> List[Dict[str, Any]]:
-        now = self.polled[agent] = self.clock()
-        got = [p for p in self.posts.pop(agent, []) if now - p["at"] < POST_KEEP_S]
+        self.polled[agent] = self.clock()
+        got = self._take(agent)
         if got:
             return got
         ev = self.waiters.setdefault(agent, asyncio.Event())
@@ -604,7 +637,67 @@ class FastHome:
             return []
         finally:
             self.polled[agent] = self.clock()
-        return [p for p in self.posts.pop(agent, []) if self.clock() - p["at"] < POST_KEEP_S]
+        return self._take(agent)
+
+    # The held turns on disk, ~/.config/logos/speaker-held.json, readable by Logos only: they hold the words heard,
+    # so they go as soon as the agent's plugin has them, or after HOLD_S. Nothing else keeps the words.
+
+    def _held_path(self) -> str:
+        base = self.env.get("XDG_CONFIG_HOME") or os.path.join(self.env.get("HOME") or os.path.expanduser("~"), ".config")
+        return os.path.join(base, "logos", HELD_FILE)
+
+    def _load_held(self) -> Dict[str, List[Dict[str, Any]]]:
+        try:
+            with open(self._held_path()) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        now, out = self.clock(), {}
+        for agent, rows in (data.items() if isinstance(data, dict) else ()):
+            keep = []
+            for r in rows if isinstance(rows, list) else ():
+                try:
+                    keep.append({"heard": str(r["heard"]), "answer": str(r["answer"]), "who": str(r.get("who") or ""),
+                                 "at": float(r["at"]), "hold": True})
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    continue
+            keep = _fresh(keep, now)[-HOLD_MAX:]
+            if keep:
+                out[str(agent)] = keep
+        return out
+
+    def _save_held(self) -> None:
+        """Write the held turns, or remove the file when none are left. Never raises (they stay in memory)."""
+        now = self.clock()
+        data = {a: [{k: p[k] for k in ("heard", "answer", "who", "at")} for p in _fresh(ps, now) if p.get("hold")]
+                for a, ps in self.posts.items()}
+        data = {a: rows for a, rows in data.items() if rows}
+        path = self._held_path()
+        try:
+            if not data:
+                if os.path.exists(path):
+                    os.remove(path)
+                return
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = f"{path}.{os.getpid()}.tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(data, f)
+            os.replace(tmp, path)
+        except OSError as e:
+            logger.warning("fast-home: the held speaker turns could not be kept on disk (%s)", type(e).__name__)
+
+
+def _fresh(posts: List[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
+    """The posts still worth posting: a quick command's for POST_KEEP_S, a held turn for HOLD_S."""
+    return [p for p in posts if now - p["at"] < (HOLD_S if p.get("hold") else POST_KEEP_S)]
+
+
+def when_heard(at: float, now: float) -> str:
+    """When a held turn was heard, in the house's time: "At 14:02.", or "Yesterday at 22:10."."""
+    then = time.localtime(at)
+    clock = time.strftime("%H:%M", then)
+    return f"At {clock}." if then[:3] == time.localtime(now)[:3] else f"Yesterday at {clock}."
 
 
 def _lang_of(text: str) -> str:
