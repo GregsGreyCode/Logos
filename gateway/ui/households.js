@@ -4,7 +4,7 @@
 // calendars: a move changes that at once (gateway/households_api.py).
 // The same rows as every Settings page (Greg, 3 Dec): a group per household (its name, its agent, its people with the
 // household they are in as a choice, its add-ons as switches, Delete last in red); forms in a sheet.
-import { h, api, getJSON, loading, emptyState, ask, sheet } from './util.js';
+import { h, api, getJSON, loading, emptyState, ask, formSheet } from './util.js';
 import { setRow, intro, group, actionRow, button, choice, toggle, valueButton, blocks, slot } from './setting.js';
 
 const PATH = '/api/v2/households';
@@ -19,18 +19,15 @@ export function householdsPage(body) {
   // A name, in a sheet: a new household, or renaming one.
   function nameSheet({ title, id, value = '', submit, onSave }) {
     const name = h('input', { id, type: 'text', maxlength: 40, autocomplete: 'off', value, placeholder: 'For example: The Rivers' });
-    const note = h('p', { class: 'when', role: 'status' });
-    const form = h('form', { class: `settings-form st-form${id === 'hh-new-name' ? ' hh-new' : ' hh-rename'}`, 'aria-label': title, onsubmit: async (ev) => {
-      ev.preventDefault();
-      const n = name.value.trim();
-      if (!n) { note.textContent = msg.textContent = 'Give it a name first.'; name.focus(); return; }
-      if (await onSave(n)) shut(); else note.textContent = msg.textContent;
-    } },
-    h('label', { for: id, class: 'field-label' }, 'Name'), name,
-    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, submit),
-      h('button', { type: 'button', class: 'btn quiet', onclick: shut }, 'Cancel')), note);
-    close = sheet({ title, body: form, onClose: () => { close = null; } });
-    setTimeout(() => name.focus(), 0);
+    // A form sheet (util.js): Cancel and Save always in view, Save greyed until the name changes.
+    close = formSheet({ title, save: submit, cls: id === 'hh-new-name' ? 'hh-new' : 'hh-rename', focus: name,
+      body: h('div', { class: 'settings-form st-form' }, h('label', { for: id, class: 'field-label' }, 'Name'), name),
+      onClose: () => { close = null; },
+      onSave: async () => {
+        const n = name.value.trim();
+        if (!n) { name.focus(); return 'Give it a name first.'; }
+        return (await onSave(n)) || msg.textContent;
+      } }).close;
   }
   const addRow = actionRow({ title: 'New household', short: 'Its own agent, shared calendars and lists.', label: 'Add', btnCls: 'hh-add',
     onClick: () => nameSheet({ title: 'New household', id: 'hh-new-name', submit: 'Add household',

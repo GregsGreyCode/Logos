@@ -73,14 +73,17 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // Settings: price per kWh, currency, dollar rate, idle baseline
   await page.locator(`${card} .cost-settings > summary`).click();
-  const base = page.locator(`${card} input[name="baseline"]`);
+  await page.locator(`${card} .cost-change`).click();
+  const sheet = page.locator('.form-sheet.cost-sheet');
+  const base = sheet.locator('input[name="baseline"]');
   ok(await base.getAttribute('placeholder') === 'measured 30', `${n}: the measured baseline is the placeholder`);
-  await page.locator(`${card} input[name="price"]`).fill('0.3');
-  await page.locator(`${card} input[name="usd_rate"]`).fill('0.8');
-  await page.getByRole('button', { name: 'Save' }).click();
+  ok(await sheet.locator('.fs-save').isDisabled(), `${n}: Save is greyed until something changes`);
+  await sheet.locator('input[name="price"]').fill('0.3');
+  await sheet.locator('input[name="usd_rate"]').fill('0.8');
+  await sheet.locator('.fs-save').click();
   await page.waitForTimeout(500);
   ok(put && put.price_per_kwh === 0.3 && put.usd_rate === 0.8 && put.currency === 'GBP' && put.baseline_watts === null, `${n}: settings sent (${JSON.stringify(put)})`);
-  ok(await page.locator(`${card} input[name="price"]`).inputValue() === '0.3', `${n}: the card shows the new price after saving`);
+  ok(/0\.3 GBP per kWh/.test(await page.locator(`${card} .cost-now`).textContent()) && await page.locator('.form-sheet').count() === 0, `${n}: the card shows the new price after saving`);
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
   await ctx.close();
 }

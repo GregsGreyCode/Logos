@@ -1,5 +1,5 @@
 // Brain screen: browse what an agent has written down, add to it by asking, and edit pages by hand.
-import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard } from './util.js';
+import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard, discardChanges } from './util.js';
 import { agentBar } from './agents-void.js';
 import { keepDraft } from './drafts.js';
 
@@ -198,7 +198,14 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     area.value = d.text;
     const preview = h('div', { class: 'preview', 'aria-label': 'Preview' });
     const note = h('div', { class: 'result when' });
-    const paint = () => preview.replaceChildren(...markdown(area.value));
+    // Save greyed until the text changed, Cancel asks before changes are lost, the bar with both stays in view on a
+    // phone (Greg, 3 Dec: "users need to be able to see that there is a save button").
+    let saveBtn = null;
+    const changed = () => area.value !== d.text;
+    const paint = () => {
+      preview.replaceChildren(...markdown(area.value));
+      if (saveBtn && !saveBtn.dataset.busy) saveBtn.disabled = !changed();
+    };
     area.addEventListener('input', paint);
     paint();
     let beforeTidy = null;
@@ -247,12 +254,15 @@ export async function brainView(root, [agentArg, ...pathParts]) {
       note.textContent = 'Tidied. Check it reads right, then Save. Nothing is saved until you do.';
     });
 
-    const save = h('button', { type: 'button', class: 'btn' }, 'Save');
+    const save = h('button', { type: 'button', class: 'btn fs-save', disabled: '' }, 'Save');
+    saveBtn = save;
     save.addEventListener('click', async () => {
-      save.disabled = true;
+      if (!changed()) return;
+      save.disabled = true; save.dataset.busy = '1';
       note.textContent = 'Saving…';
       const r = await api(`${base}/page`, { method: 'PUT', body: { path: d.path, text: area.value, modified: d.modified } });
       const out = await r.json().catch(() => ({}));
+      delete save.dataset.busy;
       if (!r.ok) {
         save.disabled = false;
         note.textContent = out.message || 'Could not save.';
@@ -262,7 +272,10 @@ export async function brainView(root, [agentArg, ...pathParts]) {
       showPage(pages.find((p) => p.path === d.path) || page);
     });
 
-    const cancel = h('button', { type: 'button', class: 'btn quiet small', onclick: () => showPage(page) }, 'Cancel');
+    const cancel = h('button', { type: 'button', class: 'btn quiet small fs-cancel', onclick: async () => {
+      if (changed() && !await discardChanges()) return;
+      showPage(page);
+    } }, 'Cancel');
     save.classList.add('small');
     article.replaceChildren(
       h('div', { class: 'doc-head editing' }, h('h1', {}, noteTitle(d.title)), h('span', { class: 'doc-state' }, 'Editing'),

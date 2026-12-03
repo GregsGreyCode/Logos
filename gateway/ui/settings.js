@@ -1,7 +1,7 @@
 // Settings (ST1): one screen for everything you set for yourself. Sections on the left (a row of
 // tabs on a phone): Appearance, Your account, Chat, Matrix device, and Updates for whoever
 // manages Logos. Each section is its own address (#/settings/devices…), so it can be linked to.
-import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, adminName, isAdmin } from './util.js';
+import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
@@ -272,32 +272,27 @@ function account(state) {
   };
   const nameBtn = valueButton({ value: state.me.display_name || '', label: 'Name', cls: 'acc-name-pick', onOpen: () => {
     const name = h('input', { id: 'acc-name', type: 'text', value: state.me.display_name || '', autocomplete: 'name' });
-    const msg = h('p', { class: 'when', role: 'status' });
-    let close = null;
-    close = sheet({ title: 'Your name', body: h('form', { class: 'settings-form form st-form', 'aria-label': 'Your name', onsubmit: async (e) => {
-      e.preventDefault();
-      const body = { display_name: name.value.trim() };
-      if (!await send(body)) { msg.textContent = note.textContent; return; }
-      state.me.display_name = body.display_name; nameBtn.setValue(body.display_name);
-      for (const el of document.querySelectorAll('.who')) el.textContent = body.display_name;
-      close();
-    } }, h('label', { for: 'acc-name', class: 'field-label' }, 'Name'), name, h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Save')), msg) });
-    setTimeout(() => name.focus(), 0);
+    formSheet({ title: 'Your name', cls: 'acc-name-sheet', focus: name,
+      body: h('div', { class: 'settings-form form st-form' }, h('label', { for: 'acc-name', class: 'field-label' }, 'Name'), name),
+      onSave: async () => {
+        const body = { display_name: name.value.trim() };
+        if (!await send(body)) return note.textContent;
+        state.me.display_name = body.display_name; nameBtn.setValue(body.display_name);
+        for (const el of document.querySelectorAll('.who')) el.textContent = body.display_name;
+        return true;
+      } });
   } });
   const passBtn = valueButton({ value: 'Change', label: 'Password', cls: 'acc-pass-pick', onOpen: () => {
     const cur = h('input', { id: 'acc-cur', type: 'password', autocomplete: 'current-password' });
     const next = h('input', { id: 'acc-new', type: 'password', autocomplete: 'new-password', placeholder: 'At least 8 characters' });
-    const msg = h('p', { class: 'when', role: 'status' });
-    let close = null;
-    close = sheet({ title: 'Change your password', body: h('form', { class: 'settings-form form st-form', 'aria-label': 'Change your password', onsubmit: async (e) => {
-      e.preventDefault();
-      if (!next.value) { msg.textContent = 'Write the new password first.'; return; }
-      if (!await send({ display_name: state.me.display_name || '', current_password: cur.value, new_password: next.value })) { msg.textContent = note.textContent; return; }
-      close();
-    } }, h('label', { for: 'acc-cur', class: 'field-label' }, 'Current password'), revealable(cur),
-    h('label', { for: 'acc-new', class: 'field-label' }, 'New password'), revealable(next),
-    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Save')), msg) });
-    setTimeout(() => cur.focus(), 0);
+    formSheet({ title: 'Change your password', cls: 'acc-pass-sheet', focus: cur,
+      body: h('div', { class: 'settings-form form st-form' }, h('label', { for: 'acc-cur', class: 'field-label' }, 'Current password'), revealable(cur),
+        h('label', { for: 'acc-new', class: 'field-label' }, 'New password'), revealable(next)),
+      onSave: async () => {
+        if (!next.value) { next.focus(); return 'Write the new password first.'; }
+        if (!await send({ display_name: state.me.display_name || '', current_password: cur.value, new_password: next.value })) return note.textContent;
+        return true;
+      } });
   } });
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
@@ -829,12 +824,20 @@ function email(body) {
         step(2, h('strong', {}, 'Allow sign-in with a code'), h('p', { class: 'when' }, 'Authentication › "Allow public client flows": Yes › Save.')),
         step(3, h('strong', {}, 'Read-only permission'), h('p', { class: 'when' }, 'API permissions › Add a permission › Microsoft Graph › Delegated: Mail.Read and offline_access (User.Read is there already). Nothing that sends or deletes.')),
         step(4, h('strong', {}, 'Paste the Application (client) ID'), h('p', { class: 'when' }, 'From the app\'s Overview page.'),
-          h('form', { class: 'row', onsubmit: async (e) => {
-            e.preventDefault();
-            const r = await api('/api/v2/mail/outlook-app', { method: 'PUT', body: { client_id: id.value.trim() } });
-            msg.textContent = r.ok ? 'Saved: Outlook can be connected now.' : await errOf(r);
-            if (r.ok) outlook({ outlook_ready: true, is_admin: true });
-          } }, id, h('button', { type: 'submit', class: 'btn' }, 'Save')))),
+          // Typed in a form sheet, its Save always in view (Greg, 3 Dec).
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn mail-app-open', onclick: () => {
+            id.value = '';
+            formSheet({ title: 'Application (client) ID', cls: 'mail-app-sheet', focus: id,
+              body: h('div', { class: 'st-form' }, h('label', { for: 'mail-app', class: 'field-label' }, 'Application (client) ID'), id,
+                h('p', { class: 'when' }, 'From the app\'s Overview page in Entra.')),
+              onSave: async () => {
+                const r = await api('/api/v2/mail/outlook-app', { method: 'PUT', body: { client_id: id.value.trim() } }).catch(() => null);
+                if (!r || !r.ok) return r ? await errOf(r) : 'Logos did not answer.';
+                msg.textContent = 'Saved: Outlook can be connected now.';
+                outlook({ outlook_ready: true, is_admin: true });
+                return true;
+              } });
+          } }, 'Paste the ID')))),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => load() }, 'Back')));
   }
 

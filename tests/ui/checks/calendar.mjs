@@ -107,7 +107,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   const from = await page.inputValue('#cal-f-from'), hr = Math.min(new Date().getHours() + 1, 23);
   ok([hr, Math.max(hr - 1, 1)].some((h) => from === `${pad(h)}:00`), `today, it starts at the next hour (${from})`);
   await page.screenshot({ path: `${OUT}/calendar-phone-add-on.png` });
-  await page.locator('.cal-panel .cal-x').tap(); await page.waitForTimeout(150);
+  await page.locator('.cal-editor .fs-cancel').tap(); await page.waitForTimeout(150);
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), 'and the phone stays on the month');
   ok(await page.locator('.cal-day-add').first().isVisible() === false, 'no "+" in the cells on a phone');
 
@@ -134,7 +134,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   await page.fill('#cal-f-title', 'Haircut');
   await page.fill('#cal-f-from', '16:00'); await page.fill('#cal-f-to', '16:45');
   await page.screenshot({ path: `${OUT}/calendar-phone-add.png` });
-  await page.locator('.cal-form button[type=submit]').tap(); await page.waitForTimeout(600);
+  await page.locator('.cal-editor .fs-save').tap(); await page.waitForTimeout(600);
   ok(posts.some((p) => p.startsWith('/api/v2/calendar/add') && p.includes('"title":"Haircut"') && p.includes('"calendar":"personal"') && / 16:00"/.test(p) && / 16:45"/.test(p)),
     `added through the calendar service (${posts.join(' | ')})`);
   ok(await page.locator('.cal-panel').count() === 0 && /Haircut/.test(await page.locator('.cal-note').textContent()), 'the form closes and says so');
@@ -148,7 +148,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   await page.locator(`${EVENT} button`, { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
   ok((await page.inputValue('#cal-f-title')) === 'Dentist' && (await page.inputValue('#cal-f-from')) === '10:30', 'Change starts from the event as it is');
   await page.fill('#cal-f-from', '11:00'); await page.fill('#cal-f-to', '11:45');
-  await page.locator('.cal-form button[type=submit]').tap(); await page.waitForTimeout(500);
+  await page.locator('.cal-editor .fs-save').tap(); await page.waitForTimeout(500);
   ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && / 11:00"/.test(p) && !p.includes('"calendar"')), 'the change is sent for that event, its calendar left as it is');
   // Moving it to Household (Greg, 29 Nov): the calendar can be changed in the form.
   await page.goto(BASE + `#/calendar/day/${tomorrow}`); await page.waitForTimeout(900);
@@ -156,7 +156,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   await page.locator(`${EVENT} button`, { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
   ok(!(await page.isDisabled('#cal-f-cal')), 'the calendar can be changed when changing an event');
   await page.selectOption('#cal-f-cal', 'household');
-  await page.locator('.cal-form button[type=submit]').tap(); await page.waitForTimeout(500);
+  await page.locator('.cal-editor .fs-save').tap(); await page.waitForTimeout(500);
   ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && p.includes('"calendar":"household"')), 'moving it to Household sends the new calendar');
   // Share: with no share sheet (this browser), the words are copied and an .ics is offered.
   await page.goto(BASE + `#/calendar/day/${tomorrow}`); await page.waitForTimeout(900);

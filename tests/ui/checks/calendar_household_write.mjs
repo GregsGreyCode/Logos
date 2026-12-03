@@ -38,7 +38,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other', "Béré's calendar"]), `${n}: the form offers Béré's calendar too (${opts})`);
   await page.fill('#cal-f-title', 'Dinner');
   await page.selectOption('#cal-f-cal', 'bere');
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   ok(sent.length === 1 && sent[0].calendar === 'bere' && sent[0].title === 'Dinner', `${n}: adding to it sends calendar "bere" (${JSON.stringify(sent[0] || {})})`);
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
   await page.unrouteAll({ behavior: 'ignoreErrors' });     // (the months fetched ahead may still be coming)

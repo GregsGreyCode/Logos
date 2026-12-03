@@ -58,9 +58,9 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   // 2. Closed its own way (✕): its watcher is let go, and it stays.
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1000);
   await (touch ? add.tap() : add.click()); await page.waitForTimeout(300);
-  await page.locator('.cal-panel .cal-x').first().click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-cancel').first().click(); await page.waitForTimeout(400);
   ok(page.url().includes('#/calendar') && await page.locator('.ask-layer').count() === 0
-    && await page.evaluate(() => window.__watchers.at(-1).gone), `${n}: ✕ closes it, lets its watcher go, and stays (${page.url()})`);
+    && await page.evaluate(() => window.__watchers.at(-1).gone), `${n}: Cancel closes it, lets its watcher go, and stays (${page.url()})`);
 
   // 3. Leaving the screen with a pop-up open closes it, and the next screen scrolls.
   await (touch ? add.tap() : add.click()); await page.waitForTimeout(300);

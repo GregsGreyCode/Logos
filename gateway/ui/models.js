@@ -1,6 +1,6 @@
 // Models screen: is everything that answers up, who answers each agent right now, and what
 // the paid fallbacks have cost this month. All figures come from the model gateway's records.
-import { h, getJSON, api, none, loading, modelName, ask } from './util.js';
+import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './util.js';
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -132,18 +132,24 @@ function gpuLine(srv, canChange, repaint) {
   const hw = srv.hardware || {};
   const text = hw.vram_gb ? `GPU: ${hw.gpu || 'unnamed'} · ${hw.vram_gb} GB` : 'GPU: not told yet';
   if (!canChange) return h('p', { class: 'when' }, text);
-  const gpu = h('input', { type: 'text', value: hw.gpu || '', placeholder: 'e.g. RTX 4080 Super', 'aria-label': 'GPU name', maxlength: 80 });
-  const vram = h('input', { type: 'number', value: hw.vram_gb || '', min: 0, max: 1024, step: 1, placeholder: 'GB', 'aria-label': 'GPU memory in GB' });
-  const msg = h('span', { class: 'when', role: 'status' });
-  const form = h('form', { class: 'gpu-form', hidden: !!hw.vram_gb, onsubmit: async (ev) => {
-    ev.preventDefault();
-    const r = await post('hardware', { server: srv.server, gpu: gpu.value, vram_gb: Number(vram.value || 0) });
-    msg.textContent = r.ok ? 'Saved.' : (r.body.error || 'Could not save.');
-    if (r.ok) repaint();
-  } }, gpu, vram, h('button', { type: 'submit', class: 'btn ghost' }, 'Save'), msg,
-  h('span', { class: 'when' }, hw.vram_gb ? '' : 'Tell Logos how much GPU memory this PC has, and the checks and advice below follow from it.'));
-  const edit = h('button', { type: 'button', class: 'linkish', hidden: !hw.vram_gb, onclick: () => { form.hidden = false; edit.hidden = true; } }, 'Change');
-  return h('div', {}, h('p', { class: 'when' }, text, ' ', edit), form);
+  // A form sheet (util.js; Greg, 3 Dec): Cancel and Save always in view.
+  const open = () => {
+    const gpu = h('input', { id: 'gpu-name', type: 'text', value: hw.gpu || '', placeholder: 'e.g. RTX 4080 Super', maxlength: 80 });
+    const vram = h('input', { id: 'gpu-vram', type: 'number', value: hw.vram_gb || '', min: 0, max: 1024, step: 1, placeholder: 'GB', inputmode: 'numeric' });
+    formSheet({ title: 'This PC\'s GPU', cls: 'gpu-sheet', focus: gpu,
+      body: h('div', { class: 'st-form' }, h('label', { for: 'gpu-name', class: 'field-label' }, 'GPU name'), gpu,
+        h('label', { for: 'gpu-vram', class: 'field-label' }, 'GPU memory in GB'), vram,
+        h('p', { class: 'when' }, 'The checks and advice below follow from how much GPU memory this PC has.')),
+      onSave: async () => {
+        const r = await post('hardware', { server: srv.server, gpu: gpu.value, vram_gb: Number(vram.value || 0) });
+        if (!r.ok) return r.body.error || 'Could not save.';
+        repaint();
+        return true;
+      } });
+  };
+  const edit = h('button', { type: 'button', class: hw.vram_gb ? 'linkish' : 'btn ghost', onclick: open }, hw.vram_gb ? 'Change' : 'Tell Logos');
+  return h('div', {}, h('p', { class: 'when' }, text, ' ', hw.vram_gb ? edit : ''),
+    hw.vram_gb ? '' : h('p', { class: 'when' }, 'Tell Logos how much GPU memory this PC has, and the checks and advice below follow from it. ', edit));
 }
 
 // llama-swap's live numbers (model_server_metrics.live): the GPU, speed, the prompt cache, the queue.
@@ -297,25 +303,31 @@ function agentShares(agents) {
 }
 
 function costSettings(s, repaint) {
-  const field = (label, attrs) => h('label', {}, h('span', { class: 'when' }, label), h('input', attrs));
-  const price = field(`Electricity per kWh (${s.currency})`, { type: 'number', name: 'price', min: 0, max: 10, step: 0.001, value: s.price_per_kwh });
-  const cur = field('Currency', { type: 'text', name: 'currency', maxlength: 3, value: s.currency, autocapitalize: 'characters' });
-  const fx = field(`${s.currency} per US dollar`, { type: 'number', name: 'usd_rate', min: 0.0001, step: 0.0001, value: s.usd_rate });
-  const base = field('GPU idle baseline (watts)', { type: 'number', name: 'baseline', min: 0, max: 2000, step: 1, value: s.baseline_watts ?? '',
-    placeholder: s.idle_measured_watts != null ? `measured ${Math.round(s.idle_measured_watts)}` : '0' });
-  const msg = h('p', { class: 'when', role: 'status' });
-  const form = h('form', { class: 'cost-form', onsubmit: async (ev) => {
-    ev.preventDefault();
+  // The values in a line; Change opens them in a form sheet (util.js; Greg, 3 Dec: Cancel and Save always in view).
+  const open = () => {
+    const field = (label, attrs) => h('label', {}, h('span', { class: 'when' }, label), h('input', attrs));
+    const form = h('div', { class: 'cost-form' },
+      field(`Electricity per kWh (${s.currency})`, { type: 'number', name: 'price', min: 0, max: 10, step: 0.001, value: s.price_per_kwh, inputmode: 'decimal' }),
+      field('Currency', { type: 'text', name: 'currency', maxlength: 3, value: s.currency, autocapitalize: 'characters' }),
+      field(`${s.currency} per US dollar`, { type: 'number', name: 'usd_rate', min: 0.0001, step: 0.0001, value: s.usd_rate, inputmode: 'decimal' }),
+      field('GPU idle baseline (watts)', { type: 'number', name: 'baseline', min: 0, max: 2000, step: 1, value: s.baseline_watts ?? '', inputmode: 'numeric',
+        placeholder: s.idle_measured_watts != null ? `measured ${Math.round(s.idle_measured_watts)}` : '0' }));
     const v = (n) => form.querySelector(`[name="${n}"]`).value;
-    const r = await api('/api/v2/models/local-cost', { method: 'PUT', body: {
-      price_per_kwh: Number(v('price')), currency: v('currency'), usd_rate: Number(v('usd_rate')), baseline_watts: v('baseline') === '' ? null : Number(v('baseline')) } });
-    const b = await r.json().catch(() => ({}));
-    if (!r.ok) { msg.textContent = b.error || 'Could not save.'; return; }
-    msg.textContent = 'Saved.';
-    repaint();
-  } }, price, cur, fx, base, h('button', { type: 'submit', class: 'btn' }, 'Save'), msg);
-  return h('details', { class: 'cost-settings' }, h('summary', {}, 'Prices and settings'), form,
-    h('p', { class: 'when' }, 'The idle baseline is what the GPU draws with no model loaded (the PC would be on anyway). Leave it empty to use the median Logos measured, or set 0 to count every watt.'));
+    formSheet({ title: 'Prices and settings', cls: 'cost-sheet', focus: form.querySelector('input'),
+      body: [form, h('p', { class: 'when' }, 'The idle baseline is what the GPU draws with no model loaded (the PC would be on anyway). Leave it empty to use the median Logos measured, or set 0 to count every watt.')],
+      onSave: async () => {
+        const r = await api('/api/v2/models/local-cost', { method: 'PUT', body: {
+          price_per_kwh: Number(v('price')), currency: v('currency'), usd_rate: Number(v('usd_rate')), baseline_watts: v('baseline') === '' ? null : Number(v('baseline')) } });
+        const b = await r.json().catch(() => ({}));
+        if (!r.ok) return b.error || 'Could not save.';
+        repaint();
+        return true;
+      } });
+  };
+  const now = [`${s.price_per_kwh} ${s.currency} per kWh`, `${s.usd_rate} ${s.currency} per US dollar`,
+    s.baseline_watts != null ? `idle ${s.baseline_watts} W` : (s.idle_measured_watts != null ? `idle ${Math.round(s.idle_measured_watts)} W (measured)` : '')].filter(Boolean).join(' · ');
+  return h('details', { class: 'cost-settings' }, h('summary', {}, 'Prices and settings'),
+    h('p', { class: 'when cost-now' }, now, ' ', h('button', { type: 'button', class: 'linkish cost-change', onclick: open }, 'Change')));
 }
 
 function localVsCloud(c, agents, state, redraw, refresh) {

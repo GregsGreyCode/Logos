@@ -105,6 +105,8 @@ for (const phone of [true, false]) {
   ok(/already a household called/.test(await page.locator('.hh-page > [role="status"]').textContent())
     && /already a household called/.test(await page.locator('form.hh-new [role="status"]').textContent()), `${n}: the same name twice is refused, with why`);
   await tap(page.locator('form.hh-new button', { hasText: 'Cancel' })); await page.waitForTimeout(300);
+  ok(await page.locator('.fs-discard').count() === 1, `${n}: Cancel with a name typed asks before it is lost`);
+  await tap(page.locator('.fs-discard button', { hasText: 'Discard' })); await page.waitForTimeout(300);
 
   // Move people.
   await move('kim', 'The Rivers'); await page.waitForTimeout(500);

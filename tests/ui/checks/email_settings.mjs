@@ -44,7 +44,8 @@ ok(sent.some(([m, path]) => m === 'DELETE') && await page.getByRole('button', { 
 await page.getByRole('button', { name: 'Outlook.com / Hotmail' }).tap(); await page.waitForTimeout(300);
 ok(await page.getByText('One-time setup for this Logos').count() === 1, 'Outlook not set up: the manager gets the walkthrough');
 await page.screenshot({ path: process.argv[2] + '/mail-app.png', fullPage: true });
-await page.fill('#mail-app', '1a2b3c4d-1111-2222-3333-444455556666'); await page.getByRole('button', { name: 'Save' }).tap(); await page.waitForTimeout(400);
+await page.getByRole('button', { name: 'Paste the ID' }).tap(); await page.waitForTimeout(300);
+await page.fill('#mail-app', '1a2b3c4d-1111-2222-3333-444455556666'); await page.locator('.form-sheet .fs-save').tap(); await page.waitForTimeout(400);
 await page.getByRole('button', { name: 'Get a sign-in code' }).tap(); await page.waitForTimeout(800);
 ok(await page.locator('.mail-code', { hasText: 'ABCD1234' }).count() === 1, 'the code to type at Microsoft');
 await page.screenshot({ path: process.argv[2] + '/mail-code.png' });

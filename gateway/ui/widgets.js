@@ -4,7 +4,7 @@
 // Every kind comes Compact or Full (Greg, 24 Nov), each person's choice: DRAW[id](data, expand, compact), where Compact
 // keeps what the widget is for and leaves out the rest (said beside each one).
 import { swr, forget } from './cache.js';
-import { h, api, getJSON, when, dialog } from './util.js';
+import { h, api, getJSON, when, formSheet } from './util.js';
 import { agentColour } from './appearance.js';
 
 const SECOND = 1000;
@@ -389,7 +389,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
 
 export function setupSheet(kind, done) {
   const inputs = {};
-  const msg = h('p', { class: 'when', role: 'status' });
+  let msg = null;                         // the form sheet's status line, once it is open
   const fields = (kind.fields || []).map((f) => {
     const id = `w-${kind.id}-${f.key}`;
     let input;
@@ -430,20 +430,20 @@ export function setupSheet(kind, done) {
     await api(`/api/v2/widgets/${kind.id}`, { method: 'DELETE' }).catch(() => null);
     kind.set_up = false; close(); done?.();
   } }, 'Remove its setup') : '';
-  // Logos's one dialog (util.js, 28 Nov): a sheet from the bottom on a phone.
-  const { panel, close } = dialog({ label: `Set up ${kind.name}`, form: true, cls: 'w-setup', onsubmit: async (e) => {
-      e.preventDefault();
+  // A form sheet (util.js; Greg, 3 Dec): Cancel and Save always in view. A first setup may be saved as it is.
+  const { panel, close, msg: said } = formSheet({ title: `Set up ${kind.name}`, cls: 'w-setup', ready: kind.set_up ? null : () => true,
+    body: [
+      kind.about ? h('p', { class: 'when' }, kind.about) : null,
+      kind.uses ? h('p', { class: 'when' }, `This is the ${kind.uses[0].toUpperCase()}${kind.uses.slice(1)} setup: changing it here changes it there too.`) : null,
+      ...fields,
+      h('p', { class: 'when' }, 'Kept on the Logos server only: never in a browser, never with an agent.'),
+      h('div', { class: 'row' }, test, remove || null)],
+    onSave: async () => {
       const d = await send('PUT', `/api/v2/widgets/${kind.id}`);
-      if (!d.ok) { msg.textContent = d.error || 'It could not be saved just now.'; return; }
+      if (!d.ok) { msg.textContent = d.error || 'It could not be saved just now.'; return false; }
       kind.set_up = true; close(); done?.();
-    } },
-    h('h2', {}, `Set up ${kind.name}`),
-    kind.about ? h('p', { class: 'when' }, kind.about) : '',
-    kind.uses ? h('p', { class: 'when' }, `This is the ${kind.uses[0].toUpperCase()}${kind.uses.slice(1)} setup: changing it here changes it there too.`) : '',
-    ...fields,
-    h('p', { class: 'when' }, 'Kept on the Logos server only: never in a browser, never with an agent.'),
-    msg,
-    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Save'), test,
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => close() }, 'Cancel'), remove));
-  panel.querySelector('input, textarea')?.focus();
+      return true;
+    } });
+  msg = said;
+  panel.querySelector('.fs-body input, .fs-body textarea')?.focus();
 }

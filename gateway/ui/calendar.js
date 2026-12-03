@@ -8,7 +8,7 @@
 //   #/calendar/<month|list>/<YYYY-MM-DD>[/<event id>]
 //   #/calendar/day/<YYYY-MM-DD>[/<event id>]    the month with that day's card open (Home links here); an old
 //                                                #/calendar/week/... is the month
-import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog } from './util.js';
+import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog, formSheet } from './util.js';
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
@@ -1076,8 +1076,7 @@ export async function calendarView(root, rest, state) {
     let rest = !e && kind === 'rest' && !!energy;
     const headOf = () => (bday0 ? `Change ${y0.one}` : e ? (rem ? 'Change reminder' : 'Change event') : rest ? 'Keep days free' : rem ? 'Add a reminder' : 'Add an event');
     const head0 = headOf();
-    const headEl = h('h2', {}, head0);
-    const { panel, close } = layer(head0, opener || addBtn, headEl);
+    let headEl = null, close = null;      // the form sheet's, once it is open (below)
     const allDay0 = e ? !!e.all_day : false;
     const md0 = e ? String(e.start).slice(5, 10) : '';
     const startDay = bday0 ? (e[y0.year] ? `${e[y0.year]}-${md0}` : String(e.start).slice(0, 10)) : e ? String(e.start).slice(0, 10) : onDay || day;
@@ -1211,8 +1210,7 @@ export async function calendarView(root, rest, state) {
       f.title.required = !rest;
       const kindNow = rest ? 'rest' : rem ? 'reminder' : 'event';
       if (kinds) for (const k of kinds.children) { const on = k.dataset.kind === kindNow; k.classList.toggle('on', on); k.setAttribute('aria-checked', String(on)); }
-      headEl.textContent = headOf();
-      save.textContent = e ? 'Save' : 'Add';
+      if (headEl) headEl.textContent = headOf();
       if (!rest) endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
       repeatSay();
       syncAlert();
@@ -1250,26 +1248,26 @@ export async function calendarView(root, rest, state) {
       part.changed();
     }
     const msg = h('p', { class: 'when', role: 'status' });
-    const save = h('button', { type: 'submit', class: 'btn' }, e ? 'Save' : 'Add');
     sync();
-    const form = h('form', { class: 'cal-form', onsubmit: async (ev) => {
-      ev.preventDefault();
+    // A form sheet (util.js; Greg, 3 Dec): Cancel and Save (Add) always in view, on top on a phone and bottom right on a
+    // desktop. A change: Save greyed until something changed. A new one: Add as soon as it has a title (a free day needs
+    // none). Closing with changes asks first.
+    const submit = async () => {
       const all = f.allDay.checked, b = isBday();
       const y = yearly();
       if (rest) {
         const a = f.date.value, z = f.endDate.value && f.endDate.value >= a ? f.endDate.value : a;
-        if (!validDay(a)) { msg.textContent = 'Pick a day.'; return; }
-        save.disabled = true; msg.textContent = 'Saving…';
+        if (!validDay(a)) { msg.textContent = 'Pick a day.'; return false; }
+        msg.textContent = 'Saving…';
         const rr = await api('/api/v2/calendar/energy/rest', { method: 'POST', body: { start: a, end: z, title: f.title.value.trim() } }).catch(() => null);
         const d = rr ? await rr.json().catch(() => ({})) : {};
-        save.disabled = false;
-        if (!rr || !rr.ok || d.error) { msg.textContent = d.message || 'That did not save just now.'; return; }
+        if (!rr || !rr.ok || d.error) { msg.textContent = d.message || 'That did not save just now.'; return false; }
         close(); day = a; selected = day;
         changed(`Kept free: ${a === z ? a : `${a} to ${z}`}. It is in your calendar, striped.`);
-        return;
+        return true;
       }
-      if (!f.title.value.trim()) { msg.textContent = y ? y.empty : 'Give it a title.'; return; }
-      if (!validDay(f.date.value)) { msg.textContent = 'Pick a day.'; return; }
+      if (!f.title.value.trim()) { msg.textContent = y ? y.empty : 'Give it a title.'; return false; }
+      if (!validDay(f.date.value)) { msg.textContent = 'Pick a day.'; return false; }
       let payload;
       if (b) {
         payload = { title: f.title.value.trim(), start: f.noYear.checked ? f.date.value.slice(5) : f.date.value };
@@ -1292,23 +1290,31 @@ export async function calendarView(root, rest, state) {
         }
       }
       if (e) { payload.id = e.id; if (f.calendar.value !== e.calendar) payload.calendar = f.calendar.value; } else payload.calendar = f.calendar.value;
-      save.disabled = true; msg.textContent = e ? 'Saving…' : 'Adding…';
+      msg.textContent = e ? 'Saving…' : 'Adding…';
       const r = await send(e ? 'update' : 'add', payload);
-      save.disabled = false;
-      if (!r.ok) { msg.textContent = r.message; return; }
+      if (!r.ok) { msg.textContent = r.message; return false; }
       close();
       if (!b) { day = f.date.value; selected = day; }
       const rep = r.d && ((r.d.added || r.d.updated || {}).repeats);
       const heads = (rep ? ` It repeats ${rep}.` : '') + (r.d && r.d.energy_warning ? ` Heads up: ${r.d.energy_warning}.` : '');
       changed((b ? `${y.said(payload.title)} is in ${ownerOf(f.calendar.value)}.`
         : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`) + heads);
-    } },
-    kinds, restSaid, titleLabel,
-    h('div', { class: 'cal-form-row cal-cal-row' }, f.calendar, allDayRow),
-    dayLabel, noYearRow,
-    whenLine, where, repeats, alerts, part ? part.el : null, notes,
-    part ? part.warn : null, msg, h('div', { class: 'row' }, save));
-    panel.append(form);
+      return true;
+    };
+    const kind0 = rest ? 'rest' : rem ? 'reminder' : 'event';
+    const fs = formSheet({ title: head0, save: e ? 'Save' : 'Add', cls: 'cal-panel cal-editor', opener: opener || addBtn,
+      body: h('div', { class: 'cal-form' }, kinds, restSaid, titleLabel,
+        h('div', { class: 'cal-form-row cal-cal-row' }, f.calendar, allDayRow),
+        dayLabel, noYearRow,
+        whenLine, where, repeats, alerts, part ? part.el : null, notes,
+        part ? part.warn : null, msg),
+      ready: e ? null : () => rest || !!f.title.value.trim(),
+      changed: () => (rest ? 'rest' : rem ? 'reminder' : 'event') !== kind0 || !!(part && part.touched()),
+      onSave: submit });
+    close = fs.close;
+    headEl = fs.panel.querySelector('.fs-head h2');
+    // Kind and energy buttons change no field: Save is looked at again after them.
+    fs.panel.addEventListener('click', () => setTimeout(fs.refresh, 0));
     focusIfKeyboard(f.title);
   }
 

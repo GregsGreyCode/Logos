@@ -40,7 +40,15 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   }
   const tap = (loc) => (touch ? loc.tap() : loc.click());
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
-  const close = async () => { await page.locator('.cal-panel .cal-x[aria-label="Close"]').last().click(); await page.waitForTimeout(200); };
+  // The form: its Cancel, and Discard when it asks (3 Dec: a form sheet); an event's own panel: its ✕.
+  const close = async () => {
+    if (await page.locator('.cal-editor .fs-cancel').count()) {
+      await page.locator('.cal-editor .fs-cancel').last().click(); await page.waitForTimeout(250);
+      if (await page.locator('.fs-discard').count()) { await page.locator('.fs-discard button[type=submit]').click(); await page.waitForTimeout(200); }
+      return;
+    }
+    await page.locator('.cal-panel .cal-x[aria-label="Close"]').last().click(); await page.waitForTimeout(200);
+  };
   // Today's card over the month (Greg, 2 Dec): its Add, and its events.
   const openToday = async () => { if (!(await page.locator('.cal-day-popup').count())) { await tap(page.locator('.cal-day.today .cal-num')); await page.waitForTimeout(350); } };
   const dayAdd = async () => { await openToday(); await tap(page.locator('.cal-day-popup .cal-card-add')); };
@@ -75,7 +83,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await tap(page.locator('.cal-alert-chip', { hasText: 'Custom' })); await page.waitForTimeout(100);
   ok(await page.inputValue('#cal-f-alert-n') === '5' && (await page.locator('.cal-alert-toggle').innerText()).includes('5 mins before'), `${n}: Custom starts at 5 minutes`);
   await page.fill('#cal-f-alert-n', '2'); await page.selectOption('#cal-f-alert-unit', '60'); await page.waitForTimeout(100);
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [aa, pa] = sent.at(-1) || [];
   ok(aa === 'add' && pa.alert === '120', `${n}: sent with an alert 2 hours before (${JSON.stringify(pa.alert)})`);
 
@@ -93,7 +101,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     && offered.includes('other'), `${n}: a reminder goes in your calendar, Household or Other, never Birthdays or Anniversaries (${offered})`);
   await page.fill('#cal-f-title', 'Call the school'); await page.fill('#cal-f-from', '09:00');
   await page.selectOption('#cal-f-cal', 'household');
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [ra, rp] = sent.at(-1) || [];
   ok(ra === 'add' && rp.reminder === 'true' && rp.start === `${today} 09:00` && !('end' in rp) && !('energy' in rp) && !('alert' in rp)
     && rp.calendar === 'household', `${n}: sent as a reminder at 09:00 in Household (${JSON.stringify(rp)})`);
@@ -113,7 +121,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.fill('#cal-f-title', 'Weekend away');
   await page.fill('#cal-f-from', '14:00'); await page.fill('#cal-f-to', '18:00');
   await page.fill('#cal-f-enddate', next(today, 2));
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [a1, p1] = sent.at(-1) || [];
   ok(a1 === 'add' && p1.start === `${today} 14:00` && p1.end === `${next(today, 2)} 18:00`, `${n}: it is sent from ${today} 14:00 to two days later at 18:00 (${JSON.stringify(p1)})`);
 
@@ -124,7 +132,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.locator('#cal-f-allday').uncheck(); await page.waitForTimeout(100);
   ok(await page.isVisible('#cal-f-from') && (await page.inputValue('#cal-f-enddate')) === today, `${n}: times show, ending the same day`);
   await page.fill('#cal-f-from', '10:00'); await page.fill('#cal-f-to', '11:30');
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [a2, p2] = sent.at(-1) || [];
   ok(a2 === 'update' && p2.id === 'personal/trip.ics' && p2.start === `${today} 10:00` && p2.end === `${today} 11:30`, `${n}: sent as timed (${JSON.stringify(p2)})`);
 
@@ -138,13 +146,13 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(/^Every week on (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$/.test(weekly), `${n}: repeat offers "${weekly}"`);
   await page.selectOption('#cal-f-repeat', 'yearly'); await page.waitForTimeout(100);
   ok(!(await page.isVisible('.cal-repeat-note')), `${n}: a new one says nothing of changing it on a phone`);
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [ar1, pr1] = sent.at(-1) || [];
   ok(ar1 === 'add' && pr1.calendar === 'other' && pr1.repeat === 'yearly', `${n}: sent every year, in Other (${JSON.stringify(pr1)})`);
   await dayEvent('Trip day'); await page.waitForTimeout(300);
   await page.locator('.cal-panel:not(.cal-day-popup) button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
   await page.selectOption('#cal-f-repeat', 'monthly');
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [ar2, pr2] = sent.at(-1) || [];
   ok(ar2 === 'update' && pr2.id === 'personal/trip.ics' && pr2.repeat === 'monthly', `${n}: a one-off event changed to every month (${JSON.stringify(pr2)})`);
 
@@ -158,13 +166,13 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(await page.inputValue('#cal-f-repeat') === 'yearly' && await page.isVisible('.cal-repeat-note'),
     `${n}: its form says Every year, and that a change is made to every one`);
   await page.fill('#cal-f-enddate', today); await page.waitForTimeout(100);
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [an, pn] = sent.at(-1) || [];
   ok(an === 'update' && pn.id === 'other/open-day.ics' && pn.occurrence === today && !('repeat' in pn) && pn.start === today && pn.end === today,
     `${n}: sent for the series, from the one opened, its rule kept (${JSON.stringify(pn)})`);
   await dayEvent("Allotment open day"); await page.waitForTimeout(300);
   await page.locator('.cal-panel:not(.cal-day-popup)').last().locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
-  await page.selectOption('#cal-f-repeat', ''); await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.selectOption('#cal-f-repeat', ''); await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   ok((sent.at(-1) || [])[1].repeat === 'none', `${n}: Don't repeat stops the series`);
   await dayEvent("Allotment open day"); await page.waitForTimeout(300);
   await page.locator('.cal-panel:not(.cal-day-popup)').last().locator('button', { hasText: /^Cancel event$/ }).click(); await page.waitForTimeout(300);
@@ -180,7 +188,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     && !(await page.isVisible('#cal-f-where')) && await page.isVisible('#cal-f-noyear') && !(await page.isVisible('#cal-f-repeat')),
     `${n}: Birthdays asks whose, the date and whether the year is known (no Repeats: every year already)`);
   await page.fill('#cal-f-title', 'Sam'); await page.fill('#cal-f-date', '2026-06-03'); await page.locator('#cal-f-noyear').check();
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [a3, p3] = sent.at(-1) || [];
   ok(a3 === 'add' && p3.calendar === 'birthdays' && p3.title === 'Sam' && p3.start === '06-03', `${n}: sent as a birthday without a year (${JSON.stringify(p3)})`);
 
@@ -197,7 +205,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok((await page.inputValue('#cal-f-title')) === 'Jo' && (await page.inputValue('#cal-f-date')) === `1990-${today.slice(5)}` && await page.isDisabled('#cal-f-cal')
     && !(await page.isChecked('#cal-f-noyear')), `${n}: its form has the name, the date of birth and Birthdays only`);
   await page.fill('#cal-f-title', 'Jo M');
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [a4, p4] = sent.at(-1) || [];
   ok(a4 === 'update' && p4.id === 'birthdays/jo.ics' && p4.title === 'Jo M' && p4.start === `1990-${today.slice(5)}` && !p4.calendar, `${n}: changed as a birthday (${JSON.stringify(p4)})`);
   await dayEvent("Jo's birthday"); await page.waitForTimeout(300);
@@ -226,7 +234,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok((await page.locator('label[for=cal-f-noyear]').innerText()).includes('Year not known') && !(await page.isVisible('#cal-f-where')),
     `${n}: adding one asks what, the date and whether the year is known`);
   await page.fill('#cal-f-title', 'Our wedding'); await page.fill('#cal-f-date', '2019-07-06');
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   const [a5, p5] = sent.at(-1) || [];
   ok(a5 === 'add' && p5.calendar === 'anniversaries' && p5.title === 'Our wedding' && p5.start === '2019-07-06', `${n}: sent to Anniversaries (${JSON.stringify(p5)})`);
   ok(/“Our wedding” is in Anniversaries/.test(await page.locator('.cal-note').innerText()), `${n}: and said so`);

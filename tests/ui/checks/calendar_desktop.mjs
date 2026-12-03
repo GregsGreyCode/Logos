@@ -114,10 +114,12 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month') && await page.locator('.cal-month').isVisible(), `${w}: and stays on the month`);
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
   ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other']), `${w}: only the calendars you can change (${opts})`);
-  // ✕ in the corner, Escape closes, the focus goes back to the "+"
-  const [xb, panel, ttl] = [await box(page, '.cal-panel .cal-x'), await box(page, '.cal-panel'), await box(page, '.cal-panel-title h2')];
-  ok(xb && panel.x + panel.width - (xb.x + xb.width) < 24 && xb.y - panel.y < 30 && Math.abs((xb.y + xb.height / 2) - (ttl.y + ttl.height / 2)) < 8, `${w}: the form's ✕ in its top-right corner, in line with the title`);
-  ok(await page.locator('.cal-panel button', { hasText: /^Close$/ }).count() === 0 && (await page.locator('.cal-panel .cal-x').getAttribute('aria-label')) === 'Close', `${w}: one close, ✕ labelled Close`);
+  // A form sheet (3 Dec): Cancel and Add at its bottom right, Add greyed until it has a title; Escape closes, the focus
+  // goes back to the "+"
+  const [sb, cnb, panel] = [await box(page, '.cal-editor .fs-save'), await box(page, '.cal-editor .fs-cancel'), await box(page, '.cal-editor')];
+  ok(sb && cnb && panel.x + panel.width - (sb.x + sb.width) < 30 && panel.y + panel.height - (sb.y + sb.height) < 30 && cnb.x + cnb.width <= sb.x
+    && Math.abs(cnb.y - sb.y) < 4, `${w}: the form's Cancel and Add at its bottom right`);
+  ok((await page.locator('.cal-editor .fs-save').innerText()) === 'Add' && await page.locator('.cal-editor .fs-save').isDisabled(), `${w}: Add greyed until it has a title`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   ok(await page.locator('.cal-panel').count() === 0 && await page.evaluate(() => document.activeElement.classList.contains('cal-day-add')), `${w}: Escape closes it, back on the "+"`);
   // Keyboard: Enter on a day opens it; Tab from a day reaches its "+", which shows.

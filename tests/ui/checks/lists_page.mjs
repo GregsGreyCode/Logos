@@ -76,9 +76,9 @@ for (const phone of [true, false]) {
   await tap(card('Video games').getByRole('checkbox', { name: 'Put back Tetris' })); await page.waitForTimeout(800);
   ok(await eventually(async () => (await texts('Video games')).includes('Tetris')), `${n}: a ticked item can be put back`);
   await tap(card('Video games').locator('.list-text', { hasText: 'Celeste' })); await page.waitForTimeout(300);
-  const edit = card('Video games').locator('.list-edit input');
-  ok(await edit.count() === 1, `${n}: tapping an item edits it in place`);
-  await edit.fill('Celeste B-sides'); await card('Video games').locator('.list-edit button[type="submit"]').click(); await page.waitForTimeout(800);
+  const edit = page.locator('.form-sheet.list-edit-sheet input');
+  ok(await edit.count() === 1 && await page.locator('.list-edit-sheet .fs-save').isDisabled(), `${n}: tapping an item edits it in a form sheet, Save greyed until changed`);
+  await edit.fill('Celeste B-sides'); await page.locator('.list-edit-sheet .fs-save').click(); await page.waitForTimeout(800);
   ok(await eventually(async () => (await texts('Video games')).includes('Celeste B-sides')), `${n}: the new words are saved`);
   await tap(card('Shopping list').getByRole('button', { name: 'Remove Oat milk' })); await page.waitForTimeout(800);
   ok(await eventually(async () => !(await texts('Shopping list')).includes('Oat milk')), `${n}: an item is removed`);

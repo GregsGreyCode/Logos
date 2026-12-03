@@ -9,7 +9,7 @@
 // The items (Béré, 1 Dec: "drag or otherwise change the order of items in any list"): each item still to do has a grip
 // at its left, dragged up or down with a finger or a mouse, or moved a place with the arrow keys; the new place is kept
 // in the list itself (the house service's move_item, so the Home Assistant app and the agents see the same order).
-import { h, api, getJSON, loading, emptyState, ask, dialog, none, reveal, focusIfKeyboard, icon, ICONS } from './util.js';
+import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, none, reveal, focusIfKeyboard, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
 
 const PATH = '/api/v2/lists';
@@ -18,7 +18,7 @@ const ROW = 4, GAP = 20;                                  // the board's rows (p
 const CONTROLS = 'button, a, input, select, textarea, label, summary, form, .list-items, .list-done';
 
 export async function listsView(root, rest, state) {
-  let alive = true, data = null, editing = null, shown = false;      // editing: `${kind}/${list}/${item}`
+  let alive = true, data = null, shown = false;
   const wide = matchMedia('(min-width: 820px)');                     // the board, from an unfolded foldable up
   const msg = h('p', { class: 'when lists-msg', role: 'status' });
   const newBtn = h('button', { type: 'button', class: 'btn quiet small lists-new', onclick: () => newList() }, icon(ICONS.plus), 'New list');
@@ -41,7 +41,6 @@ export async function listsView(root, rest, state) {
       await load();
       return null;
     }
-    editing = null;
     await load();
     msg.textContent = out.note || done;
     return out;
@@ -252,21 +251,19 @@ export async function listsView(root, rest, state) {
     window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
 
-  function itemRow(l, i, movable = false) {
-    const key = `${kindOf(l)}/${l.name}/${i.text}`;
-    if (editing === key) {
-      const input = h('input', { type: 'text', value: i.text, maxlength: 200, 'aria-label': 'Item', autocomplete: 'off' });
-      const f = h('form', { class: 'list-edit', onsubmit: async (e) => {
-        e.preventDefault();
+  // An item's words, in a form sheet (util.js; Greg, 3 Dec: Cancel and Save always in view, Save greyed until changed).
+  function editItem(l, i) {
+    const input = h('input', { type: 'text', id: 'list-edit-text', value: i.text, maxlength: 200, autocomplete: 'off' });
+    formSheet({ title: 'Edit item', cls: 'list-edit-sheet', focus: input,
+      body: h('div', { class: 'st-form' }, h('label', { for: 'list-edit-text', class: 'field-label' }, `On ${l.name}`), input),
+      onSave: async () => {
         const t = input.value.trim();
-        if (!t || t === i.text) { editing = null; draw(); return; }
-        await change('change', { ...base(l), item: i.text, new_title: t });
-      } }, input,
-      h('button', { type: 'submit', class: 'btn small' }, 'Save'),
-      h('button', { type: 'button', class: 'btn small quiet', onclick: () => { editing = null; draw(); } }, 'Cancel'));
-      setTimeout(() => input.focus(), 0);
-      return h('li', { class: 'list-item editing', 'data-text': i.done ? null : i.text }, f);
-    }
+        if (!t) { input.focus(); return 'Write something first.'; }
+        return (await change('change', { ...base(l), item: i.text, new_title: t })) ? true : msg.textContent;
+      } });
+  }
+
+  function itemRow(l, i, movable = false) {
     const box = h('button', { type: 'button', class: 'list-box', role: 'checkbox', 'aria-checked': String(!!i.done),
       'aria-label': i.done ? `Put back ${i.text}` : `Tick off ${i.text}` }, i.done ? icon(ICONS.check) : null);
     const grip = movable ? h('button', { type: 'button', class: 'item-handle', 'aria-label': `Move ${i.text}`,
@@ -274,7 +271,7 @@ export async function listsView(root, rest, state) {
       : h('span', { class: 'item-handle-space', 'aria-hidden': 'true' });   // the same place: alone on its list, or ticked
     // (Greg, 2 Dec: every row's box and text start at the same place, with a grip or without)
     const row = h('li', { class: `list-item${i.done ? ' done' : ''}`, 'data-text': i.done ? null : i.text }, grip, box,
-      h('button', { type: 'button', class: 'list-text', title: 'Edit', onclick: () => { editing = key; msg.textContent = ''; draw(); } },
+      h('button', { type: 'button', class: 'list-text', title: 'Edit', onclick: () => { msg.textContent = ''; editItem(l, i); } },
         h('span', {}, i.text),
         i.due || i.details ? h('span', { class: 'when block' }, [i.due && `Due ${i.due}`, i.details].filter(Boolean).join(' · ')) : null),
       h('button', { type: 'button', class: 'icon-btn list-remove', 'aria-label': `Remove ${i.text}`, title: 'Remove',

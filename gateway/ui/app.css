@@ -2721,8 +2721,8 @@ html.dialog-open { overflow: hidden; }
 .w-skeleton { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; }
 .w-skeleton span { display: block; height: 12px; border-radius: 6px; background: var(--chip); }
 .w-skeleton span:nth-child(1) { width: 60%; } .w-skeleton span:nth-child(2) { width: 90%; } .w-skeleton span:nth-child(3) { width: 75%; }
-.w-setup { max-width: 520px; max-height: 90dvh; overflow-y: auto; }
-.w-setup h2 { margin: 0 0 4px; font: 600 var(--t-lg) var(--font-display); }
+.w-setup { max-width: 520px; }
+.w-setup h2 { margin: 0; font: 600 var(--t-lg) var(--font-display); }
 .w-field { display: flex; flex-direction: column; gap: 6px; }
 .w-field p { margin: 0; }
 .w-setup textarea, .w-setup input[type="text"], .w-setup input[type="url"], .w-setup input[type="password"] {
@@ -3300,6 +3300,33 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .pick-body { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; margin: 0 -4px; padding: 0 4px; overscroll-behavior: contain; }
 .pick-group { display: flex; flex-direction: column; gap: 8px; }
 @media (min-width: 871px) and (min-height: 501px) { .pick-panel { max-width: 560px; } }
+/* A form in a pop-up (util.js formSheet; Greg, 3 Dec: Save always in view). A phone: Cancel · title · Save across the
+   top, the fields scrolling under them; with the keyboard up the layer ends where the keyboard starts (dialog()). A
+   desktop: the title on top, Cancel and Save at the bottom right. */
+.ask-layer { inset: var(--vv-top, 0px) 0 var(--kb, 0px); }
+.ask-layer.kb-open .ask-panel { max-height: calc(100% - 8px); padding-bottom: 12px; }
+.form-sheet { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas: "grip grip grip" "cancel title save" "body body body"; gap: 12px 8px; }
+.ask-panel.form-sheet { overflow: hidden; max-height: min(86vh, 760px, calc(100% - 8px)); }
+.form-sheet > .dialog-grip { grid-area: grip; }
+.fs-head, .fs-actions { display: contents; }
+.fs-head h2 { grid-area: title; align-self: center; text-align: center; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-sheet .fs-cancel { grid-area: cancel; min-height: 40px; padding: 0 14px; }
+.form-sheet .fs-save { grid-area: save; min-height: 40px; padding: 0 18px; }
+.form-sheet .fs-save:disabled { opacity: .45; }
+.fs-body { grid-area: body; min-height: 0; }
+.fs-body > .settings-form, .fs-body > .st-form { margin: 0; }
+.fs-msg:empty { display: none; }
+/* The same rule for the Brain's page editor (a page, not a pop-up): on a phone its Cancel and Save stay at the top. */
+@media (max-width: 599px) {
+  .doc-head.editing { position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top)); z-index: 6; background: var(--ground); padding: 8px 0; }
+  .doc-head.editing .doc-actions { margin-left: auto; display: flex; gap: 8px; }
+}
+@media (min-width: 871px) and (min-height: 501px) {
+  .form-sheet { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "title title title" "body body body" ". cancel save"; gap: 14px 8px; }
+  .fs-head h2 { text-align: left; font-size: 18px; white-space: normal; }
+}
 
 /* Sites the agents may reach. */
 .sites-tools { display: flex; gap: 10px; align-items: center; }
@@ -3491,11 +3518,10 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-remove { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
 .list-remove:hover:not(:disabled) { color: var(--bad); }
 .list-remove .icon { width: 18px; height: 18px; }
-.list-edit, .list-add { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
-.list-edit input, .list-add input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--line);
+.list-add { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
+.list-add input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--line);
   border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
-.list-edit .btn.small, .list-add .btn.small { margin-left: 0; flex: none; }
-.list-item.editing { padding: 6px 0; }
+.list-add .btn.small { margin-left: 0; flex: none; }
 /* The grip that moves an item still to do (Béré, 1 Dec): dragged with a finger or a mouse, or the arrow keys. */
 .item-handle { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 36px; margin: 0 -6px 0 -6px;
   padding: 0; border: 0; border-radius: var(--r-ctl); background: none; color: var(--muted); font-size: 16px; line-height: 1;

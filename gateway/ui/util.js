@@ -326,18 +326,34 @@ window.addEventListener('hashchange', () => {
 });
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const stillMotion = () => document.documentElement.dataset.anim === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-export function dialog({ label, form = false, cls = '', onsubmit = null, onClose = null, opener = document.activeElement }, ...children) {
+// `beforeClose` (a form with unsaved changes, formSheet below): asked before Escape, a tap outside, a swipe down or the
+// phone's Back closes it; it answers true (close) or false (stay), at once or as a promise. close() itself always closes.
+export function dialog({ label, form = false, cls = '', onsubmit = null, onClose = null, beforeClose = null, opener = document.activeElement }, ...children) {
   const grip = h('div', { class: 'dialog-grip', 'aria-hidden': 'true' });
   const panel = h(form ? 'form' : 'div', { class: `ask-panel${cls ? ` ${cls}` : ''}`, role: 'dialog', 'aria-modal': 'true',
     'aria-label': label, tabindex: '-1', onsubmit }, grip, ...children);
   const scrim = h('div', { class: 'ask-scrim' });
   const layer = h('div', { class: 'ask-layer' }, scrim, panel);
   const me = { layer, panel };
-  let closed = false, watcher = null;
+  let closed = false, watcher = null, asking = false;
+  // The on-screen keyboard (Greg, 3 Dec: a Save hidden behind it): a phone's browser shrinks only the visual viewport,
+  // so the layer is fitted to what is visible, and a sheet sits on top of the keyboard, its buttons in view.
+  const vv = window.visualViewport;
+  const fit = () => {
+    const v = window.visualViewport;
+    if (!v) return;
+    const top = Math.max(0, Math.round(v.offsetTop));
+    const kb = Math.max(0, Math.round(window.innerHeight - v.height - v.offsetTop));
+    layer.style.setProperty('--vv-top', `${kb > 0 ? top : 0}px`);
+    layer.style.setProperty('--kb', `${kb}px`);
+    layer.classList.toggle('kb-open', kb > 0);
+  };
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
   const close = () => {
     if (closed) return;
     closed = true;
     if (watcher) { const w = watcher; watcher = null; try { w.destroy(); } catch (e) { /* gone already */ } }
+    if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
     layer.remove();
     openDialogs.splice(openDialogs.indexOf(me), 1);
     document.removeEventListener('keydown', key, true);
@@ -347,11 +363,27 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
     if (onClose) onClose();
   };
   me.close = close;
+  // Closing by a gesture (Escape, outside, swipe, Back, Cancel): beforeClose may keep it open.
+  const watch = () => {
+    if (typeof window.CloseWatcher !== 'function' || watcher || closed) return;
+    try { watcher = new window.CloseWatcher(); watcher.onclose = () => { watcher = null; attempt(); }; } catch (e) { watcher = null; }
+  };
+  async function attempt() {
+    if (closed || asking) return;
+    if (beforeClose) {
+      asking = true;
+      let ok = false;
+      try { ok = await beforeClose(); } finally { asking = false; }
+      if (!ok) { panel.style.transform = ''; watch(); return; }
+    }
+    close();
+  }
+  me.attempt = attempt;
   const top = () => openDialogs[openDialogs.length - 1] === me;
   const stops = () => [...panel.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
   function key(e) {
     if (!top()) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); attempt(); return; }
     if (e.key !== 'Tab') return;
     const all = stops();
     if (!all.length) { e.preventDefault(); panel.focus(); return; }
@@ -360,7 +392,7 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
     else if (!e.shiftKey && (i === -1 || i === all.length - 1)) { e.preventDefault(); all[0].focus(); }
   }
   function keepIn(e) { if (top() && !panel.contains(e.target)) panel.focus({ preventScroll: true }); }
-  scrim.addEventListener('click', close);
+  scrim.addEventListener('click', () => attempt());
   // A swipe down closes the sheet: from its handle or title at any time, from the rest once whatever
   // scrolls inside it is at its top. A short pull springs back.
   let drag = null;
@@ -390,6 +422,7 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
     panel.classList.remove('dragging');
     const fast = dy > 30 && dy / Math.max(1, Date.now() - t) > 0.6;
     if (dy > Math.min(100, panel.offsetHeight / 3) || fast) {
+      if (beforeClose) { panel.style.transform = ''; attempt(); return; }     // asks first: the sheet springs back
       if (stillMotion()) { close(); return; }
       panel.style.transform = 'translateY(100%)';
       setTimeout(close, 180);
@@ -398,9 +431,7 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
   panel.addEventListener('touchend', release, { passive: true });
   panel.addEventListener('touchcancel', release, { passive: true });
   openDialogs.push(me);
-  if (typeof window.CloseWatcher === 'function') {
-    try { watcher = new window.CloseWatcher(); watcher.onclose = () => { watcher = null; close(); }; } catch (e) { watcher = null; }
-  }
+  watch();
   document.addEventListener('keydown', key, true);
   document.addEventListener('focusin', keepIn);
   // Where the page was (Greg, 3 Dec: a choice in Settings opened its sheet and the page jumped to the top): stopping
@@ -418,12 +449,12 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
 // Asking before something that cannot be undone, or for a password, in Logos's own sheet (Greg, 22 Nov:
 // not the browser's grey boxes, whose password prompt showed what was typed). Resolves to true (or the
 // password typed) when confirmed, null when cancelled.
-export function ask({ title, text = '', yes = 'OK', danger = false, password = '' }) {
+export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = false, password = '', cls = '' }) {
   return new Promise((done) => {
     const pw = password ? h('input', { type: 'password', id: 'ask-pw', autocomplete: 'current-password' }) : null;
     const msg = h('p', { class: 'when', role: 'status' });
     let answer = null;
-    const d = dialog({ label: title, form: true, onClose: () => done(answer), onsubmit: (e) => {
+    const d = dialog({ label: title, form: true, cls, onClose: () => done(answer), onsubmit: (e) => {
       e.preventDefault();
       if (pw && !pw.value) { msg.textContent = 'Enter the password to go on.'; return; }
       answer = pw ? pw.value : true;
@@ -432,7 +463,7 @@ export function ask({ title, text = '', yes = 'OK', danger = false, password = '
     h('h2', {}, title), text ? h('p', {}, text) : null,
     pw ? h('label', { for: 'ask-pw', class: 'field-label' }, password) : null, pw ? revealable(pw) : null, msg,
     h('div', { class: 'row' }, h('button', { type: 'submit', class: `btn${danger ? ' danger' : ''}` }, yes),
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => d.close() }, 'Cancel')));
+      h('button', { type: 'button', class: 'btn quiet ask-no', onclick: () => d.close() }, no)));
     if (pw) focusIfKeyboard(pw);
   });
 }
@@ -577,4 +608,65 @@ export function sheet({ title, body, onClose = null }) {
       h('button', { type: 'button', class: 'icon-btn pick-close', 'aria-label': 'Close', onclick: () => d.close() }, '✕')),
     h('div', { class: 'pick-body' }, ...[body].flat()));
   return d.close;
+}
+
+// Before typed changes are lost (a form sheet closed, an editor cancelled): true to drop them.
+export async function discardChanges() {
+  return !!(await ask({ title: 'Discard changes?', text: 'What you changed here is not saved.', yes: 'Discard', no: 'Keep editing', danger: true, cls: 'fs-discard' }));
+}
+
+// A form in a pop-up: a name, a password, a word, an event (Greg, 3 Dec: "users need to be able to see that there is
+// a save button. most users on mobile will need to be aware of that."). One shape everywhere:
+//   - a phone: Cancel · the title · Save across the top of the sheet, so Save is in view without scrolling and, with the
+//     on-screen keyboard up, the sheet sits on top of the keyboard (dialog() fits it to what is visible);
+//   - a desktop: the title on top, Cancel and Save at the bottom right;
+//   - Save is the primary button, greyed until something changed; Enter in a field saves;
+//   - closing with typed changes not saved (Cancel, Escape, a tap outside, a swipe down, Back) asks "Discard changes?"
+//     (Keep editing / Discard).
+// `body`: the fields (and anything else under them, such as a Remove row). `onSave({ msg, close })`: true closes the
+// sheet; a string stays open and shows it; anything else stays open. `changed()`: more to count as a change than the
+// fields' values (a colour picked with buttons). `fresh`: a new thing (Add): Save is on as soon as it may be sent, so
+// `ready()` says when. Returns { close, panel, msg, save, refresh, reset } (close() closes without asking).
+export function formSheet({ title, body, save = 'Save', cancel = 'Cancel', onSave, onClose = null, changed = null, opener = document.activeElement,
+  ready = null, cls = '', danger = false, focus = null, label = null }) {
+  const msg = h('p', { class: 'when fs-msg', role: 'status' });
+  const saveBtn = h('button', { type: 'submit', class: `btn fs-save${danger ? ' danger' : ''}`, disabled: '' }, save);
+  const cancelBtn = h('button', { type: 'button', class: 'btn quiet fs-cancel' }, cancel);
+  const bodyEl = h('div', { class: 'pick-body fs-body' }, ...[body].flat().filter((x) => x != null && x !== false), msg);
+  const fields = () => [...bodyEl.querySelectorAll('input, textarea, select')]
+    .filter((el) => !['hidden', 'file', 'button', 'submit'].includes(el.type) && !el.closest('[data-fs-ignore]'));
+  const snap = () => JSON.stringify(fields().map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+  let first = '', busy = false;
+  const isDirty = () => snap() !== first || !!(changed && changed());
+  const refresh = () => {
+    const may = ready ? ready() : isDirty();
+    saveBtn.disabled = busy || !may;
+    saveBtn.setAttribute('aria-disabled', String(saveBtn.disabled));
+  };
+  const d = dialog({ label: label || title, form: true, cls: `pick-panel form-sheet${cls ? ` ${cls}` : ''}`, onClose, opener,
+    beforeClose: async () => {
+      if (busy || !isDirty()) return true;
+      return discardChanges();
+    },
+    onsubmit: async (e) => {
+      e.preventDefault();
+      if (busy || saveBtn.disabled) return;
+      busy = true; refresh();
+      saveBtn.setAttribute('aria-busy', 'true');
+      let out = null;
+      try { out = await onSave({ msg, close: d.close }); } catch (err) { out = 'That did not save just now.'; }
+      busy = false;
+      saveBtn.removeAttribute('aria-busy');
+      if (out === true) { d.close(); return; }
+      if (typeof out === 'string') msg.textContent = out;
+      refresh();
+    } },
+  h('div', { class: 'fs-head' }, h('h2', {}, title)), bodyEl, h('div', { class: 'fs-actions' }, cancelBtn, saveBtn));
+  cancelBtn.addEventListener('click', () => d.attempt());
+  d.panel.addEventListener('input', refresh);
+  d.panel.addEventListener('change', refresh);
+  first = snap();
+  refresh();
+  if (focus) setTimeout(() => { if (focus.isConnected) focus.focus(); }, 0);
+  return { close: d.close, panel: d.panel, msg, save: saveBtn, refresh, reset: () => { first = snap(); refresh(); } };
 }

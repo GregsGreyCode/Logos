@@ -47,7 +47,7 @@ for (const phone of [true, false]) {
   const removable = async (w) => {
     await tap(page.locator(`.hw-row[data-word="${w}"] .st-open`)); await page.waitForTimeout(250);
     const has = await page.locator('.pick-panel button', { hasText: 'Remove' }).count();
-    await tap(page.locator('.pick-panel .pick-close')); await page.waitForTimeout(250);
+    await tap(page.locator('.form-sheet .fs-cancel')); await page.waitForTimeout(250);
     return has;
   };
   ok(await removable('Sam') === 0 && await removable('Zoé') === 1, `${n}: Remove only on words added by hand`);
@@ -59,7 +59,8 @@ for (const phone of [true, false]) {
   // Add a word.
   await tap(page.locator('.hw-add')); await page.waitForTimeout(200);
   const add = page.locator('form[aria-label="Add a word"]');
-  ok(await add.isVisible() && await page.locator('.pick-panel form[aria-label="Add a word"]').count() === 1, `${n}: Add a word opens a form in a sheet`);
+  ok(await add.isVisible() && await page.locator('form.pick-panel.form-sheet[aria-label="Add a word"]').count() === 1, `${n}: Add a word opens a form in a sheet`);
+  ok(await add.locator('.fs-save').isDisabled(), `${n}: Save is greyed until something is typed`);
   await add.locator('input').nth(0).fill('Anaïs');
   await add.locator('input').nth(1).fill('Annie Ice,  Anise ,');
   await page.screenshot({ path: `${OUT}/household-words-add-${n}.png`, fullPage: phone });
@@ -83,7 +84,9 @@ for (const phone of [true, false]) {
   const before = puts.length;
   await tap(page.locator('form[aria-label="Add a word"] button[type="submit"]')); await page.waitForTimeout(300);
   ok(puts.length === before && /on the list already/.test(await page.locator('[role="status"].when').last().textContent()), `${n}: a word on the list already is not added twice`);
-  await tap(page.locator('form[aria-label="Add a word"] button', { hasText: 'Cancel' })); await page.waitForTimeout(200);
+  await tap(page.locator('form[aria-label="Add a word"] button', { hasText: 'Cancel' })); await page.waitForTimeout(250);
+  ok(await page.locator('.fs-discard').count() === 1, `${n}: Cancel with a word typed asks first`);
+  await tap(page.locator('.fs-discard button', { hasText: 'Discard' })); await page.waitForTimeout(250);
 
   // Remove.
   await tap(zoe.locator('.st-open')); await page.waitForTimeout(250);

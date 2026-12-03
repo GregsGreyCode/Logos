@@ -162,7 +162,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   ok(!(await page.isVisible('.en-form')), `${n}: Other: no "What kind of plan?" (Greg, 2 Dec: it never counts)`);
   await page.selectOption('#cal-f-cal', 'household'); await page.waitForTimeout(300);
   ok(await page.locator('.en-who').count() === 0, `${n}: no "who goes": Household is everyone in it (Greg, 2 Dec)`);
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(600);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(600);
   const [a1, p1] = state.sent.at(-1) || [];
   ok(a1 === 'add' && p1.energy === 'big' && !('who' in p1), `${n}: saved as a big day, no "who" (${JSON.stringify(p1)})`);
   ok(/Heads up: 4 this week, your budget is 3/.test(await page.locator('.cal-note').innerText()), `${n}: the warning is said after saving too`);
@@ -180,7 +180,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
     && await page.isVisible('#cal-f-enddate'), `${n}: Keep free: its first and last day only`);
   const d0 = await page.inputValue('#cal-f-date');
   await page.fill('#cal-f-enddate', iso(add(new Date(d0 + 'T12:00'), 1)));
-  await page.locator('.cal-form button[type=submit]').click(); await page.waitForTimeout(500);
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(500);
   ok(rests.length === 1 && rests[0].start === d0 && rests[0].end > d0, `${n}: sent as days kept free (${JSON.stringify(rests[0])})`);
   ok(/Kept free/.test(await page.locator('.cal-note').innerText()), `${n}: and said`);
 

@@ -17,8 +17,9 @@ await page.getByRole('button', { name: 'Outlook.com / Hotmail' }).tap(); await p
 await page.getByRole('button', { name: 'Get a sign-in code' }).tap(); await page.waitForTimeout(500);
 ok((await page.locator('[role=status]').allInnerTexts()).join(' ').includes('Directory (tenant) ID'), 'the error says what to check');
 await page.getByRole('button', { name: 'Change the Logos app' }).tap(); await page.waitForTimeout(300);
-ok(await page.locator('#mail-app').count() === 1, 'and the manager can put in the right ID');
-await page.fill('#mail-app', '9188040d-6c67-4c5b-b112-36a304b66dad'); await page.getByRole('button', { name: 'Save' }).tap(); await page.waitForTimeout(400);
+await page.getByRole('button', { name: 'Paste the ID' }).tap(); await page.waitForTimeout(300);
+ok(await page.locator('.form-sheet #mail-app').count() === 1, 'and the manager can put in the right ID');
+await page.fill('#mail-app', '9188040d-6c67-4c5b-b112-36a304b66dad'); await page.locator('.form-sheet .fs-save').tap(); await page.waitForTimeout(400);
 ok((await page.locator('[role=status]').allInnerTexts()).join(' ').includes('tenant'), 'a wrong one is refused with the reason');
 await page.screenshot({ path: process.argv[2] + '/mail-wrongid.png' });
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);

@@ -4,7 +4,7 @@
 // An admin also sees the wake words: each phrase's strictness now, its bounds, and recent misses (levels only).
 // The same rows as every Settings page (Greg, 3 Dec): one line a recording, opening a sheet with Play, Correct,
 // Delete and Not me; Delete all last, in red; the week's numbers and each wake word's tuning behind ⓘ.
-import { h, api, getJSON, loading, ask, sheet } from './util.js';
+import { h, api, getJSON, loading, ask, sheet, formSheet } from './util.js';
 import { setRow, group, actionRow, openRow, button } from './setting.js';
 
 const BASE = '/api/v2/voice-learn';
@@ -94,23 +94,21 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
         if (audio.paused) { audio.play().catch(() => { note.textContent = 'Could not play it.'; }); b.textContent = '■ Stop'; } else { audio.pause(); audio.currentTime = 0; b.textContent = '▶ Play'; }
       } });
     audio.addEventListener('ended', () => { play.button.textContent = '▶ Play'; });
-    const editBox = h('div', { class: 'vl-edit-box' });
     const correct = actionRow({ title: c.said != null ? 'What you said' : 'Correct it', short: 'Helps it hear you right next time.', label: c.said != null ? 'Edit' : 'Correct',
       onClick: () => {
-        const input = h('input', { type: 'text', class: 'vl-said', value: c.said || c.heard, maxlength: '500', 'aria-label': 'What you actually said' });
-        const save = h('button', { type: 'submit', class: 'btn' }, 'Save');
-        editBox.replaceChildren(h('form', { class: 'row vl-edit st-form', onsubmit: async (e) => {
-          e.preventDefault();
-          save.disabled = true;
-          const r = await api(`${BASE}/clips/${c.id}`, { method: 'PATCH', body: { said: input.value } }).catch(() => null);
-          const got = r ? await r.json().catch(() => ({})) : {};
-          if (r && r.ok && got.clip) {
-            Object.assign(c, got.clip); shut(); draw();
+        // A form sheet on top of this one (util.js; Greg, 3 Dec): Cancel and Save always in view.
+        const input = h('input', { type: 'text', id: 'vl-said', class: 'vl-said', value: c.said || c.heard, maxlength: '500' });
+        formSheet({ title: 'What you actually said', cls: 'vl-edit', focus: input,
+          body: h('div', { class: 'st-form' }, h('label', { for: 'vl-said', class: 'field-label' }, 'What you actually said'), input,
+            h('p', { class: 'when' }, `It heard “${c.heard}”.`)),
+          onSave: async ({ close: done }) => {
+            const r = await api(`${BASE}/clips/${c.id}`, { method: 'PATCH', body: { said: input.value } }).catch(() => null);
+            const got = r ? await r.json().catch(() => ({})) : {};
+            if (!(r && r.ok && got.clip)) return 'That did not work.';
+            Object.assign(c, got.clip); done(); shut(); draw();
             msg.textContent = (got.added_words || []).length ? `Thanks. It will now hear ${got.added_words.join(', ')} right.` : 'Thanks: that helps it learn.';
-          } else { save.disabled = false; note.textContent = 'That did not work.'; }
-        } }, h('label', { class: 'when' }, 'What you actually said'), input,
-        h('div', { class: 'row' }, save, h('button', { type: 'button', class: 'btn quiet', onclick: () => editBox.replaceChildren() }, 'Cancel'))));
-        input.focus();
+            return true;
+          } });
       } });
     const del = (notMe) => actionRow({ title: notMe ? 'Not me' : 'Delete', danger: true,
       short: notMe ? 'Deleted, and your voice print becomes stricter.' : 'Only this recording.', label: notMe ? 'Not me' : 'Delete',
@@ -131,7 +129,7 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
     close = sheet({ title: when(c.at), onClose: () => { close = null; audio.pause(); },
       body: h('div', { class: 'st-details vl-clip-details' }, heard,
         h('p', { class: 'when' }, [tags, c.misheard ? (signals.length ? `likely misheard: ${signals.join(', ')}` : 'corrected') : ''].filter(Boolean).join(' · ')),
-        group('', { label: 'What to do with it' }, play, correct, del(false), del(true)), audio, editBox, note) });
+        group('', { label: 'What to do with it' }, play, correct, del(false), del(true)), audio, note) });
   }
 
   async function toggle(on) {

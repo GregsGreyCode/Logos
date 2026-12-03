@@ -4,7 +4,7 @@
 // household can add what speech-to-text writes for them, or another word.
 // One line a word (Greg, 3 Dec): the word and what it is written as; the line opens a sheet with all of it, Edit's
 // form and Remove. Add a word is a row with a small button, its form in a sheet too.
-import { h, api, getJSON, loading, emptyState, sheet } from './util.js';
+import { h, api, getJSON, loading, emptyState, formSheet } from './util.js';
 import { intro, group, actionRow, openRow, blocks, slot } from './setting.js';
 
 const PATH = '/api/v2/household-words';
@@ -37,51 +37,43 @@ export function householdWordsPage(body) {
     return true;
   }
 
-  // The form, in a sheet: a new word, or what speech-to-text writes for one already here.
-  function form(e, i, note) {
+  // The form, in a form sheet (util.js: Cancel and Save always in view): a new word, or what speech-to-text writes for one
+  // already here.
+  function open(e, i) {
     const isNew = i === 'new';
     const id = (k) => `hw-${k}-${isNew ? 'new' : i}`;
     const word = h('input', { id: id('word'), type: 'text', value: e.word || '', maxlength: 40, autocomplete: 'off', placeholder: 'As it is written', readonly: !!e.source || null });
     const heard = h('input', { id: id('heard'), type: 'text', value: (e.heard_as || []).join(', '), autocomplete: 'off', spellcheck: 'false', placeholder: 'What it writes instead, with commas' });
     const noteIn = h('input', { id: id('note'), type: 'text', value: e.note || '', maxlength: 120, autocomplete: 'off', placeholder: 'Optional: who or what it is' });
-    const say = (t) => { msg.textContent = t; note.textContent = t; };
-    const f = h('form', { class: 'settings-form hw-form st-form', 'aria-label': isNew ? 'Add a word' : `Edit ${e.word}`, onsubmit: async (ev) => {
-      ev.preventDefault();
-      const w = word.value.trim();
-      if (!w) { say('Write the word first.'); word.focus(); return; }
-      const entry = { word: w, heard_as: splitHeard(heard.value), note: noteIn.value.trim(), source: e.source };
-      const next = words.slice();
-      const clash = next.findIndex((x, j) => j !== i && x.word.toLowerCase() === w.toLowerCase());
-      if (clash >= 0 && isNew) { say(`${next[clash].word} is on the list already: edit it there.`); return; }
-      if (isNew) next.unshift(entry); else next[i] = entry;
-      if (!await save(next)) note.textContent = msg.textContent;
-    } },
-    h('label', { for: id('word'), class: 'field-label' }, 'Word'), word,
-    h('label', { for: id('heard'), class: 'field-label' }, 'Speech-to-text writes'), heard,
-    h('p', { class: 'when' }, 'Only what it gets wrong: a word you also mean (like “rose”) would be changed every time.'),
-    h('label', { for: id('note'), class: 'field-label' }, 'Note'), noteIn,
-    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Save'),
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => { msg.textContent = ''; if (close) close(); } }, 'Cancel')));
-    setTimeout(() => (isNew ? word : heard).focus(), 0);
-    return f;
-  }
-
-  function open(e, i) {
-    const isNew = i === 'new';
-    const note = h('p', { class: 'when', role: 'status' });
     const parts = [];
     if (!isNew) {
       const facts = [e.source && FROM[e.source], e.note].filter(Boolean).join(' · ');
       if (facts) parts.push(h('p', { class: 'when' }, facts));
     }
-    parts.push(form(e, i, note), note);
+    parts.push(h('div', { class: 'settings-form hw-form st-form' },
+      h('label', { for: id('word'), class: 'field-label' }, 'Word'), word,
+      h('label', { for: id('heard'), class: 'field-label' }, 'Speech-to-text writes'), heard,
+      h('p', { class: 'when' }, 'Only what it gets wrong: a word you also mean (like “rose”) would be changed every time.'),
+      h('label', { for: id('note'), class: 'field-label' }, 'Note'), noteIn));
     // A person's or an agent's own name stays; Edit can clear what was added to it.
     if (!isNew && !e.source) {
       parts.push(group('', { label: 'Remove' }, actionRow({ title: 'Remove this word', short: 'Speech-to-text no longer changes it.', label: 'Remove', danger: true,
         btnAttrs: { 'aria-label': `Remove ${e.word}` },
         onClick: async (ev) => { ev.target.disabled = true; if (!await save(words.filter((_, j) => j !== i), `${e.word} removed.`)) ev.target.disabled = false; } })));
     }
-    close = sheet({ title: isNew ? 'Add a word' : e.word, body: h('div', { class: 'st-details' }, ...parts), onClose: () => { close = null; } });
+    const fs = formSheet({ title: isNew ? 'Add a word' : e.word, label: isNew ? 'Add a word' : `Edit ${e.word}`, cls: 'hw-sheet', focus: isNew ? word : heard,
+      body: h('div', { class: 'st-details' }, ...parts), onClose: () => { close = null; },
+      onSave: async () => {
+        const w = word.value.trim();
+        if (!w) { word.focus(); return 'Write the word first.'; }
+        const entry = { word: w, heard_as: splitHeard(heard.value), note: noteIn.value.trim(), source: e.source };
+        const next = words.slice();
+        const clash = next.findIndex((x, j) => j !== i && x.word.toLowerCase() === w.toLowerCase());
+        if (clash >= 0 && isNew) return `${next[clash].word} is on the list already: edit it there.`;
+        if (isNew) next.unshift(entry); else next[i] = entry;
+        return (await save(next)) || msg.textContent;
+      } });
+    close = fs.close;
   }
 
   function line(e, i) {
