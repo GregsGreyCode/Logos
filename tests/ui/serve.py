@@ -501,6 +501,11 @@ class H(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             out = json.loads(json.dumps(FAKE['/api/v2/agents/greg/settings']))
             if 'soul' in body: out['soul'].update(text=body['soul'], custom=True)
-            return self.send(200, json.dumps({**out, 'pending': True, 'changed': sorted(body), 'warnings': []}).encode(), 'application/json')
+            if 'voice_echo' in body: out['chat']['voice_echo']['value'] = bool(body['voice_echo'])
+            if 'display_name' in body: out['chat']['display_name']['value'] = out['display_name'] = body['display_name'].strip()
+            if 'model' in body: out['model'].update(default=body['model']['default'], context_length=body['model']['context_length'])
+            # As the gateway: a new name is used at once (nothing to restart for); the rest waits for a restart.
+            pending = bool(set(body) - {'display_name', 'speaker_name', 'confirm'})
+            return self.send(200, json.dumps({**out, 'pending': pending, 'changed': sorted(body), 'warnings': []}).encode(), 'application/json')
         self.send(200, b'{"routines": {}}', 'application/json')
 http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[2])), H).serve_forever()

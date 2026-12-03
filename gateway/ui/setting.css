@@ -197,7 +197,6 @@ section:has(> .look-mode.single) { display: none; }
 .soul-editor[hidden] { display: none; }
 .soul-editor .soul-tools { align-items: center; }
 .soul-history-list .rows { display: flex; flex-direction: column; gap: 12px; }
-.apply-card .apply-status:empty { display: none; }
 /* energy page: Settings › Calendar is rows now; the older card styles in calendar.css (.en-rule, .en-q…) stand down */
 .en-page .st-list > .st-row.en-rule, .en-page .st-list > .st-row.en-q, .en-page .st-list > .st-row.en-rest-moved {
   display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px; margin: 0;

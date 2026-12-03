@@ -31,7 +31,7 @@ On the machine, outside the repo, so nothing personal reaches the public repo an
     settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, model
     soul.md            the agent's own soul, used instead of the file its definition names
     history/           the last 20 saved versions of soul.md (history.json: when, who, how long)
-    applied.json       what the running agent was made from (the page says "saved, not in use yet")
+    applied.json       what the running agent was made from (`pending`: the page's "Applies when it restarts" banner)
 ```
 
 The folder and files are readable by the Logos account only. `settings.yaml` can hold only the keys
@@ -51,17 +51,31 @@ another model for a while) writes `all.local.yaml`, so it wins over a model chos
 `soul_text` takes `soul.md` from that folder when there is one, else the `soul:` file of the
 definition, then adds the shared rules as before.
 
-## Applying: "Save and restart the agent"
+## Saving, and "Restart now"
 
-Nothing changes in a running agent until its sandbox is recreated. The button saves, asks, and then
-runs, in the background:
+Every change is saved the moment it is made, as on every other Settings page (3 Dec): a switch or a
+choice (model, context window) at once; typed words (the personality, the names) with the Save of
+their form sheet. The row says "Saved." for a moment; a refusal stays on the row, in red. There is no
+Save button at the bottom of the page any more.
+
+A new name is used at once (see "Agents renaming themselves"). Everything else only reaches the running
+agent when its sandbox is recreated: the server says so in `pending` (what is saved differs from what
+the running agent was made from, `applied.json`), returned by every GET and PUT. While it is true the
+page shows a banner at the top (on a phone it stays in view under the top bar as the page scrolls):
+
+    Saved. Applies when Greg's agent restarts.        [Restart now]
+
+A setting changed back to what the agent runs with makes `pending` false again, and the banner goes.
+**Restart now** asks, and then runs, in the background:
 
 ```
 scripts/logos-agent up <name> --no-model-load
 ```
 
-the same code path as by hand. It shows progress (waiting, recreating, back) and the command's
-output under "What it did".
+the same code path as by hand. The banner shows progress (waiting, recreating, back) and the
+command's output under "What it did"; while it runs nothing on the page can be changed (a PUT answers
+409). Once the agent is back the banner says so for a few seconds and goes; if it failed it stays, with
+the reason and **Try again**.
 
 - **Never mid-reply:** first it asks the agent whether it is in the middle of something (as the
   logo's "working" does; if the agent cannot be asked, any reply the model guard is writing counts)
@@ -142,8 +156,8 @@ changes.
 
 **A person renaming it here** goes through the same checks (`set_names`) and the same live update
 (`apply_live`): saving a new name or speaker name changes Matrix, the wake words and the rest straight
-away, without "Save and restart" (a restart is still needed for the other settings). If nothing else was
-waiting for a restart, the page does not say "not in use yet" for a name alone.
+away, without a restart (one is still needed for the other settings). If nothing else was waiting for a
+restart, a name alone brings no "Applies when it restarts" banner.
 
 An agent with no `owners` (nobody to confirm) has neither the tool nor the rule; `rename: false` in a
 definition takes them away too. The questions and answers are kept in `~/.config/logos/agent-renames.json`

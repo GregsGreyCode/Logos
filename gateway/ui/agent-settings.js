@@ -1,9 +1,9 @@
 // Agent settings (story E6): an agent's personality, model and chat settings, for the people it belongs
 // to (and whoever manages Logos). Reached from the agent's menu (Chat | Brain | Routines | Settings) and
 // from its Routines page: #/agents/<name>/settings. The choices are kept on this machine, outside the
-// public repo (gateway/agent_settings.py); "Save and restart" recreates the agent's sandbox from them,
-// the same as scripts/logos-agent up. See docs/agent-settings.md.
-import { h, api, getJSON, loading, when, ask, modelName, sheet } from './util.js';
+// public repo (gateway/agent_settings.py), each the moment it is made; "Restart now" in the banner at the top
+// recreates the agent's sandbox from them, the same as scripts/logos-agent up. See docs/agent-settings.md.
+import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet } from './util.js';
 import { agentBar } from './agents-void.js';
 import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks } from './setting.js';
 
@@ -40,8 +40,8 @@ function diffView(before, after) {
 }
 
 export async function agentSettingsView(root, name) {
-  let alive = true, ready = false, running = false;
-  let poll = null;
+  let alive = true, running = false;
+  let poll = null, hideDone = null;
   root.replaceChildren(h('div', { class: 'page agents-page' }, h('h1', {}, 'Agent settings'), loading('cards', 3)));
   let v, agents = [];
   try {
@@ -55,45 +55,77 @@ export async function agentSettingsView(root, name) {
   const agent = agents.find((a) => a.name === name) || { name, display_name: v.display_name };
   document.title = `${v.display_name}: settings · Logos`;
 
+  // Every change is kept the moment it is made, as on every other Settings page (Greg, 3 Dec): a switch or a choice at
+  // once, typed words with their sheet's Save. Each row says "Saved." for a moment. What only takes effect when the
+  // agent restarts (its personality, model, window, voice note text: the server says, `pending`) brings the banner at
+  // the top: "Saved. Applies when <agent> restarts · Restart now". A new name is used at once, so it brings none.
+  const timers = new Map();
+  function said(row, text = 'Saved.', bad = false) {
+    if (!row) return;
+    const box = row.querySelector(':scope > .st-main .st-text') || row.querySelector(':scope > .st-main') || row;
+    let el = box.querySelector(':scope > .st-saved');
+    if (!el) { el = h('span', { class: 'when st-saved', role: 'status', 'aria-live': 'polite' }); box.append(el); }
+    el.textContent = text;
+    el.classList.toggle('bad', bad);
+    clearTimeout(timers.get(row));
+    if (!bad) timers.set(row, setTimeout(() => { el.textContent = ''; }, 3000));
+  }
 
-  // The page (Greg, 3 Dec): one line at the top, then groups of rows as on every Settings page; the longer words behind
-  // ⓘ on a phone, in the side panel on a desktop (setting.js). What costs memory and the restart's minute stay in view.
+  // One change, kept: PUT, then the page's numbers from the answer. A model change that must be agreed to asks first.
+  // Returns true when kept; a refusal is said on the row.
+  async function put(body, row) {
+    if (running) { said(row, 'Not now: it is restarting. Change it again once it is back.', true); return false; }
+    said(row, 'Saving…');
+    let r = await api(`/api/v2/agents/${name}/settings`, { method: 'PUT', body }).catch(() => null);
+    let d = r ? await r.json().catch(() => ({})) : {};
+    if (r && r.status === 409 && d.error === 'confirm') {
+      const text = (d.warnings || []).map((w) => w.text).join('\n\n');
+      if (!await ask({ title: 'Change the model?', text, yes: 'Change it' })) { said(row, 'Not changed.', true); return false; }
+      r = await api(`/api/v2/agents/${name}/settings`, { method: 'PUT', body: { ...body, confirm: true } }).catch(() => null);
+      d = r ? await r.json().catch(() => ({})) : {};
+    }
+    if (!r || !r.ok) { said(row, d.message || 'Not saved: Logos did not answer.', true); return false; }
+    v = { ...v, ...d };
+    const warn = (d.warnings || []).filter((w) => !w.confirm).map((w) => w.text);
+    modelNote.textContent = warn.join(' ');
+    drawSoul();
+    said(row, v.pending ? `Saved. Used when ${v.display_name} restarts.` : 'Saved.');
+    banner();
+    return true;
+  }
+
   // ── Personality ───────────────────────────────────────────────────────────────────────────
-  const soul = h('textarea', { id: 'soul-text', class: 'soul-text', rows: '14', spellcheck: 'true', maxlength: String(v.soul.limit), 'aria-label': 'Personality and instructions' });
-  soul.value = v.soul.text;
-  const count = h('span', { class: 'when soul-count' });
-  const preview = h('div', { class: 'soul-preview', hidden: true });
-  const soulNote = h('p', { class: 'when', role: 'status' });
-  const recount = () => {
-    count.textContent = `${n(soul.value.length)} of ${n(v.soul.limit)} characters`;
-    count.classList.toggle('bad', soul.value.length > v.soul.limit);
-    if (!preview.hidden) preview.replaceChildren(diffView(v.soul.text, soul.value));
-    dirty();
-  };
-  soul.addEventListener('input', recount);
-  const showPreview = () => {
-    preview.hidden = !preview.hidden;
-    previewBtn.textContent = preview.hidden ? 'Preview changes' : 'Hide preview';
-    if (!preview.hidden) preview.replaceChildren(diffView(v.soul.text, soul.value));
-  };
-  const previewBtn = h('button', { type: 'button', class: 'btn quiet small', onclick: showPreview }, 'Preview changes');
-  const resetBtn = h('button', { type: 'button', class: 'btn quiet small danger-text', onclick: async () => {
-    if (!await ask({ title: 'Back to the default personality?', text: 'The one in use now is kept in the history, so you can restore it.', yes: 'Reset' })) return;
-    await save({ soul_reset: true }, soulNote, 'Back to the default.');
-  } }, 'Reset to default');
-  // The editor opens under its row with Edit: the text is long, and only wanted when it is changed.
-  const editor = h('div', { class: 'st-form soul-editor', hidden: true },
-    soul, h('div', { class: 'row soul-tools' }, count, previewBtn, resetBtn), preview, soulNote);
-  const editBtn = button('Edit', () => {
-    editor.hidden = !editor.hidden;
-    editBtn.textContent = editor.hidden ? 'Edit' : 'Close';
-    editBtn.setAttribute('aria-expanded', String(!editor.hidden));
-    if (!editor.hidden) soul.focus({ preventScroll: true });
-  }, { cls: 'soul-edit', attrs: { 'aria-expanded': 'false', 'aria-controls': 'soul-text' } });
-  const soulRow = setRow({ title: 'Personality', short: v.soul.custom ? 'Your own version' : 'The default', cls: 'soul-row', control: editBtn, after: editor,
+  // The text is long and only wanted when it is changed: Edit opens it in a form sheet (util.js), Save keeps it.
+  const soulRow = setRow({ title: 'Personality', short: v.soul.custom ? 'Your own version' : 'The default', cls: 'soul-row',
+    control: button('Edit', () => editSoul(), { cls: 'soul-edit', attrs: { 'aria-haspopup': 'dialog' } }),
     more: `How ${v.display_name} talks and what it should keep in mind. The rules every agent follows (its brain, honesty, the tools it has) are added by Logos and stay the same.` });
-  const soulShort = () => soulRow.querySelector('.st-short');
+  function editSoul() {
+    const soul = h('textarea', { id: 'soul-text', class: 'soul-text', rows: '14', spellcheck: 'true', maxlength: String(v.soul.limit), 'aria-label': 'Personality and instructions' });
+    soul.value = v.soul.text;
+    const count = h('span', { class: 'when soul-count' });
+    const preview = h('div', { class: 'soul-preview', hidden: true });
+    const recount = () => {
+      count.textContent = `${n(soul.value.length)} of ${n(v.soul.limit)} characters`;
+      count.classList.toggle('bad', soul.value.length > v.soul.limit);
+      if (!preview.hidden) preview.replaceChildren(diffView(v.soul.text, soul.value));
+    };
+    soul.addEventListener('input', recount);
+    const previewBtn = h('button', { type: 'button', class: 'btn quiet small', onclick: () => {
+      preview.hidden = !preview.hidden;
+      previewBtn.textContent = preview.hidden ? 'Preview changes' : 'Hide preview';
+      if (!preview.hidden) preview.replaceChildren(diffView(v.soul.text, soul.value));
+    } }, 'Preview changes');
+    recount();
+    formSheet({ title: 'Personality', cls: 'soul-sheet', focus: soul,
+      body: h('div', { class: 'st-form soul-editor' }, soul, h('div', { class: 'row soul-tools' }, count, previewBtn), preview),
+      onSave: async ({ msg }) => (await put({ soul: soul.value }, soulRow)) || (soulRow.querySelector('.st-saved') || msg).textContent });
+  }
   const historyRow = openRow({ title: 'Earlier versions', short: 'None yet', cls: 'soul-history', onOpen: () => openHistory() });
+  const resetRow = actionRow({ title: 'Back to the default', short: 'The one in use now is kept in Earlier versions.', label: 'Reset', cls: 'soul-reset',
+    onClick: async () => {
+      if (!await ask({ title: 'Back to the default personality?', text: 'The one in use now is kept in the history, so you can restore it.', yes: 'Reset' })) return;
+      await put({ soul_reset: true }, soulRow);
+    } });
 
   function versionsList(close) {
     const rows = v.soul.history || [];
@@ -106,15 +138,15 @@ export async function agentSettingsView(root, name) {
         h('span', { class: 'row-meta' }, [when(r.ts), r.by ? `by ${r.by}` : '', `${n(r.chars)} characters`].filter(Boolean).join(' · ')),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'btn quiet small', onclick: async (e) => {
-            if (!shown.hidden) { shown.hidden = true; e.target.textContent = 'Compare with the text above'; return; }
+            if (!shown.hidden) { shown.hidden = true; e.target.textContent = 'Compare with the one in use'; return; }
             const d = await getJSON(`/api/v2/agents/${name}/settings/soul/${r.id}`).catch(() => null);
-            shown.replaceChildren(d ? diffView(soul.value, d.text) : h('p', { class: 'when' }, 'That version could not be loaded.'));
+            shown.replaceChildren(d ? diffView(v.soul.text, d.text) : h('p', { class: 'when' }, 'That version could not be loaded.'));
             shown.hidden = false; e.target.textContent = 'Hide';
-          } }, 'Compare with the text above'),
+          } }, 'Compare with the one in use'),
           h('button', { type: 'button', class: 'btn quiet small', disabled: running || null, onclick: async () => {
-            if (!await ask({ title: 'Restore this version?', text: 'It replaces the text above. The one in use now stays in the history.', yes: 'Restore' })) return;
+            if (!await ask({ title: 'Restore this version?', text: 'It is used instead of the one in use now, which stays in the history.', yes: 'Restore' })) return;
             if (close) close();
-            await save({ soul_restore: r.id }, soulNote, 'Restored.');
+            await put({ soul_restore: r.id }, soulRow);
           } }, 'Restore')),
         shown);
     }));
@@ -122,18 +154,18 @@ export async function agentSettingsView(root, name) {
   function openHistory() {
     let close = null;
     const box = h('div', { class: 'soul-history-list' });
-    close = sheet({ title: 'Earlier versions', body: [h('p', { class: 'when' }, 'Compare one with the text in use, or restore it.'), box] });
+    close = sheet({ title: 'Earlier versions', body: [h('p', { class: 'when' }, 'Compare one with the one in use, or restore it.'), box] });
     box.replaceChildren(versionsList(close));
   }
   function drawSoul() {
-    const s = soulShort();
+    const s = soulRow.querySelector('.st-short');
     if (s) s.textContent = v.soul.custom ? 'Your own version' : 'The default';
-    resetBtn.hidden = !v.soul.custom;
+    resetRow.hidden = !v.soul.custom;
     const k = (v.soul.history || []).length;
     const hs = historyRow.querySelector('.st-short');
     if (hs) hs.textContent = k ? `${k} kept` : 'None yet';
   }
-  const personality = group('Personality', { label: 'Personality', cls: 'agent-soul' }, soulRow, historyRow);
+  const personality = group('Personality', { label: 'Personality', cls: 'agent-soul' }, soulRow, historyRow, resetRow);
 
   // ── Model ─────────────────────────────────────────────────────────────────────────────────
   const m = v.model;
@@ -146,9 +178,21 @@ export async function agentSettingsView(root, name) {
   const why = m.locked ? m.locked
     : !m.local ? 'This agent does not use the local model server, so its model is not changed here.'
       : !m.server_up ? 'The AI computer is not answering, so the models cannot be listed or changed now.' : '';
+  // The window offered for a model: the sizes it takes, the one set kept when it can.
+  const sizesFor = (id) => {
+    const c = choices.find((x) => x.id === id) || {};
+    return [...new Set([...m.context_choices, m.context_length])].sort((a, b) => a - b).filter((s) => !c.max_context || s <= c.max_context);
+  };
   const modelPick = choice({ name: 'model', id: 'model-pick', label: 'Model', value: modelV, disabled: !canModel,
     options: choices.map((c) => ({ value: c.id, label: `${modelName(c.id)}${c.id === m.definition.default ? ' (default)' : ''}`, short: tagsOf(c) })),
-    onPick: (id) => { modelV = id; paintModel(); fillWindows(); } });
+    onPick: async (id) => {
+      const was = [modelV, windowV];
+      const sizes = sizesFor(id);
+      const win = sizes.includes(windowV) ? windowV : sizes[sizes.length - 1];
+      if (await put({ model: { default: id, context_length: Number(win) } }, modelRow)) { modelV = id; windowV = win; }
+      else [modelV, windowV] = was;
+      modelPick.setValue(modelV); paintModel(); fillWindows();
+    } });
   const modelRow = setRow({ title: 'Model', short: 'Writes its answers', cls: 'model-row', control: modelPick, keep: why ? [why] : [],
     more: 'The model on the AI computer that writes its answers. Loaded models answer at once; another one is loaded first, which takes a little while.' });
   const paintModel = () => { const s = modelRow.querySelector('.st-short'); if (s) s.textContent = tagsOf(choices.find((x) => x.id === modelV) || {}) || 'Writes its answers'; };
@@ -158,17 +202,17 @@ export async function agentSettingsView(root, name) {
       'Bigger remembers more of a long chat but needs more graphics memory and is slower. Its rules and memory take about 8,000 tokens.'] });
   let windowPick = null;
   function fillWindows() {
-    const c = choices.find((x) => x.id === modelV) || {};
-    const sizes = [...new Set([...m.context_choices, m.context_length])].sort((a, b) => a - b)
-      .filter((s) => !c.max_context || s <= c.max_context);
-    if (!sizes.includes(windowV)) windowV = sizes[sizes.length - 1];
+    const sizes = sizesFor(modelV);
     windowPick = choice({ name: 'window', id: 'model-window', label: 'Context window', value: String(windowV), disabled: !canModel || running,
       options: sizes.map((s) => ({ value: String(s), label: `${n(s)} tokens${s === m.definition.context_length ? ' (default)' : ''}` })),
-      onPick: (s) => { windowV = Number(s); dirty(); } });
+      onPick: async (s) => {
+        if (await put({ model: { default: modelV, context_length: Number(s) } }, windowRow)) windowV = Number(s);
+        windowPick.setValue(String(windowV));
+      } });
+    if (!canModel) windowPick.dataset.off = '1';
     let ctl = windowRow.querySelector(':scope > .st-main > .st-control');
     if (!ctl) { ctl = h('div', { class: 'st-control' }); windowRow.querySelector(':scope > .st-main').append(ctl); }
     ctl.replaceChildren(windowPick);
-    dirty();
   }
   paintModel();
   fillWindows();
@@ -176,147 +220,120 @@ export async function agentSettingsView(root, name) {
 
   // ── Chat ──────────────────────────────────────────────────────────────────────────────────
   const c = v.chat;
-  // A name: the value with ›, its field in a sheet (a dialog on a desktop); the page's Save keeps it.
-  const nameRow = (input, { title, label, short, hint, locked }) => {
-    const btn = valueButton({ value: input.value || '—', label, disabled: !!locked, cls: `${input.id}-open`, onOpen: () => {
-      sheet({ title, body: h('div', { class: 'st-form' }, h('label', { for: input.id, class: 'field-label' }, label), input,
-        hint ? h('p', { class: 'when' }, hint) : null),
-      onClose: () => { btn.setValue(input.value.trim() || '—'); dirty(); } });
-      setTimeout(() => input.focus(), 0);
+  // A name: the value with ›, its field in a form sheet (a dialog on a desktop) whose Save keeps it, at once.
+  const nameRow = ({ id, key, title, label, short, hint, locked, max }) => {
+    const shown = () => (c[key].value || '—');
+    let row = null;
+    const btn = valueButton({ value: shown(), label, disabled: !!locked, cls: `${id}-open`, onOpen: () => {
+      const input = h('input', { type: 'text', id, maxlength: String(max), value: c[key].value, autocomplete: 'off' });
+      formSheet({ title, cls: `${id}-sheet`, focus: input,
+        body: h('div', { class: 'st-form' }, h('label', { for: id, class: 'field-label' }, label), input, hint ? h('p', { class: 'when' }, hint()) : null),
+        onSave: async ({ msg }) => {
+          if (!await put({ [key]: input.value }, row)) return (row.querySelector('.st-saved') || msg).textContent;
+          c[key] = v.chat[key] || { ...c[key], value: input.value.trim() };
+          btn.setValue(shown());
+          return true;
+        } });
     } });
-    input.addEventListener('input', () => { btn.setValue(input.value.trim() || '—'); dirty(); });
-    const row = setRow({ title, short, keep: locked ? [locked] : [], control: btn });
+    row = setRow({ title, short, keep: locked ? [locked] : [], control: btn, cls: `${id}-row` });
     row.opener = btn;
+    if (locked) btn.dataset.off = '1';
     return row;
   };
-  const dn = h('input', { type: 'text', id: 'chat-name', maxlength: '40', value: c.display_name.value, disabled: c.display_name.locked ? '' : null });
-  const nameR = nameRow(dn, { title: 'Name', label: 'Name', short: 'In Logos, and its name in chats.', locked: c.display_name.locked,
-    hint: `Shown in Logos and as its name in chats. Default: ${c.display_name.default}.` });
-  let echo = null, spk = null, echoSw = null, spkR = null;
+  const nameR = nameRow({ id: 'chat-name', key: 'display_name', title: 'Name', label: 'Name', short: 'In Logos, and its name in chats.', max: 40,
+    locked: c.display_name.locked, hint: () => `Shown in Logos and as its name in chats, from now on. Default: ${c.display_name.default}.` });
+  let echo = null, spkR = null;
   const chatRows = [nameR];
+  let echoRow = null;
   if (c.voice_echo) {
-    echoSw = toggle({ id: 'chat-echo', label: 'Show what it heard', checked: !!c.voice_echo.value, disabled: !!c.voice_echo.locked, onChange: () => dirty() });
+    const echoSw = toggle({ id: 'chat-echo', label: 'Show what it heard', checked: !!c.voice_echo.value, disabled: !!c.voice_echo.locked,
+      onChange: async (on) => { if (!await put({ voice_echo: on }, echoRow)) echo.checked = !on; } });
     echo = echoSw.input;
-    chatRows.push(setRow({ title: 'Show what it heard', labelFor: 'chat-echo', short: 'The words of each voice note, before the answer.',
-      more: 'The words of each voice note, before the answer, so you can tell it heard you right.', keep: c.voice_echo.locked || [], control: echoSw }));
+    if (c.voice_echo.locked) echo.dataset.off = '1';
+    echoRow = setRow({ title: 'Show what it heard', labelFor: 'chat-echo', short: 'The words of each voice note, before the answer.',
+      more: 'The words of each voice note, before the answer, so you can tell it heard you right.', keep: c.voice_echo.locked || [], control: echoSw });
+    chatRows.push(echoRow);
   }
   if (c.speaker_name) {
-    spk = h('input', { type: 'text', id: 'chat-speaker', maxlength: '20', value: c.speaker_name.value, disabled: c.speaker_name.locked ? '' : null });
-    spkR = nameRow(spk, { title: 'Name at the house speaker', label: 'Name at the house speaker', short: 'The word that wakes the speaker for it.', locked: c.speaker_name.locked,
-      hint: `The speaker wakes to "${(c.speaker_name.wake || [])[0] || `Hey ${c.speaker_name.value}`}". One or two words; "Hey" is added.` });
+    spkR = nameRow({ id: 'chat-speaker', key: 'speaker_name', title: 'Name at the house speaker', label: 'Name at the house speaker', max: 20,
+      short: 'The word that wakes the speaker for it.', locked: c.speaker_name.locked,
+      hint: () => `The speaker wakes to "${(c.speaker_name.wake || [])[0] || `Hey ${c.speaker_name.value}`}". One or two words; "Hey" is added.` });
     chatRows.push(spkR);
   }
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
 
-  // ── Save, and restart ─────────────────────────────────────────────────────────────────────
-  const status = h('p', { class: 'apply-status', role: 'status' });
+  // ── The banner: saved, used once it restarts · Restart now ────────────────────────────────
+  // At the top of the page, and on a phone it stays in view as the page scrolls. Restart now does what "Save and
+  // restart" did: it asks, then waits for the agent to finish a reply it is writing, recreates it and shows how it went.
+  const bannerText = h('p', { class: 'apply-status', role: 'status' });
+  const restartBtn = h('button', { type: 'button', class: 'btn small apply-restart', onclick: () => restart() }, 'Restart now');
   const bar = h('div', { class: 'apply-bar', hidden: true }, h('span', { class: 'apply-fill' }));
   const lines = h('pre', { class: 'apply-lines' });
-  const linesBox = h('details', { class: 'routines-fold st-content', hidden: true }, h('summary', {}, 'What it did'), lines);
-  const saveRow = actionRow({ title: 'Save', short: 'Kept, and used when it next restarts.', label: 'Save', onClick: () => saveAll(false), cls: 'apply-save' });
-  // A restart means a minute without replies: a warning, so in view.
-  const goRow = actionRow({ title: 'Restart', short: 'Changes are used once it restarts.', label: 'Save and restart', onClick: () => saveAll(true), cls: 'apply-go',
-    keep: 'A restart means about a minute without replies.',
-    more: `Changes are used once ${v.display_name} restarts. That takes about a minute, and it does not reply meanwhile; `
-      + 'if it is writing a reply, Logos waits for it to finish first. Its memory, brain and chats are kept.' });
-  const saveBtn = saveRow.button, goBtn = goRow.button;
-  const apply = group('Apply', { label: 'Apply', cls: 'apply-card', after: [status, bar, linesBox] }, goRow, saveRow);
-
-  // What changed on the page since it was loaded or saved.
-  function changes() {
-    const out = {};
-    const vm = v.model, vc = v.chat;
-    if (soul.value !== v.soul.text) out.soul = soul.value;
-    if (canModel && (modelV !== vm.default || Number(windowV) !== vm.context_length)) out.model = { default: modelV, context_length: Number(windowV) };
-    if (!vc.display_name.locked && dn.value.trim() !== vc.display_name.value) out.display_name = dn.value;
-    if (echo && !vc.voice_echo.locked && echo.checked !== vc.voice_echo.value) out.voice_echo = echo.checked;
-    if (spk && !vc.speaker_name.locked && spk.value.trim() !== vc.speaker_name.value) out.speaker_name = spk.value;
-    return out;
-  }
-  function dirty() {
-    if (!ready) return;
-    const k = Object.keys(changes()).length;
-    saveBtn.disabled = running || !k;
-    goBtn.disabled = running;
-    goBtn.textContent = k ? 'Save and restart' : 'Restart';
-    if (!running) status.textContent = k ? `${k === 1 ? 'One change' : `${k} changes`} not saved yet.` : v.pending ? 'Saved, but not in use until the agent restarts.' : '';
-    status.classList.toggle('attention', !running && (k > 0 || v.pending));
-  }
-
-  async function put(body, note) {
-    let r = await api(`/api/v2/agents/${name}/settings`, { method: 'PUT', body }).catch(() => null);
-    let d = r ? await r.json().catch(() => ({})) : {};
-    if (r && r.status === 409 && d.error === 'confirm') {
-      const text = (d.warnings || []).map((w) => w.text).join('\n\n');
-      if (!await ask({ title: 'Change the model?', text, yes: 'Change it' })) { note.textContent = 'Not changed.'; return false; }
-      r = await api(`/api/v2/agents/${name}/settings`, { method: 'PUT', body: { ...body, confirm: true } }).catch(() => null);
-      d = r ? await r.json().catch(() => ({})) : {};
-    }
-    if (!r || !r.ok) { note.textContent = d.message || 'Not saved: Logos did not answer.'; return false; }
-    v = { ...v, ...d };
-    soul.value = v.soul.text;
-    drawSoul(); recount();
-    const warn = (d.warnings || []).filter((w) => !w.confirm).map((w) => w.text);
-    modelNote.textContent = warn.join(' ');
-    return true;
-  }
-  async function save(body, note, done) {
-    if (await put(body, note)) { note.textContent = done; dirty(); }
-  }
-  async function saveAll(restart) {
-    const body = changes();
-    if (Object.keys(body).length) {
-      status.textContent = 'Saving…';
-      if (!await put(body, status)) return;
-      status.textContent = 'Saved.';
-    }
-    if (!restart) { dirty(); return; }
-    if (!await ask({ title: `Restart ${v.display_name}?`, text: 'It does not reply for about a minute. If it is writing a reply now, Logos waits for it to finish.', yes: 'Restart' })) { dirty(); return; }
-    const r = await api(`/api/v2/agents/${name}/settings/apply`, { method: 'POST' }).catch(() => null);
-    const d = r ? await r.json().catch(() => ({})) : {};
-    if (!r || r.status !== 202) { status.textContent = d.message || 'It could not be restarted just now.'; return; }
-    follow(d);
-  }
-
-  // Everything that changes a setting, held still while the agent restarts (not Earlier versions, not Apply).
-  const editable = () => [soul, previewBtn, resetBtn, editBtn, modelPick, windowPick, nameR.opener, dn, echo, spk, spkR && spkR.opener].filter(Boolean);
-  // Progress: about a minute; the bar fills over 75 seconds and waits at the end.
-  function follow(job) {
-    running = ['waiting', 'restarting'].includes(job.state);
-    bar.hidden = !running && job.state !== 'done';
-    bar.classList.toggle('waiting', job.state === 'waiting');
-    bar.firstChild.style.width = job.state === 'done' ? '100%' : job.state === 'restarting' ? `${Math.min(95, 5 + (job.seconds || 0) * 1.2)}%` : '5%';
-    if (job.state !== 'idle') {
-      status.textContent = `${job.message || ''}${running ? ` (${job.seconds || 0} s)` : ''}`;
-      status.classList.toggle('bad', job.state === 'failed');
-      status.classList.toggle('good', job.state === 'done');
-    }
+  const linesBox = h('details', { class: 'routines-fold', hidden: true }, h('summary', {}, 'What it did'), lines);
+  const bannerEl = h('div', { class: 'apply-banner st-content', hidden: true, role: 'region', 'aria-label': 'Restart' },
+    h('div', { class: 'apply-banner-main' }, bannerText, restartBtn), bar, linesBox);
+  let job = v.apply || { state: 'idle' };
+  // A restart that ended a while ago (Logos keeps the last one) is not news on a page opened later.
+  if (['done', 'failed'].includes(job.state) && job.finished && Date.now() / 1000 - job.finished > 120) job = { state: 'idle' };
+  function banner() {
+    clearTimeout(hideDone);
+    const state = job.state || 'idle';
+    running = ['waiting', 'restarting'].includes(state);
+    const show = running || v.pending || state === 'failed' || state === 'done';
+    bannerEl.hidden = !show;
+    bannerEl.classList.toggle('busy', running);
+    bannerEl.classList.toggle('bad', state === 'failed');
+    bannerEl.classList.toggle('good', state === 'done' && !v.pending);
+    restartBtn.hidden = running || !v.pending;
+    restartBtn.textContent = state === 'failed' ? 'Try again' : 'Restart now';
+    bar.hidden = !running && state !== 'done';
+    bar.classList.toggle('waiting', state === 'waiting');
+    bar.firstChild.style.width = state === 'done' ? '100%' : state === 'restarting' ? `${Math.min(95, 5 + (job.seconds || 0) * 1.2)}%` : '5%';
     lines.textContent = (job.lines || []).join('\n');
     linesBox.hidden = !(job.lines || []).length;
-    for (const el of editable()) el.disabled = running || (el.dataset.off === '1');
-    saveBtn.disabled = goBtn.disabled = running;
-    if (running && alive) poll = setTimeout(async () => {
-      const next = await getJSON(`/api/v2/agents/${name}/settings/apply`).catch(() => job);
-      if (!alive) return;
-      if (next.state === 'done') v.pending = false;
-      follow(next);
-    }, 2000);
-    else if (job.state === 'done' || job.state === 'failed') { running = false; for (const el of editable()) el.disabled = el.dataset.off === '1'; dirty(); status.textContent = job.message || ''; }
+    if (running) bannerText.textContent = `${job.message || ''} (${job.seconds || 0} s)`;
+    else if (state === 'failed') bannerText.textContent = job.message || 'It could not be restarted.';
+    else if (state === 'done' && !v.pending) bannerText.textContent = job.message || `${v.display_name} is back, with the new settings.`;
+    else bannerText.textContent = `Saved. Applies when ${v.display_name} restarts.`;
+    for (const el of editable()) el.disabled = running || el.dataset.off === '1';
+    // Back with the new settings: the banner says so for a moment, then goes (it stays while "What it did" is open).
+    if (state === 'done' && !v.pending) hideDone = setTimeout(() => { if (!linesBox.open) { job = { state: 'idle' }; banner(); } }, 6000);
   }
-
+  async function restart() {
+    if (!await ask({ title: `Restart ${v.display_name}?`, text: 'It does not reply for about a minute. If it is writing a reply now, Logos waits for it to finish.', yes: 'Restart' })) return;
+    const r = await api(`/api/v2/agents/${name}/settings/apply`, { method: 'POST' }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r || r.status !== 202) { job = { state: 'failed', message: d.message || 'It could not be restarted just now.' }; banner(); return; }
+    follow(d);
+  }
+  // Progress: about a minute; the bar fills over 75 seconds and waits at the end.
+  function follow(next) {
+    job = next;
+    if (job.state === 'done') v.pending = false;
+    banner();
+    clearTimeout(poll);
+    if (running && alive) poll = setTimeout(async () => {
+      const got = await getJSON(`/api/v2/agents/${name}/settings/apply`).catch(() => job);
+      if (alive) follow(got);
+    }, 2000);
+  }
+  // Everything that changes a setting, held still while the agent restarts (not Earlier versions).
+  const editable = () => [soulRow.querySelector('.soul-edit'), resetRow.button, modelPick, windowPick, nameR.opener, echo, spkR && spkR.opener].filter(Boolean);
   for (const el of editable()) if (el.disabled) el.dataset.off = '1';
-  ready = true;
-  drawSoul(); recount();
+  if (!canModel) modelPick.dataset.off = '1';
+
+  drawSoul();
   const title = h('h1', { class: 'agents-title visually-hidden' }, `${v.display_name}: settings`);   // the agent bar says it (UI review, 28 Nov)
-  root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title,
+  root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       intro({ title: v.display_name, short: v.shared ? 'Shared: everyone it belongs to can change these.' : `What ${v.display_name} is like, and how it answers.`,
-        more: `Its personality, the model that writes its answers, and how it shows in chats. Changes are used once ${v.display_name} restarts.` }),
-      personality, model, chat, apply)))));
+        more: [`Its personality, the model that writes its answers, and how it shows in chats. Each change is saved as you make it. A new name is used at once; the rest once ${v.display_name} restarts, and the page says so at the top.`,
+          'A restart takes about a minute, and it does not reply meanwhile; if it is writing a reply, Logos waits for it to finish first. Its memory, brain and chats are kept.'] }),
+      personality, model, chat)))));
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));
-  if (v.apply && v.apply.state !== 'idle') follow(v.apply);
-  return () => { alive = false; clearTimeout(poll); };
+  if (job.state !== 'idle') follow(job); else banner();
+  return () => { alive = false; clearTimeout(poll); clearTimeout(hideDone); };
 }

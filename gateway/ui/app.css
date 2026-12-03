@@ -3198,14 +3198,27 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .set-switch > label:not(.switch) { cursor: pointer; }
 .set-link { border: 1px solid var(--line); }
 .apply-status { margin: 0; }
-.apply-status.attention { color: var(--accent-text); }
-.apply-status.good { color: var(--ok); } .apply-status.bad { color: var(--bad); }
+/* Agent settings: a change that waits for the agent's restart (Greg, 3 Dec): "Saved. Applies when … restarts ·
+   Restart now", at the top of the page; on a phone it stays in view under the top bar while the page scrolls. */
+.apply-banner { position: sticky; top: 8px; z-index: 6; display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px;
+  padding: 10px 12px 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-ctl); background: var(--surface);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.apply-banner[hidden] { display: none; }
+.apply-banner-main { display: flex; align-items: center; gap: 12px; }
+.apply-banner .apply-status { flex: 1; min-width: 0; font-weight: 600; }
+.apply-banner .btn.small { margin-left: 0; flex: none; }
+.apply-banner.good { border-color: var(--ok); } .apply-banner.good .apply-status { color: var(--ok); }
+.apply-banner.bad { border-color: var(--bad); } .apply-banner.bad .apply-status { color: var(--bad); }
+@media (max-width: 599px) { .apply-banner { top: calc(var(--topbar-h) + env(safe-area-inset-top) + 6px); } }
+/* "Saved." on the row just changed, for a moment; a refusal stays, in red. */
+.st-saved { display: block; color: var(--ok); }
+.st-saved:empty { display: none; }
+.st-saved.bad { color: var(--bad); }
 .apply-bar { height: 6px; border-radius: 999px; background: var(--chip); overflow: hidden; }
 .apply-fill { display: block; height: 100%; width: 5%; background: var(--accent); transition: width 1.8s linear; }
 .apply-bar.waiting .apply-fill { animation: apply-wait 1.4s ease-in-out infinite alternate; }
 @keyframes apply-wait { from { opacity: .35; } to { opacity: 1; } }
 .apply-lines { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; color: var(--muted); }
-@media (max-width: 599px) { .apply-card .row .btn { flex: 1 1 100%; } }
 /* Agent switchers list your groups after the agents (Greg, 28 Nov). */
 .switch-head { padding: 8px 12px 4px; font-size: var(--t-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 
