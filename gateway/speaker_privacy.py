@@ -24,10 +24,18 @@ Not private: lists, lights, timers, weather, the web, the household calendar, bi
 What this cannot catch: a private fact the model already has without calling a tool this turn (its memory and
 brain index in its instructions, an earlier turn of the same speaker session). The instruction is all there is
 for those.
+
+**The chat post alerts** (approved 3 Dec): the speaker has just told the person the answer is in their chat, so the
+plugin posts a held answer as a normal message that alerts the phone, not its usual quiet notice. Each speaker turn's
+watch is kept here (:data:`TURNS`, by agent and speaker session); as the plugin posts the exchange it asks Logos
+whether that turn was held (``op: speaker_held`` on the fast-home path, gateway/fast_home_api.py). The watch has seen
+the private tool well before the plugin asks (the agent still had to write its answer after the tool), and the
+answer does not depend on the model.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+import time
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 MAIL_PREFIX = "mcp_mail_"
 CALENDAR_PREFIX = "mcp_calendar_"
@@ -89,3 +97,30 @@ def held_line(lang: str, recognised: bool, definition: Optional[Mapping[str, Any
     agent (its home room is theirs); the household agent's home room is everyone's."""
     words = HELD.get(lang, HELD["en"])
     return words["yours" if recognised and not household(definition or {}) else "chat"]
+
+
+class Turns:
+    """The watch of each speaker session's latest turn, by (agent, session id), for the agent's logos-speaker-chat
+    plugin to ask about as it posts the exchange. Kept KEEP_S; only whether it was held is ever told."""
+
+    KEEP_S = 900.0
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
+        self._turns: Dict[Tuple[str, str], Tuple[float, Watch]] = {}
+
+    def start(self, agent: str, session_id: str, watch: Watch) -> None:
+        now = self.clock()
+        for k in [k for k, (t, _) in self._turns.items() if now - t > self.KEEP_S]:
+            del self._turns[k]
+        self._turns[(str(agent), str(session_id))] = (now, watch)
+
+    def held(self, agent: str, session_id: str) -> bool:
+        got = self._turns.get((str(agent), str(session_id)))
+        return got is not None and self.clock() - got[0] <= self.KEEP_S and bool(got[1].held)
+
+    def clear(self) -> None:
+        self._turns.clear()
+
+
+TURNS = Turns()

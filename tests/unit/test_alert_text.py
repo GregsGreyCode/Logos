@@ -263,6 +263,8 @@ def test_the_speaker_chat_post_carries_what_the_note_needs():
     assert sc.KEY == p.SPEAKER_KEY
     assert p.speaker_of(sc.content_for("what's on", "Nothing.", False, who="Alex")) == {"who": "Alex", "late": False}
     assert p.speaker_of(sc.content_for("what's on", "Nothing.", True)) == {"who": "", "late": True}
+    assert p.speaker_of(sc.content_for("any mail?", "The bank.", False, who="Alex", held=True)) == {
+        "who": "Alex", "late": False, "held": True}                                # held as private (3 Dec)
 
 
 def test_the_endpoint_keeps_whose_speaker_exchange_it_was(home, monkeypatch):
@@ -273,12 +275,13 @@ def test_the_endpoint_keeps_whose_speaker_exchange_it_was(home, monkeypatch):
     bodies = [{**base, "event_id": "$a", "speaker": {"who": "Alex", "late": False}},
               {**base, "event_id": "$b", "speaker": {"who": "Stranger", "late": True}},
               {**base, "event_id": "$c", "speaker": {"late": False}},
-              {**base, "event_id": "$d"}]
+              {**base, "event_id": "$d"},
+              {**base, "event_id": "$e", "speaker": {"who": "Alex", "late": False, "held": True}}]
 
     async def run():
         async with TestClient(TestServer(app)) as client:
             return [(await client.post(at.PATH, json=b)).status for b in bodies]
-    assert asyncio.run(run()) == [200] * 4
+    assert asyncio.run(run()) == [200] * 5
     sp = app["alert_speaker"]
     assert at.speaker_for(sp, "$a", "@house-agent:x") == {"late": False, "user": "alex"}
     assert at.speaker_for(sp, "$b", "@house-agent:x") == {"late": True, "user": None}       # a name no one has
@@ -286,6 +289,8 @@ def test_the_endpoint_keeps_whose_speaker_exchange_it_was(home, monkeypatch):
     assert at.speaker_for(sp, "$d", "@house-agent:x") is None                               # not at the speaker
     assert at.speaker_for(sp, "$a", "@other-agent:x") is None                               # only its own messages
     assert at.speaker_for(sp, "$a", "@alex:x") is None
+    # held as private: the speaker told them it is in the chat, so it alerts them as a late answer does
+    assert at.speaker_for(sp, "$e", "@house-agent:x") == {"late": True, "user": "alex"}
 
 
 def test_the_speaker_is_found_by_the_name_it_gave(monkeypatch):

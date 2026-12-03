@@ -1,6 +1,7 @@
 """logos-speaker-chat: a house speaker exchange is posted in the agent's Matrix room (V1.3)."""
 import asyncio
 import importlib.util
+import json
 import logging
 import sys
 import threading
@@ -211,3 +212,96 @@ def test_who_spoke_is_named_when_logos_recognised_the_voice(monkeypatch, tmp_pat
         runner.stop()
     (_, content), = adapter.sent
     assert content["org.logos.speaker"]["heard"] == "What's on today?" and content["org.logos.speaker"]["who"] == "Greg"
+
+
+# ── a private answer held from the speaker (3 Dec): the post alerts ─────────────────────────────────────────────────
+
+FAST = {"LOGOS_FAST_HOME_URL": "http://logos.invalid/api/v2/fast-home", "LOGOS_FAST_HOME_TOKEN": "tok"}
+
+
+def test_a_held_answer_is_a_normal_message_that_says_it_was_private(monkeypatch, tmp_path):
+    m = load(monkeypatch, tmp_path)
+    c = m.content_for("any new email?", "The bank wrote about the loan.", False, held=True)
+    assert c["msgtype"] == "m.text"                          # alerts: the speaker said it is in the chat
+    assert c["body"] == ("🔒 From the speaker (private, so not said aloud):\n> “any new email?”\n\n"
+                         "The bank wrote about the loan.")
+    assert c["org.logos.speaker"] == {"heard": "any new email?", "late": False, "held": True}
+    assert c["formatted_body"].startswith("<p>🔒 <em>From the speaker (private, so not said aloud):</em></p>")
+    named = m.content_for("any new email?", "x", False, who="Alex", held=True)
+    assert named["body"].startswith("🔒 From the speaker, Alex asked (private, so not said aloud):")
+    quiet = m.content_for("any new email?", "x", False)
+    assert quiet["msgtype"] == "m.notice" and "held" not in quiet["org.logos.speaker"]   # answered aloud: quiet
+    assert "was private" in m.mirror_text("any new email?", "x", held=True)
+    assert "private" not in m.mirror_text("any new email?", "x")
+
+
+def test_ask_held_asks_logos_on_the_fast_home_path(monkeypatch, tmp_path):
+    m = load(monkeypatch, tmp_path, {**CONF, **FAST})
+    sent = []
+
+    class Reply:
+        def __init__(self, data):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return self.data
+
+    answers = [b'{"held": true}', b'{"held": false}', b"{}"]
+    monkeypatch.setattr(m.urllib.request, "urlopen",
+                        lambda req, timeout: sent.append((req, timeout)) or Reply(answers.pop(0)))
+    assert m.ask_held("voice-household-sat-20261203") is True
+    assert m.ask_held("voice-household-sat-20261203") is False
+    assert m.ask_held("voice-household-sat-20261203") is False
+    req, timeout = sent[0]
+    assert req.full_url == FAST["LOGOS_FAST_HOME_URL"] and req.get_method() == "POST"
+    assert req.get_header("Authorization") == "Bearer tok"
+    assert json.loads(req.data) == {"agent": "household", "op": "speaker_held",
+                                    "session_id": "voice-household-sat-20261203"}
+    assert m.ask_held("") is False and len(sent) == 3                           # no session: not asked
+
+    def broken(req, timeout):
+        raise OSError("refused")
+    monkeypatch.setattr(m.urllib.request, "urlopen", broken)
+    assert m.ask_held("voice-household-sat-20261203") is False                 # Logos not there: as before
+    m2 = load(monkeypatch, tmp_path)                                            # no fast-home door: never asks
+    assert m2.ask_held("voice-household-sat-20261203") is False
+
+
+def _post_turn(monkeypatch, tmp_path, held, mirrored):
+    m = load(monkeypatch, tmp_path, {**CONF, **FAST})
+    asked = []
+    monkeypatch.setattr(m, "ask_held", lambda sid, *a, **k: asked.append(sid) or held)
+    adapter = MatrixAdapter()
+    runner = Runner(adapter)
+    monkeypatch.setattr(m, "_runner", lambda: runner)
+    try:
+        m.started(session_id="voice-household-sat-20261203", turn_id="h1")
+        m.finished(session_id="voice-household-sat-20261203", turn_id="h1",
+                   user_message="[Speaker: Alex] any new email?", assistant_response="The bank wrote.")
+        for _ in range(100):
+            if adapter.sent and mirrored:
+                break
+            threading.Event().wait(0.02)
+    finally:
+        runner.stop()
+    assert asked == ["voice-household-sat-20261203"]
+    return adapter.sent
+
+
+def test_a_held_turn_is_posted_alerting(monkeypatch, tmp_path, mirrored):
+    (_, content), = _post_turn(monkeypatch, tmp_path, True, mirrored)
+    assert content["msgtype"] == "m.text" and content["org.logos.speaker"]["held"] is True
+    assert content["body"].startswith("🔒 From the speaker, Alex asked (private, so not said aloud):")
+    assert "was private" in mirrored[0][0][2]
+
+
+def test_a_turn_said_aloud_stays_a_quiet_notice(monkeypatch, tmp_path, mirrored):
+    (_, content), = _post_turn(monkeypatch, tmp_path, False, mirrored)
+    assert content["msgtype"] == "m.notice" and "held" not in content["org.logos.speaker"]
+    assert content["body"].startswith("🔊 Alex at the house speaker:")

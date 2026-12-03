@@ -972,6 +972,7 @@ async def handle_converse(request: "Any") -> "Any":
     # D2 enforced (3 Dec, gateway/speaker_privacy.py): a turn that used a private tool while private details may not
     # be said is not spoken, whatever the model wrote; the instruction above stays too.
     watch = speaker_privacy.Watch(definition, private_ok)
+    speaker_privacy.TURNS.start(agent, session_id, watch)       # the plugin's chat post asks it: held → it alerts
     if not timing["stream"]:
         outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch)
         return answer(outcome, words, held=watch.held)

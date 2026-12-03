@@ -22,6 +22,9 @@ Where it runs:
 - **Undo**: "undo", "no", "put it back", "no, the lounge", "I meant the bedroom", within two minutes, at
   the speaker (with the wake word again) or as the next chat message; the agent's ``undo_quick_command``
   tool (``op: undo``); Settings › Quick commands.
+- **A private answer at the speaker** (3 Dec): the agent's ``logos-speaker-chat`` plugin asks, as it posts a
+  speaker exchange, whether the turn's answer was held as private (``op: speaker_held``, {session_id} →
+  {held}; gateway/speaker_privacy.py TURNS): then the post alerts. Same door, same token.
 
     POST /api/v2/fast-home   {agent, op, ...}   Authorization: Bearer <the agent's fast-home token>
     GET  /api/v2/quick-commands                 the signed-in person's household: switch, phrases, last actions
@@ -1182,6 +1185,9 @@ async def handle_agent(request: Any) -> Any:
         if question:
             logger.info("fast-home: %s offers to learn a quick command", agent)
         return web.json_response({"learned": False, "question": question})
+    if op == "speaker_held":              # logos-speaker-chat: was this speaker turn's answer held as private?
+        from gateway import speaker_privacy
+        return web.json_response({"held": speaker_privacy.TURNS.held(agent, str(body.get("session_id") or ""))})
     if op == "undo":
         out = await asyncio.to_thread(fast.undo_by_agent, agent, str(body.get("instead") or ""))
         return web.json_response({"done": out.handled or out.intent == "undo_handover", "reply": out.reply,

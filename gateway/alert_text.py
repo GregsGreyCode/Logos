@@ -189,13 +189,14 @@ def user_by_name(name: str) -> Optional[str]:
 
 
 def speaker_of(body: Mapping[str, Any]) -> Optional[Tuple[bool, str]]:
-    """``(late, who)`` from a note's ``speaker`` field; None when the message is not a speaker exchange."""
+    """``(late, who)`` from a note's ``speaker`` field; None when the message is not a speaker exchange. An answer held
+    as private (``held``, gateway/speaker_privacy.py) counts as late: the speaker said it is in the chat, so it alerts."""
     sp = body.get("speaker")
     if not isinstance(sp, dict):
         return None
     who = sp.get("who")
     who = who.strip()[:60] if isinstance(who, str) else ""
-    return bool(sp.get("late")), who
+    return bool(sp.get("late")) or sp.get("held") is True, who
 
 
 def speaker_for(kept: Optional["Kept"], event_id: str, sender: str) -> Optional[Dict[str, Any]]:

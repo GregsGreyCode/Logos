@@ -708,6 +708,17 @@ What it cannot catch: a private fact the model already has without a tool call i
 index in its instructions, or an earlier answer in the same speaker conversation). For those the instruction is
 all there is. The quick commands (lights, lists, timers, the time) never reach the agent and are not affected.
 
+**A held answer alerts in the chat (3 Dec).** Other speaker exchanges are posted as quiet notices, but the person
+was just told the answer is in the chat, so a held one is a normal message that alerts the phone (as a late answer
+does: the person who asked too, under Settings › Notifications › At the house speaker). As logos-speaker-chat posts
+the exchange it asks Logos whether the turn was held (`op: speaker_held` on the agent's fast-home path, with the
+speaker session id; Logos keeps each speaker session's latest turn, `speaker_privacy.TURNS`). The tool call was
+seen while the agent was still writing its answer, so the answer is known by then and does not depend on the model.
+The post starts "🔒 From the speaker (private, so not said aloud):", then the words heard and the whole answer, and
+carries `held: true` in `org.logos.speaker` (the Logos chat labels it "private, not said aloud"). Same content
+for the household agent; its room is shared, and it alerts there too. If Logos cannot be asked, the post is a
+quiet notice as before.
+
 The words sent to the agent lose the name that woke the speaker ("Hey Finn, what's on?" becomes
 "what's on?"): Home Assistant keeps the audio from just before the wake word, so the name is often
 heard as well.

@@ -79,13 +79,14 @@ def text_of(content) -> str:
 
 
 def speaker_of(content):
-    """{who, late} for an exchange at the house speaker that logos-speaker-chat posts (``org.logos.speaker``):
+    """{who, late, held?} for an exchange at the house speaker that logos-speaker-chat posts (``org.logos.speaker``):
     Logos alerts for it by the "At the house speaker" line, and by whose it was. None for any other message."""
     sp = content.get(SPEAKER_KEY) if isinstance(content, dict) else None
     if not isinstance(sp, dict):
         return None
     who = sp.get("who")
-    return {"who": who if isinstance(who, str) else "", "late": bool(sp.get("late"))}
+    return {"who": who if isinstance(who, str) else "", "late": bool(sp.get("late")),
+            **({"held": True} if sp.get("held") is True else {})}
 
 
 def _find_adapter_class():

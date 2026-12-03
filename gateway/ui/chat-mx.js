@@ -614,7 +614,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       // Who spoke is not known, so it is the agent's message quoting them, never shown as someone's own.
       const sp = content['org.logos.speaker'], all = String(content.body || ''), cut = all.indexOf('\n\n');
       body = [h('div', { class: 'mx-speaker' }, h('span', { class: 'mx-voice-mic', 'aria-hidden': 'true' }, icon(ICONS.mic)),
-        h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.late ? ' · answered here' : ''}`),
+        h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.held ? ' · private, not said aloud' : sp.late ? ' · answered here' : ''}`),
           h('q', { class: 'mx-speaker-heard' }, sp.heard))),
       ...markdown(cut >= 0 ? all.slice(cut + 2) : all)];
     } else {

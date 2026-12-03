@@ -22,11 +22,18 @@ so it is end-to-end encrypted like any of its replies:
 - **A notice when it was answered out loud** (``m.notice``: a record, which does not count as unread
   and which agents do not answer); **a normal message when it came too late** for the speaker (it said
   the answer would be in the chat), so it is noticed.
+- **A normal message when the answer was private** (3 Dec, approved by the household admin): Logos did not
+  let the speaker say it (gateway/speaker_privacy.py: a private tool while private details may not be said
+  aloud) and the speaker said "That's private, so I've put it in your chat." As it posts, this asks Logos
+  whether the turn was held (``op: speaker_held`` with the session id, on the fast-home path the sandbox may
+  reach, ``LOGOS_FAST_HOME_URL``, with that plugin's token; in the background, never delaying the answer).
+  Held, the post starts "🔒 From the speaker (private, so not said aloud):" and carries ``held: true``, so
+  it alerts like a late answer. No answer from Logos, and it is posted as before.
 - **Phone alerts follow Settings › Notifications › At the house speaker** (Greg, 2 Dec): the post goes through
-  the adapter's send, which logos-alert-text wraps; its note to Logos carries ``org.logos.speaker``'s who and
-  late, so Logos never alerts the person who was there (unless the answer came late) and alerts the others
-  by their choice (gateway/notify_prefs.speaker_chat_alerts). The notice does reach the push: the room is
-  encrypted, so Matrix's own rule that keeps notices quiet cannot see it is one.
+  the adapter's send, which logos-alert-text wraps; its note to Logos carries ``org.logos.speaker``'s who,
+  late and held, so Logos never alerts the person who was there (unless the answer came late or was held as
+  private) and alerts the others by their choice (gateway/notify_prefs.speaker_chat_alerts). The notice does
+  reach the push: the room is encrypted, so Matrix's own rule that keeps notices quiet cannot see it is one.
 - **The chat conversation is told** (hermes's own delivery mirror, as for scheduled messages), so "what
   did I just ask the speaker?" in the chat has an answer.
 - Only this agent's speaker sessions: the nightly timing check (``voice-probe-…``) is not posted.
@@ -37,11 +44,13 @@ from __future__ import annotations
 
 import asyncio
 import html
+import json
 import logging
 import os
 import re
 import threading
 import time
+import urllib.request
 
 logger = logging.getLogger("logos.speaker_chat")
 
@@ -49,6 +58,9 @@ HOME = os.environ.get("HERMES_HOME", "/opt/data")
 AGENT_ENV, ROOM_ENV = "LOGOS_AGENT_NAME", "MATRIX_HOME_ROOM"
 KEY = "org.logos.speaker"
 HEADER = "🔊 Heard at the house speaker:"
+HELD_HEADER = "🔒 From the speaker (private, so not said aloud):"
+FAST_TOKEN_ENV, FAST_URL_ENV = "LOGOS_FAST_HOME_TOKEN", "LOGOS_FAST_HOME_URL"   # logos-fast-home's door to Logos
+HELD_TIMEOUT = 3.0
 SPEAKER_WAIT_S = 42.0       # voice_converse.py WAIT_S (45) less the time before the run starts here
 MAX_HEARD = 2000            # voice_converse MAX_TEXT
 MAX_ANSWER = 20000          # well inside a Matrix event (64 KB)
@@ -76,6 +88,41 @@ def settings() -> dict:
     return got
 
 
+def logos_settings() -> dict:
+    """Logos's fast-home path and this agent's token for it (shared with logos-fast-home): to ask whether a
+    speaker turn's answer was held as private."""
+    got = {k: os.environ.get(k, "") for k in (FAST_TOKEN_ENV, FAST_URL_ENV, AGENT_ENV)}
+    if all(got.values()):
+        return got
+    try:
+        with open(os.path.join(HOME, ".env"), encoding="utf-8") as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k in got and not got[k]:
+                    got[k] = v
+    except OSError:
+        pass
+    return got
+
+
+def ask_held(session_id: str, conf=None, timeout: float = HELD_TIMEOUT) -> bool:
+    """Whether Logos held this speaker turn's answer as private (gateway/speaker_privacy.py). False when it cannot
+    be asked or does not answer: then the post is as before."""
+    conf = conf if conf is not None else logos_settings()
+    if not session_id or not all(conf.get(k) for k in (FAST_TOKEN_ENV, FAST_URL_ENV, AGENT_ENV)):
+        return False
+    body = {"agent": conf[AGENT_ENV], "op": "speaker_held", "session_id": str(session_id)}
+    req = urllib.request.Request(conf[FAST_URL_ENV], data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + conf[FAST_TOKEN_ENV]})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read() or b"{}").get("held") is True
+    except Exception as e:
+        logger.info("speaker chat: could not ask Logos whether the answer was private (%s)", type(e).__name__)
+        return False
+
+
 def is_speaker_session(session_id, agent: str) -> bool:
     """``voice-<agent>-<device>-<day>`` (voice_converse.session_for); not the nightly check."""
     sid = str(session_id or "")
@@ -93,15 +140,18 @@ def speaker_of(text) -> tuple:
     return (m.group(1).strip(), t[m.end():]) if m else ("", t)
 
 
-def header_for(who: str) -> str:
+def header_for(who: str, held: bool = False) -> str:
+    if held:
+        return f"🔒 From the speaker, {who} asked (private, so not said aloud):" if who else HELD_HEADER
     return f"🔊 {who} at the house speaker:" if who else HEADER
 
 
-def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = "") -> dict:
-    """The Matrix message: the words heard, quoted, then the answer."""
+def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = "", held: bool = False) -> dict:
+    """The Matrix message: the words heard, quoted, then the answer. A notice (quiet) unless the speaker said the
+    answer is in the chat: it came late, or it was held as private."""
     heard = heard_of(heard)
     answer = str(answer or "").strip()[:MAX_ANSWER]
-    body = f"{header_for(who)}\n> “{heard}”\n\n{answer}"
+    body = f"{header_for(who, held)}\n> “{heard}”\n\n{answer}"
     answer_html = ""
     if to_html is not None:
         try:
@@ -110,19 +160,21 @@ def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = ""
             answer_html = ""
     if not answer_html:
         answer_html = "<p>" + html.escape(answer).replace("\n", "<br>") + "</p>"
-    said = f"{html.escape(who)} at the house speaker:" if who else "Heard at the house speaker:"
-    formatted = (f"<p>🔊 <em>{said}</em></p>"
+    said = html.escape(header_for(who, held)[2:])
+    formatted = (f"<p>{header_for(who, held)[:1]} <em>{said}</em></p>"
                  f"<blockquote>“{html.escape(heard)}”</blockquote>{answer_html}")
-    return {"msgtype": "m.text" if late else "m.notice", "body": body,
+    return {"msgtype": "m.text" if late or held else "m.notice", "body": body,
             "format": "org.matrix.custom.html", "formatted_body": formatted,
-            KEY: {"heard": heard, "late": bool(late), **({"who": who} if who else {})}}
+            KEY: {"heard": heard, "late": bool(late), **({"held": True} if held else {}), **({"who": who} if who else {})}}
 
 
-def mirror_text(heard: str, answer: str, who: str = "") -> str:
+def mirror_text(heard: str, answer: str, who: str = "", held: bool = False) -> str:
     """What the chat conversation is told (as a note in the people's turn, like a scheduled message)."""
     said = f"{who} said it (recognised by voice)" if who else "who said it is not known"
+    private = (" Your answer was private, so the speaker did not say it: it said the answer is in the chat."
+               if held else "")
     return (f"[Logos: this was said to you through the house speaker a moment ago; {said}. "
-            f"It is also posted in this chat.] Heard: “{heard_of(heard)}” You answered: "
+            f"It is also posted in this chat.{private}] Heard: “{heard_of(heard)}” You answered: "
             f"“{' '.join(str(answer or '').split())[:4000]}”")
 
 
@@ -167,18 +219,28 @@ def room_session(runner, room: str):
     return None
 
 
-def _mirror(runner, room: str, heard: str, answer: str, who: str = "") -> None:
+def _mirror(runner, room: str, heard: str, answer: str, who: str = "", held: bool = False) -> None:
     try:
         from gateway.mirror import mirror_to_session
         sid = room_session(runner, room)
-        ok = bool(sid) and mirror_to_session("matrix", room, mirror_text(heard, answer, who), source_label="logos-speaker-chat",
+        ok = bool(sid) and mirror_to_session("matrix", room, mirror_text(heard, answer, who, held), source_label="logos-speaker-chat",
                                              role="user", session_id=sid)
         logger.info("speaker chat: %s", "the chat conversation was told" if ok else "no chat conversation to tell yet")
     except Exception as e:
         logger.info("speaker chat: could not tell the chat conversation (%s)", type(e).__name__)
 
 
-def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str = "") -> bool:
+async def _held_then_send(adapter, room: str, heard: str, answer: str, late: bool, who: str, session_id: str) -> bool:
+    """Ask Logos whether the answer was held as private (off the loop), then post; returns whether it was."""
+    held = False
+    if session_id and all(logos_settings().values()):
+        held = await asyncio.get_running_loop().run_in_executor(None, ask_held, session_id)
+    content = content_for(heard, answer, late, getattr(adapter, "_markdown_to_html", None), who, held)
+    await _send(adapter, room, content)
+    return held
+
+
+def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str = "", session_id: str = "") -> bool:
     """Hand the post to the gateway's loop; never waits for it."""
     conf = conf or settings()
     room = conf.get(ROOM_ENV, "")
@@ -191,16 +253,18 @@ def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str =
     if adapter is None or loop is None or not loop.is_running():
         logger.info("speaker chat: Matrix is not connected; not posted")
         return False
-    content = content_for(heard, answer, late, getattr(adapter, "_markdown_to_html", None), who)
-    fut = asyncio.run_coroutine_threadsafe(_send(adapter, room, content), loop)
+    fut = asyncio.run_coroutine_threadsafe(_held_then_send(adapter, room, heard, answer, late, who, session_id), loop)
 
     def done(f):
         e = f.exception()
         if e is not None:
             logger.warning("speaker chat: the post failed (%s)", type(e).__name__)
             return
-        logger.info("speaker chat: posted in the home room%s", " (late answer)" if late else "")
-        threading.Thread(target=_mirror, args=(runner, room, heard, answer, who), daemon=True, name="logos-speaker-mirror").start()
+        held = bool(f.result())
+        logger.info("speaker chat: posted in the home room%s",
+                    " (private: held from the speaker, alerting)" if held else " (late answer)" if late else "")
+        threading.Thread(target=_mirror, args=(runner, room, heard, answer, who, held), daemon=True,
+                         name="logos-speaker-mirror").start()
 
     fut.add_done_callback(done)
     return True
@@ -234,7 +298,7 @@ def finished(session_id=None, turn_id=None, user_message=None, assistant_respons
         return None
     late = t0 is not None and time.monotonic() - t0 >= SPEAKER_WAIT_S
     try:
-        post(heard, answer, late, conf, who=who)
+        post(heard, answer, late, conf, who=who, session_id=str(session_id or ""))
     except Exception as e:                              # never the turn's problem
         logger.warning("speaker chat: not posted (%s)", type(e).__name__)
     return None
