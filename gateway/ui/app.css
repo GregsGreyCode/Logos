@@ -3125,17 +3125,6 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .place-btn:disabled { opacity: .3; cursor: default; }
 .place-btn.remove { color: var(--muted); }
 .place-btn.remove:hover { color: var(--bad); }
-/* F51: Settings › Home › Bottom bar: the screens on the bar first, in order, then the rest (Greg, 30 Nov) */
-.tab-picks { list-style: none; margin: 0 0 10px; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
-.tab-pick { display: flex; align-items: center; gap: 4px; min-height: 44px; border-bottom: 1px solid var(--line); }
-.tab-pick:last-child { border-bottom: 0; }
-.tab-pick.on:has(+ .tab-pick:not(.on)) { border-bottom: 2px solid var(--line); }
-.tab-pick-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
-.tab-pick-name input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
-.tab-pick-name .icon { width: 20px; height: 20px; flex: none; color: var(--muted); }
-.tab-pick.on .tab-pick-name .icon { color: var(--accent-text); }
-.tab-pick-name input:disabled:not(:checked) ~ * { opacity: .5; }
-
 /* The edit bar wraps on a narrow widget instead of spilling out of it. */
 .widget-bar { flex-wrap: wrap; row-gap: 4px; }
 .widget-bar .widget-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

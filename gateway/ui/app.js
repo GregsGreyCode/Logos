@@ -14,6 +14,7 @@ import { settingsView } from './settings.js';
 import { adoptPrefs, getPref } from './prefs.js';
 import * as notices from './notices.js';
 import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS } from './phone-layout.js';
+import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
@@ -137,6 +138,7 @@ if (vv) { vv.addEventListener('resize', placeTabbar); vv.addEventListener('scrol
 // Each row of the phone's panels gets its icon, then its words.
 for (const row of document.querySelectorAll('.sheet-row[data-icon]')) row.prepend(icon(ICONS[row.dataset.icon]));
 for (const link of document.querySelectorAll('.nav-links a[data-icon]')) link.prepend(icon(ICONS[link.dataset.icon]));
+drawSide();         // the side menu in this browser's copy of your order (side-nav.js); again after sign-in
 
 let visit = 0;
 // A thin line along the top while a screen loads (Greg, 22 Nov): only if it takes a moment, so a quick
@@ -359,6 +361,10 @@ if (state.me.role === 'admin') for (const el of document.querySelectorAll('.admi
 drawTabs(state.me.role === 'admin');
 rememberTabs(state.me.role === 'admin');
 window.addEventListener('logos:phone-tabs', () => { drawTabs(state.me.role === 'admin'); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
+// The side menu (3 Dec): your order, the rest under More; again when Settings changes it.
+drawSide();
+rememberSide();
+window.addEventListener('logos:side-nav', () => drawSide());
 for (const el of document.querySelectorAll('.sheet-who .who')) el.textContent = shown;
 for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = state.me.role === 'admin' ? 'Manages Logos' : 'Member';
 for (const el of document.querySelectorAll('.avatar')) el.textContent = (shown || '?').trim().charAt(0).toUpperCase();

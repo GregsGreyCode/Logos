@@ -602,6 +602,15 @@ def test_the_phone_tabs_are_validated_by_the_server():
         assert not d._pref_ok("phone_tabs", bad), bad
 
 
+def test_the_side_menu_is_validated_by_the_server():
+    # The desktop's side menu (Greg, 3 Dec): the screens between Home and Settings, in order; none is fine (all under More)
+    from gateway import dashboard_api as d
+    for ok in ([], ["chat"], ["lists", "chat", "calendar"], ["chat", "noticeboard", "calendar", "lists", "brain", "agents"]):
+        assert d._pref_ok("side_nav", ok), ok
+    for bad in (["home"], ["settings"], ["people"], ["chat", "chat"], ["nonsense"], [3], [None], "chat", {"chat": 1}, None):
+        assert not d._pref_ok("side_nav", bad), bad
+
+
 def test_calendar_colours_are_validated_by_the_server():
     from gateway import dashboard_api as d
     assert d._pref_ok("calendar_colours", {}) and d._pref_ok("calendar_colours", {"personal": "#ff00aa", "household": "#123456"})

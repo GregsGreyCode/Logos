@@ -1,5 +1,5 @@
-// F51 (Greg, 30 Nov): choose your phone's bottom bar in Settings › Home. Home stays first; tick screens (up to five),
-// move them up or down, Reset. The bar follows at once; a screen taken off the bar is under your initial, which lights
+// F51 (Greg, 30 Nov): choose your phone's bottom bar in Settings › Home. Home stays first; put screens on (up to five),
+// move them up or down, Reset (3 Dec: the editor of tab-bar-pick.js, + and − instead of ticks). The bar follows at once; a screen taken off the bar is under your initial, which lights
 // up on it; without an Agents tab, Routines lights your initial instead. A saved choice is drawn on opening.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -18,17 +18,17 @@ const panel = () => page.$$eval('#acct-sheet .sheet-row[data-view]', (rs) => rs.
 
 await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1800);
 ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `the bar starts as Home, Agents, Calendar, Lists (${await tabs()})`);
-// One row (3 Dec): the bar's screens now, opening a sheet with the list to tick and order.
-ok(/Home, Agents, Calendar, Lists/.test(await page.locator('.tab-bar-row').textContent()), 'Settings › Home: one row saying what is on the bar');
+// One row (3 Dec): the bar itself, small, opening the editor.
+ok(/Home, Agents, Calendar, Lists/.test(await page.locator('.tab-bar-pick').getAttribute('aria-label')), 'Settings › Home: one row showing what is on the bar');
 await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
-const picks = page.locator('.tab-pick');
+const picks = page.locator('.pick-panel .nav-edit-row');
 ok(await picks.count() === 11, `every screen can be chosen, People, Models and Claude Advisor for whoever manages Logos (${await picks.count()})`);
-ok(await picks.first().locator('input').isDisabled() && await picks.first().locator('input').isChecked(), 'Home is ticked and stays');
-await page.locator('.tab-picks').screenshot({ path: `${process.argv[2]}/phone-tabs-choice-before.png` });
+ok(await picks.first().getAttribute('data-id') === 'home' && await picks.first().evaluate((r) => r.classList.contains('locked')), 'Home is on the bar and stays');
+await page.locator('.pick-panel .pick-body').screenshot({ path: `${process.argv[2]}/phone-tabs-choice-before.png` });
 
 // Lists off, Settings on, then Settings up above the Calendar
-await page.locator('.tab-pick', { hasText: 'Lists' }).locator('input').uncheck(); await page.waitForTimeout(200);
-await page.locator('.tab-pick', { hasText: 'Settings' }).locator('input').check(); await page.waitForTimeout(200);
+await page.getByRole('button', { name: 'Take Lists out' }).click(); await page.waitForTimeout(200);
+await page.getByRole('button', { name: 'Put Settings in' }).click(); await page.waitForTimeout(200);
 await page.getByRole('button', { name: 'Move Settings up' }).click(); await page.waitForTimeout(300);
 ok(JSON.stringify(await tabs()) === '["Home","Agents","Settings","Calendar"]', `the bar follows at once (${await tabs()})`);
 ok(JSON.stringify(puts.at(-1)) === '{"phone_tabs":["home","chat","settings","calendar"]}', `kept with the login (${JSON.stringify(puts.at(-1))})`);
@@ -37,15 +37,15 @@ const p1 = await panel();
 ok(p1.includes('lists') && !p1.includes('settings') && !p1.includes('calendar'), `Lists is under your initial now, Settings is not (${p1})`);
 ok(await page.getByRole('button', { name: 'Move Agents up' }).isDisabled(), 'nothing goes above Home');
 
-// Up to five: a sixth cannot be ticked
-await page.locator('.tab-pick', { hasText: 'Brain' }).locator('input').check(); await page.waitForTimeout(200);
-ok(await page.locator('.tab-pick', { hasText: 'Routines' }).locator('input').isDisabled(), 'with five on the bar, no more can be ticked');
-await page.locator('.tab-pick', { hasText: 'Brain' }).locator('input').uncheck(); await page.waitForTimeout(200);
+// Up to five: a sixth cannot be put on
+await page.getByRole('button', { name: 'Put Brain in' }).click(); await page.waitForTimeout(200);
+ok(await page.getByRole('button', { name: 'Put Routines in' }).isDisabled(), 'with five on the bar, no more can be put on');
+await page.getByRole('button', { name: 'Take Brain out' }).click(); await page.waitForTimeout(200);
 
 // Agents off: Routines lights your initial; Lists opens from the panel and lights it too
-await page.locator('.tab-pick', { hasText: 'Agents' }).locator('input').uncheck(); await page.waitForTimeout(200);
+await page.getByRole('button', { name: 'Take Agents out' }).click(); await page.waitForTimeout(200);
 ok(JSON.stringify(await tabs()) === '["Home","Settings","Calendar"]', `Agents off the bar (${await tabs()})`);
-await page.locator('.tab-picks').screenshot({ path: `${process.argv[2]}/phone-tabs-choice-after.png` });
+await page.locator('.pick-panel .pick-body').screenshot({ path: `${process.argv[2]}/phone-tabs-choice-after.png` });
 await page.goto(`${base}/#/agents`); await page.waitForTimeout(1200);
 ok((await lit()).tab.length === 0 && (await lit()).acct, `Routines: your initial lights (${JSON.stringify(await lit())})`);
 await page.locator('#acct-btn').click(); await page.waitForTimeout(300);
@@ -58,7 +58,7 @@ await page.screenshot({ path: `${process.argv[2]}/phone-tabs-choice-lists.png` }
 // Reset
 await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1200);
 await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
-await page.locator('.tab-picks + .row').getByRole('button', { name: 'Reset' }).click(); await page.waitForTimeout(300);
+await page.getByRole('button', { name: 'Reset to default' }).click(); await page.waitForTimeout(300);
 ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `Reset brings back the usual bar (${await tabs()})`);
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);
 await ctx.close();

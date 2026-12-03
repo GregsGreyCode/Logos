@@ -172,6 +172,9 @@ TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")
 # F51: the screens a phone's bottom bar can hold (gateway/ui/app.js TAB_ICON): Home always first, 2 to 5 of them
 # before your initial (Greg, 30 Nov)
 PHONE_TAB_SCREENS = ("home", "chat", "calendar", "lists", "brain", "agents", "noticeboard", "settings", "people", "models", "advisor")
+# The desktop's side menu (Greg, 3 Dec; gateway/ui/side-nav.js): the screens shown between Home and Settings, in order;
+# the others are under More. Home, Settings and what is under Manage stay where they are.
+SIDE_NAV_SCREENS = ("chat", "noticeboard", "calendar", "lists", "brain", "agents")
 
 
 def _place_ok(value: Any) -> bool:
@@ -198,6 +201,9 @@ def _pref_ok(key: str, value: Any) -> bool:
     if key == "phone_tabs":
         return (isinstance(value, list) and 2 <= len(value) <= 5 and all(isinstance(t, str) and t in PHONE_TAB_SCREENS for t in value)
                 and len(value) == len(set(value)) and value[0] == "home")
+    if key == "side_nav":
+        return (isinstance(value, list) and all(isinstance(t, str) and t in SIDE_NAV_SCREENS for t in value)
+                and len(value) == len(set(value)))
     if key == "weather_place":
         return _place_ok(value)
     if key == "weather_places":

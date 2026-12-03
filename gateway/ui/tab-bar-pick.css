@@ -1,0 +1,116 @@
+/* Settings › Home › Bottom bar and Sidebar (tab-bar-pick.js; Greg, 3 Dec): the menus themselves, small, in the rows and
+   at the top of their editor; the editor's lists with a handle to drag, − and +. Colours from the look in use. */
+
+/* The row: on a phone the small menu goes under the title, the bar full width; on a wider screen it sits on the right
+   (and goes under the title when the row has no room for both). */
+.nav-pick-row > .st-main { cursor: pointer; }
+.nav-prev-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; border-radius: 18px;
+  background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.nav-prev-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.nav-prev-btn:hover .bar-prev, .nav-prev-btn:hover .side-prev { border-color: var(--muted); }
+.tab-bar-row .st-control { max-width: 100%; }
+@media (max-width: 599px) {
+  .nav-pick-row .st-control { flex: 1 1 100%; margin-left: 0; }
+  .tab-bar-row .nav-prev-btn { width: 100%; }
+  .tab-bar-row .bar-prev { flex: 1; width: auto; }
+}
+
+/* The phone's bar, small: as on the phone, icons in a rounded bar, each with its name, your initial last. */
+.bar-prev { display: flex; align-items: stretch; gap: 2px; width: 312px; max-width: 100%; box-sizing: border-box; padding: 3px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface); transition: border-color .15s; }
+.bar-prev-tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  padding: 6px 1px 4px; border-radius: 12px; color: var(--muted); }
+.bar-prev-tab .icon { width: 20px; height: 20px; }
+.bar-prev-tab .avatar { width: 20px; height: 20px; font-size: 10px; line-height: 1; }
+.bar-prev-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 1.2; font-weight: 500; }
+.bar-prev-tab[data-tab="home"] { color: var(--accent-text); }
+.bar-prev.big { width: 100%; padding: 4px; border-radius: 20px; }
+.bar-prev.big .bar-prev-tab { padding: 8px 2px 6px; }
+.bar-prev.big .bar-prev-tab .icon { width: 22px; height: 22px; }
+.bar-prev.big .bar-prev-tab .avatar { width: 24px; height: 24px; font-size: 11px; }
+.bar-prev.big .bar-prev-name { font-size: 11px; }
+
+/* The side menu, small: a column of names with their icons. */
+.side-prev { display: flex; flex-direction: column; gap: 1px; width: 168px; box-sizing: border-box; padding: 6px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); transition: border-color .15s; }
+.side-prev-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 6px; border-radius: 7px;
+  font-size: 11.5px; line-height: 1.3; color: var(--ink); }
+.side-prev-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-prev-item .icon { width: 14px; height: 14px; color: var(--muted); }
+.side-prev-item[data-tab="home"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.side-prev-item[data-tab="home"] .icon { color: inherit; }
+.side-prev-item.more { color: var(--muted); }
+.side-prev-item.more .icon { transform: rotate(90deg); }
+.side-prev.big { width: 220px; padding: 8px; }
+.side-prev.big .side-prev-item { font-size: 13px; padding: 4px 8px; }
+.side-prev.big .side-prev-item .icon { width: 16px; height: 16px; }
+.nav-edit-top { display: flex; flex-direction: column; gap: 6px; }
+.nav-edit-top-side { flex-direction: row; align-items: flex-start; gap: 14px; }
+.nav-edit-top-side > .when { margin: 6px 0 0; }
+.nav-edit-top > .when { margin: 0; }
+
+/* The editor's lists */
+.nav-edit-sec { display: flex; flex-direction: column; gap: 6px; }
+.nav-edit-sec[hidden] { display: none; }
+.nav-edit-head { margin: 0; font-size: var(--t-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.nav-edit-sub, .nav-edit-full { margin: 0; }
+.nav-edit-full[hidden] { display: none; }
+.nav-edit-full.is-full { color: var(--ink); }
+.nav-edit-list { list-style: none; margin: 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
+.nav-edit-row { display: flex; align-items: center; gap: 8px; min-height: 46px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.nav-edit-row:last-child { border-bottom: 0; }
+.nav-edit-row > .icon { width: 20px; height: 20px; color: var(--accent-text); }
+.nav-edit-list.rest .nav-edit-row > .icon { color: var(--muted); }
+.nav-edit-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-edit-tag { flex: none; font-size: var(--t-xs); }
+.nav-edit-lock, .nav-edit-grip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 40px; margin-left: -6px; color: var(--muted); }
+.nav-edit-lock .icon { width: 15px; height: 15px; opacity: .7; }
+.nav-edit-grip { padding: 0; border: 0; border-radius: 8px; background: none; cursor: grab; touch-action: none; }
+.nav-edit-grip .icon { width: 20px; height: 20px; stroke-width: 3; }
+.nav-edit-grip:hover, .nav-edit-grip:focus-visible { background: var(--chip); color: var(--ink); }
+.nav-edit-grip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.nav-edit-row .place-btn.small { min-width: 30px; min-height: 36px; font-size: 13px; color: var(--muted); }
+.nav-edit-act { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: transparent;
+  color: var(--ink); font-size: 18px; line-height: 1; cursor: pointer; display: inline-grid; place-items: center; }
+.nav-edit-act.add { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent-text) 45%, transparent); }
+.nav-edit-act.remove:hover:not(:disabled) { color: var(--bad); border-color: var(--bad); }
+.nav-edit-act.add:hover:not(:disabled) { background: var(--accent-soft); }
+.nav-edit-act:disabled { opacity: .35; cursor: default; }
+.nav-edit-act:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+/* While dragging: the row lifts and follows the finger; the others make room. */
+.nav-edit-list.sorting { user-select: none; -webkit-user-select: none; }
+.nav-edit-row.dragging { position: relative; z-index: 2; border-radius: var(--r-ctl); border-bottom-color: transparent;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28), 0 0 0 1px var(--accent-text); }
+.nav-edit-row.dragging .nav-edit-grip { cursor: grabbing; color: var(--accent-text); }
+.nav-edit-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.nav-edit-foot .btn { margin-left: 0; }
+.nav-edit-note { margin: 0; flex: 1 1 12em; }
+/* Glass: the small menus as glass, like the real ones */
+[data-look="glass"] .bar-prev, [data-look="glass"] .side-prev { background: var(--glass, var(--surface)); }
+
+/* The desktop's side menu: More, just above Settings, opening the screens taken out of the menu in place. */
+.nav-more[hidden], .nav-more-list[hidden] { display: none; }
+.nav-more-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--r-small);
+  background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.nav-more-btn:hover { color: var(--ink); background: var(--chip); }
+.nav-more-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.nav-more-btn .icon { color: var(--muted); transition: transform .15s; }
+.nav-more.open .nav-more-btn .icon { transform: rotate(90deg); }
+.nav-more-list { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; margin-left: 10px; border-left: 1px solid var(--line); }
+/* A count waiting under More: a dot on More while it is closed */
+.nav-more:not(.open):has(.nb-badge:not([hidden])) .nav-more-btn::after { content: ''; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--attn, #7c3aed); }
+@media (min-width: 600px) and (max-width: 1099px) {
+  .nav-more-btn { flex-direction: column; justify-content: center; gap: 4px; min-height: 54px; padding: 6px 2px; text-align: center; border-radius: 14px; }
+  .nav-more-btn .nav-label { font-size: 11px; line-height: 1.2; }
+  .nav-more-btn .icon { width: 22px; height: 22px; transform: rotate(90deg); }
+  .nav-more.open .nav-more-btn .icon { transform: rotate(-90deg); }
+  .nav-more-list { padding-left: 0; margin-left: 0; border-left: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+}
+
+/* Home's Edit: Navbar…, beside the other tools while arranging */
+.home-nav-link[hidden] { display: none; }
+.home-nav-link { flex: none; white-space: nowrap; font-size: var(--t-sm); }
+/* The rest line up with the names above (no handle) */
+.nav-edit-list.rest .nav-edit-row { padding-left: 34px; }
+/* The side menu is tall: its row's words stay at the top beside it */
+.side-nav-row > .st-main { align-items: flex-start; }

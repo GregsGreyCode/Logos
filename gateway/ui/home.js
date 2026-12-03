@@ -5,7 +5,7 @@ import { swr, forget, peek, clearAll } from './cache.js';
 import { widget as homelabWidget, BAND, setupSheet } from './widgets.js';
 import { createRecorder } from './voice.js';
 import * as mx from './mx.js';
-import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS, newLineKey } from './util.js';
+import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS, newLineKey, isAdmin } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList, saveOwn, clonedList, PHONE_MAX, ONE_SIZE, addAskOnce } from './phone-layout.js';
 import { requestCard, typing } from './noticeboard.js';
@@ -735,6 +735,9 @@ export async function homeView(root, rest, state) {
   // On a phone Edit is at the foot of Home instead, centred under the last widget (Greg, 29 Nov: at the top right it was
   // awkward to reach); while arranging, Done is the bar at the bottom and stays at the top too.
   const editFoot = h('button', { type: 'button', class: 'home-edit-foot', onclick: () => setEditing(true) }, icon(ICONS.pencil), 'Edit Home');
+  // Navbar… (Greg, 3 Dec): while arranging, the menu too: a phone's bottom bar, or the side menu elsewhere (tab-bar-pick.js).
+  const navLink = h('button', { type: 'button', class: 'linkish small home-nav-link', hidden: true, title: 'Change the menu',
+    onclick: () => import('./tab-bar-pick.js').then((m) => m.openNavEditor(matchMedia('(max-width: 599px)').matches ? 'bottom' : 'side', isAdmin())) }, 'Navbar…');
   const headTools = h('span', { class: 'home-grid-tools', hidden: true },
     h('button', { type: 'button', class: 'btn quiet small home-tidy', title: 'Pack everything neatly, in the same order', onclick: () => grid.tidy() }, 'Tidy up'),
     h('button', { type: 'button', class: 'linkish small home-reset', onclick: () => grid.reset() }, 'Reset layout'));
@@ -1046,6 +1049,7 @@ export async function homeView(root, rest, state) {
     requestAnimationFrame(() => requestAnimationFrame(() => grid.syncGrips()));
     board.classList.toggle('editing', v);
     tray.hidden = !v;
+    navLink.hidden = !v;
     drawEditBtn();
     editBtn.setAttribute('aria-label', v ? 'Done arranging' : 'Edit Home'); editBtn.title = v ? 'Done' : 'Arrange Home';
     editBtn.classList.toggle('done', v);
@@ -1263,7 +1267,7 @@ export async function homeView(root, rest, state) {
 
   root.replaceChildren(h('div', { class: 'page home' },
     h('header', { class: 'home-head' },
-      h('div', { class: 'home-date-row' }, h('h1', { class: 'home-date' }, new Date().toLocaleDateString([], DAY)), bandSlot, phoneSeg, headTools, editBtn), statusWords),
+      h('div', { class: 'home-date-row' }, h('h1', { class: 'home-date' }, new Date().toLocaleDateString([], DAY)), bandSlot, phoneSeg, navLink, headTools, editBtn), statusWords),
     tray,                                        // the widgets to add, at the top while arranging (Greg, 2 Dec), above the widgets
     waitingSec,
     board,

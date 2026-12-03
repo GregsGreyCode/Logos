@@ -96,7 +96,7 @@ function audit() {
   if (!scope) return { missing: true };
   const vis = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]');
   const say = (e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === 'string' ? `.${e.className.trim().split(/\s+/).join('.')}` : ''} "${(e.textContent || e.value || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
-  const PICTURES = '.st-picker';                        // the look's cards and the colour swatches: pictures to choose from
+  const PICTURES = '.st-picker';                        // the look's cards, the colour swatches, the menus drawn small (Home): pictures to choose from
   const ASIDE = '.ask-layer, .st-content, .st-panel';              // a sheet or dialog; content that is not a setting (what changed, a log, a skill's text)
   const problems = [];
   // 1. No pill groups or segmented controls. A page in parts (setting.js tabs(): Your voice, 3 Dec) is not a choice:
