@@ -1,7 +1,8 @@
 // Settings › Your voice: "Help the speaker learn my voice" (2 Dec, gateway/voice_learn.py). Opt-in, per person: the
 // speaker keeps what it heard you say (only when it clearly recognised your voice), marks what it likely misheard,
 // and you can play, correct, delete ("Not me" also tells your voice print) or delete everything. Kept 90 days.
-// An admin also sees the wake words: each phrase's strictness now, its bounds, and recent misses (levels only).
+// The wake words each agent answers to go to onWake (Settings › Your voice › Wake words); an admin also sees each
+// phrase's strictness now (its sensitivity), its bounds, and recent misses (levels only).
 // The same rows as every Settings page (Greg, 3 Dec): one line a recording, opening a sheet with Play, Correct,
 // Delete and Not me; Delete all last, in red; the week's numbers and each wake word's tuning behind ⓘ.
 import { h, api, getJSON, loading, ask, sheet, formSheet } from './util.js';
@@ -23,7 +24,7 @@ export function doingLine(d) {
 // The same, short enough for one line.
 const doingShort = (d) => (d ? `${d.turns} said, ${d.misheard} likely misheard, ${d.wake_misses} missed wake word${d.wake_misses === 1 ? '' : 's'}` : '');
 
-export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
+export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
   let alive = true, data = null, close = null;
   const msg = h('p', { class: 'when', role: 'status' });
   const list = h('div', { class: 'settings-choices vl-clips' });
@@ -154,12 +155,15 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
     if (r && r.ok) { data.clips = []; msg.textContent = 'All deleted.'; draw(); } else msg.textContent = 'That did not work just now.';
   }
 
-  async function wake() {
+  async function wake(admin) {
     const d = await getJSON(`${BASE}/wake`).catch(() => null);
-    if (!alive || !d || !(d.phrases || []).length) return;
+    if (!alive) return;
+    if (onWake) onWake(d);
+    // The tuning: an admin's, from a server that sends it.
+    if (!admin || !d || d.admin === false || !(d.phrases || []).length || d.phrases[0].threshold == null) return;
     wakeBox.hidden = false;
     const fmt = (x) => Number(x).toFixed(2);
-    wakeBox.replaceChildren(group('Wake words', { label: 'Wake word tuning', note: 'Each name’s strictness: lower wakes more readily.' },
+    wakeBox.replaceChildren(group('Sensitivity', { label: 'Wake word tuning', note: 'Each name’s strictness: lower wakes more readily.' },
       ...d.phrases.map((p) => setRow({ title: p.phrase, cls: 'vl-phrase',
         short: `${fmt(p.threshold)}${p.threshold !== p.base ? ` (set ${fmt(p.base)})` : ''} · ${p.wakes} wakes, ${p.misses} missed`,
         more: [`Strictness ${fmt(p.threshold)}${p.threshold !== p.base ? ` (set ${fmt(p.base)})` : ''} · boost ${Number(p.boost).toFixed(2)} · limits ${fmt(p.lowest)}–${fmt(p.highest)}.`,
@@ -171,12 +175,12 @@ export function voiceLearn(learnBox, wakeBox, { onPrint } = {}) {
       actionRow({ title: 'Reset tuning', short: 'Back to the strictness each agent sets.', label: 'Reset', onClick: async () => {
         if (!await ask({ title: 'Back to the set values?', text: 'Every name goes back to the strictness its agent sets.', yes: 'Reset' })) return;
         const r = await api(`${BASE}/wake/reset`, { method: 'POST' }).catch(() => null);
-        if (r && r.ok) wake();
+        if (r && r.ok) wake(true);
       } })));
   }
 
   return {
-    load: (admin) => { load(); if (admin) wake(); },
+    load: (admin) => { load(); wake(admin); },
     destroy: () => { alive = false; shut(); },
   };
 }

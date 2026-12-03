@@ -783,14 +783,16 @@ def _wake_phrases(app: Any) -> List[dict]:
 
 
 async def handle_wake(request: Any) -> Any:
-    """Admin: each wake phrase's threshold and boost now, its bounds, and its recent misses (levels only)."""
+    """The wake words each agent answers to (Settings › Your voice › Wake words): for everyone, the phrase and its
+    agent only; an admin also gets each phrase's threshold and boost now, its bounds, and its recent misses
+    (levels only)."""
     from aiohttp import web
     from gateway import wake_tune
     user = _me(request)
-    if user.get("role") != "admin":
-        return _err(403, "admin_only", "Only an admin can see this.")
     phrases = await asyncio.to_thread(_wake_phrases, request.app)
-    return web.json_response({"phrases": await asyncio.to_thread(wake_tune.status, phrases)})
+    if user.get("role") != "admin":
+        return web.json_response({"admin": False, "phrases": [{"phrase": p["phrase"], "agent": p["agent"]} for p in phrases]})
+    return web.json_response({"admin": True, "phrases": await asyncio.to_thread(wake_tune.status, phrases)})
 
 
 async def handle_wake_reset(request: Any) -> Any:

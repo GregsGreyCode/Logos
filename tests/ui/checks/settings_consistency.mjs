@@ -99,14 +99,15 @@ function audit() {
   const PICTURES = '.st-picker';                        // the look's cards and the colour swatches: pictures to choose from
   const ASIDE = '.ask-layer, .st-content, .st-panel';              // a sheet or dialog; content that is not a setting (what changed, a log, a skill's text)
   const problems = [];
-  // 1. No pill groups or segmented controls.
+  // 1. No pill groups or segmented controls. A page in parts (setting.js tabs(): Your voice, 3 Dec) is not a choice:
+  // its row of tabs shows one part at a time.
   for (const e of scope.querySelectorAll('.seg, .segmented, .chips, .en-tags, .en-choice, [role="radiogroup"], [role="tablist"]')) {
-    if (vis(e) && !e.closest(PICTURES) && !e.closest(ASIDE)) problems.push(`pills: ${say(e)}`);
+    if (vis(e) && !e.closest(PICTURES) && !e.closest(ASIDE) && !e.matches('.st-tabs')) problems.push(`pills: ${say(e)}`);
   }
   // 2. Three kinds of control.
   const kind = (c) => {
     if (c.closest('.st-form, .empty-state, ' + PICTURES + ', ' + ASIDE)) return 'form';
-    if (c.matches('.st-info, .st-more-btn, .st-open, .st-open *, .st-back, .st-search input') || c.closest('.agent-bar')) return 'row';      // the row's own, a search, the way back
+    if (c.matches('.st-info, .st-more-btn, .st-open, .st-open *, .st-back, .st-search input, .st-tabs > .st-tab') || c.closest('.agent-bar')) return 'row';      // the row's own, a search, the way back
     const ctl = c.closest('.st-control');
     if (!ctl) return null;
     if (c.closest('label.switch')) return 'switch';

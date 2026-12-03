@@ -434,6 +434,15 @@ recognising whose voice it is until the agent is sure, with enough recordings, t
 
 #### Your voice (Settings)
 
+The page (gateway/ui/voice-page.js, 3 Dec): a **status card** on top (Not set up, Learning with a ring of how
+far along it is, or Recognising you) with the one thing to do next as its button; the privacy line under it,
+always in view, and **How it works ›** (the long explanations: the side panel on a desktop, a sheet on a
+phone). Then four tabs: **Voice print** (record, quality, test, start learning again, delete), **Learning**
+(what the speaker heard, Help the speaker learn), **Wake words** (each agent's names, your own agents leading
+to their settings to rename them; an admin also their sensitivity) and **Household** (everyone else's state:
+an admin sees how far along each is, anyone else only names and states; what a guest gets). On a desktop
+1500 px and wider there are no tabs: the four parts sit side by side in columns.
+
 Settings › **Your voice**: read all the words on the screen (about 25 seconds; it stops by itself at 45),
 tap ■, and the voice print is made. Then it says, in plain words, where it is:
 
@@ -1028,7 +1037,8 @@ evidence of a step is not used again. Hard limits: never below 0.07 (the second 
 a bare name never below 0.15 (it wakes without the second check), never more than 0.08 below or 0.15 above
 what the agent's `speaker_wake` says, boost between 1.0 and 2.0 (the second check's is 2.5). The values go
 into `names.json`, which the wake service reads again (no restart). An admin sees each name's values, limits
-and recent misses in Settings › Your voice › Wake words, and can reset them.
+and recent misses in Settings › Your voice › Wake words (Sensitivity), and can reset them; everyone else sees only
+the names.
 
 #### Measured
 

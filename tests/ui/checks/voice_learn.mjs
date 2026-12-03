@@ -1,7 +1,8 @@
 // Settings › Your voice › Help the speaker learn (2 Dec): the opt-in switch (off by default, explained), the list of
 // what was kept (one line each: time, what was heard; its sheet has why, play, correct, Delete, Not me; Delete all
 // last), switching off offers to delete, the words it learned (removable), "How the speaker is doing" (behind ⓘ),
-// and for an admin the wake words' tuning (3 Dec: the same rows as every Settings page).
+// and for an admin the wake words' tuning (3 Dec: the same rows as every Settings page). Since 3 Dec (voice-page.js)
+// these are under Your voice's Learning tab, the tuning under its Wake words tab.
 import { createRequire } from 'module';
 import { mkdirSync, copyFileSync } from 'fs';
 const require = createRequire(import.meta.url);
@@ -60,17 +61,19 @@ async function open(mob, admin) {
     { id: 'hey_finn', phrase: 'Hey Finn', agent: 'finn', base: 0.1, threshold: 0.08, boost: 1, lowest: 0.07, highest: 0.25, max_boost: 2, why: 'missed',
       wakes: 31, misses: 4, false: 0, maybes: 6, recent: [{ kind: 'retry', at: now - 7200, loud: -38.2, room: -61, gain: 12 }, { kind: 'words', at: now - 90000 }] },
     { id: 'finn', phrase: 'Finn', agent: 'finn', base: 0.25, threshold: 0.25, boost: 1, lowest: 0.17, highest: 0.4, max_boost: 2, why: null,
-      wakes: 3, misses: 0, false: 1, maybes: 0, recent: [{ kind: 'false', at: now - 3600 }] }] } } : { status: 403, json: { error: 'admin_only' } }));
+      wakes: 3, misses: 0, false: 1, maybes: 0, recent: [{ kind: 'false', at: now - 3600 }] }] } } : { json: { admin: false, phrases: [{ phrase: 'Hey Finn', agent: 'finn' }] } }));
   await page.route('**/api/v2/voice-learn/wake/reset', (r) => { st.reset += 1; return r.fulfill({ json: { ok: true } }); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/voice`); await page.waitForTimeout(2500);
+  await tab(page, 'Learning');
   return { page, ctx, st };
 }
+async function tab(page, name) { await page.getByRole('tab', { name, exact: true }).click(); await page.waitForTimeout(200); }
 const shot = async (page, name, full = true) => {
   await page.screenshot({ path: `${OUT}/${name}`, fullPage: full });
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); copyFileSync(`${OUT}/${name}`, `${SHOTS}/${name}`); }
 };
 const confirm = async (page) => { await page.locator('.ask-panel:not(.pick-panel) button[type=submit]').click(); await page.waitForTimeout(500); };
-const sheetOf = async (page, row) => { await row.locator('.st-open').click(); await page.waitForTimeout(300); return page.locator('.pick-panel'); };
+const sheetOf = async (page, row) => { await page.locator('.pick-panel').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); await row.locator('.st-open').click(); await page.waitForTimeout(300); return page.locator('.pick-panel'); };
 
 // Phone, not an admin: off by default, explained; switching on.
 let { page, ctx, st } = await open(true, false);
@@ -84,6 +87,7 @@ ok(/This week: 42 things said to the speaker, 3 likely misheard \(7%\), 2 missed
 await sec.locator('.switch').click(); await page.waitForTimeout(600);
 ok(st.puts.at(-1) && st.puts.at(-1).on === true && await sw.isChecked(), 'switching on is saved');
 await page.reload(); await page.waitForTimeout(2500);
+await tab(page, 'Learning');
 const rows = sec.locator('.vl-clip');
 ok(await rows.count() === 3, `the kept clips are listed (${await rows.count()})`);
 const r0 = await rows.first().textContent();
@@ -115,7 +119,9 @@ await confirm(page);
 ok(st.notme === 1 && await rows.count() === 1 && /voice print was told/.test(await sec.textContent()), '"Not me" asks, deletes it and tells the voice print');
 await sec.locator('.vl-word button', { hasText: 'Remove' }).click(); await page.waitForTimeout(400);
 ok(st.removedWord === 1 && await sec.locator('.vl-word').count() === 0, 'a learned word can be removed');
-ok(await page.locator('section[aria-label="Wake words"]').isHidden(), 'only an admin sees the wake words');
+await tab(page, 'Wake words');
+ok(await page.locator('section[aria-label="Wake word sensitivity"]').isHidden(), 'only an admin sees the wake words\' tuning');
+await tab(page, 'Learning');
 
 // Switching off offers to delete what is kept.
 await sec.locator('.switch').click(); await page.waitForTimeout(300);
@@ -128,19 +134,23 @@ await ctx.close();
 // Desktop, as an admin: the wake words.
 ({ page, ctx, st } = await open(false, true));
 st.on = true; await page.reload(); await page.waitForTimeout(2500);
-const wk = page.locator('section[aria-label="Wake words"]');
+await tab(page, 'Wake words');
+const wk = page.locator('section[aria-label="Wake word sensitivity"]');
 const wt = await wk.textContent();
 ok(await wk.isVisible() && /Hey Finn/.test(wt) && /0\.08 \(set 0\.10\)/.test(wt) && /limits 0\.07–0\.25/.test(wt) && /4 missed/.test(wt), `an admin sees each name's strictness and limits (${wt.slice(0, 200)})`);
 ok(/said again · loudest -38 dBFS, room -61 dBFS, raised 12 dB/.test(wt) && /false wake/.test(wt), 'and the recent misses, as levels only');
+await tab(page, 'Learning');
 await page.locator('section[aria-label="Help the speaker learn"]').evaluate((e) => e.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(300);
 await shot(page, 'voice-learn-desktop.png', false);
+await tab(page, 'Wake words');
 await wk.evaluate((e) => e.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(300);
 await shot(page, 'voice-learn-desktop-wake.png', false);
 await wk.locator('.st-row', { hasText: 'Reset tuning' }).locator('button.st-btn').click(); await page.waitForTimeout(300);
 await confirm(page);
 ok(st.reset === 1, 'the tuning can be reset, after asking');
+await tab(page, 'Learning');
 await page.locator('section[aria-label="Help the speaker learn"] button', { hasText: 'Delete all' }).click(); await page.waitForTimeout(300);
 await confirm(page);
 ok(st.all === 1 && await page.locator('section[aria-label="Help the speaker learn"] .vl-clip').count() === 0, 'Delete all, after asking');

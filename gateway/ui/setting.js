@@ -306,3 +306,44 @@ export function choice({ name, label, options, value, onPick, id = null, disable
   });
   return btn;
 }
+
+// A page in a few parts (Greg, 3 Dec: Settings › Your voice): a row of tabs over the page's blocks, one part shown at a
+// time; on a phone the row scrolls sideways. On a wide desktop (setting.css, 1500 px and wider) the row goes and every
+// part is a block of its own, in the page's columns, under its own heading. parts: [{ id, name, kids }]; each part is
+// returned as a block (.st-pane) to put among the page's blocks after .el. select(id) shows one; onChange(id) is told.
+export function tabs({ label, parts, value = null, onChange = null }) {
+  const key = uid('st-tab');
+  const now = { id: value || parts[0].id };
+  const btns = new Map(), panes = new Map();
+  const el = h('div', { class: 'st-tabs', role: 'tablist', 'aria-label': label });
+  for (const p of parts) {
+    const b = h('button', { type: 'button', role: 'tab', class: 'st-tab', id: `${key}-${p.id}`, 'aria-controls': `${key}-${p.id}-pane`, 'data-tab': p.id }, p.name);
+    b.addEventListener('click', () => select(p.id, true));
+    btns.set(p.id, b); el.append(b);
+    panes.set(p.id, block(`st-pane st-pane-${p.id}`, h('h2', { class: 'st-pane-h' }, p.name), ...[p.kids].flat()));
+    const pane = panes.get(p.id);
+    pane.id = `${key}-${p.id}-pane`; pane.setAttribute('role', 'tabpanel'); pane.setAttribute('aria-labelledby', b.id); pane.dataset.tab = p.id;
+  }
+  // Arrow keys move along the row (the tabs pattern): Home and End to either end.
+  el.addEventListener('keydown', (e) => {
+    const ids = [...btns.keys()], i = ids.indexOf(now.id);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: ids.length - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    const id = ids[(to + ids.length) % ids.length];
+    select(id, true); btns.get(id).focus();
+  });
+  function select(id, told = false) {
+    if (!btns.has(id)) return;
+    now.id = id;
+    for (const [k, b] of btns) {
+      const on = k === id;
+      b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+      panes.get(k).classList.toggle('st-pane-off', !on);
+    }
+    btns.get(id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (told && onChange) onChange(id);
+  }
+  select(now.id);
+  return { el, panes: [...panes.values()], pane: (id) => panes.get(id), select, get value() { return now.id; } };
+}

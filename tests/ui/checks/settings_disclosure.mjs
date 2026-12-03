@@ -46,6 +46,18 @@ async function open(mob, p) {
   return { ctx, page, errs };
 }
 
+// The words in view: on a page in parts (setting.js tabs(): Your voice), each part's in turn, as each is shown (a line
+// that must stay is in view whenever its setting is), then back to the first part.
+async function keptText(page) {
+  const tabs = page.locator('.st-tabs [role="tab"]');
+  const n = await tabs.count();
+  if (!n || !(await tabs.first().isVisible())) return page.locator('.page').innerText();
+  let text = '';
+  for (let i = 0; i < n; i++) { await tabs.nth(i).click(); await page.waitForTimeout(80); text += `\n${await page.locator('.page').innerText()}`; }
+  await tabs.first().click(); await page.waitForTimeout(80);
+  return text;
+}
+
 // What the rows look like now: per row, its visible short lines, whether its "more" shows in place, its ⓘ.
 const rowsOf = (page) => page.$$eval('.st-row', (rows) => rows.map((r, i) => {
   r.dataset.ix = String(i);
@@ -88,7 +100,7 @@ for (const p of PAGES) {
     if (panel.includes(r.moreText.replace(/\s+/g, ' ').slice(0, 40))) focused += 1;
   }
   ok(focused === withMore.length, `desktop ${p}: focusing a row shows its explanation too (${focused} of ${withMore.length})`);
-  const text = await page.locator('.page').innerText();
+  const text = await keptText(page);
   for (const re of KEEP[p] || []) ok(re.test(text), `desktop ${p}: always in view: ${re.source}`);
   if (p === 'voice') ok(await page.getByRole('button', { name: 'Delete my voice print' }).isVisible(), 'desktop voice: Delete my voice print in view');
   if (p === 'notifications' || p === 'voice') await page.screenshot({ path: `${OUT}/settings-disclosure-${p}-desk.png`, fullPage: true });
@@ -116,7 +128,7 @@ for (const p of PAGES) {
     if (open1 && shut) toggled += 1;
   }
   ok(toggled === withMore.length, `phone ${p}: ⓘ opens and closes the explanation in place (aria-expanded, aria-controls; ${toggled} of ${withMore.length})`);
-  const text = await page.locator('.page').innerText();
+  const text = await keptText(page);
   for (const re of KEEP[p] || []) ok(re.test(text), `phone ${p}: always in view: ${re.source}`);
   const fits = await page.$$eval('.st-row', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5));
   ok(fits, `phone ${p}: every row fits the screen`);

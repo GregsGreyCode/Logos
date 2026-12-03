@@ -423,16 +423,23 @@ def test_not_me_deletes_the_clip_and_tells_the_voice_print(db, monkeypatch):
     assert after.threshold_for(vp.SPEAKER) >= 0.91 + 0.03 - 1e-9 or after.threshold_for(vp.SPEAKER) == vp.CEILING
 
 
-def test_only_an_admin_sees_and_resets_the_wake_words(db, monkeypatch):
+def test_everyone_sees_the_wake_words_but_only_an_admin_their_tuning(db, monkeypatch):
+    rows = [{"phrase": "Hey Quill", "agent": "quill", "threshold": 0.1}, {"phrase": "Quill", "agent": "quill", "threshold": 0.25}]
+    monkeypatch.setattr(vl, "_wake_phrases", lambda app: rows)
+
     async def steps(c):
-        return (await c.get("/v/wake")).status, (await c.post("/v/wake/reset")).status
-    assert api(steps, monkeypatch) == (403, 403)
+        r = await c.get("/v/wake")
+        return r.status, await r.json(), (await c.post("/v/wake/reset")).status
+    status, body, reset = api(steps, monkeypatch)
+    assert status == 200 and reset == 403
+    assert body == {"admin": False, "phrases": [{"phrase": "Hey Quill", "agent": "quill"}, {"phrase": "Quill", "agent": "quill"}]}
 
     async def admin(c):
         r = await c.get("/v/wake")
         return r.status, await r.json()
     status, body = api(admin, monkeypatch, role="admin")
-    assert status == 200 and body == {"phrases": []}
+    assert status == 200 and body["admin"] is True and [p["phrase"] for p in body["phrases"]] == ["Hey Quill", "Quill"]
+    assert all("threshold" in p and "lowest" in p for p in body["phrases"])
 
 
 def test_metrics_say_how_the_speaker_is_doing(env):

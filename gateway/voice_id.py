@@ -35,7 +35,7 @@ self-test's record, never audio. Each person sees and manages only their own:
     GET    /api/v2/voiceprint/heard              the speaker's last 30 minutes, scored against me
     POST   /api/v2/voiceprint/heard/<id>         "That was me": add it
     DELETE /api/v2/voiceprint/heard/<id>         "Not me": take out what was added from it
-    GET    /api/v2/voiceprint/people             (admin) everyone's state, no voices
+    GET    /api/v2/voiceprint/people             everyone's state, no voices (an admin: how far along too)
 
 Logged: the state, the person and the score. Never the words.
 """
@@ -812,20 +812,22 @@ async def not_me(app: Any, me: str, heard: str, accepted_score: Optional[float] 
 
 
 async def handle_people(request: Any) -> Any:
-    """Admin: each person's state and how far along it is. No voices, no scores of single commands."""
+    """Each person's state (Settings › Your voice › Household). An admin also sees how far along each one is;
+    anyone else sees only names and states. No voices, no scores of single commands."""
     from aiohttp import web
     from gateway import dashboard_api as d
     user = d._user(request)
-    if user.get("role") != "admin":
-        return _json_error(403, "admin_only", "Only an admin can see this.")
+    admin = user.get("role") == "admin"
     prints = await asyncio.to_thread(load_prints)
     out = []
     for u in sorted(prints):
-        pr = prints[u].progress(false_accepts(prints, u))
-        out.append({"username": u, "display_name": display_name(u), "state": prints[u].state,
-                    "speaker": len(prints[u].speaker_samples), "labelled": pr["labelled"], "days": pr["days"],
-                    "window": pr["window"], "hits": pr["hits"], "held": pr["held"]})
-    return web.json_response({"people": out})
+        row = {"username": u, "display_name": display_name(u), "state": prints[u].state, "you": u == user.get("username")}
+        if admin:
+            pr = prints[u].progress(false_accepts(prints, u))
+            row.update({"speaker": len(prints[u].speaker_samples), "labelled": pr["labelled"], "days": pr["days"],
+                        "window": pr["window"], "hits": pr["hits"], "held": pr["held"]})
+        out.append(row)
+    return web.json_response({"admin": admin, "people": out})
 
 
 def register(app: Any) -> None:

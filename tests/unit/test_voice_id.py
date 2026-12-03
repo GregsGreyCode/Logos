@@ -495,10 +495,15 @@ def test_the_person_can_start_learning_again_and_an_admin_sees_everyones_state(d
                 return await steps(c)
         return asyncio.run(run())
     bad, ok, status, people = app_with_state(steps, "greg", "user")
-    assert bad == 400 and ok["summary"]["state"] == vp.LEARNING and status == 403
+    assert bad == 400 and ok["summary"]["state"] == vp.LEARNING and status == 200
+    # Anyone else: names and states only, and which one is them.
+    assert people["admin"] is False and [(p["username"], p["state"], p["you"]) for p in people["people"]] == [
+        ("bere", "learning", False), ("greg", "learning", True)]
+    assert all(set(p) == {"username", "display_name", "state", "you"} for p in people["people"])
     assert vp.Profile.from_json(auth_db.get_voice_prints()["greg"]).state == vp.LEARNING
     _, _, status, people = app_with_state(steps, "bere", "admin")
     assert status == 200 and {p["username"]: p["state"] for p in people["people"]} == {"bere": "learning", "greg": "learning"}
+    assert people["admin"] is True and all("labelled" in p and "hits" in p for p in people["people"])
     assert "samples" not in json.dumps(people) and "embedding" not in json.dumps(people)
 
 
