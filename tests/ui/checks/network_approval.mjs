@@ -102,7 +102,7 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
   const row = page.locator('section[aria-label="Sites"] .set-row');
   ok(/2 allowed/.test(await row.textContent()), 'people: the admin sees the sites the agents may reach, summed up');
   await row.tap(); await page.waitForTimeout(1500);
-  const sites = page.locator('.sites-agents');
+  const sites = page.locator('.sites-page');
   const text = await sites.textContent();
   ok(text.includes('pypi.org') && text.includes('example.org:8443') && text.includes('Only Logos itself'), 'people: per agent, with the port when not 443');
   // 3 Dec: a site opens its details, Remove in there.

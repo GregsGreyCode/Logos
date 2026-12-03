@@ -4,6 +4,7 @@
 // Laid out like the rest of Settings (F45; Greg, 30 Nov: "the update section looks awful"): one status line
 // with one button, then small lists — what is new, what will restart, the steps, the last update, recent ones.
 import { h, api, getJSON, icon, ICONS, dialog } from './util.js';
+import { blocks } from './setting.js';
 
 // A time from the server, whatever its shape: epoch seconds, epoch milliseconds or ISO text (the test
 // fixture had seconds, read as milliseconds: "21 Jan 1970").
@@ -356,7 +357,7 @@ export async function updatesView(root, _args, state, embedded = false) {
   for (const b of parts.slice(1)) b.hidden = true;
   showLog();
   renderTop({ status: null, plan: null, running: false });
-  const box = h('div', { class: 'upd' }, ...parts);
+  const box = blocks({ cls: 'upd' }, ...parts);       // setting.js: the page's blocks, in columns on a wide screen
   // Inside Settings (ST1) it is a section, not a screen of its own.
   if (embedded) root.replaceChildren(box);
   else root.replaceChildren(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Updates')), box));

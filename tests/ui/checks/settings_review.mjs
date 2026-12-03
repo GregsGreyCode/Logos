@@ -108,7 +108,7 @@ for (const role of ['admin', 'user']) {
   else ok((await es.locator('.empty-ask').textContent()) === 'Ask Greg to turn it on.' && await es.locator('.btn').count() === 0, `member: gets "Ask Greg" (${await es.locator('.empty-ask').textContent().catch(() => '')})`);
   await page.screenshot({ path: `${OUT}/empty-email-${role}.png` });
   await page.goto(`${BASE}/#/settings/speaker`); await page.waitForTimeout(1800);
-  const sp = page.locator('.speaker-top .empty-state');
+  const sp = page.locator('.speaker-off .empty-state');
   ok(/speaker voices are off/.test(await sp.textContent()), `${role}: Speaker off: said once, at the top`);
   ok(role === 'admin' ? await sp.getByRole('button', { name: 'How to turn them on' }).count() === 1 : /Ask Greg to switch them on/.test(await sp.textContent()), `${role}: with the action that suits`);
   ok(await page.locator('.speaker-agent').count() === 2, `${role}: and the voices can still be chosen`);

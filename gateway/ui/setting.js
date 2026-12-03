@@ -127,6 +127,43 @@ export function group(title, ...rows) {
   return sec;
 }
 
+// The page itself (Greg, 3 Dec: "we should always take advantage of more screen space"): one container whose children
+// are the page's blocks, in reading order. A block is a group (group() above) or anything else made a block with
+// block() (a recorder, a walk-through, content that is not a setting); the page's intro, a search over the page and the
+// status lines span the top or the foot. On a phone and a laptop the blocks sit one under the other; on a wide desktop
+// (setting.css) they flow into two or three columns, top to bottom then the next column, a block never split nor wider
+// than a column. Options may come first: { cls, attrs }.
+export function blocks(...kids) {
+  const first = kids[0];
+  const opts = first && !(first instanceof Node) && !Array.isArray(first) && typeof first === 'object' ? kids.shift() : {};
+  const el = h('div', { class: `st-blocks${opts.cls ? ` ${opts.cls}` : ''}`, ...(opts.attrs || {}) });
+  el.append(...kids.flat().filter((n) => n != null && n !== '' && n !== false));
+  return el;
+}
+// Anything that is not a group, made one block of the page (it moves to a column as a whole).
+export function block(cls, ...kids) {
+  return h('div', { class: `st-block${cls ? ` ${cls}` : ''}` }, ...kids.flat().filter((n) => n != null && n !== ''));
+}
+// A place among a page's blocks that is filled later, and again (the groups of each agent, once they are known): its
+// nodes sit directly in the page's container, between the blocks before and after it. Put .nodes where it goes;
+// .fill(...nodes) replaces what it holds (a loading placeholder at first).
+export function slot(...initial) {
+  const anchor = document.createComment('st-slot');
+  let now = [];
+  const s = {
+    get nodes() { return [anchor, ...now]; },
+    fill(...kids) {
+      for (const n of now) n.remove();
+      now = kids.flat().filter((n) => n != null && n !== '' && n !== false);
+      anchor.after(...now);
+      return s;
+    },
+    get held() { return now; },
+  };
+  now = initial.flat().filter((n) => n != null && n !== '');
+  return s;
+}
+
 // A small button on the right of a row, for an action ("Send a test", "Turn off"); danger: red words, last on the page.
 export function button(label, onClick, { danger = false, cls = '', attrs = {} } = {}) {
   const b = h('button', { type: 'button', class: `btn quiet small st-btn${danger ? ' st-danger' : ''}${cls ? ` ${cls}` : ''}`, ...attrs }, label);

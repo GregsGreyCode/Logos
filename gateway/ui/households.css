@@ -1,5 +1,4 @@
 /* Settings › Households (F50): one group per household, in setting.js rows (3 Dec); only the agent's setup steps are its own. */
-.hh-list { display: flex; flex-direction: column; gap: 28px; }
 .hh-addon.off .st-title { opacity: .7; }
 .hh-steps { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .hh-step { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

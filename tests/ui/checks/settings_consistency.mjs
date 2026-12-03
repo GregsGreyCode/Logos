@@ -208,4 +208,66 @@ for (const [size, mob] of [['desktop', false], ['phone', true]]) {
   ok(all[size].selects.size <= 1, `${size}: every dropdown is the same width (${show('selects')})`);
   console.log(`${size}: ${seen.size} pages`);
 }
+
+// A wide desktop (Greg, 3 Dec: "when the width gets wider, move the blocks of settings out to the right to take space,
+// on every settings page"): at 1920x1080 and 2560x1440 each page's blocks (setting.js blocks(): its groups, and what
+// is made a block) flow into columns. On a page of three blocks or more: at least two columns; no block wider than a
+// column (~560 px), no control farther than that from its row's words; the same space between the blocks of a column;
+// no sideways scrolling; the side panel beside them, never over them.
+function wideAudit() {
+  const scope = document.querySelector('.agent-settings .settings-cards') || document.querySelector('.settings-body');
+  const box = scope && scope.querySelector('.st-blocks');
+  if (!box) return { missing: true };
+  const vis = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const r = (e) => e.getBoundingClientRect();
+  const blocks = [...box.children].filter((e) => e.matches('.st-group, .st-block') && vis(e) && r(e).height > 0);
+  const lefts = [...new Set(blocks.map((b) => Math.round(r(b).left)))];
+  const widest = Math.max(0, ...blocks.map((b) => Math.round(r(b).width)));
+  let far = 0, farRow = '';
+  for (const c of box.querySelectorAll('.st-row > .st-main > .st-control')) {
+    if (!vis(c)) continue;
+    const text = c.parentElement.querySelector(':scope > .st-text');
+    if (!text) continue;
+    const d = Math.round(r(c).right - r(text).left);
+    if (d > far) { far = d; farRow = (text.textContent || '').trim().slice(0, 30); }
+  }
+  const gaps = new Set();
+  for (let i = 1; i < blocks.length; i++) {
+    const a = r(blocks[i - 1]), b = r(blocks[i]);
+    if (Math.abs(a.left - b.left) < 2 && b.top >= a.bottom) gaps.add(Math.round((b.top - a.bottom) / 2) * 2);
+  }
+  const panel = document.querySelector('.st-panel');
+  const pr = panel && vis(panel) ? r(panel) : null;
+  const right = Math.max(r(box).right, ...blocks.map((b) => r(b).right));
+  return { blocks: blocks.length, lefts, widest, far, farRow, gaps: [...gaps], wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    panel: pr ? { left: Math.round(pr.left), width: Math.round(pr.width) } : null, right: Math.round(right) };
+}
+for (const [W, H] of [[1920, 1080], [2560, 1440]]) {
+  const queue = [...listed];
+  const seen = new Set();
+  let flowed = 0;
+  while (queue.length) {
+    const href = queue.shift();
+    if (seen.has(href) || (ONLY && !ONLY.some((o) => href.includes(o)))) continue;
+    seen.add(href);
+    const { ctx, page, errs } = await open(false);
+    await page.setViewportSize({ width: W, height: H });
+    await page.goto(`${BASE}/${href}`);
+    await settle(page);
+    const name = `${W} ${href.replace(/^#\//, '')}`;
+    const a = await page.evaluate(wideAudit);
+    const subs = await page.$$eval(`.settings-body a[href^="${href}/"]`, (as) => [...new Set(as.map((x) => x.getAttribute('href')))]).catch(() => []);
+    for (const s of subs.slice(0, 1)) if (!seen.has(s)) queue.push(s);
+    if (a.missing) { ok(false, `${name}: its blocks in one container (.st-blocks)`); await ctx.close(); continue; }
+    if (a.blocks >= 3) { ok(a.lefts.length >= 2, `${name}: ${a.blocks} blocks in ${a.lefts.length} columns (${JSON.stringify(a.lefts)})`); flowed += 1; }
+    ok(a.widest <= 560, `${name}: no block wider than a column (${a.widest} px)`);
+    ok(a.far <= 560, `${name}: every control near its words (${a.far} px${a.farRow ? `, "${a.farRow}"` : ''})`);
+    ok(a.gaps.length <= 1, `${name}: the same space between its blocks (${JSON.stringify(a.gaps)})`);
+    ok(a.wide <= 0, `${name}: no sideways scrolling (${a.wide})`);
+    ok(a.panel && a.panel.width >= 200 && a.panel.left >= a.right, `${name}: the side panel beside the blocks (${JSON.stringify(a.panel)}, blocks end at ${a.right})`);
+    ok(errs.length === 0, `${name}: no errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await ctx.close();
+  }
+  ok(flowed >= 8 || !!ONLY, `${W}: pages of three blocks or more flow into columns (${flowed} of ${seen.size})`);
+}
 await browser.close();

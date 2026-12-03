@@ -14,8 +14,8 @@ page.on('pageerror', (e) => errs.push(e.message));
 const puts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/me/prefs')) puts.push(JSON.parse(r.postData())); });
 await page.goto(URL); await page.waitForTimeout(2000);
 ok((await page.locator('#screen-name').textContent()) === 'Notifications', 'the page is called Notifications');
-const kinds = page.locator('section[aria-label="Kinds of notification"]');
-ok(await kinds.isVisible(), 'a list of the kinds of notification');
+const kinds = page.locator('.settings-body');           // the kinds, in a few groups (3 Dec)
+ok(await page.locator('.notify-kinds-group').count() >= 3 && await page.locator('.notify-kinds-group').first().isVisible(), 'the kinds of notification, in a few groups');
 const names = await kinds.locator('.notify-kind .st-title').allTextContents();
 ok(names.includes('Messages from your agents') && names.includes('Homelab alerts') && names.includes('Logos updates'), `in plain words (${names.length}: ${names.slice(0, 3).join(', ')}…)`);
 // A choice on a phone (Greg, 2 Dec: no pills in Settings): the row shows its value; tapping it opens a sheet of the

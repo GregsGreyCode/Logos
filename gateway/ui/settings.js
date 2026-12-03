@@ -19,7 +19,7 @@ import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
 import * as notices from './notices.js';
-import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton } from './setting.js';
+import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot } from './setting.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -203,7 +203,7 @@ function tips() {
 
 // Prometheus (F42, Greg 23 Nov): off until switched on here. The token is shown once; only its hash is kept.
 function metricsPage() {
-  const box = h('div', { class: 'settings-body-inner' }, loading());
+  const box = slot(loading());
   const msg = h('p', { class: 'when', role: 'status' });
   const put = async (body) => {
     const r = await api('/api/v2/metrics', { method: 'PUT', body }).catch(() => null);
@@ -226,7 +226,7 @@ function metricsPage() {
     more: ['Which agents are running, how many messages each sent today, and whether the AI computer answers: agent names, counts, times, and 0 or 1 for "is it running". Prometheus must send the token; without it the address does not exist.',
       h('p', { class: 'mono' }, 'logos_agent_up · logos_agent_messages_today · logos_agent_messages_total · logos_agent_last_message_timestamp_seconds · logos_model_up · logos_widget_needs · logos_info')] });
   function showOff() {
-    box.replaceChildren(top, group('Metrics', { after: msg },
+    box.fill(top, group('Metrics', { after: msg },
       actionRow({ title: 'Metrics', short: 'Off', label: 'Turn on', onClick: async () => {
         msg.textContent = 'Turning it on…';
         const d = await put({ enabled: true });
@@ -240,7 +240,7 @@ function metricsPage() {
       parts.push(group('Your token', { note: 'Copy it now: it is shown once, and Logos keeps only a scrambled copy.' },
         setRow({ title: 'Token', short: 'Prometheus sends it with each request.', control: copy(token, 'token') }),
         setRow({ title: 'For Prometheus', short: 'prometheus.yml', control: copy(config(token), 'config') })),
-      h('div', { class: 'st-content' }, h('p', { class: 'mono w-token' }, token), h('pre', { class: 'w-config' }, config(token))));
+      block('st-content', h('p', { class: 'mono w-token' }, token), h('pre', { class: 'w-config' }, config(token))));
     }
     parts.push(group('Metrics', { after: msg },
       setRow({ title: 'Metrics', short: token ? 'On' : 'On. The token was shown when you turned it on.' }),
@@ -253,11 +253,11 @@ function metricsPage() {
         if (!await ask({ title: 'Turn metrics off?', text: 'The address stops existing and the token is forgotten.', yes: 'Turn off', danger: true })) return;
         if (await put({ enabled: false })) showOff(); else msg.textContent = 'Could not turn it off just now.';
       } })));
-    box.replaceChildren(top, ...parts);
+    box.fill(top, ...parts);
   }
   getJSON('/api/v2/metrics').then((d) => (d.enabled ? showOn(null) : showOff()))
-    .catch(() => box.replaceChildren(emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can set this', action: { admin: true } })));
-  return [box];
+    .catch(() => box.fill(emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can set this', action: { admin: true } })));
+  return box.nodes;
 }
 
 // Your account (3 Dec: rows): the username, which never changes; the name and the password each open a small form.
@@ -320,7 +320,7 @@ function chat() {
 // M1: connect this browser as one of your Matrix devices, unlock it with the recovery key, and see
 // or sign out your devices. Two steps (Greg, 21 Nov): password, then recovery key.
 function matrix(state, redraw) {
-  const box = h('div', { class: 'settings-body-inner' }, loading());
+  const box = slot(loading());
   const me = state.me.matrix_id;
   if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', text: 'Chats come from Element X, through the chat server Logos sets up.', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })];
   const steps = (n) => h('div', { class: 'mx-steps', role: 'list' }, ['Connect', 'Unlock', 'Done'].map((t, i) =>
@@ -332,9 +332,9 @@ function matrix(state, redraw) {
     const pass = h('input', { id: 'mx-pass', type: 'password', autocomplete: 'current-password' });
     const msg = note();
     const go = h('button', { type: 'submit', class: 'btn' }, 'Connect');
-    box.replaceChildren(intro({ title: 'Chats & devices', short: 'Connect this device to your chats.',
+    box.fill(intro({ title: 'Chats & devices', short: 'Connect this device to your chats.',
       more: 'The same encrypted messages as on your other devices. Your chat password is used once and never kept.' }),
-    steps(0), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
+    block('mx-connect', steps(0), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true; msg.textContent = 'Connecting… the first time this browser fetches about 2 MB.';
       try { await mx.connect(me, pass.value); pass.value = ''; show(); }
@@ -342,7 +342,7 @@ function matrix(state, redraw) {
     } },
     ...field('mx-user', 'Your chat account', h('input', { id: 'mx-user', type: 'text', value: me, readonly: true })),
     ...field('mx-pass', 'Chat password (used once, never kept)', revealable(pass)),
-    h('div', { class: 'row' }, go), msg));
+    h('div', { class: 'row' }, go), msg)));
   }
 
   function stepUnlock() {
@@ -350,10 +350,10 @@ function matrix(state, redraw) {
       placeholder: 'EsTc 7Q2b Wd9P …' });
     const msg = note();
     const go = h('button', { type: 'submit', class: 'btn' }, 'Unlock');
-    box.replaceChildren(intro({ title: 'Chats & devices', short: 'Enter your recovery key to unlock this device.',
+    box.fill(intro({ title: 'Chats & devices', short: 'Enter your recovery key to unlock this device.',
       more: ['Your recovery key is the long code saved when your chats were set up (the Household Admin has a copy if you cannot find yours). It proves this device is yours and unlocks your earlier messages. It is used once and not kept.',
         'Or confirm it from another of your devices that is already connected: it shows up there as a new device.'] }),
-    steps(1), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
+    block('mx-connect', steps(1), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true; msg.textContent = 'Unlocking, then verifying this browser… this can take up to half a minute.';
       try {
@@ -362,7 +362,7 @@ function matrix(state, redraw) {
       } catch (err) { msg.textContent = /key|decode|checksum|parity/i.test(err.message) ? 'That recovery key was not accepted. Check it and try again.' : `Could not unlock: ${err.message}`; go.disabled = false; }
     } },
     ...field('mx-key', 'Recovery key', key),
-    h('div', { class: 'row' }, go), msg));
+    h('div', { class: 'row' }, go), msg)));
   }
 
   // Done (Greg, 22 Nov: the person need not know the plumbing): one row saying all is well; the devices one line
@@ -377,7 +377,7 @@ function matrix(state, redraw) {
         if (!await ask({ title: 'Disconnect this device?', text: 'It signs out of your chats here and forgets its keys. You can connect it again with your password and recovery key.', yes: 'Disconnect', danger: true })) return;
         await mx.disconnect(); show();
       } });
-    box.replaceChildren(group('This device', thisDevice), devGroup, group('', { cls: 'mx-end' }, disconnect));
+    box.fill(group('This device', thisDevice), devGroup, group('', { cls: 'mx-end' }, disconnect));
     const devs = (await mx.devices()).sort((a, b) => Number(b.here) - Number(a.here) || b.lastSeen - a.lastSeen);
     const plain = (n) => String(n || 'A device').replace(/^Logos \((.*)\)$/, 'Logos · $1');
     // Old: not used for three days, not verified (agents ignore it anyway), or an older copy of a device
@@ -423,13 +423,13 @@ function matrix(state, redraw) {
 
   async function show() {
     if (!mx.saved()) return stepConnect();
-    box.replaceChildren(loading());
+    box.fill(loading());
     try { (await mx.isVerified()) ? stepDone() : stepUnlock(); }
-    catch (e) { box.replaceChildren(h('div', { class: 'notice' }, `This device could not connect to your chats: ${e.message}`),
-      h('button', { type: 'button', class: 'btn quiet', onclick: async () => { await mx.disconnect(); show(); } }, 'Start again')); }
+    catch (e) { box.fill(block('', h('div', { class: 'notice' }, `This device could not connect to your chats: ${e.message}`),
+      h('button', { type: 'button', class: 'btn quiet', onclick: async () => { await mx.disconnect(); show(); } }, 'Start again'))); }
   }
   show();
-  return [h('section', { 'aria-label': 'This device', class: 'mx-page' }, box)];
+  return box.nodes;
 }
 // Phone notifications (F37): on or off for this device, a test, and your other devices that have them.
 // 3 Dec (Greg: one row shape): each a row; the page's explanation one line with More.
@@ -458,8 +458,22 @@ function notifications(state, focus = '') {
       unsupported: { keep: 'This browser cannot show notifications. On Android, open Logos from its icon on your home screen (in Chrome).' },
     }[st] || {};
     const others = (info.devices || []).filter((d) => d.pushkey !== (localStorage.getItem('logos.push.pushkey') || ''));
-    box.replaceChildren(setRow({ title: 'Phone notifications', ...words, cls: 'notify-phone',
-      control: st === 'on' ? button('Turn off', act(() => push.turnOff())) : st === 'off' ? button('Turn on', act(() => push.turnOn())) : null }),
+    // On or off is a switch (Greg, 3 Dec: the rows' rules). Switching on asks the browser's permission; if that is
+    // refused or fails, the switch goes back and the row says why. Blocked or unsupported: the switch cannot move, the
+    // reason stays in view.
+    const sw = toggle({ id: 'notify-phone-switch', label: 'Phone notifications', checked: st === 'on', disabled: st !== 'on' && st !== 'off',
+      onChange: async (on, e) => {
+        e.target.disabled = true; busy(true); msg.textContent = '';
+        try { await (on ? push.turnOn() : push.turnOff()); } catch (err) {
+          e.target.checked = !on; e.target.disabled = false; busy(false);
+          const short = phone.querySelector('.st-short');
+          if (short) short.textContent = err.message; else msg.textContent = err.message;
+          return;
+        }
+        show();
+      } });
+    const phone = setRow({ title: 'Phone notifications', ...words, cls: 'notify-phone', labelFor: sw.input.id, control: sw });
+    box.replaceChildren(phone,
     ...(st === 'on' ? [actionRow({ title: 'Send a test', short: 'It should appear in a few seconds.', label: 'Send', btnAttrs: { 'aria-label': 'Send a test' },
       onClick: act(async () => { msg.textContent = (await push.test()) ? 'Sent: it should appear in a few seconds.' : 'The test could not be sent.'; }) })] : []),
     ...(others.length ? [setRow({ title: 'Also on', short: others.map((d) => d.device || 'another device').join(', '), cls: 'notify-others' })] : []), privacy);
@@ -525,8 +539,16 @@ function kindRow(k, control, cls = '', attrs = {}) {
   return setRow({ title: k.name, short, more: short !== (k.text || '') ? k.text : null, control, cls: `notify-kind${cls}`, attrs: { 'data-kind': k.id, ...attrs },
     keep: k.locked ? `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}` : [] });
 }
+// The kinds in a few groups of their own (Greg, 3 Dec: a wide screen sets them side by side), in the server's order
+// within each; a kind not listed here goes in the last.
+const KIND_GROUPS = [
+  ['Messages', ['agent_messages', 'speaker_chat', 'people_messages']],
+  ['Waiting on you', ['requests', 'network', 'speaker']],
+  ['Calendar and time', ['calendar_alerts', 'timers', 'calendar_suggestions', 'birthdays']],
+  ['Logos and home', ['agent_problems', 'homelab', 'brain', 'updates', 'voice']],
+];
 function kindSections(settingsP, focus) {
-  const kinds = h('div', { class: 'notify-kinds' }, loading('rows', 4));
+  const kinds = slot(group('Kinds of notification', { cls: 'notify-kinds-group', list: h('div', { class: 'notify-kinds' }, loading('rows', 4)) }));
   const convos = h('div', { class: 'notify-kinds' }, loading('rows', 2));
   const note = savedNote(), cNote = savedNote();
   settingsP.then((d) => {
@@ -536,28 +558,33 @@ function kindSections(settingsP, focus) {
       for (const w of g.widgets || []) levels[w.id] = w.level;
     }
     const save = (key) => (v) => { levels[key] = v; say(note, setPref('notify_levels', { ...levels })); };
-    const rows = [];
-    for (const g of d.groups || []) {
+    const rowsOf = (g) => {
       const widgets = g.widgets || [];
+      if (!widgets.length) return [kindRow(g, levelControl(`notify-${g.id}`, g.name, g.levels, g.level, save(g.id)))];
       // Homelab alerts (Greg, 30 Nov): one line per Home widget that can raise a problem, each its own choice.
-      if (widgets.length) {
-        rows.push(kindRow(g, null, ' notify-head'));
-        for (const w of widgets) {
-          rows.push(setRow({ title: w.name, cls: 'notify-kind notify-sub st-sub', attrs: { 'data-kind': w.id, 'data-widget': w.widget },
-            control: levelControl(`notify-${w.widget}`, `${g.name}: ${w.name}`, w.levels, w.level, save(w.id)) }));
-        }
-      } else rows.push(kindRow(g, levelControl(`notify-${g.id}`, g.name, g.levels, g.level, save(g.id))));
-    }
-    kinds.replaceChildren(...rows);
+      return [kindRow(g, null, ' notify-head'), ...widgets.map((w) => setRow({ title: w.name, cls: 'notify-kind notify-sub st-sub',
+        attrs: { 'data-kind': w.id, 'data-widget': w.widget },
+        control: levelControl(`notify-${w.widget}`, `${g.name}: ${w.name}`, w.levels, w.level, save(w.id)) }))];
+    };
+    const all = d.groups || [];
+    const placed = new Set(KIND_GROUPS.flatMap(([, ids]) => ids));
+    const sets = [...KIND_GROUPS.map(([title, ids]) => [title, all.filter((g) => ids.includes(g.id))]), ['Other kinds', all.filter((g) => !placed.has(g.id))]]
+      .filter(([, gs]) => gs.length);
+    // "Saved" under the last of them.
+    kinds.fill(sets.map(([title, gs], i) => group(title, { label: `Kinds of notification: ${title}`, cls: 'notify-kinds-group',
+      after: i === sets.length - 1 ? note : null }, ...gs.flatMap(rowsOf))));
     const off = new Set((d.conversations || []).filter((c) => c.level === 'off').map((c) => c.id));
     convos.replaceChildren(...(d.conversations || []).map((c) => kindRow(c, levelControl(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
       (v) => { if (v === 'off') off.add(c.id); else off.delete(c.id); say(cNote, setPref('conversations_off', [...off])); }))));
     // From a widget's Alerts… link in Home › Edit: #/settings/notifications/<widget>, its line in view.
-    const target = focus && kinds.querySelector(`[data-widget="${CSS.escape(focus)}"]`);
+    const target = focus && kinds.held.map((g) => g.querySelector(`[data-widget="${CSS.escape(focus)}"]`)).find(Boolean);
     if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus', 'st-focus'); });
-  }).catch(() => { kinds.replaceChildren(setRow({ title: 'Kinds of notification', short: 'These choices could not be loaded just now.' })); convos.replaceChildren(); });
+  }).catch(() => {
+    kinds.fill(group('Kinds of notification', { cls: 'notify-kinds-group' }, setRow({ title: 'Kinds of notification', short: 'These choices could not be loaded just now.' })));
+    convos.replaceChildren();
+  });
   return [
-    group('Kinds of notification', { label: 'Kinds of notification', list: kinds, after: note }),
+    ...kinds.nodes,
     // A request waiting on you is safety: it stays in view.
     group('Agent conversations', { label: 'Agent conversations', list: convos, after: cNote, note: 'A request waiting on you always shows.' }),
   ];
@@ -638,15 +665,17 @@ function pauseSection(settingsP) {
 // F43 (27 Nov): several mailboxes, Gmail and Outlook mixed: one card each, and "Add another mailbox".
 function email(body) {
   let alive = true, timer = null, adding = false;
-  const box = h('div', { class: 'mail-box' }, loading('rows', 2));
+  const box = slot(loading('rows', 2));
+  // A walk-through (typed fields and steps): one block of the page.
+  const walk = (...kids) => box.fill(block('st-form mail-walk', ...kids));
   const msg = h('p', { class: 'when', role: 'status' });
   // What the agent may do with your mail is privacy: it stays in view, shortened; the rest is in the intro's "more".
-  body.replaceChildren(h('section', { 'aria-label': 'Email' },
+  body.replaceChildren(blocks({ cls: 'mail-page' },
     intro({ title: 'Email', short: 'Your agent reads your mail to say what needs a reply.',
       keep: 'Read only: it never sends, deletes or moves mail. No other agent sees it.',
       more: ['Your agent can read your email to tell you what needs a reply and find things for you. '
         + 'It can never send, delete or move mail, and no other agent can see it.',
-      'Private senders (a bank, a doctor) are never shown to it. Disconnecting removes its copy of your mail.'] }), box, msg));
+      'Private senders (a bank, a doctor) are never shown to it. Disconnecting removes its copy of your mail.'] }), ...box.nodes, msg));
   const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   const errOf = async (r) => { const d = await r.json().catch(() => ({})); return d.message || d.error || 'That did not work.'; };
@@ -654,9 +683,9 @@ function email(body) {
   async function load() {
     clearTimeout(timer);
     let d;
-    try { d = await getJSON('/api/v2/mail'); } catch (e) { box.replaceChildren(h('p', { class: 'none' }, 'Email settings could not be loaded just now.')); return; }
+    try { d = await getJSON('/api/v2/mail'); } catch (e) { box.fill(h('p', { class: 'none' }, 'Email settings could not be loaded just now.')); return; }
     if (!alive) return;
-    if (!d.agent) { box.replaceChildren(emptyState({ icon: 'mail', heading: 'Your agent does not read email yet', text: 'It is set up for each person, with their own agent.', action: { admin: true, ask: 'to turn it on', label: 'Set it up', href: '#/people' } })); return; }
+    if (!d.agent) { box.fill(emptyState({ icon: 'mail', heading: 'Your agent does not read email yet', text: 'It is set up for each person, with their own agent.', action: { admin: true, ask: 'to turn it on', label: 'Set it up', href: '#/people' } })); return; }
     if (d.signin && d.signin.state === 'waiting') return showCode(d);
     const boxes = d.mailboxes || [];
     if (boxes.length && !adding) return connected(d, boxes);
@@ -713,10 +742,9 @@ function email(body) {
   }
 
   function connected(d, boxes) {
-    box.classList.remove('st-form');
     const many = boxes.length > 1;
     lastBoxes = boxes;
-    box.replaceChildren(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many)),
+    box.fill(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many)),
       actionRow({ title: 'Another mailbox', short: 'Gmail or Outlook, mixed.', label: 'Add', btnCls: 'mail-more', btnAttrs: { 'aria-label': 'Add another mailbox' },
         onClick: () => { adding = true; msg.textContent = ''; choose(d, true); } })));
     if (shown) {
@@ -726,19 +754,17 @@ function email(body) {
   }
 
   function choose(d, more = false) {
-    box.classList.remove('st-form');
     const pick = (kind) => (kind === 'gmail' ? gmail() : outlook(d));
-    box.replaceChildren(group(more ? 'Which email is the other mailbox?' : 'Which email do you use?', { cls: 'mail-choose' },
+    box.fill(group(more ? 'Which email is the other mailbox?' : 'Which email do you use?', { cls: 'mail-choose' },
       openRow({ title: 'Gmail', short: 'With an app password', label: 'Gmail', onOpen: () => pick('gmail') }),
       openRow({ title: 'Outlook.com / Hotmail', short: 'With a sign-in code from Microsoft', label: 'Outlook.com / Hotmail', onOpen: () => pick('outlook') })),
     more ? h('button', { type: 'button', class: 'st-back linkish', onclick: back }, '‹ Back') : '');
   }
   function gmail() {
-    box.classList.add('st-form');           // a walk-through: typed fields and steps
     const addr = h('input', { id: 'mail-addr', type: 'email', autocomplete: 'email', placeholder: 'you@gmail.com' });
     const pw = h('input', { id: 'mail-pw', type: 'password', autocomplete: 'off', placeholder: 'abcd efgh ijkl mnop' });
     const go = h('button', { type: 'submit', class: 'btn' }, 'Connect');
-    box.replaceChildren(h('ol', { class: 'plain mail-steps' },
+    walk(h('ol', { class: 'plain mail-steps' },
       step(1, h('strong', {}, 'Turn on 2-Step Verification'), h('p', { class: 'when' }, 'Google only allows app passwords with it on. ', ext('https://myaccount.google.com/signinoptions/twosv', 'Open Google\'s page'))),
       step(2, h('strong', {}, 'Make an app password'), h('p', { class: 'when' }, 'Name it "Logos" and Google shows 16 letters. ', ext('https://myaccount.google.com/apppasswords', 'Open App passwords'))),
       step(3, h('strong', {}, 'Paste it here'),
@@ -756,9 +782,8 @@ function email(body) {
   }
 
   function outlook(d) {
-    box.classList.add('st-form');           // a walk-through: typed fields and steps
     if (!d.outlook_ready && !d.is_admin) {
-      box.replaceChildren(emptyState({ icon: 'mail', heading: 'Outlook is not set up on this Logos yet', text: 'It is added once for everyone, then you can connect here.', action: { admin: true, ask: 'to add it' } }),
+      walk(emptyState({ icon: 'mail', heading: 'Outlook is not set up on this Logos yet', text: 'It is added once for everyone, then you can connect here.', action: { admin: true, ask: 'to add it' } }),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => load() }, 'Back')));
       return;
     }
@@ -770,16 +795,15 @@ function email(body) {
       if (!r.ok) { msg.textContent = await errOf(r); return; }
       msg.textContent = ''; load();
     } }, 'Get a sign-in code');
-    box.replaceChildren(h('p', {}, 'You sign in on Microsoft\'s own page with a short code: Logos never sees your password.'),
+    walk(h('p', {}, 'You sign in on Microsoft\'s own page with a short code: Logos never sees your password.'),
       h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => load() }, 'Back')),
       // Whoever manages Logos can put in a different app (a wrong ID pasted, Greg 23 Nov).
       d.is_admin ? h('p', { class: 'when' }, h('button', { type: 'button', class: 'linkish', onclick: () => { msg.textContent = ''; outlookApp(); } }, 'Change the Logos app')) : '');
   }
 
   function showCode(d) {
-    box.classList.add('st-form');           // a walk-through: typed fields and steps
     const s = d.signin;
-    box.replaceChildren(h('ol', { class: 'plain mail-steps' },
+    walk(h('ol', { class: 'plain mail-steps' },
       step(1, h('strong', {}, 'Open Microsoft\'s sign-in page'), h('p', {}, ext(s.url, s.url.replace(/^https:\/\//, '')))),
       step(2, h('strong', {}, 'Type this code'), h('p', { class: 'mail-code' }, s.code),
         navigator.clipboard ? h('button', { type: 'button', class: 'btn quiet small', onclick: async () => { try { await navigator.clipboard.writeText(s.code); msg.textContent = 'Code copied.'; } catch (e) { /* type it */ } } }, 'Copy the code') : ''),
@@ -796,9 +820,8 @@ function email(body) {
 
   // Once per Logos, by whoever manages it: the one app registration every Outlook.com user signs in through.
   function outlookApp() {
-    box.classList.add('st-form');           // a walk-through: typed fields and steps
     const id = h('input', { id: 'mail-app', type: 'text', autocomplete: 'off', placeholder: '1a2b3c4d-…', spellcheck: 'false' });
-    box.replaceChildren(h('p', {}, 'One-time setup for this Logos (about 5 minutes). After this, everyone connects Outlook with a code.'),
+    walk(h('p', {}, 'One-time setup for this Logos (about 5 minutes). After this, everyone connects Outlook with a code.'),
       h('ol', { class: 'plain mail-steps' },
         step(1, h('strong', {}, 'Register the app'), h('p', { class: 'when' }, 'At ', ext('https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade', 'Entra › App registrations'),
           ', sign in with your Microsoft account, then New registration: name "Logos mail", account type "Personal Microsoft accounts only", no redirect URI. Register.')),
@@ -827,12 +850,12 @@ function speaker(body) {
   let alive = true, playing = null, data = null;
   const player = new Audio();
   const msg = h('p', { class: 'when', role: 'status' });
-  const top = h('div', { class: 'speaker-top' });
-  const box = h('div', { class: 'settings-body-inner speaker-agents' }, loading('rows', 3));
-  body.replaceChildren(h('section', { 'aria-label': 'Speaker' },
+  const top = slot();
+  const box = slot(loading('rows', 3));
+  body.replaceChildren(blocks({ cls: 'speaker-page' },
     intro({ title: 'Speaker', short: 'Each agent’s languages and voice at the house speaker.',
       more: 'Each agent answers the house speaker in the languages switched on here, in the voice chosen for each. A change applies from its next answer.' }),
-    top, box, msg));
+    ...top.nodes, ...box.nodes, msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
   player.addEventListener('ended', stop);
@@ -949,20 +972,20 @@ function speaker(body) {
   }
   function serviceLine(d) {
     if (d.on) return group('House speaker', setRow({ title: 'Speaker voices', short: 'On', cls: 'speaker-service' }));
-    return emptyState({ icon: 'speaker', heading: d.problem ? 'The speaker voices are not working' : 'The speaker voices are off',
+    return block('speaker-off', emptyState({ icon: 'speaker', heading: d.problem ? 'The speaker voices are not working' : 'The speaker voices are off',
       text: d.problem || 'Home Assistant reads answers in its own voice until they are switched on. What you choose here is kept for then.',
       action: { label: 'How to turn them on', admin: true, ask: 'to switch them on', onclick: (e) => {
         e.target.replaceWith(h('p', { class: 'when' }, 'On the Logos machine, put TTS_BIND=<its address on the home network> in ~/.config/logos/speaker, then restart the household agent (docs/voice.md).'));
-      } } });
+      } } }));
   }
   getJSON('/api/v2/speaker').then((d) => {
     if (!alive) return;
     data = { installed: [{ code: 'en', name: 'English' }, { code: 'fr', name: 'French' }], more: [], ...d };
     const agents = d.agents || [];
-    top.replaceChildren(serviceLine(data));
-    if (!agents.length) { box.replaceChildren(emptyState({ icon: 'agents', heading: 'You have no agents yet', action: { admin: true, ask: 'for one', label: 'People', href: '#/people' } })); return; }
-    box.replaceChildren(...agents.map((a) => agentCard({ languages: ['en', 'fr'], ...a })));
-  }).catch(() => box.replaceChildren(h('p', { class: 'none' }, 'The voices could not be loaded just now.')));
+    top.fill(serviceLine(data));
+    if (!agents.length) { box.fill(emptyState({ icon: 'agents', heading: 'You have no agents yet', action: { admin: true, ask: 'for one', label: 'People', href: '#/people' } })); return; }
+    box.fill(...agents.map((a) => agentCard({ languages: ['en', 'fr'], ...a })));
+  }).catch(() => box.fill(h('p', { class: 'none' }, 'The voices could not be loaded just now.')));
   return () => { alive = false; stop(); Object.values(urls).forEach((u) => URL.revokeObjectURL(u)); };
 }
 
@@ -975,13 +998,13 @@ function sitesPage(body) {
   let alive = true, data = null, query = '';
   const shown = {};                    // agent -> how many rows are unfolded
   const msg = h('p', { class: 'when', role: 'status' });
-  const list = h('div', { class: 'sites-agents' }, loading('rows', 3));
+  const list = slot(loading('rows', 3));
   const search = h('input', { type: 'search', placeholder: 'Search sites', 'aria-label': 'Search sites', autocomplete: 'off',
     oninput: (e) => { query = e.target.value.trim().toLowerCase(); draw(); } });
-  body.replaceChildren(h('section', { 'aria-label': 'Sites' },
+  body.replaceChildren(blocks({ cls: 'sites-page' },
     intro({ title: 'Sites', short: 'What the agents may reach beyond Logos itself.',
       more: 'What the agents may reach beyond Logos itself. An agent asks its people when a site is refused; they choose Allow once, Always allow or Deny.' }),
-    h('div', { class: 'sites-tools' }, h('label', { class: 'set-search st-search' }, icon(ICONS.search), search)), list, msg));
+    h('div', { class: 'sites-tools st-span-narrow' }, h('label', { class: 'set-search st-search' }, icon(ICONS.search), search)), ...list.nodes, msg));
   const site = (e) => (Number(e.port) === 443 ? e.host : `${e.host}:${e.port}`);
   const until = (e) => new Date(e.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const post = async (path, body2) => {
@@ -1032,11 +1055,11 @@ function sitesPage(body) {
   function draw() {
     if (!data) return;
     const agents = data.agents || [];
-    if (!agents.length) { list.replaceChildren(emptyState({ icon: 'globe', heading: 'No agents of yours ask for sites' })); return; }
-    list.replaceChildren(...agents.map(agentBlock));
+    if (!agents.length) { list.fill(emptyState({ icon: 'globe', heading: 'No agents of yours ask for sites' })); return; }
+    list.fill(...agents.map(agentBlock));
   }
   async function load() {
-    try { data = await getJSON('/api/v2/network'); } catch (e) { list.replaceChildren(h('p', { class: 'none' }, 'The sites could not be loaded just now.')); return; }
+    try { data = await getJSON('/api/v2/network'); } catch (e) { list.fill(h('p', { class: 'none' }, 'The sites could not be loaded just now.')); return; }
     if (!alive) return;
     draw();
   }
@@ -1088,8 +1111,8 @@ function yourVoice(body) {
       onClick: () => heard() }));
   const checkRow = heardList.firstChild;
   const peopleBox = group('Everyone\'s voice', { label: 'Everyone\'s voice' });
-  const learnBox = h('section', { 'aria-label': 'Help the speaker learn' });
-  const wakeBox = h('section', { 'aria-label': 'Wake words', hidden: true });
+  const learnBox = h('section', { class: 'st-block', 'aria-label': 'Help the speaker learn' });
+  const wakeBox = h('section', { class: 'st-block', 'aria-label': 'Wake words', hidden: true });
   const deleteBox = group('Delete', { label: 'Delete your voice print' },
     actionRow({ title: 'Delete my voice print', label: 'Delete', danger: true, btnAttrs: { 'aria-label': 'Delete my voice print' },
       keep: 'The house speaker stops recognising you until you record again.',
@@ -1100,11 +1123,11 @@ function yourVoice(body) {
         if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(checkRow); showPrint({ summary: null }); }
       } }));
   testBox.hidden = speakerBox.hidden = deleteBox.hidden = peopleBox.hidden = true;
-  body.replaceChildren(
-    h('section', { 'aria-label': 'Your voice' }, introBox),
+  body.replaceChildren(blocks({ cls: 'voice-page' },
+    h('section', { class: 'voice-intro', 'aria-label': 'Your voice' }, introBox),
     group('Your voice print', { label: 'Your voice print', list: printBox, after: stateNote }),
     group('Record', { label: 'Record', after: [recForm, status] }, recordRow),
-    testBox, speakerBox, learnBox, peopleBox, wakeBox, deleteBox);
+    testBox, speakerBox, learnBox, peopleBox, wakeBox, deleteBox));
   const learn = voiceLearn(learnBox, wakeBox, { onPrint: (summary) => showPrint({ summary }) });
   const quality = (q) => (q ? `I heard ${Number(q.speech || 0).toFixed(1)} s of speech${q.clipped ? ', too loud' : ''}, ${Number(q.snr || 0) >= 15 ? 'clean' : 'a little noisy'} (${Math.round(q.snr || 0)} dB).` : '');
   function showPrint(d) {
@@ -1459,13 +1482,14 @@ export async function settingsView(root, [section, sub], state) {
       const box = page.querySelector('.set-search input'); if (box) box.focus();
     }
   } catch (e) { /* no memory: no focus */ }
-  if (id === 'appearance') body.replaceChildren(...appearance(), ...chat());
-  else if (id === 'account') body.replaceChildren(...account(state));
-  else if (id === 'matrix') body.replaceChildren(...matrix(state));
-  else if (id === 'notifications') body.replaceChildren(...notifications(state, sub || ''));
-  else if (id === 'tips') body.replaceChildren(...tips());
-  else if (id === 'home') body.replaceChildren(...homePage(isAdmin));
-  else if (id === 'metrics') body.replaceChildren(...metricsPage());
+  // Every page is one container of blocks (setting.js blocks()), so a wide desktop can flow them into columns.
+  if (id === 'appearance') body.replaceChildren(blocks(...appearance(), ...chat()));
+  else if (id === 'account') body.replaceChildren(blocks(...account(state)));
+  else if (id === 'matrix') body.replaceChildren(blocks(...matrix(state)));
+  else if (id === 'notifications') body.replaceChildren(blocks(...notifications(state, sub || '')));
+  else if (id === 'tips') body.replaceChildren(blocks(...tips()));
+  else if (id === 'home') body.replaceChildren(blocks(...homePage(isAdmin)));
+  else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
   else if (id === 'email') done = email(body);
   else if (id === 'speaker') done = speaker(body);
   else if (id === 'sites') done = sitesPage(body);

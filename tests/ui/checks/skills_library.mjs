@@ -62,7 +62,7 @@ for (const phone of [true, false]) {
   ok(/not loaded yet/.test(await greg.locator('[data-skill="greg~plant-care"]').textContent())
     && (await greg.locator('[data-skill="greg~plant-care"] .st-title').textContent()) === 'Plant care', `${n}: one line: its name in words, and facts`);
   ok(/loaded 4×, last \d/.test(await greg.locator('[data-skill="greg~bin-day"]').textContent()), `${n}: how many times it was loaded, and when last`);
-  ok(!/not needed|unused|stale|not used/i.test(await page.locator('.skills-list').textContent()), `${n}: facts, no judgements`);
+  ok(!/not needed|unused|stale|not used/i.test(await page.locator('.st-blocks.skills').textContent()), `${n}: facts, no judgements`);
   const bere = page.locator('.skills-agent[data-agent="bere"]');
   ok(/names only/.test(await bere.locator('h2').textContent()) && await bere.locator('a').count() === 0 && await bere.locator('.skill-row.locked').count() === 1,
     `${n}: another person's agent: the name and line only, nothing to open`);

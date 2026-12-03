@@ -53,8 +53,6 @@ section:has(> .look-mode.single) { display: none; }
 .st-panel-on .st-more { display: none; }
 @media (min-width: 1100px) and (hover: hover) {
   .settings-layout.st-panel-on { grid-template-columns: 290px minmax(0, 1fr) 240px; gap: 24px; }
-  .settings-layout.st-panel-on > .settings-body { max-width: 680px; display: flex; column-width: auto; }
-  .settings-layout.st-panel-on > .settings-body > * { margin: 0; }
   .st-panel-on .st-panel { display: block; position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; padding: 16px 18px;
     border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--muted); line-height: 1.5; font-size: 14px; }
   .st-panel-title { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: var(--ink); }
@@ -62,6 +60,9 @@ section:has(> .look-mode.single) { display: none; }
   .st-panel p:last-child { margin-bottom: 0; }
   .st-panel .mono { overflow-wrap: anywhere; }
   .st-panel-on .st-row.st-current > .st-main .st-title { color: var(--accent-text, var(--ink)); }
+}
+@media (min-width: 1100px) and (max-width: 1499.98px) and (hover: hover) {
+  .settings-layout.st-panel-on > .settings-body { max-width: 680px; }
 }
 @media (min-width: 1100px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
   :root:not([data-anim="off"]) .st-panel > * { animation: st-fade .15s ease both; }
@@ -73,6 +74,36 @@ section:has(> .look-mode.single) { display: none; }
 .st-control .notify-mornings { display: flex; flex-direction: row; gap: 12px; }
 @media (min-width: 1100px) and (hover: hover) {
   .st-layout.st-panel-on { display: grid; grid-template-columns: minmax(0, 760px) 280px; gap: 28px; align-items: start; }
+}
+/* The page's blocks (setting.js blocks()): one under the other, the same space between them, on a phone and a laptop. */
+.st-blocks { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.st-block, .st-blocks > section.st-block { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.st-blocks > p.when:empty, .st-blocks > [role="status"]:empty { display: none; }
+.mx-connect { gap: 16px; }
+/* A wide desktop (Greg, 3 Dec: "move the blocks of settings out to the right to take space"): from 1500 px the page is as
+   wide as the screen allows, and its blocks flow into columns about 400-540 px wide, top to bottom then the next column (the
+   reading order kept); two where there is room for two, three for three. A block is never split, nor wider than its
+   column, so a control stays beside its words. The intro, a search and the status lines span the columns. */
+@media (min-width: 1500px) {
+  .settings-layout > .settings-body, .st-layout > .settings-cards { max-width: none; container: st-page / inline-size; }
+  .st-layout.st-panel-on { grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; }
+}
+@container st-page (min-width: 868px) {
+  .st-blocks.st-blocks { display: block; columns: 2; column-gap: 28px; max-width: 1108px; }
+  .st-blocks.st-blocks > * { margin: 0 0 28px; }
+  .st-blocks > :is(.st-group, .st-block) { break-inside: avoid; }
+  .st-blocks > :not(.st-group, .st-block) { column-span: all; }
+  .st-blocks > .st-span-narrow { max-width: 520px; }
+  .st-blocks > .skill-wrap { max-width: 760px; }
+  .st-blocks > .skill-wrap .skill-one > .st-group { max-width: 540px; }      /* its rows: controls beside their words */
+  /* one block: one column; never a lone block stretched across the page */
+  .st-blocks.st-blocks.st-blocks:has(> :is(.st-group, .st-block)):not(:has(> :is(.st-group, .st-block):not([hidden]) ~ :is(.st-group, .st-block):not([hidden]))) { columns: 1; max-width: 540px; }
+}
+@container st-page (min-width: 1256px) {
+  .st-blocks.st-blocks { columns: 3; max-width: 1676px; }
+  /* two blocks: two columns */
+  .st-blocks:not(:has(> :is(.st-group, .st-block):not([hidden]) ~ :is(.st-group, .st-block):not([hidden]) ~ :is(.st-group, .st-block):not([hidden]))) { columns: 2; max-width: 1108px; }
+  .st-blocks.st-blocks.st-blocks:has(> :is(.st-group, .st-block)):not(:has(> :is(.st-group, .st-block):not([hidden]) ~ :is(.st-group, .st-block):not([hidden]))) { columns: 1; max-width: 540px; }
 }
 /* an option's small picture (the corner a message appears in): beside the dropdown, and in the phone's sheet */
 .st-with-pic { display: inline-flex; align-items: center; gap: 10px; }
@@ -183,12 +214,7 @@ section:has(> .look-mode.single) { display: none; }
 .look-group .appearance-looks { margin-bottom: 4px; }
 .st-pick-open .st-pick-value { flex: 1 1 auto; min-width: 0; text-align: left; }
 .st-group > [role="status"]:empty, .st-group > .appearance-note:empty { display: none; }
-/* the same space between groups on every page, however deep they sit */
+/* the same space between groups on every page */
 .settings-body, .settings-cards { gap: 28px; }
-:where(.settings-body, .settings-cards) :is(section, div):has(> .st-group) { display: flex; flex-direction: column; gap: 28px; }
-:where(.settings-body, .settings-cards) :is(section, div):has(> .st-group) > [role="status"]:empty { display: none; }
-/* Speaker: its top group and the agents' groups sit in two boxes; the same space between them as anywhere. */
-section:has(> .speaker-top) { display: flex; flex-direction: column; gap: 28px; }
-.speaker-top:empty { display: none; }
 /* A desktop-only first row hidden on a phone: the next row is the first one seen, so no line over it. */
 @media (max-width: 599px) { .st-list > .st-row.wide-only:first-child + .st-row { border-top: 0; } }

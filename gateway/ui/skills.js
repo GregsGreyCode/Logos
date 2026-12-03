@@ -6,7 +6,7 @@
 // One line a skill (Greg, 3 Dec): its name in words ("Birthday management", not "birthday-management") and a short
 // status; the line opens its own page with everything else (its id, who made it, its text) and its actions.
 import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
-import { setRow, intro, group, actionRow, openRow } from './setting.js';
+import { setRow, intro, group, actionRow, openRow, blocks, block, slot } from './setting.js';
 
 const PATH = '/api/v2/skills';
 const HREF = '#/settings/skills';
@@ -52,13 +52,13 @@ export function skillsPage(body, part, wide) {
   const stop = () => { alive = false; };
   if (part && kind === 'shared') { libraryOne(body, rest.join('~'), wide, () => alive); return stop; }
   if (part && kind) { skillOne(body, kind, rest.join('~'), wide, () => alive); return stop; }
-  const list = h('div', { class: 'skills-list' }, loading('rows', 4));
-  body.replaceChildren(h('section', { 'aria-label': 'Skills', class: 'skills' },
+  const list = slot(loading('rows', 4));
+  body.replaceChildren(blocks({ cls: 'skills', attrs: { 'aria-label': 'Skills' } },
     intro({ title: 'Skills', short: 'What the agents taught themselves, to do it again.',
       more: 'What the agents taught themselves, to do something again the same way. Share one and it goes into the household’s library: every agent looks there before writing a skill of its own.' }),
-    list));
+    ...list.nodes));
   getJSON(PATH).then((d) => { if (alive) { last = d; draw(list, d); } })
-    .catch(() => list.replaceChildren(h('p', { class: 'none' }, 'The skills could not be loaded just now.')));
+    .catch(() => list.fill(h('p', { class: 'none' }, 'The skills could not be loaded just now.')));
   return stop;
 }
 
@@ -80,10 +80,10 @@ function draw(list, d) {
     return group(`${a.display_name}${a.yours ? '' : ' · names only'}`, { cls: 'skills-agent', label: a.display_name, attrs: { 'data-agent': a.name } }, ...rows);
   });
   if (!groups.length && !lib.length) {
-    list.replaceChildren(emptyState({ icon: 'bulb', heading: 'No skills yet', text: 'An agent writes a skill when it works out how to do something it will do again.' }));
+    list.fill(emptyState({ icon: 'bulb', heading: 'No skills yet', text: 'An agent writes a skill when it works out how to do something it will do again.' }));
     return;
   }
-  list.replaceChildren(group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
+  list.fill(group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
 }
 
 const backLink = (wide) => (wide ? h('a', { href: HREF, class: 'st-back skills-back' }, '‹ All skills') : null);
@@ -96,7 +96,7 @@ async function listing() {
 // One of your own agents' skills: its text, and Share.
 async function skillOne(body, agent, name, wide, alive) {
   const box = h('section', { class: 'skill-one', 'aria-label': readable(name) }, loading('rows', 3));
-  body.replaceChildren(h('div', { class: 'skill-wrap' }, backLink(wide) || '', box));
+  body.replaceChildren(blocks(h('div', { class: 'skill-wrap' }, backLink(wide) || '', box)));
   const [d, got] = await Promise.all([listing(), getJSON(`${PATH}/text?agent=${sub(agent)}&name=${sub(name)}`).catch(() => null)]);
   if (!alive()) return;
   if (!got) { box.replaceChildren(h('p', { class: 'none' }, 'This skill could not be opened.')); return; }
@@ -180,7 +180,7 @@ async function skillOne(body, agent, name, wide, alive) {
 // A skill in the library: its text, and Unshare for who shared it (or whoever manages Logos).
 function libraryOne(body, id, wide, alive) {
   const box = h('section', { class: 'skill-one', 'aria-label': 'Shared skill' }, loading('rows', 3));
-  body.replaceChildren(h('div', { class: 'skill-wrap' }, backLink(wide) || '', box));
+  body.replaceChildren(blocks(h('div', { class: 'skill-wrap' }, backLink(wide) || '', box)));
   Promise.all([listing(), getJSON(`${PATH}/library/${sub(id)}`).catch(() => null)]).then(([d, got]) => {
     if (!alive()) return;
     if (!got) { box.replaceChildren(h('p', { class: 'none' }, 'This skill is not in the library any more.')); return; }

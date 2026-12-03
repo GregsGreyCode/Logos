@@ -7,7 +7,7 @@
 // it waits for those to end. Settings › Notifications › Show what's new after updates turns it off.
 import { h, api, getJSON, dialog, loading, emptyState } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { setRow, toggle, intro, group } from './setting.js';
+import { setRow, toggle, intro, group, blocks, block } from './setting.js';
 
 const CHECK_EVERY = 15 * 60000;          // while the app stays open
 const AT_MOST = 5 * 60000;               // coming back to the screen asks again after this long
@@ -90,16 +90,16 @@ export function start() {
 export function whatsNewPage(body) {
   let alive = true;
   const top = () => intro({ title: "What's new", short: 'What changed in Logos over the last 30 days.' });
-  body.replaceChildren(top(), loading('rows', 4));
+  body.replaceChildren(blocks(top(), loading('rows', 4)));
   getJSON(withZone('/api/v2/whats-new/history')).then((d) => {
     if (!alive) return;
     const groups = (d && d.groups) || [];
-    body.replaceChildren(top(),
-      groups.length ? h('div', { class: 'wn-body wn-page st-content' }, ...lines(groups, 0))
-        : emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' }),
-      showSwitch());
+    body.replaceChildren(blocks(top(),
+      groups.length ? block('wn-body wn-page st-content', ...lines(groups, 0))
+        : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' })),
+      showSwitch()));
   }).catch(() => {
-    if (alive) body.replaceChildren(emptyState({ icon: 'update', heading: 'Could not load what changed', text: 'Try again in a moment.' }));
+    if (alive) body.replaceChildren(blocks(emptyState({ icon: 'update', heading: 'Could not load what changed', text: 'Try again in a moment.' })));
   });
   return () => { alive = false; };
 }

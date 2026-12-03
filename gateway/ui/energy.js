@@ -3,7 +3,7 @@
 // turn them on; the Calendar screen shows a load bar a week, days kept free striped, and a warning in the form before
 // saving. Nothing is ever blocked: you decide. Everything goes through your own keys (gateway/home.py energy_call).
 import { h, api, getJSON, loading, ask } from './util.js';
-import { setRow, intro, group, actionRow, button, choice, toggle } from './setting.js';
+import { setRow, intro, group, actionRow, button, choice, toggle, blocks, slot } from './setting.js';
 
 const PATH = '/api/v2/me/energy';
 // The rules, in the order and words people see them; `at` says which side of the number the rule is on.
@@ -58,13 +58,13 @@ const range = ([lo, hi]) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_,
 export function energyPage(body) {
   let alive = true, data = null, asking = false;
   const msg = h('p', { class: 'when en-msg', role: 'status' });
-  const box = h('div', { class: 'en-page' }, loading('rows', 3));
-  body.replaceChildren(h('section', { 'aria-label': 'Energy budget' },
+  const box = slot(loading('rows', 3));
+  body.replaceChildren(blocks({ cls: 'en-page', attrs: { 'aria-label': 'Energy budget' } },
     intro({ title: 'Energy budget', short: 'The calendar says when plans pile up.',
       more: ['When the calendar fills up, Logos says so: too many evenings out, too many days in a row, no quiet weekend left. Your agent says it too, and offers another date. Nothing is ever blocked: you decide.',
         'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you. Time with friends that runs long counts as big, at yours or out.',
         'Your own calendar counts for you, Household for everyone in it, Other for no one. Events added on a phone count as an outing until you say what they are: the event shows it as a guess.'] }),
-    box, msg));
+    ...box.nodes, msg));
 
   async function put(payload, done) {
     msg.textContent = 'Saving…';
@@ -152,10 +152,10 @@ export function energyPage(body) {
   function draw() {
     if (!alive) return;
     if (!data || data.error) {
-      box.replaceChildren(h('p', { class: 'none' }, data && data.error === 'no_calendar' ? 'There is no calendar for you yet.' : 'The energy budget could not be read just now.'));
+      box.fill(h('p', { class: 'none' }, data && data.error === 'no_calendar' ? 'There is no calendar for you yet.' : 'The energy budget could not be read just now.'));
       return;
     }
-    box.replaceChildren(...(data.on ? onView() : [asking ? questions() : offView()]).filter(Boolean));
+    box.fill(...(data.on ? onView() : [asking ? questions() : offView()]).filter(Boolean));
   }
   energySettings(true).then((d) => { data = d; draw(); });
   return () => { alive = false; };

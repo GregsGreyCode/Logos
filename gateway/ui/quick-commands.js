@@ -3,7 +3,7 @@
 // and the phrases it learnt from the agent (Remove). Anyone in the household sees and changes them.
 // The same rows as every Settings page (Greg, 3 Dec): one line each, a small button on the right.
 import { h, api, getJSON, when, loading, emptyState } from './util.js';
-import { setRow, group, button } from './setting.js';
+import { setRow, group, button, blocks } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
 const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', blocked: 'Undone twice' };
@@ -18,7 +18,7 @@ export function quickCommandsPage(body) {
   } });
   const recent = h('div', { class: 'rows qc-recent' }, loading('rows', 2));
   const phrases = h('div', { class: 'rows qc-phrases' }, loading('rows', 2));
-  body.replaceChildren(
+  body.replaceChildren(blocks(
     group('', { label: 'Quick commands' },
       setRow({ title: 'Quick commands', labelFor: 'qc-on', cls: 'qc-switch', short: 'Simple light commands done at once, without the agent.',
         more: ['Simple light commands (“kitchen lights off”, “dim the lounge”, “is the hall light on?”) are done at once, at the speaker and in the chat, without waiting for the agent. Say “undo” or “no, the lounge” within two minutes to put one right.',
@@ -26,7 +26,7 @@ export function quickCommandsPage(body) {
         control: h('label', { class: 'switch' }, sw, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) })),
     group('Last quick commands', { list: recent }),
     group('Learnt phrases', { list: phrases, note: 'Done at once next time. Remove one to let the agent decide.' }),
-    msg);
+    msg));
 
   async function send(method, path, payload, done) {
     msg.textContent = 'Saving…';

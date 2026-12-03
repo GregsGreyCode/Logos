@@ -13,7 +13,7 @@ let page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobi
 page.on('pageerror', (e) => errs.push(e.message));
 const puts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/me/prefs')) puts.push(JSON.parse(r.postData())); });
 await page.goto(`${BASE}/#/settings/notifications`); await page.waitForTimeout(2000);
-const kinds = page.locator('section[aria-label="Kinds of notification"]');
+const kinds = page.locator('.settings-body');           // the kinds, in a few groups (3 Dec)
 const row = (k) => kinds.locator(`.notify-kind[data-kind="${k}"]`);
 // Each kind's choice is its row's value; on a phone it opens a sheet of the options (Greg, 2 Dec).
 const value = (k) => row(k).locator('.st-pick').getAttribute('data-value');

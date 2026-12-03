@@ -5,7 +5,7 @@
 // One line a word (Greg, 3 Dec): the word and what it is written as; the line opens a sheet with all of it, Edit's
 // form and Remove. Add a word is a row with a small button, its form in a sheet too.
 import { h, api, getJSON, loading, emptyState, sheet } from './util.js';
-import { intro, group, actionRow, openRow } from './setting.js';
+import { intro, group, actionRow, openRow, blocks, slot } from './setting.js';
 
 const PATH = '/api/v2/household-words';
 const FROM = { person: 'A person here', agent: 'An agent’s name' };
@@ -15,14 +15,15 @@ const splitHeard = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 export function householdWordsPage(body) {
   let alive = true, words = null, close = null;
   const msg = h('p', { class: 'when', role: 'status' });
-  const list = h('div', { class: 'rows hw-list' }, loading('rows', 3));
+  const listOf = (...kids) => h('div', { class: 'rows hw-list' }, ...kids);
+  const list = slot(group('Words', { label: 'Household words', list: listOf(loading('rows', 3)) }));
   const add = actionRow({ title: 'Add a word', short: 'A name speech-to-text gets wrong.', label: 'Add', btnCls: 'hw-add',
     onClick: () => open({ heard_as: [] }, 'new') });
-  body.replaceChildren(
+  body.replaceChildren(blocks(
     intro({ title: 'Household words', short: 'Names speech-to-text gets wrong, and what it writes.',
       more: 'Names speech-to-text gets wrong, and what it writes instead. Logos puts them right in what the speaker hears and in voice notes, and tells the agents. People’s and agents’ names are here already.' }),
-    group('Words', { label: 'Household words', list }),
-    group('', { label: 'Add a word', after: msg }, add));
+    ...list.nodes,
+    group('', { label: 'Add a word', after: msg }, add)));
 
   async function save(next, done) {
     msg.textContent = 'Saving…';
@@ -92,14 +93,17 @@ export function householdWordsPage(body) {
   function draw() {
     if (!words || !alive) return;
     if (!words.length) {
-      list.replaceChildren(emptyState({ icon: 'chat', heading: 'No household words yet', text: 'Add a name speech-to-text gets wrong.' }));
+      list.fill(group('Words', { label: 'Household words', list: listOf(emptyState({ icon: 'chat', heading: 'No household words yet', text: 'Add a name speech-to-text gets wrong.' })) }));
       return;
     }
-    list.replaceChildren(...words.map(line));
+    // A group each (3 Dec: a wide screen sets them side by side): the words added here, then people's and agents' names.
+    const sets = [['Words', (e) => !FROM[e.source]], ['People', (e) => e.source === 'person'], ['Agents', (e) => e.source === 'agent']]
+      .map(([title, is]) => [title, words.filter(is)]).filter(([, ws]) => ws.length);
+    list.fill(sets.map(([title, ws]) => group(title, { label: `Household words: ${title}`, list: listOf(...ws.map((e) => line(e, words.indexOf(e)))) })));
   }
 
   getJSON(PATH).then((d) => { words = d.words || []; draw(); })
-    .catch(() => list.replaceChildren(h('p', { class: 'none' }, 'The words could not be loaded just now.')));
+    .catch(() => list.fill(group('Words', { label: 'Household words', list: listOf(h('p', { class: 'none' }, 'The words could not be loaded just now.')) })));
   return () => { alive = false; if (close) close(); };
 }
 

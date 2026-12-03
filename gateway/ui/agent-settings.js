@@ -5,7 +5,7 @@
 // the same as scripts/logos-agent up. See docs/agent-settings.md.
 import { h, api, getJSON, loading, when, ask, modelName, sheet } from './util.js';
 import { agentBar } from './agents-void.js';
-import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel } from './setting.js';
+import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks } from './setting.js';
 
 const n = (x) => Number(x || 0).toLocaleString();
 
@@ -310,10 +310,10 @@ export async function agentSettingsView(root, name) {
   drawSoul(); recount();
   const title = h('h1', { class: 'agents-title visually-hidden' }, `${v.display_name}: settings`);   // the agent bar says it (UI review, 28 Nov)
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title,
-    h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' },
+    h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       intro({ title: v.display_name, short: v.shared ? 'Shared: everyone it belongs to can change these.' : `What ${v.display_name} is like, and how it answers.`,
         more: `Its personality, the model that writes its answers, and how it shows in chats. Changes are used once ${v.display_name} restarts.` }),
-      personality, model, chat, apply))));
+      personality, model, chat, apply)))));
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

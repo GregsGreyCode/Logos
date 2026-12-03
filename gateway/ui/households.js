@@ -5,7 +5,7 @@
 // The same rows as every Settings page (Greg, 3 Dec): a group per household (its name, its agent, its people with the
 // household they are in as a choice, its add-ons as switches, Delete last in red); forms in a sheet.
 import { h, api, getJSON, loading, emptyState, ask, sheet } from './util.js';
-import { setRow, intro, group, actionRow, button, choice, toggle, valueButton } from './setting.js';
+import { setRow, intro, group, actionRow, button, choice, toggle, valueButton, blocks, slot } from './setting.js';
 
 const PATH = '/api/v2/households';
 const AGENT_STATE = { running: 'Running', stopped: 'Not running', none: '' };
@@ -13,7 +13,7 @@ const AGENT_STATE = { running: 'Running', stopped: 'Not running', none: '' };
 export function householdsPage(body) {
   let alive = true, data = null, close = null;
   const msg = h('p', { class: 'when', role: 'status' });
-  const list = h('div', { class: 'hh-list' }, loading('rows', 3));
+  const list = slot(loading('rows', 3));
   const shut = () => { if (close) { const c = close; close = null; c(); } };
 
   // A name, in a sheet: a new household, or renaming one.
@@ -35,10 +35,10 @@ export function householdsPage(body) {
   const addRow = actionRow({ title: 'New household', short: 'Its own agent, shared calendars and lists.', label: 'Add', btnCls: 'hh-add',
     onClick: () => nameSheet({ title: 'New household', id: 'hh-new-name', submit: 'Add household',
       onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added. Move people into it below.`) }) });
-  body.replaceChildren(h('section', { 'aria-label': 'Households', class: 'hh-page' },
+  body.replaceChildren(blocks({ cls: 'hh-page', attrs: { 'aria-label': 'Households' } },
     intro({ title: 'Households', short: 'Who is in which household, and its agent.',
       more: 'Each household has its own household agent, shared calendars and lists. People outside a household see none of its calendars.' }),
-    list, group('', { label: 'New household' }, addRow), msg));
+    ...list.nodes, group('', { label: 'New household' }, addRow), msg));
 
   async function send(path, method, payload, done) {
     msg.textContent = 'Saving…';
@@ -135,17 +135,17 @@ export function householdsPage(body) {
   function draw() {
     if (!data || !alive) return;
     if (!data.households.length) {
-      list.replaceChildren(emptyState({ icon: 'people', heading: 'One household: everyone',
+      list.fill(emptyState({ icon: 'people', heading: 'One household: everyone',
         text: 'There is no household agent here, so everyone sees everyone’s calendars. Add a household to start.' }));
       return;
     }
     const outside = data.outside.length ? group('Not in a household', { cls: 'hh-card hh-outside', label: 'Not in a household', note: 'They see only their own calendar.' },
       ...data.outside.map((p) => person(p, ''))) : '';
-    list.replaceChildren(...data.households.map(card), outside);
+    list.fill(...data.households.map(card), outside);
   }
 
   getJSON(PATH).then((d) => { data = d; draw(); if (d.households.some((x) => x.agent_state === 'setting_up')) refresh(); })
-    .catch(() => list.replaceChildren(h('p', { class: 'none' }, 'The households could not be loaded just now.')));
+    .catch(() => list.fill(h('p', { class: 'none' }, 'The households could not be loaded just now.')));
   return () => { alive = false; clearTimeout(timer); shut(); };
 }
 

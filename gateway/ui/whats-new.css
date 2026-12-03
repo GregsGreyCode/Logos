@@ -18,5 +18,5 @@
   .wn-panel { max-width: 520px; }
   .wn-ok { flex: 0 0 auto; }
 }
-.wn-page { margin: 12px 0 22px; gap: 18px; }
+.wn-page { margin: 0; gap: 18px; }
 .wn-switch { margin-top: 8px; }
