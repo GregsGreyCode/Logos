@@ -54,7 +54,8 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from gateway.stt import NOTHING_HEARD
-from gateway import fast_home, impostor, presence, speaker_voice, speech_lang, voice_id, voice_learn, wake_host
+from gateway import (fast_home, impostor, presence, speaker_privacy, speaker_voice, speech_lang, voice_id, voice_learn,
+                     wake_host)
 
 logger = logging.getLogger(__name__)
 
@@ -383,8 +384,9 @@ async def is_first(client: Any, session_id: str) -> bool:
 
 
 async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT_S,
-                  instructions: str = INSTRUCTIONS) -> tuple[str, str]:
-    """Run one turn and return (outcome, words). Outcome: ok, slow, failed, down."""
+                  instructions: str = INSTRUCTIONS, watch: Any = None) -> tuple[str, str]:
+    """Run one turn and return (outcome, words). Outcome: ok, slow, failed, down. ``watch`` (a
+    speaker_privacy.Watch) is told each tool the agent calls."""
     from gateway.hermes_client import HermesError
 
     try:
@@ -398,6 +400,9 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
         async for ev in client.stream_events(run_id):
             if ev.type == "token":
                 parts.append(ev.text)
+            elif ev.type == "tool_started":
+                if watch is not None:
+                    watch.see(ev.tool, ev.preview)
             elif ev.type == "run_completed":
                 return "ok", (ev.text or "".join(parts))
             elif ev.terminal:
@@ -515,13 +520,16 @@ def rest_after(full: str, said: str) -> str:
 
 async def answer_deltas(client: Any, text: str, *, session_id: str, instructions: str):
     """The answer's text as it is written (hermes ``message.delta``), then ``("done", final)`` or ``("failed", "")``.
-    Yields ``("delta", text)`` pieces. Raises HermesError when the run cannot start."""
+    Yields ``("delta", text)`` pieces, and ``("tool", (name, preview))`` as the agent calls a tool. Raises
+    HermesError when the run cannot start."""
     run_id = await client.start_run(text, session_id=session_id, instructions=instructions)
     parts: list = []
     async for ev in client.stream_events(run_id):
         if ev.type == "token":
             parts.append(ev.text)
             yield "delta", ev.text
+        elif ev.type == "tool_started":
+            yield "tool", (ev.tool or "", ev.preview or "")
         elif ev.type == "run_completed":
             yield "done", (ev.text or "".join(parts))
             return
@@ -532,12 +540,14 @@ async def answer_deltas(client: Any, text: str, *, session_id: str, instructions
 
 
 async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after: float = FILLER_S,
-                            wait: float = WAIT_S, clock: Any = time.monotonic) -> tuple[str, str, str, bool]:
+                            wait: float = WAIT_S, clock: Any = time.monotonic,
+                            watch: Any = None) -> tuple[str, str, str, bool]:
     """Run a turn whose pieces are spoken as they come: ``send(words, filler)`` (awaited) says the filler after
     ``filler_after`` seconds with nothing to say yet (once), and the first sentence as soon as it is complete.
     Returns (outcome, the whole answer, what was already said of it, whether the filler was said). The caller says
     the rest (it may still change it: an offer dropped, the wording for French). ``deltas`` is
-    :func:`answer_deltas` (or a fake in tests)."""
+    :func:`answer_deltas` (or a fake in tests). ``watch`` (a speaker_privacy.Watch) is told each tool call; once it
+    holds the answer (D2: private, and the phone is not home) nothing more is said here."""
     from gateway.hermes_client import HermesError
     started = clock()
     state = {"buf": "", "said": "", "filler": False}
@@ -547,7 +557,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
         try:
             async for kind, piece in deltas:
                 await queue.put((kind, piece))
-                if kind != "delta":
+                if kind not in ("delta", "tool"):
                     return
             await queue.put(("failed", ""))
         except HermesError as e:
@@ -574,7 +584,13 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
                 return "ok", piece, state["said"], state["filler"]
             if kind == "failed":
                 return "failed", FAILED, state["said"], state["filler"]
+            if kind == "tool":
+                if watch is not None:
+                    watch.see(*piece)
+                continue
             state["buf"] += piece
+            if watch is not None and watch.held:
+                continue                     # private, the phone away: the rest is for the chat only
             # "[not for me]" (a follow-up not meant for it) is never spoken: anything starting with "[" waits.
             if not state["said"] and not state["buf"].lstrip().startswith("["):
                 first = first_sentence(state["buf"])
@@ -760,24 +776,34 @@ async def handle_converse(request: "Any") -> "Any":
         except Exception as e:                      # never the speaker's problem
             logger.info("voice timing: not kept (%s)", type(e).__name__)
 
-    def finish(outcome: str, words: str, path: str = "model") -> dict:
-        """The reply for Home Assistant: {"speech", "conversation_id", "agent", "continue"}."""
+    def finish(outcome: str, words: str, path: str = "model", held: bool = False) -> dict:
+        """The reply for Home Assistant: {"speech", "conversation_id", "agent", "continue"}. ``held``: the turn
+        used a private tool while private details may not be said (D2, gateway/speaker_privacy.py)."""
         if outcome == "ok" and NOT_FOR_ME in str(words or "").lower():
             chains.pop(device, None)                # not said to it: silence, the mic closed
             logger.info("voice: %s via %s: not meant for it, not answered", agent, device[:12])
             learned(outcome, str(words or ""))
             record(path, "not_for_me")
             return {"speech": "", "conversation_id": session_id, "agent": agent, "continue": False}
-        said = spoken(presence.spoken_part(words)) or FAILED
+        if outcome == "ok" and held:
+            # Not spoken: a fixed line; the whole answer is in the agent's chat (logos-speaker-chat). Never logged.
+            outcome = speaker_privacy.OUTCOME
+            said = speaker_privacy.held_line(lang, learn["who"] is not None and getattr(learn["who"], "known", False),
+                                             definition)
+        else:
+            said = ""
+        said = said or spoken(presence.spoken_part(words)) or FAILED
         offered = request.app["voice_offered"]                     # session -> when it last offered more help
-        if has_offer(said) and fast_home.homeish(text):
+        if outcome == speaker_privacy.OUTCOME:
+            pass
+        elif has_offer(said) and fast_home.homeish(text):
             said = drop_offers(said)                                # a lights command is one-time: no offer (1 Dec)
         elif has_offer(said):
             if time.monotonic() - offered.get(session_id, -OFFER_GAP_S * 2) < OFFER_GAP_S:
                 said = drop_offers(said)                            # offered already in this conversation
             else:
                 offered[session_id] = time.monotonic()
-        if lang == "fr":
+        if lang == "fr" and outcome != speaker_privacy.OUTCOME:
             said = FRENCH.get(said, said)
         # Read out in this agent's voice (V1.2), marked for Home Assistant's phrase cache (V3.3).
         speech = speaker_voice.said(request.app, agent, said)
@@ -790,8 +816,8 @@ async def handle_converse(request: "Any") -> "Any":
         return {"speech": speech, "said": said, "conversation_id": session_id, "agent": agent,
                 "continue": outcome == "ok" and keep_listening(text, said, followups)}
 
-    def answer(outcome: str, words: str, path: str = "model") -> "web.Response":
-        out = finish(outcome, words, path)
+    def answer(outcome: str, words: str, path: str = "model", held: bool = False) -> "web.Response":
+        out = finish(outcome, words, path, held)
         out.pop("said", None)
         return web.json_response(out)
 
@@ -943,9 +969,12 @@ async def handle_converse(request: "Any") -> "Any":
                                         THINK_RULE if timing["thinking"] else SHORT_RULE, language_rule(heard, lang),
                                         quick.handover) if p)
     asked = voice_id.tagged(without_wake(text, agent, definition), who)
+    # D2 enforced (3 Dec, gateway/speaker_privacy.py): a turn that used a private tool while private details may not
+    # be said is not spoken, whatever the model wrote; the instruction above stays too.
+    watch = speaker_privacy.Watch(definition, private_ok)
     if not timing["stream"]:
-        outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions)
-        return answer(outcome, words)
+        outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch)
+        return answer(outcome, words, held=watch.held)
 
     # Spoken as it comes (above, "speaking sooner"): a line of JSON per piece.
     resp = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
@@ -962,11 +991,11 @@ async def handle_converse(request: "Any") -> "Any":
     try:
         outcome, words, early, _ = await speak_as_it_comes(
             answer_deltas(client, asked, session_id=session_id, instructions=instructions), send,
-            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S)
+            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch)
     except HermesError as e:
         logger.warning("voice: could not start a run: %s", e)
         outcome, words, early = "down", DOWN, ""
-    out = finish(outcome, words)
+    out = finish(outcome, words, held=watch.held)
     said = out.pop("said", "") or ""
     rest = rest_after(said, spoken(early)) if early and out["speech"] else said
     if rest:

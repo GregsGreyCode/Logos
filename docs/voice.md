@@ -688,6 +688,26 @@ Shared household things (the lists, the lights, the household calendar) are not 
 - Checked through Logos's own Home Assistant account, at most every 30 s per person
   (`gateway/presence.py`). Only "home" or "away" is logged.
 
+**Enforced by Logos, not only asked of the model (3 Dec).** The rule is still given to the agent as an
+instruction, but Logos also watches the tools the agent calls during the speaker turn (hermes's `tool.started`
+events) and holds the answer itself when one of them is private and private details may not be said: the
+speaker says only "That's private, so I've put it in your chat." (the recognised person, at their own agent) or
+"That's private: it's in the chat." (anyone else, or the household agent, whose chat everyone shares), and the
+whole answer is in the agent's chat as every speaker exchange is (logos-speaker-chat, the agent's home room). When
+the answer is spoken as it comes (`LOGOS_VOICE_STREAM`), nothing more is said after the private tool call: words
+said before it (a "let me look" or the filler) are not private. The log says only `private_held`, and the turn's
+timing record has it as its outcome. What counts as private is one table, `gateway/speaker_privacy.py`:
+
+| Private | Not private |
+|---|---|
+| Mail: every mail tool (`mcp_mail_*`), any agent | Lists, lights, timers, weather, the web, the noticeboard |
+| A person's agent's calendar tools (it sees its person's own calendar and the others'; a call does not show which it touched) | The household agent's calendar (shared calendars and busy times only) |
+| A person's agent's past chats (`session_search`), kept files (`vault_search`) and brain files (`read_file` / `search_files` under `brain`) | `list_calendars`, birthdays and anniversaries; the household agent's own chats, files and brain |
+
+What it cannot catch: a private fact the model already has without a tool call in that turn (its memory and brain
+index in its instructions, or an earlier answer in the same speaker conversation). For those the instruction is
+all there is. The quick commands (lights, lists, timers, the time) never reach the agent and are not affected.
+
 The words sent to the agent lose the name that woke the speaker ("Hey Finn, what's on?" becomes
 "what's on?"): Home Assistant keeps the audio from just before the wake word, so the name is often
 heard as well.

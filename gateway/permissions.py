@@ -519,10 +519,13 @@ def _sp_private(g: Agent, f: Facts) -> dict:
     if not (wake_host.uses_wake(g.a) or speaker_say.speaks(g.a)):
         return cell("none", "Is not on the house speaker.", VOICE, g.src("speaker_name"))
     return cell("tell", "Says private things out loud only when the person is recognised by voice and their phone is at "
-                "home; otherwise it says only that there is something, and the rest goes to the chat. In a conversation "
-                "this is an instruction the model follows, not a filter on what it says; speaking up unasked, Logos "
-                "itself refuses a message the agent marks private unless the person's phone is at home.",
-                VOICE + " (presence.at_home: an instruction); speaking up (gateway/speaker_say.py `decide`: checked)",
+                "home; otherwise it says only that it is private, and the answer goes to the chat. In a conversation "
+                "Logos holds back any answer that used a private tool (mail, its person's calendar, past chats, files, "
+                "brain), whatever the model wrote; a private fact it knew without a tool rests on the model's "
+                "instruction. Speaking up unasked, Logos refuses a message the agent marks private unless the "
+                "person's phone is at home.",
+                VOICE + " (presence.at_home + gateway/speaker_privacy.py: checked on the tools used); speaking up "
+                "(gateway/speaker_say.py `decide`: checked)",
                 g.src("speaker_name") + "; Settings › Your voice; the phone's presence",
                 note="recognised and home only")
 
