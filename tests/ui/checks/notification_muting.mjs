@@ -66,6 +66,17 @@ ok(await convos.locator('.notify-kind').count() === 4, 'Agent conversations: one
 ok((await convos.innerText()).includes('A request waiting on you always shows'), 'a request waiting on you always shows');
 await convos.locator('.notify-kind[data-kind="fyi"] .switch').tap(); await page.waitForTimeout(400);
 ok(puts.some((p) => JSON.stringify(p) === '{"conversations_off":["fyi"]}'), 'switching one off is saved');
+// On screen (2 Dec): the corner and what an update does, each the row's value opening a sheet; the corners pictured.
+const cornerRow = page.locator('.notify-on-screen .note-corner-row');
+await cornerRow.locator('.st-pick').tap(); await page.waitForTimeout(300);
+ok(await page.locator('.pick-panel .st-option').count() === 4 && await page.locator('.pick-panel .st-option .note-corner-pic').count() === 4,
+  'On screen: the four corners in a sheet, each pictured');
+await page.locator('.pick-panel .st-option:has(input[value="bl"])').tap(); await page.waitForTimeout(400);
+ok(puts.some((p) => JSON.stringify(p) === '{"notice_corner":"bl"}') && await cornerRow.locator('.st-pick').getAttribute('data-value') === 'bl', 'Bottom left saved, and shown');
+const reloadRow = page.locator('.notify-on-screen .update-reload-row');
+await reloadRow.locator('.st-pick').tap(); await page.waitForTimeout(300);
+await page.locator('.pick-panel .st-option:has(input[value="auto"])').tap(); await page.waitForTimeout(400);
+ok(puts.some((p) => JSON.stringify(p) === '{"update_reload":"auto"}'), 'When Logos has been updated: Reload by itself, saved');
 const pause = page.locator('section[aria-label="Pause phone alerts"]');
 await pause.locator('button', { hasText: 'For 1 hour' }).tap(); await page.waitForTimeout(400);
 const until = puts.find((p) => 'notify_mute_until' in p);

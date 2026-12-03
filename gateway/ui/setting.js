@@ -133,9 +133,14 @@ export function sidePanel(scope, layout) {
   };
   let started = false;
   queueMicrotask(() => { started = true; });
-  scope.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') show(rowOf(e.target)); });
-  scope.addEventListener('focusin', (e) => show(rowOf(e.target)));
-  new MutationObserver(() => { if (!current || !current.isConnected) start(); }).observe(scope, { childList: true, subtree: true });
+  let chosen = false;                  // pointed at or focused: from then on the panel follows the person
+  scope.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch' && rowOf(e.target)) { chosen = true; show(rowOf(e.target)); } });
+  scope.addEventListener('focusin', (e) => { if (rowOf(e.target)) { chosen = true; show(rowOf(e.target)); } });
+  // A page that draws its intro late (it waits for an answer) shows that intro first, until the person moves.
+  new MutationObserver(() => {
+    const first = scope.querySelector('.st-intro');
+    if (!current || !current.isConnected || (!chosen && first && current !== first && first.querySelector(':scope > .st-more'))) { current = null; start(); }
+  }).observe(scope, { childList: true, subtree: true });
   mq.addEventListener('change', flip);
   scope.classList.add('st-scope');
   scope.stPanel = { on: () => mq.matches, show };
@@ -156,12 +161,21 @@ export function toggle({ id = uid('st-switch'), label, checked = false, disabled
 // opening a sheet of radios. Either way .setValue(v) changes what it shows, without onPick.
 export function choice({ name, label, options, value, onPick }) {
   const find = (v) => options.find((o) => o.value === v) || options[0];
+  // An option may bring a small picture (o.pic(): a node), as the corner a message appears in: beside the dropdown for
+  // the one chosen, and beside each option in the phone's sheet.
+  const pics = options.some((o) => o.pic);
   if (!matchMedia(TOUCH_MEDIA).matches) {
     const sel = h('select', { class: 'st-select', name, 'aria-label': label, 'data-choice': name },
       options.map((o) => h('option', { value: o.value, selected: o.value === value ? '' : null }, o.label)));
-    sel.addEventListener('change', () => onPick(sel.value));
-    sel.setValue = (v) => { sel.value = v; };
-    return sel;
+    const pic = pics ? h('span', { class: 'st-pic', 'aria-hidden': 'true' }) : null;
+    const paintPic = () => { if (pic) pic.replaceChildren(find(sel.value).pic ? find(sel.value).pic() : ''); };
+    sel.addEventListener('change', () => { paintPic(); onPick(sel.value); });
+    sel.setValue = (v) => { sel.value = v; paintPic(); };
+    paintPic();
+    if (!pic) return sel;
+    const both = h('span', { class: 'st-with-pic' }, pic, sel);
+    both.setValue = sel.setValue;
+    return both;
   }
   let now = value;
   const shown = h('span', { class: 'st-pick-value' });
@@ -178,6 +192,7 @@ export function choice({ name, label, options, value, onPick }) {
       options.map((o) => h('label', { class: 'st-option', onclick: () => { if (o.value === now && close) setTimeout(close, 0); } },
         h('input', { type: 'radio', name: `${name}-sheet`, value: o.value, checked: o.value === now ? '' : null,
           onchange: () => { now = o.value; paint(); onPick(o.value); if (close) close(); } }),
+        o.pic ? h('span', { class: 'st-pic', 'aria-hidden': 'true' }, o.pic()) : '',
         h('span', { class: 'st-option-text' }, h('strong', {}, o.label), o.short ? h('span', { class: 'when block' }, o.short) : ''),
         h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
     close = sheet({ title: label, body: list });

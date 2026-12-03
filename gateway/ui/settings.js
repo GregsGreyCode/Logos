@@ -460,22 +460,23 @@ function notifications(state, focus = '') {
 // been updated, the chat open in another window), moved there at once; and whether "Logos has been updated" asks or
 // starts the page over by itself once nothing is being typed. A phone always shows them just under its top bar.
 function onScreen() {
-  const note = savedNote();
-  const corner = getPref('notice_corner', 'tr');
-  const corners = h('div', { class: 'appearance-modes note-corners', role: 'radiogroup', 'aria-label': 'Where messages appear on this computer' },
-    ...Object.entries(notices.CORNERS).map(([v, label]) => h('label', { class: 'appearance-mode', 'data-corner': v },
-      h('input', { type: 'radio', name: 'notice-corner', value: v, checked: corner === v,
-        onchange: () => { notices.setCorner(v); say(note, setPref('notice_corner', v)); } }),
-      h('span', { class: 'note-corner-pic', 'data-c': v, 'aria-hidden': 'true' }), label)));
-  const reload = getPref('update_reload', 'ask');
-  const rNote = savedNote();
-  const reloads = h('div', { class: 'appearance-modes', role: 'radiogroup', 'aria-label': 'When Logos has been updated' },
-    ...[['ask', 'Ask me'], ['auto', 'Reload by itself when I’m not typing']].map(([v, label]) => h('label', { class: 'appearance-mode' },
-      h('input', { type: 'radio', name: 'update-reload', value: v, checked: reload === v, onchange: () => say(rNote, setPref('update_reload', v)) }), label)));
+  const note = savedNote(), rNote = savedNote();
+  // Two rows (setting.js): the corner, its picture beside the dropdown (in the sheet on a phone); and what an update does.
+  const pic = (v) => () => h('span', { class: 'note-corner-pic', 'data-c': v });
   return h('section', { 'aria-label': 'On screen', class: 'notify-on-screen' }, heading('On screen'),
-    h('p', { class: 'when' }, 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar.'),
-    corners, note,
-    h('p', { class: 'when' }, 'When Logos has been updated while you are on it.'), reloads, rNote);
+    setRow({ title: 'Where messages appear', short: 'On this computer; on a phone, under the top bar.', cls: 'note-corner-row',
+      more: 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar.',
+      control: choice({ name: 'notice_corner', label: 'Where messages appear on this computer', value: getPref('notice_corner', 'tr'),
+        onPick: (v) => { notices.setCorner(v); say(note, setPref('notice_corner', v)); },
+        options: Object.entries(notices.CORNERS).map(([v, label]) => ({ value: v, label, pic: pic(v) })) }) }),
+    note,
+    setRow({ title: 'When Logos has been updated', short: 'While you are on it: ask first, or reload by itself.', cls: 'update-reload-row',
+      more: optionWords({ 'ask me': 'A message says Logos has been updated, with a Reload button.',
+        'reload by itself': 'The page starts over by itself once nothing is being typed.' }),
+      control: choice({ name: 'update_reload', label: 'When Logos has been updated', value: getPref('update_reload', 'ask'),
+        onPick: (v) => say(rNote, setPref('update_reload', v)),
+        options: [{ value: 'ask', label: 'Ask me', short: 'A message offers Reload' }, { value: 'auto', label: 'Reload by itself', short: 'When I’m not typing' }] }) }),
+    rNote);
 }
 
 // Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications

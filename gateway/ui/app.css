@@ -2601,11 +2601,8 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 @keyframes note-in-up { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .screen-note { animation: none; } }
 [data-anim="off"] .screen-note { animation: none; }
-/* Settings › Notifications › On screen: the four corners, each with a small picture of a screen and where it shows. */
-.note-corners { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; max-width: 560px; }
-.note-corners .appearance-mode { flex-direction: column; align-items: stretch; gap: 6px; padding: 10px; min-height: 0; border-radius: var(--r-card); text-align: center; }
-.note-corners .appearance-mode input { position: absolute; opacity: 0; pointer-events: none; }
-.note-corners .appearance-mode:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+/* Settings › Notifications › On screen: a small picture of a screen and the corner a message shows in (beside the dropdown,
+   and in the phone's sheet: setting.js). */
 .note-corner-pic { position: relative; display: block; height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); }
 .note-corner-pic::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14%; border-right: 1px solid var(--line); }
 .note-corner-pic::after { content: ""; position: absolute; width: 34%; height: 9px; border-radius: 3px; background: var(--accent-text); }
@@ -2613,7 +2610,6 @@ html.dialog-open, html.dialog-open body { overflow: hidden; }
 .note-corner-pic[data-c="tl"]::after { top: 7px; left: calc(14% + 5px); }
 .note-corner-pic[data-c="br"]::after { bottom: 6px; right: 5px; }
 .note-corner-pic[data-c="bl"]::after { bottom: 6px; left: calc(14% + 5px); }
-@media (max-width: 599px) { .note-corners { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Home's Messages: the chat is open in another window (home.js), a quiet line with Use here. */
 .home-msg-elsewhere { margin: 6px 0 0; }
 .home-msg-elsewhere .linkish { font: inherit; font-weight: 600; min-height: 0; cursor: pointer; }

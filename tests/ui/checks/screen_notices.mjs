@@ -87,13 +87,14 @@ const visible = (page) => page.evaluate(() => document.dispatchEvent(new Event('
 
   // The corner, chosen in Settings › Notifications › On screen: moved at once, kept after a reload.
   await page.goto(`${BASE}/#/settings/notifications`); await page.waitForTimeout(1500);
-  ok(await page.locator('.notify-on-screen [role="radiogroup"] input[value="tr"]').isChecked(), 'settings: Top right unless chosen');
+  ok(await page.locator('.notify-on-screen select[name="notice_corner"]').inputValue() === 'tr' && await page.locator('.notify-on-screen .st-pic .note-corner-pic[data-c="tr"]').isVisible(),
+    'settings: Top right unless chosen, a dropdown with the corner pictured beside it');
   await page.locator('.notify-on-screen').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/desk/screen-notices-settings.png` });
   const want = { tl: (b) => b.x >= 216 + 8 && b.x <= 216 + 24 && b.y >= 76 && b.y <= 90, tr: (b) => Math.abs(b.x + b.width - 1424) <= 2 && b.y <= 90,
     br: (b) => Math.abs(b.x + b.width - 1424) <= 2 && Math.abs(b.y + b.height - (900 - 16)) <= 2, bl: (b) => b.x >= 224 && b.x <= 240 && Math.abs(b.y + b.height - 884) <= 2 };
   for (const corner of ['tl', 'br', 'bl', 'tr', 'tl']) {
-    await page.locator(`.notify-on-screen label[data-corner="${corner}"]`).click(); await page.waitForTimeout(300);
+    await page.locator('.notify-on-screen select[name="notice_corner"]').selectOption(corner); await page.waitForTimeout(300);
     const b = (await cards(page))[0];
     ok(b && want[corner](b) && saved.notice_corner === corner, `settings: ${corner}: the message moves there at once, saved (${fmt(b)})`);
   }
