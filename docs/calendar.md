@@ -128,7 +128,9 @@ added: the agent saves it with `propose_event` as a **draft** and tells its pers
   agent's `accept_draft` (even when an email talks it into one) never does.
 - Open drafts are put away after 30 days or once their day has passed.
 
-**From email** (`mail: {calendar: true}` on an agent that reads its person's mail and has their calendar): the
+**From email** (`mail: {calendar: true}` on an agent that reads its person's mail and has their calendar; the person,
+or the Household Admin, can switch it in **Settings › Email › Dates from email**, which saves it as one of the agent's
+dashboard settings (docs/agent-settings.md) and restarts the agent, about a minute; the YAML stays the default): the
 `mail-calendar` job checks every 15 minutes, without the model, whether new emails wait (`mail_for_calendar` with
 `peek`). Only then the model reads them (`mail_for_calendar`, at most 8 at a time), proposes a draft per real date,
 marks them done (`mail_calendar_done`) and tells the person in a few lines, or stays silent. Only mail that arrives

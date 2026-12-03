@@ -61,9 +61,10 @@ side by side and check back once.
 Today it is switched on for one person only. To try it for the second (here Sam):
 
 1. Sam's mailbox must be connected (Settings › Email shows it).
-2. In Sam's agent definition, add `calendar: true` under `mail:` (the agent must also have
-   `calendar: {enabled: true, person: <sam>}`, which person agents already do). Then
-   `scripts/logos-agent up <sam's agent>`. Agents › Sam's agent › Routines shows
+2. Signed in as Sam, turn on **Settings › Email › Dates from email** (shown when the agent also has
+   `calendar: {enabled: true, person: <sam>}`, which person agents already do); the agent restarts by itself, about a
+   minute. (By hand instead: `calendar: true` under `mail:` in Sam's agent definition, then
+   `scripts/logos-agent up <sam's agent>`.) Agents › Sam's agent › Routines shows
    **Look for dates in new email**.
 3. Only mail that arrives **after** this is ever read for dates. From another address, send Sam an email:
    "See you at the dentist on Wednesday 9 December at 10:30."

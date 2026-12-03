@@ -6,7 +6,8 @@ those choices are kept on this machine only, outside git, so nothing personal re
 a deploy never overwrites them::
 
     ~/.config/logos/agents/<name>/
-        settings.yaml      the chosen values (only the keys in ALLOWED; anything else is ignored)
+        settings.yaml      the chosen values (only the keys in ALLOWED, model: MODEL_KEYS and mail: MAIL_KEYS;
+                       anything else is ignored)
         soul.md            the agent's own personality and instructions, instead of its soul: file
         history/<id>.md    earlier versions of soul.md (HISTORY_KEEP of them), with history.json
         applied.json       what the running sandbox was made from (to say "not in use yet")
@@ -43,6 +44,8 @@ DISPLAY_NAME_MAX = 40
 #: never reach owners, policy, providers, budgets or anything secret.
 ALLOWED = ("display_name", "voice_echo", "speaker_name", "speaker_wake")
 MODEL_KEYS = ("default", "context_length", "vision")
+#: Of the agent's ``mail:`` block, only whether dates in new email become calendar suggestions (C6, Settings › Email).
+MAIL_KEYS = ("calendar",)
 CONTEXT_CHOICES = (16_384, 32_768, 65_536, 96_512, 131_072)
 MIN_CONTEXT = 16_384
 SHORT_CONTEXT = 32_768             # below this, long chats lose their start (the rules alone are ~7k tokens)
@@ -95,6 +98,11 @@ def _clean(data: Any) -> dict:
         m = {k: model[k] for k in MODEL_KEYS if k in model}
         if m:
             out["model"] = m
+    mail = data.get("mail")
+    if isinstance(mail, dict):
+        m = {k: mail[k] for k in MAIL_KEYS if isinstance(mail.get(k), bool)}
+        if m:
+            out["mail"] = m
     return out
 
 

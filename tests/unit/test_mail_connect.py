@@ -191,3 +191,20 @@ def test_a_tenant_id_is_refused_in_plain_words(client):
 def test_microsoft_codes_in_plain_words():
     assert "public client flows" in mc.ms_reason({"error_description": "AADSTS7000218: The request body must contain..."})
     assert mc.ms_reason({"error": "weird", "error_description": "Odd thing.\r\nTrace ID: x"}) == "Microsoft said: Odd thing."
+
+
+def test_status_has_the_calendar_switch_once_mail_is_connected(client, monkeypatch):
+    """C6: "Dates from email" on the person's own Email page, only with a mailbox and an agent that has their calendar."""
+    from gateway import agent_settings_api as asa
+    app, env, who, _ = client
+    monkeypatch.setattr(mc, "_runtime", lambda r: object())
+    views = {"greg-agent": {"agent": "greg-agent", "person": "greg", "value": False, "default": False,
+                            "locked": None, "pending": False}}
+    monkeypatch.setattr(asa, "mail_calendar_view", lambda rt, name: views.get(name))
+    monkeypatch.setattr(mc, "_health", lambda rt: {})
+    assert call(app, "GET", "/m")[1]["calendar"] is None                      # nothing connected yet
+    call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})
+    out = call(app, "GET", "/m")[1]["calendar"]
+    assert out["agent"] == "greg-agent" and out["value"] is False and out["apply"] == {"state": "idle"}
+    views.clear()                                                             # an agent without their calendar
+    assert call(app, "GET", "/m")[1]["calendar"] is None

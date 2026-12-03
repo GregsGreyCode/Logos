@@ -11,6 +11,14 @@ Routines · Settings) or the **Settings** button on its Routines page. The addre
 | Model | The model on the local model server (LM Studio) and its context window | The model must be on that server (its list is read, nothing is loaded); the window one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory) or when the window is larger than it is loaded with (a reload, which pauses the agents that share it); notes a small window and a model that cannot see photos; the brain-stays-local rule still applies |
 | Chat | Its name; "show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>") | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › House speaker (linked). A new name is used at once (see "Agents renaming themselves") |
 
+One more lives on another page: **Dates from email → calendar suggestions** (C6, `mail: {calendar: true}`), in
+Settings › Email, for an agent that reads its person's mail and has their calendar. Only that person, or whoever
+manages Logos, may change it (not another owner of a shared agent). Flipping the switch saves it here and starts the
+same restart as "Save and restart" (it waits for any reply, one agent at a time, about a minute); the page says so
+and follows it. The agent's definition stays the default; a `mail: {calendar: …}` in a `.local.yaml` wins and the
+switch shows it as fixed. The `mail-calendar` job is put in or taken out when the agent is recreated
+(`ensure_jobs`), so `gateway/agent_runtime.py` needs no change for it.
+
 The shared rules every agent follows (`souls/_shared/`) are not editable here, and nothing secret
 (tokens, keys, owners, policy, providers, budgets) can be set from this page.
 
@@ -28,14 +36,14 @@ On the machine, outside the repo, so nothing personal reaches the public repo an
 
 ```
 ~/.config/logos/agents/<name>/      ($XDG_CONFIG_HOME, or $LOGOS_AGENT_SETTINGS instead of the whole path)
-    settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, model
+    settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, model, mail: {calendar}
     soul.md            the agent's own soul, used instead of the file its definition names
     history/           the last 20 saved versions of soul.md (history.json: when, who, how long)
     applied.json       what the running agent was made from (`pending`: the page's "Applies when it restarts" banner)
 ```
 
 The folder and files are readable by the Logos account only. `settings.yaml` can hold only the keys
-above: anything else in it is ignored.
+above (and of `mail:` only `calendar`, a yes or no): anything else in it is ignored.
 
 How an agent's definition is put together (`AgentRuntime.load`), later ones winning:
 
@@ -95,7 +103,7 @@ the reason and **Try again**.
 ```
 GET  /api/v2/agents/{name}/settings                  everything the page shows
 PUT  /api/v2/agents/{name}/settings                  {soul | soul_reset | soul_restore: <id>, model: {default, context_length},
-                                                      display_name, voice_echo, speaker_name, confirm}
+                                                      display_name, voice_echo, speaker_name, mail_calendar, confirm}
 GET  /api/v2/agents/{name}/settings/soul/{id}        one earlier version
 POST /api/v2/agents/{name}/settings/apply            restart (202), 409 while another restart runs
 GET  /api/v2/agents/{name}/settings/apply            {state: idle|waiting|restarting|done|failed, message, seconds, lines}

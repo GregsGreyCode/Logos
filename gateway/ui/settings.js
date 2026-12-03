@@ -742,7 +742,8 @@ function email(body) {
     lastBoxes = boxes;
     box.fill(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many)),
       actionRow({ title: 'Another mailbox', short: 'Gmail or Outlook, mixed.', label: 'Add', btnCls: 'mail-more', btnAttrs: { 'aria-label': 'Add another mailbox' },
-        onClick: () => { adding = true; msg.textContent = ''; choose(d, true); } })));
+        onClick: () => { adding = true; msg.textContent = ''; choose(d, true); } })),
+    d.calendar ? calendarGroup(d.calendar) : '');
     if (shown) {
       const m = boxes.find((x) => x.id === shown.id);
       if (m) shown.body.replaceChildren(details(m, many)); else if (shown.close) shown.close();
@@ -841,8 +842,65 @@ function email(body) {
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => load() }, 'Back')));
   }
 
+  // C6 (Greg, 3 Dec): dates in new email become suggestions on your calendar, switched here instead of in the agent's
+  // file. It is one of the agent's own settings (docs/agent-settings.md): saved, then the agent is recreated with it,
+  // after any reply it is writing (about a minute). Drawn once and kept, so the page loading again keeps its progress.
+  let calRow = null, calSw = null, calPoll = null, calLocked = false;
+  const calNote = h('p', { class: 'when mail-cal-note', role: 'status' });
+  function calendarGroup(c) {
+    if (!calRow) {
+      calSw = toggle({ id: 'mail-calendar', label: 'Dates from email', onChange: (on) => setCalendar(c.agent, on) });
+      calRow = group('Calendar', { cls: 'mail-calendar-group', after: calNote },
+        setRow({ title: 'Dates from email', labelFor: 'mail-calendar', short: 'Become suggestions on your calendar.', cls: 'mail-calendar',
+          keep: c.locked || 'Changing it restarts your agent: about a minute without replies.', control: calSw,
+          more: ['Every quarter of an hour your agent looks at your new email for dates (an appointment, a party, a delivery) '
+            + 'and puts them on your calendar as suggestions, for you to keep or drop. Nothing is added without you.',
+          'Your agent restarts to use the change. If it is writing a reply, Logos waits for it to finish first; its memory and chats are kept.'] }));
+      if (c.apply && ['waiting', 'restarting'].includes(c.apply.state)) followCal(c.agent, c.apply);
+    }
+    calLocked = !!c.locked;
+    if (!calPoll) { calSw.input.checked = !!c.value; calSw.input.disabled = calLocked; }
+    return calRow;
+  }
+  async function setCalendar(agent, on) {
+    calSw.input.disabled = true;
+    calNote.textContent = 'Saving…';
+    const r = await api(`/api/v2/agents/${encodeURIComponent(agent)}/settings`, { method: 'PUT', body: { mail_calendar: on } }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) { calSw.input.checked = !on; calSw.input.disabled = false; calNote.textContent = d.message || 'Not saved: Logos did not answer.'; return; }
+    restartCal(agent, 0);
+  }
+  async function restartCal(agent, tries) {
+    calPoll = null;
+    const r = await api(`/api/v2/agents/${encodeURIComponent(agent)}/settings/apply`, { method: 'POST' }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!alive) return;
+    if (r && r.status === 202) { followCal(agent, d); return; }
+    if (r && r.status === 409 && d.error === 'busy' && tries < 30) {      // another agent restarting: one at a time
+      calNote.textContent = 'Saved. Another agent is restarting; yours follows in a moment.';
+      calPoll = setTimeout(() => restartCal(agent, tries + 1), 10000);
+      return;
+    }
+    calSw.input.disabled = false;
+    calNote.textContent = d.error === 'stopped' ? 'Saved. Your agent is stopped: it uses this once it is started again.'
+      : 'Saved. Your agent uses it when it next restarts.';
+  }
+  function followCal(agent, job) {
+    const running = ['waiting', 'restarting'].includes(job.state);
+    calSw.input.disabled = running || calLocked;
+    calNote.textContent = running ? `Saved. Applies in about a minute: ${job.state === 'waiting' ? 'your agent finishes its reply, then restarts' : 'your agent is restarting'}.`
+      : job.state === 'done' ? 'Done: your agent uses it now.' : job.state === 'failed' ? (job.message || 'The restart did not work. Your choice is saved.') : '';
+    calPoll = null;
+    if (running && alive) {
+      calPoll = setTimeout(async () => {
+        const next = await getJSON(`/api/v2/agents/${encodeURIComponent(agent)}/settings/apply`).catch(() => job);
+        if (alive) followCal(agent, next);
+      }, 3000);
+    }
+  }
+
   load();
-  return () => { alive = false; clearTimeout(timer); };
+  return () => { alive = false; clearTimeout(timer); clearTimeout(calPoll); };
 }
 
 // The house speaker (Voice V1.2; reworked 28 Nov: settings, not a status page). For each agent the person may

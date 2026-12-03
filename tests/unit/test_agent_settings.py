@@ -398,3 +398,64 @@ def test_only_admins_or_the_agents_own_person_may_stop_it(client):
     assert call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle)[0][0] == 202
     assert api.may_power(None, {"username": "x", "role": "admin"})
     assert not api.may_power(None, {"username": "x", "role": "user"})
+
+
+# ── C6: "Dates from email → calendar suggestions", from Settings › Email ─────────────────────
+
+MAIL_AND_CALENDAR = "mail: {enabled: true, person: greg}\ncalendar: {enabled: true, person: greg}\n"
+
+
+def with_mail_and_calendar(repo):
+    (repo / "agents" / "alpha.yaml").write_text((repo / "agents" / "alpha.yaml").read_text() + MAIL_AND_CALENDAR)
+    (repo / "souls" / "_shared" / "calendar.md").write_text("Calendar rules.\n")
+
+
+def test_overlay_keeps_only_the_mail_calendar_switch(repo, env):
+    S.save_overlay(env, "alpha", {"mail": {"calendar": True, "person": "mallory", "enabled": True}})
+    assert S.overlay(env, "alpha") == {"mail": {"calendar": True}}
+    S.save_overlay(env, "alpha", {"mail": {"calendar": "yes"}})              # not a yes or no: nothing kept
+    assert S.overlay(env, "alpha") == {}
+
+
+def test_mail_calendar_switch_overlays_the_yaml_and_installs_the_job(client, env, repo):
+    from gateway import agent_runtime as ar
+    make, r, who, owners, audits, busy, ups, runner = client
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["mail_calendar"] is None                                    # no mail and calendar: no switch
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))
+    assert s == 400 and "email" in out["message"] and S.overlay(env, "alpha") == {}
+    with_mail_and_calendar(repo)
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["mail_calendar"] == {"agent": "alpha", "person": "greg", "value": False, "default": False,
+                                     "locked": None, "pending": False}
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": "on"}))
+    assert s == 400
+    out = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}),
+               ("POST", "/api/v2/agents/alpha/settings/apply"), settled("/api/v2/agents/alpha/settings/apply"),
+               ("GET", "/api/v2/agents/alpha/settings/apply"))
+    assert out[0][0] == 200 and out[0][1]["changed"] == ["mail"] and out[0][1]["mail_calendar"]["value"] is True
+    assert out[1][0] == 202 and out[2][1]["state"] == "done" and ups == ["alpha"]
+    assert S.overlay(env, "alpha") == {"mail": {"calendar": True}}
+    agent = r.load("alpha")
+    assert agent["mail"] == {"enabled": True, "person": "greg", "calendar": True} and ar.mail_calendar(agent)
+    assert not ar.mail_calendar(r.load("alpha", settings=False))             # the YAML stays the default
+    # Back to the definition's own value: nothing kept.
+    call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": False}))
+    assert S.overlay(env, "alpha") == {}
+
+
+def test_mail_calendar_only_its_person_or_the_admin(client, repo, env):
+    make, r, who, owners, *_ = client
+    with_mail_and_calendar(repo)
+    owners["alpha"] = ["greg", "robin"]
+    who["username"] = "robin"                                               # shares the agent, not the mail
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))
+    assert s == 400 and "Household Admin" in out["message"] and S.overlay(env, "alpha") == {}
+    who["role"] = "admin"
+    assert call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))[0][0] == 200
+    # A hand edit in a .local.yaml wins, and the switch says so.
+    (repo / "agents" / "alpha.local.yaml").write_text("mail: {calendar: false}\n")
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["mail_calendar"]["value"] is False and "alpha.local.yaml" in view["mail_calendar"]["locked"]
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))
+    assert s == 400 and "alpha.local.yaml" in out["message"]

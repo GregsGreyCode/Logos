@@ -3,7 +3,8 @@ changed by the people it belongs to (and by whoever manages Logos), then "Save a
 
     GET  /api/v2/agents/{name}/settings                    everything the page shows
     PUT  /api/v2/agents/{name}/settings                    {soul | soul_reset | soul_restore, model,
-                                                            display_name, voice_echo, speaker_name, confirm}
+                                                            display_name, voice_echo, speaker_name, mail_calendar,
+                                                            confirm}
     GET  /api/v2/agents/{name}/settings/soul/{version}     one earlier version of the personality
     POST /api/v2/agents/{name}/settings/apply              recreate the sandbox (scripts/logos-agent up)
     GET  /api/v2/agents/{name}/settings/apply              how that is going
@@ -91,7 +92,33 @@ def locked(runtime: Any, name: str) -> Dict[str, str]:
         model = data.get("model") or {}
         if isinstance(model, dict) and ("default" in model or "context_length" in model):
             out["model"] = why
+        mail = data.get("mail") or {}
+        if isinstance(mail, dict) and "calendar" in mail:
+            out["mail_calendar"] = why
     return out
+
+
+def mail_calendar_person(definition: Mapping[str, Any]) -> str:
+    """C6 (Settings › Email): the person whose new email may become calendar suggestions, when the agent reads
+    their mail and has their calendar; "" when the switch does not apply to this agent."""
+    mail, cal = definition.get("mail") or {}, definition.get("calendar") or {}
+    if not (isinstance(mail, dict) and isinstance(cal, dict)):
+        return ""
+    if mail.get("enabled") and mail.get("person") and cal.get("enabled") and cal.get("person"):
+        return str(mail["person"])
+    return ""
+
+
+def mail_calendar_view(runtime: Any, name: str) -> Optional[dict]:
+    """The "Dates from email" switch for one agent, or None when it does not apply. Blocking."""
+    from gateway import agent_runtime as ar
+    agent, plain = runtime.load(name), runtime.load(name, settings=False)
+    person = mail_calendar_person(agent)
+    if not person:
+        return None
+    return {"agent": name, "person": person, "value": ar.mail_calendar(agent),
+            "default": bool((plain.get("mail") or {}).get("calendar")),
+            "locked": locked(runtime, name).get("mail_calendar"), "pending": S.pending(runtime.env, name)}
 
 
 def listing(runtime: Any, definition: Mapping[str, Any]) -> Optional[dict]:
@@ -273,13 +300,14 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
                   "server_up": models is not None, "choices": S.model_choices(models) if models is not None else [],
                   "context_choices": list(S.CONTEXT_CHOICES)},
         "chat": chat,
+        "mail_calendar": mail_calendar_view(runtime, name),
         "pending": S.pending(env, name),
     }
 
 
 def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Optional[dict],
-           people: Optional[Mapping[str, str]] = None) -> dict:
-    """Check every change in ``body`` first, then keep them all. Blocking.
+           people: Optional[Mapping[str, str]] = None, admin: bool = False) -> dict:
+    """Check every change in ``body`` first, then keep them all. Blocking. ``admin``: ``by`` manages Logos.
 
     Returns {"changed": [...], "warnings": [...]} or, when a warning must be agreed to and
     ``body.confirm`` is not set, {"confirm": [...warnings]} with nothing kept."""
@@ -324,6 +352,21 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
             new.pop("voice_echo", None)
         else:
             new["voice_echo"] = body["voice_echo"]
+    if "mail_calendar" in body:
+        # C6, from Settings › Email: the person whose mail it is, or whoever manages Logos (not another owner of a
+        # shared agent: it is about that person's mail).
+        refuse_locked("mail_calendar")
+        person = mail_calendar_person(agent)
+        if not person:
+            raise S.Invalid("This agent does not read a person's email with their calendar.")
+        if not admin and by.strip().lower() != person.strip().lower():
+            raise S.Invalid("Only the person whose email it is, or the Household Admin, can change this.")
+        if not isinstance(body["mail_calendar"], bool):
+            raise S.Invalid("Dates from email is on or off.")
+        if body["mail_calendar"] == bool((plain.get("mail") or {}).get("calendar")):
+            new.pop("mail", None)
+        else:
+            new["mail"] = {"calendar": body["mail_calendar"]}
     if "model" in body:
         refuse_locked("model")
         if (plain.get("model") or {}).get("provider") != "lmstudio":
@@ -394,7 +437,8 @@ async def handle_settings(request: web.Request) -> web.Response:
     before = await asyncio.to_thread(runtime.load, name)
     was_pending = await asyncio.to_thread(S.pending, runtime.env, name)
     try:
-        done = await asyncio.to_thread(change, runtime, name, body, user["username"], models, people)
+        done = await asyncio.to_thread(change, runtime, name, body, user["username"], models, people,
+                                       user.get("role") == "admin")
     except S.Invalid as e:
         return _err(400, "invalid", str(e))
     if "confirm" in done:

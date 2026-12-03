@@ -236,7 +236,20 @@ async def handle_get(request: web.Request) -> web.Response:
         "mailboxes": [{"id": b["id"], "kind": b.get("kind"), "address": b.get("address"),
                        "exclude": b.get("exclude") or [], "health": health.get(b["id"])} for b in have],
         "signin": {k: flow[k] for k in ("state", "code", "url", "expires", "error") if k in flow} if flow else None,
+        "calendar": None,
     }
+    if agent and have and rt is not None:
+        # C6: "Dates from email → calendar suggestions", when the agent has this person's calendar too. Changed with
+        # the agent's own settings (PUT /api/v2/agents/{agent}/settings {mail_calendar}), then applied by its restart.
+        from gateway import agent_settings_api as asa
+        try:
+            view = await asyncio.to_thread(asa.mail_calendar_view, rt, agent)
+        except Exception as e:                  # a broken definition: no switch, the rest of the page still works
+            logger.info("mail: the calendar switch could not be read (%s)", type(e).__name__)
+            view = None
+        if view is not None:
+            job = (request.app.get("agent_settings_jobs") or {}).get(agent)
+            out["calendar"] = {**view, "apply": asa.job_view(job)}
     return web.json_response(out)
 
 
