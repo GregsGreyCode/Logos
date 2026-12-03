@@ -341,20 +341,7 @@ def _matrix_name(runtime: Any, name: str, after: Mapping[str, Any]) -> Optional[
     from gateway import matrix_host as mh
     if not mh.uses_matrix(after):
         return None
-    def parse(text: str) -> Dict[str, str]:
-        return dict(l.split("=", 1) for l in text.splitlines() if "=" in l and not l.startswith("#"))
-    env = parse(runtime.get(f"logos-home-{name}", ".env"))
-    # Where the agent's secrets are kept on the host instead (its volume then holds an OpenShell
-    # placeholder, "openshell:resolve:env:…"), the login is read from there.
-    conf = runtime.env.get("XDG_CONFIG_HOME") or os.path.join(runtime.env.get("HOME") or os.path.expanduser("~"), ".config")
-    try:
-        host = parse((Path(conf) / "logos" / "agent-secrets" / f"{name}.env").read_text())
-    except OSError:
-        host = {}
-    real = lambda v: v if v and not v.startswith("openshell:resolve:") else ""  # noqa: E731
-    uid = env.get("MATRIX_USER_ID") or env.get("LOGOS_MATRIX_USER_ID")
-    token = (real(host.get("LOGOS_MATRIX_ACCESS_TOKEN")) or real(host.get("MATRIX_ACCESS_TOKEN"))
-             or real(env.get("MATRIX_ACCESS_TOKEN")) or real(env.get("LOGOS_MATRIX_ACCESS_TOKEN")))
+    uid, token = mh.agent_matrix_login(runtime, name)
     if not uid or not token:
         return False
     try:

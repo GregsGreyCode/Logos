@@ -216,6 +216,24 @@ its scheduled messages go; for Home, the room everyone in the household shares),
   `home_room`. Nothing here is logged but that it was posted.
 - The phone alert works as for any agent message: Logos's own alerts show the first words
   (`logos-alert-text`), so whoever has alerts on sees "🔊 Heard at the house speaker: …".
+- **When the agent could not take it (3 Dec)**: the AI computer was off, or the agent could not be
+  reached, so it never got the words. Logos posts them in the same room, in the same form, so the
+  request is not lost:
+
+      🔊 Heard at the house speaker:
+      > “turn on the kitchen”
+
+      Not done: the AI computer is off.        (or: Not done: Home could not be reached.)
+
+  While the agent's `logos-fast-home` plugin is asking Logos for the speaker's posts (the agent is
+  running; only the model is off), the post is handed to it, as a quick command's is, and the agent's
+  own client sends it, encrypted. Otherwise Logos sends it with the agent's own Matrix login: that one
+  message is **not end-to-end encrypted** (Logos holds no keys for the room; Element X marks it), and it
+  stays on the household's own Matrix server. Either way the alert follows Settings › Notifications ›
+  At the house speaker (the person who was there is not alerted). The words are never logged.
+- A turn that sounded like a quick command but was not matched is counted (never its words): in the
+  log, and as `logos_voice_quick_missed_total` on `/metrics`, to see which quick commands are worth
+  adding.
 
 Why this way: the speaker turn runs through hermes's HTTP API, which cannot post in Matrix, and Logos
 cannot write into an encrypted room as the agent (only the agent's own device holds its keys; a second

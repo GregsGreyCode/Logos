@@ -702,11 +702,17 @@ def _speak(links, f, *texts):
     return asyncio.run(run())
 
 
-def test_at_the_speaker_a_light_command_is_done_without_the_agent_and_closes(speaker_home, tmp_path, caplog):
+def test_at_the_speaker_a_light_command_is_done_without_the_agent_and_closes(speaker_home, tmp_path, caplog, monkeypatch):
     f, svc = fast(tmp_path)
     links = FakeLinks(down=True)                          # the agent need not even be running
     caplog.set_level("INFO")
+    missed = []
+
+    async def not_done(*a, **k):
+        missed.append(a)
+    monkeypatch.setattr(vc, "post_not_done", not_done)
     first, undo = _speak(links, f, "Turn off the kitchen lights.", "Undo.")
+    assert missed == []                                   # done: nothing posted as "not done" (3 Dec)
     assert tts.unmark(first["speech"])[0] == "Done: kitchen lights off." and first["continue"] is False
     assert tts.unmark(undo["speech"])[0] == "Put back: kitchen lights as they were." and undo["continue"] is False
     assert links._client.started == []

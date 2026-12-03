@@ -398,3 +398,29 @@ class MatrixHost:
         login = self.register(localpart, password)
         return {"MATRIX_ACCESS_TOKEN": login["access_token"], "MATRIX_USER_ID": login["user_id"],
                 "MATRIX_DEVICE_ID": login.get("device_id", ""), "MATRIX_PASSWORD": password}
+
+    def send_as(self, token: str, room: str, content: Mapping[str, Any]) -> str:
+        """Send one message with someone's own login (an agent's); its event id. Raises MatrixError when refused."""
+        path = (f"/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/"
+                f"logos-{secrets.token_hex(8)}")
+        done = self._call(path, dict(content), token=token, method="PUT")
+        if not done.get("event_id"):
+            raise MatrixError(f"not sent: {done.get('errcode') or 'no event id'}")
+        return str(done["event_id"])
+
+
+def agent_matrix_login(runtime: Any, name: str) -> tuple:
+    """``(user id, access token)`` of an agent's own Matrix login, from its home volume's .env, or from the host
+    where its secrets are kept there instead (its volume then holds an OpenShell placeholder,
+    "openshell:resolve:env:…"). ("", "") when it has none. Blocks (reads the volume)."""
+    env = parse_env(runtime.get(f"logos-home-{name}", ".env") or "")
+    conf = runtime.env.get("XDG_CONFIG_HOME") or os.path.join(runtime.env.get("HOME") or os.path.expanduser("~"), ".config")
+    try:
+        host = parse_env((Path(conf) / "logos" / "agent-secrets" / f"{name}.env").read_text())
+    except OSError:
+        host = {}
+    real = lambda v: v if v and not v.startswith("openshell:resolve:") else ""  # noqa: E731
+    uid = env.get("MATRIX_USER_ID") or env.get("LOGOS_MATRIX_USER_ID") or ""
+    token = (real(host.get("LOGOS_MATRIX_ACCESS_TOKEN")) or real(host.get("MATRIX_ACCESS_TOKEN"))
+             or real(env.get("MATRIX_ACCESS_TOKEN")) or real(env.get("LOGOS_MATRIX_ACCESS_TOKEN")))
+    return (uid, token) if uid and token else ("", "")

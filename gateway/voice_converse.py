@@ -319,6 +319,7 @@ class Stats:
     def __init__(self) -> None:
         self.turns: dict = {}   # (agent, model, turn, outcome) -> [bucket counts..., sum, count]
         self.probe: dict = {}   # (agent, model, turn) -> (seconds, outcome, timestamp)
+        self.missed: dict = {}  # agent -> turns that sounded like a quick command and were not one (never the words)
 
     def observe(self, agent: str, model: str, turn: str, outcome: str, seconds: float) -> None:
         row = self.turns.setdefault((agent, model, turn, outcome), [0] * len(BUCKETS) + [0.0, 0])
@@ -350,6 +351,11 @@ class Stats:
                     "# TYPE logos_voice_probe_timestamp_seconds gauge"]
             for (agent, model, turn), (_, _, at) in sorted(self.probe.items()):
                 out.append(f'logos_voice_probe_timestamp_seconds{{agent="{esc(agent)}",model="{esc(model)}",turn="{turn}"}} {int(at)}')
+        if self.missed:
+            out += ["# HELP logos_voice_quick_missed_total Turns at the speaker that sounded like a quick command and were not one.",
+                    "# TYPE logos_voice_quick_missed_total counter"]
+            for agent, n in sorted(self.missed.items()):
+                out.append(f'logos_voice_quick_missed_total{{agent="{esc(agent)}"}} {n}')
         return "\n".join(out) + ("\n" if out else "")
 
 
@@ -399,6 +405,90 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
     except HermesError as e:
         logger.warning("voice: run %s broke: %s", run_id, e)
         return "failed", FAILED
+
+
+# ── a turn the agent could not take (Greg, 3 Dec) ─────────────────────────────────────────────
+# Normally the agent posts each exchange at the speaker in its chat itself (infra/agent-plugins/logos-speaker-chat).
+# When the AI computer is off or the agent cannot be reached it never gets the words, so nothing was posted and the
+# request was lost. Logos posts it instead, in the same room (the agent's home room), as the same message (that
+# plugin's own content_for: "🔊 Heard at the house speaker:", the words quoted, ``org.logos.speaker``), with the
+# same phone alert rule (Settings › Notifications › At the house speaker):
+#
+# * while the agent's logos-fast-home plugin is asking Logos for the speaker's posts (it is running; only the model
+#   is off), the post is handed to it, as a quick command's is: the agent's own Matrix client sends it, encrypted;
+# * otherwise Logos sends it with the agent's own Matrix login (as gateway/agent_rename.py sets its name) and gives
+#   push.py the note logos-alert-text would have given. Logos holds no keys for the room, so that one message is
+#   not end-to-end encrypted; it stays on the household's own Matrix server.
+#
+# The words are never logged.
+NOT_DONE = {"off": "Not done: the AI computer is off.", "down": "Not done: {name} could not be reached."}
+_SPEAKER_CHAT = Path(__file__).resolve().parent.parent / "infra" / "agent-plugins" / "logos-speaker-chat" / "__init__.py"
+_speaker_chat: dict = {}
+
+
+def speaker_chat() -> Any:
+    """The agent plugin's module (standard library only), for its exact message format."""
+    if "mod" not in _speaker_chat:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("logos_speaker_chat_for_gateway", _SPEAKER_CHAT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _speaker_chat["mod"] = mod
+    return _speaker_chat["mod"]
+
+
+def not_done_text(why: str, agent_name: str) -> str:
+    return NOT_DONE[why].format(name=agent_name or "the agent")
+
+
+def send_not_done(runtime: Any, agent: str, definition: Mapping[str, Any], heard: str, answer: str,
+                  who: str = "") -> Optional[tuple]:
+    """Send it in the agent's home room with the agent's own login: ``(event id, the message's text)``, or None.
+    Blocks (reads the agent's login from its volume); never raises."""
+    from gateway import matrix_host as mh
+    room = str((definition.get("matrix") or {}).get("home_room") or "")
+    if not room or not mh.uses_matrix(definition):
+        logger.info("voice: %s has no chat to post the turn it missed in", agent)
+        return None
+    try:
+        _, token = mh.agent_matrix_login(runtime, agent)
+        if not token:
+            logger.info("voice: %s has no Matrix login here; the turn it missed was not posted", agent)
+            return None
+        content = speaker_chat().content_for(heard, answer, False, None, who)
+        return mh.MatrixHost(runtime).send_as(token, room, content), content["body"]
+    except Exception as e:
+        logger.warning("voice: the turn %s missed was not posted in its chat (%s)", agent, type(e).__name__)
+        return None
+
+
+async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[str, Any], heard: str, why: str,
+                        username: str = "") -> str:
+    """Put a turn the agent did not take in its chat: "queued" (its plugin posts it), "sent" (Logos did), or ""."""
+    from gateway import alert_text
+    if not heard.strip():
+        return ""
+    try:
+        who = await asyncio.to_thread(voice_id.display_name, username) if username else ""
+        answer = not_done_text(why, str(definition.get("display_name") or agent))
+        fast = app.get("fast_home")
+        if fast is not None and fast.listening(agent):
+            fast.queue_post(agent, heard, answer, who)
+            logger.info("voice: %s's turn that was not done (%s) handed to its plugin for its chat", agent, why)
+            return "queued"
+        got = await asyncio.to_thread(send_not_done, runtime, agent, definition, heard, answer, who)
+        if got is None:
+            return ""
+        event_id, body = got
+        # As logos-alert-text's note: who was there (no alert for them: they heard it), then the others' first words.
+        for key, value in (("alert_speaker", f"0:{username}"), ("alert_text", alert_text.shorten(body))):
+            if app.get(key) is not None:
+                app[key].put(event_id, agent, value)
+        logger.info("voice: posted in %s's chat that a turn was not done (%s)", agent, why)
+        return "sent"
+    except Exception as e:                       # never the speaker's problem
+        logger.warning("voice: the turn %s missed was not posted (%s)", agent, type(e).__name__)
+        return ""
 
 
 async def handle_converse(request: "Any") -> "Any":
@@ -577,16 +667,26 @@ async def handle_converse(request: "Any") -> "Any":
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": False})
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
+    # Counted too (/metrics), to see which kinds are worth adding as quick commands (Greg, 3 Dec).
     if fast_home.homeish(text):
-        logger.info("voice: not a quick command though it sounded like one (%s, %s words, name %s)", agent,
-                    len(text.split()), "taken off" if without_wake(text, agent, definition) != text else "not found")
+        stats.missed[agent] = stats.missed.get(agent, 0) + 1
+        logger.info("voice: not a quick command though it sounded like one (%s, %s words, name %s; %d since start)",
+                    agent, len(text.split()), "taken off" if without_wake(text, agent, definition) != text else "not found",
+                    stats.missed[agent])
+
+    def not_done(why: str) -> "web.Response":
+        # The agent never got the words: Logos puts them in its chat, so the request is not lost (Greg, 3 Dec).
+        asyncio.ensure_future(post_not_done(request.app, links.runtime, agent, definition,
+                                            without_wake(text, agent, definition), why,
+                                            who.username if who is not None and who.known else ""))
+        return answer(why, DOWN if why == "down" else OFF)
 
     try:
         await links.health(agent)
         client = await links.client(agent)
     except Exception as e:  # not running, sandbox unreachable
         logger.warning("voice: %s unreachable: %s", agent, e)
-        return answer("down", DOWN)
+        return not_done("down")
 
     # A local model that was unloaded is loaded first, as for the web chat.
     try:
@@ -594,7 +694,7 @@ async def handle_converse(request: "Any") -> "Any":
                 definition.get("model") or {}, links.runtime.runner.http,
                 backup=await asyncio.to_thread(agent_chat.has_backup, definition)):
             if payload.get("error_type") == agent_chat.MODEL_OFF:
-                return answer("off", OFF)
+                return not_done("off")
     except Exception as e:
         logger.warning("voice: waking the model failed: %s", e)
 

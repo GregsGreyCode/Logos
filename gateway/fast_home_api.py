@@ -259,6 +259,7 @@ class FastHome:
         self.recent: Dict[str, Deque[Action]] = {}
         self.posts: Dict[str, List[Dict[str, Any]]] = {}
         self.waiters: Dict[str, asyncio.Event] = {}
+        self.polled: Dict[str, float] = {}               # agent -> when its plugin last asked for posts
         self.offers: Dict[Tuple[str, str], Offer] = {}   # (agent, context) -> the one suggestion waiting there
         self._defs: Dict[str, Tuple[dict, float]] = {}
 
@@ -586,8 +587,12 @@ class FastHome:
         if ev is not None:
             ev.set()
 
+    def listening(self, agent: str) -> bool:
+        """The agent's plugin is asking for posts (a long poll now, or one that ended moments ago)."""
+        return self.clock() - self.polled.get(agent, -1e9) < WAIT_S + 15
+
     async def wait_posts(self, agent: str, wait: float = WAIT_S) -> List[Dict[str, Any]]:
-        now = self.clock()
+        now = self.polled[agent] = self.clock()
         got = [p for p in self.posts.pop(agent, []) if now - p["at"] < POST_KEEP_S]
         if got:
             return got
@@ -597,6 +602,8 @@ class FastHome:
             await asyncio.wait_for(ev.wait(), timeout=wait)
         except asyncio.TimeoutError:
             return []
+        finally:
+            self.polled[agent] = self.clock()
         return [p for p in self.posts.pop(agent, []) if self.clock() - p["at"] < POST_KEEP_S]
 
 

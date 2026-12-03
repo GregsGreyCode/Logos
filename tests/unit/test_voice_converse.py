@@ -357,3 +357,136 @@ def test_a_misheard_name_in_front_is_taken_off_too():
                  "Hello there, turn on the kitchen"):
         assert without_wake(said, "household", home) == said, said
     assert without_wake("Hey Fred, kitchen on", "alex", finn) == "Hey Fred, kitchen on"
+
+
+# ── a turn the agent could not take goes in its chat (Greg, 3 Dec) ────────────────────────────
+
+HEARD = "turn on the kitchen"
+
+
+class ChatLinks(FakeLinks):
+    """An agent with a chat (its home room); ``down``: its sandbox cannot be reached."""
+
+    def __init__(self, client, down=False):
+        super().__init__(client)
+        self.down = down
+        self.runtime.load = lambda name: {"name": name, "display_name": "Home", "model": {},
+                                          "matrix": {"enabled": True, "home_room": "!home:example.org"}}
+
+    async def health(self, name):
+        if self.down:
+            raise RuntimeError("not running")
+
+
+@pytest.fixture
+def matrix(monkeypatch):
+    """The agent's own Matrix login, and what Logos sent with it."""
+    from gateway import matrix_host as mh
+    sent = []
+    monkeypatch.setattr(mh, "agent_matrix_login", lambda runtime, name: (f"@{name}-agent:example.org", "tok"))
+    monkeypatch.setattr(mh.MatrixHost, "__init__", lambda self, runtime: None)
+    monkeypatch.setattr(mh.MatrixHost, "send_as", lambda self, token, room, content: sent.append((token, room, content)) or "$ev1")
+    return sent
+
+
+def _model_off(monkeypatch):
+    from gateway import agent_chat
+
+    async def off(model, http, backup=False):
+        yield {"type": "error", "error_type": agent_chat.MODEL_OFF, "error_title": agent_chat.MODEL_OFF_MESSAGE}
+    monkeypatch.setattr(agent_chat, "wake_model", off)
+    monkeypatch.setattr(agent_chat, "has_backup", lambda definition: False)
+
+
+def _turn(links, text, fast=None):
+    from gateway import alert_text
+    seen = {}
+
+    async def run():
+        a = web.Application()
+        a["agent_links"] = links
+        a["alert_text"], a["alert_speaker"] = alert_text.Kept(), alert_text.Kept()
+        if fast is not None:
+            a["fast_home"] = fast
+        vc.register(a)
+        seen["app"] = a
+        async with TestClient(TestServer(a)) as c:
+            r = await c.post(vc.PATH, json={"text": text, "device_id": "pe1"}, headers={"Authorization": f"Bearer {vc.token()}"})
+            out = await r.json()
+            await asyncio.sleep(0.3)                    # the post goes after the answer, never holding it up
+            return out
+    out = asyncio.run(run())
+    return out, seen["app"]
+
+
+def test_the_ai_computer_off_the_words_go_in_the_agents_chat_and_not_the_log(home, monkeypatch, matrix, caplog):
+    _model_off(monkeypatch)
+    caplog.set_level("INFO")
+    links = ChatLinks(FakeClient([]))
+    out, app = _turn(links, HEARD)
+    assert tts.unmark(out["speech"])[0] == vc.OFF and links._client.started == []
+    (token, room, content), = matrix
+    assert token == "tok" and room == "!home:example.org"
+    assert content["body"] == "🔊 Heard at the house speaker:\n> “turn on the kitchen”\n\nNot done: the AI computer is off."
+    assert content["msgtype"] == "m.notice" and content["org.logos.speaker"] == {"heard": HEARD, "late": False}
+    # the phone alert follows Settings › Notifications › At the house speaker, as for the agent's own post
+    from gateway import alert_text
+    assert alert_text.speaker_for(app["alert_speaker"], "$ev1", "@household-agent:example.org") == {"late": False, "user": None}
+    assert "kitchen" in app["alert_text"].get("$ev1")[1]
+    assert not any("kitchen" in r.getMessage() for r in caplog.records)                # never the words in the log
+    assert any("sounded like one" in r.getMessage() for r in caplog.records)           # counted, without the words
+    assert app["voice_stats"].missed == {"household": 1}
+    assert 'logos_voice_quick_missed_total{agent="household"} 1' in app["voice_stats"].render()
+
+
+def test_an_agent_that_cannot_be_reached_has_the_words_put_in_its_chat(home, monkeypatch, matrix):
+    out, _ = _turn(ChatLinks(None, down=True), HEARD)
+    assert tts.unmark(out["speech"])[0] == vc.DOWN
+    (_, _, content), = matrix
+    assert content["body"].endswith("“turn on the kitchen”\n\nNot done: Home could not be reached.")
+
+
+def test_while_its_plugin_listens_the_agent_posts_it_itself_encrypted(home, monkeypatch, matrix):
+    from gateway import fast_home_api as api
+
+    class Fast:                                      # FastHome's speaker-post queue, with the agent's plugin listening
+        def __init__(self):
+            self.posts = {}
+
+        def listening(self, agent):
+            return True
+
+        def queue_post(self, agent, heard, answer, who=""):
+            self.posts.setdefault(agent, []).append({"heard": heard, "answer": answer, "who": who})
+
+        def attempt(self, *a, **k):
+            return api.Result()
+    _model_off(monkeypatch)
+    f = Fast()
+    _turn(ChatLinks(FakeClient([])), "what's on tomorrow", fast=f)
+    assert f.posts == {"household": [{"heard": "what's on tomorrow", "answer": "Not done: the AI computer is off.", "who": ""}]}
+    assert matrix == []                              # not sent by Logos
+
+
+def test_the_plugin_counts_as_listening_only_while_it_polls():
+    from gateway import fast_home_api as api
+    now = [1000.0]
+    f = api.FastHome.__new__(api.FastHome)
+    f.clock, f.posts, f.waiters, f.polled = (lambda: now[0]), {}, {}, {}
+    assert not f.listening("household")
+    asyncio.run(f.wait_posts("household", wait=0.01))
+    assert f.listening("household")
+    now[0] += api.WAIT_S + 20
+    assert not f.listening("household")
+
+
+def test_an_answered_turn_posts_nothing_extra(home, matrix):
+    out, _ = _turn(ChatLinks(FakeClient([ev("run_completed", "Done.")])), HEARD)
+    assert tts.unmark(out["speech"])[0] == "Done." and matrix == []                  # the agent posts its own
+
+
+def test_an_agent_without_a_chat_has_nothing_posted(home, matrix):
+    links = ChatLinks(None, down=True)
+    links.runtime.load = lambda name: {"name": name, "model": {}}
+    _turn(links, HEARD)
+    assert matrix == []
