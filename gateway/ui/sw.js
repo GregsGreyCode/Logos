@@ -105,7 +105,10 @@ self.addEventListener('notificationclick', (e) => {
   const link = (e.notification.data && e.notification.data.link) || '#/home';
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    // An open Logos is brought forward and told where to go (push.js 'logos-open': its hash, e.g. the chat at that
+    // message, #/chat/room/<room>?event=<id>), not a second window: the one in front first, then any.
+    const ours = wins.filter((w) => new URL(w.url).origin === self.location.origin);
+    const open = ours.find((w) => w.focused) || ours.find((w) => w.visibilityState === 'visible') || ours[0];
     if (open) {
       await open.focus();
       open.postMessage({ type: 'logos-open', link, room: (e.notification.data && e.notification.data.room) || '' });

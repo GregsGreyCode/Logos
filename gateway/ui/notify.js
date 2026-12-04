@@ -48,8 +48,9 @@ export async function unreadFromAgents(agents) {
         out.push({ id: `mx:${e.getId()}`, kind: 'chat', type: 'message', ts: e.getTs() / 1000, unread: true, agent: a.name, who: a.display_name,
           room: room.roomId, event: e.getId(), speaker: !!e.getContent()['org.logos.speaker'],      // logos-speaker-chat's late answer
           title: inGroup ? `${room.name || 'Group'} · ${a.display_name}` : a.display_name, text: body.replace(/\s+/g, ' ').slice(0, 1500),     // whole, to read when opened
-          link: inGroup ? `#/chat/${a.name}/group/${encodeURIComponent(room.roomId)}`
-            : root ? `#/chat/${a.name}/thread/${encodeURIComponent(root)}` : `#/chat/${a.name}` });
+          // …at that very message (?event=, chat-mx.js jumpTo; Greg 4 Dec): the chat scrolls to it and lights it.
+          link: `${inGroup ? `#/chat/${a.name}/group/${encodeURIComponent(room.roomId)}`
+            : root ? `#/chat/${a.name}/thread/${encodeURIComponent(root)}` : `#/chat/${a.name}`}?event=${encodeURIComponent(e.getId())}` });
       }
     }
   }

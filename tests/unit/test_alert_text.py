@@ -140,7 +140,8 @@ def test_without_a_note_it_says_new_message_as_before(app):
     g = app["push_store"].add("greg", "https://push.example/1", "p", "a", "Pixel")
     by = notify(app, {"event_id": "$x", "room_id": "!r", "sender": "@greg-agent:x",
                       "sender_display_name": "Greg's agent", "counts": {"unread": 1}}, [g])
-    assert by["greg"] == {"title": "Greg's agent", "body": "New message", "room": "!r", "link": "#/chat/room/!r", "unread": 1}
+    assert by["greg"] == {"title": "Greg's agent", "body": "New message", "room": "!r", "link": "#/chat/room/!r?event=%24x",
+                        "event": "$x", "unread": 1}
 
 
 # ── the agent's plugin ───────────────────────────────────────────────────────────────────────

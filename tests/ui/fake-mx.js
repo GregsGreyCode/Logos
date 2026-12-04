@@ -47,11 +47,24 @@ window.__mx.addFarThread = (roomId, title, sender, wait = 0, replies = 2) => { c
 window.__mx.dropLastMine = (roomId) => { const r = client.getRoom(roomId); const i = r.events.map((e) => e.s).lastIndexOf(ME); if (i < 0) return -1; window.__mx.dropped = [i, r.events.splice(i, 1)[0]]; return i; };
 window.__mx.restoreMine = (roomId) => { const r = client.getRoom(roomId); const [i, ev] = window.__mx.dropped || []; if (!ev) return; r.events.splice(i, 0, ev); window.__mx.dropped = null; emit('Room.timeline', ev, r); };
 window.__mx.addMine =(roomId, body, status) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body }, ME); ev.status = status || null; r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
+// Older history the server holds back until asked (notification_jump): localStorage 'fake.history' = N messages in the DM,
+// 40+ days old, ids $old0 (oldest) … $old<N-1>; each scrollback(room, n) brings the next n (window.__mx.scrolled counts them).
+const olderHeld = new Map();
+try { const k = Number(localStorage.getItem('fake.history') || 0);
+  if (k) olderHeld.set(D, Array.from({ length: k }, (_, i) => { const e = new Ev(D, 'm.room.message', { msgtype: 'm.text',
+    body: i % 2 ? `Old question ${i}` : `Old answer ${i}: a reply from a while back, long enough to wrap onto a second line on a phone.` }, i % 2 ? ME : GA, 60 * 24 * 40 + (k - i)); e.id = `$old${i}`; return e; })); } catch (e) {}
+async function scrollback(room, n = 30) {
+  const h = olderHeld.get(room.roomId); window.__mx.scrolled = (window.__mx.scrolled || 0) + 1;
+  if (!h || !h.length) return room;
+  await new Promise((r) => setTimeout(r, 30));
+  room.events.unshift(...h.splice(Math.max(0, h.length - n)));
+  return room;
+}
 const client = {
   getUserId: () => ME, getRooms: () => rooms, getRoom: (id) => rooms.find((r) => r.roomId === id) || null,
   getCrypto: () => ({ getOwnDeviceKeys: async () => ({ curve25519: 'own' }), getUserDeviceInfo: async () => new Map() }),
   on: (name, f) => handlers.set(name, [...(handlers.get(name) || []), f]), off: () => {},
-  sendReadReceipt: async (ev) => { (window.__mx.receipts ||= []).push(ev.getId()); }, scrollback: async () => {}, sendTyping: async () => {},
+  sendReadReceipt: async (ev) => { (window.__mx.receipts ||= []).push(ev.getId()); }, scrollback, sendTyping: async () => {},
   sendMessage: async (roomId, a, b) => { const r = client.getRoom(roomId); const content = b || a; window.__mx.sent.push([roomId, content]);
     const ev = new Ev(roomId, 'm.room.message', content, ME); r.events.push(ev);
     // window.__mx.offline: the send fails and stays in the chat as "not sent" (as matrix-js-sdk's local echo does)

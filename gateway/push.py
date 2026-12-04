@@ -30,7 +30,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 import jwt
@@ -181,16 +181,19 @@ def message_for(notification: Dict[str, Any], private: bool = False, said: Optio
     room = str(notification.get("room_id") or "")
     if not notification.get("event_id"):
         return {"clear": room, "unread": int((notification.get("counts") or {}).get("unread") or 0)}
+    # The chat at that very message (Greg, 4 Dec: a tapped agent reply opens the chat scrolled to it, chat-mx.js
+    # jumpTo). An event id is not secret, even in an encrypted room; the words never go in the address.
+    link = f"#/chat/room/{room}?event={quote(str(notification['event_id']), safe='')}"
     who = str(notification.get("sender_display_name") or notification.get("sender") or "Someone")
     room_name = str(notification.get("room_name") or "")
     unread = int((notification.get("counts") or {}).get("unread") or 0)
     words = "New message" if unread <= 1 else f"{unread} new messages"
     if private:
-        return {"title": "Logos", "body": words, "room": room, "link": f"#/chat/room/{room}", "unread": unread}
+        return {"title": "Logos", "body": words, "room": room, "link": link, "event": str(notification["event_id"]), "unread": unread}
     if said:
         words = said
     return {"title": room_name or who, "body": f"{who}: {words}" if room_name else words,
-            "room": room, "link": f"#/chat/room/{room}", "unread": unread}
+            "room": room, "link": link, "event": str(notification["event_id"]), "unread": unread}
 
 
 def alerts_private(username: str) -> bool:

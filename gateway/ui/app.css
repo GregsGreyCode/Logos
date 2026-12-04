@@ -3527,6 +3527,10 @@ a.skill-row:hover strong { text-decoration: underline; }
 .mx-quote-name { font-size: var(--t-xs); font-weight: 700; opacity: .85; }
 .mx-quote-text { font-size: var(--t-sm); opacity: .8; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .msg.flash { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .6s; }
+/* The message a notification opened the chat at (chat-mx.js jumpTo, 4 Dec): the same ring, and a glow that fades over 2 s. */
+.msg.jumped { animation: msg-jumped 2s ease-out; }
+@keyframes msg-jumped { 0%, 40% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 35%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .msg.jumped { animation: none; } }
 @media (min-width: 600px) { .chat .mx-reply-bar { margin-left: var(--pad, 24px); margin-right: var(--pad, 24px); } }
 /* ── Lists screen (28 Nov): your personal lists and the shared ones (gateway/ui/lists.js). ─────────────── */
 .lists-page > .lists-top, .lists-page > .lists-body { width: 100%; max-width: 760px; }

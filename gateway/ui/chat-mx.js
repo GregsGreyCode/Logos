@@ -11,7 +11,7 @@ import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard
 import * as mx from './mx.js';
 import { clearRoom, viewingRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
-import { stepsView } from './chat.js';
+import { stepsView, jumpEvent } from './chat.js';
 import { takeAskFull, takeDraft } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark, viewPill } from './agents-void.js';
@@ -23,6 +23,7 @@ import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 
 const ARCHIVE_DAYS = 30;
 const THREAD_DAYS = 30;
+const JUMP_EVENTS = 600, JUMP_MS = 8000;      // how far back a notification's message is looked for
 const TITLE_MARK = '💬 ';
 // hermes opens a "Hermes — <job>" thread for a scheduled message (a briefing, the daily question).
 // Those show by the job's plain name, and in the chat as the message itself (Greg, 21 Nov).
@@ -897,9 +898,24 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // folds and the fade-in grew it after the first scroll): while pinned, anything that makes the log taller
   // keeps it at the bottom; scrolling up unpins it, coming back down pins it again.
   let pinned = true;
-  const toBottom = () => { if (pinned) log.scrollTop = log.scrollHeight; };
+  // Opened at one message (#/chat/…?event=<id>: a tapped phone alert or Notifications item, Greg 4 Dec): the chat goes
+  // back through the room until that message is in it (jumpTo), shows it in the middle, lit for 2 s, and holds it there
+  // while anything arrives or grows (no jump to the bottom) until the person scrolls, taps or writes. Not in a chat beside.
+  const jumpId = isBeside ? null : jumpEvent();
+  let holding = null, flashUntil = 0;
+  const heldEl = () => (holding ? log.querySelector(`[data-ev="${CSS.escape(holding)}"]`) : null);
+  const centreHeld = () => {
+    const el = heldEl();
+    if (!el) return;
+    const top = el.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    // In the middle; one taller than the list starts at its top.
+    log.scrollTop += top - Math.max(8, (log.clientHeight - el.offsetHeight) / 2);
+  };
+  const letGo = () => { if (!holding) return; holding = null; pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 80; };
+  for (const k of ['wheel', 'touchstart', 'pointerdown', 'keydown']) log.addEventListener(k, letGo, { passive: true });
+  const toBottom = () => { if (holding) centreHeld(); else if (pinned) log.scrollTop = log.scrollHeight; };
   // Scrolled down from the top, the top edge fades (Greg, 28 Nov: in the group the oldest line looked cut off under the header).
-  log.addEventListener('scroll', () => { pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 80; log.classList.toggle('fade-top', log.scrollTop > 4); }, { passive: true });
+  log.addEventListener('scroll', () => { pinned = !holding && log.scrollHeight - log.scrollTop - log.clientHeight < 80; log.classList.toggle('fade-top', log.scrollTop > 4); }, { passive: true });
   log.addEventListener('load', toBottom, true);                       // an image or a video arriving
   const logGrows = new MutationObserver(() => requestAnimationFrame(toBottom));
   logGrows.observe(log, { childList: true, subtree: true });
@@ -981,7 +997,58 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (wasWorking !== !thinkingRow.hidden && shown.some((e) => e.getSender() === me && e.status === 'sent')) setTimeout(() => redraw(), 0);
     askedAt = waitingOnAgent ? last.getTs() : (typing ? askedAt || Date.now() : 0);
     progress();
-    if (stick || atBottom) { pinned = true; log.scrollTop = log.scrollHeight; requestAnimationFrame(toBottom); }
+    if (holding) {
+      const el = heldEl();
+      if (el && Date.now() < flashUntil) el.classList.add('flash', 'jumped');
+      centreHeld(); requestAnimationFrame(toBottom);
+    } else if (stick || atBottom) { pinned = true; log.scrollTop = log.scrollHeight; requestAnimationFrame(toBottom); }
+  }
+
+  // The message the chat was opened at (see jumpId above): back through the room, a page at a time, until it is
+  // there; at most JUMP_EVENTS events or JUMP_MS. A reply inside a conversation opens that conversation at it.
+  async function findBack(id) {
+    const tl = () => room.getLiveTimeline().getEvents();
+    const has = () => tl().some((e) => e.getId() === id);
+    const start = Date.now();
+    let still = 0;
+    while (alive && !has()) {
+      const n = tl().length;
+      if (n >= JUMP_EVENTS || Date.now() - start > JUMP_MS) return false;
+      try { await c.scrollback(room, 100); } catch (e) { return false; }
+      if (tl().length === n && ++still >= 2) return false;          // the start of the room
+    }
+    return alive && has();
+  }
+  async function jumpTo(id) {
+    const found = await findBack(id);
+    if (!alive) return;
+    // Its address loses ?event=, so a later visit (the tab's memory, a reload) opens the chat as usual.
+    try {
+      const plain = location.hash.split('?')[0];
+      history.replaceState(history.state, '', plain);
+      sessionStorage.setItem('logos.last.chat', plain);
+    } catch (e) { /* no history */ }
+    const ev = found ? room.findEventById(id) : null;
+    if (ev && !group && !threadId && ev.threadRootId && ev.threadRootId !== id) {
+      // In a conversation (thread) of its own: open that one, at it. Not a scheduled message (a briefing), which the
+      // main chat shows itself (briefs, filled by threadReplies).
+      replyMap = threadReplies();
+      if (briefs.get(ev.threadRootId) !== ev) {
+        location.replace(`${main}/thread/${encodeURIComponent(ev.threadRootId)}?event=${encodeURIComponent(id)}`);
+        return;
+      }
+    }
+    unfolded.add(id);                                  // a long reply opens whole
+    holding = found ? id : null;
+    flashUntil = Date.now() + 2000;
+    draw(!found);
+    if (!heldEl()) {
+      holding = null; draw(true);
+      note.textContent = found ? 'That message is not shown in this chat.' : 'That message is further back than this chat goes: here are the newest.';
+      setTimeout(() => { if (note.textContent.startsWith('That message')) note.textContent = ''; }, 8000);
+      return;
+    }
+    setTimeout(() => { flashUntil = 0; log.querySelectorAll('.jumped').forEach((el) => el.classList.remove('flash', 'jumped')); }, 2000);
   }
 
   // ── still thinking (F33, Greg 21 Nov: "something to show it's working and not stuck") ──────────
@@ -1052,6 +1119,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
 
   async function sendText(text, spoken) {
     text = String(text || '').trim();
+    letGo();                                   // writing: back to the newest, as usual
     // Only words that came from the box empty it (a voice message, or a question from Home, leaves what is typed there).
     const fromBox = !!text && text === input.value.trim();
     if (!text || !room) return;
@@ -1206,7 +1274,13 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     }
   }
   if (input.value) grow();                    // kept words put back: the box at their height before the chat scrolls to its end
-  draw(true);
+  if (jumpId && room) {
+    // Further back than the page holds: the newest meanwhile, and a word on what it is doing.
+    const here = room.getLiveTimeline().getEvents().some((e) => e.getId() === jumpId);
+    if (!here) { draw(true); note.textContent = 'Going back to that message…'; }
+    await jumpTo(jumpId);
+    if (note.textContent === 'Going back to that message…') note.textContent = '';
+  } else draw(true);
   if (isBeside) return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };
   const asked = group ? null : takeAskFull(agent.name);       // a question asked on Home (spoken or typed)
   if (asked) sendText(asked.text, asked.voice);

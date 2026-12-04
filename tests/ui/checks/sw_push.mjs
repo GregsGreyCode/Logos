@@ -11,14 +11,15 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const src = readFileSync(fileURLToPath(new URL('../../../gateway/ui/sw.js', import.meta.url)), 'utf8');
 
 function worker(wins) {
-  const shown = [], listeners = {};
+  const shown = [], listeners = {}, opened = [];
   const self = {
     addEventListener: (t, f) => { listeners[t] = f; }, skipWaiting: () => {}, location: { origin: 'https://logos.test' },
-    clients: { matchAll: async () => wins, claim: async () => {} },
+    clients: { matchAll: async () => wins, claim: async () => {}, openWindow: async (u) => { opened.push(u); } },
     registration: { showNotification: async (title, o) => { shown.push({ title, ...o }); } },
   };
   vm.runInNewContext(src, { self, caches: {}, fetch: () => {}, URL, MessageChannel, setTimeout, Promise, console });
-  return { api: self.__logosPush, shown };
+  return { api: self.__logosPush, shown, opened, click: async (data) => { let p = null, closed = false;
+    listeners.notificationclick({ notification: { data, close: () => { closed = true; } }, waitUntil: (x) => { p = x; } }); await p; return closed; } };
 }
 // A window: on screen or not, and what it answers (or never answers).
 const win = (visibilityState, answer) => ({ visibilityState, got: [],
@@ -47,6 +48,24 @@ const msg = { title: "Greg's agent", body: 'Done.', room: '!dm:test', link: '#/c
 { const { api, shown } = worker([win('visible')]);            // never answers (an old page)
   const t0 = Date.now(); await api.onPush(msg);
   ok(shown.length === 1 && Date.now() - t0 < 2000, `a window that does not answer: shown after a short wait (${Date.now() - t0} ms)`);
+}
+
+// A tapped agent reply opens the chat at that message (Greg, 4 Dec): the link (gateway/push.py) carries its event id.
+const jump = { ...msg, link: '#/chat/room/!dm:test?event=%24e2', event: '$e2' };
+{ const { api, shown } = worker([]);
+  await api.onPush(jump);
+  ok(shown.length === 1 && shown[0].data.link === jump.link, `the notification keeps the link to the message (${shown[0] && shown[0].data.link})`);
+}
+{ const { opened, click } = worker([]);
+  ok(await click({ link: jump.link, room: '!dm:test' }) === true && opened[0] === `/${jump.link}`, `no Logos open: tapping opens it at the message (${opened[0]})`);
+}
+{ const mk = (focused, visibilityState) => ({ url: 'https://logos.test/#/home', focused, visibilityState, got: [], focusCalls: 0,
+    postMessage(m) { this.got.push(m); }, async focus() { this.focusCalls += 1; return this; } });
+  const back = mk(false, 'hidden'), front = mk(true, 'visible');
+  const { opened, click } = worker([back, front]);
+  await click({ link: jump.link, room: '!dm:test' });
+  ok(!opened.length && front.focusCalls === 1 && !back.focusCalls, 'Logos open: the window in front is brought forward, no second window');
+  ok(front.got.length === 1 && front.got[0].type === 'logos-open' && front.got[0].link === jump.link, 'and told to go to the message (logos-open with its link)');
 }
 
 // The page's side, in a real browser: it answers yes only for the chat it shows, and only while it has the focus.

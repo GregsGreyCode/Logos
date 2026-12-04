@@ -50,7 +50,7 @@ export async function homeView(root, rest, state) {
     if (!alive) return;
     // One row per chat (its newest unread message), at most three.
     const seen = new Set();
-    msgRows = items.filter((i) => !seen.has(i.link) && seen.add(i.link)).slice(0, 3);
+    msgRows = items.filter((i) => { const k = i.link.split('?')[0]; return !seen.has(k) && seen.add(k); }).slice(0, 3);
     drawMessages();
   }
   // Compact: who and when, without the message's first words.

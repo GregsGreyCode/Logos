@@ -126,7 +126,9 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     const people = room ? room.getMembers().filter((m) => m.membership === 'join' && !all.some((a) => a.matrix_id === m.userId)) : [];
     const to = !inRoom.length ? '#/chat' : people.length > 1
       ? `#/chat/${inRoom[0].name}/group/${encodeURIComponent(roomId)}` : `#/chat/${inRoom[0].name}`;
-    location.replace(to);
+    // ?event=<id>: the alert's own message, which the chat scrolls to (chat-mx.js, Greg 4 Dec).
+    const ev = jumpEvent();
+    location.replace(ev && inRoom.length ? `${to}?event=${encodeURIComponent(ev)}` : to);
     return () => {};
   }
   const agent = agents.find((a) => a.name === agentArg) || agents[0];
@@ -682,6 +684,11 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
 // its own (its header, messages and box), e.g. an agent beside the Household Group. The address keeps both:
 // #/chat/<agent>[/group/<room>|/thread/<id>]?beside=<agent>[/group/<room>|/thread/<id>], so a reload keeps them. Narrower,
 // the second one hides (app.css) and the first stays. Each is chat-mx's matrixChat, mounted into its own .chat-pane.
+// The message a notification opens the chat at: #/chat/…?event=<Matrix event id> (an id, never its words).
+export function jumpEvent() {
+  const v = new URLSearchParams(location.hash.split('?')[1] || '').get('event');
+  return v && /^\$\S{1,254}$/.test(v) ? v : null;
+}
 export function besidePath() {
   const v = new URLSearchParams(location.hash.split('?')[1] || '').get('beside');
   return v && /^[\w-]+(\/(group|thread)\/[^/]+)?$/.test(v) ? v : null;

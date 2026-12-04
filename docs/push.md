@@ -39,7 +39,9 @@ message ──► Matrix server (Continuwuity) ──push rules──► POST /_
    - the title (the group's name, or the sender's name);
    - the text: an agent's first words when it handed them over, otherwise "New message" or
      "N new messages";
-   - a link to `#/chat/room/<room>`, which the app turns into the agent's chat or the group.
+   - a link to `#/chat/room/<room>?event=<event id>`, which the app turns into the agent's chat or the group, scrolled to
+     that message and lit for a moment (it goes back through the room for it; the id is not secret, the words never go
+     in the link). Tapped with Logos already open, that window comes forward and goes there; no second window.
 
    It then sends an RFC 8291 (aes128gcm) Web Push signed with VAPID (RFC 8292). The VAPID key
    lives in `push-vapid.pem`, owner-only, beside `auth.db`. Its contact is

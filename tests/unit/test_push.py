@@ -72,7 +72,8 @@ def test_subscriptions(tmp_path):
 def test_what_a_notification_says():
     dm = push.message_for({"event_id": "$e", "room_id": "!r", "sender": "@greg-agent:x", "sender_display_name": "Greg's agent",
                            "content": {"body": "SECRET"}, "counts": {"unread": 1}})
-    assert dm == {"title": "Greg's agent", "body": "New message", "room": "!r", "link": "#/chat/room/!r", "unread": 1}
+    assert dm == {"title": "Greg's agent", "body": "New message", "room": "!r", "link": "#/chat/room/!r?event=%24e",
+                  "event": "$e", "unread": 1}
     group = push.message_for({"event_id": "$e", "room_id": "!g", "room_name": "Household Group", "sender_display_name": "Béré",
                               "counts": {"unread": 3}})
     assert group["title"] == "Household Group" and group["body"] == "Béré: 3 new messages"
@@ -128,6 +129,20 @@ def test_notify_from_elsewhere_is_refused(app, monkeypatch):
     assert status == 403 and app["sent"] == []
 
 
+def test_the_alert_opens_the_chat_at_that_message():
+    # Greg, 4 Dec: a tapped agent reply scrolls to it. The event id goes in the address (encoded: v3 ids hold + and /),
+    # never the words, private alerts too.
+    n = {"event_id": "$Ab+c/d=e", "room_id": "!r:x", "sender": "@greg-agent:x", "counts": {"unread": 1},
+         "content": {"body": "SECRET words"}}
+    for msg in (push.message_for(n), push.message_for(n, private=True), push.message_for(n, said="Your dentist moved")):
+        assert msg["event"] == "$Ab+c/d=e"
+        assert msg["link"] == "#/chat/room/!r:x?event=%24Ab%2Bc%2Fd%3De"
+        assert "SECRET" not in msg["link"] and "dentist" not in msg["link"]
+    # the link the page gets back decodes to the very id
+    from urllib.parse import parse_qs
+    assert parse_qs(push.message_for(n)["link"].split("?", 1)[1])["event"] == ["$Ab+c/d=e"]
+
+
 def test_a_read_room_sends_nothing(app):
     store = app["push_store"]
     good = store.add("greg", "https://push.example/1", "p", "a", "Pixel")
@@ -139,7 +154,7 @@ def test_a_read_room_sends_nothing(app):
 def test_a_private_alert_says_nothing_about_who_or_where():
     n = {"event_id": "$e", "room_id": "!g", "room_name": "Household Group", "sender_display_name": "Béré", "counts": {"unread": 3}}
     msg = push.message_for(n, private=True)
-    assert msg["title"] == "Logos" and msg["body"] == "3 new messages" and msg["link"] == "#/chat/room/!g"
+    assert msg["title"] == "Logos" and msg["body"] == "3 new messages" and msg["link"] == "#/chat/room/!g?event=%24e"
     assert "Béré" not in json.dumps(msg) and "Household" not in json.dumps(msg)
 
 
