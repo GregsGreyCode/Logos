@@ -1,19 +1,32 @@
-# Permissions (stage 1: a read-only overview)
+# Permissions
 
 **Settings › Permissions** shows, for every agent you may see, what it may read and do in each area of Logos.
-It is worked out from the rules in force now. Nothing on the page changes a rule: each service still checks
-its own, exactly as before. Stages 2 and 3 (below) will make it editable.
+It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 Dec, below) whoever manages
+Logos can lower an agent's calendar permissions on the page, and the calendar service enforces them. Every
+other area is still read only.
 
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard. This is the same `owners` rule the rest of the dashboard uses
   (`agent_chat.may_use`), with the admin's wider view, as on Settings › Skills.
+- **Areas that open and close (4 Dec).** Each area (Email, Calendar, Lights & scenes, …) is a header, a real
+  button with `aria-expanded`. All are closed at first, and each one's open or closed state is kept on the
+  device (`localStorage`, `logos.permissions.open`). A closed header shows one line: each agent's highest level
+  in that area, and how many of its cells are only told to the AI ("2 told to the AI"). A phone sums up the
+  agent it shows.
+- **Households (4 Dec).** Whoever manages Logos manages every household on it. With more than one household,
+  a picker at the top shows one household's agents at a time; the link keeps it
+  (`#/settings/permissions?household=<id>`). With one household (or none) there is no picker. Anyone else
+  sees their own household's agents only.
 - **Desktop.** There is one grid per area: abilities down, agents across. A cell opens its details in the
   side panel.
 - **Phone.** You see one agent at a time, chosen with the switch at the top (one button per agent). Its
   abilities are rows, and each row opens the same details in a sheet.
 - **How strongly it holds.** Every cell has a mark for how strongly it is enforced (below), and a key
   explains the marks. The chips "All · Only told to the AI · Setting only" narrow the page to the cells
-  of that strength: rows with no such cell go, and the other cells in a row are dimmed.
+  of that strength: rows with no such cell go, and the other cells in a row are dimmed. A filter also opens
+  the areas that have such cells and closes the rest.
+- **Links.** A Settings search result opens the page with its area open. A link to a cell
+  (`#/settings/permissions?cell=calendar.own_write&agent=<name>`) opens its area and puts the focus on it.
 - **Details.** Each cell's details give:
   - what the level allows, in one sentence;
   - how strongly it holds: each part of what it promises, with its own strength and what enforces it,
@@ -22,13 +35,21 @@ its own, exactly as before. Stages 2 and 3 (below) will make it editable.
   - where the value comes from (the agent's definition key, a `.local.yaml` file, the agent's Settings
     page, the Routines page or the household's add-ons);
   - for a fixed rule, why it can never be raised;
-  - "Not changeable here yet".
+  - whether it can be changed here: "Change…" for whoever manages Logos, or why not.
 
 ```
-GET /api/v2/permissions     {scale, agents: [{name, display_name, kind, yours}], areas: [{id, name,
-                             abilities: [{id, name, cells: {agent: {level, allows, enforced, source,
-                             locked, lock_reason, note, strength, parts: [{what, strength, where}],
-                             gaps: [{what, strength, where}]}}}]}], strengths, admin, editable: false}
+GET /api/v2/permissions[?household=<id>]
+    {scale, agents: [{name, display_name, kind, yours}], areas: [{id, name, editable,
+     abilities: [{id, name, cells: {agent: {level, allows, enforced, source, locked, lock_reason, note,
+     strength, parts: [{what, strength, where}], gaps: [{what, strength, where}],
+     edit?: {options, default, changed, applies} | {reason}}}}]}], strengths,
+     admin, editable, household, households: [{id, name}], changes: [{at, by, agent, cell, from, to}]}
+    403 for a household the person may not see.
+PUT /api/v2/permissions     {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
+    Whoever manages Logos only (403 otherwise; with the CSRF check). 400 for a level above the cell's
+    ceiling, a cell that is not editable, or an agent of another household. The new grid, with `done`
+    (what changed, with `from`, for Undo) and `applied`. 502 when the calendar service could not take it:
+    the table is put back as it was.
 ```
 
 ## The scale
@@ -167,7 +188,71 @@ All but one were fixed the same day:
   are refused, and boundary.yaml's unused `anthropic` rule is gone.
 - **A stray key** (fixed). `agents/bere.yaml` had a `calendar: true` under `advisor:` that nothing read.
 
-## Stage 2 and 3: making it editable
+## Stage 2: editable, area by area (4 Dec)
+
+The household admin approved stage 2 on 4 Dec. The grid becomes editable one area at a time, in this order:
+
+1. **Calendars** (done 4 Dec).
+2. Lights & scenes.
+3. Lists.
+4. Speaker.
+5. Email.
+6. The rest (websites, skills, agent-to-agent, timers, home network, model).
+
+What every area shares:
+
+- **The table.** One file per household, kept by Logos on the machine and never in git:
+  `<LOGOS_HOME>/permissions/<household id>.json` (0600, folder 0700), beside
+  `speaker-button/<household>.json`. It holds only overrides, `{"agents": {agent: {cell: level}}}`, and a
+  log of the last 50 changes, `{at, by, agent, cell, from, to}`. A cell that is not in it is what the agent's
+  definition gives. No file at all is exactly the behaviour before stage 2: the calendar service's config is
+  byte for byte the same (a unit test pins this). It is written atomically (a temporary file, then a
+  rename) and the one before is kept as `<household>.json.bak`. Setting a cell back to its definition's
+  level removes the override. `gateway/permission_table.py`.
+- **Ceilings.** A cell can only be lowered. The most it may be set to is the level the agent's definition
+  gives it now, so nothing here grants more than `calendar_host` can. On top of that, each cell lists the
+  levels it may take at all (`EDITABLE` in `gateway/permissions.py`). The page offers only levels up to
+  the ceiling, and the PUT refuses anything above it.
+- **Enforced by the service, not the model.** Each area's levels go into what that area's service is given.
+  "Act and tell" versus "Act" (telling afterwards) cannot be checked by a service, so Act is never
+  offered and the telling stays Told.
+- **Undo.** A PUT with the previous levels (`done[].from`). The toast's Undo does exactly that, as one
+  change. The last changes are in GET as `changes`, listed on the page under Recent changes. Each one also
+  goes into the audit log.
+- **Who.** Only whoever manages Logos (the admin role) changes anything, for any household on this Logos.
+  Everyone else sees the page read only, with no edit marks.
+- **The page.** An editable cell has a dashed border and a pencil ("can change" on its area's header). It
+  opens a form sheet (`formSheet` in util.js) with the levels it may take, Save in view (across the top on
+  a phone), and "Discard changes?" when closed unsaved. Saving shows a toast with Undo.
+
+### Calendars (done 4 Dec)
+
+| Cell | Levels offered | Enforced by the calendar service as |
+|---|---|---|
+| Own calendar: read | No access, Read | No access: the person's own calendar (and their further private ones) is not given to the agent |
+| Own calendar: change | No access, Suggest, Act and tell | No access: in `read` (look only, `_full` refuses). Suggest: in `full` marked `suggest` (only `propose_event`; its own Accept and Undo are refused; a trusted sender's events wait too). Act and tell: as before |
+| Household: read / change | as Own | the same, for `household` |
+| Other: read / change | as Own | the same, for `other` |
+| People's own calendars | No access, Read | No access: no other person's calendar and no busy times (`read` and `busy` emptied) |
+| Change people's calendars | not editable yet | asks go through the noticeboard, not the calendar service: comes with Agent-to-agent |
+| Suggestions from email | not editable yet | the email job is part of the agent (a restart): comes with Email. With its own calendar at Suggest its drafts always wait, now Checked |
+
+- **Ceilings per agent.** A person's agent: up to Act and tell for its own calendar, Household and Other;
+  up to Read for the people's calendars. The household agent never has a person's own calendar
+  (nothing to lower there). It gets no Suggest, because drafts belong to a person and it has none, so its
+  Household and Other are No access or Act and tell. Its people's calendars (busy times only) are No
+  access or Read. An agent without the calendar has nothing to lower.
+- **Pairs.** A calendar that may not be read is not changed either. Lowering a read to No access lowers
+  its change too. Raising a change raises its read back to Read. Both go in one change, with one Undo.
+- **Applying.** After a change, Logos writes the calendar service's config again
+  (`calendar_host.apply_levels`, from the tables) and restarts that service only, if its config changed
+  (`CalendarHost.up`). It takes a few seconds. The agents keep running, and none needs a restart: the
+  sandbox's `calendar` network rule stays, and an agent with a calendar taken away simply finds it gone
+  (`list_calendars` and the refusals say why). The agents' calendar rules (souls) still describe what
+  their definition gives. A lowered calendar answers with a refusal that names Settings › Permissions.
+- **Not yet.** Birthdays and Anniversaries are not in the grid and stay as they are.
+
+## Stage 2 (as first planned, 3 Dec) and stage 3
 
 - **Stage 2: one table every service checks.**
   - Each area's levels move into one permissions table on the machine, next to the agents' settings.

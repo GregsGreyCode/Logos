@@ -1,16 +1,25 @@
-// Settings › Permissions (stage 1, 3 Dec): what each agent may read and do, ability by ability, from the rules in force
-// (gateway/permissions.py, /api/v2/permissions, docs/permissions.md). Read only: nothing here changes a rule yet.
-// Each cell also says how strongly it holds (Locked, Checked, Setting, Told: which rules are real and which are only
-// words to the AI), with a mark that is an icon and words, never colour alone; a filter narrows the page to the cells
-// that are only told to the AI, or held only by a setting.
+// Settings › Permissions: what each agent may read and do, ability by ability, from the rules in force
+// (gateway/permissions.py, /api/v2/permissions, docs/permissions.md). Stage 1 (3 Dec): read only, each cell saying how
+// strongly it holds (Locked, Checked, Setting, Told: which rules are real and which are only words to the AI), with a
+// mark that is an icon and words, never colour alone; a filter narrows the page to the cells told to the AI, or held
+// only by a setting.
+// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first). An editable cell opens a
+// form sheet (util.js formSheet: Save always in view, "Discard changes?" when closed unsaved) with the levels it may
+// take, none above its definition's; a toast says what changed, with Undo. Everyone else sees it read only.
+// The areas are headers that open and close (all closed at first; remembered per area on this device), each closed one
+// summing up per agent its highest level and how many cells are only told to the AI. The filter opens the areas that
+// have such cells and closes the rest; a search result or a link to a cell (?cell=calendar.own_write) opens its area.
+// Whoever manages more than one household picks one at the top (?household=…).
 // A desktop: one grid per area (abilities down, agents across), each cell its level and mark; a cell opens its details
 // in the side panel beside the page (a sheet where there is none). A phone: one agent at a time (a switch at the top),
 // its abilities as rows, each with its level and mark, opening the same details in a sheet.
-import { h, getJSON, loading, emptyState, sheet, icon, ICONS } from './util.js';
-import { setRow, intro, group, valueButton, blocks, block, slot } from './setting.js';
+import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, shortName, when } from './util.js';
+import { setRow, intro, group, valueButton, blocks, block, slot, choice } from './setting.js';
 
 const PATH = '/api/v2/permissions';
 const WIDE = '(min-width: 820px)';
+const OPEN_KEY = 'logos.permissions.open';
+const FIND = 'logos.settings.find';
 let picked = '';                                  // the agent a phone shows, kept while the page is redrawn
 let only = 'all';                                 // the filter: all, told, setting
 
@@ -20,9 +29,21 @@ const FILTERS = [
   { id: 'told', name: 'Only told to the AI' },
   { id: 'setting', name: 'Setting only' },
 ];
+const RANK = { none: 0, read: 1, suggest: 2, tell: 3, act: 4 };
+
+// Which areas are open, remembered on this device (all closed at first).
+function loadOpen() {
+  try { const o = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+}
+let opened = loadOpen();
+const saveOpen = () => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(opened)); } catch (e) { /* private window */ } };
+
+const query = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 const strengthOf = (d, id) => (d.strengths || []).find((s) => s.id === id) || { id, name: id, short: '' };
-const levelName = (d, cell) => (d.scale.find((s) => s.id === cell.level) || {}).name || cell.level;
+const levelById = (d, id) => (d.scale.find((s) => s.id === id) || {}).name || id;
+const levelName = (d, cell) => levelById(d, cell.level);
+const canEdit = (d, cell) => !!(d.editable && cell.edit && (cell.edit.options || []).length > 1);
 
 // The mark for how strongly a cell holds: its icon, and its name as a tooltip (the cell's own label says it in words).
 function strMark(d, id, { words = false } = {}) {
@@ -48,13 +69,37 @@ const matches = (cell) => only === 'all' || cell.strength === only;
 // `code` in the server's words (a setting, a rule's name) drawn as code.
 const words = (text) => String(text || '').split(/`([^`]+)`/).map((part, i) => (i % 2 ? h('code', {}, part) : part));
 
+// What each level means for one cell, in the change sheet.
+function levelWords(d, ab, id) {
+  const change = /_write$/.test(ab.id);
+  const W = change
+    ? { none: 'Look only: it cannot change anything there, nor suggest.', suggest: 'Drafts only: its person adds or discards each one on the Calendar.',
+      tell: 'Changes it, then says what it did.' }
+    : { none: 'Not given to it at all.', read: ab.id === 'calendar.people_read' ? 'Sees them (or when they are busy).' : 'Sees everything in it.' };
+  return W[id] || (d.scale.find((s) => s.id === id) || {}).short || '';
+}
+
 // The details of one cell: what it allows, how strongly each part of it holds and what holds it, where its value comes
-// from, and that it cannot be changed here yet. A desktop with the side panel: there; anywhere else: a sheet.
-function details(d, area, ab, agent, cell) {
+// from, and whether it can be changed here.
+function detailLines(d, area, ab, agent, cell, { change = null } = {}) {
   const s = strengthOf(d, cell.strength);
   const partRow = (p) => h('li', { class: `perm-part perm-part-${p.strength}` }, strMark(d, p.strength, { words: true }),
     h('span', { class: 'perm-part-text' }, h('span', {}, ...words(p.what)), h('span', { class: 'when block' }, ...words(p.where))));
-  const lines = [
+  const edit = cell.edit || {};
+  let foot;
+  if (canEdit(d, cell) && change) {
+    const b = h('button', { type: 'button', class: 'btn perm-change', 'aria-haspopup': 'dialog' }, 'Change…');
+    b.addEventListener('click', change);
+    foot = h('div', { class: 'perm-d-edit' }, h('p', { class: 'when' }, edit.changed
+      ? `Changed here; its definition gives it ${levelById(d, edit.default)}.` : 'You can lower this; nothing here gives more than its definition does.'), b);
+  } else if (canEdit(d, cell)) {
+    foot = null;
+  } else if (edit.reason) {
+    foot = h('p', { class: 'when perm-d-fixed' }, 'Not changeable here: ', ...words(edit.reason));
+  } else {
+    foot = h('p', { class: 'when perm-d-fixed' }, 'Not changeable here yet.');
+  }
+  return [
     h('p', { class: 'perm-d-level' }, h('span', { class: `perm-level perm-${cell.level}` }, levelName(d, cell)),
       h('span', { class: 'perm-d-str' }, strMark(d, cell.strength, { words: true })),
       cell.locked ? h('span', { class: 'perm-d-locked' }, 'Fixed rule') : ''),
@@ -70,56 +115,112 @@ function details(d, area, ab, agent, cell) {
     h('dl', { class: 'perm-d-facts' },
       h('dt', {}, 'Enforced by'), h('dd', {}, ...words(cell.enforced)),
       h('dt', {}, 'Set by'), h('dd', {}, ...words(cell.source))),
-    h('p', { class: 'when perm-d-fixed' }, 'Not changeable here yet.'),
+    foot,
   ];
+}
+
+// The page's state shared by its parts: the answer, how to save a change, how to draw again.
+function details(ctx, area, ab, agent, cell) {
+  const { d } = ctx;
   const title = `${agent.display_name}: ${area.name} · ${ab.name}`;
   const panel = document.querySelector('.settings-layout.st-panel-on .st-panel');
   if (panel) {
-    panel.replaceChildren(h('h2', { class: 'st-panel-title' }, title), h('div', { class: 'perm-details' }, ...lines));
+    panel.replaceChildren(h('h2', { class: 'st-panel-title' }, title),
+      h('div', { class: 'perm-details' }, ...detailLines(d, area, ab, agent, cell, { change: () => editSheet(ctx, area, ab, agent, cell, false) })));
     return;
   }
-  sheet({ title, body: h('div', { class: 'perm-details st-details' }, ...lines) });
+  if (canEdit(d, cell)) { editSheet(ctx, area, ab, agent, cell, true); return; }
+  sheet({ title, body: h('div', { class: 'perm-details st-details' }, ...detailLines(d, area, ab, agent, cell)) });
 }
 
-// One cell's words: the level, the note that goes with it ("in chat only"), and how strongly it holds.
+// A change: the levels this cell may take as a list to pick from, Save in view (a form sheet), the details under it on a
+// phone. Saved: the page drawn again and a toast with Undo.
+function editSheet(ctx, area, ab, agent, cell, withDetails) {
+  const { d } = ctx;
+  const edit = cell.edit;
+  const list = h('div', { class: 'settings-choices st-options perm-choices', role: 'radiogroup', 'aria-label': `${ab.name}: level` },
+    ...edit.options.map((id) => h('label', { class: 'st-option', 'data-level': id },
+      h('input', { type: 'radio', name: 'perm-level', value: id, checked: id === cell.level ? '' : null }),
+      h('span', { class: 'st-option-text' }, h('strong', {}, levelById(d, id), id === edit.default ? h('span', { class: 'when perm-default' }, ' · its definition’s') : ''),
+        h('span', { class: 'when block' }, levelWords(d, ab, id))),
+      h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
+  const body = [list, h('p', { class: 'when perm-applies' }, edit.applies || ''),
+    withDetails ? h('div', { class: 'perm-details perm-edit-details' }, ...detailLines(d, area, ab, agent, cell)) : null];
+  formSheet({ title: `${agent.display_name}: ${ab.name}`, cls: 'perm-edit-sheet', body, label: `${agent.display_name}: ${area.name} · ${ab.name}`,
+    focus: list.querySelector('input:checked') || list.querySelector('input'),
+    onSave: async () => {
+      const level = (list.querySelector('input:checked') || {}).value;
+      if (!level || level === cell.level) return true;
+      return ctx.save([{ agent: agent.name, cell: ab.id, level }], `${agent.display_name}, ${ab.name}: now ${levelById(d, level)}.`);
+    } });
+}
+
+// One cell's words: the level, the note that goes with it ("in chat only"), how strongly it holds, whether it can change.
 const cellWords = (d, cell) => `${levelName(d, cell)}${cell.note ? ` (${cell.note})` : ''}; ${strengthOf(d, cell.strength).name}`
-  + `${cell.locked ? ', fixed rule' : ''}`;
+  + `${cell.locked ? ', fixed rule' : ''}${canEdit(d, cell) ? ', can be changed' : ''}`;
 
 // The filter's empty page.
 const nothing = () => block('perm-none', h('p', { class: 'none' },
   only === 'told' ? 'Nothing here rests only on what the AI is told.' : 'Nothing here rests only on a setting.'));
 
+// A closed area's line: per agent its highest level there, and how many of its cells are only told to the AI.
+function summary(d, area, agents) {
+  const top = (a) => area.abilities.reduce((m, ab) => (RANK[ab.cells[a.name].level] > RANK[m] ? ab.cells[a.name].level : m), 'none');
+  const told = area.abilities.reduce((t, ab) => t + agents.filter((a) => ab.cells[a.name].strength === 'told').length, 0);
+  const out = agents.map((a) => (agents.length > 1 ? `${shortName(a.display_name)}: ${levelById(d, top(a))}` : levelById(d, top(a))));
+  if (told) out.push(`${told} told to the AI`);
+  return out.join(' · ');
+}
+
+// One area: a header that opens and closes (a real button, aria-expanded), with its summary; open, its cells.
+function areaBlock(ctx, area, agents, inner) {
+  const { d } = ctx;
+  const open = !!opened[area.id];
+  const bodyId = `perm-area-${area.id}`;
+  const can = d.editable && area.abilities.some((ab) => agents.some((a) => canEdit(d, ab.cells[a.name])));
+  const btn = h('button', { type: 'button', class: 'st-open perm-fold', 'aria-expanded': String(open), 'aria-controls': bodyId, 'data-fold': area.id },
+    h('span', { class: 'st-text' }, h('span', { class: 'st-head' }, h('strong', { class: 'st-title' }, area.name),
+      can ? h('span', { class: 'perm-can-tag' }, 'can change') : ''),
+    h('span', { class: 'when perm-sum' }, summary(d, area, agents))),
+    h('span', { class: 'st-caret perm-caret', 'aria-hidden': 'true' }, '›'));
+  btn.addEventListener('click', () => { opened[area.id] = !opened[area.id]; saveOpen(); ctx.redraw(); });
+  const body = h('div', { class: 'perm-area-body', id: bodyId, hidden: open ? null : '' }, ...(open ? inner() : []));
+  return h('section', { class: `st-group perm-area${open ? ' perm-open' : ''}${can ? ' perm-editable' : ''}`, 'aria-label': area.name, 'data-area': area.id },
+    h('h2', { class: 'perm-fold-h' }, btn), body);
+}
+
 // A desktop: one block per area, its abilities down and the agents across; with a filter, only the abilities with a
 // cell that matches, the others in the row dimmed.
-function grids(d) {
-  const out = d.areas.map((area) => {
+function grids(ctx) {
+  const { d } = ctx;
+  return d.areas.map((area) => areaBlock(ctx, area, d.agents, () => {
     const abs = area.abilities.filter((ab) => d.agents.some((a) => matches(ab.cells[a.name])));
-    if (!abs.length) return null;
-    return block('perm-area', h('h2', { class: 'st-h' }, area.name),
-      h('div', { class: 'perm-scroll st-content' },
-        h('table', { class: 'perm-grid', style: `min-width: ${140 + 100 * d.agents.length}px`, 'aria-label': `${area.name}: what each agent may do` },
-          h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'perm-ab' }, h('span', { class: 'visually-hidden' }, 'Ability')),
-            ...d.agents.map((a) => h('th', { scope: 'col', class: 'perm-agent' },
-              h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))`, 'aria-hidden': 'true' }),
-              h('span', {}, a.display_name))))),
-          h('tbody', {}, ...abs.map((ab) => h('tr', { 'data-ability': ab.id },
-            h('th', { scope: 'row', class: 'perm-ab' }, ab.name),
-            ...d.agents.map((a) => {
-              const cell = ab.cells[a.name];
-              const btn = h('button', { type: 'button', class: `perm-cell perm-${cell.level}${cell.locked ? ' perm-locked' : ''}${matches(cell) ? '' : ' perm-dim'}`,
-                'aria-label': `${a.display_name}, ${area.name} ${ab.name}: ${cellWords(d, cell)}`,
-                'aria-haspopup': 'dialog', 'data-agent': a.name, 'data-ability': ab.id, 'data-strength': cell.strength },
-              h('span', { class: 'perm-level-name' }, levelName(d, cell)), strMark(d, cell.strength),
-              cell.note ? h('span', { class: 'perm-note' }, cell.note) : '');
-              btn.addEventListener('click', () => {
-                for (const c of document.querySelectorAll('.perm-cell.perm-current')) c.classList.remove('perm-current');
-                btn.classList.add('perm-current');
-                details(d, area, ab, a, cell);
-              });
-              return h('td', {}, btn);
-            })))))));
-  }).filter(Boolean);
-  return out.length ? out : [nothing()];
+    if (!abs.length) return [nothing()];
+    return [h('div', { class: 'perm-scroll st-content' },
+      h('table', { class: 'perm-grid', style: `min-width: ${140 + 100 * d.agents.length}px`, 'aria-label': `${area.name}: what each agent may do` },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'perm-ab' }, h('span', { class: 'visually-hidden' }, 'Ability')),
+          ...d.agents.map((a) => h('th', { scope: 'col', class: 'perm-agent' },
+            h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))`, 'aria-hidden': 'true' }),
+            h('span', {}, a.display_name))))),
+        h('tbody', {}, ...abs.map((ab) => h('tr', { 'data-ability': ab.id },
+          h('th', { scope: 'row', class: 'perm-ab' }, ab.name),
+          ...d.agents.map((a) => {
+            const cell = ab.cells[a.name];
+            const can = canEdit(d, cell);
+            const btn = h('button', { type: 'button', class: `perm-cell perm-${cell.level}${cell.locked ? ' perm-locked' : ''}${matches(cell) ? '' : ' perm-dim'}${can ? ' perm-can' : ''}${cell.edit && cell.edit.changed ? ' perm-changed' : ''}`,
+              'aria-label': `${a.display_name}, ${area.name} ${ab.name}: ${cellWords(d, cell)}`,
+              'aria-haspopup': 'dialog', 'data-agent': a.name, 'data-ability': ab.id, 'data-strength': cell.strength },
+            h('span', { class: 'perm-level-name' }, levelName(d, cell)), strMark(d, cell.strength),
+            can ? h('span', { class: 'perm-can-mark', title: 'Can be changed', 'aria-hidden': 'true' }, icon(ICONS.pencil)) : '',
+            cell.note ? h('span', { class: 'perm-note' }, cell.note) : '');
+            btn.addEventListener('click', () => {
+              for (const c of document.querySelectorAll('.perm-cell.perm-current')) c.classList.remove('perm-current');
+              btn.classList.add('perm-current');
+              details(ctx, area, ab, a, cell);
+            });
+            return h('td', {}, btn);
+          }))))))];
+  }));
 }
 
 // A phone: the agent picked with a switch (one button per agent), then each area as a group of rows.
@@ -135,33 +236,44 @@ function agentSwitch(d, redraw) {
   return block('perm-pick', arrows(el));
 }
 
-function rows(d) {
+function rows(ctx) {
+  const { d } = ctx;
   const agent = d.agents.find((a) => a.name === picked) || d.agents[0];
   picked = agent.name;
-  const out = d.areas.map((area) => {
+  return d.areas.map((area) => areaBlock(ctx, area, [agent], () => {
     const abs = area.abilities.filter((ab) => matches(ab.cells[agent.name]));
-    if (!abs.length) return null;
-    return group(area.name, { cls: 'perm-area-rows' }, ...abs.map((ab) => {
+    if (!abs.length) return [nothing()];
+    return [h('div', { class: 'st-list' }, ...abs.map((ab) => {
       const cell = ab.cells[agent.name];
+      const can = canEdit(d, cell);
       const btn = valueButton({ value: levelName(d, cell), label: `${area.name} ${ab.name}: ${cellWords(d, cell)}`,
-        cls: `perm-value perm-${cell.level}`, onOpen: () => details(d, area, ab, agent, cell) });
+        cls: `perm-value perm-${cell.level}${can ? ' perm-can' : ''}`, onOpen: () => details(ctx, area, ab, agent, cell) });
       btn.prepend(strMark(d, cell.strength));
       btn.dataset.ability = ab.id;
       btn.dataset.strength = cell.strength;
-      return setRow({ title: ab.name, short: cell.note, control: btn, cls: `perm-row${cell.locked ? ' perm-locked' : ''}` });
-    }));
-  }).filter(Boolean);
-  return out.length ? out : [nothing()];
+      return setRow({ title: ab.name, short: cell.note, control: btn, cls: `perm-row${cell.locked ? ' perm-locked' : ''}${can ? ' perm-can-row' : ''}` });
+    }))];
+  }));
 }
 
-// The key: what each mark means, and the filter.
-function key(d, redraw) {
+// The key: what each mark means, and the filter. A filter opens the areas with a matching cell and closes the rest.
+function key(ctx) {
+  const { d } = ctx;
+  const shown = () => (matchMedia(WIDE).matches ? d.agents : d.agents.filter((a) => a.name === picked));
   const chips = h('div', { class: 'st-tabs perm-filters', role: 'tablist', 'aria-label': 'Show' }, ...FILTERS.map((f) => {
     const n = f.id === 'all' ? null : d.areas.reduce((t, ar) => t + ar.abilities.reduce((u, ab) =>
       u + d.agents.filter((a) => ab.cells[a.name].strength === f.id).length, 0), 0);
     const b = h('button', { type: 'button', role: 'tab', class: 'st-tab', 'aria-selected': String(only === f.id), tabindex: only === f.id ? '0' : '-1', 'data-filter': f.id },
       f.name, n != null ? h('span', { class: 'perm-filter-n' }, String(n)) : '');
-    b.addEventListener('click', () => { only = f.id; redraw(); });
+    b.addEventListener('click', () => {
+      only = f.id;
+      if (f.id !== 'all') {
+        const agents = shown();
+        for (const ar of d.areas) opened[ar.id] = ar.abilities.some((ab) => agents.some((a) => ab.cells[a.name].strength === f.id));
+        saveOpen();
+      }
+      ctx.redraw();
+    });
     return b;
   }));
   const legend = h('ul', { class: 'perm-legend', 'aria-label': 'How strongly a rule holds, hardest first' },
@@ -169,39 +281,157 @@ function key(d, redraw) {
   return block('perm-key', h('h2', { class: 'st-h' }, 'How strongly it holds'), legend, arrows(chips));
 }
 
+// The last changes made here (whoever manages Logos): who, when, from what to what.
+function changesBlock(d) {
+  if (!d.admin || !(d.changes || []).length) return null;
+  const names = Object.fromEntries(d.agents.map((a) => [a.name, a.display_name]));
+  const abName = Object.fromEntries(d.areas.flatMap((ar) => ar.abilities.map((ab) => [ab.id, ab.name])));
+  return block('perm-changes st-content', h('h2', { class: 'st-h' }, 'Recent changes'),
+    h('ul', { class: 'perm-change-list' }, ...d.changes.slice(0, 6).map((e) => h('li', {},
+      h('span', {}, `${names[e.agent] || e.agent}, ${abName[e.cell] || e.cell}: ${levelById(d, e.from)} → ${levelById(d, e.to)}`),
+      h('span', { class: 'when block' }, `${when(e.at)} · ${e.by}`)))));
+}
+
 // The scale, once, under the page's intro: what each level means.
 const scaleMore = (d) => [
-  'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules. Nothing here changes them yet.',
+  'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
+  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars here: the calendar service then enforces it. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
 ];
+const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions; the other areas are read only for now.'
+  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions.');
 
 export function permissionsPage(body) {
   let alive = true;
+  // A search result or a link to a cell opens its area (read before reveal(), which takes the search's note away).
+  let find = null;
+  try { find = JSON.parse(sessionStorage.getItem(FIND) || 'null'); } catch (e) { find = null; }
+  const q = query();
+  const wantCell = q.get('cell') || '';
+  const wantAgent = q.get('agent') || '';
   const box = slot(loading('rows', 4));
   const top = slot();
+  const pickHousehold = slot();
   const tools = slot();
-  body.replaceChildren(blocks({ cls: 'permissions-page', attrs: { 'aria-label': 'Permissions' } }, ...top.nodes, ...tools.nodes, ...box.nodes));
-  getJSON(PATH).then((d) => {
-    if (!alive) return;
-    if (!d.agents || !d.agents.length) { box.fill(emptyState({ icon: 'agents', heading: 'You have no agents yet' })); return; }
+  const recent = slot();
+  const toast = h('div', { class: 'perm-toast', role: 'status', 'aria-live': 'polite', hidden: '' });
+  let toastTimer = null;
+  body.replaceChildren(blocks({ cls: 'permissions-page', attrs: { 'aria-label': 'Permissions' } }, ...top.nodes, ...pickHousehold.nodes, ...tools.nodes, ...box.nodes, ...recent.nodes), toast);
+  const ctx = { d: null, redraw: () => {}, save: null };
+
+  function say(text, undo) {
+    clearTimeout(toastTimer);
+    const kids = [h('span', {}, text)];
+    if (undo) {
+      const b = h('button', { type: 'button', class: 'linkish perm-undo' }, 'Undo');
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const out = await ctx.save(undo, 'Put back as it was.', false);
+        if (out !== true) say(typeof out === 'string' ? out : 'That could not be undone just now.');
+      });
+      kids.push(' ', b);
+    }
+    toast.replaceChildren(...kids);
+    toast.hidden = false;
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 12000);
+  }
+
+  // A change (or an Undo): sent, then the page drawn again from the answer. True when saved; else what went wrong.
+  ctx.save = async (changes, text, offerUndo = true) => {
+    let r;
+    try {
+      r = await api(PATH, { method: 'PUT', body: { household: ctx.d.household, changes } });
+    } catch (e) { return 'That did not save just now.'; }
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) return out.message || 'That did not save just now.';
+    if (!alive) return true;
+    ctx.d = out;
+    draw();
+    const done = out.done || [];
+    say(done.length > 1 && offerUndo ? `${text} (with ${done.length - 1} more that go with it)` : text,
+      offerUndo && done.length ? done.map((e) => ({ agent: e.agent, cell: e.cell, level: e.from })) : null);
+    return true;
+  };
+
+  function draw() {
+    const d = ctx.d;
+    if (!d.agents || !d.agents.length) {
+      top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do, and how strongly each rule holds.' }));
+      box.fill(emptyState({ icon: 'agents', heading: 'You have no agents in this household yet' }));
+      tools.fill(); recent.fill();
+      return;
+    }
     top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do, and how strongly each rule holds.',
-      keep: 'Read only: nothing here can be changed yet.', more: scaleMore(d) }));
+      keep: keepLine(d), more: scaleMore(d) }));
     const wide = matchMedia(WIDE).matches;
-    if (!wide && !d.agents.some((a) => a.name === picked)) picked = d.agents[0].name;
+    if (!d.agents.some((a) => a.name === picked)) picked = (wantAgent && d.agents.some((a) => a.name === wantAgent)) ? wantAgent : d.agents[0].name;
     const redraw = () => {
       if (!alive) return;
-      const focus = document.activeElement && (document.activeElement.dataset.filter || document.activeElement.dataset.agent);
-      tools.fill(wide ? null : agentSwitch(d, redraw), key(d, redraw));
-      box.fill(...(wide ? grids(d) : rows(d)));
+      const a = document.activeElement;
+      const focus = a && (a.dataset.filter || a.dataset.agent || a.dataset.fold) ? { filter: a.dataset.filter, agent: a.dataset.agent, fold: a.dataset.fold } : null;
+      tools.fill(wide ? null : agentSwitch(d, redraw), key(ctx));
+      box.fill(...(wide ? grids(ctx) : rows(ctx)));
+      recent.fill(changesBlock(d));
       if (focus) {
-        const again = body.querySelector(`.perm-filters [data-filter="${focus}"], .perm-seg [data-agent="${focus}"]`);
+        const sel = focus.fold ? `.perm-fold[data-fold="${focus.fold}"]` : focus.filter ? `.perm-filters [data-filter="${focus.filter}"]`
+          : `.perm-seg [data-agent="${focus.agent}"]`;
+        const again = body.querySelector(sel);
         if (again) again.focus({ preventScroll: true });
       }
     };
+    ctx.redraw = redraw;
     redraw();
-  }).catch(() => { if (alive) box.fill(h('p', { class: 'none' }, 'The permissions could not be loaded just now.')); });
-  return () => { alive = false; };
+  }
+
+  function households(d) {
+    const hs = d.households || [];
+    if (hs.length < 2) { pickHousehold.fill(); return; }
+    pickHousehold.fill(group('', { cls: 'perm-household', label: 'Household' }, setRow({ title: 'Household', short: 'Whose agents are shown',
+      control: choice({ name: 'perm-household', label: 'Household', value: d.household, options: hs.map((x) => ({ value: x.id, label: x.name })),
+        onPick: (v) => {
+          const q2 = query();
+          q2.delete('cell'); q2.delete('agent');
+          q2.set('household', v);
+          history.replaceState(history.state, '', `${location.hash.split('?')[0]}?${q2}`);
+          picked = '';
+          load(v);
+        } }) })));
+  }
+
+  function load(hid) {
+    box.fill(loading('rows', 4));
+    getJSON(hid ? `${PATH}?household=${encodeURIComponent(hid)}` : PATH).then((d) => {
+      if (!alive) return;
+      ctx.d = d;
+      households(d);
+      draw();
+    }).catch(() => { if (alive) box.fill(h('p', { class: 'none' }, 'The permissions could not be loaded just now.')); });
+  }
+
+  // The area a search result or a link leads to: open, before the first drawing (and the cell shown on a desktop).
+  const first = (d) => {
+    const areaOf = wantCell ? d.areas.find((ar) => ar.abilities.some((ab) => ab.id === wantCell)) : null;
+    const byHeading = find && find.href === location.hash.split('?')[0] && find.heading ? d.areas.find((ar) => ar.name === find.heading) : null;
+    for (const ar of [areaOf, byHeading]) if (ar && !opened[ar.id]) { opened[ar.id] = true; saveOpen(); }
+    return areaOf;
+  };
+  getJSON(q.get('household') ? `${PATH}?household=${encodeURIComponent(q.get('household'))}` : PATH).then((d) => {
+    if (!alive) return;
+    ctx.d = d;
+    const areaOf = first(d);
+    households(d);
+    draw();
+    if (areaOf) {
+      const agent = wantAgent && d.agents.some((a) => a.name === wantAgent) ? wantAgent : picked || (d.agents[0] || {}).name;
+      const el = body.querySelector(`.perm-cell[data-ability="${wantCell}"][data-agent="${agent}"], .perm-value[data-ability="${wantCell}"]`);
+      if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); }
+    }
+  }).catch((e) => {
+    if (!alive) return;
+    box.fill(h('p', { class: 'none' }, e && e.status === 403 ? 'You do not manage that household.' : 'The permissions could not be loaded just now.'));
+  });
+  return () => { alive = false; clearTimeout(toastTimer); };
 }
 
 // The Settings list's line: how many agents.

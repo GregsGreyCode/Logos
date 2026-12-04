@@ -63,11 +63,38 @@ _PERM_AGENTS = {
            'house': {'enabled': True, 'domains': ['light', 'scene']}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
 }
 _NOWHERE = os.path.join(HERE, 'no-such-home')
-FAKE['/api/v2/permissions'] = _perm.derive(_PERM_AGENTS, ['greg', 'household', 'bere'],
-                                           {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _NOWHERE, 'LOGOS_HOME': _NOWHERE},
-                                           {'greg': {'logos_net_example_org_443': {}}})
-for _a in FAKE['/api/v2/permissions']['agents']: _a['yours'] = _a['name'] != 'bere'
-FAKE['/api/v2/permissions']['admin'] = True
+# Stage 2 (4 Dec): editable by the admin; the household's table kept in a folder of this run (gateway/permission_table.py),
+# a second household ("rivers", one agent of its own) answered for ?household=rivers. The list of households has the
+# first only: checks/permissions_edit.mjs adds the second itself, to see the picker.
+import tempfile as _tempfile
+from gateway import permission_table as _pt
+_PERM_AGENTS['sam'] = {'display_name': "Sam's agent", 'owners': ['sam'], 'calendar': {'enabled': True, 'person': 'sam'},
+                       'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b'}}
+_PERM_ENV = {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _NOWHERE, 'LOGOS_HOME': _tempfile.mkdtemp(prefix='logos-perm-')}
+_PERM_SHOWN = {'household': ['greg', 'household', 'bere'], 'rivers': ['sam']}
+def perm_grid(hid='household'):
+    hid = hid if hid in _PERM_SHOWN else 'household'
+    out = _perm.derive(_PERM_AGENTS, _PERM_SHOWN[hid], _PERM_ENV, {'greg': {'logos_net_example_org_443': {}}},
+                       levels=_pt.load(_PERM_ENV, hid)['agents'])
+    for _a in out['agents']: _a['yours'] = _a['name'] in ('greg', 'household')
+    out.update(admin=True, household=hid, households=[{'id': 'household', 'name': 'Household'}],
+               changes=_pt.load(_PERM_ENV, hid)['log'][-10:][::-1])
+    out['editable'] = any((c.get('edit') or {}).get('options') for ar in out['areas'] for ab in ar['abilities'] for c in ab['cells'].values())
+    return out
+def perm_put(body):
+    hid = body.get('household') or 'household'
+    if body.get('reset'):
+        _pt.save(_PERM_ENV, hid, {'agents': {}, 'log': []}); return 200, perm_grid(hid)
+    grid = perm_grid(hid)
+    data = _pt.load(_PERM_ENV, hid)
+    try:
+        steps = _perm.plan(grid, body.get('changes') if isinstance(body.get('changes'), list) else [body], data['agents'])
+    except _perm.Refusal as e:
+        return 400, {'error': 'refused', 'message': str(e)}
+    done = [e for s in steps for e in [_pt.put(data, s['agent'], s['cell'], s['level'], s['base'], 'greg')] if e]
+    _pt.save(_PERM_ENV, hid, data)
+    return 200, {**perm_grid(hid), 'done': done, 'applied': 'applied'}
+FAKE['/api/v2/permissions'] = perm_grid()
 # Settings › Calendar (F52): the energy budget on, so its page is drawn in full (checks/settings_consistency.mjs);
 # checks/calendar_energy.mjs answers it for itself, starting off.
 _EN_RULES = {'week': {'on': True, 'n': 3}, 'row': {'on': True, 'n': 2}, 'evenings': {'on': True, 'n': 2}, 'weekend': {'on': False, 'n': 1},
@@ -555,6 +582,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
             return self.send(200, json.dumps(d).encode(), 'application/json')
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')
+        if p == '/api/v2/permissions':
+            hid = (re.search(r'[?&]household=([\w-]+)', self.path) or [None, 'household'])[1]
+            return self.send(200, json.dumps(perm_grid(hid)).encode(), 'application/json')
         if p.startswith('/api/v2/agents/household/files'):
             import urllib.parse as _u
             if p == '/api/v2/agents/household/files' and 'reset=1' in self.path:
@@ -596,6 +626,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Greg's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
     def do_PUT(self):
+        if self.path == '/api/v2/permissions':
+            code, out = perm_put(json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
+            return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path == '/api/v2/speaker/button':
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             b = FAKE['/api/v2/speaker/button']

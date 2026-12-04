@@ -69,3 +69,30 @@
 .perm-part .perm-str-told { color: var(--warn-ink); }
 .perm-part-text { min-width: 0; overflow-wrap: break-word; }
 .perm-d-locked { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; }
+/* Stage 2 (4 Dec): each area a header that opens and closes, its summary under the name; editable cells marked. */
+.perm-fold-h { margin: 0; font: inherit; }
+.perm-fold { padding: 10px 2px; text-align: left; font: inherit; cursor: pointer; }
+.perm-fold .st-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.perm-sum { display: block; margin-top: 2px; font-size: 13px; overflow-wrap: anywhere; }
+.perm-caret { transition: transform .15s ease; font-size: 18px; color: var(--muted); }
+.perm-fold[aria-expanded="true"] .perm-caret { transform: rotate(90deg); }
+.perm-area { border-bottom: 1px solid var(--line); }
+.perm-area-body { padding-bottom: 10px; }
+.perm-can-tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--accent-text, var(--accent)); }
+.perm-cell.perm-can { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.perm-cell.perm-can:hover { border-style: solid; }
+.perm-can-mark { display: inline-flex; color: var(--accent-text, var(--accent)); }
+.perm-can-mark .icon { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.perm-cell.perm-changed .perm-level-name::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 4px; }
+.perm-d-edit { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding-top: 6px; border-top: 1px solid var(--line); }
+.perm-applies { margin: 6px 0 0; }
+.perm-default { font-weight: 400; }
+.perm-edit-details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.perm-change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+/* the toast after a change, with Undo: above the phone's tab bar */
+.perm-toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  z-index: 60; max-width: min(92vw, 520px); padding: 10px 16px; border-radius: 12px; background: var(--raised, var(--surface)); color: var(--ink); border: 1px solid var(--line);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25); font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 599px) { .perm-toast { bottom: calc(12px + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); } }
+.perm-toast[hidden] { display: none; }
+.perm-toast .perm-undo { color: var(--accent-text, var(--accent)); font-weight: 700; min-height: 32px; }

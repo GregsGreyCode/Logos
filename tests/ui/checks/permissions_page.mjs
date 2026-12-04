@@ -2,6 +2,8 @@
 // draws it with the real derivation, gateway/permissions.py). Desktop (1440, 1920): one grid per area, agents across,
 // each cell a level; locked cells show a lock; a cell opens its details beside the page. Phone (412): one agent at a
 // time, picked at the top, its abilities as rows; a row opens the same details in a sheet.
+// 4 Dec: each area is a header that opens and closes (a button with aria-expanded, all closed at first, remembered on
+// the device), its summary per agent; the filter opens the areas with matching cells and closes the rest.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -10,17 +12,52 @@ const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const LEVELS = ['No access', 'Read', 'Suggest', 'Act and tell', 'Act'];
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
+// Every area opened, one header at a time (each click draws the page again).
+async function openAll(page) {
+  for (let i = 0; i < 20; i++) {
+    const closed = page.locator('.perm-fold[aria-expanded="false"]');
+    if (!(await closed.count())) return;
+    await closed.first().click();
+    await page.waitForTimeout(60);
+  }
+}
+const openIds = (page) => page.$$eval('.perm-fold[aria-expanded="true"]', (els) => els.map((e) => e.dataset.fold));
 
 for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   const page = await browser.newPage({ viewport: { width: w, height: h } });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${BASE}/#/settings/permissions`);
-  await page.waitForSelector('.perm-grid', { timeout: 10000 }).catch(() => {});
+  await page.waitForSelector('.perm-fold', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(600);
   ok(await page.locator('.set-index .set-permissions[aria-current="page"]').count() === 1, `${w}: Permissions in the Agents group of the list, marked`);
+  const folds = await page.locator('.perm-fold').count();
+  ok(folds >= 12 && await page.locator('.perm-fold[aria-expanded="false"]').count() === folds && await page.locator('.perm-grid').count() === 0,
+    `${w}: every area a header, all closed at first (${folds})`);
+  const calSum = await page.locator('.perm-fold[data-fold="calendar"] .perm-sum').innerText();
+  ok(/Greg's: Act and tell/.test(calSum) && /Household: Act and tell/.test(calSum) && /\d+ told to the AI/.test(calSum), `${w}: a closed area sums up each agent's highest level and the told cells (${calSum})`);
+  ok(await page.locator('.perm-fold[data-fold="calendar"]').evaluate((b) => b.tagName === 'BUTTON' && b.getAttribute('aria-controls') === 'perm-area-calendar'),
+    `${w}: the header is a real button that controls its area`);
+  if (w === 1440) await page.screenshot({ path: `${OUT}/permissions-${w}-closed.png` });
+  // The keyboard: Enter opens, Space closes.
+  await page.locator('.perm-fold[data-fold="email"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  ok(await page.locator('.perm-fold[data-fold="email"]').getAttribute('aria-expanded') === 'true' && await page.locator('#perm-area-email .perm-grid').count() === 1,
+    `${w}: Enter on a header opens its area`);
+  ok(await page.evaluate(() => document.activeElement && document.activeElement.dataset.fold) === 'email', `${w}: the focus stays on the header`);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(200);
+  ok(await page.locator('.perm-fold[data-fold="email"]').getAttribute('aria-expanded') === 'false', `${w}: Space closes it again`);
+  // Remembered on the device.
+  await page.locator('.perm-fold[data-fold="web"]').click();
+  await page.reload();
+  await page.waitForSelector('.perm-fold', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  ok((await openIds(page)).join() === 'web', `${w}: an open area stays open after a reload (${await openIds(page)})`);
+  await openAll(page);
   const grids = await page.locator('.perm-grid').count();
-  ok(grids >= 12, `${w}: a grid per area (${grids})`);
-  const heads = await page.$$eval('.perm-area .st-h', (els) => els.map((e) => e.textContent));
+  ok(grids >= 12, `${w}: a grid per area, every header opened (${grids})`);
+  const heads = await page.$$eval('.perm-area .perm-fold .st-title', (els) => els.map((e) => e.textContent));
   ok(['Email', 'Calendar', 'Lights & scenes', 'Lists', 'Brain', 'Timers', 'Speaker', 'Websites', 'Skills', 'Agent-to-agent', 'Home network', 'Model & compute']
     .every((a) => heads.includes(a)), `${w}: the areas (${heads.join(', ')})`);
   const cols = await page.$$eval('.perm-grid', (gs) => [...gs[0].querySelectorAll('thead th.perm-agent')].map((e) => e.textContent.trim()));
@@ -49,6 +86,8 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   const rowsTold = await page.locator('.perm-grid tbody tr').count();
   const brightTold = await page.$$eval('.perm-cell:not(.perm-dim)', (els) => [...new Set(els.map((e) => e.dataset.strength))]);
   ok(rowsTold > 0 && rowsTold < rowsAll && brightTold.join() === 'told', `${w}: "Only told to the AI" narrows the grid (${rowsAll} -> ${rowsTold} rows; ${brightTold})`);
+  const toldOpen = await openIds(page);
+  ok(toldOpen.includes('calendar') && !toldOpen.includes('email') && !toldOpen.includes('network'), `${w}: the filter opens the areas with such cells, closes the rest (${toldOpen})`);
   ok(await page.locator('.perm-filters [data-filter="told"]').getAttribute('aria-selected') === 'true', `${w}: the chip says it is on`);
   if (w === 1440) await page.screenshot({ path: `${OUT}/permissions-${w}-told.png` });
   await page.locator('.perm-filters [data-filter="setting"]').click();
@@ -57,6 +96,7 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok(brightSet.join() === 'setting', `${w}: "Setting only" too (${brightSet})`);
   await page.locator('.perm-filters [data-filter="all"]').click();
   await page.waitForTimeout(300);
+  await openAll(page);
   ok(await page.locator('.perm-grid tbody tr').count() === rowsAll, `${w}: All shows every row again`);
   // The details beside the page.
   await cell('household', 'web.search').click();
@@ -95,10 +135,15 @@ const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMo
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}/#/settings`);
 await page.waitForSelector('.set-index .set-permissions', { timeout: 10000 }).catch(() => {});
+await page.waitForFunction(() => /agents/.test((document.querySelector(".set-index .set-permissions .set-value") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
 ok(/3 agents/.test(await page.locator('.set-index .set-permissions .set-value').innerText().catch(() => '')), 'phone: the list row says how many agents');
 await page.locator('.set-index .set-permissions').tap();
-await page.waitForSelector('.perm-row', { timeout: 10000 }).catch(() => {});
+await page.waitForSelector('.perm-fold', { timeout: 10000 }).catch(() => {});
 await page.waitForTimeout(500);
+ok(await page.locator('.perm-row').count() === 0 && await page.locator('.perm-fold[aria-expanded="false"]').count() >= 12, 'phone: every area closed at first');
+ok(/^Act and tell · \d+ told to the AI$/.test(await page.locator('.perm-fold[data-fold="calendar"] .perm-sum').innerText()), "phone: the summary is the agent's own");
+await page.screenshot({ path: `${OUT}/permissions-phone-closed.png` });
+await openAll(page);
 ok((await page.locator('#screen-name').textContent()) === 'Permissions', 'phone: the top bar names the page');
 ok(await page.locator('.perm-grid').count() === 0, 'phone: no grid');
 const seg = page.locator('.perm-seg .perm-seg-btn');
@@ -114,12 +159,14 @@ await page.screenshot({ path: `${OUT}/permissions-phone.png`, fullPage: true });
 await page.screenshot({ path: `${OUT}/permissions-phone-top.png` });
 await page.locator('.perm-filters [data-filter="told"]').tap();
 await page.waitForTimeout(400);
+ok(!(await openIds(page)).includes('email'), 'phone: the filter closes the areas without such cells');
 const toldRows = await page.$$eval('.perm-value', (els) => [...new Set(els.map((e) => e.dataset.strength))]);
 const nTold = await page.locator('.perm-value').count();
 ok(nTold > 0 && nTold < pRows && toldRows.join() === 'told', `phone: "Only told to the AI" narrows the rows (${pRows} -> ${nTold})`);
 await page.screenshot({ path: `${OUT}/permissions-phone-told.png`, fullPage: true });
 await page.locator('.perm-filters [data-filter="all"]').tap();
 await page.waitForTimeout(400);
+await openAll(page);
 await page.locator('.perm-seg .perm-seg-btn[data-agent="household"]').tap();
 await page.waitForTimeout(500);
 ok(/Household agent/.test(await page.locator('.perm-seg [aria-selected="true"]').innerText()), 'phone: switching agent shows it');

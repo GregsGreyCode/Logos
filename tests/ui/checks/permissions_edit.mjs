@@ -1,0 +1,234 @@
+// Settings › Permissions, stage 2 (4 Dec): whoever manages Logos lowers a calendar cell. An editable cell is marked
+// ("can change", a pencil); it opens a form sheet (util.js formSheet) with the levels it may take, none above its
+// definition's, Save in view (on a phone across the top of the sheet), "Discard changes?" when closed unsaved; saved, a
+// toast with Undo, and Undo puts it back. Lowering a calendar's read lowers its change too (one Undo for both). Anyone
+// else sees it read only. A link to a cell opens its area. With more than one household, a picker shows each one's
+// agents (serve.py answers ?household=rivers; the list of households is given a second one here); with one, no picker.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const reset = () => fetch(`${BASE}/api/v2/permissions`, { method: 'PUT', body: JSON.stringify({ reset: true }) });
+
+async function open(phone, { route = null } = {}) {
+  const ctx = await browser.newContext(phone ? { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  if (route) {
+    await page.route('**/api/v2/permissions*', async (r) => {
+      if (r.request().method() !== 'GET') return r.continue();
+      const res = await r.fetch();
+      r.fulfill({ response: res, json: route(await res.json()) });
+    });
+  }
+  return { ctx, page, errs };
+}
+const tap = (page, loc) => loc.click();
+async function goto(page, hash = '#/settings/permissions') {
+  await page.goto(`${BASE}/${hash}`);
+  await page.waitForSelector('.perm-fold', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(400);
+}
+async function openArea(page, id) {
+  const b = page.locator(`.perm-fold[data-fold="${id}"]`);
+  if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await page.waitForTimeout(200); }
+}
+
+// ── desktop ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+await reset();
+{
+  const { ctx, page, errs } = await open(false);
+  await goto(page);
+  ok(/You can lower the calendar permissions/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="web"] .perm-can-tag').count() === 0,
+    'desktop: the Calendar header says "can change", the others do not');
+  await openArea(page, 'calendar');
+  await openArea(page, 'web');
+  const cell = (a, ab) => page.locator(`.perm-cell[data-agent="${a}"][data-ability="${ab}"]`);
+  ok(await cell('greg', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-can')) && await cell('greg', 'calendar.own_write').locator('.perm-can-mark').count() === 1,
+    'desktop: an editable cell is marked');
+  ok(/can be changed/.test(await cell('greg', 'calendar.own_write').getAttribute('aria-label')), 'desktop: and says so to a screen reader');
+  ok(!(await cell('greg', 'web.search').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('greg', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
+    'desktop: cells of other areas, and the fixed ones, are not');
+  await cell('greg', 'calendar.people_write').click();
+  await page.waitForTimeout(250);
+  ok(/Not changeable here: .*noticeboard/.test(await page.locator('.st-panel .perm-details').innerText()), 'desktop: a calendar cell not editable yet says why');
+  await cell('greg', 'calendar.own_write').click();
+  await page.waitForTimeout(250);
+  const change = page.locator('.st-panel .perm-change');
+  ok(await change.count() === 1, 'desktop: the details of an editable cell offer Change…');
+  await change.click();
+  await page.waitForTimeout(300);
+  const sheet = page.locator('.perm-edit-sheet');
+  const save = sheet.locator('.fs-save');
+  ok(await sheet.isVisible() && await save.isVisible() && await save.isDisabled(), 'desktop: a form sheet, Save in view and greyed');
+  const levels = await sheet.locator('.st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  ok(levels.join() === 'none,suggest,tell', `desktop: only the levels it may take, none above its definition's (${levels})`);
+  await sheet.locator('.st-option[data-level="suggest"]').click();
+  await page.waitForTimeout(100);
+  ok(!(await save.isDisabled()), 'desktop: Save comes on once a level is picked');
+  await page.screenshot({ path: `${OUT}/permissions-edit-desktop.png` });
+  await sheet.locator('.fs-cancel').click();
+  await page.waitForTimeout(300);
+  const discard = page.locator('.fs-discard');
+  ok(await discard.isVisible(), 'desktop: Cancel with a change asks "Discard changes?"');
+  await discard.locator('.ask-no').click();
+  await page.waitForTimeout(250);
+  ok(await sheet.isVisible() && await sheet.locator('input[value="suggest"]').isChecked(), 'desktop: Keep editing keeps the choice');
+  await save.click();
+  await page.waitForTimeout(600);
+  const toast = page.locator('.perm-toast');
+  ok(await sheet.count() === 0 && await toast.isVisible() && /now Suggest/.test(await toast.innerText()) && await toast.locator('.perm-undo').count() === 1,
+    `desktop: saved, a toast with Undo (${(await toast.innerText().catch(() => '')).replace(/\s+/g, ' ')})`);
+  ok((await cell('greg', 'calendar.own_write').innerText()).startsWith('Suggest') && await cell('greg', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-changed')),
+    'desktop: the cell shows the new level, marked changed');
+  ok(/Greg's agent, Own calendar: change: Act and tell → Suggest/.test(await page.locator('.perm-changes').innerText().catch(() => '')), 'desktop: in Recent changes');
+  await page.screenshot({ path: `${OUT}/permissions-edit-desktop-saved.png` });
+  await toast.locator('.perm-undo').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'calendar.own_write').innerText()).startsWith('Act and tell') && /Put back/.test(await toast.innerText()), 'desktop: Undo puts it back');
+  // A calendar not read is not changed either: one change, one Undo.
+  await cell('greg', 'calendar.household_read').click();
+  await page.waitForTimeout(250);
+  await page.locator('.st-panel .perm-change').click();
+  await page.waitForTimeout(300);
+  await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
+  await page.locator('.perm-edit-sheet .fs-save').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'calendar.household_write').innerText()).startsWith('No access') && /1 more/.test(await toast.innerText()),
+    'desktop: lowering Household: read to No access lowers Household: change too, and says so');
+  await toast.locator('.perm-undo').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'calendar.household_write').innerText()).startsWith('Act and tell') && (await cell('greg', 'calendar.household_read').innerText()).startsWith('Read'),
+    'desktop: one Undo puts both back');
+  ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+
+// A link to a cell opens its area.
+{
+  const { ctx, page, errs } = await open(false);
+  await goto(page, '#/settings/permissions?cell=calendar.other_write&agent=household');
+  await page.waitForTimeout(300);
+  ok(await page.locator('.perm-fold[data-fold="calendar"]').getAttribute('aria-expanded') === 'true'
+    && await page.evaluate(() => document.activeElement && document.activeElement.dataset.ability) === 'calendar.other_write',
+  'desktop: a link to a cell opens its area and puts the focus on it');
+  ok(errs.length === 0, `link: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+// A Settings search result (a phone's row) opens its area and shows the row.
+{
+  const { ctx, page, errs } = await open(true);
+  await page.goto(`${BASE}/#/settings`);
+  await page.waitForTimeout(500);
+  await page.evaluate(() => sessionStorage.setItem('logos.settings.find', JSON.stringify({ href: '#/settings/permissions', title: 'Other: change', under: '', heading: 'Calendar' })));
+  await goto(page);
+  await page.waitForTimeout(600);
+  ok(await page.locator('.perm-fold[data-fold="calendar"]').getAttribute('aria-expanded') === 'true'
+    && await page.locator('.perm-fold[aria-expanded="true"]').count() === 1, 'phone: a search result opens its area only');
+  ok(await page.locator('.st-row.st-found').count() === 1, 'phone: and its row is highlighted');
+  ok(errs.length === 0, `search: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+
+// ── phone ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+{
+  const { ctx, page, errs } = await open(true);
+  await goto(page);
+  await openArea(page, 'calendar');
+  const row = page.locator('.perm-value[data-ability="calendar.own_write"]');
+  ok(await row.evaluate((e) => e.classList.contains('perm-can')), 'phone: the editable row is marked');
+  await row.tap();
+  await page.waitForTimeout(400);
+  const sheet = page.locator('.perm-edit-sheet');
+  const save = sheet.locator('.fs-save');
+  const sb = await save.boundingBox();
+  ok(await sheet.isVisible() && sb && sb.y >= 0 && sb.y + sb.height <= 915 && await save.isDisabled(), `phone: the sheet's Save is in view without scrolling (y ${sb && Math.round(sb.y)})`);
+  ok(await sheet.locator('.perm-edit-details').count() === 1, 'phone: the details are in the same sheet, under the levels');
+  await sheet.locator('.st-option[data-level="suggest"]').tap();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${OUT}/permissions-edit-phone.png` });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  ok(await page.locator('.fs-discard').isVisible(), 'phone: closing unsaved asks "Discard changes?"');
+  await page.locator('.fs-discard .ask-no').tap();
+  await page.waitForTimeout(250);
+  await save.tap();
+  await page.waitForTimeout(600);
+  const toast = page.locator('.perm-toast');
+  const tb = await toast.boundingBox();
+  ok(await toast.isVisible() && tb && tb.y + tb.height <= 915 - 50, 'phone: the toast is above the tab bar');
+  ok((await page.locator('.perm-value[data-ability="calendar.own_write"]').innerText()).includes('Suggest'), 'phone: the row shows the new level');
+  await page.screenshot({ path: `${OUT}/permissions-edit-phone-saved.png` });
+  await toast.locator('.perm-undo').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="calendar.own_write"]').innerText()).includes('Act and tell'), 'phone: Undo puts it back');
+  ok(errs.length === 0, `phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+
+// ── someone who does not manage Logos: read only ────────────────────────────────────────────────────────────────────
+for (const phone of [false, true]) {
+  const n = phone ? 'phone' : 'desktop';
+  const { ctx, page, errs } = await open(phone, { route: (d) => ({ ...d, admin: false, editable: false, changes: [] }) });
+  await goto(page);
+  await openArea(page, 'calendar');
+  ok(await page.locator('.perm-can, .perm-can-tag, .perm-changes').count() === 0, `non-admin ${n}: no edit marks`);
+  ok(/Read only/.test(await page.locator('.st-intro').innerText()), `non-admin ${n}: the top note says read only`);
+  await (phone ? page.locator('.perm-value[data-ability="calendar.own_write"]').tap() : page.locator('.perm-cell[data-agent="greg"][data-ability="calendar.own_write"]').click());
+  await page.waitForTimeout(400);
+  ok(await page.locator('.perm-edit-sheet, .perm-change, .perm-details input').count() === 0, `non-admin ${n}: its details have no way to change it`);
+  ok(errs.length === 0, `non-admin ${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+
+// ── households ──────────────────────────────────────────────────────────────────────────────────────────────────────
+{
+  const { ctx, page, errs } = await open(false);
+  await goto(page);
+  ok(await page.locator('.perm-household').count() === 0, 'one household: no picker');
+  await ctx.close();
+}
+const TWO = (d) => ({ ...d, households: [{ id: 'household', name: 'Household' }, { id: 'rivers', name: 'The Rivers' }] });
+{
+  const { ctx, page, errs } = await open(false, { route: TWO });
+  await goto(page);
+  await openArea(page, 'calendar');
+  const pick = page.locator('.perm-household select');
+  ok(await pick.isVisible(), 'desktop, two households: a picker at the top');
+  const cols = () => page.$$eval('#perm-area-calendar thead th.perm-agent', (els) => els.map((e) => e.textContent.trim()).join('|'));
+  ok(await cols() === "Greg's agent|Household agent|Béré's agent", 'desktop: the first household\'s agents');
+  await page.screenshot({ path: `${OUT}/permissions-households-desktop.png` });
+  await pick.selectOption('rivers');
+  await page.waitForTimeout(700);
+  ok(await cols() === "Sam's agent", `desktop: switching shows that household's agents (${await cols()})`);
+  ok(/household=rivers/.test(await page.evaluate(() => location.hash)), 'desktop: the link keeps the household');
+  await page.reload();
+  await page.waitForSelector('.perm-fold', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  ok(await cols() === "Sam's agent" && await page.locator('.perm-household select').inputValue() === 'rivers', 'desktop: and a reload stays on it');
+  ok(errs.length === 0, `households desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+{
+  const { ctx, page, errs } = await open(true, { route: TWO });
+  await goto(page);
+  const pick = page.locator('.perm-household .st-pick');
+  ok(await pick.isVisible(), 'phone, two households: a picker at the top');
+  const tabs = () => page.$$eval('.perm-seg .perm-seg-btn', (els) => els.map((e) => e.textContent.trim()).join('|'));
+  ok((await tabs()).split('|').length === 3, `phone: the first household's agents as tabs (${await tabs()})`);
+  await page.screenshot({ path: `${OUT}/permissions-households-phone.png` });
+  await pick.tap();
+  await page.waitForTimeout(300);
+  await page.locator('.st-option', { hasText: 'The Rivers' }).tap();
+  await page.waitForTimeout(800);
+  ok(await tabs() === "Sam's agent", `phone: switching shows that household's agents (${await tabs()})`);
+  ok(errs.length === 0, `households phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+await reset();
+await browser.close();

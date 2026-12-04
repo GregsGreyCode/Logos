@@ -79,6 +79,20 @@ and makes it if they agree (it may: the event is its own person's).
 - `list_events` gives `added_by` (login) and `added_by_name` on Household and Other events that
   have it; the Calendar screen shows "Added by" in an event's details.
 
+**Lowered in Settings › Permissions (4 Dec, docs/permissions.md "Stage 2").** Whoever manages Logos may give an
+agent less than its definition does, calendar by calendar. `calendar_host.apply_levels` lays the household's
+permissions table over `calendars_for` when it writes the service's config:
+
+- **No access**: the calendar is not given to the agent at all.
+- **Read**: it is given in `read` (seen, never changed; `_full` refuses, naming Settings › Permissions).
+- **Suggest**: it stays in `full`, marked `suggest`. Only `propose_event` may use it. The agent's own
+  `accept_draft`, `undo_draft` and every change are refused. A trusted sender's event waits as a draft too.
+  The person adds or discards it on the Calendar screen, with their own key.
+- The other people's calendars (`read`) and busy times (`busy`) can only be switched off.
+
+With no table (or an empty one) the service's config is byte for byte what it was. A change rewrites the
+config and restarts `logos-calendar-service` only.
+
 The Calendar screen can change an event's calendar (yours, Household or Other) in its Change form,
 and every event has **Share**: the phone's share sheet with the event's words and an `.ics` file,
 or, where there is no share sheet, the words copied and the `.ics` offered as a download.
