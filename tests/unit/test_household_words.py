@@ -163,7 +163,7 @@ def test_the_speakers_words_are_put_right():
 def door():
     got = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), stt.make_http("tok", stt.Heard(), lambda p: {}, lambda: [],
-                                                                  lambda e: got.append(e) or len(hw.clean(e))))
+                                                                  lambda e, n=None: got.append(e) or len(hw.clean(e))))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}", got
     server.shutdown()
@@ -258,7 +258,7 @@ def test_sync_sends_changes_only_and_the_speaker_every_time(tmp_path, monkeypatc
     hw.save(hw.path(env), WORDS[:1])
     rt = FakeRuntime(env, {"sam": {"display_name": "Sam's agent", "speaker_name": "Quill"}, "new": {"display_name": "Wren"}})
     stt_got, voice_got, sent = [], [], {}
-    run = lambda: api.sync(rt, sent, env, stt_send=stt_got.append, voice_write=lambda e: voice_got.append(e) or True,  # noqa: E731
+    run = lambda: api.sync(rt, sent, env, stt_send=lambda e, n: stt_got.append(e), voice_write=lambda e, n: voice_got.append(e) or True,  # noqa: E731
                            agent_volume=lambda vol: vol != "logos-home-new")
     done = run()
     assert done["stt"] and done["voice"] and done["agents"] == ["sam"]      # "new" has no home yet: not made for it
@@ -278,13 +278,14 @@ def test_sync_tries_the_voice_service_again_until_it_exists(tmp_path, monkeypatc
     env = {"HOME": str(tmp_path)}
     rt = FakeRuntime(env, {})
     tries, sent = [], {}
-    api.sync(rt, sent, env, stt_send=lambda e: None, voice_write=lambda e: tries.append(1) and False, agent_volume=lambda v: True)
-    api.sync(rt, sent, env, stt_send=lambda e: None, voice_write=lambda e: tries.append(1) and False, agent_volume=lambda v: True)
+    api.sync(rt, sent, env, stt_send=lambda e, n: None, voice_write=lambda e, n: tries.append(1) and False, agent_volume=lambda v: True)
+    api.sync(rt, sent, env, stt_send=lambda e, n: None, voice_write=lambda e, n: tries.append(1) and False, agent_volume=lambda v: True)
     assert len(tries) == 2
 
 
 def test_the_page_lists_saves_and_keeps_only_what_was_added(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "people_words", lambda env=None: ["Sam"])
+    monkeypatch.setattr(api, "gather", lambda runtime, *a, **k: [])
     env = {"HOME": str(tmp_path)}
     rt = FakeRuntime(env, {"sam": {"display_name": "Sam's agent", "speaker_name": "Quill"}})
     monkeypatch.setattr(api, "_runtime", lambda app: rt)

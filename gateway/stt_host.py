@@ -37,7 +37,7 @@ RUN_AS = "10000:10000"
 MEMORY = "2g"                     # Whisper small and CAM++ use about 700 MB; a ceiling, not a reservation
 TOKEN_FILE = "stt.token"
 FILES = [Path(__file__).with_name("stt.py"), Path(__file__).with_name("voiceprint.py"),
-         Path(__file__).with_name("household_words.py")]
+         Path(__file__).with_name("household_words.py"), Path(__file__).with_name("common-words.txt.gz")]
 BUILD_DIR = Path(__file__).resolve().parent.parent / "infra" / "stt"
 
 
@@ -88,11 +88,11 @@ def base_url() -> str:
     return f"http://127.0.0.1:{HTTP_PORT}"
 
 
-def send_words(entries: Any, env: Optional[Mapping[str, str]] = None, timeout: float = 5.0) -> int:
-    """Settings › Household words to the container (``POST /words``, the HTTP door). Blocking; how
-    many words it now has. Raises OSError when it does not answer."""
+def send_words(entries: Any, env: Optional[Mapping[str, str]] = None, timeout: float = 5.0, names: Any = ()) -> int:
+    """Settings › Household words to the container (``POST /words``, the HTTP door), with the names known
+    automatically. Blocking; how many words it now has. Raises OSError when it does not answer."""
     import urllib.request
-    req = urllib.request.Request(base_url() + "/words", data=json.dumps({"words": list(entries)}).encode(),
+    req = urllib.request.Request(base_url() + "/words", data=json.dumps({"words": list(entries), "names": list(names)}).encode(),
                                  method="POST", headers={"Content-Type": "application/json",
                                                          "Authorization": "Bearer " + token(env)})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -132,8 +132,8 @@ class SttHost:
         if conf is None:
             return None
         key = token(self.env)
-        stamp = hashlib.sha256((json.dumps(conf, sort_keys=True) + key + (BUILD_DIR / "Dockerfile").read_text()
-                                + "".join(f.read_text() for f in FILES)).encode()).hexdigest()[:16]
+        stamp = hashlib.sha256((json.dumps(conf, sort_keys=True) + key + (BUILD_DIR / "Dockerfile").read_text()).encode()
+                               + b"".join(f.read_bytes() for f in FILES)).hexdigest()[:16]
         if self.running() and self._label() == stamp:
             return False
         self.ensure_image()

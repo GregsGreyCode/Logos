@@ -2876,6 +2876,27 @@ html.dialog-open { overflow: hidden; }
 .mx-speaker .mx-voice-mic { background: var(--line); }
 .mx-speaker-label { display: block; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 .mx-speaker-heard { display: block; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
+/* What speech-to-text heard, word by word (4 Dec): a tap on a word opens Fix a word (chat-fix.js). */
+.mx-echo { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.mx-w { all: unset; cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; }
+.mx-w:hover { background: color-mix(in srgb, currentColor 12%, transparent); text-decoration: underline dotted; text-underline-offset: 3px; }
+.mx-w:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mx-w:active { background: color-mix(in srgb, currentColor 18%, transparent); }
+.fx-where { border: 0; padding: 0; margin: 10px 0 0; min-width: 0; }
+.fx-where > legend { padding: 0; float: left; width: 100%; margin-bottom: 8px; }
+.fx-where > legend + * { clear: both; }
+.fx-choice + .fx-choice { margin-top: 8px; }
+.fx-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.fx-choice input { margin-top: 3px; flex: none; accent-color: var(--accent); }
+.fx-choice > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fx-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.mx-fix-undo { margin-left: 4px; }
+/* Settings › Household words › Known automatically: a name a line, Leave out / Use again on the right. */
+.hw-names .st-row.hw-name { flex-direction: row; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.hw-names .hw-name .st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hw-names .hw-name .st-btn { flex: none; }
+.hw-names .hw-left-h { margin: 20px 0 4px; }
+.hw-names-intro { margin: 0 0 8px; }
 .mx-turn.voicing .mx-voice-wave i { animation: voice-wait 1.4s ease-in-out infinite; }
 .mx-turn.voicing .mx-voice-wave i:nth-child(3n) { animation-delay: .25s; }
 .mx-turn.voicing .mx-voice-wave i:nth-child(3n+1) { animation-delay: .5s; }

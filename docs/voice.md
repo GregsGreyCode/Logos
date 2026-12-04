@@ -41,8 +41,9 @@ the model the house speaker already uses. For each recording:
    at most, the length Parakeet was trained on; each piece gets half a second of quiet either side
    (without it a French first word was sometimes heard as English).
 4. **Heard piece by piece**, and the pieces' words joined.
-5. **Household words put right** (below). Parakeet has no reliable hotwords, so only the
-   correction applies; Whisper still gets them as hotwords.
+5. **Household words put right** (below), then near misses of the names Logos knows
+   automatically. Parakeet has no reliable hotwords, so only the correction applies; Whisper still
+   gets them as hotwords.
 6. **The language** is the one the request names, or a guess from the commonest little words
    (`en`, `fr`, or `auto` when there are too few to say); Parakeet does not report it.
 
@@ -176,6 +177,70 @@ in the repo. The dashboard sends it on within a minute of a change, with no cont
 to `logos-stt` through its 127.0.0.1 door (`POST /words`, with its token; the Wyoming side still
 has no token behind it; kept in memory, sent again every minute), to `logos-voice` as `words.json` in
 its volume (read again within seconds), and to each agent as `logos-words.json` in its home.
+
+### Names known automatically (4 Dec)
+
+Logos already has many of the household's names, so speech-to-text gets them without anyone typing
+them in. The dashboard (`gateway/household_words_api.py`, `gather`) works out a list every hour, and
+again when the household words change:
+
+- **People:** each word of everyone's display name (accounts and people added from the dashboard).
+- **Agents:** their own single-word names, the names the speaker wakes to, the names in their wake
+  phrases ("Hey Quill" gives Quill).
+- **Birthdays and anniversaries:** whose birthday (the name the calendar service marked, or the title
+  without "'s birthday"), and the names in an anniversary's title.
+- **Places:** from the `LOCATION` of the events in the calendars each person may read (their own
+  read-only key, as the Calendar screen; two months back and a year ahead), only words that look like
+  names (a capital, then lower case, 4 letters or more, not a common word): "12 Rue Lafayette, Kitchen
+  Street" gives Lafayette. The title and notes of an ordinary event are never read for names.
+- Not **Settings › Sites**: those are web addresses, never said aloud.
+
+Each name once (any case), people first, then agents, birthdays, anniversaries and places (the most
+used first), **300 at most** after those left out. A name that is a household word, or one of their
+"written as", is not sent: **the household words always win**.
+
+**How it is used.** Parakeet (voice notes and the speaker) cannot be biased towards names, so a near
+miss is put right afterwards (`household_words.fix_names`, after the household words' own
+correction), carefully, as a wrong name is worse than a missed one. A word (or two or three side by
+side) is only changed when all of this holds:
+
+1. it starts with a capital (Parakeet capitalises the names it hears; "leena" in lower case is left);
+2. it is not a common English or French word (`gateway/common-words.txt.gz`: about 45,000 words, the
+   25,000 commonest of each language with names left out; English from FrequencyWords filtered by
+   SCOWL's lower-case words, French from Lexique 3.83; CC BY-SA 4.0, see the file's header);
+3. it is not part of a link or an address (`leena.com`, `@Leena`);
+4. it is close to **exactly one** name: for a name of up to 7 letters, at most two letters off **and**
+   sounding the same (a rough English/French sound key: "Leena" and "Lyna" for Lina, never "Mina",
+   nor "Katrina" for Katrine); for a longer name, one letter off with the same first letter, or two
+   and sounding the same ("Maximilian" for Maximilien). Names under 4 letters are never targets;
+5. two words heard for one long name are joined ("Anne Lise" for Annelise).
+
+A word already spelled as a name is left alone (only lost accents are put back: "Elodie" for Élodie). If
+the common-words file is missing nothing is changed. **Whisper** (the fallback) gets the names as
+`hotwords` after the household words, within its 300 characters.
+
+The list is held in memory by the dashboard and `logos-stt` (sent with the words, `POST /words`
+`{"words", "names"}`), and in `logos-voice`'s owner-only `words.json` beside the words; never in a
+log (the log says how many). **Settings › Household words** shows "Also known automatically: N
+names from your household, calendars and birthdays"; it opens the list (only the names from your
+own household, if this Logos has several) where any name can be **left out** (and used again): kept
+as `exclude` in `household-words.json`.
+
+### Fixing a word from the chat (4 Dec)
+
+Where the chat shows what speech-to-text heard (your voice message's transcript, the agent's 🎙️ echo
+of a voice note when "Show what it heard" is on, what the house speaker heard), each word can be
+tapped. A small sheet asks how it is written, with **Always** (the default) or **Just here**:
+
+- **Always** adds the pair to Household words (`POST /api/v2/household-words/fix` `{heard, word}`:
+  "heard" joins the word's "written as", the word is added if it is new, and "heard" leaves any other
+  word that had it). Voice notes and the speaker write it that way from the next transcript (the list
+  is sent at once). The chat's status line says so, with **Undo**.
+- **Just here** changes only the words on this screen until it is reloaded; nothing is sent and the
+  agent is not asked again.
+
+A message's actions (tap beside the words, or ☺) also have **Fix a word**, to type a word or two that
+were heard. A household word itself is never "heard as" another ("Sam" cannot become "Samuel").
 
 ## The house speaker (Home Assistant Voice PE)
 

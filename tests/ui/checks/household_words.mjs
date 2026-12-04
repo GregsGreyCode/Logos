@@ -29,7 +29,21 @@ for (const phone of [true, false]) {
       const got = body.words.map((w) => ({ ...w, ...(SOURCES[w.word] ? { source: SOURCES[w.word] } : {}) }));
       words = [...got, ...Object.entries(SOURCES).filter(([k]) => !got.some((w) => w.word === k)).map(([k, v]) => ({ word: k, heard_as: [], source: v }))];
     }
-    return r.fulfill({ json: { max: 100, words } });
+    return r.fulfill({ json: { max: 100, words, names: { count: names.names.length, left_out: names.left_out.length } } });
+  });
+  // Known automatically (4 Dec): three names, one of them can be left out and used again.
+  let names = { names: [{ name: 'Carnac', from: 'place' }, { name: 'Zélie', from: 'birthday' }, { name: 'Wren', from: 'agent' }], left_out: [] };
+  const namePosts = [];
+  await page.route('**/api/v2/household-words/names', (r) => {
+    if (r.request().method() === 'POST') {
+      const b = JSON.parse(r.request().postData());
+      namePosts.push(b);
+      const all = [...names.names, ...names.left_out];
+      const it = all.find((x) => x.name === b.name);
+      names = { names: names.names.filter((x) => x.name !== b.name), left_out: names.left_out.filter((x) => x.name !== b.name) };
+      (b.leave_out ? names.left_out : names.names).push(it);
+    }
+    return r.fulfill({ json: names });
   });
 
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
@@ -55,6 +69,25 @@ for (const phone of [true, false]) {
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   ok(wide, `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/household-words-${n}.png`, fullPage: phone });
+
+  // Known automatically: how many, the list, leave one out, use it again.
+  const autoRow = page.locator('.hw-auto');
+  ok(/Also known automatically: 3 names/.test(await autoRow.textContent()) && /From your household, calendars and birthdays/.test(await autoRow.textContent()),
+    `${n}: it says how many names are known automatically, and from where`);
+  await tap(autoRow.locator('.st-open')); await page.waitForTimeout(400);
+  const namesSheet = page.locator('.pick-panel', { hasText: 'Known automatically' });
+  ok(await namesSheet.isVisible() && await namesSheet.locator('.hw-name').count() === 3, `${n}: the row opens the list of them`);
+  ok(/A birthday/.test(await namesSheet.locator('.hw-name[data-name="Zélie"]').textContent()), `${n}: each says where it comes from`);
+  await page.screenshot({ path: `${OUT}/household-words-names-${n}.png` });
+  await tap(namesSheet.locator('.hw-name[data-name="Carnac"] button', { hasText: 'Leave out' })); await page.waitForTimeout(400);
+  ok(JSON.stringify(namePosts.at(-1)) === '{"name":"Carnac","leave_out":true}', `${n}: Leave out sends it`);
+  ok(await namesSheet.locator('.hw-left-list .hw-name[data-name="Carnac"]').count() === 1 && /left out/.test(await namesSheet.locator('.hw-names-msg').textContent()),
+    `${n}: it moves under Left out, and says so`);
+  ok(/Also known automatically: 2 names/.test(await autoRow.textContent()) && /1 left out/.test(await autoRow.textContent()), `${n}: the row counts it`);
+  await page.screenshot({ path: `${OUT}/household-words-names-left-${n}.png` });
+  await tap(namesSheet.locator('.hw-name[data-name="Carnac"] button', { hasText: 'Use again' })); await page.waitForTimeout(400);
+  ok(namePosts.at(-1).leave_out === false && await namesSheet.locator('.hw-left-list').count() === 0, `${n}: Use again puts it back`);
+  await tap(namesSheet.locator('.pick-close')); await page.waitForTimeout(300);
 
   // Add a word.
   await tap(page.locator('.hw-add')); await page.waitForTimeout(200);

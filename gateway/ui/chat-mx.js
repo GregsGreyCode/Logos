@@ -19,6 +19,7 @@ import { getPref } from './prefs.js';
 import { keepDraft } from './drafts.js';
 import { peek, keep } from './cache.js';
 import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
+import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 
 const ARCHIVE_DAYS = 30;
 const THREAD_DAYS = 30;
@@ -579,6 +580,18 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     return [...new Set(found)].slice(-3);
   }
   let prevShownId = null;                    // the message drawn just above the one being drawn (draw())
+  // What speech-to-text heard, word by word: a tap on a word opens Fix a word (chat-fix.js, 4 Dec). The fixes made
+  // here are kept by message, for this screen only.
+  const fixedHere = new Map();
+  const fixWord = (id) => (word) => openFix({ heard: word,
+    say: (t) => note.replaceChildren(typeof t === 'string' ? document.createTextNode(t) : t),
+    onLocal: (from, to) => {
+      const list = (fixedHere.get(id) || []).filter(([f]) => f.toLowerCase() !== from.toLowerCase());
+      if (to) list.push([from, to]);
+      fixedHere.set(id, list);
+      draw(false);
+    } });
+  const heardWords = (text, id) => fixableWords(applyFixes(text, fixedHere.get(id)), fixWord(id));
   function bubbleFor(ev, edits, reactions, inMain, showTime = true, showName = false) {
     const mine = ev.getSender() === me;
     const fromAgent = agentIds.has(ev.getSender());
@@ -604,23 +617,32 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           `↳ ${titleOf(ev)}`, h('span', { class: 'when' }, ` · ${n} message${n === 1 ? '' : 's'} · open this conversation`))
         : h('p', { class: 'when mx-thread-start' }, `Started ${when(ev.getTs() / 1000)}`);
     }
-    let body;
+    let body, heardText = null;
+    const echo = fromAgent ? echoWords(content.body) : null;
     if (ev.isDecryptionFailure && ev.isDecryptionFailure()) body = [h('em', { class: 'when' }, 'Could not decrypt this message (sent before this browser was connected, and not in your key backup).')];
     // Voice notes, images and files open here (Greg, 22 Nov), decrypted in this browser (media.js).
     else if (kind === 'm.audio') body = [voiceNote(c, content)];
     else if (kind === 'm.image') body = [imageThumb(c, content)];
     else if (kind === 'm.file' || kind === 'm.video') body = [fileCard(c, content, kind)];
     else if (mine && content['org.logos.voice'] && content['org.logos.voice'].seconds > 0) {
-      // A voice message: its shape and length, the transcript underneath.
-      body = [voiceBar(content['org.logos.voice']), h('div', { class: 'mx-voice-words' }, String(content.body || ''))];
+      // A voice message: its shape and length, the transcript underneath (each word can be fixed).
+      heardText = String(content.body || '');
+      body = [voiceBar(content['org.logos.voice']), h('div', { class: 'mx-voice-words' }, ...heardWords(heardText, ev.getId()))];
     } else if (fromAgent && content['org.logos.speaker'] && typeof content['org.logos.speaker'].heard === 'string') {
       // Said through the house speaker (V1.3, logos-speaker-chat): the words heard, then the agent's answer.
       // Who spoke is not known, so it is the agent's message quoting them, never shown as someone's own.
       const sp = content['org.logos.speaker'], all = String(content.body || ''), cut = all.indexOf('\n\n');
       body = [h('div', { class: 'mx-speaker' }, h('span', { class: 'mx-voice-mic', 'aria-hidden': 'true' }, icon(ICONS.mic)),
         h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.held ? ' · private, not said aloud' : sp.late ? ' · answered here' : ''}`),
-          h('q', { class: 'mx-speaker-heard' }, sp.heard))),
+          h('q', { class: 'mx-speaker-heard' }, ...heardWords(sp.heard, ev.getId())))),
       ...markdown(cut >= 0 ? all.slice(cut + 2) : all)];
+      heardText = sp.heard;
+    } else if (echo !== null && (kind === 'm.text' || kind === 'm.notice')) {
+      // The agent's echo of a voice note (hermes, "Show what it heard": 🎙️ "…"): what it heard, each word can be fixed.
+      heardText = echo;
+      body = [h('div', { class: 'mx-speaker mx-echo' }, h('span', { class: 'mx-voice-mic', 'aria-hidden': 'true' }, icon(ICONS.mic)),
+        h('div', {}, h('span', { class: 'mx-speaker-label' }, 'What it heard'),
+          h('q', { class: 'mx-speaker-heard mx-echo-words' }, ...heardWords(echo, ev.getId()))))];
     } else {
       const plainBody = stripReplyFallback(String(content.body || ''));
       body = mine ? [plainBody] : markdown(plainBody);
@@ -697,7 +719,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       bubble.classList.add('tappable');
       bubble.addEventListener('click', (e) => { if (!e.target.closest('a, button, summary, audio, video, img') && !String(getSelection())) open(); });
       if (pickerFor === ev.getId()) turn.insertBefore(pickerOf(ev, new Map(rx.map(([k, r]) => [k, r.mine])), text,
-        { name: nameOf(ev.getSender()), fold: long && !folded ? () => { unfolded.delete(ev.getId()); pickerFor = null; draw(false); } : null }), bubble.nextSibling);
+        { name: nameOf(ev.getSender()), fold: long && !folded ? () => { unfolded.delete(ev.getId()); pickerFor = null; draw(false); } : null,
+          fix: heardText !== null ? () => { closePicker(); fixWord(ev.getId())(''); } : null }), bubble.nextSibling);
     }
     return turn;
   }
@@ -723,7 +746,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   let pickerFor = null;
   const takenBack = new Set();               // your reactions taken back here, gone from the screen at once
   function closePicker() { if (pickerFor) { pickerFor = null; draw(false); } }
-  function pickerOf(ev, have, text, { name = '', fold = null } = {}) {
+  function pickerOf(ev, have, text, { name = '', fold = null, fix = null } = {}) {
     const row = h('div', { class: 'mx-picker', role: 'menu', 'aria-label': 'React' },
       ...QUICK.map((k) => h('button', { type: 'button', role: 'menuitem', class: have.get(k) ? 'mine' : '', 'aria-label': QUICK_HINT[k] || `React ${k}`, title: QUICK_HINT[k] || '',
         'aria-pressed': String(!!have.get(k)), onclick: () => react(ev, k, have.get(k) || null) }, k)),
@@ -735,6 +758,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           closePicker();
           try { await navigator.clipboard.writeText(text.trim()); note.textContent = 'Copied.'; } catch { note.textContent = 'Could not copy.'; }
         } }, 'Copy') : null,
+        fix ? h('button', { type: 'button', role: 'menuitem', class: 'mx-act mx-fix', onclick: fix }, 'Fix a word') : null,
         fold ? h('button', { type: 'button', role: 'menuitem', class: 'mx-act mx-fold', onclick: fold }, 'Fold') : null));
     requestAnimationFrame(() => { if (row.isConnected && !row.contains(document.activeElement)) row.querySelector('button')?.focus({ preventScroll: true }); });
     return row;

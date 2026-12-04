@@ -17,7 +17,9 @@ OpenAI's ``POST /v1/audio/transcriptions``, which hermes already knows how to ca
 - Settings › Household words (gateway/household_words.py): the transcript is put right with what
   speech-to-text mishears (whole words); Whisper is also given the words as ``hotwords``. The dashboard
   writes the list into this container's volume (``words.json``); it is read again within a few
-  seconds of a change, without a restart.
+  seconds of a change, without a restart. With it come the names Logos knows automatically (people,
+  agents, birthdays, places in the calendars): a near miss of one is put right too
+  (household_words.fix_names), and Whisper is told them after the words.
 
 Runs in the ``logos-voice`` container (infra/voice/Dockerfile). Stdlib only apart from numpy, PyAV,
 sherpa-onnx and faster-whisper, which are imported when the first recording arrives, so the HTTP side
@@ -223,14 +225,16 @@ class Transcriber:
     will not load, Whisper does the recording instead and the log says so.
 
     ``whisper``: faster-whisper with Whisper small (the engine until 4 Dec), told the household words
-    as ``hotwords``. Both put the words right afterwards (household_words.correct)."""
+    as ``hotwords``. Both put the words right afterwards and near misses of known names (household_words.put_right)."""
 
     def __init__(self, model_path: str = "/models/whisper", idle_s: int = 600, threads: int = 0,
                  words: Optional[Callable[[], List[Dict[str, Any]]]] = None,
-                 engine: str = "parakeet", parakeet_path: str = "/models/parakeet"):
+                 engine: str = "parakeet", parakeet_path: str = "/models/parakeet",
+                 names: Optional[Callable[[], List[str]]] = None):
         self.model_path, self.parakeet_path, self.idle_s, self.threads = model_path, parakeet_path, idle_s, threads
         self.engine = engine if engine in ENGINES else "parakeet"
         self.words = words or (lambda: [])          # Settings › Household words
+        self.names = names or (lambda: [])          # and the names known automatically
         self._model = None
         self._loaded = ""                           # which engine _model is
         self._lock = threading.Lock()
@@ -302,10 +306,10 @@ class Transcriber:
             texts.append(str(st.result.text or "").strip())
         return " ".join(t for t in texts if t)
 
-    def _whisper(self, audio, language: Optional[str], words) -> Tuple[str, str]:
+    def _whisper(self, audio, language: Optional[str], words, names=()) -> Tuple[str, str]:
         # hotwords: Whisper is told the names before it listens (28 Nov: it then spelled every
         # test name right; docs/voice.md). What it still gets wrong is put right afterwards.
-        hot = hw.hotwords(words) if (hw and words) else ""
+        hot = hw.hotwords(words, names=names) if (hw and (words or names)) else ""
         segments, info = self._model.transcribe(audio, language=language or None, vad_filter=True,
                                                 **({"hotwords": hot} if hot else {}))
         return " ".join(s.text.strip() for s in segments).strip(), info.language
@@ -316,13 +320,14 @@ class Transcriber:
             engine = self._ensure()
             audio, gain = normalise(decode(path))
             words = self.words() if hw else []
+            names = self.names() if hw else []
             if engine == "parakeet":
                 text = self._parakeet(audio)
                 heard = language or guess_language(text)
             else:
-                text, heard = self._whisper(audio, language, words)
-            if words:
-                text = hw.correct(text, words)
+                text, heard = self._whisper(audio, language, words, names)
+            if words or names:
+                text = hw.put_right(text, words, names)
             self._last = time.monotonic()
             return {"text": text, "language": heard, "duration": round(len(audio) / RATE, 2),
                     "engine": engine, "gain_db": gain}
@@ -395,10 +400,11 @@ def make_handler(tokens: Mapping[str, str], transcribe: Callable[[str, Optional[
 def main() -> int:
     with open(os.environ.get("VOICE_CONFIG", "/data/config.json")) as f:
         tokens = json.load(f)["agents"]
+    watched = hw.Watched(os.environ.get("VOICE_WORDS", "/data/words.json")) if hw else None
     model = Transcriber(os.environ.get("VOICE_MODEL", "/models/whisper"),
                         idle_s=int(os.environ.get("VOICE_IDLE_UNLOAD_S", "600")),
                         threads=int(os.environ.get("VOICE_THREADS", "0")),
-                        words=hw.Watched(os.environ.get("VOICE_WORDS", "/data/words.json")).entries if hw else None,
+                        words=watched.entries if watched else None, names=watched.names if watched else None,
                         engine=os.environ.get("VOICE_ENGINE", "parakeet").strip().lower(),
                         parakeet_path=os.environ.get("VOICE_PARAKEET", "/models/parakeet"))
     port = int(os.environ.get("VOICE_PORT", "8093"))

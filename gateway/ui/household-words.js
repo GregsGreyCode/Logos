@@ -4,26 +4,71 @@
 // household can add what speech-to-text writes for them, or another word.
 // One line a word (Greg, 3 Dec): the word and what it is written as; the line opens a sheet with all of it, Edit's
 // form and Remove. Add a word is a row with a small button, its form in a sheet too.
-import { h, api, getJSON, loading, emptyState, formSheet } from './util.js';
-import { intro, group, actionRow, openRow, blocks, slot } from './setting.js';
+// Known automatically (4 Dec): the names Logos already has (people, agents, birthdays, anniversaries, places in the
+// calendars), counted in a row that opens the list; a name changed wrongly can be left out there (and used again).
+// Words are also added from the chat: tap a word in a voice note's transcript, then Always (chat-fix.js).
+import { h, api, getJSON, loading, emptyState, formSheet, sheet } from './util.js';
+import { intro, group, actionRow, openRow, blocks, slot, button } from './setting.js';
 
 const PATH = '/api/v2/household-words';
 const FROM = { person: 'A person here', agent: 'An agent’s name' };
+const NAME_FROM = { person: 'A person here', agent: 'An agent', birthday: 'A birthday', anniversary: 'An anniversary', place: 'A place in a calendar' };
 
 const splitHeard = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 export function householdWordsPage(body) {
-  let alive = true, words = null, close = null;
+  let alive = true, words = null, close = null, counts = null, closeNames = null;
   const msg = h('p', { class: 'when', role: 'status' });
   const listOf = (...kids) => h('div', { class: 'rows hw-list' }, ...kids);
   const list = slot(group('Words', { label: 'Household words', list: listOf(loading('rows', 3)) }));
   const add = actionRow({ title: 'Add a word', short: 'A name speech-to-text gets wrong.', label: 'Add', btnCls: 'hw-add',
     onClick: () => open({ heard_as: [] }, 'new') });
+  const autoSlot = slot();
   body.replaceChildren(blocks(
     intro({ title: 'Household words', short: 'Names speech-to-text gets wrong, and what it writes.',
-      more: 'Names speech-to-text gets wrong, and what it writes instead. Logos puts them right in what the speaker hears and in voice notes, and tells the agents. People’s and agents’ names are here already.' }),
+      more: 'Names speech-to-text gets wrong, and what it writes instead. Logos puts them right in what the speaker hears and in voice notes, and tells the agents. People’s and agents’ names are here already. Logos also knows the names in your household, calendars and birthdays by itself, and puts a near miss of one right (never an ordinary word). To add a word from a chat, tap it in what the agent heard, then Always.' }),
     ...list.nodes,
-    group('', { label: 'Add a word', after: msg }, add)));
+    group('', { label: 'Add a word', after: msg }, add),
+    ...autoSlot.nodes));
+
+  // Known automatically: how many, and the list in a sheet with Leave out / Use again on each.
+  function drawAuto() {
+    if (!alive || !counts) return;
+    const n = counts.count || 0, out = counts.left_out || 0;
+    autoSlot.fill(group('Known automatically', { label: 'Names known automatically' },
+      openRow({ title: `Also known automatically: ${n} name${n === 1 ? '' : 's'}`, cls: 'hw-auto',
+        short: `From your household, calendars and birthdays${out ? ` · ${out} left out` : ''}`,
+        label: `Also known automatically: ${n} name${n === 1 ? '' : 's'} from your household, calendars and birthdays. See them`,
+        onOpen: () => openNames() })));
+  }
+  async function openNames() {
+    const box = h('div', { class: 'hw-names' }, loading('rows', 4));
+    const note = h('p', { class: 'when hw-names-msg', role: 'status' });
+    closeNames = sheet({ title: 'Known automatically', body: [h('p', { class: 'when hw-names-intro' },
+      'Names Logos has already: people, agents, birthdays, anniversaries and the places in your calendars. Speech-to-text writes a near miss of one as the name (never an ordinary word). Leave one out if it is changed when it should not be.'), box, note],
+    onClose: () => { closeNames = null; } });
+    const fill = (d) => {
+      const line = (x, out) => h('div', { class: 'st-row hw-name', 'data-name': x.name },
+        h('span', { class: 'st-text' }, h('strong', { class: 'st-title' }, x.name), h('span', { class: 'when st-short' }, NAME_FROM[x.from] || '')),
+        button(out ? 'Use again' : 'Leave out', (e) => change(x.name, !out, e.target), { cls: 'hw-name-btn', attrs: { 'aria-label': `${out ? 'Use again' : 'Leave out'}: ${x.name}` } }));
+      const names = d.names || [], left = d.left_out || [];
+      box.replaceChildren(
+        names.length ? h('div', { class: 'rows hw-names-list' }, ...names.map((x) => line(x, false))) : h('p', { class: 'none' }, 'No names yet: they come from the people here, the agents and the calendars.'),
+        left.length ? h('h3', { class: 'st-h hw-left-h' }, 'Left out') : null,
+        left.length ? h('div', { class: 'rows hw-left-list' }, ...left.map((x) => line(x, true))) : null);
+      counts = { count: names.length, left_out: left.length };
+      drawAuto();
+    };
+    async function change(name, leave, btn) {
+      btn.disabled = true;
+      const r = await api(`${PATH}/names`, { method: 'POST', body: { name, leave_out: leave } }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (!r || !r.ok) { btn.disabled = false; note.textContent = d.message || 'That did not save just now.'; return; }
+      fill(d);
+      note.textContent = leave ? `${name} is left out: speech-to-text no longer uses it.` : `${name} is used again.`;
+    }
+    try { fill(await getJSON(`${PATH}/names`)); } catch { box.replaceChildren(h('p', { class: 'none' }, 'The names could not be loaded just now.')); }
+  }
 
   async function save(next, done) {
     msg.textContent = 'Saving…';
@@ -94,9 +139,9 @@ export function householdWordsPage(body) {
     list.fill(sets.map(([title, ws]) => group(title, { label: `Household words: ${title}`, list: listOf(...ws.map((e) => line(e, words.indexOf(e)))) })));
   }
 
-  getJSON(PATH).then((d) => { words = d.words || []; draw(); })
+  getJSON(PATH).then((d) => { words = d.words || []; counts = d.names || null; draw(); drawAuto(); })
     .catch(() => list.fill(group('Words', { label: 'Household words', list: listOf(h('p', { class: 'none' }, 'The words could not be loaded just now.')) })));
-  return () => { alive = false; if (close) close(); };
+  return () => { alive = false; if (close) close(); if (closeNames) closeNames(); };
 }
 
 // "3 words": the row's value in Settings.

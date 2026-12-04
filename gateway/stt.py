@@ -18,8 +18,10 @@ Two doors, kept apart:
   strictness; ``?channel=speaker``: the same voices made to sound like the house speaker, cut to the
   length of a spoken command, for the speaker's own strictness). The recording goes to a temporary file, is decoded and deleted.
   ``POST /words`` (Settings › Household words, gateway/household_words.py): the names it gets wrong
-  and what it writes instead; every transcript is put right with them (whole words only). Kept in
-  memory: the dashboard sends the list again every minute, so a restarted container has it back.
+  and what it writes instead; every transcript is put right with them (whole words only). With them,
+  ``names``: the names Logos knows automatically (people, agents, birthdays, places in the calendars);
+  a near miss of one is put right too (household_words.fix_names). Kept in memory, never logged: the
+  dashboard sends both again every minute, so a restarted container has them back.
 
   ``POST /learn`` ``{"keep": true}`` (gateway/voice_learn.py, 2 Dec): someone in the house has switched on
   "Help the speaker learn my voice". Only then is a command's speech (the trimmed part, 16 kHz mono) held
@@ -144,11 +146,14 @@ class Ears:
         self._lock = threading.Lock()
         # Settings › Household words, from the dashboard (POST /words). Parakeet's own hotwords (sherpa-onnx
         # modified_beam_search with a hotwords file) are not used: in tests on 28 Nov they turned clean
-        # transcripts into dots and digits (docs/voice.md). The words are put right afterwards instead.
+        # transcripts into dots and digits (docs/voice.md). The words are put right afterwards instead, and
+        # near misses of the names Logos knows automatically (4 Dec; in memory only, never logged).
         self.household: List[Dict[str, Any]] = []
+        self.names: List[str] = []
 
-    def set_household(self, entries: Any) -> int:
+    def set_household(self, entries: Any, names: Any = None) -> int:
         self.household = hw.clean(entries) if hw else []
+        self.names = hw.clean_names(names) if hw else []
         return len(self.household)
 
     def words(self):
@@ -188,7 +193,7 @@ class Ears:
         st.accept_waveform(vp.RATE, np.asarray(audio, dtype=np.float32))
         rec.decode_stream(st)
         text = str(st.result.text or "").strip()
-        return hw.correct(text, self.household) if hw else text
+        return hw.put_right(text, self.household, self.names) if hw else text
 
     def hear(self, pcm: bytes, rate: int, width: int, channels: int, with_audio: bool = False) -> tuple:
         """(words, embedding or None, quality) for a spoken command; with ``with_audio``, also its speech
@@ -485,7 +490,8 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                     body = json.loads(self.rfile.read(length) or b"{}")
                 except ValueError:
                     return self._send(400, {"error": "not JSON"})
-                return self._send(200, {"words": household(body.get("words") if isinstance(body, dict) else None)})
+                body = body if isinstance(body, dict) else {}
+                return self._send(200, {"words": household(body.get("words"), body.get("names"))})
             if not 0 < length <= MAX_UPLOAD:
                 return self._send(413 if length else 400, {"error": "recording missing or too large"})
             with tempfile.NamedTemporaryFile(suffix=".audio") as f:

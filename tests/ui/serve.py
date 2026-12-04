@@ -203,7 +203,9 @@ FAKE['/api/v2/network'] = {'requests': [], 'is_admin': True, 'agents': [
 FAKE['/api/v2/household-words'] = {'max': 100, 'words': [
   {'word': 'Zoé', 'heard_as': ['Zoey', 'Joey'], 'note': 'Sam’s sister'},
   {'word': 'Sam', 'heard_as': [], 'source': 'person'},
-  {'word': 'Quill', 'heard_as': [], 'source': 'agent'}]}
+  {'word': 'Quill', 'heard_as': [], 'source': 'agent'}], 'names': {'count': 3, 'left_out': 0}}
+FAKE['/api/v2/household-words/names'] = {'names': [{'name': 'Carnac', 'from': 'place'}, {'name': 'Zélie', 'from': 'birthday'},
+  {'name': 'Quill', 'from': 'agent'}], 'left_out': []}
 # Settings › Households (F50): the one household, as on an install that never made a second (checks/households.mjs).
 FAKE['/api/v2/households'] = {'walls': True, 'saved': False, 'outside': [], 'addons': [], 'households': [
   {'id': 'household', 'name': 'Household', 'first': True, 'agent': 'household', 'agent_name': 'Household agent', 'agent_state': 'running',
