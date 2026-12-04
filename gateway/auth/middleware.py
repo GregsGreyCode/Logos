@@ -64,6 +64,9 @@ _PUBLIC_PATHS = frozenset({
     "/invite",             # F38: the page an invited person opens; the secret travels in a JSON body
     "/auth/invite/check",  # (never in an address) and is checked, single use, by gateway/people_api.py
     "/auth/invite/accept",
+    "/reset",              # 4 Dec: the page a person opens to choose a new password (People › Reset password); the
+    "/auth/reset/check",   # secret travels the same way and is checked, single use, by gateway/people_api.py
+    "/auth/reset/accept",
     "/api/setup/status",
     "/api/setup/complete",
     "/setup",

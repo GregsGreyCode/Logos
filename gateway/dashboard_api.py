@@ -2422,6 +2422,10 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
         from gateway import permission_notices
         items.extend(await asyncio.to_thread(permission_notices.notifications_for, user["username"], now,
                                              getattr(runtime, "env", None)))
+        # Someone else reset your password or changed your role (gateway/account_notices.py, 4 Dec).
+        from gateway import account_notices
+        items.extend(await asyncio.to_thread(account_notices.notifications_for, user["username"], now,
+                                             getattr(runtime, "env", None)))
         # A timer or alarm ringing now, with Stop (gateway/timers_api.py; its phone alert went when it started).
         timers = request.app.get("timers")
         if timers is not None and timers.store.ringing(None):

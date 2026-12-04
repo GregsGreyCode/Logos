@@ -453,7 +453,7 @@ def api(world, monkeypatch):
     class Backend:
         runtime = world["rt"]
 
-    def call(method, path, body=None, who=admin, csrf=True, raw=None):
+    def call(method, path, body=None, who=admin, csrf=True, raw=None, sv=None):
         async def flow():
             app = web.Application(middlewares=[auth_middleware])
             app["sandbox_backend"] = Backend()
@@ -462,7 +462,9 @@ def api(world, monkeypatch):
             async with TestClient(TestServer(app)) as client:
                 cookies = {"csrf_token": "c"}
                 if who:
-                    cookies["access_token"] = issue_access_token(who["id"], who["email"], who["role"])
+                    row = auth_db.get_user_by_id(who["id"]) or {}       # a session as now (sv: one from before)
+                    cookies["access_token"] = issue_access_token(who["id"], who["email"], row.get("role") or who["role"],
+                                                                 row.get("session_version") or 0 if sv is None else sv)
                 client.session.cookie_jar.update_cookies(cookies)
                 headers = {"X-CSRF-Token": "c"} if csrf else {}
                 kw = {"json": body} if body is not None else ({"data": raw, "headers": {**headers, "Content-Type": "text/plain"}} if raw else {})
@@ -592,6 +594,120 @@ def test_the_invite_page_keeps_the_secret_out_of_addresses(api):
     code, html, _ = api["call"]("GET", "/invite", who=None, csrf=False)
     assert code == 200 and "history.replaceState" in html and "location.hash" in html
     assert "/auth/invite/accept" in html and "no-referrer" in html
+
+
+# ── a person's role and password (4 Dec) ───────────────────────────────────────────────────────
+
+def _accepted_ann(api):
+    token = invite(api)[1]["token"]
+    api["call"]("POST", "/auth/invite/accept", {"token": token, "password": "a long password"}, who=None, csrf=False)
+    return auth_db.get_user_by_username("ann")
+
+
+def _told(world, who):
+    from gateway import account_notices as an
+    return [n["title"] for n in an.notifications_for(who, env=world["rt"].env)]
+
+
+def test_whoever_manages_logos_changes_roles_but_never_leaves_none(api):
+    call, greg = api["call"], api["admin"]
+    ann = _accepted_ann(api)
+    assert call("PUT", "/api/v2/people/ann/role", {"role": "admin"}, who=api["member"])[0] == 403    # a member
+    assert call("PUT", "/api/v2/people/ann/role", {"role": "admin"}, csrf=False)[0] == 403         # CSRF
+    assert call("PUT", "/api/v2/people/ann/role", {"role": "owner"})[0] == 400
+    # The last Logos admin cannot be made an ordinary member, not even by himself.
+    code, out, _ = call("PUT", "/api/v2/people/greg/role", {"role": "user"})
+    assert code == 409 and out["error"] == "last_admin" and "You are the last Logos admin" in out["message"]
+    page = call("GET", "/api/v2/people/greg")[1]
+    assert page["last_admin"] is True and page["can"]["role"] is True and page["can"]["password_reset"] is False
+    # Ann becomes a Logos admin at once: her old access token is turned away, her refresh token still works.
+    assert call("GET", "/api/v2/me/people", who=ann)[0] == 200
+    before = auth_db.get_user_by_id(ann["id"]).get("session_version") or 0
+    code, out, _ = call("PUT", "/api/v2/people/ann/role", {"role": "admin"})
+    assert code == 200 and out["changed"] is True and auth_db.get_user_by_username("ann")["role"] == "admin"
+    assert call("GET", "/api/v2/me/people", who=ann, sv=before)[0] == 401              # the token from before
+    assert call("GET", "/api/v2/me/people", who=ann)[0] == 200                       # a new one
+    assert _told(api["world"], "ann") == ["Greg made you a Logos admin"]
+    assert call("PUT", "/api/v2/people/ann/role", {"role": "admin"})[1]["changed"] is False
+    # Two Logos admins: Greg may step down himself; then Ann is the last one.
+    ann = auth_db.get_user_by_username("ann")
+    assert call("PUT", "/api/v2/people/greg/role", {"role": "user"})[0] == 200
+    assert _told(api["world"], "greg") == []                                     # not told of his own change
+    greg = auth_db.get_user_by_username("greg")
+    assert call("PUT", "/api/v2/people/ann/role", {"role": "user"}, who=greg)[0] == 403   # no longer a Logos admin
+    code, out, _ = call("PUT", "/api/v2/people/ann/role", {"role": "user"}, who=ann)
+    assert code == 409 and "You are the last" in out["message"]
+    actions = [a["action"] for a in call("GET", "/api/v2/people/audit", who=ann)[1]["actions"]]
+    assert actions[:2] == ["person_role_set", "person_role_set"]
+    history = call("GET", "/api/v2/people/greg", who=ann)[1]["history"]
+    assert history[0]["action"] == "person_role_set" and history[0]["role"] == "user"
+
+
+def test_an_invited_or_removed_person_gets_no_role(api):
+    call = api["call"]
+    invite(api)
+    assert call("PUT", "/api/v2/people/ann/role", {"role": "admin"})[0] == 409
+    assert call("POST", "/api/v2/people/ann/password-reset", {})[0] == 409
+    assert call("PUT", "/api/v2/people/nobody/role", {"role": "admin"})[0] == 404
+
+
+def test_a_password_reset_link_ends_every_session_and_works_once(api, caplog):
+    caplog.set_level(logging.DEBUG)
+    call, world = api["call"], api["world"]
+    ann = _accepted_ann(api)
+    assert call("POST", "/api/v2/people/ann/password-reset", {}, who=api["member"])[0] == 403
+    assert call("POST", "/api/v2/people/greg/password-reset", {})[0] == 409              # yourself: Settings
+    assert call("GET", "/api/v2/me/people", who=ann)[0] == 200
+    before = auth_db.get_user_by_id(ann["id"]).get("session_version") or 0
+    code, out, _ = call("POST", "/api/v2/people/ann/password-reset", {"days": 3})
+    assert code == 200 and len(out["token"]) >= 40 and out["expires_at"] - time.time() > 2.9 * 86400
+    token = out["token"]
+    assert call("GET", "/api/v2/me/people", who=ann, sv=before)[0] == 401               # signed out at once
+    from gateway.auth.password import verify_password
+    assert not verify_password(auth_db.get_user_by_username("ann")["password_hash"], "a long password")   # old one gone
+    stored = auth_db.latest_password_reset(ann["id"])
+    assert stored["token_hash"] == pp.hash_token(token) and token not in json.dumps(stored)
+    assert _told(world, "ann") == ["Your password was reset by Greg"]
+    assert call("GET", "/api/v2/people/ann")[1]["password_reset"]["expires_at"] == out["expires_at"]
+    # The person's side.
+    code, who, _ = call("POST", "/auth/reset/check", {"token": token}, who=None, csrf=False)
+    assert code == 200 and who["username"] == "ann" and who["reset_by"] == "Greg" and who["min_password"] == 10
+    assert call("POST", "/auth/reset/check", {"token": token + "x"}, who=None, csrf=False)[0] == 410
+    assert call("POST", "/auth/reset/accept", {"token": token, "password": "short"}, who=None, csrf=False)[0] == 400
+    code, done, cookies = call("POST", "/auth/reset/accept", {"token": token, "password": "a new long password"},
+                               who=None, csrf=False)
+    assert code == 200 and "access_token" in cookies
+    assert verify_password(auth_db.get_user_by_username("ann")["password_hash"], "a new long password")
+    assert call("POST", "/auth/reset/accept", {"token": token, "password": "another long one"},
+                who=None, csrf=False)[0] == 410                                          # once
+    # A newer link stops the older one.
+    first = call("POST", "/api/v2/people/ann/password-reset", {})[1]["token"]
+    second = call("POST", "/api/v2/people/ann/password-reset", {})[1]["token"]
+    assert call("POST", "/auth/reset/check", {"token": first}, who=None, csrf=False)[0] == 410
+    assert call("POST", "/auth/reset/check", {"token": second}, who=None, csrf=False)[0] == 200
+    logged = caplog.text + json.dumps(auth_db.list_audit(limit=50))
+    assert token not in logged and "a new long password" not in logged
+    actions = [a["action"] for a in call("GET", "/api/v2/people/audit")[1]["actions"]]
+    assert actions[:3] == ["password_reset_link", "password_reset_link", "password_reset_done"]
+
+
+def test_the_reset_page_keeps_the_secret_out_of_addresses(api):
+    code, html, _ = api["call"]("GET", "/reset", who=None, csrf=False)
+    assert code == 200 and "history.replaceState" in html and "location.hash" in html
+    assert "/auth/reset/accept" in html and "no-referrer" in html
+
+
+def test_a_household_admin_is_made_from_the_persons_page(api):
+    call = api["call"]
+    _accepted_ann(api)                                       # she joins the household agent's household
+    assert call("PUT", "/api/v2/people/ann/household-admin", {"on": "yes"})[0] == 400
+    assert call("PUT", "/api/v2/people/ann/household-admin", {"on": True}, who=api["member"])[0] == 403
+    code, out, _ = call("PUT", "/api/v2/people/ann/household-admin", {"on": True})
+    assert code == 200 and out["household"]["admins"] == ["ann"]
+    page = call("GET", "/api/v2/people/ann")[1]
+    assert page["household"]["id"] == "household" and page["household_admin"] and page["can"]["household_admin"]
+    assert _told(api["world"], "ann") == ["Greg made you the household admin of Household"]
+    assert call("PUT", "/api/v2/people/ann/household-admin", {"on": False})[1]["household"]["admins"] == []
 
 
 def test_deleting_a_calendar_for_good_also_drops_its_read_only_key(tmp_path, monkeypatch):

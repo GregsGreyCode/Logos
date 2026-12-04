@@ -220,6 +220,7 @@ PRIVATE_WORDS = {
     "calendar_alerts": "A reminder", "timers": "A timer is done",
     "requests": "Something needs you", "network": "Something needs you",
     "speaker": "A safety alert", "permissions": "A change to your agent", "voice": "About your voice print",
+    "account": "A change to your account",
 }
 PRIVATE_DEFAULT = "Something on the noticeboard"
 PRIVATE_KEEP = ("link", "room", "clear", "unread", "event")       # where a tap goes, and what to clear: never shown

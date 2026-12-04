@@ -5,8 +5,8 @@ a dashboard account, an agent definition, `scripts/logos-agent up`, a Matrix acc
 and joining the household agent. Several households can share one Logos (decision D7): which household someone is in is
 set in Settings › Households ([households.md](households.md)).
 
-Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `gateway/html/invite.html` (the page the person
-opens), `gateway/ui/people.js` (the screens). Tests: `tests/unit/test_people.py`, `tests/ui/checks/people_admin.mjs`.
+Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `gateway/html/invite.html` and
+`gateway/html/reset.html` (the pages the person opens), `gateway/ui/people.js` (the screens). Tests: `tests/unit/test_people.py`, `tests/ui/checks/people_admin.mjs`.
 
 ## Adding someone
 
@@ -34,7 +34,7 @@ Changing their dashboard password later does not change their chat or calendar p
 
 **Passwords and sign-in.** Every Logos password is at least 10 characters (first setup, an invite, Settings › Your account,
 an admin setting one). A new password signs that person out of their other devices at once; the device they changed it
-on stays signed in (when an admin sets it, every device of theirs is signed out). Ten wrong passwords in a row lock the
+on stays signed in (when whoever manages Logos resets it, every device of theirs is signed out: below). Ten wrong passwords in a row lock the
 account for 15 minutes; when the lock runs out the count starts again.
 
 ### The template
@@ -55,10 +55,37 @@ Joining the household agent is not an edit of `agents/household.yaml`: when the 
 every person here with `person.household: true` is added to its `owners`, its `matrix.allowed_users`, and (with a calendar)
 its `calendar.free_busy`.
 
+## Their role and their password (4 Dec)
+
+On a person's page, under **Role and sign-in**:
+
+| What | Who may | Rules |
+|---|---|---|
+| **Logos admin / Member** (`PUT /api/v2/people/{username}/role` `{role}`) | Whoever manages Logos (`roles`) | Only someone who can sign in (not invited, not removed). Never the last Logos admin: making the only one an ordinary member is refused, themselves included ("make someone else a Logos admin first"). Takes effect at once: their open pages fetch a new session (`auth_db.renew_sessions`), so they keep working with the new role without signing in again. |
+| **Household admin** on or off (`PUT /api/v2/people/{username}/household-admin` `{on}`) | Whoever manages Logos, for anyone in a household; a household admin, for the people of their own household (`household_admins`, the household checked by the route) | The same change as Settings › Households (`households.set_admin`): only a person of that household; someone in no household cannot be one. A household admin can make another person of their household one, or stop being one themselves. |
+| **Reset password** (`POST /api/v2/people/{username}/password-reset` `{days?}`) | Whoever manages Logos (`password_reset`) | Not for yourself (Settings › Your account), not for someone invited (make a new invitation link) or removed. |
+
+A **password reset** is a one-time link, like an invitation, so whoever manages Logos never knows the new password:
+`https://<logos>/reset#<secret>`, shown once, working once for 1 day (`days`: 1, 3 or 7). At once: their old password
+stops working (it becomes one nobody knows), every session of theirs ends on every device (`auth_db.end_sessions`), and an
+earlier link stops working. They open the link (`gateway/html/reset.html`, `/auth/reset/check` and `/auth/reset/accept`,
+the same protections as the invitation's: the secret in the `#fragment`, JSON only, rate limited, single use in one
+database statement, only its SHA-256 kept in `password_resets`), choose a password of at least 10 characters, and are
+signed in. Their chat and calendar passwords are not changed (as with Settings › Your account). Whoever holds the link can
+set the password, so send it to them alone; if someone else used it, they would notice: their password no longer works.
+
+**They are told.** Each of these, made by someone else, is a notification of kind "Changes to your account"
+(`gateway/account_notices.py`; Alert or Quiet, never Off) and a phone alert at Alert, which reaches their phone even while
+they are signed out: only what happened and who did it ("Your password was reset by Sam", "Sam made you a Logos admin",
+"Sam made you the household admin of The Rivers"), never a link or a password.
+
+Every change is in the admin actions (`person_role_set`, `household_admin_set` / `household_admin_unset`,
+`password_reset_link`, `password_reset_done`), and on the person's page its own few.
+
 ## Removing someone
 
-Their page › Remove (type their username to confirm). Not possible for yourself, for an admin, or for people whose agent is
-defined in the repo (set up by hand, removed by hand). Then, in the background:
+Their page › Remove (type their username to confirm). Not possible for yourself, for a Logos admin (make them an ordinary
+member first, above), or for people whose agent is defined in the repo (set up by hand, removed by hand). Then, in the background:
 
 - their account is suspended, their sessions end at once, and open invitations are cancelled;
 - their agent is stopped and its two volumes (home: memories, chats, settings; brain) are archived into
@@ -98,7 +125,8 @@ there or in the logs: the invitation's secret exists only in the admin's browser
 
 ## Security, in short
 
-- Admin only (`manage_users`), with the CSRF check, for everything but the invitation page and its two endpoints.
+- Admin only (`people`, `roles`, `password_reset`; a household admin `people_view` and `household_admins` for their own
+  household), with the CSRF check, for everything but the invitation and reset pages and their endpoints.
 - The invitation secret is 256 bits, single use (marked used in the same database statement that checks it), expiring,
   stored only as a hash, and travels in the address's `#fragment` (never sent to a server, so not in any log or Referer) and
   then in a JSON body. The invitation page removes it from the address bar at once and sends no Referer. Its endpoints are

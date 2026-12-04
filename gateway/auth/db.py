@@ -556,6 +556,20 @@ def _run_migrations() -> None:
                 options     TEXT
             )
         """)
+        # 4 Dec: a one-time link to choose a new password (People › a person › Reset password). As invites: only a
+        # hash of the secret is kept; it works once, until it expires or a newer one is made.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS password_resets (
+                id          TEXT PRIMARY KEY,
+                user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                token_hash  TEXT UNIQUE NOT NULL,
+                created_by  TEXT,
+                created_at  INTEGER NOT NULL,
+                expires_at  INTEGER NOT NULL,
+                used_at     INTEGER,
+                revoked_at  INTEGER
+            )
+        """)
         # F38: what was set up for each person added from the dashboard, step by step (shown on their page).
         conn.execute("""
             CREATE TABLE IF NOT EXISTS people_setup (
@@ -1339,6 +1353,15 @@ def end_sessions(user_id: str) -> int:
     return int(row[0] or 0) if row else 0
 
 
+def renew_sessions(user_id: str) -> int:
+    """Their pages fetch a new access token now, without signing them out: the session version moves on (older access
+    tokens are turned away) but their refresh tokens stay, so the next refresh carries what changed (a new role)."""
+    with _conn() as conn:
+        conn.execute("UPDATE users SET session_version = COALESCE(session_version, 0) + 1 WHERE id = ?", (user_id,))
+        row = conn.execute("SELECT session_version FROM users WHERE id = ?", (user_id,)).fetchone()
+    return int(row[0] or 0) if row else 0
+
+
 # ── User Settings ───────────────────────────────────────────────────────────
 
 def get_user_settings(user_id: str) -> Optional[dict]:
@@ -1784,6 +1807,52 @@ def revoke_invites(user_id: str) -> int:
     with _conn() as conn:
         cur = conn.execute("UPDATE invites SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL",
                            (int(time.time()), user_id))
+        return cur.rowcount
+
+
+def create_password_reset(user_id: str, token_hash: str, created_by: Optional[str], expires_at: int) -> dict:
+    """A new password-reset link for ``user_id``; any earlier one still open is cancelled."""
+    rid = _new_id("pwr")
+    now = int(time.time())
+    with _conn() as conn:
+        conn.execute("UPDATE password_resets SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL",
+                     (now, user_id))
+        conn.execute("""INSERT INTO password_resets (id, user_id, token_hash, created_by, created_at, expires_at)
+                        VALUES (?, ?, ?, ?, ?, ?)""", (rid, user_id, token_hash, created_by, now, expires_at))
+    return latest_password_reset(user_id)
+
+
+def find_open_password_reset(token_hash: str, now: Optional[int] = None) -> Optional[dict]:
+    now = int(time.time()) if now is None else now
+    with _conn() as conn:
+        row = conn.execute("""SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL
+                              AND revoked_at IS NULL AND expires_at > ?""", (token_hash, now)).fetchone()
+    return dict(row) if row else None
+
+
+def use_password_reset(token_hash: str, now: Optional[int] = None) -> Optional[dict]:
+    """Mark the link used, once (of two tabs at the same moment only one gets it). None when it cannot be used."""
+    now = int(time.time()) if now is None else now
+    with _conn() as conn:
+        cur = conn.execute("""UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL
+                              AND revoked_at IS NULL AND expires_at > ?""", (now, token_hash, now))
+        if cur.rowcount != 1:
+            return None
+        row = conn.execute("SELECT * FROM password_resets WHERE token_hash = ?", (token_hash,)).fetchone()
+    return dict(row) if row else None
+
+
+def latest_password_reset(user_id: str) -> Optional[dict]:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM password_resets WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                           (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def revoke_password_resets(user_id: str) -> int:
+    with _conn() as conn:
+        cur = conn.execute("UPDATE password_resets SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL "
+                           "AND revoked_at IS NULL", (int(time.time()), user_id))
         return cur.rowcount
 
 

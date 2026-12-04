@@ -223,6 +223,8 @@ def two(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_db, "write_audit_log", lambda *a, **k: None)
     monkeypatch.setattr(auth_db, "list_users", lambda **k: ([{**u, "status": "active"} for u in USERS.values()], len(USERS)))
     monkeypatch.setattr(auth_db, "get_people_setup", lambda name: [])
+    monkeypatch.setattr(auth_db, "latest_password_reset", lambda uid: None)
+    monkeypatch.setattr(auth_db, "list_audit", lambda *a, **k: [])
     return types.SimpleNamespace(env=env, runtime=runtime)
 
 
@@ -714,6 +716,46 @@ def test_homelab_answers_are_whoever_manages_logoss_only(two):
     assert decide(GREG, "r1") == 200 and decide(GREG, "r2") == 200
 
 
+def test_household_admin_from_the_persons_page_their_household_only(two, monkeypatch):
+    """People › a person (4 Dec): a household admin makes a person of their own household its admin, or no longer; never
+    one of another household; a member never; whoever manages Logos anyone in a household. Role and password are
+    Logos capabilities (refused to a household admin by test_every_logos_route_refuses_a_household_admin)."""
+    from gateway import account_notices as an, people_api as pa
+    import gateway.auth.db as auth_db
+    by_name = {u["username"]: u for u in USERS.values()}
+    monkeypatch.setattr(auth_db, "get_user_by_username", lambda n: {**by_name[n], "status": "active", "email": f"{n}@example.org"}
+                        if n in by_name else None)
+    monkeypatch.setattr(auth_db, "latest_invite", lambda uid: None)
+    put = pa.require_admin("household_admins", household=pa._person_household)(pa.handle_household_admin)
+    routes = [("PUT", "/api/v2/people/{username}/household-admin", put),
+              ("GET", "/api/v2/people/{username}", pa.require_admin("people_view", household=pa._person_household)(pa.handle_person))]
+    items = {"people_factory": lambda: None}
+    go = lambda user, who, on=True: hit(routes, user, "PUT", f"/api/v2/people/{who}/household-admin", {"on": on}, items)[0]  # noqa: E731
+    assert go(ANN, "bob") == 200 and rbac.household_admin_of(BOB) == ["household"]
+    assert go(ANN, "tom") == 403 and go(ANN, "greg") == 403          # another household, or none
+    assert go(BOB, "ann", False) == 200 and rbac.household_admin_of(ANN) == []   # Bob is one now: Ann no longer
+    assert go(TOM, "sam", False) == 403 and go(ANN, "bob") == 403     # members (Ann is one again only if made so)
+    assert go(SAM, "tom") == 200 and go(SAM, "bob", False) == 403
+    assert go(GREG, "tom", False) == 200 and go(GREG, "greg") == 409  # Greg is in no household
+    assert [n["title"] for n in an.notifications_for("bob", env=two.env)] == ["Ann made you the household admin of Household"]
+    assert [n["title"] for n in an.notifications_for("ann", env=two.env)] == [
+        "Bob made you no longer the household admin of Household"]
+    # What the page offers each viewer.
+    can = lambda user, who: hit(routes, user, "GET", f"/api/v2/people/{who}", items=items)[1]["can"]  # noqa: E731
+    assert can(SAM, "tom") == {"role": False, "household_admin": True, "password_reset": False}
+    assert can(GREG, "tom") == {"role": True, "household_admin": True, "password_reset": True}
+    assert can(GREG, "greg") == {"role": True, "household_admin": False, "password_reset": False}
+    # As registered: each route behind its capability.
+    app = web.Application()
+    pa.register(app)
+    guarded = {(r.method, r.resource.canonical): _capability_of(r.handler) for r in app.router.routes()}
+    assert guarded[("PUT", "/api/v2/people/{username}/role")] == "roles"
+    assert guarded[("POST", "/api/v2/people/{username}/password-reset")] == "password_reset"
+    assert guarded[("PUT", "/api/v2/people/{username}/household-admin")] == "household_admins"
+    assert rbac.ADMIN["roles"].scope == rbac.ADMIN["password_reset"].scope == rbac.LOGOS
+    assert rbac.ADMIN["household_admins"].scope == rbac.HOUSEHOLD
+
+
 def test_every_household_route_is_tested_with_its_household(app):
     """The routes the registry lists for household capabilities, and how each finds its household: "route" (the
     decorator asks for it) or "handler" (the handler checks it; tested above)."""
@@ -728,7 +770,7 @@ def test_every_household_route_is_tested_with_its_household(app):
                    "GET /api/v2/house/switches": "route", "PUT /api/v2/house/switches": "route",
                    "POST /api/v2/voice-learn/wake/reset": "route", "POST /api/v2/permissions/restart": "handler",
                    "POST /api/v2/permissions/discard": "handler", "GET /api/v2/people": "handler",
-                   "GET /api/v2/people/{username}": "route"}
+                   "GET /api/v2/people/{username}": "route", "PUT /api/v2/people/{username}/household-admin": "route"}
 
 
 def test_every_logos_route_refuses_a_household_admin(app, two, monkeypatch):

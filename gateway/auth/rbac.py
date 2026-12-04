@@ -92,6 +92,13 @@ _CAPS = (
                 "DELETE /api/v2/people/{username}/invite", "POST /api/v2/people/{username}/setup",
                 "POST /api/v2/people/{username}/remove", "POST /api/v2/people/{username}/restore", "POST /users"),
                permission="manage_users"),
+    # 4 Dec: on a person's page in People (gateway/people_api.py).
+    Capability("roles", LOGOS, "Make someone a Logos admin (they manage Logos) or an ordinary member; never the last "
+               "Logos admin an ordinary member.",
+               ("PUT /api/v2/people/{username}/role",)),
+    Capability("password_reset", LOGOS, "Make a one-time link for someone to choose a new password: their old one stops "
+               "working, they are signed out everywhere, and they are told who did it.",
+               ("POST /api/v2/people/{username}/password-reset",)),
     Capability("households", LOGOS, "Create, change and delete households, move people between them, set up a household "
                "agent, and make a member their household's admin.",
                ("GET /api/v2/households", "POST /api/v2/households", "PUT /api/v2/households/people/{username}",
@@ -135,6 +142,9 @@ _CAPS = (
     Capability("people_view", HOUSEHOLD, "Open the People screen for the household: its people, the agents they use, "
                "and each one's page.",
                ("GET /api/v2/people", "GET /api/v2/people/{username}")),
+    Capability("household_admins", HOUSEHOLD, "Make a person of the household its household admin, or no longer, from "
+               "their page in People.",
+               ("PUT /api/v2/people/{username}/household-admin",)),
 
 )
 

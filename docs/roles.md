@@ -6,7 +6,9 @@ Logos has two admin roles, and everyone else is a member:
   people, households. They are also the household admin of every household, without being listed as one.
 - **Your household's admin** (a *household admin*). Manages one household: its agents, what they may do,
   its speaker. A Logos admin makes a member of a household its household admin in Settings › Households
-  (the "Household admin" switch under each person). A household can have none, one or several; a household
+  (the "Household admin" switch under each person) or on their page in People; a household admin can make another
+  person of their own household one there too (4 Dec). Whoever manages Logos makes someone a Logos admin, or an
+  ordinary member again, on their page in People (never the last Logos admin; docs/people.md). A household can have none, one or several; a household
   with none is managed by whoever manages Logos, as before.
 - **A member** (the `user` role, and no household admin): their own agents and settings.
 
@@ -54,8 +56,9 @@ Each capability is tagged with where it applies:
   He cannot reset the speaker's wake words: the speaker belongs to the first household.
 - Sam opens the People screen and sees The Rivers' people and agents only, and their pages (not Ann's: "forbidden").
   A plain member such as Tom does not open People at all (4 Dec).
-- Sam cannot invite or remove anyone, create a household, or make Tom a household admin: those are logos
-  capabilities (`people`, `households`). Inviting and removing people in one's own household is a possible
+- Sam can make Tom a household admin of The Rivers from Tom's page in People (`household_admins`), or stop being one
+  himself; not Ann (the first household). He cannot invite or remove anyone, create a household, make anyone a Logos
+  admin or reset a password: those are logos capabilities (`people`, `households`, `roles`, `password_reset`). Inviting and removing people in one's own household is a possible
   next step, not done: it touches sign-in accounts, which are for the whole install.
 - Whoever manages Logos has every capability everywhere, as before household admins existed.
 
@@ -71,6 +74,7 @@ Each capability is tagged with where it applies:
 | `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
 | `sites_all` | `network_api.py` | The agent's household, as above. |
 | `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is; a household admin's own budget is whoever manages Logos's. The advisor service takes the change from the dashboard with who made it and what was checked (docs/advisor.md). |
+| `household_admins` | `people_api.py` | The household of the person made (or no longer) its admin (`_person_household`, by the route). |
 | `people_view` | `people_api.py` | The list: the people of the households the person manages, and those households' agents (in the handler). A person's page: that person's household (`_person_household`). |
 
 `gateway/households.py` (`agent_household`, `Where`) works these out; `households_api.where_for(app, user)` loads
@@ -91,12 +95,15 @@ member of a household can be made its admin; moving them out of the household (o
 | `setup_wipe` | logos | Wipe this Logos's setup and run it again. | `POST /api/setup/wipe` | `http_api.py` |
 | `people` | logos | Invite, set up, remove and restore people; see invitations, sign-in emails and the people audit log. | `POST /api/v2/people`<br>`GET /api/v2/people/audit`<br>`POST /api/v2/people/{username}/invite`<br>`DELETE /api/v2/people/{username}/invite`<br>`POST /api/v2/people/{username}/setup`<br>`POST /api/v2/people/{username}/remove`<br>`POST /api/v2/people/{username}/restore`<br>`POST /users` | `http_api.py`, `people_api.py` |
 | `households` | logos | Create, change and delete households, move people between them, set up a household agent, and make a member their household's admin. | `GET /api/v2/households`<br>`POST /api/v2/households`<br>`PUT /api/v2/households/people/{username}`<br>`PUT /api/v2/households/{hid}/admins/{username}`<br>`POST /api/v2/households/{hid}/agent`<br>`PATCH /api/v2/households/{hid}`<br>`DELETE /api/v2/households/{hid}` | `households_api.py` |
+| `roles` | logos | Make someone a Logos admin (they manage Logos) or an ordinary member; never the last Logos admin an ordinary member. | `PUT /api/v2/people/{username}/role` | `people_api.py` |
+| `password_reset` | logos | Make a one-time link for someone to choose a new password: their old one stops working, they are signed out everywhere, and they are told who did it. | `POST /api/v2/people/{username}/password-reset` | `people_api.py` |
 | `metrics` | logos | Switch the Prometheus /metrics page on or off and make its token. | `GET /api/v2/metrics`<br>`PUT /api/v2/metrics` | `metrics.py` |
 | `models` | logos | Reload or unload models on the model server, set its hardware, and see every agent's model spend and the power cost. | `POST /api/v2/models/local/{action}`<br>`GET /api/v2/models/local-cost`<br>`PUT /api/v2/models/local-cost` | `dashboard_api.py`, `local_cost.py` |
 | `outlook_app` | logos | Register the Outlook app that everyone's Outlook mailbox connects through. | `PUT /api/v2/mail/outlook-app` | `mail_connect.py` |
 | `widgets_admin` | logos | Set up Home widgets, and see the servers, Proxmox, backups, network and camera widgets and their problems. | `POST /api/v2/widgets/{kind}/test`<br>`PUT /api/v2/widgets/{kind}`<br>`DELETE /api/v2/widgets/{kind}`<br>`GET /api/v2/widgets/cameras/snapshot/{camera}` | `dashboard_api.py`, `widgets.py` |
 | `whats_new_details` | logos | See the technical changes in What's new, not only the household ones. | – | `whats_new.py` |
 | `voice_timings` | logos | See how long each step of a voice command took. | `GET /api/v2/voice/timings` | `voice_timing.py` |
+| `household_admins` | household | Make a person of the household its household admin, or no longer, from their page in People. | `PUT /api/v2/people/{username}/household-admin` | `people_api.py` |
 | `homelab_approve` | logos | Answer the household agents' homelab requests (as one of their approvers) and see the week's answers. Whoever manages Logos only (4 Dec), as the approvers asked are Logos admins: a household admin never answers one. | – | `homelab_gate.py` |
 | `permissions_edit` | household | Change what each agent of the household may do in Settings › Permissions. | `PUT /api/v2/permissions`, `POST /api/v2/permissions/restart`, `POST /api/v2/permissions/discard` | `permissions.py` |
 | `speaker_button` | household | Change what the house speaker's button does (the speaker's own household). | `PUT /api/v2/speaker/button` | `speaker_button.py` |

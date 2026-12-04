@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="referrer" content="no-referrer"/>
+  <title>Logos: choose a new password</title>
+  <meta name="theme-color" content="#0d0d12">
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+  <style>
+    /* 4 Dec: the page a person opens from a password-reset link (gateway/people_api.py). As the invitation page
+       (invite.html): the secret is in the address's #fragment, which browsers never send to a server; this page reads
+       it, drops it from the address bar, and sends it in a JSON body. */
+    :root { --bg: #0d0d12; --card: #16161f; --line: #2a2a38; --text: #ececf1; --dim: #9a9aad; --accent: #7c83ff;
+            --bad: #ff7b7b; color-scheme: dark; }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #f4f4f7; --card: #ffffff; --line: #dcdce4; --text: #16161f; --dim: #5d5d70; --accent: #4f56e0;
+              --bad: #c62828; color-scheme: light; }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+           background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
+    .mark { width: 40px; height: 40px; display: block; margin-bottom: 16px; }
+    h1 { font-size: 1.4rem; margin: 0 0 6px; }
+    p { margin: 0 0 14px; color: var(--dim); }
+    label { display: block; font-size: .9rem; margin: 14px 0 6px; }
+    input[type=password], input[type=text] { width: 100%; padding: 12px 14px; font: inherit; color: var(--text); background: var(--bg);
+           border: 1px solid var(--line); border-radius: 10px; }
+    input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .show { display: flex; gap: 8px; align-items: center; font-size: .9rem; color: var(--dim); margin-top: 10px; }
+    button { width: 100%; margin-top: 20px; padding: 13px; font: inherit; font-weight: 600; color: #fff; background: var(--accent);
+             border: 0; border-radius: 10px; cursor: pointer; }
+    button[disabled] { opacity: .6; cursor: default; }
+    .error { color: var(--bad); margin-top: 12px; min-height: 1.5em; }
+    .also { font-size: .9rem; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+    .also li { margin: 4px 0; }
+    a.go { display: block; text-align: center; margin-top: 20px; padding: 13px; border-radius: 10px; background: var(--accent);
+           color: #fff; font-weight: 600; text-decoration: none; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <img class="mark" src="/static/logo.svg" alt="">
+  <section id="loading"><p>Opening your link…</p></section>
+
+  <section id="gone" hidden>
+    <h1>This link cannot be used</h1>
+    <p id="gone-why">It was used already, it expired, or a newer one was made. Ask whoever manages Logos for a new one.</p>
+    <a class="go" href="/login">Sign in instead</a>
+  </section>
+
+  <form id="choose" hidden autocomplete="on">
+    <h1 id="hello">Choose a new password</h1>
+    <p id="by"></p>
+    <input type="text" id="username" name="username" autocomplete="username" hidden readonly>
+    <label for="pw">New password</label>
+    <input type="password" id="pw" autocomplete="new-password" required>
+    <label for="pw2">Type it again</label>
+    <input type="password" id="pw2" autocomplete="new-password" required>
+    <label class="show"><input type="checkbox" id="show"> Show the password</label>
+    <div class="also" id="also"></div>
+    <button type="submit" id="go">Set my password</button>
+    <div class="error" id="error" role="alert"></div>
+  </form>
+
+  <section id="done" hidden>
+    <h1>Your new password is set</h1>
+    <p>You are signed in on this device. Everywhere else, sign in again with the new password.</p>
+    <a class="go" href="/">Open Logos</a>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const token = decodeURIComponent((location.hash || '').slice(1));
+  history.replaceState(null, '', location.pathname);       // the secret leaves the address bar straight away
+  const show = (id) => { for (const s of ['loading', 'gone', 'choose', 'done']) $(s).hidden = s !== id; };
+  const post = (path, body) => fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), referrerPolicy: 'no-referrer' });
+  let min = 10;
+  const text = (el, t) => { el.textContent = t; return el; };
+  async function open() {
+    if (!token) return show('gone');
+    let r;
+    try { r = await post('/auth/reset/check', { token }); } catch (e) { $('gone-why').textContent = 'Logos did not answer. Check you are connected, then open the link again.'; return show('gone'); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); if (d.message) $('gone-why').textContent = d.message; return show('gone'); }
+    const d = await r.json();
+    min = d.min_password || min;
+    text($('hello'), `${d.display_name}, choose a new password`);
+    text($('by'), `${d.reset_by ? d.reset_by + ' reset your password. ' : ''}You sign in as “${d.username}”.`);
+    $('username').value = d.username;
+    const list = document.createElement('ul');
+    const item = (t) => { const li = document.createElement('li'); li.textContent = t; list.append(li); };
+    item(`At least ${min} characters. Keep it in your password manager.`);
+    item('This is your Logos sign-in. Your chat and calendar passwords stay as they were.');
+    const until = new Date(d.expires_at * 1000).toLocaleString([], { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    item(`This link works once, until ${until}.`);
+    $('also').replaceChildren(list);
+    show('choose');
+    $('pw').focus();
+  }
+  $('show').addEventListener('change', (e) => { for (const id of ['pw', 'pw2']) $(id).type = e.target.checked ? 'text' : 'password'; });
+  $('choose').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = $('pw').value, err = $('error');
+    if (pw.length < min) return text(err, `Choose a password of at least ${min} characters.`);
+    if (pw !== $('pw2').value) return text(err, 'The two passwords are not the same.');
+    err.textContent = '';
+    $('go').disabled = true; $('go').textContent = 'Setting it…';
+    let r;
+    try { r = await post('/auth/reset/accept', { token, password: pw }); } catch (e2) {
+      $('go').disabled = false; $('go').textContent = 'Set my password';
+      return text(err, 'Logos did not answer. Try again.');
+    }
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 410) { if (d.message) $('gone-why').textContent = d.message; return show('gone'); }
+    if (!r.ok) { $('go').disabled = false; $('go').textContent = 'Set my password'; return text(err, d.message || 'That did not work. Try again.'); }
+    $('pw').value = ''; $('pw2').value = '';
+    show('done');
+  });
+  open();
+})();
+</script>
+</body>
+</html>

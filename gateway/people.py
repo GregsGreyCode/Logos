@@ -57,7 +57,8 @@ SANDBOX_UID = "10000:10000"
 #: Actions shown in the People screen's list of admin actions.
 AUDIT_ACTIONS = ("person_invited", "invite_renewed", "invite_cancelled", "invite_accepted", "person_setup",
                  "person_removed", "person_restored", "person_deleted", "create_user", "update_user",
-                 "admin_set_password", "setup_wipe")
+                 "admin_set_password", "setup_wipe", "person_role_set", "household_admin_set", "household_admin_unset",
+                 "password_reset_link", "password_reset_done")
 
 STEP_LABELS = {
     "account": "Account",

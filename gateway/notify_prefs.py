@@ -79,6 +79,13 @@ GROUPS: List[Dict[str, Any]] = [
              "what to what), its instructions, model or names (what kind of change, not the words), or stopped or "
              "started it.",
      "levels": (ALERT, QUIET), "locked": "It is about your own agent: you should always know."},
+    # 4 Dec: someone else reset your password, or changed your role (Logos admin, household admin), from People
+    # (gateway/account_notices.py). About your own sign-in: Quiet at most, never Off.
+    {"id": "account", "name": "Changes to your account",
+     "short": "Your password was reset, or your role changed.",
+     "text": "Someone else reset your password, made you a Logos admin or an ordinary member, or made you your "
+             "household's admin or no longer. It says who, and nothing else.",
+     "levels": (ALERT, QUIET), "locked": "It is about your own sign-in: you should always know."},
     {"id": "voice", "name": "Your voice print",
      "text": "The speaker starts recognising your voice, or goes back to learning it.", "levels": PUSHED},
     {"id": "calendar_alerts", "name": "Event alerts and reminders",
@@ -133,7 +140,7 @@ FEED_KIND = {
     "network": "network", "network_done": "network",
     "speaker_claim": "speaker",
     "voiceprint": "voice",
-    "permissions": "permissions",
+    "permissions": "permissions", "account": "account",
     "agent_down": "agent_problems", "ai": "agent_problems", "sync": "agent_problems",
     "widget": "homelab",
     "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",

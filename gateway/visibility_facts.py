@@ -300,16 +300,41 @@ ROWS: List[Dict[str, Any]] = [
         "agents": _NAME_ONLY, "home": _NAME_ONLY, "hh_admin": _PEOPLE_PAGE, "logos": _PEOPLE_PAGE}},
     {"id": "signin", "title": "Sign-in and household", "cells": {
         "household": _SIGNIN_NOT, "agents": _NO_PAGES, "home": _NO_PAGES,
-        "hh_admin": cell(NO, "Only whoever manages Logos sees your sign-in email and invites, removes or moves people. Nobody "
-                             "can set your password or sign in as you.",
-                         "auth/rbac.py ADMIN: people and households are Logos's scope; auth/handlers.py:389 "
-                         "handle_users_patch is not registered (http_api.py:636-642: only /users/me and POST /users)"),
+        "hh_admin": cell(NO, "Only whoever manages Logos sees your sign-in email and invites, removes or moves people, and "
+                             "only they can reset your password. Nobody sets your password or signs in as you.",
+                         "auth/rbac.py ADMIN: people, households and password_reset are Logos's scope; auth/handlers.py "
+                         "handle_users_patch is not registered (http_api.py: only /users/me and POST /users)"),
         "logos": cell("sign-in email", "Your sign-in email; they invite, remove and move people. Removing someone stops their "
                                        "agent and keeps a copy of it for 30 days, then deletes it. No page sets your password "
                                        "or signs in as you.",
-                      "people_api.py:515-522 (invite, set up, remove, restore), 373-376 (your sign-in email); "
-                      "households_api.py:312-319 (who is in which household); auth/handlers.py:389 handle_users_patch is "
-                      "not registered (http_api.py:636-642)", "people")}},
+                      "people_api.py register (invite, set up, remove, restore: `people`), handle_person (your sign-in "
+                      "email); households_api.py handle_move (who is in which household); auth/handlers.py "
+                      "handle_users_patch is not registered (http_api.py)", "people")}},
+    # 4 Dec: People › a person: their role, and a password reset (gateway/people_api.py, docs/people.md).
+    {"id": "role", "title": "Your role", "cells": {
+        "household": cell(NO, "The others in your household cannot change your role.",
+                          "auth/rbac.py ADMIN roles (logos), household_admins (household admins only)"),
+        "agents": _NO_PAGES, "home": _NO_PAGES,
+        "hh_admin": cell("household admin", "Your household’s admin can make you its household admin too, or no longer. Never a "
+                                            "Logos admin. You are told who did it.",
+                         "people_api.py handle_household_admin (the route checks household_admins for your household, "
+                         "_person_household); account_notices.py tell", "household_admins"),
+        "logos": cell("any role", "Whoever manages Logos can make you a Logos admin or an ordinary member (never the last "
+                                  "one), and your household’s admin. You are told who did it.",
+                      "people_api.py handle_role (the last Logos admin stays one), handle_household_admin; "
+                      "account_notices.py tell", "roles")}},
+    {"id": "password", "title": "Your password", "cells": {
+        "household": cell(NO, "Nobody in your household can see or change your password.",
+                          "auth/password.py (only a hash is kept); auth/rbac.py ADMIN password_reset (logos)"),
+        "agents": _NO_PAGES, "home": _NO_PAGES,
+        "hh_admin": cell(NO, "Your household’s admin cannot reset your password.",
+                         "auth/rbac.py ADMIN password_reset is Logos's scope; people_api.py register"),
+        "logos": cell("reset link", "Whoever manages Logos can reset it: your old password stops working, you are signed out "
+                                    "everywhere and told who did it, and they get a one-time link for you to choose a new one. "
+                                    "They never see your password, but whoever opens that link sets it, so it should reach "
+                                    "you alone.",
+                      "people_api.py handle_password_reset (end_sessions, a password nobody knows, the link's hash only), "
+                      "handle_reset_accept; account_notices.py tell", "password_reset")}},
     {"id": "presence", "title": "Whether you’re home", "cells": {
         "household": _PRESENCE, "agents": _PRESENCE_HINT, "home": _PRESENCE_HINT, "hh_admin": _PRESENCE, "logos": _PRESENCE}},
 ]
