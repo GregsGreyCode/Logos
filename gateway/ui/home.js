@@ -322,17 +322,42 @@ export async function homeView(root, rest, state) {
     h('div', { class: 'home-sec-head' }, h('h2', { class: 'label' }, 'Lights'),
       h('button', { type: 'button', class: 'linkish', onclick: () => switchLights(['everything'], false) }, 'All off')), lightsBox, lightsNote);
   // `colour`: {rgb: [r, g, b]} or {kelvin} (the colour sheet below). Answers the problem in words, or ''.
-  async function switchLights(targets, value, brightness, colour) {
-    lightsNote.textContent = '';
-    for (const b of lightsSec.querySelectorAll('button')) b.disabled = true;
-    lightsSec.classList.add('busy');
+  // Nothing waits for the house (Greg, 4 Dec: the widget went grey after each change and a new brightness could not be
+  // chosen until the lights answered). Each room keeps one request going; anything asked meanwhile replaces what is
+  // waiting (the latest wins) and is sent when it answers. The pills are drawn again from the answer only when nothing
+  // is waiting and no finger is on a pill, so a slide is never undone under it.
+  const lightJobs = new Map();
+  let lightsHeld = 0;                                         // pills under a finger
+  let lightsLast = null;                                      // an answer that came while one was
+  async function sendLights({ targets, value, brightness, colour }) {
     const r = await api('/api/v2/home/lights', { method: 'POST', body: { targets, on: value, ...(brightness ? { brightness } : {}), ...(colour || {}) } }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
-    lightsSec.classList.remove('busy');
-    const problem = !r || !r.ok ? (d.message || 'The lights did not answer just now.') : '';
-    lightsNote.textContent = problem;
-    drawLights(d.rooms ? d : await getJSON('/api/v2/home/lights').catch(() => ({})));
-    return problem;
+    return { problem: !r || !r.ok ? (d.message || 'The lights did not answer just now.') : '', d };
+  }
+  function switchLights(targets, value, brightness, colour) {
+    lightsNote.textContent = '';
+    const key = targets.join('|');
+    const job = { targets, value, brightness, colour };
+    const q = lightJobs.get(key);
+    if (q) { q.next = job; return q.done; }
+    const run = { next: null };
+    lightJobs.set(key, run);
+    run.done = (async () => {
+      let out = { problem: '', d: {} }, j = job;
+      while (j) { run.next = null; out = await sendLights(j); j = run.next; }
+      lightJobs.delete(key);
+      if (out.problem) lightsNote.textContent = out.problem;
+      if (!lightJobs.size) {
+        const d = out.d.rooms ? out.d : await getJSON('/api/v2/home/lights').catch(() => ({}));
+        if (lightsHeld) lightsLast = d; else drawLights(d);
+      }
+      return out.problem;
+    })();
+    return run.done;
+  }
+  function lightsLetGo() {                                    // a finger left a pill: draw what came meanwhile
+    lightsHeld = Math.max(0, lightsHeld - 1);
+    if (!lightsHeld && lightsLast && !lightJobs.size) { const d = lightsLast; lightsLast = null; drawLights(d); }
   }
 
   // Colour (4 Dec): a room whose lights can take a colour or a warm-to-cool white has a small round button on its pill,
@@ -421,12 +446,13 @@ export async function homeView(root, rest, state) {
       tile.addEventListener('pointerdown', (e) => {
         if (e.button > 0) return;
         g = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false, pct: level, rect: tile.getBoundingClientRect() };
+        lightsHeld += 1; g.held = true;
       });
       tile.addEventListener('pointermove', (e) => {
         if (!g || e.pointerId !== g.id) return;
         const dx = e.clientX - g.x, dy = e.clientY - g.y;
         if (!g.sliding) {
-          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { g = null; return; }      // a scroll
+          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { g = null; lightsLetGo(); return; }      // a scroll
           if (Math.abs(dx) < 8) return;
           g.sliding = true; tile.classList.add('sliding');
           try { tile.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
@@ -437,14 +463,17 @@ export async function homeView(root, rest, state) {
       const end = (e) => {
         if (!g || e.pointerId !== g.id) return;
         const was = g; g = null; tile.classList.remove('sliding');
-        if (!was.sliding) { switchLights([r.room], !r.on); return; }                     // a tap
-        if (was.pct === 0) switchLights([r.room], false);
+        // A tap switches it as it shows now (a slide moments ago may not be drawn back from the house yet).
+        const lit = Number(tile.getAttribute('aria-valuenow')) > 0;
+        if (!was.sliding) { show(lit ? 0 : (r.brightness || 100)); switchLights([r.room], !lit); }
+        else if (was.pct === 0) switchLights([r.room], false);
         else switchLights([r.room], true, Math.max(1, was.pct));
+        lightsLetGo();
       };
       tile.addEventListener('pointerup', end);
-      tile.addEventListener('pointercancel', () => { g = null; tile.classList.remove('sliding'); show(level); });
+      tile.addEventListener('pointercancel', () => { if (g) lightsLetGo(); g = null; tile.classList.remove('sliding'); show(level); });
       tile.addEventListener('keydown', (e) => {                                            // keyboard: arrows, Enter
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchLights([r.room], !r.on); return; }
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const lit = Number(tile.getAttribute('aria-valuenow')) > 0; show(lit ? 0 : (r.brightness || 100)); switchLights([r.room], !lit); return; }
         const step = { ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10 }[e.key];
         if (!step) return;
         e.preventDefault();

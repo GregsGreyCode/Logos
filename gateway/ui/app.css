@@ -1938,7 +1938,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .home-light.sliding .home-light-fill { transition: none; }
 .home-light.lit { border-color: color-mix(in srgb, #ffd166 55%, var(--line)); }
 .home-light:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.home-lights-sec.busy .home-light { opacity: .7; pointer-events: none; }
 [data-anim="off"] .home-light-fill { transition: none; }
 .home-light-name { font-weight: 600; }
 /* Colour (4 Dec): a round button over the pill's right end (a sibling, so a tap on it never switches the room), filled
@@ -1951,7 +1950,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .home-light-colour.colour { background: conic-gradient(#ff4d4d, #ffb000, #3ddc6a, #20c7b4, #3b6bff, #a04dff, #ff4da6, #ff4d4d); }
 .home-light-colour.white { background: linear-gradient(135deg, #ffa957, #fff4e6 55%, #eef2ff); }
 .home-light-colour:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.home-lights-sec.busy .home-light-colour { opacity: .7; pointer-events: none; }
 .home-lights.compact .home-light.has-colour { padding-right: 40px; }
 /* Compact pills are narrow: with colour buttons, each a little wider, so a room's name still fits beside its button. */
 .home-lights.compact:has(.home-light-cell) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

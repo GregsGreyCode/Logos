@@ -30,6 +30,26 @@ ok(posts.length === before + 1 && posts.at(-1) === '{"targets":["Hallway"],"on":
 const n = posts.length;
 await drag('Living Room', 0.5, 0.52, 10, 160);
 ok(posts.length === n, 'an up-and-down drag is a scroll, not a change');
+// Greg, 4 Dec: after a change the widget went grey until the lights answered, and no new brightness could be chosen.
+// With a slow house: a second slide while the first is on its way works at once, and only the latest is sent after it.
+await page.route('**/api/v2/home/lights', async (route) => {
+  if (route.request().method() !== 'POST') return route.continue();
+  await new Promise((res) => setTimeout(res, 1500)); return route.continue();
+});
+const k = posts.length;
+await drag('Bedroom', 0.2, 0.4);
+await drag('Bedroom', 0.2, 0.9);
+const wide = await fillOf('Bedroom');
+ok(parseInt(wide, 10) >= 85, `a second slide while the first is on its way moves the pill (${wide})`);
+ok(await page.locator('.home-light', { hasText: 'Bedroom' }).evaluate((el) => getComputedStyle(el).opacity === '1' && getComputedStyle(el).pointerEvents !== 'none'),
+  'and nothing goes grey or stops taking a finger');
+await drag('Bedroom', 0.2, 0.7);                              // while one is out: waits, and replaces any older one waiting
+ok(parseInt(await fillOf('Bedroom'), 10) >= 65, 'the pill shows the latest slide while the house is still answering');
+await page.waitForTimeout(4500);
+const sent = posts.slice(k).map((x) => JSON.parse(x).brightness);
+ok(sent.length >= 2 && sent.length <= 3 && sent[0] <= 45 && sent.at(-1) >= 65 && sent.at(-1) <= 75,
+  `sent in order, the latest last, never more than one waiting (${JSON.stringify(sent)})`);
+await page.unroute('**/api/v2/home/lights');
 await page.locator('.home-lights-sec').screenshot({ path: process.argv[2] + '/pill.png' });
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();
