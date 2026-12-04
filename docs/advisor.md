@@ -75,3 +75,8 @@ dashboard.
 - **Names the filter knows** come from `~/.config/logos/home-names.txt` and each brain's `people/`
   pages. A name that is only in a calendar or an email (a friend, a relative) is not on it until it
   is added there; the preview is the backstop.
+
+**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn an agent's "Ask Claude" off there
+(Model & compute; docs/permissions.md). Logos writes `permissions.json` beside the advisor's config and the
+advisor reads it at each call: it refuses new questions and requests for more budget from that agent, with no
+restart. Answers already approved can still be fetched, and the person's own Advisor screen is untouched.

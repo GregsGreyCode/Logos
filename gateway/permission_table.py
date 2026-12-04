@@ -20,7 +20,8 @@ reads :func:`speaker_levels` when it writes the wake words. The web reader's con
 (gateway/web_host.py); the agents' timer tool asks :func:`timers_off` at each call (gateway/timers_api.py). The noticeboard's
 config takes :func:`board_off` (gateway/noticeboard_host.py). The skills library asks :func:`level_of` at each
 search and take (gateway/skills_library.py), and the homelab gate at each call (gateway/homelab_gate.py). The
-alerts service is given :func:`alerts_off` in a file beside its config (gateway/alerts_host.py), read at each call.
+alerts service is given :func:`alerts_off` in a file beside its config (gateway/alerts_host.py), read at each call; the advisor
+:func:`advisor_off` the same way (gateway/advisor_host.py).
 """
 from __future__ import annotations
 
@@ -185,6 +186,12 @@ def alerts_off(env: Mapping[str, str]) -> List[str]:
     """The agents whose "Homelab alerts" is at No access (gateway/alerts_host.py writes them beside the alerts
     service's config; that service then refuses their two tools)."""
     return sorted(name for name, cells in overrides(env).items() if cells.get("network.alerts") == "none")
+
+
+def advisor_off(env: Mapping[str, str]) -> List[str]:
+    """The agents whose "Ask Claude" is at No access (gateway/advisor_host.py writes them beside the advisor's
+    config; the advisor then refuses their new questions)."""
+    return sorted(name for name, cells in overrides(env).items() if cells.get("model.advisor") == "none")
 
 
 def timers_off(env: Mapping[str, str], agent: str) -> bool:

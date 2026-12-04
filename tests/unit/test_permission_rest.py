@@ -13,7 +13,10 @@ Skills: searching and taking from the household's library on or off, asked by Lo
 (gateway/skills_library.handle_agent). Its own skills and sharing are not editable, and say why.
 
 Home network (the household agent only): the homelab menu (No access, or Read: no requests for a change), asked by
-Logos's gate at each call; the homelab's alerts, refused by the alerts service from a file it reads at each call."""
+Logos's gate at each call; the homelab's alerts, refused by the alerts service from a file it reads at each call.
+
+Model: "Ask Claude" on or off, refused by the advisor from a file it reads at each call. The local model (the agent's
+brain) and a paid model as its brain (never) are not editable."""
 import asyncio
 import json
 import types
@@ -24,6 +27,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import dashboard_api as d
 from gateway import permission_table as pt, permissions as p
+from gateway import advisor_host as adh, advisor_service as ads
 from gateway import alerts_host as ah, alerts_service as als, homelab_gate as hg
 from gateway import noticeboard as nb, noticeboard_host as nh
 from gateway import skills_library as sl
@@ -203,6 +207,8 @@ def test_only_the_services_that_hold_a_changed_cell_are_applied(monkeypatch):
     assert p.apply_services(object(), {"agents.requests"}) == "applied" and done == ["board"]
     done.clear()
     assert p.apply_services(object(), {"network.alerts", "network.homelab"}) == "applied" and done == ["alerts"]
+    done.clear()
+    assert p.apply_services(object(), {"model.advisor"}) == "applied" and done == ["advisor"]
     done.clear()
     assert p.apply_services(object(), {"lights.quick"}) == "applied" and done == []          # asked at each command
     assert p.apply_services(object(), {"speaker.say"}) == "applied" and done == ["speaker"]
@@ -485,7 +491,9 @@ class FakeRt:
 
     def run(self, argv, check=True, input=None):
         self.calls.append((argv, input))
-        return (ah.CONTAINER if self.is_running else "") if argv[:2] == ["docker", "ps"] else ""
+        if argv[:2] == ["docker", "ps"]:                     # whichever service is asked about
+            return next(a for a in argv if a.startswith("name=^"))[6:-1] if self.is_running else ""
+        return ""
 
 
 def test_the_alerts_config_never_changes_and_the_file_is_written_only_when_needed(env):
@@ -531,3 +539,64 @@ def test_network_cells_and_put(put, env):
     assert put({"agent": "household", "cell": "network.network", "level": "read"})[0] == 400
     assert put({"agent": "household", "cell": "network.alerts", "level": "none"}, role="user")[0] == 403
     assert p.service_of("network.homelab") == "" and p.service_of("network.alerts") == "alerts"
+
+
+# ── Model ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_advisor_refuses_new_questions_from_a_file_read_at_each_call(tmp_path):
+    off = tmp_path / "permissions.json"
+    asked = []
+    svc = ads.Service(ads.Ledger(str(tmp_path / "advisor.db")), {"alex": {"token": "ta", "person": "alex"}},
+                      ads.Filter([], []), "dash", ask=lambda *a, **k: asked.append(a) or {}, log=lambda m: None,
+                      sleep=lambda s: None, wait_seconds=0, off_file=str(off))
+    rpc = lambda method, **params: ads.handle_rpc(svc, "alex", {"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+    names = lambda: [t["name"] for t in rpc("tools/list")["result"]["tools"]]
+    assert names() == ads.TOOL_NAMES                                                       # no file: as before
+    off.write_text(json.dumps({"off": ["alex"]}))                                          # no restart: the next call
+    assert names() == ["advisor_answer", "advisor_budget"]
+    for tool, args in (("ask_advisor", {"question": "How do I descale a kettle?", "kind": "quick"}),
+                       ("request_more_budget", {"reason": "a long report"})):
+        out = rpc("tools/call", name=tool, arguments=args)["result"]
+        assert out["isError"] and "Settings › Permissions" in out["content"][0]["text"] and "Nothing was prepared" in out["content"][0]["text"]
+    assert svc.pending("alex") == [] and svc.budget_requests("alex") == [] and asked == []  # nothing prepared, nothing sent
+    assert rpc("tools/call", name="advisor_budget")["result"]["isError"] is False          # the figures can still be read
+    off.write_text(json.dumps({"off": []}))
+    assert names() == ads.TOOL_NAMES
+    out = rpc("tools/call", name="ask_advisor", arguments={"question": "How do I descale a kettle?", "kind": "quick"})["result"]
+    assert "Settings › Permissions" not in out["content"][0]["text"] and len(svc.pending("alex")) == 1
+    off.write_text("{not json")
+    assert svc.turned_off("alex") is False
+
+
+def test_the_advisor_file_is_written_only_when_needed(env):
+    pt.save(env, "household", {"agents": {"alex": {"model.advisor": "none"}, "robin": {"model.advisor": "none"}}})
+    assert adh.table_advisor_off(env) == ["alex", "robin"] and adh.table_advisor_off(None) == []
+    rt = FakeRt(env)
+    assert adh.AdvisorHost(rt).write_permissions() is True
+    wrote = [(a, i) for a, i in rt.calls if i]
+    assert len(wrote) == 1 and json.loads(wrote[0][1]) == {"off": ["alex"]}                 # robin has no advisor
+    pt.save(env, "household", {"agents": {}})
+    rt = FakeRt(env)
+    assert adh.AdvisorHost(rt).write_permissions() is False and not [c for c in rt.calls if c[1]]
+    assert adh.AdvisorHost(rt).write_permissions(force=True) is True and json.loads(rt.calls[-1][1]) == {"off": []}
+    assert "applies when it starts" in p.apply_advisor(FakeRt(env, running=False)) and p.apply_advisor(FakeRt(env)) == "applied"
+
+
+def test_model_cells_and_put(put, env):
+    g = grid(env)
+    assert ed(g, "model.advisor", "alex")["options"] == ["none", "suggest"] and "nothing restarts" in ed(g, "model.advisor", "alex")["applies"]
+    assert "options" not in ed(g, "model.advisor", "robin") and ed(g, "model.advisor", "robin")["reason"]      # no advisor
+    assert g["model.advisor"]["household"]["locked"] and "options" not in ed(g, "model.advisor", "household")
+    assert "options" not in ed(g, "model.local", "alex") and "brain" in ed(g, "model.local", "alex")["reason"]
+    assert g["model.paid"]["alex"]["locked"] and "options" not in ed(g, "model.paid", "alex")
+    c = grid(env, {"alex": {"model.advisor": "none"}})["model.advisor"]["alex"]
+    assert c["level"] == "none" and c["strength"] == "checked" and c["note"] == "turned off here"
+    s, out = put({"agent": "alex", "cell": "model.advisor", "level": "none"})
+    assert s == 200 and pt.load(env, "household")["agents"] == {"alex": {"model.advisor": "none"}}
+    s, out = put({"changes": [{"agent": e["agent"], "cell": e["cell"], "level": e["from"]} for e in out["done"]]})
+    assert s == 200 and pt.load(env, "household")["agents"] == {}
+    assert put({"agent": "alex", "cell": "model.advisor", "level": "tell"})[0] == 400          # never without its person's yes
+    assert put({"agent": "household", "cell": "model.advisor", "level": "suggest"})[0] == 400
+    assert put({"agent": "alex", "cell": "model.paid", "level": "act"})[0] == 400              # the brain stays local
+    assert put({"agent": "alex", "cell": "model.local", "level": "none"})[0] == 400
+    assert put({"agent": "alex", "cell": "model.advisor", "level": "none"}, role="user")[0] == 403

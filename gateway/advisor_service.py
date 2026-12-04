@@ -178,14 +178,28 @@ class Service:
     def __init__(self, ledger: Ledger, agents: Dict[str, dict], check: Filter, dashboard_token: str,
                  ask: Optional[Callable[[str, str, bool], dict]] = None, log: Callable[[str], None] = print,
                  sleep: Callable[[float], None] = time.sleep, wait_seconds: float = WAIT_SECONDS,
-                 admin: str = "", matrix: Optional["Matrix"] = None):
+                 admin: str = "", matrix: Optional["Matrix"] = None, off_file: Optional[str] = None):
         self.ledger, self.agents, self.filter, self.dashboard_token = ledger, agents, check, dashboard_token
+        # A small file beside the config, written by the host (gateway/advisor_host.py) from the permissions table:
+        # {"off": [agents]}. Read at each call, so a change needs no restart (questions waiting for an answer are not
+        # disturbed). No file, or one that cannot be read: nothing is turned off.
+        self.off_file = off_file
         self.ask_claude, self.log, self.sleep, self.wait_seconds = ask, log, sleep, wait_seconds
         self.admin, self.matrix = admin, matrix
         self.changed = threading.Condition()
         self.posting = threading.Lock()
         self.deciding = threading.Lock()       # one approval at a time, so each sees what the others hold
         self._recover()
+
+    def turned_off(self, agent: str) -> bool:
+        """"Ask Claude" turned off for this agent in Settings › Permissions."""
+        if not self.off_file:
+            return False
+        try:
+            with open(self.off_file) as f:
+                return agent in (json.load(f).get("off") or [])
+        except (OSError, ValueError, AttributeError, TypeError):
+            return False
 
     def _recover(self) -> None:
         """A request left 'sending' by a restart may already have been billed, and its answer is lost:
@@ -639,6 +653,11 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}},
 ]
 TOOL_NAMES = [t["name"] for t in TOOLS]
+# Settings › Permissions (4 Dec): "Ask Claude" at No access. The two tools that start something new are refused; the
+# answer to a question its person already approved, and the budget's figures, can still be read.
+OFF_TOOLS = ("ask_advisor", "request_more_budget")
+ADVISOR_OFF = ("asking Claude is turned off for you in Settings › Permissions (Model & compute, Ask Claude). Whoever "
+               "manages Logos can turn it back on there. Nothing was prepared or sent. Say so, and do not try again.")
 
 
 def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -652,7 +671,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": TOOLS}
+        result = {"tools": [t for t in TOOLS if t["name"] not in OFF_TOOLS] if svc.turned_off(agent) else TOOLS}
     elif method == "tools/call":
         params = req.get("params") or {}
         args, name = params.get("arguments") or {}, params.get("name")
@@ -662,6 +681,10 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                  "request_more_budget": lambda: svc.request_more_budget(svc.agents[agent]["person"], args.get("reason"))}
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
+        if name in OFF_TOOLS and svc.turned_off(agent):
+            svc.log(f"{agent} {name} refused: turned off in Permissions")
+            return {"jsonrpc": "2.0", "id": rid,
+                    "result": {"content": [{"type": "text", "text": f"Not done: {ADVISOR_OFF}"}], "isError": True}}
         try:
             payload = calls[name]()
             result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
@@ -773,7 +796,8 @@ def main() -> None:
     matrix = Matrix(mx["url"], mx["token"], mx["user_id"], mx.get("rooms") or {}) if mx.get("token") else None
     svc = Service(ledger, config["agents"], Filter(config.get("names") or [], config.get("capital_only") or []),
                   config["dashboard_token"], ask=claude_asker(key) if key else None,
-                  log=lambda m: print(m, flush=True), admin=config.get("admin") or "", matrix=matrix)
+                  log=lambda m: print(m, flush=True), admin=config.get("admin") or "", matrix=matrix,
+                  off_file=os.environ.get("ADVISOR_OFF_FILE", "/data/permissions.json"))
     if matrix is not None:
         threading.Thread(target=matrix.sync_forever, args=(svc,), daemon=True).start()
         threading.Thread(target=post_forever, args=(svc,), daemon=True).start()

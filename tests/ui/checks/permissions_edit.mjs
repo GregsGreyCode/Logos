@@ -44,15 +44,15 @@ await reset();
   const { ctx, page, errs } = await open(false);
   await goto(page);
   ok(/You can lower the cells marked “can change”; the others are fixed/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
-  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="model"] .perm-can-tag').count() === 0,
+  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="devices"] .perm-can-tag').count() === 0,
     'desktop: the Calendar header says "can change", the others do not');
   await openArea(page, 'calendar');
-  await openArea(page, 'model');
+  await openArea(page, 'devices');
   const cell = (a, ab) => page.locator(`.perm-cell[data-agent="${a}"][data-ability="${ab}"]`);
   ok(await cell('greg', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-can')) && await cell('greg', 'calendar.own_write').locator('.perm-can-mark').count() === 1,
     'desktop: an editable cell is marked');
   ok(/can be changed/.test(await cell('greg', 'calendar.own_write').getAttribute('aria-label')), 'desktop: and says so to a screen reader');
-  ok(!(await cell('greg', 'model.paid').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('greg', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
+  ok(!(await cell('greg', 'devices.never').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('greg', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
     'desktop: cells of other areas, and the fixed ones, are not');
   await cell('greg', 'calendar.people_write').click();
   await page.waitForTimeout(250);
@@ -314,6 +314,11 @@ await reset();
   await lower('network', 'network.alerts', 'household', ['none', 'read'], /nothing restarts, so no alert from the homelab is missed/, /admins still get every alert/, { back: 'read' });
   await fixed('network', 'network.homelab', 'greg', /Only the household agent/);
   await fixed('network', 'network.network', 'household', /Why it is fixed/);
+  // Model: asking Claude on or off (the advisor, no restart); the local model is its brain, a paid one never.
+  await lower('model', 'model.advisor', 'greg', ['none', 'suggest'], /advisor reads at each call; nothing restarts/, /Advisor screen is untouched/, { back: 'suggest' });
+  await fixed('model', 'model.local', 'greg', /Not changeable here: .*brain/s);
+  await fixed('model', 'model.paid', 'greg', /Why it is fixed/);
+  await fixed('model', 'model.advisor', 'household', /never asks the advisor/);
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

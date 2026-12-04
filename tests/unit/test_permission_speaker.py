@@ -355,10 +355,7 @@ def test_put_refuses_more_than_the_definition_and_anyone_but_the_admin(put, env)
 def test_the_put_writes_the_wake_words_again(env, monkeypatch):
     rt = runtime(env)
     wake_host.write_names(rt, env, create=True)
-    from gateway import alerts_host, calendar_host, house_host, mail_host, noticeboard_host, web_host
-    for mod, cls in ((calendar_host, "CalendarHost"), (mail_host, "MailHost"), (house_host, "HouseHost"),
-                     (web_host, "WebHost"), (noticeboard_host, "NoticeboardHost"), (alerts_host, "AlertsHost")):
-        monkeypatch.setattr(getattr(mod, cls), "running", lambda self: False)
+    monkeypatch.setattr(p, "APPLY", {n: (lambda runtime: "nothing running here") for n in p.APPLY})   # no service runs here
     lower(env, "household", answers="none")
     p.apply_services(rt)
     assert {r["agent"] for r in names(env)} == {"alex", "robin"}

@@ -125,6 +125,8 @@ function levelWords(d, ab, id) {
       suggest: 'Reads from the fixed menu and asks for changes from it; an admin approves each one.' },
     'network.alerts': { none: 'It cannot read the homelab’s alerts or the patcher’s notices. The admins still get every alert on their phones.',
       read: 'Reads the homelab’s alerts and the patcher’s notices; it changes nothing.' },
+    'model.advisor': { none: 'It cannot prepare a question for Claude or ask for more budget. Its person’s Advisor screen is untouched.',
+      suggest: 'Prepares a question for Claude; its person approves each one before it is sent.' },
   };
   if (REST[ab.id]) return REST[ab.id][id] || '';
   if (ab.id.startsWith('speaker.')) {

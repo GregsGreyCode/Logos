@@ -694,6 +694,9 @@ EDITABLE = {
     # Home network (the household agent only): the homelab menu, asked by Logos's gate at each call (Read: no requests
     # for a change), and the homelab's alerts, refused by the alerts service from a file read at each call.
     "network.homelab": ("none", "read", "suggest"), "network.alerts": ("none", "read"),
+    # Model: asking Claude on or off, refused by the advisor from a file read at each call. The local model is the
+    # agent's brain (not a permission), and a paid model as its brain is never allowed.
+    "model.advisor": ("none", "suggest"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -711,6 +714,8 @@ NOT_YET = {
 }
 # Cells that are not editable here and will not be: why, in plain words (shown as "Not changeable here: ...").
 NOT_HERE = {
+    "model.local": "The local model is the agent's brain: without it the agent does not run at all, so there is nothing "
+                   "to lower. Which model it is, is in its definition, and changing that restarts the agent.",
     "skills.own": "Its own skills are files in its own home inside its sandbox, written by the agent software itself: no "
                   "service of Logos stands between the agent and them, so nothing here could hold. Its people see and "
                   "check them in Settings › Skills.",
@@ -733,6 +738,8 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
                                       "change it already asked for still waits for an admin's Approve or Deny.",
                    "network.alerts": "Applies at once: Logos writes a small file the alerts service reads at each "
                                      "call; nothing restarts, so no alert from the homelab is missed.",
+                   "model.advisor": "Applies at once: Logos writes a small file the advisor reads at each call; nothing "
+                                    "restarts. A question already waiting for its person's yes still waits.",
                    "skills.library": "Applies at once: Logos checks it each time the agent searches the library or takes "
                                      "a skill; nothing restarts.",
                    "timers.timers": "Applies at once: Logos checks it each time the agent uses its timer tool; nothing "
@@ -1460,6 +1467,13 @@ def _model_advisor(g: Agent, f: Facts) -> dict:
     if not advisor_host.uses_advisor(g.a):
         return cell("none", "Cannot ask Claude.", where, src,
                     parts=[setting_off(g, "Ask Claude is switched off for it.", "advisor.enabled")])
+    if f.levels_of(g.name).get("model.advisor") == "none":
+        return cell("none", "Cannot prepare a question for Claude or ask for more budget: the advisor refuses both. An "
+                    "answer its person already approved can still be fetched. Turned off in Settings › Permissions.",
+                    "Claude Advisor (gateway/advisor_service.py `turned_off`, the permissions table)", src + "; " + TABLE,
+                    note="turned off here",
+                    parts=[part("The advisor refuses its new questions and its requests for more budget.", "checked",
+                                "Claude Advisor (gateway/advisor_service.py `turned_off`; gateway/advisor_host.py `write_permissions`)")])
     return cell("suggest", "Prepares a question for Claude, screened for private details; its person approves each one on "
                 "the dashboard before it is sent, within a monthly budget.", where, src, note="each question approved",
                 parts=[part("Screened for private details; sent only after its person approves the exact words; "
@@ -1538,9 +1552,9 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents", "skills", "network")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents", "skills", "network", "model")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
-AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents", "skills", "network")
+AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents", "skills", "network", "model")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:
@@ -1762,6 +1776,8 @@ def service_of(cell_id: str) -> str:
         return "mail"
     if cell_id == "network.alerts":
         return "alerts"
+    if cell_id == "model.advisor":
+        return "advisor"
     if cell_id == "lights.quick":
         return ""
     return {"calendar": "calendar", "lights": "house", "lists": "house", "speaker": "speaker", "web": "web",
@@ -1792,9 +1808,20 @@ def apply_alerts(runtime: Any) -> str:
     return "applied"
 
 
+def apply_advisor(runtime: Any) -> str:
+    """Blocking: the agents whose "Ask Claude" is turned off written beside the advisor's config
+    (gateway/advisor_host.AdvisorHost.write_permissions). Nothing restarts; the advisor reads it at each call."""
+    from gateway.advisor_host import AdvisorHost
+    advisor = AdvisorHost(runtime)
+    if not advisor.running():
+        return "no advisor here: it applies when it starts"
+    advisor.write_permissions(force=True)
+    return "applied"
+
+
 # The services' apply functions, by service_of's names.
 APPLY = {"calendar": apply_calendar, "mail": apply_mail, "house": apply_house, "web": apply_web, "board": apply_board,
-         "alerts": apply_alerts}
+         "alerts": apply_alerts, "advisor": apply_advisor}
 
 
 def apply_services(runtime: Any, cells: Optional[Any] = None) -> str:

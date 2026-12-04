@@ -199,7 +199,7 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 4. **Speaker** (done 4 Dec).
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
 6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers (done 4 Dec), agent-to-agent (done 4 Dec),
-   skills (done 4 Dec), home network (done 4 Dec), model.
+   skills (done 4 Dec), home network (done 4 Dec), model (done 4 Dec).
 
 What every area shares:
 
@@ -312,6 +312,21 @@ Only the household agent has anything here; a person's agent never has the homel
   for before it was lowered still waits for an admin's Approve or Deny (their own action). The Home
   screen's widgets are the people's own and were never the agent's.
 - **Applies** at once, nothing restarts.
+
+#### Model (done 4 Dec)
+
+| Cell | Levels offered | Enforced as |
+|---|---|---|
+| Ask Claude | No access, Suggest | By the Claude Advisor. Logos writes the agents turned off to `permissions.json` beside the advisor's config (`AdvisorHost.write_permissions`, from `permission_table.advisor_off`); the advisor reads it at each call (`Service.turned_off`), no longer offers `ask_advisor` or `request_more_budget` and refuses both with words that name Settings › Permissions |
+| Local model | not editable | The local model is the agent's brain: without it the agent does not run, so there is nothing to lower. Which model it is, is in its definition, and changing that restarts the agent |
+| Paid cloud models | fixed (No access) | The brain stays local: an agent that asks for a paid model does not start. Not a setting, and nothing here could raise it |
+
+- **What stays.** A question already waiting for its person's yes still waits, and an approved answer can
+  still be fetched (`advisor_answer`); the budget's figures can still be read. The person's own Advisor
+  screen is untouched.
+- **Never the household agent**: it has no advisor, whatever is set.
+- **Applies** at once, nothing restarts (a restart would disturb questions on their way), and the advisor's
+  config is never touched. No table means no file is written at all.
 
 ### Email (done 4 Dec)
 
