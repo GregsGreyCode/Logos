@@ -112,9 +112,27 @@ export async function homeView(root, rest, state) {
     + `S.browser_fallback_url=${encodeURIComponent(`${location.origin}/#/brain/household/lists.md`)};end`;
   const listsNote = h('p', { class: 'when home-lists-note', role: 'status' });
   const listsBox = h('div', { class: 'home-lists-row' }, loading('tiles', 2));
+  // A phone, Full, more than one list (4 Dec: three lists one under another took most of Home): one list at a time,
+  // a swipe left or right for the next, a dot for each. It opens on the list chosen on the Lists screen
+  // ("home_list_first", each person's own), else the first; while Home is open it stays on the one you swiped to.
+  const listsDots = h('div', { class: 'home-lists-dots', hidden: '' });
+  let listAt = null, listCards = [], listSettle = 0;
+  const listPaged = () => listsBox.classList.contains('pager');
+  function listShown(i, name) {                 // the dots, and the box as tall as the list in view (not the tallest)
+    if (name !== undefined) listAt = name;
+    [...listsDots.children].forEach((d, k) => d.setAttribute('aria-current', String(k === i)));
+    const c = listCards[i];
+    if (c && c.offsetHeight) listsBox.style.height = `${c.offsetHeight}px`;
+  }
+  listsBox.addEventListener('scroll', () => {
+    if (!listPaged() || !listsBox.clientWidth) return;
+    const i = Math.max(0, Math.min(listCards.length - 1, Math.round(listsBox.scrollLeft / listsBox.clientWidth)));
+    clearTimeout(listSettle);
+    listSettle = setTimeout(() => { if (alive && listPaged() && listCards[i]) listShown(i, listCards[i].getAttribute('aria-label')); }, 80);
+  }, { passive: true });
   const listsSec = h('section', { class: 'home-lists', 'aria-label': 'Lists' },
     // The label opens the Lists screen (28 Nov): your own lists and the shared ones, to change.
-    h('h2', { class: 'label' }, h('a', { class: 'label-link', href: '#/lists' }, 'Lists')), listsBox, listsNote);
+    h('h2', { class: 'label' }, h('a', { class: 'label-link', href: '#/lists' }, 'Lists')), listsBox, listsDots, listsNote);
   // The lists as they are now in Home Assistant (23 Nov: "more of an image of the to-do list rather than an
   // actual to-do list"): read live, and in Full an item can be ticked off. If Home Assistant cannot be reached, the
   // copy the household agent keeps (refreshed every 15 minutes) is shown instead, to read only.
@@ -212,7 +230,24 @@ export async function homeView(root, rest, state) {
     const tile = (l) => h('a', { class: 'home-list-card', href: href(l), title: phone ? `Open ${l.name} in Home Assistant` : 'Open the lists' },
       h('span', { class: 'home-list-head' }, h('strong', {}, l.name), h('span', { class: 'home-list-count' }, String(l.items.length))),
       h('span', { class: 'home-list-items' }, l.items.slice(0, 3).map((i) => i.text).join(' · ') + (l.items.length > 3 ? ` · +${l.items.length - 3}` : '')));
-    listsBox.replaceChildren(...(shown.length ? shown.map(full ? fullCard : tile) : [none('Every list is empty.')]));
+    const paged = phone && full && shown.length > 1;
+    listsBox.classList.toggle('pager', paged);
+    listsDots.hidden = !paged;
+    if (!paged) {
+      listCards = []; listsBox.style.height = ''; listsDots.replaceChildren();
+      listsBox.replaceChildren(...(shown.length ? shown.map(full ? fullCard : tile) : [none('Every list is empty.')]));
+      return;
+    }
+    const first = getPref('home_list_first', '');
+    let at = shown.findIndex((l) => l.name === (listAt === null ? first : listAt));
+    if (at < 0) at = Math.max(0, shown.findIndex((l) => l.name === first));
+    listCards = shown.map(fullCard);
+    const go = (i, smooth) => listsBox.scrollTo({ left: listCards[i].offsetLeft - listsBox.offsetLeft, behavior: smooth ? 'smooth' : 'instant' });
+    listsDots.replaceChildren(...shown.map((l, i) => h('button', { type: 'button', 'aria-label': `Show ${l.name}`, title: l.name, onclick: () => go(i, true) })));
+    listsBox.replaceChildren(...listCards);
+    const place = () => { if (!alive || !listPaged()) return; listsBox.style.height = ''; go(at, false); listShown(at); };
+    place();
+    if (!listCards[at].offsetHeight) requestAnimationFrame(place);          // not laid out yet (Home still being put together)
   }
 
   function showToday(today) {

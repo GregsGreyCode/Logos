@@ -14,6 +14,7 @@ import { getPref, setPref } from './prefs.js';
 
 const PATH = '/api/v2/lists';
 const ORDER = 'lists_order';
+const HOME_FIRST = 'home_list_first';          // the shared list Home's widget opens on (a phone: one list at a time)
 const ROW = 4, GAP = 20;                                  // the board's rows (px) and the gap under each card, as on Home
 const CONTROLS = 'button, a, input, select, textarea, label, summary, form, .list-items, .list-done';
 
@@ -311,6 +312,16 @@ export async function listsView(root, rest, state) {
       h('div', { class: 'list-head' }, handle,
         h('h3', {}, l.name), h('span', { class: 'list-count' }, String(open.length)),
         h('span', { class: 'list-actions' },
+          // The list Home's widget opens on (4 Dec: on a phone it shows one list at a time): yours to choose, a
+          // shared list only, as those are the ones on Home. Pressed again, Home opens on the first list as before.
+          personal ? null : h('button', { type: 'button', class: 'icon-btn list-home', 'aria-pressed': String(getPref(HOME_FIRST, '') === l.name),
+            'aria-label': `Open Home's Lists on ${l.name}`, title: 'On a phone, Home’s Lists opens on this list',
+            onclick: async () => {
+              const on = getPref(HOME_FIRST, '') === l.name;
+              if (!(await setPref(HOME_FIRST, on ? '' : l.name))) { msg.textContent = 'That could not be saved just now: try again in a moment.'; return; }
+              draw();
+              msg.textContent = on ? 'On a phone, Home’s Lists opens on the first list again.' : `On a phone, Home’s Lists now opens on “${l.name}”.`;
+            } }, icon(ICONS.home)),
           data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
           // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
           personal ? h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',

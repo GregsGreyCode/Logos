@@ -2855,6 +2855,18 @@ html.dialog-open { overflow: hidden; }
   .home-lists-row.full { display: block; columns: 260px; column-gap: 10px; min-width: 260px; }
   .home-lists-row.full > .home-list-card { break-inside: avoid; margin: 0 0 10px; width: 100%; box-sizing: border-box; }
 }
+/* A phone, more than one list (4 Dec): one list at a time, swiped left or right, a dot for each; the box is as tall
+   as the list in view (home.js sets it), so a short list leaves no gap the height of the longest. */
+.home-lists-row.full.pager { flex-direction: row; align-items: flex-start; gap: 10px; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; transition: height .2s ease; }
+.home-lists-row.full.pager::-webkit-scrollbar { display: none; }
+.home-lists-row.full.pager > .home-list-card { flex: 0 0 100%; box-sizing: border-box; scroll-snap-align: start; scroll-snap-stop: always; }
+.home-lists-dots { display: flex; justify-content: center; margin-top: 2px; }
+.home-lists-dots[hidden] { display: none; }
+.home-lists-dots button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.home-lists-dots button::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.home-lists-dots button[aria-current="true"]::before { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .home-lists-row.full.pager { transition: none; } }
 .home-list-card.full { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-decoration: none; color: var(--ink); cursor: default; }
 .home-list-card.full .home-list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); text-decoration: none; }
 .home-list-all { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -3566,6 +3578,11 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-actions { display: flex; gap: 6px; margin-left: auto; flex: none; }
 .list-actions { align-items: center; }
 .list-actions .btn.small { margin-left: 0; padding: 0 12px; }
+/* The list Home opens on (4 Dec): a small house on each shared list, lit on the chosen one */
+.list-home { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
+.list-home .icon { width: 18px; height: 18px; }
+.list-home[aria-pressed="true"] { color: var(--accent); }
+.list-home[aria-pressed="true"] .icon { fill: var(--accent-soft); }
 .list-delete { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
 .list-delete:hover:not(:disabled) { color: var(--bad); }
 .list-delete .icon { width: 18px; height: 18px; }

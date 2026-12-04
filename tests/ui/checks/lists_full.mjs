@@ -48,7 +48,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const items = await page.locator('.home-list-card.full').nth(1).locator('li').count();
   ok(items === 12 && /\+2 more/.test(await page.locator('.home-list-card.full').nth(1).textContent()), `${n}: each shows its things (up to 12, then how many more): ${items}`);
   ok(/2026-11-25/.test(await page.locator('.home-list-card.full').first().textContent()) && await page.locator('.home-list-due').count() === 2, `${n}: with when each is due`);
-  const fits = await page.$$eval('.home-list-card.full', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5));
+  // a phone shows one list at a time (4 Dec; lists_swipe.mjs): the one in view fits, and Home does not scroll sideways
+  const fits = n === 'phone' ? await page.evaluate(() => document.querySelector('.home-list-card.full').getBoundingClientRect().right <= innerWidth + 0.5 && document.documentElement.scrollWidth <= innerWidth)
+    : await page.$$eval('.home-list-card.full', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5));
   ok(fits, `${n}: it fits the screen`);
   await page.screenshot({ path: `${OUT}/lists-full-${n}.png`, fullPage: true });
   await bar.getByRole('button', { name: 'Compact' }).click(); await page.waitForTimeout(500);

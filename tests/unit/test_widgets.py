@@ -564,6 +564,13 @@ def test_the_looks_and_the_desktop_widget_layout_are_validated_by_the_server():
         assert not d._pref_ok("widget_grid", bad), bad
 
 
+def test_the_list_home_opens_on_is_a_name_or_nothing():
+    from gateway import dashboard_api as d
+    assert d._pref_ok("home_list_first", "Shopping list") and d._pref_ok("home_list_first", "")
+    for bad in ("x" * 201, ["Shopping list"], 3, None):
+        assert not d._pref_ok("home_list_first", bad), bad
+
+
 def test_the_lists_order_is_validated_by_the_server():
     from gateway import dashboard_api as d
     assert d._pref_ok("lists_order", []) and d._pref_ok("lists_order", ["personal/Video games", "shared/Shopping list", "shared/a/b"])

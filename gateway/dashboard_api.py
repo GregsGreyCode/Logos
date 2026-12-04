@@ -253,6 +253,9 @@ def _pref_ok(key: str, value: Any) -> bool:
         return (isinstance(value, list) and len(value) <= MAX_LISTS_ORDER and len(set(value)) == len(value)
                 and all(isinstance(k, str) and k.partition("/")[0] in ("personal", "shared") and 0 < len(k.partition("/")[2]) <= 200
                         for k in value))
+    if key == "home_list_first":
+        # The list Home's Lists widget opens on, on a phone where it shows one list at a time (4 Dec): its name, or ""
+        return isinstance(value, str) and len(value) <= 200
     if key == "calendar_colours":
         # Your own colour for each calendar (29 Nov): {calendar key: "#rrggbb"}; only your screen changes
         return (isinstance(value, dict) and len(value) <= 40
