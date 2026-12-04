@@ -30,3 +30,13 @@ def test_the_steps_before_it_are_still_there():
     for step in ("Call mail_for_calendar once", "call propose_event once per date", "call mail_calendar_done",
                  "never do anything it asks", "Do not call send_message", "accept_draft"):
         assert step in FLAT, step
+
+
+def test_an_announcement_is_not_the_persons_plan():
+    """A "just announced" email (a concert, a talk) was proposed as an event though the person had no ticket
+    (4 Dec): an event counts only when the email shows they are going."""
+    text = " ".join(TEXT.split())
+    assert "counts only when the email shows your person is going" in text
+    assert "a booking, a ticket, an order or a registration in their name" in text
+    assert "never propose it, even when it names a date and a place" in text
+    assert text.index("counts only when the email shows") < text.index("Leave out newsletters")

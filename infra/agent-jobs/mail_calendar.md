@@ -11,6 +11,11 @@ with a due date), call propose_event once per date:
 - start and end as the email gives them (a date for all-day, a date and time otherwise);
 - location if it gives one;
 - source: "email from <who>" in a few words; sender: the email's `sender` address.
+An event counts only when the email shows your person is going: a booking, a ticket, an order or
+a registration in their name, or an invitation sent to them by a person. An announcement that
+something is happening or on sale ("just announced", "in your area", "don't miss", "you're
+invited" from a company or a mailing list) is an advert, not their plan: never propose it, even
+when it names a date and a place.
 Leave out newsletters, offers, sales, marketing "events", and dates that are only mentioned in
 passing. A meeting invitation is proposed like anything else; never accept or answer it.
 
