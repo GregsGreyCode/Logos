@@ -101,7 +101,7 @@
     const list = document.createElement('ul');
     const item = (t) => { const li = document.createElement('li'); li.textContent = t; list.append(li); };
     item(`At least ${min} characters. Keep it in your password manager.`);
-    if (d.chat_id) item(`It is also your password in Element X, where you chat with your agent, as ${d.chat_id}.`);
+    if (d.chat_id) item(`It is also your chat password (${d.chat_id}): you type it once on each phone or computer you connect to the Logos chat.`);
     if (d.calendar) item('And for your calendar (DAVx5 on your phone).');
     const until = new Date(d.expires_at * 1000).toLocaleDateString([], { day: 'numeric', month: 'long' });
     item(`This link works once, until ${until}.`);

@@ -59,7 +59,7 @@ AUDIT_ACTIONS = ("person_invited", "invite_renewed", "invite_cancelled", "invite
 
 STEP_LABELS = {
     "account": "Account",
-    "chat": "Chat account (Element X)",
+    "chat": "Chat account (the Logos chat)",
     "calendar": "Calendar",
     "definition": "Their agent's definition",
     "room": "A chat with their agent",
@@ -263,7 +263,7 @@ def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Ma
         a = agents[own]
         cal = a.get("calendar") or {}
         if (a.get("matrix") or {}).get("enabled"):
-            reach.append("Chats in Element X, only with the people it is set to answer")
+            reach.append("Chats in Logos, only with the people it is set to answer")
         if cal.get("enabled"):
             others = sorted(who(p) for p in cal_people if p != username)
             reach.append("Calendars: " + ", ".join(
@@ -503,7 +503,7 @@ class People:
                 room = self._agent_room(username, mxid)
                 agent.setdefault("matrix", {})["home_room"] = room
                 write_definition(self.rt, agent)
-                step(steps, "room", "ok", "They are invited to it in Element X; reminders and briefings go there")
+                step(steps, "room", "ok", "It is in their chats in Logos; reminders and briefings go there")
             except Exception as e:
                 step(steps, "room", "failed", _plain(e))
         step(steps, "agent", "running", "Starting (a minute or two)")

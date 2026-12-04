@@ -11,7 +11,7 @@ opens), `gateway/ui/people.js` (the screens). Tests: `tests/unit/test_people.py`
 ## Adding someone
 
 1. **An admin invites them.** People › Add a person: their name, a username (lowercase; it is also their agent's name, their
-   chat name and their calendar name), an optional email, and what to set up: chat in Element X, their own calendar, joining
+   chat name and their calendar name), an optional email, and what to set up: chat in Logos, their own calendar, joining
    the household agent, and whether their agent may read their email once they connect it. Logos makes their account in the
    *pending* state (it cannot sign in) and shows a link **once**: `https://<logos>/invite#<secret>`. Send it to them privately.
    It works once, for 1 to 14 days (7 by default). A lost link: open their page and make a new one (the old one stops working),
@@ -21,8 +21,8 @@ opens), `gateway/ui/people.js` (the screens). Tests: `tests/unit/test_people.py`
    not kept anywhere else. If one of those fails, the rest still happens and their page says what failed.
 3. **In the background** (a minute or two):
    - their agent's definition is written from the template (below), outside the repo;
-   - the agent gets its chat account, and a direct chat with the person, encrypted, is made from the agent's side: they find
-     an invitation to it in Element X. It is the agent's home room, where reminders and briefings go;
+   - the agent gets its chat account, and a direct chat with the person, encrypted, is made from the agent's side: it shows
+     in their chats in Logos. It is the agent's home room, where reminders and briefings go;
    - the agent is started (`up`, without touching the model server);
    - if they joined the household agent and it runs on this machine, it is restarted so it answers them and sees their busy
      times. If it does not run here, it knows them from its next start.
@@ -68,7 +68,8 @@ come back, the agent is started and the household agent told. After 30 days Logo
 every hour: the archives, their calendar, their dashboard account, and it closes their chat account and their agent's.
 
 Until then their chat account stays open: they can still read rooms they are in (the household room) but no agent answers
-them. Remove them from shared rooms in Element X if that matters.
+them. Logos cannot take them out of a group chat (a group's panel can invite and leave, not remove); if that
+matters, someone with the right in that room removes them from another Matrix app.
 
 ## Who can see what
 

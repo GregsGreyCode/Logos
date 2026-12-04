@@ -205,8 +205,8 @@ key. Then:
 
 1. Put the new key in the home volume's `matrix-recovery-key` (0600, owner 10000).
 2. Run `scripts/logos-agent up <agent> --no-model-load`.
-3. The people verify the agent again. Logos has no way to verify another account; it takes a Matrix
-   app such as Element X.
+3. The people verify the agent again. Logos has no way to verify another account; it takes another
+   Matrix app.
 
 ### Outside secrets
 

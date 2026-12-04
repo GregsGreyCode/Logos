@@ -10,7 +10,7 @@ Where it runs:
 - **The house speaker** (gateway/voice_converse.py) calls :meth:`FastHome.attempt` before the agent. A
   match is done and answered in a few words ("Done: kitchen lights off."), the conversation closes, and
   the exchange is handed to the agent's ``logos-fast-home`` plugin to post in its chat (``op: wait``).
-- **The chat** (Matrix: the Logos chat and Element X) goes through the agent's ``logos-fast-home`` plugin,
+- **The chat** (Matrix: the Logos chat, or any other Matrix app) goes through the agent's ``logos-fast-home`` plugin,
   which posts each short message here first (``op: try``), before the model sees it.
 - **Learning, asked first** (1 Dec: a "Yes." was learnt silently and later switched a light): when the
   agent itself did a home request with one ``set_lights`` call, the plugin sends the phrase and the call

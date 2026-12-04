@@ -156,7 +156,7 @@ export async function peopleView(root, [who], state) {
     h('p', { class: 'when' }, 'They get a link to choose their own password. Their own agent is made for them, and only they can see it.'),
     nl, name, ul, user, el, email,
     h('div', { class: 'ticks', role: 'group', 'aria-label': 'Also set up' }, h('span', { class: 'field-label' }, 'Also set up'),
-      o.chat ? add('np-chat', 'Chat in Element X', true, `@${user.value || 'name'}:${o.matrix_server || ''}, with the same password`) : null,
+      o.chat ? add('np-chat', 'Chat in Logos', true, `@${user.value || 'name'}:${o.matrix_server || ''}, with the same password`) : null,
       o.calendar ? add('np-calendar', 'Their own calendar', true, 'Also Household; the others see it read only') : null,
       o.household && !homePick ? add('np-household', 'Join the household agent', true, 'It answers them and sees their busy times') : null,
       add('np-email_read', 'Their agent may read their email', true, 'Once they connect it in Settings › Email; read only')),

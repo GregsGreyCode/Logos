@@ -77,4 +77,4 @@ straight away, so the password does not stay in its history; the new password is
 once, then printed in your terminal only. Their phone stays signed in (no other sign-in is logged out),
 and their encryption is untouched: the **recovery key** is separate. If the recovery key is lost too,
 a new one has to be made from a device that still holds their keys. Logos itself does not make a new recovery
-key; a Matrix app with a recovery setting (such as Element X: Settings › Security & Privacy › Recovery) can.
+key; a Matrix app with a recovery setting (another Matrix app, under its security or recovery settings) can.

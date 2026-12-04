@@ -290,13 +290,13 @@ PEOPLE = {
   '/api/v2/people/ann': {'username': 'ann', 'display_name': 'Ann', 'is_admin': False, 'is_you': False, 'created_at': (_NOW - 3600) * 1000,
     'last_login': (_NOW - 60) * 1000, 'state': 'active', 'busy': None, 'email': 'ann@example.org', 'removable': True, 'not_removable_because': None,
     'steps': [{'id': 'account', 'label': 'Account', 'state': 'ok', 'detail': 'Signed in for the first time'},
-              {'id': 'chat', 'label': 'Chat account (Element X)', 'state': 'ok', 'detail': '@ann:test, with the same password'},
+              {'id': 'chat', 'label': 'Chat account (the Logos chat)', 'state': 'ok', 'detail': '@ann:test, with the same password'},
               {'id': 'calendar', 'label': 'Calendar', 'state': 'ok', 'detail': 'Their own calendar and Household, with the same password'},
               {'id': 'agent', 'label': 'Their agent', 'state': 'ok', 'detail': 'Running'},
               {'id': 'household', 'label': 'Household agent', 'state': 'failed', 'detail': 'It did not come back; see Agents'}],
     'visibility': {'own_agent': 'ann', 'uses': [{'name': 'ann', 'display_name': "Ann's agent", 'shared_with': [], 'household': False},
                                                 {'name': 'household', 'display_name': 'Household agent', 'shared_with': ['Greg'], 'household': True}],
-                   'reach': ['Chats in Element X, only with the people it is set to answer', 'Calendars: their own and Household (read and change), Greg (read only)'],
+                   'reach': ['Chats in Logos, only with the people it is set to answer', 'Calendars: their own and Household (read and change), Greg (read only)'],
                    'seen_by': [{'what': "Ann's agent: its chats and its brain", 'who': ['Ann'], 'note': 'Admins get no exception.'},
                                {'what': 'Their own calendar', 'who': ['Greg: read and change'],
                                 'note': 'Only the people of their household, never another household. Which agents read it: Settings › Who can see what.'}]}},
@@ -315,7 +315,7 @@ PEOPLE_POST = {'/api/v2/people': (201, {'username': 'ella', 'token': 'TESTTOKEN-
                '/auth/invite/check': (200, {'display_name': 'Ella', 'username': 'ella', 'invited_by': 'Greg', 'expires_at': _NOW + 7 * 86400,
                                             'min_password': 10, 'chat_id': '@ella:test', 'calendar': True}),
                '/auth/invite/accept': (200, {'ok': True, 'username': 'ella', 'steps': [{'id': 'account', 'label': 'Account', 'state': 'ok', 'detail': 'Signed in for the first time'},
-                                                                                     {'id': 'chat', 'label': 'Chat account (Element X)', 'state': 'ok', 'detail': '@ella:test'}]})}
+                                                                                     {'id': 'chat', 'label': 'Chat account (the Logos chat)', 'state': 'ok', 'detail': '@ella:test'}]})}
 # The Calendar screen (27 Nov): events around today, so every range asked for has something in it.
 def _cal_events():
     D = lambda n: (today + datetime.timedelta(days=n)).isoformat()

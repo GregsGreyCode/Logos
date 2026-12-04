@@ -4,8 +4,8 @@
   scripts/logos-matrix reset-password <name>     give <name> a new Matrix password (forgotten)
 
 reset-password: done as @logos-admin with the server's own admin command; the command and the
-server's answer are redacted from the admin room straight after. The person's other sign-ins (Element X
-on their phone) stay signed in and their encryption is untouched (the recovery key is separate). The
+server's answer are redacted from the admin room straight after. The person's other sign-ins (the Logos
+chat on their phone) stay signed in and their encryption is untouched (the recovery key is separate). The
 new password is printed here only, once: hand it over in person or by a private message, and they can
 keep it in their password manager.
 """

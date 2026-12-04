@@ -329,7 +329,7 @@ class MatrixHost:
 
     def register_person(self, localpart: str, password: str, display_name: str = "") -> str:
         """A person's own account, with the password they chose. Signs the new session out again (they sign
-        in from Element X and the dashboard themselves). Returns their Matrix ID; refuses a taken name."""
+        in to the Logos chat themselves). Returns their Matrix ID; refuses a taken name."""
         if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", localpart or "") or localpart.endswith("-agent") or localpart == ADMIN:
             raise MatrixError(f"{localpart!r} cannot be a person's chat name")
         if not self.available(localpart):

@@ -315,8 +315,8 @@ _VERSION: Optional[dict] = None
 
 
 def version() -> dict:
-    """What this Logos runs: the commit and its date (Settings shows it at the end of the list, like
-    Element X's version line). Read once per start; every deploy restarts the dashboard."""
+    """What this Logos runs: the commit and its date (Settings shows it at the end of the list, as
+    Matrix apps show theirs). Read once per start; every deploy restarts the dashboard."""
     global _VERSION
     if _VERSION is None:
         try:
