@@ -104,7 +104,10 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
       say(window.isSecureContext ? 'This browser cannot record audio.' : 'The microphone only works on the https address.'); return;
     }
     let stream;
-    const audio = raw ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : { echoCancellation: true, noiseSuppression: true };
+    // A voice message (Greg, 4 Dec: spoken softly, it was hardly heard): the browser's own gain on, its noise suppression
+    // off (on some phones it takes quiet speech for noise; the voice service evens the level out and copes with noise).
+    const audio = raw ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      : { echoCancellation: true, noiseSuppression: false, autoGainControl: true };
     try { stream = await navigator.mediaDevices.getUserMedia({ audio }); } catch (e) {
       say('The microphone is blocked. Allow it for this site in the browser, then try again.'); return;
     }
@@ -143,7 +146,8 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
         if (pausedAt) return;                        // paused: the waveform waits too
         an.getByteTimeDomainData(buf);
         let sum = 0; for (const v of buf) sum += ((v - 128) / 128) ** 2;
-        levels.push(Math.min(1, Math.sqrt(sum / buf.length) * 4));
+        // As loud as it sounds, not as the signal measures: soft speech shows as clear spikes (Greg, 4 Dec), silence stays low.
+        levels.push(Math.min(1, Math.sqrt(Math.sqrt(sum / buf.length)) * 2.2));
         drawWave(levels);
       }, 60);
     } catch (e) { drawWave([0.2]); /* no meter: a flat line, still recording */ }
