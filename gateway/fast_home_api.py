@@ -478,8 +478,12 @@ class FastHome:
             if said:
                 return self._settle(pending, said, text)
         definition = definition if definition is not None else self.definition(agent)
-        if not text or not uses_fast_home(definition) or self.off(agent):
+        if not text or not uses_fast_home(definition):
             return Result()
+        # Quick commands turned off for it (Settings › Permissions): no light or scene is done here, nothing is undone
+        # but a list change. A remembered list command ("we're out of milk") is a list's: it follows the Lists cells,
+        # which the house service holds (it refuses a lowered agent, and then the agent answers).
+        off = self.off(agent)
         hid = self.household(definition)
         if not hid:
             return Result()
@@ -488,13 +492,13 @@ class FastHome:
             return Result()
         with self.lock:
             lib = self.library(hid)                     # read again inside the lock: Settings may have just changed it
-            answered = self._scene_answer(agent, text, context, who, lang, t0, lib)
+            answered = None if off else self._scene_answer(agent, text, context, who, lang, t0, lib)
             if answered is not None:
                 return answered
             kind, instead = fh.undo_kind(text)
             if kind:
                 last = self._last(hid, context, fresh=kind != "undo")
-                if last is not None:
+                if last is not None and (not off or last.action.startswith("list_")):
                     return self._undo(last, lib, instead, text, lang, t0)
             hit = lib.lookup(text)
             if hit is not None and str(hit[1].get("agent") or "") not in ("", agent):
@@ -502,6 +506,8 @@ class FastHome:
                 #                         one made in Settings ("" agent) is the household's, for any of its agents
             if hit is not None and str(hit[1].get("action") or "").startswith("list_"):
                 return self._list_command(agent, hid, context, who, text, hit[0], hit[1], lang, lib)
+            if off:
+                return Result()
             if hit is None and not fh.homeish(text) and not self._sceneish(agent, text):
                 self._mark_stale(hid, context)
                 return Result()

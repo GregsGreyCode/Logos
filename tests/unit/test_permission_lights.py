@@ -201,9 +201,10 @@ def test_logos_own_screens_are_not_bound_by_the_agents_level(env):
     assert svc.person_for_token(house_host.dashboard_token(env, "household")) is None      # not lowered: no such token
     assert call(svc, "alex", "list_lights", person=True)[0] == "ok"
     assert call(svc, "alex", "set_lights", {"targets": ["Kitchen"], "on": False}, person=True)[0] == "ok" and len(ha.calls) == 1
-    # That token is for the lights and scenes only: never the lists, nor anything its definition does not give.
-    assert set(tools(svc, "alex", person=True)) >= {"list_lights", "set_lights", "list_scenes", "activate_scene"}
-    assert call(svc, "alex", "add_items", {"list": "Shopping", "items": ["milk"]}, person=True)[0] == "error"
+    # That token is for what its definition gives it (the lights, the scenes, and the lists: the Lists screen is its
+    # person's too, tests/unit/test_permission_lists.py): never anything else.
+    assert set(tools(svc, "alex", person=True)) >= {"list_lights", "set_lights", "list_scenes", "activate_scene", "list_items"}
+    assert call(svc, "household", "list_items", person=True)[0] == "error"          # not among the household agent's domains here
     assert call(svc, "alex", "list_lights", person=False)[0] == "refused"
 
 

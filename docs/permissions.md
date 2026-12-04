@@ -103,10 +103,10 @@ household agent can differ; both are given where they do.
 | Calendar: Change people's calendars | Told: the agent itself is refused (Checked), but the other agent changing it only on its person's yes is Told. With no noticeboard: Checked. |
 | Calendar: Suggestions from email | Told: drafts and trusted senders are Checked, but using drafts rather than adding directly is the job's instruction. |
 | Lights; Scenes | Told: the domains and `exclude` are Checked; "only when asked" and "says what it did" are Told. Lowered in Settings › Permissions (Read, No access): Checked, the house service refuses. |
-| Quick commands | Checked (no model: Logos does it, lights only, with Undo). Turned off in Settings › Permissions: Checked, Logos asks before each one. |
+| Quick commands | Checked (no model: Logos does it, lights and scenes, with Undo). Turned off in Settings › Permissions: Checked, Logos asks before each one. A quick list command follows the Lists cells. |
 | Switches and fans; Locks, alarms, heating, covers, cameras | Checked (the house service's supported domains and never-list). |
-| Household lists | Told (lists only and five new a day are Checked; "when asked" and "says" are Told). The household agent's prepared copy: Locked. |
-| Personal lists | Told (its person's lists only is Checked). Household agent: Checked (refused). |
+| Household lists | Told (lists only and five new a day are Checked; "when asked" and "says" are Told). The household agent's prepared copy: Locked. Lowered in Settings › Permissions (Read, No access): Checked, the house service refuses. |
+| Personal lists | Told (its person's lists only is Checked). Household agent: Checked (refused). Lowered in Settings › Permissions (Read, No access): Checked, the house service refuses. |
 | Brain: its own | Locked (mounts). |
 | Brain: the household's | Person's agent: Told (cannot open it: Locked; a person accepting the shared change: Told). Household agent: Locked. |
 | Timers and alarms | Told ("when asked", "says"); what it can touch is Checked. |
@@ -194,7 +194,7 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 
 1. **Calendars** (done 4 Dec).
 2. **Lights & scenes** (done 4 Dec).
-3. Lists.
+3. **Lists** (done 4 Dec).
 4. Speaker.
 5. Email: "Save drafts in the mailbox" (done 4 Dec, with E3 step 1); the email-to-calendar job still to come.
 6. The rest (websites, skills, agent-to-agent, timers, home network, model).
@@ -240,7 +240,7 @@ the PUT applies calendar and mail, each restarting only when its config changed)
 |---|---|---|
 | Lights | No access, Read, Act and tell | By the house service, from the agent's `levels` in its config (`house_host.service_config`). Read: `list_lights` only; `set_lights` is refused (the quick path's too). No access: `list_lights` is refused as well |
 | Scenes | No access, Act and tell | By the house service: `list_scenes` and `activate_scene` are refused, and Logos's quick commands are given no scenes for it. A scene has nothing to look at, so there is no Read |
-| Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each one (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and nothing new is learnt as a quick command. Nothing restarts |
+| Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each light or scene command (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and nothing new is learnt as a quick command. Nothing restarts. Quick list commands follow the Lists cells instead (below) |
 | Switches and fans; Locks, alarms, heating, covers, cameras | not editable | fixed in the house service's code (`SUPPORTED_DOMAINS`, `NEVER`): there is nothing to lower |
 
 - **Ceilings per agent.** Up to Act and tell, for an agent whose definition gives it that kind of device
@@ -257,15 +257,52 @@ the PUT applies calendar and mail, each restarting only when its config changed)
   service too, and used the agent's token. Lowering an agent must not take the lights from its person, so
   while an agent is lowered the service's config holds a second token for it, `dashboard_token`, made from
   Logos's own key (`house_host.dashboard_token`), which never enters a sandbox. Logos's own screens use that
-  one (`HouseHost.screen_token`). It works the lights and scenes as the agent's definition gives them (the same
-  domains and `exclude`), and nothing else: not the lists. Without a table the config has no such token and is
-  byte for byte what it was (a unit test pins this).
+  one (`HouseHost.screen_token`). It works the lights, scenes and lists as the agent's definition gives them (the
+  same domains and `exclude`, the same person's own lists), and nothing else. Without a table the config has no
+  such token and is byte for byte what it was (a unit test pins this).
 - **Applying.** Lights and Scenes: Logos writes the house service's config again and restarts that service
   only, if its config changed (`permissions.apply_house`, `HouseHost.up`). It takes a few seconds; the lists
   are served by the same service and are away for those seconds. The agents keep running. Quick commands
   apply at the next command.
 - **Not yet.** Settings › Quick commands (the editor) reads the house through the agent's own login: with that
-  agent's Lights at No access it cannot list the lights to make a command from. The Lists cells come next.
+  agent's Lights at No access it cannot list the lights to make a command from.
+
+### Lists (done 4 Dec)
+
+| Cell | Levels offered | Enforced by the house service as |
+|---|---|---|
+| Household lists | No access, Read, Act and tell | From `levels.todo` of the agent in its config (`house_host.service_config`). Read: `list_items` shows the shared lists; every change to one (`add_items`, `tick_items`, `change_item`, `move_item`, `remove_items`, `create_list` of a shared list, `move_list`) is refused. No access: the shared lists are not shown, and not found by name |
+| Personal lists | No access, Read, Act and tell | From `levels.personal`. Read: `list_items` shows its person's own lists; every change to one (and `create_list`, `move_list`, `delete_list`) is refused. No access: they are not shown, not found by name, and the agent is treated as having none |
+
+- **Ceilings per agent.** Up to Act and tell, for an agent whose definition gives it the lists
+  (`house.domains: [todo]`); Personal lists only for a person's own agent. The household agent never has
+  personal lists (fixed: nothing to lower), and an agent without the lists has nothing here.
+- **Each kind on its own.** Neither cell needs the other: an agent may keep its person's own lists and only
+  look at the shared ones, or the other way round. Nothing in Lights & scenes moves with them. The one
+  tool that touches both kinds, `move_list` (personal to shared and back), needs both at Act and tell.
+- **Never a shared list instead of a personal one.** With Personal lists at Read, a new list the agent makes
+  without saying which kind is refused, not quietly made shared (a private item would land where everyone
+  sees it). At No access the agent works as one that has the shared lists only, like the household agent:
+  its tools no longer mention personal lists, and asking for one is refused.
+- **What the agent is told.** It is offered only the tools it can still use: `list_items` alone when all it
+  may do is look, no list tool when both kinds are off. A lowered call it makes anyway is refused with words
+  that name Settings › Permissions. A list of a kind turned off is answered as a list that does not exist:
+  its name is not given away.
+- **The person keeps their lists.** The Lists screen and Home's list widgets are the person's own doing.
+  For a lowered agent they use the screens' token (`dashboard_token`, as the lights do; `home._screen_token`),
+  which the house service does not bind by the agent's levels. They still see only what the agent's
+  definition gives: that person's own lists, never anyone else's.
+- **Quick list commands follow these cells.** "Add milk to the shopping list" at the speaker or in the chat
+  (`gateway/quick_lists.py`) and a remembered list command ("we're out of milk") call the house service as
+  the agent, so a lowered agent's are refused there and the words go to the agent, which says why. They no
+  longer follow the Quick commands cell: with Quick commands at No access a list command still works (and a
+  list change can still be undone), while no light or scene command is done and nothing new is learnt.
+- **Applying.** As Lights: Logos writes the house service's config again and restarts that service only, if
+  its config changed (`permissions.apply_house`). A few seconds; the agents keep running.
+- **Not yet.** The household agent's prepared lists (a household without Home Assistant: a read-only copy
+  Logos writes into its brain) cannot be lowered here: no service stands between the agent and its own
+  brain. The five-new-lists-a-day limit and "lists only" stay fixed in the house service. "Only when asked"
+  and "says what it did" stay Told.
 
 ### Calendars (done 4 Dec)
 

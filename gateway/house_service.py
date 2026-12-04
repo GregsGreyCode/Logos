@@ -104,6 +104,17 @@ LIGHTS_OFF = ("The lights are turned off for you in Settings › Permissions: yo
 LIGHTS_LOOK_ONLY = ("You may look at the lights but not switch them: that is set in Settings › Permissions. Whoever "
                     "manages Logos can change it there.")
 SCENES_OFF = ("Scenes are turned off for you in Settings › Permissions. Whoever manages Logos can change that there.")
+_THERE = "Whoever manages Logos can change that there."
+LISTS_OFF = f"The lists are turned off for you in Settings › Permissions: you can neither see nor change them. {_THERE}"
+LISTS_LOOK_ONLY = f"You may look at the lists but not change them: that is set in Settings › Permissions. {_THERE}"
+SHARED_OFF = (f"The shared lists are turned off for you in Settings › Permissions: you can neither see nor change "
+              f"them. {_THERE}")
+SHARED_LOOK_ONLY = (f"You may look at the shared lists but not change them: that is set in Settings › Permissions. "
+                    f"{_THERE}")
+PERSONAL_OFF = (f"Your person's personal lists are turned off for you in Settings › Permissions: you can neither see "
+                f"nor change them. {_THERE}")
+PERSONAL_LOOK_ONLY = (f"You may look at your person's personal lists but not change them: that is set in Settings › "
+                      f"Permissions. {_THERE}")
 
 
 class Refused(Exception):
@@ -710,9 +721,11 @@ def light_view(s: Dict[str, Any]) -> Dict[str, Any]:
 
 class Service:
     """``agents``: name -> {"token", "domains": [...], "exclude": [entity ids]}, and for an agent lowered in
-    Settings › Permissions also "levels" ({"light": "none" | "read", "scene": "none"}: what it is refused) and
-    "dashboard_token" (Logos's own screens: its person switching the lights themselves, whom the levels do not bind).
-    ``person=True`` on a call means it came with that token."""
+    Settings › Permissions also "levels" ({"light": "none" | "read", "scene": "none", "todo": "none" | "read",
+    "personal": "none" | "read"}: what it is refused; ``todo`` is the shared lists, ``personal`` its person's own) and
+    "dashboard_token" (Logos's own screens: its person switching the lights or working the lists themselves, whom the
+    levels do not bind). ``person=True`` on a call means it came with that token; for the lists the same is kept for
+    the length of the call in ``_screen`` (one thread a request), so every list tool need not carry it."""
 
     def __init__(self, ha: HomeAssistant, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
                  sleep: Callable[[float], None] = time.sleep, lists_admin: Optional[ListMaker] = None,
@@ -723,6 +736,7 @@ class Service:
         self._lists_lock = personal.lock if personal is not None else threading.RLock()
         self._created: Dict[str, List[float]] = {}     # agent -> when it created lists (rate limit)
         self._create_lock = threading.Lock()
+        self._screen = threading.local()               # .on: this call came with a dashboard token (handle_rpc)
 
     def agent_for_token(self, token: str) -> Optional[str]:
         for name, a in self.agents.items():
@@ -740,10 +754,35 @@ class Service:
 
     def level(self, agent: str, domain: str, person: bool = False) -> str:
         """``none``, ``read`` or ``tell`` (everything its domains give): the level Settings › Permissions leaves it."""
-        if person:
+        if person or getattr(self._screen, "on", False):
             return "tell"
         lv = (self.agents[agent].get("levels") or {}).get(domain)
         return lv if lv in ("none", "read") else "tell"
+
+    def list_levels(self, agent: str) -> Tuple[str, str]:
+        """``(shared, personal)``: what Settings › Permissions leaves it of the shared lists and of its person's own
+        (``none`` for an agent with no person of its own, as ever)."""
+        return self.level(agent, "todo"), (self.level(agent, "personal") if self._owner(agent) else "none")
+
+    def _need_lists(self, agent: str, change: bool = False) -> None:
+        """Before every list tool. ``change``: adding, ticking, changing, removing, making: not only looking. Which
+        list it is (shared or personal) is checked again once it is found (:meth:`_find`)."""
+        if "todo" not in (self.agents[agent].get("domains") or []):
+            raise Refused("You are not set up to control todos.")
+        levels = self.list_levels(agent)
+        if "tell" in levels:
+            return
+        if levels == ("none", "none"):
+            raise Refused(LISTS_OFF)
+        if change:
+            raise Refused(LISTS_LOOK_ONLY)
+
+    def _may_change(self, agent: str, kind: str) -> None:
+        shared, personal = self.list_levels(agent)
+        if kind == "shared" and shared != "tell":
+            raise Refused(SHARED_OFF if shared == "none" else SHARED_LOOK_ONLY)
+        if kind == "personal" and personal != "tell":
+            raise Refused(PERSONAL_OFF if personal == "none" else PERSONAL_LOOK_ONLY)
 
     def house(self, agent: str) -> House:
         a = self.agents[agent]
@@ -919,11 +958,17 @@ class Service:
 
     # lists: the shared ones in Home Assistant, and each person's own (Greg, 28 Nov)
 
-    def _person(self, agent: str) -> str:
+    def _owner(self, agent: str) -> str:
         """Whose personal lists this agent works on: its one owner, or '' (the household agent, or
         personal lists not turned on). Only ever from the config, never from the agent."""
         p = str(self.agents[agent].get("person") or "")
         return p if self.personal is not None and PERSON_RE.fullmatch(p) else ""
+
+    def _person(self, agent: str) -> str:
+        """:meth:`_owner`, or '' while Settings › Permissions has its personal lists at No access: the agent then
+        works as one with no person of its own (the shared lists only)."""
+        owner = self._owner(agent)
+        return owner if owner and self.level(agent, "personal") != "none" else ""
 
     def _items(self, eid: str) -> List[Dict[str, Any]]:
         return [{"item": str(i.get("summary") or ""), "done": i.get("status") == "completed",
@@ -970,18 +1015,32 @@ class Service:
     def _match(self, eid: str, items: Any) -> List[str]:
         return self._pick([str(i.get("summary") or "") for i in self.ha.todo_items(eid)], items)
 
-    def _find(self, agent: str, name: str, shared: Optional[bool] = None) -> Tuple[str, Any, Any]:
+    def _find(self, agent: str, name: str, shared: Optional[bool] = None, change: bool = False) -> Tuple[str, Any, Any]:
         """The list called ``name``: ``("shared", House, entity id)`` or ``("personal", every personal
         list, that list)``. An agent with no person looks only in Home Assistant, as before personal
-        lists. ``shared`` True or False looks in one kind only. Hold ``_lists_lock``."""
+        lists. ``shared`` True or False looks in one kind only. Hold ``_lists_lock``.
+
+        Settings › Permissions: a kind at No access is not looked in (asked for by name, it is refused, saying where
+        that is set); ``change`` refuses a list of a kind it may only look at."""
+        kind, where, which = self._find_seen(agent, name, shared)
+        if change:
+            self._may_change(agent, kind)
+        return kind, where, which
+
+    def _find_seen(self, agent: str, name: str, shared: Optional[bool]) -> Tuple[str, Any, Any]:
         person = self._person(agent)
         if shared is False and not person:
-            raise Refused(NOT_PERSONAL)
+            raise Refused(PERSONAL_OFF if self._owner(agent) else NOT_PERSONAL)
+        shared_off = self.level(agent, "todo") == "none"
+        if shared_off and (shared is True or not person):
+            raise Refused(SHARED_OFF)
         if shared is True or not person:
             h = self.house(agent)
             return "shared", h, h.resolve_list(name)
         mine = self.personal.load(person)
         h, unread = None, ""
+        if shared_off:
+            shared, unread = False, " (the shared lists are turned off for you in Settings › Permissions)"
         if shared is None:
             try:
                 h = self.house(agent)
@@ -1034,12 +1093,13 @@ class Service:
                 **({"done": [i["item"] for i in items if i["done"]]} if done is True else {})}
 
     def list_items(self, agent: str, list_name: str = "", done: Any = False, shared: Optional[bool] = None) -> Dict[str, Any]:
-        self._need(agent, "todo")
+        self._need_lists(agent)
         person = self._person(agent)
+        shared_off = self.level(agent, "todo") == "none"
         with self._lists_lock:
             if not person:
                 if shared is False:
-                    raise Refused(NOT_PERSONAL)
+                    raise Refused(PERSONAL_OFF if self._owner(agent) else NOT_PERSONAL)
                 h = self.house(agent)
                 eids = [h.resolve_list(list_name)] if list_name or len(h.lists) == 1 else sorted(h.lists)
                 if not eids:
@@ -1052,7 +1112,9 @@ class Service:
                 self.log(f"{agent} list_items {kind}")
                 return {"lists": [self._view(kind, where, which, done)]}
             lists, out = [], {}
-            if shared is not False:
+            if shared is True and shared_off:
+                raise Refused(SHARED_OFF)
+            if shared is not False and not shared_off:
                 try:
                     h = self.house(agent)
                     lists += [self._view("shared", h, eid, done) for eid in sorted(h.lists)]
@@ -1069,15 +1131,17 @@ class Service:
         household agent makes shared ones only (a Home Assistant Local To-do list). A name that is
         already a list of that kind gives that list back instead. Lists are read fresh on every
         call (there is no cache to refresh), so add_items can use the new one at once."""
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         person = self._person(agent)
-        if shared is None:
+        if shared is None:                   # (never a shared one in place of a personal one it may not make)
             shared = not person
         name = clean_list_name(name)
         if not shared:
             if not person:
-                raise Refused(NOT_PERSONAL)
+                raise Refused(PERSONAL_OFF if self._owner(agent) else NOT_PERSONAL)
+            self._may_change(agent, "personal")
             return self._create_personal(agent, person, name)
+        self._may_change(agent, "shared")
         with self._create_lock:
             h = self.house(agent)
             same = self._same_list(h, name)
@@ -1141,13 +1205,13 @@ class Service:
         return None
 
     def add_items(self, agent: str, list_name: str, items: Any, shared: Optional[bool] = None) -> Dict[str, Any]:
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         wanted = items if isinstance(items, list) else [items]
         if not wanted or len(wanted) > MAX_ITEMS:
             raise Refused(f"Add between 1 and {MAX_ITEMS} items.")
         entries = [entry(raw) for raw in wanted]          # check them all before changing anything
         with self._lists_lock:
-            kind, where, which = self._find(agent, list_name, shared)
+            kind, where, which = self._find(agent, list_name, shared, change=True)
             if kind == "shared":
                 return self._add_shared(agent, where, which, entries)
             return self._add_personal(agent, where, which, entries)
@@ -1234,9 +1298,9 @@ class Service:
     def change_item(self, agent: str, list_name: str, item: Any, new_title: Any = None,
                     details: Any = None, due: Any = None, shared: Optional[bool] = None) -> Dict[str, Any]:
         """Rename an item, or set its details or due date ("" clears them)."""
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         with self._lists_lock:
-            kind, where, which = self._find(agent, list_name, shared)
+            kind, where, which = self._find(agent, list_name, shared, change=True)
             if kind == "personal":
                 return self._change_personal(agent, where, which, item, new_title, details, due)
             h, eid = where, which
@@ -1327,9 +1391,9 @@ class Service:
     def move_item(self, agent: str, list_name: str, item: Any, to: Any = None, after: Any = None,
                   before: Any = None, shared: Optional[bool] = None) -> Dict[str, Any]:
         """Put an item still to do somewhere else in its list: top, bottom, or after or before another."""
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         with self._lists_lock:
-            kind, where, which = self._find(agent, list_name, shared)
+            kind, where, which = self._find(agent, list_name, shared, change=True)
             if kind == "personal":
                 items = which.setdefault("items", [])
                 order = [str(i.get("text") or "") for i in items]
@@ -1360,9 +1424,9 @@ class Service:
             return {"list": h.name(h.lists[eid]), "moved": name, "where": words, "open": now}
 
     def tick_items(self, agent: str, list_name: str, items: Any, shared: Optional[bool] = None) -> Dict[str, Any]:
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         with self._lists_lock:
-            kind, where, which = self._find(agent, list_name, shared)
+            kind, where, which = self._find(agent, list_name, shared, change=True)
             if kind == "personal":
                 names = self._pick([str(i.get("text") or "") for i in which.get("items") or []], items)
                 now = self.personal.now()
@@ -1380,9 +1444,9 @@ class Service:
             return {"list": h.name(h.lists[eid]), "ticked": names}
 
     def remove_items(self, agent: str, list_name: str, items: Any, shared: Optional[bool] = None) -> Dict[str, Any]:
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         with self._lists_lock:
-            kind, where, which = self._find(agent, list_name, shared)
+            kind, where, which = self._find(agent, list_name, shared, change=True)
             if kind == "personal":
                 names = self._pick([str(i.get("text") or "") for i in which.get("items") or []], items)
                 which["items"] = [i for i in which.get("items") or [] if i.get("text") not in names]
@@ -1399,10 +1463,12 @@ class Service:
         """A personal list becomes shared (a new Home Assistant list with its open items), or a
         shared one becomes personal (every item copied, then the Home Assistant list removed when
         that is possible: see :meth:`ListMaker.remove`)."""
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         person = self._person(agent)
         if not person:
-            raise Refused(NOT_PERSONAL)
+            raise Refused(PERSONAL_OFF if self._owner(agent) else NOT_PERSONAL)
+        self._may_change(agent, "personal")          # a move takes a list out of one kind and puts it in the other:
+        self._may_change(agent, "shared")            # it changes both
         if not str(name or "").strip():
             raise Refused("Say which list to move.")
         to = str(to or "").strip().lower()
@@ -1468,10 +1534,10 @@ class Service:
 
     def delete_list(self, agent: str, name: Any) -> Dict[str, Any]:
         """Delete one of the person's own lists, with everything on it. Shared lists are not deleted here."""
-        self._need(agent, "todo")
+        self._need_lists(agent, change=True)
         person = self._person(agent)
         if not person:
-            raise Refused(NOT_PERSONAL)
+            raise Refused(PERSONAL_OFF if self._owner(agent) else NOT_PERSONAL)
         if not str(name or "").strip():
             raise Refused("Say which list to delete.")
         with self._lists_lock:
@@ -1479,6 +1545,7 @@ class Service:
             if kind == "shared":
                 raise Refused(f"'{where.name(where.lists[which])}' is a shared list. Shared lists are removed in "
                               "the Home Assistant app, not here.")
+            self._may_change(agent, "personal")
             where.remove(which)
             self.personal.save(person, where)
         self.log(f"{agent} deleted a personal list of {person}")
@@ -1632,17 +1699,26 @@ def tools_for(svc: Service, agent: str, lowered: bool = True) -> List[Dict[str, 
     light, scene = (svc.level(agent, "light"), svc.level(agent, "scene")) if lowered else ("tell", "tell")
     light_tools = {"list_lights", "set_lights"} if light == "tell" else {"list_lights"} if light == "read" else set()
     scene_tools = {"list_scenes", "activate_scene"} if scene == "tell" and light == "tell" else set()
+    # The lists: looking needs one kind it may read; every other tool one kind it may change. Moving a list changes
+    # both kinds; deleting one is a personal list's only.
+    owner = svc._owner(agent)
+    shared, personal = svc.list_levels(agent) if lowered else ("tell", "tell" if owner else "none")
+    list_tools = (LIST_TOOLS if "tell" in (shared, personal) else
+                  {"list_items"} if "read" in (shared, personal) else set())
     out = [t for t in TOOLS if (t["name"] in light_tools and "light" in domains)
            or (t["name"] in scene_tools and "scene" in domains)
-           or (t["name"] in LIST_TOOLS and "todo" in domains)]
-    if "todo" in domains and svc._person(agent):
-        out = [_personal_view(t) if t["name"] in LIST_TOOLS else t for t in out] + PERSONAL_TOOLS
+           or (t["name"] in list_tools and "todo" in domains)]
+    if "todo" in domains and owner and personal != "none":
+        own = {"move_list"} if (shared, personal) == ("tell", "tell") else set()
+        own |= {"delete_list"} if personal == "tell" else set()
+        out = [_personal_view(t) if t["name"] in LIST_TOOLS else t for t in out] + \
+              [t for t in PERSONAL_TOOLS if t["name"] in own]
     return out
 
 
 def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = False) -> Optional[Dict[str, Any]]:
-    """``person``: the call came with the agent's ``dashboard_token`` (Logos's own screens): the lights and scenes as
-    the agent's domains give them, whatever Settings › Permissions lowered for the agent itself; nothing else."""
+    """``person``: the call came with the agent's ``dashboard_token`` (Logos's own screens): the lights, scenes and
+    lists as the agent's domains give them, whatever Settings › Permissions lowered for the agent itself."""
     method, rid = req.get("method"), req.get("id")
     if rid is None:
         return None
@@ -1688,10 +1764,9 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
         offered = {t["name"] for t in tools_for(svc, agent, lowered=False)}
         if "set_lights" in offered:
             offered.add("fast_index")            # Logos's quick commands only: not listed, same permissions
-        if person:                               # Logos's own screens: the lights and scenes, nothing else
-            offered &= {"list_lights", "set_lights", "fast_index", "list_scenes", "activate_scene"}
         if name not in calls or name not in offered:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
+        svc._screen.on = person                  # Logos's own screens: the lists too are its person's, not lowered
         try:
             payload = calls[name]()
             result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
@@ -1702,6 +1777,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
             svc.log(f"{agent} {name} FAILED: {type(e).__name__}: {e}")
             result = {"content": [{"type": "text", "text": "Not done: the house service hit an error."}],
                       "isError": True}
+        finally:
+            svc._screen.on = False
     else:
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"method not found: {method}"}}
     return {"jsonrpc": "2.0", "id": rid, "result": result}

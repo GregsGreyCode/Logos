@@ -3,7 +3,7 @@
 // strongly it holds (Locked, Checked, Setting, Told: which rules are real and which are only words to the AI), with a
 // mark that is an icon and words, never colour alone; a filter narrows the page to the cells told to the AI, or held
 // only by a setting.
-// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first, then lights and scenes). An editable cell opens a
+// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first, then lights and scenes, then lists). An editable cell opens a
 // form sheet (util.js formSheet: Save always in view, "Discard changes?" when closed unsaved) with the levels it may
 // take, none above its definition's; a toast says what changed, with Undo. Everyone else sees it read only.
 // The areas are headers that open and close (all closed at first; remembered per area on this device), each closed one
@@ -84,6 +84,16 @@ function levelWords(d, ab, id) {
       : ab.id === 'lights.scenes'
       ? { none: 'It cannot see or start scenes; the lights themselves stay as they are set here.', tell: 'Starts the home’s scenes when asked, then says what it did.' }
       : { none: 'No quick commands: everything goes to the agent itself, which takes a little longer.', tell: 'Short commands (“kitchen off”) are done at once by Logos, with Undo.' };
+    return L[id] || '';
+  }
+  if (ab.id.startsWith('lists.')) {
+    const own = ab.id === 'lists.personal';
+    const L = { none: own ? 'It cannot see or change its person’s own lists. They still have them on the Lists screen.'
+        : 'It cannot see or change the shared lists, nor do a quick list command. People still have them on the Lists screen.',
+      read: own ? 'Sees its person’s own lists and can say what is on them; it changes nothing.'
+        : 'Sees the shared lists and can say what is on them; it changes nothing.',
+      tell: own ? 'Adds, ticks, changes and removes items on its person’s own lists when asked, and makes, moves or deletes one.'
+        : 'Adds, ticks, changes and removes items on the shared lists when asked, and makes a new list.' };
     return L[id] || '';
   }
   const change = /_write$/.test(ab.id);
@@ -316,10 +326,10 @@ const scaleMore = (d) => [
   'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
-  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars, its lights and scenes, and its email drafts here: the calendar, house or mail service then enforces it. Lowering an agent’s lights never takes them from its person, who still switches them on Home. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
+  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars, its lights and scenes, its lists and its email drafts here: the calendar, house or mail service then enforces it. Lowering an agent’s lights or lists never takes them from its person, who still has them on Home and the Lists screen. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions, lights and scenes, and email drafts; the other areas are read only for now.'
-  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions, lights and scenes, and email drafts.');
+const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions, lights and scenes, lists, and email drafts; the other areas are read only for now.'
+  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions, lights and scenes, lists, and email drafts.');
 
 export function permissionsPage(body) {
   let alive = true;

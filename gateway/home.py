@@ -614,6 +614,12 @@ def set_lights(runtime: Any, agent: str, targets: List[str], on: bool, post=None
 # ── The shared lists, live (Greg, 23 Nov): Home's Lists widget reads them from Home Assistant through the house service
 # and can tick an item off (or put it back), instead of showing a copy refreshed every quarter of an hour.
 
+def _screen_token(host: Any, agent: str) -> str:
+    """The token of Logos's own screens (Home's lists, the Lists screen): the lists are the person's own doing there,
+    so what Settings › Permissions lowered for the agent does not bind them (house_host.HouseHost.screen_token)."""
+    return getattr(host, "screen_token", host.token_for)(agent)
+
+
 def _item_of(raw: Any) -> Dict[str, str]:
     if isinstance(raw, dict):
         return {"text": str(raw.get("item") or ""), "due": str(raw.get("due") or ""), "details": str(raw.get("details") or "")}
@@ -624,7 +630,7 @@ def lists(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
     """``{"lists": [{"name", "id", "items": [{"text", "due", "details"}]}]}`` (what is still to do) or ``{"error"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = host.token_for(agent)
+    token = _screen_token(host, agent)
     if not token:
         return {"error": "no_house"}
     try:
@@ -640,7 +646,7 @@ def tick_item(runtime: Any, agent: str, list_name: str, item: str, done: bool = 
     when it is added again. A refusal (not on the list, or two items alike) comes back in plain words."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = host.token_for(agent)
+    token = _screen_token(host, agent)
     if not token:
         return {"error": "no_house"}
     tool = "tick_items" if done else "add_items"
@@ -651,8 +657,10 @@ def tick_item(runtime: Any, agent: str, list_name: str, item: str, done: bool = 
     return {"ok": True}
 
 
-# ── The Lists screen (Greg, 28 Nov): your personal lists and the shared ones, through your own agent's house key, so
-# the house service decides exactly as it does for the agent (yours only; never the other person's personal lists).
+# ── The Lists screen (Greg, 28 Nov): your personal lists and the shared ones, through your own agent's place in the
+# house service, so it decides whose lists they are exactly as it does for the agent (yours only; never the other
+# person's personal lists). With the agent's lists lowered in Settings › Permissions the screen keeps working: it is
+# you, not the agent (the dashboard's own token, _screen_token).
 
 LIST_ACTIONS = {"add": "add_items", "tick": "tick_items", "untick": "add_items", "change": "change_item",
                 "reorder": "move_item",
@@ -735,7 +743,7 @@ def all_lists(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
     """``{"lists": [{"name", "kind", "id"?, "items": [{"text", "done", "due", "details"}]}], "note"?}`` or ``{"error"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = host.token_for(agent)
+    token = _screen_token(host, agent)
     if not token:
         return {"error": "no_house"}
     try:
@@ -755,7 +763,7 @@ def list_change(runtime: Any, agent: str, action: str, args: Mapping[str, Any], 
     """One change with the agent's house key: what the service answered, or ``{"error", "message"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = host.token_for(agent)
+    token = _screen_token(host, agent)
     if not token:
         return {"error": "no_house", "message": "Lists are not set up."}
     try:

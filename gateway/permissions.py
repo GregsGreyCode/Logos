@@ -629,6 +629,10 @@ EDITABLE = {
     "lights.lights": ("none", "read", "tell"),
     "lights.scenes": ("none", "tell"),
     "lights.quick": ("none", "tell"),
+    # Lists (4 Dec): the house service refuses a lowered agent, each kind on its own. Read is looking only (what is on
+    # the lists); Act and tell is adding, ticking, changing, removing and making lists, as its definition gives.
+    "lists.household": ("none", "read", "tell"),
+    "lists.personal": ("none", "read", "tell"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -651,7 +655,9 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
 APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's settings and restarts that service only "
                             "(a few seconds); the agents keep running.",
                    "lights": "Applies at once: Logos rewrites the house service's settings and restarts that service "
-                             "only (a few seconds); the agents keep running."}
+                             "only (a few seconds); the agents keep running.",
+                   "lists": "Applies at once: Logos rewrites the house service's settings and restarts that service "
+                            "only (a few seconds); the agents keep running, and the Lists screen stays the person's."}
 
 
 # ── Lights & scenes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -789,11 +795,29 @@ def _lists_mode(g: Agent, f: Facts) -> str:
     return hh.lists_mode(hh.addons_of(data, hid)) if hid else "off"
 
 
+def _lists_lowered(f: Facts, name: str, kind: str) -> str:
+    """What the household's permissions table leaves this agent of a kind of list, as the house service gets it
+    (permission_table.house_levels): ``none``, ``read`` or ``tell`` (all its definition gives)."""
+    lv = (f.levels.get(name) or {}).get(f"lists.{kind}")
+    return lv if lv in ("none", "read") else "tell"
+
+
 @lists("household", "Household lists")
 def _lists_household(g: Agent, f: Facts) -> dict:
     from gateway import agent_runtime as ar
     src = g.src("house.enabled", "house.domains") + "; the household's add-ons"
     if ar.uses_lists(g.a):
+        lowered = _lists_lowered(f, g.name, "household")
+        if lowered == "none":
+            return cell("none", "Cannot see or change the shared lists: not through its own tools, and not for a quick "
+                        "list command said to it. Turned off in Settings › Permissions.", HOUSE_SERVICE + " (refused)",
+                        TABLE, note="turned off here",
+                        parts=[part("The house service refuses it, and says where that is set.", "checked", HOUSE_CHECKED)])
+        if lowered == "read":
+            return cell("read", "Reads the shared lists and can say what is on them. It cannot add, tick, change or "
+                        "remove an item, nor make a list: set in Settings › Permissions.",
+                        HOUSE_SERVICE + " (`list_items` only)", TABLE, note="look only",
+                        parts=[part("Looks only: the house service refuses every change it tries.", "checked", HOUSE_CHECKED)])
         return cell("tell", "Reads the shared lists and adds, ticks, changes and removes items when asked; up to five new "
                     "lists a day.", HOUSE_SERVICE + " (`todo` lists)", src,
                     parts=[part("Only the shared lists; at most five new lists a day.", "checked",
@@ -818,6 +842,19 @@ def _lists_personal(g: Agent, f: Facts) -> dict:
                     why="The house service refuses the household agent every personal list.",
                     parts=[part("Never anyone's personal list.", "checked", HOUSE_SERVICE + " (personal lists)")])
     if ar.uses_lists(g.a) and house_host.list_owner(g.a):
+        lowered = _lists_lowered(f, g.name, "personal")
+        if lowered == "none":
+            return cell("none", "Cannot see or change its person's own lists; the person still has them on the Lists "
+                        "screen. Turned off in Settings › Permissions.", HOUSE_SERVICE + " (refused)", TABLE,
+                        note="turned off here",
+                        parts=[part("The house service refuses it, and says where that is set.", "checked", HOUSE_CHECKED)])
+        if lowered == "read":
+            return cell("read", "Reads its person's own lists and can say what is on them. It cannot add, tick, change "
+                        "or remove an item, nor make, move or delete a list: set in Settings › Permissions.",
+                        HOUSE_SERVICE + " (`list_items` only)", TABLE, note="look only",
+                        parts=[part("Looks only: the house service refuses every change it tries.", "checked", HOUSE_CHECKED),
+                               part("Only its own person's lists, never anyone else's.", "checked",
+                                    HOUSE_SERVICE + " (its person's lists only)")])
         return cell("tell", "Reads and changes its person's own lists, and can make one shared or personal.",
                     HOUSE_SERVICE + " (its person's lists only)", src,
                     parts=[part("Only its own person's lists, never anyone else's.", "checked",
@@ -1236,6 +1273,9 @@ def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict
         return {"reason": NOT_YET[cell_id]}
     if cell_id not in EDITABLE:
         return {}
+    if cell_id == "lists.household" and base == "read":
+        return {"reason": "It reads a copy that Logos writes into its brain, not the lists themselves, so the house "
+                          "service has nothing to refuse it: it cannot be lowered here."}
     opts = _options(cell_id, base, g, f)
     if len(opts) < 2:
         return {"reason": "Nothing to lower: its definition gives it no access here, and nothing here can give more "
@@ -1278,7 +1318,7 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
 AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email")
 

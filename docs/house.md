@@ -145,6 +145,12 @@ it; Logos also asks the table before each quick command and sends the words to t
 Lights widget is the person's own doing, not the agent's: for a lowered agent it uses a token of its own, so
 the person still switches their lights.
 
+The lists can be lowered there too, each kind on its own: Household lists and Personal lists, to Read (look
+only) or No access (docs/permissions.md, "Lists"). The house service refuses the agent; the Lists screen and
+Home's list widgets stay the person's (the same token of their own). A quick list command follows the Lists
+cells, not the Quick commands cell: it calls as the agent, so a lowered agent's is refused and the words go to
+the agent; with Quick commands off, list commands still work.
+
 **Learnt phrases (the library).** Per household, on the server only: `~/.logos/fast-home/<household>.json`
 (0600, folder 0700). The matcher's grammar is the seed; on top of it, when the agent does a home request itself
 with exactly one `set_lights` call that worked (and the words were short, one request, no time, not a reply like

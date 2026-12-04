@@ -14,7 +14,7 @@ the table can take away, never add. ``log`` keeps the last changes (who, when, f
 
 Standard library only: gateway/calendar_host.py reads it (:func:`calendar_levels`) when it writes the calendar
 service's config, and that file is also loaded by path. gateway/house_host.py reads :func:`house_levels` the same way
-for the house service's config, and quick commands ask :func:`quick_off`.
+for the house service's config (the lights, the scenes and the lists), and quick commands ask :func:`quick_off`.
 """
 from __future__ import annotations
 
@@ -112,8 +112,10 @@ def calendar_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
 
 def house_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
     """What the house service's config is built with (gateway/house_host.service_config): for each agent with a
-    Lights & scenes cell lowered, ``{"light": "none" | "read", "scene": "none"}`` (a kind that is not there is as the
-    definition gives it). A scene sets lights, so lights that may not be switched take the scenes away too."""
+    Lights & scenes or a Lists cell lowered, ``{"light": "none" | "read", "scene": "none", "todo": "none" | "read",
+    "personal": "none" | "read"}`` (a kind that is not there is as the definition gives it). A scene sets lights, so
+    lights that may not be switched take the scenes away too. ``todo`` is the household's shared lists, ``personal``
+    its person's own; neither needs the other."""
     out: Dict[str, Dict[str, str]] = {}
     for name, cells in overrides(env).items():
         lv: Dict[str, str] = {}
@@ -123,6 +125,9 @@ def house_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
             lv["scene"] = "none"
         if cells.get("lights.scenes") == "none":
             lv["scene"] = "none"
+        for cell, kind in (("lists.household", "todo"), ("lists.personal", "personal")):
+            if cells.get(cell) in ("none", "read"):
+                lv[kind] = cells[cell]
         if lv:
             out[name] = lv
     return out

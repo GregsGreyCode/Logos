@@ -43,7 +43,7 @@ await reset();
 {
   const { ctx, page, errs } = await open(false);
   await goto(page);
-  ok(/You can lower the calendar permissions, lights and scenes, and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(/You can lower the calendar permissions, lights and scenes, lists, and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
   ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="web"] .perm-can-tag').count() === 0,
     'desktop: the Calendar header says "can change", the others do not');
   await openArea(page, 'calendar');
@@ -133,6 +133,36 @@ await reset();
   await page.waitForTimeout(600);
   ok((await cell('greg', 'lights.lights').innerText()).startsWith('Act and tell') && (await cell('greg', 'lights.scenes').innerText()).startsWith('Act and tell')
     && (await cell('greg', 'lights.quick').innerText()).startsWith('Act and tell'), 'desktop: one Undo puts all three back');
+  // Lists (4 Dec): each kind of list on its own, No access, Read or Act and tell; nothing else goes with it.
+  ok(await page.locator('.perm-fold[data-fold="lists"] .perm-can-tag').count() === 1, 'desktop: the Lists header says "can change"');
+  await openArea(page, 'lists');
+  ok(await cell('greg', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('greg', 'lists.personal').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('household', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))
+    && !(await cell('household', 'lists.personal').evaluate((e) => e.classList.contains('perm-can')))
+    && !(await cell('bere', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))),
+    'desktop: both Lists cells are marked where the agent has the lists; the household agent has no personal ones to lower');
+  await cell('greg', 'lists.household').click();
+  await page.waitForTimeout(250);
+  await page.locator('.st-panel .perm-change').click();
+  await page.waitForTimeout(300);
+  const listLevels = await page.locator('.perm-edit-sheet .st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  ok(JSON.stringify(listLevels) === JSON.stringify(['none', 'read', 'tell']), `desktop: Household lists may be No access, Read or Act and tell (${listLevels})`);
+  ok(/house service/.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()) && /Lists screen/.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()),
+    'desktop: it says the house service restarts and the Lists screen stays the person’s');
+  ok(/it changes nothing/.test(await page.locator('.perm-edit-sheet .st-option[data-level="read"]').innerText())
+    && /Lists screen/.test(await page.locator('.perm-edit-sheet .st-option[data-level="none"]').innerText()), 'desktop: the levels are said in plain words');
+  await page.locator('.perm-edit-sheet .st-option[data-level="read"]').click();
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-lists.png` });
+  await page.locator('.perm-edit-sheet .fs-save').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'lists.household').innerText()).startsWith('Read') && (await cell('greg', 'lists.personal').innerText()).startsWith('Act and tell')
+    && (await cell('household', 'lists.household').innerText()).startsWith('Act and tell') && !/more/.test(await toast.innerText()),
+    'desktop: Household lists at Read leaves its personal lists, and every other agent, alone');
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-lists-saved.png` });
+  await toast.locator('.perm-undo').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'lists.household').innerText()).startsWith('Act and tell'), 'desktop: Undo puts it back');
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
@@ -215,6 +245,27 @@ await reset();
   await page.locator('.perm-toast .perm-undo').tap();
   await page.waitForTimeout(600);
   ok((await page.locator('.perm-value[data-ability="lights.quick"]').innerText()).includes('Act and tell'), 'phone: Undo puts Quick commands back');
+  // Lists on a phone: the person's own lists off for the agent, and back.
+  await openArea(page, 'lists');
+  const own = page.locator('.perm-value[data-ability="lists.personal"]');
+  await own.scrollIntoViewIfNeeded();
+  ok(await own.evaluate((e) => e.classList.contains('perm-can')), 'phone: Personal lists is marked as changeable');
+  await own.tap();
+  await page.waitForTimeout(400);
+  const oLevels = await sheet.locator('.st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  const ob = await sheet.locator('.fs-save').boundingBox();
+  ok(JSON.stringify(oLevels) === JSON.stringify(['none', 'read', 'tell']) && ob && ob.y >= 0 && ob.y + ob.height <= 915, `phone: Personal lists has three levels, Save in view (${oLevels})`);
+  ok(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'phone: nothing sideways in the sheet');
+  await sheet.locator('.st-option[data-level="none"]').tap();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${OUT}/permissions-edit-lists-phone.png` });
+  await sheet.locator('.fs-save').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="lists.personal"]').innerText()).includes('No access')
+    && (await page.locator('.perm-value[data-ability="lists.household"]').innerText()).includes('Act and tell'), 'phone: Personal lists off leaves the household lists');
+  await page.locator('.perm-toast .perm-undo').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="lists.personal"]').innerText()).includes('Act and tell'), 'phone: Undo puts Personal lists back');
   ok(errs.length === 0, `phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

@@ -137,21 +137,31 @@ DASHBOARD_TOKEN = "dashboard_token"     # in an agent's entry of the service's c
 
 
 def table_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
-    """The permissions tables' Lights & scenes levels (Settings › Permissions, stage 2): ``{agent: {"light": "none" |
-    "read", "scene": "none"}}``, only for agents with something lowered ({} with no table: exactly as before)."""
+    """The permissions tables' Lights & scenes and Lists levels (Settings › Permissions, stage 2): ``{agent: {"light":
+    "none" | "read", "scene": "none", "todo": "none" | "read", "personal": "none" | "read"}}``, only for agents with
+    something lowered ({} with no table: exactly as before)."""
     from gateway import permission_table
     return permission_table.house_levels(env)
 
 
 def dashboard_token(env: Mapping[str, str], agent: str) -> str:
-    """The token Logos's own screens (Home's Lights, the Lights page) use for a lowered agent's lights: its person
-    switching their lights themselves is not the agent doing it, so the agent's lowered level does not apply to them.
-    Made from Logos's own key, which never enters a sandbox: the agent cannot work it out. "" when there is no key."""
+    """The token Logos's own screens (Home's Lights and lists, the Lists screen) use for a lowered agent's lights and
+    lists: its person switching their lights or ticking their list themselves is not the agent doing it, so the
+    agent's lowered level does not apply to them. Made from Logos's own key, which never enters a sandbox: the agent
+    cannot work it out. "" when there is no key."""
     try:
         from gateway import alert_text
         return hmac.new(alert_text.key(env), f"house-dashboard:{agent}".encode(), hashlib.sha256).hexdigest()
     except (RuntimeError, OSError):
         return ""
+
+
+def kept_levels(agent: Mapping[str, Any], lv: Mapping[str, str]) -> Dict[str, str]:
+    """The lowered levels that mean something for this agent: a kind of device its definition gives it; ``personal``
+    (its person's own lists) only with the lists and one person of its own."""
+    domains = agent_settings(agent)["domains"]
+    return {d: v for d, v in sorted((lv or {}).items())
+            if d in domains or (d == "personal" and "todo" in domains and list_owner(agent))}
 
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
@@ -166,7 +176,7 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
                       for n, a in sorted(agents.items())}}
     for n, lv in sorted((levels or {}).items()):
         if n in out["agents"] and lv:
-            kept = {d: v for d, v in sorted(lv.items()) if d in out["agents"][n]["domains"]}
+            kept = kept_levels(agents[n], lv)
             if kept:
                 out["agents"][n]["levels"] = kept
                 if (dashboard or {}).get(n):
@@ -202,12 +212,17 @@ class HouseHost:
         return ""
 
     def screen_token(self, name: str) -> str:
-        """The token Logos's own screens use for this agent's lights: the dashboard's own while the agent is lowered in
-        Settings › Permissions (so the person still switches their lights themselves), else the agent's."""
+        """The token Logos's own screens use for this agent's lights and lists: the dashboard's own while the agent is
+        lowered in Settings › Permissions (so the person still switches their lights and works their lists themselves),
+        else the agent's."""
         try:
-            lowered = name in table_levels(self.rt.env)
+            lv = table_levels(self.rt.env).get(name) or {}
         except Exception:
-            lowered = False
+            lv = {}
+        try:                                    # as the service's config has it (service_config): what its definition gives
+            lowered = bool(kept_levels(self.rt.load(name), lv))
+        except Exception:
+            lowered = bool(lv)
         return (dashboard_token(self.rt.env, name) if lowered else "") or self.token_for(name)
 
     def _label(self) -> str:
