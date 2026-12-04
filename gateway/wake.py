@@ -310,6 +310,13 @@ class Utterances:
                 "room": round(cur["room"], 1), "audio": cur["audio"]}
 
 
+def fixed_db(env: Optional[Mapping[str, str]] = None) -> float:
+    try:
+        return max(0.0, min(float((os.environ if env is None else env).get("WAKE_FIXED_DB", "0") or 0), 36.0))
+    except ValueError:
+        return 0.0
+
+
 def pcm_to_float(audio: bytes) -> "array.array":
     samples = array.array("h")
     samples.frombytes(audio[: len(audio) // 2 * 2])
@@ -335,8 +342,12 @@ class Gain:
     PEAK = 0.9                  # a raised chunk's loudest sample stays under this (no clipping)
     WINDOW_S, ROOM_S = 2.0, 10.0
 
-    def __init__(self, on: bool = True) -> None:
+    def __init__(self, on: bool = True, fixed: float = 0.0) -> None:
         self.on, self.db, self.peaks, self.room = on, 0.0, [], []   # (time s, dBFS) of 100 ms frames
+        # A steady gain before everything else (``WAKE_FIXED_DB``, 4 Dec): for a speaker that sends its unlevelled
+        # microphone channel, where a voice across the room arrives far below what the model was trained on and the
+        # slow raise above has no time to act within a short name. Held back per chunk so no peak clips.
+        self.fixed = max(0.0, min(float(fixed), 36.0))
         self.loud = -120.0
 
     def numbers(self) -> dict:
@@ -360,6 +371,12 @@ class Gain:
         return 20 * math.log10(rms) if rms > 1e-6 else -120.0
 
     def __call__(self, samples, rate: int, t: float):
+        if self.fixed >= 0.05:
+            peak = max((abs(x) for x in samples), default=0.0)
+            g = 10 ** (self.fixed / 20)
+            if peak * g > self.PEAK:
+                g = self.PEAK / peak
+            samples = array.array("f", (x * g for x in samples))
         n = max(1, rate // 10)
         for i in range(0, len(samples), n):
             frame = (t + i / rate, self.level(samples[i:i + n]))
@@ -489,7 +506,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             self.detected = False
             # Off unless WAKE_GAIN=1 (3 Dec): the speaker's own audio chip already levels what it sends (automatic gain),
             # and a second gain on top raised the room with the voice. The levels are still measured and logged.
-            self.gain = Gain(os.environ.get("WAKE_GAIN", "0") == "1")
+            self.gain = Gain(os.environ.get("WAKE_GAIN", "0") == "1", fixed_db())
             self.lstream = None
             self.willing = None
             self.recent: list = []    # the last CHECK_S of audio (after the gain), for the second check
@@ -508,6 +525,10 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 if bool(self.test) != was:
                     print(f"wake words: test mode {'on: names wake nothing' if self.test else 'off'}", flush=True)
                 self.gain.on = bool(self.test.get("gain", gain_default)) if self.test else gain_default
+                try:
+                    self.gain.fixed = max(0.0, min(float(self.test.get("fixed", fixed_db())), 36.0)) if self.test else fixed_db()
+                except (TypeError, ValueError):
+                    self.gain.fixed = fixed_db()
             return bool(self.test)
 
         async def _report(self, cut: dict, rate: int) -> None:
@@ -520,7 +541,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             willing = sorted({h[1] for h in hits if h[2] == "willing"})
             by_words = [pid for pid in willing if words and says_name(words, self.listen[pid]["phrase"])]
             row = {"at": time.strftime("%H:%M:%S"), "s": cut["s"], "loud": cut["loud"], "room": cut["room"],
-                   "raise": bool(self.gain.on), "heard": words, "first": first, "willing": willing,
+                   "raise": bool(self.gain.on), "fixed": self.gain.fixed, "heard": words, "first": first, "willing": willing,
                    "wake": (first or by_words or [None])[0]}
             try:
                 with open(test_log, "a") as f:
@@ -599,7 +620,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 testing = self._testing(os.environ.get("WAKE_GAIN", "0") == "1")
                 audio = self.gain(raw, rate, t)
                 if testing:
-                    cut = self.cuts.feed(raw, rate, t, Gain.level(raw), self.gain.numbers()["room"])
+                    heard = audio if self.gain.fixed >= 0.05 and not self.gain.on else raw
+                    cut = self.cuts.feed(heard, rate, t, Gain.level(heard), self.gain.numbers()["room"])
                     if cut is not None:
                         import asyncio
                         asyncio.ensure_future(self._report(cut, rate))

@@ -431,3 +431,16 @@ def test_test_mode_file_and_stretches(tmp_path):
     assert len(out) == 1                                   # the 64 ms click is not a stretch
     assert 0.6 < out[0]["s"] < 0.9 and out[0]["loud"] == -20
     assert sum(len(a) for a in out[0]["audio"]) > 12 * n   # with the lead-in before it
+
+
+def test_fixed_gain_raises_and_never_clips():
+    import array
+    from gateway import wake as w
+    g = w.Gain(False, fixed=20.0)
+    quiet = g(array.array("f", [0.01, -0.01] * 512), 16000, 0.0)
+    assert abs(max(quiet) - 0.1) < 1e-3                 # +20 dB
+    loud = g(array.array("f", [0.5, -0.5] * 512), 16000, 0.1)
+    assert max(loud) <= 0.9 + 1e-6                      # held back: no clipping
+    assert w.fixed_db({"WAKE_FIXED_DB": "18"}) == 18.0 and w.fixed_db({}) == 0.0 and w.fixed_db({"WAKE_FIXED_DB": "x"}) == 0.0
+    same = w.Gain(False)(array.array("f", [0.01] * 1024), 16000, 0.0)
+    assert list(same) == [0.01] * 1024 or abs(same[0] - 0.01) < 1e-9
