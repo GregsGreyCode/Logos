@@ -32,6 +32,11 @@ is kept. A restart of Logos in the middle marks the step as interrupted.
 
 Changing their dashboard password later does not change their chat or calendar password.
 
+**Passwords and sign-in.** Every Logos password is at least 10 characters (first setup, an invite, Settings › Your account,
+an admin setting one). A new password signs that person out of their other devices at once; the device they changed it
+on stays signed in (when an admin sets it, every device of theirs is signed out). Ten wrong passwords in a row lock the
+account for 15 minutes; when the lock runs out the count starts again.
+
 ### The template
 
 The new agent is like the first people's agents (`agents/<name>.yaml`): the general soul, the noticeboard, voice notes, web

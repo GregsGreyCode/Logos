@@ -3,6 +3,10 @@
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
+#: The one shortest password Logos takes, wherever one is chosen: first setup, an invite, changing your own,
+#: an admin setting someone's, registration. The pages show the same number (tests/unit/test_password_rules.py).
+MIN_PASSWORD_LENGTH = 10
+
 _ph = PasswordHasher(
     time_cost=3,
     memory_cost=65536,  # 64 MiB

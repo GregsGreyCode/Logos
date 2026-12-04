@@ -152,8 +152,9 @@ async def auth_middleware(request: web.Request, handler):
 
 
 def _still_active(user: dict) -> bool:
-    """The account behind a session is still active. Sessions last up to 15 minutes after a refresh, so
-    without this a person removed from the People screen could keep using theirs until it ran out."""
+    """The account behind a session is still active, and the session started after the account's last new
+    password. Sessions last up to 15 minutes after a refresh, so without this a person removed from the People
+    screen, or a device signed out by a password change, could keep using theirs until it ran out."""
     sub = user.get("sub")
     if not sub or sub == "system":
         return True
@@ -162,7 +163,13 @@ def _still_active(user: dict) -> bool:
         row = auth_db.get_user_by_id(sub)
     except RuntimeError:              # no database (some tests): nothing to check against
         return True
-    return bool(row) and row.get("status") == "active"
+    if not row or row.get("status") != "active":
+        return False
+    # A new password ends every session started before it (gateway/auth/db.py end_sessions).
+    try:
+        return int(user.get("sv") or 0) == int(row.get("session_version") or 0)
+    except (TypeError, ValueError):
+        return False
 
 
 def require_permission(permission: str):

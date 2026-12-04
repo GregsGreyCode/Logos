@@ -7,7 +7,7 @@ from aiohttp import web
 
 import gateway.auth.db as auth_db
 from gateway.auth.middleware import check_rate_limit
-from gateway.auth.password import hash_password, verify_password, needs_rehash
+from gateway.auth.password import MIN_PASSWORD_LENGTH, hash_password, verify_password, needs_rehash
 from gateway.auth.rbac import get_permissions, normalize_role
 from gateway.auth.tokens import (
     ACCESS_TOKEN_TTL,
@@ -23,6 +23,21 @@ logger = logging.getLogger(__name__)
 
 _LOCKOUT_MAX_FAILURES = 10
 _LOCKOUT_DURATION_MS  = 15 * 60 * 1000   # 15 minutes
+
+
+def _now_ms() -> int:
+    """The clock, in one place so the lockout can be tested with a fake one."""
+    return int(time.time() * 1000)
+
+
+def _too_short(password) -> bool:
+    return not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH
+
+
+def _too_short_response() -> web.Response:
+    return web.json_response({"error": "password_too_short", "min_password": MIN_PASSWORD_LENGTH,
+                              "message": f"Choose a password of at least {MIN_PASSWORD_LENGTH} characters."},
+                             status=400)
 
 
 def _user_public(user: dict) -> dict:
@@ -106,8 +121,8 @@ async def handle_register(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid_email"}, status=400)
     if not username or not username.replace("_", "").replace("-", "").isalnum() or len(username) > 64:
         return web.json_response({"error": "invalid_username"}, status=400)
-    if len(password) < 8:
-        return web.json_response({"error": "password_too_short"}, status=400)
+    if _too_short(password):
+        return _too_short_response()
 
     # Conflicts return a generic error to avoid email enumeration.
     if auth_db.get_user_by_email(email) or auth_db.get_user_by_username(username):
@@ -183,7 +198,7 @@ async def handle_login(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid_credentials"}, status=401)
 
     # Lockout check
-    now_ms = int(time.time() * 1000)
+    now_ms = _now_ms()
     locked_until = user.get("locked_until") or 0
     if locked_until > now_ms:
         retry_after = (locked_until - now_ms) // 1000
@@ -193,7 +208,10 @@ async def handle_login(request: web.Request) -> web.Response:
 
     # Password verification
     if not verify_password(user["password_hash"], password):
-        new_count  = (user.get("failed_login_count") or 0) + 1
+        # A lock that has run out starts the count again: ten more wrong passwords before the next lock,
+        # not one (the count used to go back to 0 only on a right password).
+        count      = 0 if locked_until else (user.get("failed_login_count") or 0)
+        new_count  = count + 1
         new_locked = None
         if new_count >= _LOCKOUT_MAX_FAILURES:
             new_locked = now_ms + _LOCKOUT_DURATION_MS
@@ -210,7 +228,8 @@ async def handle_login(request: web.Request) -> web.Response:
         auth_db.update_user(user["id"], password_hash=hash_password(password))
 
     # Issue tokens
-    access_token             = issue_access_token(user["id"], user["email"], user["role"])
+    access_token             = issue_access_token(user["id"], user["email"], user["role"],
+                                                  user.get("session_version") or 0)
     raw_refresh, rtk_hash    = issue_refresh_token()
     auth_db.store_refresh_token(
         user["id"], rtk_hash,
@@ -265,7 +284,8 @@ async def handle_refresh(request: web.Request) -> web.Response:
 
     # Rotate: revoke old token, issue new pair
     auth_db.revoke_refresh_token(token_hash)
-    new_access               = issue_access_token(user["id"], user["email"], user["role"])
+    new_access               = issue_access_token(user["id"], user["email"], user["role"],
+                                                  user.get("session_version") or 0)
     raw_new_refresh, new_hash = issue_refresh_token()
     auth_db.store_refresh_token(
         user["id"], new_hash,
@@ -316,16 +336,35 @@ async def handle_users_me_patch(request: web.Request) -> web.Response:
         new_password     = body.get("new_password", "")
         if not current_password or not new_password:
             return web.json_response({"error": "current_password and new_password required"}, status=400)
-        if len(new_password) < 8:
-            return web.json_response({"error": "password_too_short"}, status=400)
+        if _too_short(new_password):
+            return _too_short_response()
         user_row = auth_db.get_user_by_id(user_payload["sub"])
         if not user_row or not verify_password(user_row["password_hash"], current_password):
             return web.json_response({"error": "invalid_current_password"}, status=403)
         auth_db.update_user(user_payload["sub"], password_hash=hash_password(new_password))
+        # A new password signs out every other device at once (its refresh token revoked, its session
+        # turned away by the middleware); this device gets a fresh session and stays signed in.
+        fresh = _new_session(request, user_row)
+        auth_db.write_audit_log(user_payload["sub"], "password_changed", ip_address=request.remote)
 
     user     = auth_db.get_user_by_id(user_payload["sub"])
     settings = auth_db.get_user_settings(user_payload["sub"])
-    return web.json_response({"user": _user_public(user), "settings": _settings_public(settings)})
+    resp = web.json_response({"user": _user_public(user), "settings": _settings_public(settings),
+                              **({"other_sessions_ended": True} if "new_password" in body else {})})
+    if "new_password" in body:
+        set_auth_cookies(resp, *fresh)
+    return resp
+
+
+def _new_session(request: web.Request, user: dict) -> tuple[str, str]:
+    """End every session of ``user`` and start one for this request: (access token, raw refresh token)."""
+    now = int(time.time())
+    sv = auth_db.end_sessions(user["id"])
+    access = issue_access_token(user["id"], user["email"], user["role"], sv)
+    raw_refresh, rtk_hash = issue_refresh_token()
+    auth_db.store_refresh_token(user["id"], rtk_hash, expires_at=now + REFRESH_TOKEN_TTL,
+                                ip=request.remote, ua=request.headers.get("User-Agent"))
+    return access, raw_refresh
 
 
 async def handle_users_list(request: web.Request) -> web.Response:
@@ -361,6 +400,8 @@ async def handle_users_post(request: web.Request) -> web.Response:
     if not all(body.get(k) for k in required):
         return web.json_response({"error": "missing_fields", "required": list(required)}, status=400)
 
+    if _too_short(body["password"]):
+        return _too_short_response()
     if auth_db.get_user_by_email(body["email"]):
         return web.json_response({"error": "email_exists"}, status=409)
 
@@ -412,12 +453,17 @@ async def handle_users_patch(request: web.Request) -> web.Response:
             metadata=updates, ip_address=request.remote,
         )
 
+    fresh = None
     if "new_password" in body:
         new_pw = body.get("new_password", "")
-        if not new_pw or len(new_pw) < 8:
-            return web.json_response({"error": "password_too_short"}, status=400)
+        if _too_short(new_pw):
+            return _too_short_response()
         auth_db.update_user(target_id, password_hash=hash_password(new_pw))
-        auth_db.revoke_all_user_tokens(target_id)
+        # Every session of theirs ends at once, on every device (refresh tokens and live access tokens).
+        own = caller.get("sub") == target_id
+        fresh = _new_session(request, auth_db.get_user_by_id(target_id)) if own else None
+        if not own:
+            auth_db.end_sessions(target_id)
         auth_db.write_audit_log(
             caller["sub"], "admin_set_password",
             target_type="user", target_id=target_id,
@@ -425,6 +471,9 @@ async def handle_users_patch(request: web.Request) -> web.Response:
             ip_address=request.remote,
         )
 
-    return web.json_response({"user": _user_public(auth_db.get_user_by_id(target_id))})
+    resp = web.json_response({"user": _user_public(auth_db.get_user_by_id(target_id))})
+    if "new_password" in body and fresh:
+        set_auth_cookies(resp, *fresh)
+    return resp
 
 

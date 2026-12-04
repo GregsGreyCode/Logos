@@ -19,7 +19,7 @@ from typing import Any, Optional
 import aiohttp
 from aiohttp import web
 
-from gateway.auth.middleware import TOKEN_EXPIRED, get_user_from_request
+from gateway.auth.middleware import TOKEN_EXPIRED, _still_active, get_user_from_request
 
 ALLOWED = ("/_matrix/client/", "/_matrix/media/")
 PASS_HEADERS = ("Authorization", "Content-Type", "Content-Length", "Accept")
@@ -44,7 +44,7 @@ def matrix_url(app: web.Application) -> Optional[str]:
 
 async def handle(request: web.Request) -> web.StreamResponse:
     user = get_user_from_request(request)
-    if user is None or user is TOKEN_EXPIRED:
+    if user is None or user is TOKEN_EXPIRED or not _still_active(user):
         return _try_again("Sign in to Logos again; this retries by itself.")
     if not request.path.startswith(ALLOWED):
         return web.json_response({"errcode": "M_NOT_FOUND", "error": "Not passed on by Logos"}, status=404)

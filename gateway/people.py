@@ -40,6 +40,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 
 import yaml
 
+from gateway.auth.password import MIN_PASSWORD_LENGTH
+
 #: A person's username: also their agent's name, their sandbox, volumes, chat and calendar names.
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 #: Names that are something else already (accounts of the servers, roles, test agents).
@@ -48,7 +50,7 @@ RESERVED = frozenset({"household", "admin", "root", "system", "logos", "logos-ad
 INVITE_DAYS = (1, 3, 7, 14)
 DEFAULT_INVITE_DAYS = 7
 GRAVE_DAYS = 30
-MIN_PASSWORD = 10
+MIN_PASSWORD = MIN_PASSWORD_LENGTH          # one number for every password (gateway/auth/password.py)
 MAX_PASSWORD = 256
 HELPER = "alpine:3"
 SANDBOX_UID = "10000:10000"

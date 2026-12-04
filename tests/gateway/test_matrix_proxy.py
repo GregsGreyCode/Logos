@@ -9,7 +9,7 @@ from gateway import matrix_proxy
 from gateway.auth import middleware
 
 
-def run(signed_in, method, path, headers=None, body=None, matrix=None):
+def run(signed_in, method, path, headers=None, body=None, matrix=None, active=True):
     async def flow():
         seen = {}
 
@@ -22,14 +22,15 @@ def run(signed_in, method, path, headers=None, body=None, matrix=None):
             app = web.Application()
             app["matrix_url"] = matrix if matrix is not None else str(up.make_url("")).rstrip("/")
             matrix_proxy.register(app)
-            orig = matrix_proxy.get_user_from_request
+            orig, orig_active = matrix_proxy.get_user_from_request, matrix_proxy._still_active
             matrix_proxy.get_user_from_request = lambda r: signed_in
+            matrix_proxy._still_active = lambda u: active
             try:
                 async with TestClient(TestServer(app)) as client:
                     r = await client.request(method, path, headers=headers or {}, data=body)
                     return r.status, await r.json(), seen
             finally:
-                matrix_proxy.get_user_from_request = orig
+                matrix_proxy.get_user_from_request, matrix_proxy._still_active = orig, orig_active
     return asyncio.run(flow())
 
 
@@ -56,3 +57,9 @@ def test_uploads_bigger_than_a_mebibyte_pass_and_only_too_large_ones_are_refused
     assert status == 200 and len(seen["body"]) == len(photo)
     status, out, seen = run({"sub": "u"}, "POST", "/_matrix/media/v3/upload", {}, b"x" * (matrix_proxy.MAX_BODY + 1))
     assert status == 413 and out["errcode"] == "M_TOO_LARGE" and seen == {}
+
+
+def test_a_session_ended_elsewhere_is_not_passed_on():
+    """A device signed out by a new password (or a removed person) gets "try again", never the Matrix server."""
+    status, out, seen = run({"sub": "u"}, "GET", "/_matrix/client/v3/sync", {"Authorization": "Bearer t"}, active=False)
+    assert status == 503 and seen == {}

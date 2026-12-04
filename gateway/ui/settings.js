@@ -299,6 +299,9 @@ function speakerSpeed() {
   return s;
 }
 
+// The shortest password Logos takes (gateway/auth/password.py MIN_PASSWORD_LENGTH; tests/unit/test_password_rules.py).
+const MIN_PASSWORD = 10;
+
 // Your account (3 Dec: rows): the username, which never changes; the name and the password each open a small form.
 function account(state) {
   const note = h('p', { class: 'result when', role: 'status' });
@@ -322,13 +325,15 @@ function account(state) {
   } });
   const passBtn = valueButton({ value: 'Change', label: 'Password', cls: 'acc-pass-pick', onOpen: () => {
     const cur = h('input', { id: 'acc-cur', type: 'password', autocomplete: 'current-password' });
-    const next = h('input', { id: 'acc-new', type: 'password', autocomplete: 'new-password', placeholder: 'At least 8 characters' });
+    const next = h('input', { id: 'acc-new', type: 'password', autocomplete: 'new-password', placeholder: `At least ${MIN_PASSWORD} characters` });
     formSheet({ title: 'Change your password', cls: 'acc-pass-sheet', focus: cur,
       body: h('div', { class: 'settings-form form st-form' }, h('label', { for: 'acc-cur', class: 'field-label' }, 'Current password'), revealable(cur),
         h('label', { for: 'acc-new', class: 'field-label' }, 'New password'), revealable(next)),
       onSave: async () => {
         if (!next.value) { next.focus(); return 'Write the new password first.'; }
+        if (next.value.length < MIN_PASSWORD) { next.focus(); return `Choose a password of at least ${MIN_PASSWORD} characters.`; }
         if (!await send({ display_name: state.me.display_name || '', current_password: cur.value, new_password: next.value })) return note.textContent;
+        note.textContent = 'Saved. Your other devices are signed out: sign in there with the new password.';
         return true;
       } });
   } });

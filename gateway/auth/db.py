@@ -369,6 +369,9 @@ def _run_migrations() -> None:
             # v27 (Logos v2 ST1): the dashboard's per-person options, as JSON
             # (chat panel behaviour, Show thinking, Show scheduled jobs).
             "ALTER TABLE user_settings ADD COLUMN ui_prefs TEXT",
+            # 4 Dec: which sessions still count. A new password moves it on and so signs out every other device
+            # at once, not only when its 15-minute session runs out (end_sessions; access tokens carry "sv").
+            "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0",
         ):
             try:
                 conn.execute(stmt)
@@ -1323,6 +1326,17 @@ def revoke_all_user_tokens(user_id: str) -> None:
             "UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?",
             (user_id,),
         )
+
+
+def end_sessions(user_id: str) -> int:
+    """Every session this person has is over: their refresh tokens are revoked and their session version moves
+    on, so the middleware turns away access tokens issued before (gateway/auth/middleware.py). Returns the new
+    version, for a session started after (gateway/auth/tokens.py issue_access_token ``sv``)."""
+    with _conn() as conn:
+        conn.execute("UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?", (user_id,))
+        conn.execute("UPDATE users SET session_version = COALESCE(session_version, 0) + 1 WHERE id = ?", (user_id,))
+        row = conn.execute("SELECT session_version FROM users WHERE id = ?", (user_id,)).fetchone()
+    return int(row[0] or 0) if row else 0
 
 
 # ── User Settings ───────────────────────────────────────────────────────────

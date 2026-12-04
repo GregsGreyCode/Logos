@@ -36,7 +36,7 @@ from typing import Optional
 from aiohttp import web
 
 import gateway.auth.db as auth_db
-from gateway.auth.password import hash_password
+from gateway.auth.password import MIN_PASSWORD_LENGTH, hash_password
 from gateway.auth.tokens import (
     REFRESH_TOKEN_TTL,
     issue_access_token,
@@ -46,7 +46,6 @@ from gateway.auth.tokens import (
 
 logger = logging.getLogger(__name__)
 
-MIN_PASSWORD_LENGTH = 8
 SETUP_TOKEN_FILE = ".setup_token"
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _token_path: Optional[Path] = None

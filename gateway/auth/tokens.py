@@ -30,7 +30,9 @@ def _secret() -> str:
     return s
 
 
-def issue_access_token(user_id: str, email: str, role: str) -> str:
+def issue_access_token(user_id: str, email: str, role: str, sv: int = 0) -> str:
+    """``sv``: the person's session version (gateway/auth/db.py end_sessions); a token with an older one is
+    turned away, so a new password signs out the other devices at once."""
     now = int(time.time())
     return pyjwt.encode(
         {
@@ -40,6 +42,7 @@ def issue_access_token(user_id: str, email: str, role: str) -> str:
             "iat":   now,
             "exp":   now + ACCESS_TOKEN_TTL,
             "jti":   f"tok_{secrets.token_hex(8)}",
+            "sv":    int(sv or 0),
         },
         _secret(),
         algorithm=ALGORITHM,

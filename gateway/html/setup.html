@@ -131,7 +131,7 @@
         <div>
           <label class="block text-xs text-gray-500 mb-1.5" for="setup-password">Password</label>
           <input id="setup-password" x-model="password" type="password" autocomplete="new-password" required
-            placeholder="At least 8 characters"
+            placeholder="At least 10 characters"
             class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm placeholder-gray-600 focus:border-indigo-500 focus:outline-none transition-colors" />
         </div>
         <div>
@@ -139,9 +139,9 @@
           <input id="setup-password-confirm" x-model="passwordConfirm" type="password" autocomplete="new-password" required
             class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:border-indigo-500 focus:outline-none transition-colors" />
         </div>
-        <div x-show="password && password.length < 8" x-cloak
-          class="text-xs text-red-400 px-1">Password must be at least 8 characters.</div>
-        <div x-show="password.length >= 8 && passwordConfirm && password !== passwordConfirm" x-cloak
+        <div x-show="password && password.length < 10" x-cloak
+          class="text-xs text-red-400 px-1">Password must be at least 10 characters.</div>
+        <div x-show="password.length >= 10 && passwordConfirm && password !== passwordConfirm" x-cloak
           class="text-xs text-red-400 px-1">Passwords do not match.</div>
       </div>
 
@@ -162,9 +162,9 @@
               <input x-model="second.email" type="email" placeholder="Email" aria-label="Second account email"
                 class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:border-indigo-500 focus:outline-none transition-colors" />
             </div>
-            <input x-model="second.password" type="password" placeholder="Password (at least 8 characters)"
+            <input x-model="second.password" type="password" placeholder="Password (at least 10 characters)"
               aria-label="Second account password" autocomplete="new-password"
-              :class="second.password && second.password.length < 8 ? 'border-red-600' : 'border-gray-700'"
+              :class="second.password && second.password.length < 10 ? 'border-red-600' : 'border-gray-700'"
               class="w-full bg-gray-900 border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:border-indigo-500 focus:outline-none transition-colors" />
             <p class="text-[11px] text-gray-600">They sign in with this email and password. Not an admin.</p>
           </div>
@@ -218,10 +218,10 @@ function setup() {
 
     canSubmit() {
       if (!this.name.trim() || !this.email.trim()) return false;
-      if (this.password.length < 8 || this.password !== this.passwordConfirm) return false;
+      if (this.password.length < 10 || this.password !== this.passwordConfirm) return false;
       if (this.secondFilled()) {
         const s = this.second;
-        if (!s.name.trim() || !s.email.trim() || s.password.length < 8) return false;
+        if (!s.name.trim() || !s.email.trim() || s.password.length < 10) return false;
       }
       return true;
     },
