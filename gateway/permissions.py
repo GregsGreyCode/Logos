@@ -1969,6 +1969,8 @@ async def handle(request: Any) -> Any:
         out = await asyncio.to_thread(view, runtime, listed, user, request.query.get("household") or None)
     except PermissionError:
         return web.json_response({"error": "forbidden", "message": "You do not manage that household."}, status=403)
+    from gateway import permission_restart
+    out["restart"] = permission_restart.states(request.app, [a["name"] for a in out.get("agents") or []])
     return web.json_response(out)
 
 
@@ -2020,6 +2022,8 @@ async def handle_put(request: Any) -> Any:
             await pn.tell(request.app, pn.build(out, listed, members, user, undo=body.get("undo") is True), runtime.env)
     except Exception as e:
         logging.getLogger(__name__).warning("permissions: the people were not told: %s", type(e).__name__)
+    from gateway import permission_restart
+    out["restart"] = permission_restart.states(request.app, [a["name"] for a in out.get("agents") or []])
     return web.json_response(out)
 
 
@@ -2027,3 +2031,5 @@ def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/permissions", handle)
     app.router.add_put("/api/v2/permissions", require_csrf(handle_put))
+    from gateway import permission_restart
+    permission_restart.register(app)

@@ -138,7 +138,10 @@ def words(by_name: str, entries: List[Mapping[str, Any]], cells: Mapping[str, st
         if len(names) > 1:
             what = f"{agents.get(str(e['agent']), str(e['agent']))}: {what}"
         was, now = levels.get(str(e["from"]), str(e["from"])), levels.get(str(e["to"]), str(e["to"]))
-        lines.append(f"{what}, back to {now}." if undo else f"{what}, from {was} to {now}.")
+        # A change that is not in force until the agent restarts (the restart flow) says so; one it was told of and
+        # that was then discarded reads "back to".
+        later = " once it restarts" if e.get("waits") == "level" and not undo else ""
+        lines.append(f"{what}, back to {now}." if undo else f"{what}, from {was} to {now}{later}.")
     more = len(entries) - SHOWN
     if more > 0:
         lines.append(f"And {more} more.")
@@ -213,6 +216,32 @@ def build(out: Mapping[str, Any], listed: Mapping[str, Optional[Iterable[str]]],
     return {person: dict(zip(("title", "text"), words(by_name, entries, cells, levels, agents, undo)),
                          link=link_for(entries, hid))
             for person, entries in recipients(done, kinds, listed, members, str(user.get("username") or "")).items()}
+
+
+def build_restart(grid: Mapping[str, Any], listed: Mapping[str, Optional[Iterable[str]]], members: Iterable[str],
+                  user: Mapping[str, str], waited: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
+    """``{person: {title, text, link}}`` once Restart now worked for one agent: its people are told that what waited is
+    in force. ``waited``: the banner's entry for it (permissions.waiting_of: ``{agent, display_name, changes}``)."""
+    changes = [c for c in waited.get("changes") or [] if isinstance(c, Mapping)]
+    if not changes:
+        return {}
+    _cells, levels, _agents = labels_of(grid)
+    agent, shown = str(waited["agent"]), str(waited.get("display_name") or waited["agent"])
+    kind = next((str(a.get("kind") or "") for a in grid.get("agents") or [] if a.get("name") == agent), "")
+    who = str(user.get("display_name") or user.get("username") or "").strip() or "Whoever manages Logos"
+    lines = []
+    for c in changes[:SHOWN]:
+        now = levels.get(str(c.get("to")), str(c.get("to")))
+        lines.append(f"{c['name']}: now {now}." if c.get("kind") == "level"
+                     else f"{c['name']} ({now}): its tools and routines now match.")
+    if len(changes) > SHOWN:
+        lines.append(f"And {len(changes) - SHOWN} more.")
+    text = " ".join([f"{who} restarted {shown}, so what was waiting is in force."] + lines + [WHERE])
+    link = link_for([{"cell": changes[0]["cell"], "agent": agent}],
+                    grid.get("household") if len(grid.get("households") or []) > 1 else None)
+    by = str(user.get("username") or "").strip().lower()
+    return {person: {"title": f"{shown} restarted with its new permissions", "text": text, "link": link}
+            for person in people_of(agent, kind, listed, list(members)) if person != by}
 
 
 def members_of(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], hid: Optional[str]) -> List[str]:

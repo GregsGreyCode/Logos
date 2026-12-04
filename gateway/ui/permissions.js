@@ -13,11 +13,13 @@
 // (?household=…); a household admin is shown only the households they are in or manage.
 // The restart flow (4 Dec): a service refuses a lowered agent at once, but the tools the agent is shown and its
 // routines only change when it restarts. Such a cell carries a mark ("restart": its level is the one in force, the
-// mark says its sandbox has not caught up), and its form says "Applies at once" or "Needs <agent> to restart".
+// mark says its sandbox has not caught up), its form says "Applies at once" or "Needs <agent> to restart", and a banner
+// at the top, one for each agent, says "N changes are waiting for <agent> to restart" with Restart now and Discard
+// (the same banner as on an agent's own settings page, gateway/ui/agent-settings.js). Nothing restarts by itself.
 // A desktop: one grid per area (abilities down, agents across), each cell its level and mark; a cell opens its details
 // in the side panel beside the page (a sheet where there is none). A phone: one agent at a time (a switch at the top),
 // its abilities as rows, each with its level and mark, opening the same details in a sheet.
-import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, shortName, when } from './util.js';
+import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, shortName, when, ask } from './util.js';
 import { setRow, intro, group, valueButton, blocks, block, slot, choice } from './setting.js';
 
 const PATH = '/api/v2/permissions';
@@ -383,6 +385,46 @@ function changesBlock(d) {
       h('span', { class: 'when block' }, `${when(e.at)} · ${e.by}`)))));
 }
 
+// The banner, one for each agent with changes that wait for it to restart (and for a restart under way or just over):
+// what waits, Restart now and Discard. The same banner and the same restart as on an agent's own settings page; here
+// it also says what a restart is for. Nothing restarts until it is pressed.
+const RUNNING = ['waiting', 'restarting'];
+function waitLine(d, c) {
+  const to = levelById(d, c.to);
+  return c.kind === 'level' ? `${c.name}: ${levelById(d, c.from)} now, ${to} once it restarts`
+    : `${c.name}: ${to} is in force; its tools and routines follow`;
+}
+function restartBanner(ctx, name) {
+  const { d } = ctx;
+  const w = (d.waiting || []).find((x) => x.agent === name);
+  const job = ctx.jobs[name] || { state: 'idle' };
+  const shown = w ? w.display_name : ((d.agents.find((a) => a.name === name) || {}).display_name || name);
+  const n = w ? w.changes.length : 0;
+  const running = RUNNING.includes(job.state);
+  const busy = ctx.busy[name];                          // it was in the middle of a reply when Restart now was pressed
+  const status = h('p', { class: 'apply-status', role: 'status' });
+  if (running) status.textContent = `${job.message || 'Restarting…'} (${job.seconds || 0} s)`;
+  else if (job.state === 'failed') status.textContent = job.message || `${shown} could not be restarted.`;
+  else if (busy) status.textContent = busy;
+  else if (job.state === 'done' && !w) status.textContent = job.message || `${shown} is back, with its new permissions.`;
+  else status.textContent = `${n === 1 ? '1 change is' : `${n} changes are`} waiting for ${shown} to restart`;
+  const btn = (text, cls, fn) => { const b = h('button', { type: 'button', class: `btn small ${cls}` }, text); b.addEventListener('click', fn); return b; };
+  const buttons = [];
+  if (w && !running) {
+    buttons.push(btn(job.state === 'failed' && job.reason !== 'agent_busy' ? 'Try again' : 'Restart now', 'apply-restart perm-restart-now', () => ctx.restart(name, false)));
+    if (busy || job.reason === 'agent_busy') buttons.push(btn('Restart when idle', 'perm-restart-idle', () => ctx.restart(name, true)));
+    buttons.push(btn('Discard', 'ghost perm-restart-discard', () => ctx.discard(name)));
+  }
+  const bar = h('div', { class: 'apply-bar', hidden: running ? null : '' }, h('span', { class: 'apply-fill',
+    style: `width: ${job.state === 'restarting' ? Math.min(95, 5 + (job.seconds || 0) * 1.2) : 5}%` }));
+  return h('div', { class: `apply-banner perm-restart-banner st-content${running ? ' busy' : ''}${job.state === 'failed' ? ' bad' : ''}${job.state === 'done' && !w ? ' good' : ''}`,
+    role: 'region', 'aria-label': `Restart ${shown}`, 'data-agent': name, 'data-state': running ? job.state : job.state === 'failed' ? 'failed' : busy ? 'busy' : w ? 'waiting' : 'done' },
+  h('div', { class: 'apply-banner-main' }, status, ...buttons),
+  w && !running ? h('ul', { class: 'perm-wait-list' }, ...w.changes.map((c) => h('li', { 'data-cell': c.cell }, waitLine(d, c)))) : '',
+  w && !running ? h('p', { class: 'apply-note' }, `A restart means about a minute without replies from ${shown}. Nothing restarts until you press it.`) : '',
+  bar);
+}
+
 // The scale, once, under the page's intro: what each level means.
 const scaleMore = (d) => [
   'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
@@ -390,7 +432,7 @@ const scaleMore = (d) => [
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
   h('p', {}, 'Your household’s admin (or whoever manages Logos) can lower the cells marked “can change” here, in every area that has some: a service of Logos (the calendar, house or mail service, the web reader) or Logos itself then enforces it, each time the agent asks. Lowering an agent never takes anything from its person, who still has their own screens. Nothing here gives an agent more than its definition does. A cell that cannot be changed here says why in its details.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed, and each says why.'
+const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed, and each says why. A service refuses a lowered agent at once; where the agent itself must restart to catch up, the page says so at the top and nothing restarts until you press Restart now.'
   : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower the cells marked “can change”.');
 
 // The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.
@@ -414,12 +456,79 @@ export function permissionsPage(body) {
   const top = slot();
   const pickHousehold = slot();
   const tools = slot();
+  const banners = slot();
   const recent = slot();
   const toast = h('div', { class: 'perm-toast', role: 'status', 'aria-live': 'polite', hidden: '' });
   let toastTimer = null;
-  body.replaceChildren(blocks({ cls: 'permissions-page', attrs: { 'aria-label': 'Permissions' } }, ...top.nodes, ...pickHousehold.nodes, ...tools.nodes, ...box.nodes, ...recent.nodes), toast);
-  const ctx = { d: null, redraw: () => {}, save: null };
+  body.replaceChildren(blocks({ cls: 'permissions-page', attrs: { 'aria-label': 'Permissions' } }, ...top.nodes, ...pickHousehold.nodes, ...banners.nodes, ...tools.nodes, ...box.nodes, ...recent.nodes), toast);
+  const ctx = { d: null, redraw: () => {}, save: null, jobs: {}, busy: {} };
+  let poll = null;
+  const hid = () => (ctx.d && ctx.d.household) || '';
 
+  // The banners: an agent with something waiting, or with a restart from here under way or just over.
+  function drawBanners() {
+    const d = ctx.d;
+    if (!d || !d.admin) { banners.fill(); return; }
+    const names = d.agents.map((a) => a.name).filter((n) => (d.waiting || []).some((w) => w.agent === n)
+      || ['waiting', 'restarting', 'failed', 'done'].includes((ctx.jobs[n] || {}).state));
+    banners.fill(...names.map((n) => restartBanner(ctx, n)));
+  }
+  // What the server says of a restart: one under way, or one that failed while its changes still wait (the banner
+  // says why). One that ended well a while ago is not news on a page opened later.
+  const takeJobs = (d) => {
+    for (const [n, j] of Object.entries((d && d.restart) || {})) {
+      if (RUNNING.includes(j.state) || (j.state === 'failed' && !ctx.jobs[n] && (d.waiting || []).some((w) => w.agent === n))) ctx.jobs[n] = j;
+    }
+  };
+  // While one restarts: asked every two seconds; once it is over, the page is read again (what waited is in force).
+  function watch(name) {
+    clearTimeout(poll);
+    poll = setTimeout(async () => {
+      poll = null;
+      if (!alive) return;
+      const got = await getJSON(`${PATH}/restart?agent=${encodeURIComponent(name)}`).catch(() => null);
+      if (!alive) return;
+      if (got && got.state !== 'idle') ctx.jobs[name] = got;
+      if (got && !RUNNING.includes(got.state)) {
+        const d = await getJSON(hid() ? `${PATH}?household=${encodeURIComponent(hid())}` : PATH).catch(() => null);
+        if (!alive) return;
+        if (d) { ctx.d = d; draw(); } else drawBanners();
+        if (got.state === 'done') setTimeout(() => { if (alive && (ctx.jobs[name] || {}).state === 'done') { delete ctx.jobs[name]; drawBanners(); } }, 8000);
+        return;
+      }
+      drawBanners();
+      watch(name);
+    }, 2000);
+  }
+  ctx.restart = async (name, whenIdle) => {
+    const w = (ctx.d.waiting || []).find((x) => x.agent === name);
+    if (!w) return;
+    if (!whenIdle && !await ask({ title: `Restart ${w.display_name}?`, text: 'It does not reply for about a minute. If it is in the middle of a reply, it is not restarted and you can choose to wait for it.', yes: 'Restart' })) return;
+    const r = await api(`${PATH}/restart`, { method: 'POST', body: { agent: name, household: hid(), ...(whenIdle ? { when_idle: true } : {}) } }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    if (!alive) return;
+    delete ctx.busy[name];
+    if (r && r.status === 202) { ctx.jobs[name] = out; drawBanners(); watch(name); return; }
+    if (r && r.status === 409 && out.error === 'agent_busy') { delete ctx.jobs[name]; ctx.busy[name] = out.message; drawBanners(); return; }
+    ctx.jobs[name] = { state: 'failed', message: out.message || 'It could not be restarted just now. The changes are still waiting.' };
+    drawBanners();
+  };
+  ctx.discard = async (name) => {
+    const w = (ctx.d.waiting || []).find((x) => x.agent === name);
+    if (!w) return;
+    const n = w.changes.length;
+    const back = w.changes.slice(0, 4).map((c) => `${c.name} back to ${levelById(ctx.d, c.from)}`).join('; ');
+    if (!await ask({ title: n === 1 ? `Discard the change waiting for ${w.display_name}?` : `Discard the ${n} changes waiting for ${w.display_name}?`,
+      text: `Each goes back to what ${w.display_name} runs with now, at once: ${back}${n > 4 ? `; and ${n - 4} more` : ''}. Nothing restarts.`, yes: 'Discard', danger: true })) return;
+    const r = await api(`${PATH}/discard`, { method: 'POST', body: { agent: name, household: hid() } }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    if (!alive) return;
+    if (!r || !r.ok) { say(out.message || 'That could not be discarded just now.'); return; }
+    delete ctx.jobs[name]; delete ctx.busy[name];
+    ctx.d = out;
+    draw();
+    say(`Discarded: ${w.display_name} is as it was.`);
+  };
 
   function say(text, undo) {
     clearTimeout(toastTimer);
@@ -467,11 +576,15 @@ export function permissionsPage(body) {
     if (!d.agents || !d.agents.length) {
       top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do, and how strongly each rule holds.' }));
       box.fill(emptyState({ icon: 'agents', heading: 'You have no agents in this household yet' }));
-      tools.fill(); recent.fill();
+      tools.fill(); recent.fill(); banners.fill();
       return;
     }
     top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do, and how strongly each rule holds.',
       keep: keepLine(d), more: [...scaleMore(d), h('p', {}, 'What others, people and agents, can see about you: ', h('a', { href: '#/settings/privacy' }, 'Who can see what ›'))] }));
+    takeJobs(d);
+    drawBanners();
+    const going = Object.keys(ctx.jobs).find((n) => RUNNING.includes(ctx.jobs[n].state));
+    if (going && !poll) watch(going);
     const wide = matchMedia(WIDE).matches;
     if (!d.agents.some((a) => a.name === picked)) picked = (wantAgent && d.agents.some((a) => a.name === wantAgent)) ? wantAgent : d.agents[0].name;
     const redraw = () => {
@@ -552,7 +665,7 @@ export function permissionsPage(body) {
     if (!alive) return;
     box.fill(h('p', { class: 'none' }, e && e.status === 403 ? 'You do not manage that household.' : 'The permissions could not be loaded just now.'));
   });
-  return () => { alive = false; clearTimeout(toastTimer); };
+  return () => { alive = false; clearTimeout(toastTimer); clearTimeout(poll); };
 }
 
 // The Settings list's line: how many agents.

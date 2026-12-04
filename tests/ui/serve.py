@@ -81,12 +81,47 @@ def perm_grid(hid='household'):
     for _a in out['agents']: _a['yours'] = _a['name'] in ('greg', 'household')
     out.update(admin=True, household=hid, households=[{'id': 'household', 'name': 'Household'}],
                changes=data['log'][-10:][::-1])
-    out['waiting'] = _perm.waiting_of(out)      # the restart flow (4 Dec): what waits for each agent to restart
+    # The restart flow (4 Dec): what waits for each agent to restart, and how a restart from the page is going.
+    out['waiting'] = _perm.waiting_of(out)
+    out['restart'] = {n: perm_job(n) for n in _PERM_JOBS if n in _PERM_SHOWN[hid]}
     out['editable'] = any((c.get('edit') or {}).get('options') for ar in out['areas'] for ab in ar['abilities'] for c in ab['cells'].values())
     return out
+# A restart in this fake takes two looks (GET …/restart): "restarting", then over. checks/permissions_restart.mjs says
+# how it should go with PUT {reset, busy: [agents in the middle of a reply], fail: [agents that do not come back]}.
+_PERM_JOBS, _PERM_BUSY, _PERM_FAIL = {}, set(), set()
+def perm_job(name):
+    j = _PERM_JOBS[name]
+    return {k: j[k] for k in ('state', 'message', 'seconds', 'lines', 'reason') if k in j}
+def perm_restart(body):
+    name, hid = body.get('agent'), body.get('household') or 'household'
+    w = next((x for x in perm_grid(hid)['waiting'] if x['agent'] == name), None)
+    if not w: return 409, {'error': 'nothing_waiting', 'message': 'Nothing is waiting for that agent to restart.'}
+    if name in _PERM_BUSY and not body.get('when_idle'):
+        return 409, {'error': 'agent_busy', 'message': f"{w['display_name']} is in the middle of a reply, so it was not restarted. It can be restarted as soon as it is idle."}
+    _PERM_JOBS[name] = {'state': 'waiting' if name in _PERM_BUSY else 'restarting', 'seconds': 1, 'lines': [], 'looks': 0, 'n': len(w['changes']), 'shown': w['display_name'],
+                        'message': f"Waiting for {w['display_name']} to be idle…" if name in _PERM_BUSY else f"Restarting {w['display_name']} with the new permissions: about a minute without replies."}
+    return 202, perm_job(name)
+def perm_restart_get(name):
+    j = _PERM_JOBS.get(name)
+    if not j: return {'state': 'idle'}
+    if j['state'] in ('waiting', 'restarting'):
+        j['looks'] += 1; j['seconds'] += 2
+        if j['looks'] >= 2 and name in _PERM_FAIL:
+            j.update(state='failed', reason='failed', message=f"{j['shown']} did not come back with the changes, so Logos set it up again as it was. The changes are still waiting. Why: dev: the sandbox did not get ready")
+        elif j['looks'] >= 2:
+            _pt.note_built(_PERM_ENV, name)
+            j.update(state='done', message=f"{j['shown']} is back. " + ('1 change is' if j['n'] == 1 else f"{j['n']} changes are") + ' now in force.')
+    return perm_job(name)
+def perm_discard(body):
+    name, hid = body.get('agent'), body.get('household') or 'household'
+    w = next((x for x in perm_grid(hid)['waiting'] if x['agent'] == name), None)
+    if not w: return 200, {**perm_grid(hid), 'done': []}
+    return perm_put({'household': hid, 'changes': [{'agent': name, 'cell': c['cell'], 'level': c['from']} for c in w['changes']]})
 def perm_put(body):
     hid = body.get('household') or 'household'
     if body.get('reset'):
+        _PERM_JOBS.clear(); _PERM_BUSY.clear(); _PERM_FAIL.clear()
+        _PERM_BUSY.update(body.get('busy') or []); _PERM_FAIL.update(body.get('fail') or [])
         _pt.save(_PERM_ENV, hid, {'agents': {}, 'log': []}); return 200, perm_grid(hid)
     grid = perm_grid(hid)
     data = _pt.load(_PERM_ENV, hid)
@@ -612,6 +647,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
             return self.send(200, json.dumps(d).encode(), 'application/json')
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')
+        if p == '/api/v2/permissions/restart':
+            name = (re.search(r'[?&]agent=([\w-]+)', self.path) or [None, ''])[1]
+            return self.send(200, json.dumps(perm_restart_get(name)).encode(), 'application/json')
         if p == '/api/v2/permissions':
             hid = (re.search(r'[?&]household=([\w-]+)', self.path) or [None, 'household'])[1]
             return self.send(200, json.dumps(perm_grid(hid)).encode(), 'application/json')
@@ -652,6 +690,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send(409, json.dumps({'error': "Can't go back past a bigger change: a database change"}).encode(), 'application/json')
             UPDATES_STATE[0] = 'running'; return self.send(200, b'{"started": true}', 'application/json')
         if p in PEOPLE_POST: code, out = PEOPLE_POST[p]; return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p in ('/api/v2/permissions/restart', '/api/v2/permissions/discard'):
+            code, out = (perm_restart if p.endswith('/restart') else perm_discard)(body)
+            return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.endswith('/settings/apply'):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Greg's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
