@@ -847,6 +847,8 @@ class Service:
         keep = list(self.mailboxes)
         marks = ",".join("?" * len(keep)) or "''"
         gone = self.store.execute(f"DELETE FROM messages WHERE box NOT IN ({marks})", tuple(keep))
+        # A person's key a carried-over mailbox took in before the namespace is a stale copy.
+        self.store.execute(f"DELETE FROM meta WHERE person LIKE 'box:%' AND key IN ({keys})", self.PERSON_KEYS)
         owners = ["box:" + b for b in keep] + ["person:" + p for p in people]
         self.store.execute(f"DELETE FROM meta WHERE person NOT IN ({','.join('?' * len(owners)) or repr('')})",
                            tuple(owners))

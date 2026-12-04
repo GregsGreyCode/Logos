@@ -480,12 +480,14 @@ def test_a_marker_from_before_the_namespace_is_kept_even_with_a_carried_over_mai
     store = ms.Store(str(tmp_path / "m.db"))
     store.meta("greg", "calendar_since", "2026-11-20T00:00:00+00:00")
     store.meta("greg", "synced", "2026-11-20T00:00:00+00:00")
+    store.meta("box:" + G, "calendar_since", "2026-11-01T00:00:00+00:00")   # taken in by an older carry-over
     s = ms.Service(store, {"greg": {"token": "tg", "person": "greg"}},
                    {G: {"client": FakeBox(), "person": "greg", "address": "greg@hotmail.example", "exclude": [],
                         "carried_over": True}}, log=lambda m: None)
     assert s.store.meta("person:greg", "calendar_since") == "2026-11-20T00:00:00+00:00"
     assert s.meta(G, "synced") == "2026-11-20T00:00:00+00:00"
     assert s.store.query("SELECT key FROM meta WHERE person = 'greg'", ()) == []
+    assert s.meta(G, "calendar_since") == ""
     ms.Service(store, s.agents, s.mailboxes, log=lambda m: None)
     assert s.store.meta("person:greg", "calendar_since") == "2026-11-20T00:00:00+00:00"
 
