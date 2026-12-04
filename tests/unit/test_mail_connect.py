@@ -1,6 +1,7 @@
 """F40: connecting your own mailbox from Settings › Email (gateway/mail_connect.py)."""
 import asyncio
 import imaplib
+import json
 
 import pytest
 from aiohttp import web
@@ -305,6 +306,7 @@ def test_the_outbox_acts_only_as_the_person_signed_in(client, monkeypatch):
         a.router.add_delete("/o/{key}", mc.handle_outbox_discard)
         a.router.add_post("/o/{key}/send", mc.handle_outbox_send)
         a.router.add_post("/o/{key}/undo", mc.handle_outbox_undo)
+        a.router.add_post("/o/{key}/now", mc.handle_outbox_now)
         return a
     assert call(app, "GET", "/o")[0] == 200
     call(app, "GET", "/o/k1")
@@ -318,6 +320,11 @@ def test_the_outbox_acts_only_as_the_person_signed_in(client, monkeypatch):
     assert [b["op"] for _, b in seen] == ["list", "view", "edit", "send", "send", "undo", "discard"]
     assert seen[2][1] == {"op": "edit", "key": "k1", "version": "v", "subject": "S", "text": "T"}
     assert seen[3][1]["confirm_outside"] is False and seen[4][1]["confirm_outside"] is True
+    assert seen[3][1]["wait"] == 300                                        # the default wait; never the page's word
+    call(app, "POST", "/o/k1/send", {"version": "v", "confirm_outside": True, "wait": 0})
+    assert seen.pop()[1]["wait"] == 300
+    call(app, "POST", "/o/k1/now", {"person": "robin"})
+    assert seen.pop() == ("greg", {"op": "send_now", "key": "k1"})
     who["username"] = "bere"
     call(app, "GET", "/o/k1")
     assert seen[-1][0] == "bere"
@@ -328,3 +335,109 @@ def test_without_a_key_or_a_service_nothing_is_sent(tmp_path, monkeypatch):
     monkeypatch.setattr(mail_host, "person_token", lambda env, person: "")
     status, out = mc._service_drafts(object(), {}, "greg", {"op": "send", "key": "k"})
     assert status == 503 and "message" in out
+
+
+# ── drafts in Notifications, and the wait before sending (4 Dec) ───────────────────────────────────────────────
+
+DRAFTS = [{"key": "k1", "state": "saved", "saved": "2026-12-01T10:00:00Z", "reply_from": "Sam  Clerk", "agent": "quill",
+           "subject": "SECRET subject", "to": "sam@example.org", "why": ""},
+          {"key": "k2", "state": "failed", "saved": "2026-12-01T11:00:00Z", "reply_from": "", "agent": "quill",
+           "why": "Logos restarted while it was waiting, so it was not sent."},
+          {"key": "k3", "state": "waiting", "saved": "2026-12-01T12:00:00Z", "reply_from": "Lea", "due": 1.0},
+          {"key": "k4", "state": "sent"}, {"key": "k5", "state": "discarded"}, {"key": "k6", "state": "gone"},
+          {"key": "k7", "state": "sending"}, "junk", {"state": "saved"}]
+
+
+def test_one_notification_per_waiting_draft_naming_only_the_sender():
+    items = mc.draft_items(DRAFTS, 1000.0)
+    assert [i["id"] for i in items] == ["maildraft:k1", "maildraft:k2:failed", "maildraft:k3"]
+    one, failed, waiting = items
+    assert one["title"] == "A reply to Sam Clerk is ready to send" and one["kind"] == "mail_draft"
+    assert one["link"] == "#/settings/email/draft-k1" and one["type"] == "needs" and one["agent"] == "quill"
+    assert failed["kind"] == "mail_not_sent" and failed["title"] == "Your reply was not sent"
+    assert "restarted while it was waiting" in failed["text"] and failed["link"].endswith("draft-k2")
+    assert waiting["title"] == "A reply to Lea is waiting to be sent" and "undo" in waiting["text"]
+    blob = json.dumps(items)
+    assert "SECRET" not in blob and "example.org" not in blob            # no subject, no address, no text
+    assert mc.draft_items(None, 0) == [] and mc.draft_items({"x": 1}, 0) == []
+
+
+def test_the_feed_asks_as_that_person_only_and_follows_send_and_discard(client, monkeypatch):
+    make, env, who, restarts = client
+    asked, state = [], {"greg": [dict(DRAFTS[0])], "robin": []}
+
+    def service(rt, env_, person, body):
+        asked.append((person, body["op"]))
+        if body["op"] in ("discard", "send"):
+            state[person] = []
+        return 200, {"drafts": state.get(person, [])}
+    monkeypatch.setattr(mc, "_service_drafts", service)
+    monkeypatch.setattr(mc, "boxes", lambda env_, person: [{"address": "a@hotmail.example"}] if person != "nobox" else [])
+    rt = type("Rt", (), {"env": env})()
+    app_ = {}
+    run = lambda who_, now=100.0: asyncio.run(mc.drafts_notifications(app_, rt, who_, now))
+    assert [i["id"] for i in run("greg")] == ["maildraft:k1"]
+    assert run("robin") == [] and run("nobox") == []                    # the owner only; no mailbox: not even asked
+    assert asked == [("greg", "list"), ("robin", "list")]
+    run("greg", 130.0)
+    assert len(asked) == 2                                             # kept for a minute
+    state["greg"] = []
+    assert [i["id"] for i in run("greg", 170.0)] == [] and asked[-1] == ("greg", "list")
+    # a Send or a Discard on the person's own screen drops their copy at once
+    state["greg"] = [dict(DRAFTS[0])]
+    app_.clear()
+    assert len(run("greg", 200.0)) == 1
+
+    made = []
+
+    def routes():
+        a = web.Application()
+        a["mail_drafts_cache"] = dict(app_["mail_drafts_cache"])
+        a.router.add_delete("/o/{key}", mc.handle_outbox_discard)
+        made.append(a)
+        return a
+    assert call(routes, "DELETE", "/o/k1")[0] == 200
+    assert "greg" not in made[0]["mail_drafts_cache"]                  # not the minute-old copy
+    app_.clear()
+    assert run("greg", 201.0) == []
+    assert mc.drafts_notifications.__doc__ and asyncio.run(mc.drafts_notifications({}, None, "greg", 1.0)) == []
+
+
+def test_a_silent_mail_service_shows_nothing_and_is_not_asked_again_at_once(client, monkeypatch):
+    make, env, who, restarts = client
+    n = []
+    monkeypatch.setattr(mc, "boxes", lambda env_, person: [{}])
+    monkeypatch.setattr(mc, "_service_drafts", lambda *a: (n.append(1), (503, {"error": "x"}))[1])
+    rt, app_ = type("Rt", (), {"env": env})(), {}
+    assert asyncio.run(mc.drafts_notifications(app_, rt, "greg", 1.0)) == []
+    assert asyncio.run(mc.drafts_notifications(app_, rt, "greg", 2.0)) == [] and len(n) == 1
+
+
+def test_a_failure_is_dated_from_when_it_was_first_seen(client, monkeypatch):
+    make, env, who, restarts = client
+    monkeypatch.setattr(mc, "boxes", lambda env_, person: [{}])
+    monkeypatch.setattr(mc, "_service_drafts", lambda *a: (200, {"drafts": [dict(DRAFTS[1])]}))
+    rt, app_ = type("Rt", (), {"env": env})(), {}
+    first = asyncio.run(mc.drafts_notifications(app_, rt, "greg", 500.0))[0]
+    again = asyncio.run(mc.drafts_notifications(app_, rt, "greg", 900.0))[0]
+    assert first["ts"] == again["ts"] == 500.0 and first["type"] == "problem"
+
+
+def test_the_wait_before_sending_is_one_of_the_choices():
+    assert mc.send_wait({}) == 300 and mc.send_wait(None) == 300
+    assert [mc.send_wait({"mail_send_wait": v}) for v in ("0", "10", "1800")] == [0, 10, 1800]
+    assert [mc.send_wait({"mail_send_wait": v}) for v in ("7", "-1", "99999", 300, "x")] == [300] * 5
+    from gateway import dashboard_api
+    assert tuple(dashboard_api.PREFS["mail_send_wait"]) == mc.SEND_WAITS if hasattr(dashboard_api, "PREFS") else True
+
+
+def test_drafts_to_send_is_quiet_by_default_and_a_reply_not_sent_alerts():
+    from gateway import notify_prefs as np, notify_watch as nw
+    g = {x["id"]: x for x in np.GROUPS}
+    assert g["mail_drafts"]["name"] == "Drafts to send" and np.default_of(g["mail_drafts"]) == np.QUIET
+    assert set(g["mail_drafts"]["levels"]) == {np.ALERT, np.QUIET, np.OFF}
+    assert np.default_of(g["mail_not_sent"]) == np.ALERT
+    assert np.FEED_KIND["mail_draft"] == "mail_drafts" and np.FEED_KIND["mail_not_sent"] == "mail_not_sent"
+    assert {"mail_drafts", "mail_not_sent"} <= set(nw.WATCHED)
+    assert np.level({}, "mail_drafts") == np.QUIET and np.level({"notify_levels": {"mail_drafts": np.OFF}}, "mail_drafts") == np.OFF
+    assert np.level({"notify_levels": {"mail_drafts": "loud"}}, "mail_drafts") == np.QUIET

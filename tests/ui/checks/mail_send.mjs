@@ -1,5 +1,5 @@
 // E3 step 2 (4 Dec): "Drafts to send" in Settings › Email. A draft your agent saved opens in a sheet (from, to, the
-// email it answers, subject and text); you can change it, discard it, or press Send: an Undo for a few seconds, a
+// email it answers, subject and text); you can change it, discard it, or press Send: an Undo during the wait, a
 // second question when someone outside the conversation would get it, a draft that changed since it was shown is
 // shown again instead of sent, a failure says why and keeps it, and an Outlook mailbox that cannot send says
 // "Reconnect to allow sending". A made-up mail service: nothing here sends anything.

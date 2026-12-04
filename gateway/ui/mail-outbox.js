@@ -1,13 +1,16 @@
 // E3 step 2 (4 Dec): "Drafts to send", in Settings › Email. The replies your agent saved in your Drafts, for you to
 // read, change, discard or send. Only you can send, from this screen, signed in: the mail service takes Send from no
 // agent, sends exactly the draft shown here (it refuses one that changed since, and this page then shows it again),
-// asks once more when someone outside the conversation would get it, and waits a few seconds first (Undo).
+// asks once more when someone outside the conversation would get it, and waits first (your own "Wait before sending",
+// five minutes unless you choose: Undo or Send now meanwhile, from the list, the sheet or Notifications).
 import { h, api, getJSON, when, ask, sheet } from './util.js';
 import { group, openRow, actionRow, setRow } from './setting.js';
 
 const errOf = async (r) => { const d = r ? await r.json().catch(() => ({})) : {}; return { text: d.message || (r ? 'That did not work.' : 'Logos did not answer.'), code: d.code || '', more: d }; };
 const call = (path, method = 'GET', body = null) => api(`/api/v2/mail/outbox${path}`, body ? { method, body } : { method }).catch(() => null);
 const saved = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? when(t / 1000).toLowerCase() : ''; };
+// When a waiting draft leaves, as a time of day (24 h): "14:32".
+export const clock = (s) => { const d = new Date(Number(s) * 1000); return Number.isFinite(d.getTime()) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
 const STATE = { saved: '', waiting: 'Sending…', sending: 'Sending…', failed: 'Not sent', sent: 'Sent' };
 
 // The group for the Email page. `d`: the page's own data (mailboxes, agent_name); `reconnect(m)`: start Microsoft's
@@ -16,7 +19,7 @@ export function outboxGroup(d, { reconnect, openKey = '' }) {
   const who = d.agent_name || 'your agent';
   const boxes = d.mailboxes || [];
   const holder = h('div', { class: 'mail-outbox-slot' });
-  let alive = true, poll = null;
+  let alive = true, poll = null, said = '';
   const again = (ms) => { clearTimeout(poll); poll = setTimeout(load, ms); };
 
   async function load() {
@@ -31,6 +34,12 @@ export function outboxGroup(d, { reconnect, openKey = '' }) {
       const state = STATE[x.state] || '';
       const short = [x.to ? `To ${x.to}` : '', state || saved(x.saved)].filter(Boolean).join(' · ');
       const attrs = { 'data-draft': x.key, 'data-state': x.state };
+      if (x.state === 'waiting') {              // on its way: when it leaves, Undo, and Send now (no more waiting)
+        const act = (label, path, cls) => h('button', { type: 'button', class: `btn quiet ${cls}`, 'aria-label': `${label}: ${x.subject || 'this draft'}`,
+          onclick: async (e) => { e.currentTarget.disabled = true; const r = await call(`/${encodeURIComponent(x.key)}/${path}`, 'POST'); if (r && !r.ok) said = (await errOf(r)).text; load(); } }, label);
+        return setRow({ title: x.subject || '(no subject)', short: [x.to ? `To ${x.to}` : '', x.due ? `Sending at ${clock(x.due)}` : 'Sending…'].filter(Boolean).join(' · '),
+          cls: 'mail-outbox-row waiting', attrs, control: h('span', { class: 'mail-outbox-acts' }, act('Undo', 'undo', 'mail-outbox-undo'), act('Send now', 'now', 'mail-outbox-now')) });
+      }
       if (x.state === 'sent') return setRow({ title: x.subject || '(no subject)', short: [x.to ? `To ${x.to}` : '', `Sent ${saved(x.sent)}`.trim()].filter(Boolean).join(' · '), cls: 'mail-outbox-row done', attrs });
       return openRow({ title: x.subject || '(no subject)', short: x.state === 'failed' && x.why ? `Not sent: ${x.why}` : short,
         cls: `mail-outbox-row${x.state === 'failed' ? ' bad' : ''}`, attrs,
@@ -42,8 +51,12 @@ export function outboxGroup(d, { reconnect, openKey = '' }) {
         onClick: () => reconnect(m) }));
     }
     holder.replaceChildren(group('Drafts to send', { cls: 'mail-outbox', note: `Replies ${who} wrote for you. Only you can send them; ${who} never can.` },
-      ...(rows.length ? rows : [])));
-    if (drafts.some((x) => x.state === 'waiting' || x.state === 'sending')) again(2500);
+      ...(rows.length ? rows : []), said ? h('p', { class: 'when mail-outbox-said', role: 'status' }, said) : null));
+    said = '';
+    // Looked at again when the next one is due to leave (at most every half minute), and soon while one is leaving.
+    const due = drafts.filter((x) => x.state === 'waiting' && x.due).map((x) => x.due * 1000 - Date.now());
+    if (drafts.some((x) => x.state === 'sending' || (x.state === 'waiting' && !x.due))) again(2500);
+    else if (due.length) again(Math.max(1500, Math.min(30000, Math.min(...due) + 1500)));
     if (openKey) {                       // from a notification: that draft's sheet, once; gone ones say so in the sheet
       const key = openKey; openKey = '';
       try { history.replaceState(null, '', '#/settings/email'); } catch (e) { /* fine */ }
@@ -87,6 +100,7 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
     const discard = h('button', { type: 'button', class: 'btn quiet st-danger mail-draft-discard' }, 'Discard');
     const save = h('button', { type: 'button', class: 'btn quiet mail-draft-save', disabled: '' }, 'Save changes');
     const undo = h('button', { type: 'button', class: 'btn mail-draft-undo' }, 'Undo');
+    const sendNow = h('button', { type: 'button', class: 'btn mail-draft-now' }, 'Send now');
     const actions = h('div', { class: 'mail-draft-actions' }, discard, save, send);
     const busy = (on) => { for (const b of [send, discard, save]) b.disabled = on; if (!on) save.disabled = !changed(); subject.disabled = text.disabled = on; };
     for (const f of [subject, text]) f.addEventListener('input', () => { save.disabled = !changed(); });
@@ -117,7 +131,7 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
     save.addEventListener('click', async () => {
       busy(true); msg.textContent = 'Saving…';
       const now = await saveNow();
-      if (now) draw(now, 'Saved in your Drafts.');
+      if (now) draw(now, now.cancelled_send ? 'Saved. It is no longer being sent: press Send when it is ready.' : 'Saved in your Drafts.');
     });
     discard.addEventListener('click', async () => {
       if (!await ask({ title: 'Discard this draft?', text: 'It is deleted from your Drafts. Nothing is sent.', yes: 'Discard', danger: true })) return;
@@ -154,7 +168,15 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
       }
       if (!r || !r.ok) return refused(r);
       const out = await r.json().catch(() => ({}));
-      waiting(Number(out.undo_s) || 8);
+      waiting(Number(out.undo_s) || 0);
+    });
+    sendNow.addEventListener('click', async () => {
+      sendNow.disabled = undo.disabled = true;
+      const r = await call(`/${encodeURIComponent(key)}/now`, 'POST');
+      if (closed) return;
+      clearInterval(tick);
+      if (r && !r.ok) msg.textContent = (await errOf(r)).text; else msg.textContent = 'Sending…';
+      settle();
     });
     undo.addEventListener('click', async () => {
       undo.disabled = true;
@@ -165,13 +187,20 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
       show('Not sent: it is still in your Drafts.');
     });
 
-    // The few seconds after Send: a countdown and Undo; then what became of it.
+    // After Send: the wait (your own choice, minutes by default). Undo, Send now, or close the sheet: it is in
+    // "Drafts to send" and in Notifications until it leaves. A countdown for the last minute; then what became of it.
     function waiting(left) {
       busy(true);
-      actions.replaceChildren(undo);
-      const say = () => { msg.textContent = left > 0 ? `Sending in ${left} s…` : 'Sending…'; };
-      say();
-      tick = setInterval(() => { left -= 1; say(); if (left <= 0) { clearInterval(tick); undo.disabled = true; settle(); } }, 1000);
+      const end = Date.now() + left * 1000;
+      const at = clock(end / 1000);
+      actions.replaceChildren(h('button', { type: 'button', class: 'btn quiet mail-draft-close', onclick: () => close() }, 'Close'), undo, sendNow);
+      const step = () => {
+        const s = Math.round((end - Date.now()) / 1000);
+        msg.textContent = s > 60 ? `Sending at ${at}. You can close this: it waits in “Drafts to send” until then.` : s > 0 ? `Sending in ${s} s…` : 'Sending…';
+        if (s <= 0) { clearInterval(tick); undo.disabled = sendNow.disabled = true; settle(); }
+      };
+      tick = setInterval(step, 1000);
+      step();
     }
     async function settle(tries = 0) {
       const out = await getJSON('/api/v2/mail/outbox').catch(() => null);

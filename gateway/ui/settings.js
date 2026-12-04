@@ -596,6 +596,7 @@ const KIND_GROUPS = [
   ['Messages', ['agent_messages', 'speaker_chat', 'people_messages']],
   ['Waiting on you', ['requests', 'network', 'speaker']],
   ['Calendar and time', ['calendar_alerts', 'timers', 'calendar_suggestions', 'birthdays']],
+  ['Email', ['mail_drafts', 'mail_not_sent']],
   ['Logos and home', ['agent_problems', 'homelab', 'brain', 'updates', 'voice', 'permissions']],
 ];
 function kindSections(settingsP, focus) {
@@ -834,6 +835,12 @@ function email(body, sub = '') {
           onClick: () => reconnect(d, m) }));
       }
     }
+    // How long a reply you Send from Logos waits before it leaves (4 Dec): yours alone; Undo or Send now meanwhile.
+    const waitNote = h('p', { class: 'when mail-wait-note', role: 'status' });
+    rows.push(setRow({ title: 'Wait before sending', short: 'After you press Send, the reply waits this long. Undo or Send now meanwhile.', cls: 'mail-wait',
+      control: choice({ name: 'mail_send_wait', label: 'Wait before sending', value: String(getPref('mail_send_wait', '300')), onPick: (v) => say(waitNote, setPref('mail_send_wait', v)),
+        options: [{ value: '0', label: 'Send at once' }, { value: '10', label: '10 seconds' }, { value: '30', label: '30 seconds' }, { value: '60', label: '1 minute' },
+          { value: '300', label: '5 minutes' }, { value: '600', label: '10 minutes' }, { value: '1800', label: '30 minutes' }] }), after: waitNote }));
     return group('Reply drafts', { cls: 'mail-drafts-group', note: `Let ${who} save drafts here, for you to check and send. It never sends.` }, ...rows);
   }
   async function setDrafts(d, m, on, sw) {

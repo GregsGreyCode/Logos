@@ -3898,7 +3898,7 @@ button.run-row { cursor: pointer; }
 .ask-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
 
 /* E3 step 2: the chat's line for a reply waiting in your Drafts (mail-outbox.js chatDrafts) */
-.chat-drafts { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.chat-drafts { display: flex; flex-direction: column; gap: 4px; margin: 4px 12px; }
 .chat-drafts[hidden] { display: none; }
 .chat-draft { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 6px 8px 6px 12px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 14px; }
@@ -3906,3 +3906,6 @@ button.run-row { cursor: pointer; }
 .chat-draft-open { flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink);
   font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
 @media (max-width: 720px) { .chat-draft-open { min-height: 44px; } }
+.mail-outbox-acts { display: inline-flex; gap: 6px; flex: none; }
+.mail-outbox-acts .btn { min-height: 36px; white-space: nowrap; }
+@media (max-width: 720px) { .mail-outbox-acts .btn { min-height: 44px; } .mail-outbox-row.waiting { flex-wrap: wrap; } }

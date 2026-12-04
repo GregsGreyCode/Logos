@@ -468,7 +468,16 @@ def _service_drafts(rt, env: Mapping[str, str], person: str, body: dict) -> tupl
 
 
 DRAFTS_CACHE_SECONDS = 60
-DRAFT_WAITS = ("saved", "failed")          # still yours to send; "waiting"/"sending" are on their way, "sent" is done
+DRAFT_WAITS = ("saved", "failed", "waiting")     # still yours: to send, to try again, or to undo; "sent" is done
+# How long a Send waits before it leaves (Settings › Email › Wait before sending; each person's own, the pref
+# "mail_send_wait", seconds as a word; the mail service bounds it again). Undo, or Send now, during the wait.
+SEND_WAITS = ("0", "10", "30", "60", "300", "600", "1800")
+SEND_WAIT_DEFAULT = "300"
+
+
+def send_wait(prefs: Any) -> int:
+    v = str((prefs or {}).get("mail_send_wait") or SEND_WAIT_DEFAULT) if isinstance(prefs, Mapping) else SEND_WAIT_DEFAULT
+    return int(v if v in SEND_WAITS else SEND_WAIT_DEFAULT)
 
 
 def draft_items(drafts: Any, now: float) -> list:
@@ -485,11 +494,20 @@ def draft_items(drafts: Any, now: float) -> list:
         except ValueError:
             ts = now
         name = " ".join(str(d.get("reply_from") or "").split())[:80]
-        failed = d.get("state") == "failed"
+        to = f" to {name}" if name else ""
+        state = d.get("state")
+        if state == "failed":              # its own kind: an alert unless the person says otherwise, as a failure is
+            items.append({"id": f"maildraft:{d['key']}:failed", "kind": "mail_not_sent", "type": "problem", "ts": now,
+                          "agent": str(d.get("agent") or ""), "title": f"Your reply{to} was not sent",
+                          "text": (" ".join(str(d.get("why") or "").split())[:200] or "It is still in your Drafts.")
+                                  + " Open it to send it or discard it.",
+                          "link": "#/settings/email/draft-" + urllib.parse.quote(str(d["key"]), safe="")})
+            continue
+        waiting = state == "waiting"
         items.append({"id": f"maildraft:{d['key']}", "kind": "mail_draft", "type": "needs", "ts": ts,
                       "agent": str(d.get("agent") or ""),
-                      "title": (f"A reply to {name} is ready to send" if name else "A reply is ready to send"),
-                      "text": ("It was not sent. Open it to try again or discard it." if failed else
+                      "title": (f"A reply{to} is waiting to be sent" if waiting else f"A reply{to} is ready to send"),
+                      "text": ("It leaves shortly. Open it to undo, or to send it now." if waiting else
                                "Read it, change it, then send it or discard it. Only you can send it."),
                       "link": "#/settings/email/draft-" + urllib.parse.quote(str(d["key"]), safe="")})
     return items
@@ -513,6 +531,12 @@ async def drafts_notifications(app: Any, runtime: Any, username: str, now: float
     except Exception:
         status, out = 503, {}
     items = draft_items(out.get("drafts"), now) if status == 200 and isinstance(out, dict) else []
+    since = app.setdefault("mail_not_sent_since", {}).setdefault(username, {})      # a failure is news from when it is first seen
+    for i in items:
+        if i["kind"] == "mail_not_sent":
+            i["ts"] = since.setdefault(i["id"], now)
+    for gone in set(since) - {i["id"] for i in items}:
+        since.pop(gone, None)
     cache[username] = (now, items)             # an unanswered service is not asked again for a minute either
     return [dict(i) for i in items]
 
@@ -523,7 +547,7 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
     if op != "view":                       # a list is fresh news too; a change makes the Notifications' copy stale
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
-    if op in ("send", "discard", "undo", "edit"):
+    if op in ("send", "send_now", "discard", "undo", "edit"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
     return web.json_response(out, status=status if status in (200, 400, 409, 503) else 502)
 
@@ -552,10 +576,21 @@ async def handle_outbox_discard(request: web.Request) -> web.Response:
 
 async def handle_outbox_send(request: web.Request) -> web.Response:
     """POST /api/v2/mail/outbox/{key}/send {version, confirm_outside?}: you pressed Send on the draft you were shown.
-    The mail service checks it is still that draft, waits a few seconds (Undo), then sends it from your mailbox."""
+    The mail service checks it is still that draft, waits (your own "Wait before sending", read here from your
+    login, never from the page; Undo or Send now meanwhile), checks again, then sends it from your mailbox."""
     b = await _body(request)
+    try:
+        from gateway.dashboard_api import prefs_of
+        wait = send_wait(await asyncio.to_thread(prefs_of, str(_user(request).get("id") or "")))
+    except Exception:
+        wait = int(SEND_WAIT_DEFAULT)
     return await _drafts_call(request, "send", key=request.match_info["key"], version=b.get("version"),
-                              confirm_outside=b.get("confirm_outside") is True)
+                              confirm_outside=b.get("confirm_outside") is True, wait=wait)
+
+
+async def handle_outbox_now(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/outbox/{key}/now: while it waits: send it now, without the rest of the wait."""
+    return await _drafts_call(request, "send_now", key=request.match_info["key"])
 
 
 async def handle_outbox_undo(request: web.Request) -> web.Response:
@@ -591,5 +626,6 @@ def register(app: web.Application) -> None:
     app.router.add_delete("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_discard))
     app.router.add_post("/api/v2/mail/outbox/{key}/send", require_csrf(handle_outbox_send))
     app.router.add_post("/api/v2/mail/outbox/{key}/undo", require_csrf(handle_outbox_undo))
+    app.router.add_post("/api/v2/mail/outbox/{key}/now", require_csrf(handle_outbox_now))
     app.router.add_put("/api/v2/mail/outlook-app", require_csrf(handle_outlook_app))
     app.router.add_delete("/api/v2/mail", require_csrf(handle_disconnect))

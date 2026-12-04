@@ -153,7 +153,9 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # "Logos has been updated" while you are on it: a bar that asks, or a reload by itself once nothing is being typed
          "update_reload": ("ask", "auto"),
          # Signing out of Logos (4 Dec): ask about chat on this device, keep it connected, or disconnect it every time
-         "signout_chat": ("ask", "keep", "drop")}
+         "signout_chat": ("ask", "keep", "drop"),
+         # How long a reply you Send from Logos waits before it leaves (4 Dec): seconds; Undo or Send now meanwhile
+         "mail_send_wait": ("0", "10", "30", "60", "300", "600", "1800")}
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

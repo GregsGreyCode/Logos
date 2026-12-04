@@ -100,6 +100,11 @@ GROUPS: List[Dict[str, Any]] = [
      "text": "A reply your agent wrote is in your Drafts, waiting for you to read it and send it yourself. "
              "Shown in Notifications; your phone stays quiet, unless you choose Alert.",
      "levels": PUSHED, "default": QUIET},
+    {"id": "mail_not_sent", "name": "A reply that was not sent",
+     "short": "A reply you sent from Logos did not leave.",
+     "text": "You pressed Send on a draft in Logos and it did not leave: the mailbox refused it, the draft changed "
+             "while it waited, or Logos restarted during the wait. It is still in your Drafts.",
+     "levels": PUSHED},
     {"id": "birthdays", "name": "Birthdays",
      "short": "Birthdays and anniversaries today or tomorrow.",
      "text": "A birthday or anniversary today or tomorrow, from the household's calendars you can see. "
@@ -132,7 +137,7 @@ FEED_KIND = {
     "agent_down": "agent_problems", "ai": "agent_problems", "sync": "agent_problems",
     "widget": "homelab",
     "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",
-    "mail_draft": "mail_drafts",
+    "mail_draft": "mail_drafts", "mail_not_sent": "mail_not_sent",
     "brain": "brain", "conflict": "brain",
     "logos-update": "updates",
 }

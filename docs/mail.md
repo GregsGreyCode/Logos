@@ -157,11 +157,31 @@ it, not the agent's instructions.
 - **Where.** Settings › Email › **Drafts to send**: the drafts the person's agent saved, newest
   first. One opens in a sheet: the mailbox it goes from, To / Cc / Bcc, the email it answers, the
   subject and the text (both can be changed there; who it goes to is changed in the mail app).
-  **Discard** deletes it from Drafts (asks first). **Send**, then **Undo** for 8 seconds
-  (`UNDO_S`), then it is sent from that mailbox, as a reply in the same conversation, and the list
-  says Sent. The draft is always also in the person's own mail app, where they can send it as before.
+  **Discard** deletes it from Drafts (asks first). **Send** starts the wait (below), then it is sent
+  from that mailbox, as a reply in the same conversation, and the list says Sent. The draft is
+  always also in the person's own mail app, where they can send it as before.
+- **Two more ways to the same sheet** (4 Dec). *Notifications*: one item per draft that waits, "A
+  reply to Sam is ready to send": the sender's name as their email showed it, never an address, the
+  subject or a word of the text (`mail_connect.draft_items`; asked of the service as that person,
+  kept a minute, dropped at once on Send, Undo, Discard or a change). Its link,
+  `#/settings/email/draft-<key>`, opens that draft's sheet. The kind is **Drafts to send**
+  (Settings › Notifications › Email): in Notifications only by default, Alert or Off by choice. It
+  goes when the draft is sent or discarded. *The chat with the agent that saved it*: a line over the
+  box you type in, "A reply to Sam is ready to send · Open draft" (`chatDrafts` in
+  `gateway/ui/mail-outbox.js`), from what the service noted when the agent saved the draft (which
+  agent, which email), not from the agent's words; it is a line of the chat screen, not part of any
+  message. Both open the one sheet (`openDraft`): the same checks, the same Send. There is no other
+  way to send.
+- **Wait before sending** (4 Dec). Settings › Email › Reply drafts: each person's own (the pref
+  `mail_send_wait`: at once, 10 or 30 seconds, 1, 5, 10 or 30 minutes; **5 minutes** unless chosen).
+  The dashboard reads it from the login of whoever pressed Send, never from the page, and the
+  service bounds it again (0 to 60 minutes, `wait_seconds`). During the wait the sheet may be
+  closed: the row in Drafts to send says "Sending at 14:32" with **Undo** and **Send now**
+  (`POST /api/v2/mail/outbox/<key>/now`: no more waiting, the same check at sending), the sheet has
+  the same two, and the Notifications item says it is waiting to be sent. One send per draft:
+  Send on one that waits is refused; changing or discarding one that waits cancels the send.
 - **Only the person's own screens.** The service's `POST /drafts` (ops `list`, `view`, `edit`,
-  `discard`, `send`, `undo`) takes one credential: the token of Logos's own screens for one person
+  `discard`, `send`, `send_now`, `undo`) takes one credential: the token of Logos's own screens for one person
   (`mail_host.person_token`: an HMAC of Logos's own key, which never enters a sandbox, in `people`
   of the service's config). **Every agent token is refused there (401)**, and a person's token is
   refused at `/mcp`. The dashboard's routes (`/api/v2/mail/outbox…`, `gateway/mail_connect.py`) need
@@ -173,13 +193,20 @@ it, not the agent's instructions.
   Logos. Its `version` is a hash of who it goes to (To, Cc, Bcc), its subject and its text. Send
   carries the version shown; the service reads the draft again and refuses when it differs
   (`changed`: the page shows the draft as it is now, to read again), and checks once more at the end
-  of the Undo wait. Changes typed in the sheet are saved first, and the version sent is that one.
+  of the wait. Changes typed in the sheet are saved first, and the version sent is that one.
 - **Someone outside the conversation.** A recipient who is not in the conversation the draft answers
   (nor one of the person's own addresses) is pointed out in the sheet, and Send is refused
   (`confirm_outside`) until the person answers "Send outside this conversation?" with Send.
-- **Undo.** Send only starts the wait, in the service; Undo or Discard during it sends nothing. A
-  restart of the service during the wait sends nothing either (the draft is back to waiting, and
-  says so).
+- **Undo, and a restart during the wait.** Send only starts the wait, in the service; Undo or
+  Discard during it sends nothing. What waits is kept in the service's own state (`drafts` table:
+  the draft's key, its person, the version shown, when it is due; never its text), so a restart
+  (a deploy) does not drop it: at start, a send whose time is still ahead is taken up again for the
+  rest of its wait. One whose time passed while the service was down is **not** sent late: it goes
+  back to a draft marked "Not sent: Logos restarted while it was waiting…", for its person to send
+  again. The version is checked again at the moment of sending whatever happened in between; a draft
+  that changed, or a mailbox that refuses, likewise leaves a draft marked Not sent with the reason.
+  Each of these raises a Notifications item of the kind **A reply that was not sent** (an alert on
+  the phone unless its person chooses otherwise), which opens the draft.
 - **How it is sent.** Outlook: Graph `POST /me/messages/<draft>/send` with a token asked for
   `Mail.Send` at that moment only (the draft Graph made with createReply is already threaded; Graph
   moves it to Sent Items). Gmail: the draft's own message (its In-Reply-To and References kept, Bcc

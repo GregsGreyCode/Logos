@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -244,7 +245,7 @@ def test_there_is_no_tool_and_no_other_way_in():
     rpc = src[src.index("def handle_rpc"):src.index("def make_handler")]
     assert "draft_send" not in rpc and "send_draft" not in rpc and "_send_due" not in rpc and "draft_" not in rpc
     # The code that sends is called from one place, which is reached only through the Undo wait of draft_send.
-    assert len(re.findall(r"\.send_draft\(", src)) == 1 and len(re.findall(r"_send_due\(", src)) == 2
+    assert len(re.findall(r"\.send_draft\(", src)) == 1 and len(re.findall(r"_send_due\(", src)) == 4      # itself; Send, Send now, a wait taken up after a restart
     assert src.count("SMTP_SSL(") == 1 and src.count("smtp.send_message(") == 1 and "sendMail" not in src
     for scope in (ms.SCOPES, ms.WRITE_SCOPES):
         assert "Send" not in scope                                 # reading and drafts never ask for it
@@ -273,7 +274,7 @@ def test_view_then_send_after_the_undo_wait(svc):
     assert view["inbox"] == "alex@hotmail.example" and view["subject"] == "RE: Giving notice"
     assert view["replying_to"]["address"] == "clerk@council.example" and view["outside"] == [] and view["can_send"]
     out = svc.draft_send("alex", key, view["version"])
-    assert out == {"state": "waiting", "undo_s": ms.UNDO_S}
+    assert {k: out[k] for k in ("state", "undo_s")} == {"state": "waiting", "undo_s": ms.UNDO_S} and out["due"] > 0
     assert not svc.http.sent                                          # nothing yet: the Undo wait
     assert svc.drafts_list("alex")["drafts"][0]["state"] == "waiting"
     with pytest.raises(ms.Refused, match="already being sent"):
@@ -429,15 +430,95 @@ def test_a_failed_send_keeps_the_draft_and_says_why(tmp_path):
     assert len(s.smtp.sent) == 1 and s.imap.drafts == {}
 
 
-def test_a_restart_during_the_wait_sends_nothing(tmp_path):
+def test_a_restart_during_the_wait_takes_it_up_again(tmp_path):
+    """4 Dec: the wait is minutes, so a restart must not drop a Send its person believes is on its way."""
     s = make(tmp_path)
     key = saved(s)
-    s.draft_send("alex", key, s.draft_view("alex", key)["version"])
+    s.draft_send("alex", key, s.draft_view("alex", key)["version"], wait=600)
     again = make(tmp_path, graph=s.http)                              # the service starts again on the same state
     listed = again.drafts_list("alex")["drafts"][0]
-    assert listed["state"] == "saved" and "not sent" in listed["why"] and not again.waits
-    run_wait(s)                                                       # the old timer, had it lived: nothing waits
+    assert listed["state"] == "waiting" and listed["due"] and len(again.waits) == 1
+    seconds, work = again.waits.pop(0)
+    assert 590 < seconds <= 600                                       # the rest of the wait, not a new one
+    work()
+    assert len(s.http.sent) == 1 and again.drafts_list("alex")["drafts"][0]["state"] == "sent"
+
+
+def test_a_wait_that_ran_out_while_logos_was_down_is_not_sent_late(tmp_path):
+    s = make(tmp_path)
+    key = saved(s)
+    s.draft_send("alex", key, s.draft_view("alex", key)["version"], wait=10)
+    s.store.execute("UPDATE drafts SET due = ? WHERE key = ?", (time.time() - 60, key))     # down past its time
+    again = make(tmp_path, graph=s.http)
+    listed = again.drafts_list("alex")["drafts"][0]
+    assert listed["state"] == "failed" and "restarted while it was waiting" in listed["why"] and not again.waits
     assert not s.http.sent
+    again.draft_send("alex", key, again.draft_view("alex", key)["version"], wait=0)         # its person sends it again
+    again.waits.pop(0)[1]()
+    assert len(s.http.sent) == 1
+
+
+def test_a_draft_changed_while_logos_was_down_is_not_sent(tmp_path):
+    s = make(tmp_path)
+    key = saved(s)
+    s.draft_send("alex", key, s.draft_view("alex", key)["version"], wait=600)
+    again = make(tmp_path, graph=s.http)
+    ref = again.store.query("SELECT ref FROM drafts WHERE key = ?", (key,))[0]["ref"]
+    again.mailboxes[G]["client"].edit_draft(ref, "Re: Giving notice", "Something else entirely.")   # changed in the mail app
+    again.waits.pop(0)[1]()
+    listed = again.drafts_list("alex")["drafts"][0]
+    assert listed["state"] == "failed" and "changed while it waited" in listed["why"] and not s.http.sent
+
+
+def test_the_wait_is_the_persons_choice_within_bounds(svc):
+    assert [ms.wait_seconds(v) for v in (0, 10, 300, 3600, "30")] == [0, 10, 300, 3600, 30]
+    assert [ms.wait_seconds(v) for v in (None, -1, 3601, "soon", True, 1e9)] == [ms.UNDO_S] * 6
+    key = saved(svc)
+    out = svc.draft_send("alex", key, svc.draft_view("alex", key)["version"], wait=30)
+    assert out["undo_s"] == 30 and svc.waits[0][0] == 30
+    assert svc.drafts_list("alex")["drafts"][0]["due"] == pytest.approx(out["due"])
+
+
+def test_send_now_skips_the_rest_of_the_wait_and_an_old_timer_sends_nothing(svc):
+    key = saved(svc)
+    svc.draft_send("alex", key, svc.draft_view("alex", key)["version"], wait=600)
+    assert svc.draft_send_now("alex", key)["state"] == "waiting"
+    (first_s, first), (now_s, now_work) = svc.waits
+    assert (first_s, now_s) == (600, 0)
+    now_work()
+    assert len(svc.http.sent) == 1
+    first()                                                            # the ten-minute timer, later: nothing more
+    assert len(svc.http.sent) == 1
+    with pytest.raises(ms.Refused):
+        svc.draft_send_now("alex", key)                                # already sent
+
+
+def test_undo_then_send_again_is_not_sent_by_the_first_timer(svc):
+    key = saved(svc)
+    v = svc.draft_view("alex", key)["version"]
+    svc.draft_send("alex", key, v, wait=10)
+    svc.draft_undo("alex", key)
+    svc.draft_send("alex", key, v, wait=600)
+    svc.waits[0][1]()                                                  # the first Send's timer fires at its own time
+    assert not svc.http.sent and svc.drafts_list("alex")["drafts"][0]["state"] == "waiting"
+    svc.waits[1][1]()
+    assert len(svc.http.sent) == 1
+
+
+def test_changing_a_draft_that_waits_cancels_the_send(svc):
+    key = saved(svc)
+    v = svc.draft_view("alex", key)["version"]
+    svc.draft_send("alex", key, v, wait=600)
+    out = svc.draft_edit("alex", key, v, "Re: Giving notice", "I will bring one.")
+    assert out["cancelled_send"] is True and out["state"] == "saved"
+    svc.waits[0][1]()
+    assert not svc.http.sent
+
+
+def test_the_list_says_who_the_reply_answers_and_which_agent_saved_it(svc):
+    saved(svc)
+    row_ = svc.drafts_list("alex")["drafts"][0]
+    assert row_["agent"] == "alex" and "@" not in row_["reply_from"]
 
 
 # ── what the agent learns ───────────────────────────────────────────────────────────────────────
