@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import json
 import re
 from pathlib import Path
 
@@ -158,3 +159,467 @@ def test_docs_list_every_capability_with_its_scope():
         assert name in rows, f"docs/roles.md does not list {name}"
         assert rows[name] == cap.scope, f"docs/roles.md gives {name} scope {rows[name]}, the registry {cap.scope}"
     assert set(rows) <= set(rbac.ADMIN), f"docs/roles.md lists capabilities the registry does not: {set(rows) - set(rbac.ADMIN)}"
+
+
+# ── household admins (docs/roles.md): whoever manages Logos, and a household admin of one household ──────────────
+
+import copy
+import types
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from gateway import households as hh
+
+# Made-up people. Two households: "household" (Ann, its household admin, and Bob) and "rivers" (Sam, its household
+# admin, and Tom). Greg manages Logos and is in no household.
+GREG = {"id": "u-greg", "username": "greg", "display_name": "Greg", "role": "admin"}
+ANN = {"id": "u-ann", "username": "ann", "display_name": "Ann", "role": "user"}
+BOB = {"id": "u-bob", "username": "bob", "display_name": "Bob", "role": "user"}
+SAM = {"id": "u-sam", "username": "sam", "display_name": "Sam", "role": "user"}
+TOM = {"id": "u-tom", "username": "tom", "display_name": "Tom", "role": "user"}
+USERS = {u["id"]: u for u in (GREG, ANN, BOB, SAM, TOM)}
+
+
+def _person_agent(n):
+    return {"name": n, "display_name": f"{n.capitalize()}'s agent", "owners": [n], "noticeboard": True,
+            "calendar": {"enabled": True, "person": n}, "model": {"provider": "lmstudio", "default": "m"}}
+
+
+HH_AGENTS = {
+    **{n: _person_agent(n) for n in ("ann", "bob", "sam", "tom", "greg")},
+    "household": {"name": "household", "display_name": "Household agent", "role": "household", "owners": ["ann", "bob"],
+                  "noticeboard": True, "calendar": {"enabled": True}, "model": {"provider": "lmstudio", "default": "m"}},
+    "household-rivers": {"name": "household-rivers", "display_name": "Rivers agent", "role": "household",
+                         "household_id": "rivers", "owners": ["sam", "tom"], "noticeboard": True,
+                         "calendar": {"enabled": True}, "model": {"provider": "lmstudio", "default": "m"}},
+}
+HOUSEHOLD_ROUTES = {route for c in rbac.ADMIN.values() if c.scope == rbac.HOUSEHOLD for route in c.routes}
+
+
+def _households_file(env, admins=None):
+    admins = admins or {"household": ["ann"], "rivers": ["sam"]}
+    hh.write(env, {"households": [
+        {"id": "household", "name": "Household", "agent": "household", "addons": {}, "admins": admins.get("household", [])},
+        {"id": "rivers", "name": "The Rivers", "agent": "household-rivers", "addons": {}, "admins": admins.get("rivers", [])}],
+        "people": {"sam": "rivers", "tom": "rivers"}})
+
+
+@pytest.fixture
+def two(tmp_path, monkeypatch):
+    """Two households on one Logos, the agents above, and the signed-in person each request names."""
+    from gateway import agent_chat, dashboard_api
+    import gateway.auth.db as auth_db
+    env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config"), "LOGOS_HOME": str(tmp_path / "logos")}
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("LOGOS_PEOPLE_DIR", raising=False)
+    _households_file(env)
+    runtime = types.SimpleNamespace(defined=lambda: list(HH_AGENTS), load=lambda n, settings=True: copy.deepcopy(HH_AGENTS[n]),
+                                    env=env, phase=lambda n: "Ready", is_stopped=lambda n: False)
+    monkeypatch.setattr(agent_chat, "runtime_of", lambda backend: runtime)
+    monkeypatch.setattr(agent_chat, "sync_definitions", lambda rt, db: {n: list(a["owners"]) for n, a in HH_AGENTS.items()})
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: dict(USERS[request["current_user"]["sub"]]))
+    monkeypatch.setattr(auth_db, "get_user_by_id", lambda uid: dict(USERS[uid]) if uid in USERS else None)
+    monkeypatch.setattr(auth_db, "write_audit_log", lambda *a, **k: None)
+    monkeypatch.setattr(auth_db, "list_users", lambda **k: ([{**u, "status": "active"} for u in USERS.values()], len(USERS)))
+    monkeypatch.setattr(auth_db, "get_people_setup", lambda name: [])
+    return types.SimpleNamespace(env=env, runtime=runtime)
+
+
+def hit(routes, user, method, path, body=None, items=None):
+    """One request to a small app with these routes, signed in as ``user`` (no CSRF: the handlers alone)."""
+    @web.middleware
+    async def signed_in(request, handler):
+        request["current_user"] = {"sub": user["id"], "role": user["role"]}
+        return await handler(request)
+
+    async def go():
+        app = web.Application(middlewares=[signed_in])
+        app["sandbox_backend"] = object()
+        for k, v in (items or {}).items():
+            app[k] = v
+        for m, p, h in routes:
+            app.router.add_route(m, p, h)
+        async with TestClient(TestServer(app)) as c:
+            r = await c.request(method, path, json=body)
+            try:
+                data = await r.json()
+            except Exception:
+                data = await r.text()
+            return r.status, data
+    return asyncio.run(go())
+
+
+# the roles
+
+def test_the_two_roles_and_their_scopes(two):
+    hcaps = [n for n, c in rbac.ADMIN.items() if c.scope == rbac.HOUSEHOLD]
+    lcaps = [n for n, c in rbac.ADMIN.items() if c.scope == rbac.LOGOS]
+    assert hcaps and lcaps
+    assert rbac.household_admin_of(ANN) == ["household"] and rbac.household_admin_of(SAM) == ["rivers"]
+    assert rbac.household_admin_of({"sub": "u-ann", "role": "user"}) == ["household"]       # a login token: by its id
+    assert rbac.household_admin_of(BOB) == [] and rbac.household_admin_of(GREG) == []
+    for cap in hcaps:
+        assert rbac.is_admin(ANN, cap, household="household"), cap
+        assert not rbac.is_admin(ANN, cap, household="rivers"), cap
+        assert not rbac.is_admin(ANN, cap) and not rbac.is_admin(ANN, cap, household=None), cap
+        assert not rbac.is_admin(BOB, cap, household="household"), cap
+        assert not rbac.is_admin(TOM, cap, household="rivers"), cap
+        assert rbac.is_admin(GREG, cap) and rbac.is_admin(GREG, cap, household="rivers"), cap
+        assert rbac.is_admin_anywhere(ANN, cap) and not rbac.is_admin_anywhere(BOB, cap)
+    for cap in lcaps:
+        for hid in (None, "household", "rivers"):
+            assert not rbac.is_admin(ANN, cap, household=hid), (cap, hid)
+        assert not rbac.is_admin_anywhere(ANN, cap) and rbac.is_admin(GREG, cap)
+    assert not rbac.is_admin(ANN) and rbac.is_admin(GREG)                     # "Manages Logos": Greg alone
+    assert rbac.admin_capabilities(ANN) == [] and rbac.admin_capabilities(GREG) == list(rbac.ADMIN)
+    assert rbac.household_capabilities(ANN) == {"household": hcaps}
+    assert rbac.household_capabilities(GREG) == {} and rbac.household_capabilities(BOB) == {}
+    assert rbac.admin_households(GREG) is None and rbac.admin_households(ANN) == ["household"]
+    with pytest.raises(ValueError):
+        rbac.require_admin("updates", household=lambda r: "household")       # a Logos capability has no household
+
+
+def test_me_says_both_roles(two):
+    from gateway import dashboard_api as d
+    out = d._admin_roles(ANN)
+    assert out == {"logos_admin": False, "household_admin": [{"id": "household", "name": "Household"}],
+                   "household_capabilities": {"household": [n for n, c in rbac.ADMIN.items() if c.scope == rbac.HOUSEHOLD]}}
+    assert d._admin_roles(GREG) == {"logos_admin": True, "household_admin": [], "household_capabilities": {}}
+    assert d._admin_roles(BOB) == {"logos_admin": False, "household_admin": [], "household_capabilities": {}}
+
+
+# migration: nothing changes for an install from before household admins
+
+@pytest.mark.parametrize("old", ["none", "implicit", "file_without_admins"])
+def test_an_install_from_before_has_no_household_admins_and_its_admin_keeps_everything(tmp_path, monkeypatch, old):
+    env = {"LOGOS_HOME": str(tmp_path / "logos")}
+    monkeypatch.setenv("LOGOS_HOME", env["LOGOS_HOME"])
+    monkeypatch.delenv("LOGOS_PEOPLE_DIR", raising=False)
+    if old == "file_without_admins":
+        hh.write(env, {"households": [{"id": "household", "name": "Household", "agent": "household", "addons": {}},
+                                      {"id": "rivers", "name": "The Rivers", "agent": None, "addons": {}}],
+                       "people": {"sam": "rivers"}})
+    agents = {"household": {"role": "household", "owners": ["ann", "bob"]}} if old != "none" else {}
+    data = hh.current(env, agents)
+    for hid in ("household", "rivers"):
+        assert hh.admins_of(data, hid) == []
+    for u in (ANN, BOB, SAM):
+        assert rbac.household_admin_of(u) == [] and rbac.admin_capabilities(u) == [] and rbac.household_capabilities(u) == {}
+        assert not any(rbac.is_admin(u, c, household=h) for c in rbac.ADMIN for h in (None, "household", "rivers"))
+    assert rbac.admin_capabilities(GREG) == list(rbac.ADMIN)
+    assert all(rbac.is_admin(GREG, c, household=h) for c in rbac.ADMIN for h in (None, "household", "rivers"))
+    # Reading never writes: the file is as it was (or still absent).
+    assert hh.path(env).exists() == (old == "file_without_admins")
+    if data is not None:
+        assert "admins" not in json.dumps(hh.read(env) or {})
+
+
+def test_only_a_member_can_be_made_household_admin_and_leaving_ends_it(two):
+    data = hh.read(two.env)
+    homes = hh.homes_of(data, HH_AGENTS)
+    with pytest.raises(hh.HouseholdError):
+        hh.set_admin(data, "rivers", "ann", True, homes)                 # Ann is not in the Rivers
+    assert hh.set_admin(data, "household", "bob", True, homes) == ["ann", "bob"]
+    assert hh.set_admin(data, "household", "ann", False, homes) == ["bob"]
+    hh.move(data, "bob", "rivers")
+    assert hh.admins_of(data, "household") == []                         # moved out: no longer its household admin
+    hh.move(data, "sam", "")
+    assert hh.admins_of(data, "rivers") == []
+
+
+def test_whoever_manages_logos_makes_a_member_household_admin(two):
+    import gateway.households_api as ha
+    routes = [("PUT", "/api/v2/households/{hid}/admins/{username}", ha.handle_admin),
+              ("GET", "/api/v2/households", ha.handle_list)]
+    s, out = hit(routes, GREG, "PUT", "/api/v2/households/household/admins/bob", {"on": True})
+    assert s == 200
+    first = next(x for x in out["households"] if x["id"] == "household")
+    assert first["admins"] == ["ann", "bob"] and {m["username"]: m["household_admin"] for m in first["members"]} == {
+        "ann": True, "bob": True}
+    assert rbac.household_admin_of(BOB) == ["household"]
+    s, out = hit(routes, GREG, "PUT", "/api/v2/households/rivers/admins/bob", {"on": True})
+    assert s == 400 and "Only someone in this household" in out["message"]
+    s, out = hit(routes, GREG, "PUT", "/api/v2/households/household/admins/bob", {"on": "yes"})
+    assert s == 400
+    s, _ = hit(routes, GREG, "PUT", "/api/v2/households/household/admins/bob", {"on": False})
+    assert s == 200 and rbac.household_admin_of(BOB) == []
+    # Through the route as registered: Logos only (a household admin cannot make more of them).
+    app = web.Application()
+    ha.register(app)
+    guarded = {(r.method, r.resource.canonical): _capability_of(r.handler) for r in app.router.routes()}
+    assert guarded[("PUT", "/api/v2/households/{hid}/admins/{username}")] == "households"
+
+
+# every household-scoped check: allowed on their household's thing, refused on the other's
+
+def test_permissions_a_household_admin_sees_and_changes_only_their_household(two, monkeypatch):
+    from gateway import permission_notices as pn, permission_table as pt, permissions as p
+
+    async def quiet(*a, **k):
+        return None
+    monkeypatch.setattr(pn, "tell", quiet)
+    routes = [("GET", "/api/v2/permissions", p.handle), ("PUT", "/api/v2/permissions", p.handle_put)]
+    items = {"permissions_apply": lambda rt: "applied"}
+    put = lambda user, **b: hit(routes, user, "PUT", "/api/v2/permissions", {"cell": "calendar.own_write", "level": "none", **b},
+                                items)      # noqa: E731
+    s, out = hit(routes, ANN, "GET", "/api/v2/permissions", items=items)
+    assert s == 200 and out["admin"] and out["household"] == "household"
+    assert [h["id"] for h in out["households"]] == ["household"]                       # the picker: her household only
+    assert {a["name"] for a in out["agents"]} == {"ann", "bob", "household"}
+    s, _ = hit(routes, ANN, "GET", "/api/v2/permissions?household=rivers", items=items)
+    assert s == 403
+    s, out = put(ANN, agent="bob")
+    assert s == 200 and pt.load(two.env, "household")["agents"] == {"bob": {"calendar.own_write": "none"}}
+    s, _ = put(ANN, agent="sam", household="rivers")
+    assert s == 403 and pt.load(two.env, "rivers")["agents"] == {}
+    s, out = put(ANN, agent="sam")                                                      # not an agent of her household
+    assert s == 400 and pt.load(two.env, "household")["agents"] == {"bob": {"calendar.own_write": "none"}}
+    s, _ = put(ANN, agent="greg")                                                       # one of no household
+    assert s == 400
+    s, _ = put(BOB, agent="bob")                                                        # a member
+    assert s == 403
+    s, out = hit(routes, SAM, "GET", "/api/v2/permissions", items=items)
+    assert out["admin"] and [h["id"] for h in out["households"]] == ["rivers"]
+    assert {a["name"] for a in out["agents"]} == {"sam", "tom", "household-rivers"}
+    s, _ = put(SAM, agent="tom")
+    assert s == 200 and pt.load(two.env, "rivers")["agents"] == {"tom": {"calendar.own_write": "none"}}
+    s, _ = put(SAM, agent="bob", household="household")
+    assert s == 403
+    s, out = hit(routes, TOM, "GET", "/api/v2/permissions", items=items)
+    assert s == 200 and not out["admin"] and not out["editable"]
+    s, out = hit(routes, GREG, "GET", "/api/v2/permissions", items=items)
+    assert [h["id"] for h in out["households"]] == ["household", "rivers"]              # whoever manages Logos: every one
+    s, _ = put(GREG, agent="sam", household="rivers")
+    assert s == 200
+
+
+def test_the_speaker_button_its_households_admin_only(two, monkeypatch):
+    from gateway import speaker_button as sb
+    saved = []
+    opts = {"hold": [{"value": "household"}, {"value": "other"}], "double": [{"value": "nothing"}]}
+    monkeypatch.setattr(sb, "state", lambda app, hid: {"household": hid, "hold": "household", "double": "nothing", "options": opts})
+    monkeypatch.setattr(sb, "save", lambda env, hid, values: saved.append(hid))
+    routes = [("GET", "/api/v2/speaker/button", sb.handle_get), ("PUT", "/api/v2/speaker/button", sb.handle_put)]
+    assert sb.handle_put.admin_household == "route"
+    for user, hid in ((ANN, "household"), (SAM, "rivers"), (GREG, None)):
+        s, out = hit(routes, user, "PUT", "/api/v2/speaker/button", {"hold": "other"})
+        if hid is None:                                  # Greg is in no household: nothing to change, as before
+            assert s == 403 and out["error"] == "no_household"
+            continue
+        assert s == 200 and saved[-1] == hid, user
+        assert hit(routes, user, "GET", "/api/v2/speaker/button")[1]["can_change"]
+    n = len(saved)
+    for user in (BOB, TOM):
+        s, out = hit(routes, user, "PUT", "/api/v2/speaker/button", {"hold": "other"})
+        assert s == 403 and "your household's admin" in out["message"]
+        assert not hit(routes, user, "GET", "/api/v2/speaker/button")[1]["can_change"]
+    # A household admin of the Rivers who lives in the first household: refused on the first household's button.
+    _households_file(two.env, {"household": [], "rivers": ["sam", "bob"]})
+    s, _ = hit(routes, BOB, "PUT", "/api/v2/speaker/button", {"hold": "other"})
+    assert s == 403 and len(saved) == n
+
+
+def test_voice_tuning_is_the_speakers_household(two, monkeypatch):
+    from gateway import voice_id as vi, voice_learn as vl, wake_tune
+    resets = []
+    monkeypatch.setattr(wake_tune, "reset", lambda: resets.append(1))
+
+    async def names(app):
+        return None
+    monkeypatch.setattr(vl, "_write_names", names)
+    routes = [("POST", "/api/v2/voice-learn/wake/reset", vl.handle_wake_reset)]
+    assert hh.SPEAKER_HOUSEHOLD == hh.FIRST
+    assert hit(routes, ANN, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
+    assert hit(routes, GREG, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
+    for user in (SAM, BOB, TOM):
+        assert hit(routes, user, "POST", "/api/v2/voice-learn/wake/reset")[0] == 403, user
+    assert len(resets) == 2
+
+    class Print:
+        state, speaker_samples = "learning", [1, 2]
+
+        def progress(self, fa=0):
+            return {"labelled": 3, "days": 1, "window": 0, "hits": 0, "held": 0}
+    monkeypatch.setattr(vi, "load_prints", lambda: {u: Print() for u in ("ann", "bob", "sam")})
+    monkeypatch.setattr(vi, "false_accepts", lambda prints, u: 0)
+    monkeypatch.setattr(vi, "display_name", lambda u: u)
+    routes = [("GET", "/api/v2/voiceprint/people", vi.handle_people)]
+    shown = lambda user: {r["username"]: "labelled" in r for r in hit(routes, user, "GET", "/api/v2/voiceprint/people")[1]["people"]}  # noqa: E731
+    # The list: the viewer's own household (and those they manage); whoever manages Logos: everyone.
+    assert shown(ANN) == {"ann": True, "bob": True}
+    assert shown(SAM) == {"sam": True}
+    assert shown(BOB) == {"ann": False, "bob": False}
+    assert shown(TOM) == {"sam": False}
+    assert shown(GREG) == {"ann": True, "bob": True, "sam": True}
+    # A household admin of the Rivers who lives in the first household: both households listed, numbers for the Rivers.
+    _households_file(two.env, {"household": [], "rivers": ["sam", "bob"]})
+    assert shown(BOB) == {"ann": False, "bob": False, "sam": True}
+
+
+def test_every_agent_of_their_household_and_no_other(two, monkeypatch):
+    from gateway import activity_history as ah, agent_settings_api as asa, dashboard_api as d, http_api, skills_library as sl
+
+    async def unread(app, runtime, name):
+        return None, None
+    monkeypatch.setattr(ah, "refresh", unread)
+    routes = [("GET", "/api/v2/agents/{name}/power", asa.handle_power),
+              ("GET", "/api/v2/agents/{name}/timeline", d.handle_timeline),
+              ("POST", "/api/chat", http_api._handle_chat)]
+    # Stop and start (its settings pages share the same check): the household's agents; another's is not there (404).
+    for user, name, status, power in ((ANN, "bob", 200, True), (ANN, "household", 200, True), (ANN, "sam", 404, None),
+                                      (ANN, "household-rivers", 404, None), (ANN, "greg", 404, None),
+                                      (SAM, "tom", 200, True), (SAM, "ann", 404, None),
+                                      (BOB, "ann", 404, None), (BOB, "household", 200, True),   # one of its owners
+                                      (GREG, "sam", 200, True)):
+        s, out = hit(routes, user, "GET", f"/api/v2/agents/{name}/power")
+        assert s == status, (user["username"], name)
+        if power is not None:
+            assert out["can_power"] is power, (user["username"], name)
+    # The activity timeline.
+    s, out = hit(routes, ANN, "GET", "/api/v2/agents/bob/timeline")
+    assert s == 200 and out["admin_view"] and {a["name"] for a in out["agents"]} == {"ann", "bob", "household"}
+    assert hit(routes, ANN, "GET", "/api/v2/agents/sam/timeline")[0] == 404
+    assert hit(routes, TOM, "GET", "/api/v2/agents/sam/timeline")[0] == 404
+    assert hit(routes, GREG, "GET", "/api/v2/agents/sam/timeline")[0] == 200
+    # Chat with a private agent: past the check is "message is required" (400); refused is "not found" (404).
+    monkeypatch.setattr(http_api.auth_db, "get_agent", lambda i: {"name": i, "shared": False, "creator_id": f"u-{i}"})
+    chat = lambda user, agent: hit(routes, user, "POST", "/api/chat", {"agent_id": agent, "message": ""})[0]  # noqa: E731
+    assert chat(ANN, "bob") == 400 and chat(ANN, "sam") == 404 and chat(ANN, "greg") == 404
+    assert chat(SAM, "tom") == 400 and chat(SAM, "bob") == 404
+    assert chat(BOB, "ann") == 404 and chat(GREG, "sam") == 400
+    # The skills page's agents.
+    req = lambda: make_mocked_request("GET", "/", app=web.Application())     # noqa: E731
+    seen = lambda user: set(asyncio.run(sl._agents(req(), user)))            # noqa: E731
+    assert seen(ANN) == {"ann", "bob", "household"} and seen(SAM) == {"sam", "tom", "household-rivers"}
+    assert seen(BOB) == {"bob", "household"} and seen(GREG) == set(HH_AGENTS)
+
+
+def test_skills_a_household_admin_takes_out_only_their_households(two):
+    from gateway import skills_library as sl
+    out = []
+    lib = types.SimpleNamespace(get=lambda sid: {"id": sid, "name": "x", "from_agent": sid.split("-")[0], "shared_by": sid.split("-")[0]},
+                                unshare=lambda sid: out.append(sid))
+    routes = [("POST", "/api/v2/skills/library/{id}/unshare", sl.handle_unshare)]
+    go = lambda user, sid: hit(routes, user, "POST", f"/api/v2/skills/library/{sid}/unshare", items={"skills_library": lib})[0]  # noqa: E731
+    assert go(ANN, "bob-1") == 200 and go(ANN, "household-2") == 200
+    assert go(ANN, "sam-3") == 403 and go(ANN, "greg-4") == 403
+    assert go(TOM, "sam-5") == 403 and go(SAM, "tom-6") == 200 and go(GREG, "sam-7") == 200
+    assert out == ["bob-1", "household-2", "tom-6", "sam-7"]
+
+
+def test_sites_a_household_admin_sees_and_takes_back_their_households(two):
+    from gateway import network_api as net_api
+    revoked = []
+    net = types.SimpleNamespace(runtime=two.runtime, _definition=lambda n: copy.deepcopy(HH_AGENTS.get(n)),
+                                allowed=lambda: {}, pending=lambda: [],
+                                revoke=lambda name, host, port, u, uid: (revoked.append(name) or 200, {"ok": True}))
+    routes = [("GET", "/api/v2/network", net_api.handle_list),
+              ("POST", "/api/v2/network/agents/{agent}/remove", net_api.handle_remove)]
+    items = {"network_approvals": net}
+    listed = lambda user: {a["name"] for a in hit(routes, user, "GET", "/api/v2/network", items=items)[1]["agents"]}  # noqa: E731
+    assert listed(ANN) == {"ann", "bob", "household"} and listed(SAM) == {"sam", "tom", "household-rivers"}
+    assert listed(BOB) == {"bob", "household"} and listed(GREG) == set(HH_AGENTS)
+    rm = lambda user, a: hit(routes, user, "POST", f"/api/v2/network/agents/{a}/remove", {"host": "example.org", "port": 443}, items)[0]  # noqa: E731
+    assert rm(ANN, "bob") == 200 and rm(ANN, "sam") == 403 and rm(ANN, "greg") == 403
+    assert rm(BOB, "ann") == 403 and rm(SAM, "household-rivers") == 200 and rm(GREG, "tom") == 200
+    assert revoked == ["bob", "household-rivers", "tom"]
+
+
+def test_advisor_budgets_of_their_households_people(two, monkeypatch):
+    from gateway import dashboard_api as d
+    calls = []
+    monkeypatch.setattr(d, "_advisor", lambda request: (object(), "t"))
+    monkeypatch.setattr(d, "_advisor_call", lambda host, token, method, path, body=None: (calls.append(path) or 200, {}))
+    routes = [("GET", "/api/v2/advisor", d.handle_advisor),
+              ("POST", "/api/v2/advisor-budget/{person}/{action}", d.handle_advisor_budget)]
+    log = lambda user, person: hit(routes, user, "GET", f"/api/v2/advisor?person={person}")[0]  # noqa: E731
+    budget = lambda user, person: hit(routes, user, "POST", f"/api/v2/advisor-budget/{person}/raise", {"dollars": 5})[0]  # noqa: E731
+    assert log(ANN, "bob") == 200 and log(ANN, "sam") == 403 and log(ANN, "greg") == 403
+    assert log(BOB, "ann") == 403 and log(SAM, "tom") == 200 and log(GREG, "sam") == 200
+    assert budget(ANN, "bob") == 200 and budget(ANN, "tom") == 403 and budget(TOM, "sam") == 403
+    assert calls == ["/approvals/bob", "/approvals/tom", "/approvals/sam", "/approvals/bob/budget/raise"]
+
+
+def test_homelab_answers_for_their_households_agent_only(two):
+    import time
+    from gateway import homelab_gate as hg, households_api as ha
+    now = time.time()
+    hg.save(two.env, {"requests": {
+        "r1": {"id": "r1", "agent": "household", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann", "bob", "sam"]},
+        "r2": {"id": "r2", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann", "sam"]},
+        "r3": {"id": "r3", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann"]}},
+        "log": []})
+    decide = lambda user, rid: hg.decide(two.env, rid, "deny", user, where=ha.where_sync(two.runtime, user))[0]  # noqa: E731
+    seen = lambda user: {i["rid"] for i in hg.notification_items(two.env, user, {}, now, now - 60,     # noqa: E731
+                                                                 where=ha.where_sync(two.runtime, user)) if i.get("rid")}
+    assert seen(ANN) == {"r1"} and seen(SAM) == {"r2"} and seen(BOB) == set()
+    assert decide(ANN, "r2") == 403 and decide(ANN, "r3") == 403          # the Rivers' agent: not hers
+    assert decide(BOB, "r1") == 403                                       # an approver, but a member
+    assert decide(ANN, "r1") == 200 and decide(SAM, "r2") == 200
+
+
+def test_every_household_route_is_tested_with_its_household(app):
+    """The routes the registry lists for household capabilities, and how each finds its household: "route" (the
+    decorator asks for it) or "handler" (the handler checks it; tested above)."""
+    routes = _routes(app)
+    how = {}
+    for key in HOUSEHOLD_ROUTES:
+        h = routes[key].handler
+        while h is not None and not hasattr(h, "admin_household"):
+            h = getattr(h, "__wrapped__", None)
+        how[key] = getattr(h, "admin_household", None)
+    assert how == {"PUT /api/v2/permissions": "handler", "PUT /api/v2/speaker/button": "route",
+                   "POST /api/v2/voice-learn/wake/reset": "route"}
+
+
+def test_every_logos_route_refuses_a_household_admin(app, two, monkeypatch):
+    """As test_every_admin_route_refuses_a_member, signed in as a household admin: every Logos-scoped route refuses."""
+    from gateway import dashboard_api
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: dict(ANN))
+    guarded = {k: r for k, r in _routes(app).items()
+               if _capability_of(r.handler) and rbac.ADMIN[_capability_of(r.handler)].scope == rbac.LOGOS}
+    assert len(guarded) >= 25
+
+    async def call(key, route):
+        method, path = key.split(" ", 1)
+        names = re.findall(r"\{(\w+)[^}]*\}", path)
+        url = re.sub(r"\{(\w+)[^}]*\}", lambda m: m.group(1), path)
+        req = make_mocked_request(method, url, app=app, match_info={n: n for n in names},
+                                  headers={"Cookie": "csrf_token=t", "X-CSRF-Token": "t", "Content-Type": "application/json"})
+        req["current_user"] = {"sub": ANN["id"], "role": "user"}
+        try:
+            resp = await route.handler(req)
+        except web.HTTPException as e:
+            return e.status
+        return resp.status
+
+    async def run():
+        return {k: await call(k, r) for k, r in sorted(guarded.items())}
+    got = asyncio.run(run())
+    let_through = {k: s for k, s in got.items() if s not in (401, 403, 404)}
+    assert not let_through, f"Logos-only routes that did not refuse a household admin: {let_through}"
+
+
+# Every check of a household capability says which household it is about. A few lines ask only "whoever manages Logos?"
+# for a flag the page shows (the household ones are worked out per row next to them); they are listed here.
+_GLOBAL_FLAG_OK = {("gateway/skills_library.py", 'admin = rbac.is_admin(user, "skills_unshare_any")'),
+                   ("gateway/network_api.py", 'admin = rbac.is_admin(user, "sites_all")')}
+
+
+def test_every_household_check_passes_its_household():
+    hcaps = "|".join(n for n, c in rbac.ADMIN.items() if c.scope == rbac.HOUSEHOLD)
+    call = re.compile(r"is_admin\([^)]*[\"'](" + hcaps + r")[\"']")
+    found = []
+    for py in GATEWAY.rglob("*.py"):
+        if "auth" in py.relative_to(GATEWAY).parts[:1]:
+            continue
+        lines = py.read_text(encoding="utf-8").splitlines()
+        for i, line in enumerate(lines):
+            if not call.search(line):
+                continue
+            stmt = line + (lines[i + 1] if i + 1 < len(lines) else "")
+            if "household=" in stmt or (str(py.relative_to(ROOT)), line.strip()) in _GLOBAL_FLAG_OK:
+                continue
+            found.append(f"{py.relative_to(ROOT)}:{i + 1}: {line.strip()}")
+    assert not found, "a household capability checked without its household (pass household=...):\n" + "\n".join(found)

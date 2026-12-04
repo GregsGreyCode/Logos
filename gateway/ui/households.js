@@ -4,6 +4,9 @@
 // calendars: a move changes that at once (gateway/households_api.py).
 // The same rows as every Settings page (Greg, 3 Dec): a group per household (its name, its agent, its people with the
 // household they are in as a choice, its add-ons as switches, Delete last in red); forms in a sheet.
+// Under each person in a household, a "Household admin" switch (docs/roles.md): their household's admin manages its
+// agents, permissions and speaker; whoever manages Logos is one of every household's already. It saves at once, as the
+// add-ons' switches do.
 import { h, api, getJSON, loading, emptyState, ask, formSheet } from './util.js';
 import { setRow, intro, group, actionRow, button, choice, toggle, valueButton, blocks, slot } from './setting.js';
 
@@ -34,7 +37,7 @@ export function householdsPage(body) {
       onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added. Move people into it below.`) }) });
   body.replaceChildren(blocks({ cls: 'hh-page', attrs: { 'aria-label': 'Households' } },
     intro({ title: 'Households', short: 'Who is in which household, and its agent.',
-      more: 'Each household has its own household agent, shared calendars and lists. People outside a household see none of its calendars.' }),
+      more: 'Each household has its own household agent, shared calendars and lists. People outside a household see none of its calendars. A household admin manages their household’s agents, permissions and speaker; only whoever manages Logos adds or removes people and households.' }),
     ...list.nodes, group('', { label: 'New household' }, addRow), msg));
 
   async function send(path, method, payload, done) {
@@ -57,7 +60,22 @@ export function householdsPage(body) {
           `${p.display_name} moved to ${where}. Their calendars follow in a minute.`)) pick.setValue(current);
       } });
     pick.classList.add('hh-move');
-    return setRow({ title: p.display_name, short: `@${p.username}`, control: pick, cls: 'hh-person', attrs: { 'data-user': p.username } });
+    return setRow({ title: p.display_name, short: `@${p.username}${p.household_admin ? ' · household admin' : ''}`, control: pick,
+      cls: 'hh-person', attrs: { 'data-user': p.username } });
+  }
+
+  // Whether this person is their household's admin: a switch, saved at once.
+  function adminRow(p, x) {
+    const id = `hh-${x.id}-admin-${p.username}`;
+    const sw = toggle({ id, label: `${p.display_name}: household admin of ${x.name}`, checked: !!p.household_admin,
+      onChange: async (on, e) => {
+        e.target.disabled = true;
+        const ok = await send(`${PATH}/${encodeURIComponent(x.id)}/admins/${encodeURIComponent(p.username)}`, 'PUT', { on },
+          on ? `${p.display_name} now manages the agents and permissions of ${x.name}.` : `${p.display_name} is no longer household admin of ${x.name}.`);
+        if (!ok) { e.target.checked = !on; e.target.disabled = false; }
+      } });
+    return setRow({ title: 'Household admin', short: p.household_admin ? `${p.display_name} manages this household’s agents and permissions` : `Let ${p.display_name} manage this household’s agents and permissions`, labelFor: id,
+      control: sw, cls: 'hh-admin', attrs: { 'data-user': p.username } });
   }
 
   async function setUp(x, btn) {
@@ -105,7 +123,7 @@ export function householdsPage(body) {
     const rename = valueButton({ value: x.name, label: `Rename ${x.name}`, cls: 'hh-rename-btn',
       onOpen: () => nameSheet({ title: `Rename ${x.name}`, id: `hh-name-${x.id}`, value: x.name, submit: 'Save',
         onSave: (n) => send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { name: n }, 'Renamed.') }) });
-    const people = x.members.length ? x.members.map((p) => person(p, x.id)) : [setRow({ title: 'People', short: 'No one yet.', cls: 'hh-empty' })];
+    const people = x.members.length ? x.members.flatMap((p) => [person(p, x.id), adminRow(p, x)]) : [setRow({ title: 'People', short: 'No one yet.', cls: 'hh-empty' })];
     const canDelete = !x.first && !x.agent && !x.members.length;
     return group(x.name, { cls: 'hh-card', label: x.name, attrs: { 'data-household': x.id } },
       setRow({ title: 'Name', control: rename, cls: 'hh-name' }),

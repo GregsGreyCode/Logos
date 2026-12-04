@@ -112,7 +112,11 @@ def test_an_admin_gets_their_own_facts_too_never_anyone_elses(api):
     assert d["calendar"]["mine"][0]["shared_with"] == ["Bob"]
     assert api["asked"] == {"boxes": ["ann"], "types": ["ann"]}
     assert "bob@mail.example" not in json.dumps(d) and "Football" not in json.dumps(d)
-    assert d["admin_can"] == visibility_facts.ADMIN_CAN and d["admin_cannot"] == visibility_facts.ADMIN_CANNOT
+    assert [{k: v for k, v in r.items() if k != "scope"} for r in d["admin_can"]] == visibility_facts.ADMIN_CAN
+    assert d["admin_cannot"] == visibility_facts.ADMIN_CANNOT
+    from gateway.auth import rbac
+    assert all(r["scope"] == rbac.ADMIN[r["capability"]].scope for r in d["admin_can"])         # the two roles, from the registry
+    assert {r["id"] for r in d["admin_can"] if r["scope"] == "logos"} == {"metrics", "people"}
 
 
 def test_signed_out_is_refused_and_no_backend_still_answers(api):
@@ -147,3 +151,20 @@ def test_every_admin_capability_is_said_or_set_aside():
     assert said <= set(rbac.ADMIN), said - set(rbac.ADMIN)
     assert not said & aside
     assert set(rbac.ADMIN) <= said | aside, set(rbac.ADMIN) - said - aside
+
+
+def test_your_households_admin_by_name(tmp_path, monkeypatch):
+    """The two roles (docs/roles.md): the page names your household's own household admin; none listed is none."""
+    from gateway import agent_chat, households as hh
+    monkeypatch.setattr(agent_chat, "sync_definitions", lambda rt, db: {n: a["owners"] for n, a in AGENTS.items()})
+    rt = Runtime(tmp_path)
+    names = {"ann": "Ann", "bob": "Bob"}
+    me = {"username": "bob", "display_name": "Bob", "role": "user"}
+    d = visibility_api.gather(rt, me, names, ["Greg"])
+    assert d["household_admins"] == [] and d["you_household_admin"] is False          # an install from before: none
+    hh.write(rt.env, {"households": [{"id": "household", "name": "Home", "agent": "household", "addons": {}, "admins": ["ann"]}],
+                      "people": {}})
+    d = visibility_api.gather(rt, me, names, ["Greg"])
+    assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is False
+    d = visibility_api.gather(rt, {"username": "ann", "display_name": "Ann", "role": "user"}, names, ["Greg"])
+    assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is True

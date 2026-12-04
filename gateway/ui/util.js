@@ -554,16 +554,26 @@ export function revealable(input) {
 // Who is looking (app.js sets it once /api/v2/me answers): what they may do as an admin, and who manages Logos.
 // /api/v2/me lists the person's admin capabilities (gateway/auth/rbac.py ADMIN; docs/roles.md): every one for whoever
 // manages Logos, none for anyone else. The role is only a fallback for a server that does not list them yet.
-let viewer = { admin: false, admins: [], can: new Set() };
+// A household admin (docs/roles.md) has the household capabilities for their own households only:
+// /api/v2/me's household_capabilities {household id: [capability, ...]}. isAdmin() stays "manages Logos".
+let viewer = { admin: false, admins: [], can: new Set(), households: {} };
 export function setViewer(me) {
   me = me || {};
   const caps = Array.isArray(me.admin_capabilities) ? me.admin_capabilities : null;
   const admin = caps ? caps.length > 0 : me.role === 'admin';
-  viewer = { admin, admins: me.admins || [], can: new Set(caps || []), all: !caps && admin };
+  const households = {};
+  for (const [hid, list] of Object.entries(me.household_capabilities || {})) households[hid] = new Set(list || []);
+  viewer = { admin, admins: me.admins || [], can: new Set(caps || []), all: !caps && admin, households };
 }
 export const isAdmin = () => viewer.admin;
-// One admin capability, by its name in gateway/auth/rbac.py ("updates", "people", ...).
-export const can = (capability) => viewer.all || viewer.can.has(capability);
+// One admin capability, by its name in gateway/auth/rbac.py ("updates", "people", ...). `household`: for a household
+// capability, the household it is about (the agent's or person's, as a page got it from the server); without one, a
+// household admin has it only if they have it for some household. The server checks again either way.
+export const can = (capability, household = null) => viewer.all || viewer.can.has(capability)
+  || (household ? !!(viewer.households[household] && viewer.households[household].has(capability))
+    : Object.values(viewer.households).some((s) => s.has(capability)));
+// The households this person is a household admin of (not whoever manages Logos, who manages every one).
+export const householdAdminOf = () => Object.keys(viewer.households);
 // The name to ask, for someone who cannot change it themselves: the first person who manages Logos.
 export const adminName = () => viewer.admins[0] || 'whoever manages Logos';
 

@@ -374,7 +374,21 @@ async def handle_me(request: web.Request) -> web.Response:
     admins = await asyncio.to_thread(_admin_names)
     return web.json_response({**user, "look": look, "prefs": prefs, "agent_colours": colours, "matrix_id": matrix,
                               "admins": admins, "admin_capabilities": rbac.admin_capabilities(user),
-                              "version": version()})
+                              **await asyncio.to_thread(_admin_roles, user), "version": version()})
+
+
+def _admin_roles(user: Mapping[str, Any]) -> Dict[str, Any]:
+    """Blocking: the two admin roles for GET /api/v2/me (docs/roles.md): ``logos_admin`` (whoever manages Logos: every
+    capability, everywhere), ``household_admin`` (``[{id, name}]``: the households this person is a household admin of)
+    and ``household_capabilities`` (``{household id: [capability, ...]}``)."""
+    from gateway import households as hh
+    caps = rbac.household_capabilities(user)
+    data = hh.read(os.environ) if caps else None
+    names = {str(h.get("id")): str(h.get("name") or h.get("id")) for h in (data or {}).get("households") or []
+             if isinstance(h, dict)}
+    return {"logos_admin": rbac.is_logos_admin(user),
+            "household_admin": [{"id": hid, "name": names.get(hid, hid)} for hid in caps],
+            "household_capabilities": caps}
 
 
 def _admin_names() -> List[str]:
@@ -545,8 +559,10 @@ async def handle_agents(request: web.Request) -> web.Response:
     except Exception:
         states = {}
     runtime = agent_chat.runtime_of(backend)
+    from gateway import households_api
     from gateway.agent_settings_api import may_power
     stopped = await asyncio.to_thread(_stopped, runtime)
+    where = await households_api.where_for(request.app, user)
     out: List[dict] = []
     for name, info in sorted(agents.items()):
         row = auth_db.get_agent_by_name(name) or {}
@@ -558,7 +574,7 @@ async def handle_agents(request: web.Request) -> web.Response:
             "display_name": str(definition.get("display_name") or name),
             "running": bool(st and st.running), "state": st.state if st else "missing",
             # F12: stopped on purpose (it stays stopped), and whether this person may stop or start it
-            "stopped": name in stopped, "can_power": may_power(owners, user),
+            "stopped": name in stopped, "can_power": may_power(owners, user, households_api.agent_household(where, name)),
             "shared": owners is None or len(owners) > 1,
             "model": str((definition.get("model") or {}).get("default") or ""),
             "voice": bool(definition.get("voice")),
@@ -910,14 +926,18 @@ async def handle_timeline(request: web.Request) -> web.Response:
     agent's, as times, kinds and outcomes only (Greg, 30 Nov). ``agents`` lists whose timelines this person may open.
     Finished days come from gateway/activity_history.py; one read of the agent's records per load at most."""
     from gateway import activity_history as ah, run_timeline
+    from gateway import households_api
     user = _user(request)
-    admin = rbac.is_admin(user, "agents_all")
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
     name = request.match_info["name"]
     shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
-    viewable = {n: o for n, o in shown.items() if admin or agent_chat.may_use(o, user["username"])}
+    where = await households_api.where_for(request.app, user)
+    # Whoever manages Logos: every agent's; a household admin: every agent's of their household (agents_all).
+    admin_of = {n for n in shown if rbac.is_admin(user, "agents_all", household=households_api.agent_household(where, n))}
+    admin = name in admin_of
+    viewable = {n: o for n, o in shown.items() if n in admin_of or agent_chat.may_use(o, user["username"])}
     if name not in viewable:
         raise web.HTTPNotFound(text='{"error":"not_found"}', content_type="application/json")
     owners = viewable[name]
@@ -2009,12 +2029,19 @@ def _advisor_call(host, token: str, method: str, path: str, body: Optional[dict]
         return 503, {"error": "The advisor is not running."}
 
 
+async def _advisor_admin(request: web.Request, user: Mapping[str, Any], person: str) -> bool:
+    """advisor_budgets for this person: whoever manages Logos, or a household admin of the person's household."""
+    from gateway import households_api
+    where = await households_api.where_for(request.app, user)
+    return rbac.is_admin(user, "advisor_budgets", household=households_api.person_household(where, person))
+
+
 async def handle_advisor(request: web.Request) -> web.Response:
     """GET /api/v2/advisor[?person=] - the signed-in person's waiting questions, log and budget.
     Greg (admin) may also read Béré's log; approving is always the person's own."""
     user = _user(request)
     person = request.query.get("person") or user["username"]
-    if person != user["username"] and not rbac.is_admin(user, "advisor_budgets"):
+    if person != user["username"] and not await _advisor_admin(request, user, person):
         return web.json_response({"error": "forbidden"}, status=403)
     host, token = _advisor(request)
     if host is None:
@@ -2065,7 +2092,7 @@ async def handle_advisor_budget(request: web.Request) -> web.Response:
                                               f"/approvals/{user['username']}/budget/ask",
                                               {"reason": str(body.get("reason") or "")})
     elif action in ("raise", "reset", "no") and person:
-        if not rbac.is_admin(user, "advisor_budgets"):
+        if not await _advisor_admin(request, user, person):
             return web.json_response({"error": "forbidden"}, status=403)
         status, out = await asyncio.to_thread(_advisor_call, host, token, "POST", f"/approvals/{person}/budget/{action}",
                                               {"admin": user["username"], "dollars": body.get("dollars") or 0})

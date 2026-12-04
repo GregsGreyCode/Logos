@@ -1,25 +1,84 @@
 # Roles and admin capabilities
 
-Logos has two roles: **admin** (whoever manages Logos) and **user** (everyone else in the household).
-What an admin may do that a user may not is a list of named *admin capabilities*, kept in one place:
+Logos has two admin roles, and everyone else is a member:
+
+- **Whoever manages Logos** (the *Logos admin*: the `admin` role). Runs the whole install: updates, models,
+  people, households. They are also the household admin of every household, without being listed as one.
+- **Your household's admin** (a *household admin*). Manages one household: its agents, what they may do,
+  its speaker. A Logos admin makes a member of a household its household admin in Settings › Households
+  (the "Household admin" switch under each person). A household can have none, one or several; a household
+  with none is managed by whoever manages Logos, as before.
+- **A member** (the `user` role, and no household admin): their own agents and settings.
+
+What an admin may do that a member may not is a list of named *admin capabilities*, kept in one place:
 `ADMIN` in `gateway/auth/rbac.py`. Every check goes through it:
 
-- `rbac.is_admin(user, "capability")` where a page shows an admin more (a reduced view for everyone else);
+- `rbac.is_admin(user, "capability", household=<id>)` where a page shows an admin more (a reduced view for
+  everyone else). `household` is the household of the agent, person or thing being acted on, worked out on the
+  server (never what the browser sent alone). Without it, only whoever manages Logos passes.
 - `@rbac.require_admin("capability")` on a handler (or around it where its routes are registered) where a
-  user is refused outright. The refusal keeps the status and body that page always gave (403, or 404 where
-  the page pretends there is nothing there).
+  member is refused outright. The refusal keeps the status and body that page always gave (403, or 404 where
+  the page pretends there is nothing there). For a household capability, `household=<function of the request>`
+  makes the decorator check that household; without it the decorator lets through anyone who is a household
+  admin somewhere, and the handler checks the household it acts on (`PUT /api/v2/permissions` does).
 
-`GET /api/v2/me` returns the signed-in person's `admin_capabilities`; the dashboard asks `isAdmin()` and
-`can("capability")` (`gateway/ui/util.js`) instead of reading the role.
+`GET /api/v2/me` returns `admin_capabilities` (every one for whoever manages Logos, none for anyone else),
+`logos_admin` (true or false), `household_admin` (`[{id, name}]`: the households this person is a household
+admin of) and `household_capabilities` (`{household id: [capability, ...]}`). The dashboard asks `isAdmin()`
+("manages Logos") and `can("capability", household)` (`gateway/ui/util.js`) instead of reading the role; the
+pages mostly show what the server says each person may do on that page (`admin`, `can_change`, `can_power`).
 
 ## Scope
 
 Each capability is tagged with where it applies:
 
 - **logos**: the whole install: updates, models, metrics, the servers widgets, people and households.
+  Whoever manages Logos only. A household admin is refused every one of them.
 - **household**: something done for one household's people and agents: permissions, the speaker button,
-  voice tuning, every agent's pages. Today only the admin has these too; the tag is there so a
-  per-household admin can later be given them for their own household.
+  voice tuning, every agent's pages. Whoever manages Logos, for every household; a household admin, for
+  their own household only.
+
+| | Whoever manages Logos | Household admin of A | Member |
+|---|---|---|---|
+| logos capabilities | yes | no | no |
+| household capabilities, on household A's agents and people | yes | yes | no |
+| household capabilities, on household B's | yes | no | no |
+| on an agent of no household, or of people in different households | yes | no | no |
+
+### Examples
+
+- Sam is the household admin of The Rivers. In Settings › Permissions he sees The Rivers only (the household
+  picker lists the households he is in or manages), every agent of The Rivers, and lowers what Tom's agent may
+  do. He cannot open Ann's agent in the first household: it is "not found" for him, as for any member.
+- Sam can change The Rivers' speaker button (the household is his own, from the server, never from the page).
+  He cannot reset the speaker's wake words: the speaker belongs to the first household.
+- Sam cannot invite or remove anyone, create a household, or make Tom a household admin: those are logos
+  capabilities (`people`, `households`). Inviting and removing people in one's own household is a possible
+  next step, not done: it touches sign-in accounts, which are for the whole install.
+- Greg manages Logos: he has every capability everywhere, as before household admins existed.
+
+## The household of each check
+
+| Capability | Where | The household checked |
+|---|---|---|
+| `permissions_edit` | `permissions.py` view, change | The household shown (`?household=` / the body's `household`), only if it is one the person is in or manages; each changed agent must be one of that household's (worked out from its definition and the households file). |
+| `speaker_button` | `speaker_button.py` | The signed-in person's own household. |
+| `voice_tuning` | `voice_learn.py`, `voice_id.py` | The speaker's household (`households.SPEAKER_HOUSEHOLD`, the first); each person's progress: that person's household. |
+| `skills_unshare_any` | `skills_library.py` | The household of the agent the skill was shared from. |
+| `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
+| `sites_all` | `network_api.py` | The agent's household, as above. |
+| `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is. (The advisor service itself still lets only its configured admin change a budget.) |
+| `homelab_approve` | `homelab_gate.py` | The household of the agent that asked. (The approvers asked are still whoever manages Logos.) |
+
+`gateway/households.py` (`agent_household`, `Where`) works these out; `households_api.where_for(app, user)` loads
+them only for a household admin (whoever manages Logos needs no household, and a member is refused whatever it is).
+
+## Data and migration
+
+The household admins are stored with each household in `households.json` (`"admins": ["sam"]`, see
+`gateway/households.py`). Nothing changes for an install from before: no household lists admins, so every
+household admin check is false for everyone but whoever manages Logos, who keeps every capability. Only a
+member of a household can be made its admin; moving them out of the household (or to no household) ends it.
 
 ## The capabilities
 
@@ -28,20 +87,20 @@ Each capability is tagged with where it applies:
 | `updates` | logos | Install Logos updates, go back a version, and be reminded when one is ready. | `GET /api/v2/updates`<br>`GET /api/v2/updates/back`<br>`POST /api/v2/updates` | `dashboard_api.py`, `updates.py` |
 | `setup_wipe` | logos | Wipe this Logos's setup and run it again. | `POST /api/setup/wipe` | `http_api.py` |
 | `people` | logos | Invite, set up, remove and restore people; see invitations and the people audit log. | `POST /api/v2/people`<br>`GET /api/v2/people/audit`<br>`POST /api/v2/people/{username}/invite`<br>`DELETE /api/v2/people/{username}/invite`<br>`POST /api/v2/people/{username}/setup`<br>`POST /api/v2/people/{username}/remove`<br>`POST /api/v2/people/{username}/restore`<br>`POST /users` | `http_api.py`, `people_api.py` |
-| `households` | logos | Create, change and delete households, move people between them, set up a household agent. | `GET /api/v2/households`<br>`POST /api/v2/households`<br>`PUT /api/v2/households/people/{username}`<br>`POST /api/v2/households/{hid}/agent`<br>`PATCH /api/v2/households/{hid}`<br>`DELETE /api/v2/households/{hid}` | `households_api.py` |
+| `households` | logos | Create, change and delete households, move people between them, set up a household agent, and make a member their household's admin. | `GET /api/v2/households`<br>`POST /api/v2/households`<br>`PUT /api/v2/households/people/{username}`<br>`PUT /api/v2/households/{hid}/admins/{username}`<br>`POST /api/v2/households/{hid}/agent`<br>`PATCH /api/v2/households/{hid}`<br>`DELETE /api/v2/households/{hid}` | `households_api.py` |
 | `metrics` | logos | Switch the Prometheus /metrics page on or off and make its token. | `GET /api/v2/metrics`<br>`PUT /api/v2/metrics` | `metrics.py` |
 | `models` | logos | Reload or unload models on the model server, set its hardware, and see every agent's model spend and the power cost. | `POST /api/v2/models/local/{action}`<br>`GET /api/v2/models/local-cost`<br>`PUT /api/v2/models/local-cost` | `dashboard_api.py`, `local_cost.py` |
 | `outlook_app` | logos | Register the Outlook app that everyone's Outlook mailbox connects through. | `PUT /api/v2/mail/outlook-app` | `mail_connect.py` |
 | `widgets_admin` | logos | Set up Home widgets, and see the servers, Proxmox, backups, network and camera widgets and their problems. | `POST /api/v2/widgets/{kind}/test`<br>`PUT /api/v2/widgets/{kind}`<br>`DELETE /api/v2/widgets/{kind}`<br>`GET /api/v2/widgets/cameras/snapshot/{camera}` | `dashboard_api.py`, `widgets.py` |
 | `whats_new_details` | logos | See the technical changes in What's new, not only the household ones. | – | `whats_new.py` |
 | `voice_timings` | logos | See how long each step of a voice command took. | `GET /api/v2/voice/timings` | `voice_timing.py` |
-| `permissions_edit` | household | Change what each agent may do in Settings › Permissions, for every household. | `PUT /api/v2/permissions` | `permissions.py` |
+| `permissions_edit` | household | Change what each agent of the household may do in Settings › Permissions. | `PUT /api/v2/permissions` | `permissions.py` |
 | `speaker_button` | household | Change what the household speaker's button does. | `PUT /api/v2/speaker/button` | `speaker_button.py` |
-| `voice_tuning` | household | See everyone's voice-print progress and tune or reset the wake words. | `POST /api/v2/voice-learn/wake/reset` | `voice_id.py`, `voice_learn.py` |
-| `skills_unshare_any` | household | Take any skill out of the household's skills library. | – | `skills_library.py` |
-| `agents_all` | household | Open, change, stop and start every agent, read every agent's timeline and skills, and chat with private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
-| `sites_all` | household | See and take back the websites every agent was allowed. | – | `network_api.py` |
-| `advisor_budgets` | household | Read another person's Claude Advisor log and raise or reset their budget. | – | `dashboard_api.py` |
+| `voice_tuning` | household | See the household's voice-print progress and tune or reset the speaker's wake words. | `POST /api/v2/voice-learn/wake/reset` | `voice_id.py`, `voice_learn.py` |
+| `skills_unshare_any` | household | Take any skill an agent of the household shared out of the skills library. | – | `skills_library.py` |
+| `agents_all` | household | Open, change, stop and start every agent of the household, read their timelines and skills, and chat with its private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
+| `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
+| `advisor_budgets` | household | Read a household member's Claude Advisor log and raise or reset their budget. | – | `dashboard_api.py` |
 | `homelab_approve` | household | Answer the household agent's homelab requests (as one of their approvers) and see the week's answers. | – | `homelab_gate.py` |
 
 ## Keeping it watertight
@@ -53,7 +112,12 @@ Each capability is tagged with where it applies:
 - calls each of them as an ordinary user and expects a refusal (401, 403 or 404);
 - fails if any code outside `gateway/auth` compares a role with `"admin"` itself (or the UI outside
   `util.js` reads `role === 'admin'`);
-- checks this page lists every capability with its scope.
+- checks this page lists every capability with its scope;
+- with two households (a household admin each, a member each, and whoever manages Logos in none): for every
+  household check, a household admin of A is allowed on A's agent, person or setting and refused on B's, a
+  member is refused, whoever manages Logos is allowed everywhere; every logos route refuses a household admin;
+  an install from before household admins changes nothing;
+- fails if a household capability is checked without `household=` (bar two "manages Logos" flags it lists).
 
 A new admin-only page: add its capability (or its route to one) in `gateway/auth/rbac.py`, put
 `@rbac.require_admin(...)` on the handler, and add the row here.

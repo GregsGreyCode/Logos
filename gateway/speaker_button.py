@@ -327,11 +327,23 @@ async def handle_get(request: Any) -> Any:
     from aiohttp import web
     hid, user = await _mine(request)
     out = await asyncio.to_thread(state, request.app, hid)
-    return web.json_response({**out, "can_change": rbac.is_admin(user, "speaker_button")})
+    return web.json_response({**out, "can_change": rbac.is_admin(user, "speaker_button", household=hid)})
 
 
-@rbac.require_admin("speaker_button", body={"error": "admin_only",
-                                            "message": "Only the household's admin can change the button."})
+_NOT_ADMIN = {"error": "admin_only", "message": "Only your household's admin can change the button."}
+
+
+async def _my_household(request: Any) -> Optional[str]:
+    """The household the button is changed for: the signed-in person's own (never one the browser names)."""
+    from aiohttp import web
+    try:
+        hid, _ = await _mine(request)
+    except web.HTTPException:
+        return None
+    return hid
+
+
+@rbac.require_admin("speaker_button", body=_NOT_ADMIN, household=_my_household)
 async def handle_put(request: Any) -> Any:
     from aiohttp import web
     hid, user = await _mine(request)

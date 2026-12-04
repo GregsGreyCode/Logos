@@ -182,17 +182,21 @@ async def handle_list(request: web.Request) -> web.Response:
     net = approvals_of(request.app)
     if net is None:
         return web.json_response({"requests": [], "agents": []})
+    from gateway import households_api
     runtime = net.runtime
     names = await asyncio.to_thread(runtime.defined)
     admin = rbac.is_admin(user, "sites_all")
+    where = await households_api.where_for(request.app, user)
     out_agents, out_requests = [], []
     allowed = await asyncio.to_thread(net.allowed)
     for name in names:
+        # Whoever manages Logos: every agent; a household admin: every agent of their household (sites_all).
+        admin_here = rbac.is_admin(user, "sites_all", household=households_api.agent_household(where, name))
         agent = await asyncio.to_thread(net._definition, name)
-        if not agent or agent.get("dashboard") is False and not admin or agent.get("sandbox") is False:
+        if not agent or agent.get("dashboard") is False and not admin_here or agent.get("sandbox") is False:
             continue
         mine = user["username"].lower() in na.approvers(agent)
-        if not (mine or admin):
+        if not (mine or admin_here):
             continue
         a = allowed.get(name) or {"always": [], "once": [], "deny": []}
         out_agents.append({"name": name, "display_name": str(agent.get("display_name") or name), "yours": mine,
@@ -202,7 +206,8 @@ async def handle_list(request: web.Request) -> web.Response:
             out_requests.append({**{k: r.get(k) for k in ("id", "agent", "host", "port", "ts", "for", "binaries")},
                                  "group": r.get("group") or r["id"], "asker": na.asker_of(r),
                                  "site": na.about_site(r["host"])})
-    return web.json_response({"requests": out_requests, "agents": out_agents, "is_admin": admin})
+    return web.json_response({"requests": out_requests, "agents": out_agents,
+                              "is_admin": admin or any(not a["yours"] for a in out_agents)})
 
 
 async def handle_decide(request: web.Request) -> web.Response:
@@ -231,7 +236,9 @@ async def handle_remove(request: web.Request) -> web.Response:
     agent = await asyncio.to_thread(net._definition, name)
     if not agent:
         return web.json_response({"error": "not_found"}, status=404)
-    if user["username"].lower() not in na.approvers(agent) and not rbac.is_admin(user, "sites_all"):
+    from gateway import households_api
+    if user["username"].lower() not in na.approvers(agent) and not rbac.is_admin(
+            user, "sites_all", household=households_api.agent_household(await households_api.where_for(request.app, user), name)):
         return web.json_response({"error": "forbidden"}, status=403)
     status, out = await asyncio.to_thread(net.revoke, name, host, port, user["username"], user["id"] or None)
     return web.json_response(out, status=status)

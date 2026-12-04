@@ -231,13 +231,24 @@ def _owners(agent: Mapping[str, Any]) -> Optional[List[str]]:
     return [str(o).strip().lower() for o in owners if str(o).strip()]
 
 
-def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Mapping[str, str]) -> Dict[str, Any]:
+def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Mapping[str, str],
+               homes: Any = "agents") -> Dict[str, Any]:
     """For the person's page: which agents they use, what their own agent can reach, and who can see
-    what is theirs. ``agents`` are the loaded definitions shown on the dashboard; ``names`` maps
-    usernames to display names."""
+    what is theirs, in a few lines (the whole of it, for the signed-in person: Settings › Who can see what,
+    gateway/visibility_api.py). ``agents`` are the loaded definitions shown on the dashboard; ``names`` maps
+    usernames to display names; ``homes`` ``{person: household}`` (gateway/households.py homes; None: no households,
+    everyone together), by default from the agents alone."""
+    from gateway import households as hh
+    if homes == "agents":
+        homes = hh.homes_of(hh.implicit(agents), agents)
     who = lambda u: names.get(u, u)                                     # noqa: E731
     uses, own, reach, seen = [], None, [], []
-    cal_people = {(a.get("calendar") or {}).get("person") for a in agents.values()} - {None}
+    mine = None if homes is None else homes.get(username)
+
+    def together(p: str) -> bool:
+        """In the same household as this person (the calendar walls: calendar_host.py, view-* links within one)."""
+        return homes is None or (mine is not None and homes.get(p) == mine)
+    cal_people = {p for p in {(a.get("calendar") or {}).get("person") for a in agents.values()} - {None} if together(p)}
     for n, a in sorted(agents.items()):
         owners = _owners(a)
         if owners is not None and username not in owners:
@@ -256,7 +267,7 @@ def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Ma
         if cal.get("enabled"):
             others = sorted(who(p) for p in cal_people if p != username)
             reach.append("Calendars: " + ", ".join(
-                ["their own and Household (read and change)"] + ([f"{', '.join(others)} (read only)"] if others else [])))
+                ["their own and their household's (read and change)"] + ([f"{', '.join(others)} (read only)"] if others else [])))
         if (a.get("mail") or {}).get("enabled"):
             reach.append("Their own email, read only (once they connect it in Settings › Email)")
         if (a.get("house") or {}).get("enabled"):
@@ -269,17 +280,13 @@ def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Ma
         seen.append({"what": f"{a.get('display_name') or own}: its chats and its brain",
                      "who": [who(username)], "note": "Admins get no exception."})
         if cal.get("enabled") and cal.get("person") == username:
-            readers = [f"{who(username)}'s agent (read and change)"]
-            for n, b in sorted(agents.items()):
-                bc = b.get("calendar") or {}
-                if n == own or not bc.get("enabled"):
-                    continue
-                if bc.get("person") and bc.get("person") != username:
-                    readers.append(f"{b.get('display_name') or n} (read only)")
-                elif username in (bc.get("free_busy") or {}):
-                    readers.append(f"{b.get('display_name') or n} (busy times only)")
-            readers += [f"{who(p)}, on their phone (read only)" for p in sorted(cal_people) if p != username]
-            seen.append({"what": "Their own calendar", "who": readers, "note": ""})
+            # The people of their household read and change it, on the Calendar screen and on their phones
+            # (calendar_host.py rights: view-* is rw, linked only within one household); nobody in another household.
+            people = sorted(who(p) for p in cal_people if p != username)
+            seen.append({"what": "Their own calendar",
+                         "who": [f"{', '.join(people)}: read and change" if people else "No one else"],
+                         "note": "Only the people of their household, never another household. Which agents read it: "
+                                 "Settings › Who can see what."})
         if (a.get("mail") or {}).get("enabled"):
             seen.append({"what": "Their email", "who": [f"{a.get('display_name') or own} only"],
                          "note": "Nothing sends, moves or deletes mail."})

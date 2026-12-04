@@ -25,7 +25,7 @@ export function speakerButtonGroup() {
     const now = data[key];
     const shortOf = (v) => ((data.options[key] || []).find((o) => o.value === v) || {}).short || '';
     if (!data.can_change) {
-      return setRow({ title, short: `${labelOf(key, now)}. Only the household’s admin changes it.`, more, cls: `speaker-button-${key}`,
+      return setRow({ title, short: `${labelOf(key, now)}. Only your household’s admin changes it.`, more, cls: `speaker-button-${key}`,
         attrs: { 'data-value': now } });
     }
     let ctl = null;

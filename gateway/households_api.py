@@ -5,6 +5,8 @@
 * ``PATCH  /api/v2/households/{id}``     {name?, addons?}
 * ``DELETE /api/v2/households/{id}``               an empty one without an agent
 * ``PUT    /api/v2/households/people/{username}`` {household}   move someone ("" = in no household)
+* ``PUT    /api/v2/households/{id}/admins/{username}`` {on}   make a member its household admin, or no longer
+  (docs/roles.md)
 
 The data model is :mod:`gateway.households`. A change of who is where is applied to the calendars at
 once, in the background (the calendar server's links and the calendar service's walls); nothing else
@@ -22,6 +24,7 @@ from aiohttp import web
 import gateway.auth.db as auth_db
 from gateway import agent_chat
 from gateway import households as hh
+from gateway.auth import rbac
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +49,35 @@ def agents_of(rt: Any) -> Dict[str, dict]:
         except Exception:
             continue
     return out
+
+
+def where(rt: Any) -> hh.Where:
+    """Blocking: which household each person and agent is in, for household admin checks."""
+    return hh.Where(getattr(rt, "env", None) or os.environ, agents_of(rt))
+
+
+def where_sync(rt: Any, user: Mapping[str, Any]) -> Optional[hh.Where]:
+    """Blocking: :func:`where`, only when it can matter: for a household admin (whoever manages Logos needs no
+    household, and anyone else is refused whatever it is). None otherwise."""
+    if rt is None or rbac.is_logos_admin(user) or not rbac.household_admin_of(user):
+        return None
+    return where(rt)
+
+
+async def where_for(app: Any, user: Mapping[str, Any]) -> Optional[hh.Where]:
+    """:func:`where_sync` from a handler (the agents are loaded in a thread)."""
+    if rbac.is_logos_admin(user) or not rbac.household_admin_of(user):
+        return None
+    rt = _runtime(app)
+    return await asyncio.to_thread(where, rt) if rt is not None else None
+
+
+def agent_household(w: Optional[hh.Where], name: Any) -> Optional[str]:
+    return w.agent(name) if w is not None else None
+
+
+def person_household(w: Optional[hh.Where], username: Any) -> Optional[str]:
+    return w.person(username) if w is not None else None
 
 
 def _people() -> Dict[str, str]:
@@ -78,6 +110,7 @@ def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
                     running[agent] = False
             state = "running" if running[agent] else "stopped"
         addons = hh.addons_of(data, hid)
+        admins = hh.admins_of(data, hid)
         setup = [] if hid == hh.FIRST else (auth_db.get_people_setup(hh.agent_name(hid)) or [])
         if any(s.get("state") in ("running", "waiting", "failed") for s in setup):
             state = "setting_up" if any(s.get("state") in ("running", "waiting") for s in setup) else (
@@ -85,7 +118,9 @@ def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
         out.append({"setup": setup if state in ("setting_up", "needs_attention") else [],"id": hid, "name": h.get("name") or hid, "first": hid == hh.FIRST,
                     "agent": agent, "agent_name": str(agents[agent].get("display_name") or agent) if agent else "",
                     "agent_state": state, "addons": addons, "lists_mode": hh.lists_mode(addons),
-                    "members": [{"username": p, "display_name": names.get(p, p)} for p in hh.members(homes, hid)]})
+                    "admins": admins,
+                    "members": [{"username": p, "display_name": names.get(p, p), "household_admin": p in admins}
+                                for p in hh.members(homes, hid)]})
     outside = [{"username": u, "display_name": d} for u, d in sorted(names.items(), key=lambda x: x[1].lower())
                if u not in homes]
     return {"households": out, "outside": outside, "walls": data is not None, "saved": hh.read(env) is not None,
@@ -268,6 +303,26 @@ async def handle_move(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
 
 
+async def handle_admin(request: web.Request) -> web.Response:
+    """PUT /api/v2/households/{id}/admins/{username} {on}: whoever manages Logos makes a member of the household its
+    household admin (docs/roles.md), or no longer."""
+    hid = request.match_info["hid"]
+    username = request.match_info["username"].lower()
+    b = await _body(request)
+    if not isinstance(b.get("on"), bool):
+        return _refuse("Send on: true or false.")
+
+    def fn(d, a, people):
+        if username not in people:
+            raise hh.HouseholdError("There is no one here with that username.")
+        hh.set_admin(d, hid, username, b["on"], hh.homes_of(d, a))
+    bad, _ = await _change(request, fn)
+    if bad:
+        return bad
+    _audit(request, "household_admin_set" if b["on"] else "household_admin_unset", household=hid, username=username)
+    return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
+
+
 async def handle_agent(request: web.Request) -> web.Response:
     """POST /api/v2/households/{id}/agent — set up (or finish setting up) this household's agent, in the
     background; the page shows the steps."""
@@ -314,6 +369,7 @@ def register(app: web.Application) -> None:
     app.router.add_get(PATH, require_admin("households")(handle_list))
     app.router.add_post(PATH, admin(handle_create))
     app.router.add_put(PATH + "/people/{username}", admin(handle_move))
+    app.router.add_put(PATH + "/{hid}/admins/{username}", admin(handle_admin))
     app.router.add_post(PATH + "/{hid}/agent", admin(handle_agent))
     app.router.add_patch(PATH + "/{hid}", admin(handle_patch))
     app.router.add_delete(PATH + "/{hid}", admin(handle_delete))

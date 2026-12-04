@@ -3,13 +3,14 @@
 // strongly it holds (Locked, Checked, Setting, Told: which rules are real and which are only words to the AI), with a
 // mark that is an icon and words, never colour alone; a filter narrows the page to the cells told to the AI, or held
 // only by a setting.
-// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first, then lights and scenes, lists, the speaker, email, and the rest one cell at a time). An editable cell opens a
+// Stage 2 (4 Dec): the household's admin (whoever manages Logos, or a household admin of it) may lower a cell, area by area (calendars first, then lights and scenes, lists, the speaker, email, and the rest one cell at a time). An editable cell opens a
 // form sheet (util.js formSheet: Save always in view, "Discard changes?" when closed unsaved) with the levels it may
 // take, none above its definition's; a toast says what changed, with Undo. Everyone else sees it read only.
 // The areas are headers that open and close (all closed at first; remembered per area on this device), each closed one
 // summing up per agent its highest level and how many cells are only told to the AI. The filter opens the areas that
 // have such cells and closes the rest; a search result or a link to a cell (?cell=calendar.own_write) opens its area.
-// Whoever manages more than one household picks one at the top (?household=…).
+// Whoever manages Logos, or someone who sees more than one household (a household admin of another), picks one at the top
+// (?household=…); a household admin is shown only the households they are in or manage.
 // A desktop: one grid per area (abilities down, agents across), each cell its level and mark; a cell opens its details
 // in the side panel beside the page (a sheet where there is none). A phone: one agent at a time (a switch at the top),
 // its abilities as rows, each with its level and mark, opening the same details in a sheet.
@@ -358,7 +359,7 @@ function key(ctx) {
   return block('perm-key', h('h2', { class: 'st-h' }, 'How strongly it holds'), legend, arrows(chips));
 }
 
-// The last changes made here (whoever manages Logos): who, when, from what to what.
+// The last changes made here (your household’s admin, or whoever manages Logos): who, when, from what to what.
 function changesBlock(d) {
   if (!d.admin || !(d.changes || []).length) return null;
   const names = Object.fromEntries(d.agents.map((a) => [a.name, a.display_name]));
@@ -374,10 +375,10 @@ const scaleMore = (d) => [
   'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
-  h('p', {}, 'Whoever manages Logos can lower the cells marked “can change” here, in every area that has some: a service of Logos (the calendar, house or mail service, the web reader) or Logos itself then enforces it, each time the agent asks. Lowering an agent never takes anything from its person, who still has their own screens. Nothing here gives an agent more than its definition does. A cell that cannot be changed here says why in its details.'),
+  h('p', {}, 'Your household’s admin (or whoever manages Logos) can lower the cells marked “can change” here, in every area that has some: a service of Logos (the calendar, house or mail service, the web reader) or Logos itself then enforces it, each time the agent asks. Lowering an agent never takes anything from its person, who still has their own screens. Nothing here gives an agent more than its definition does. A cell that cannot be changed here says why in its details.'),
 ];
 const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed, and each says why.'
-  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the cells marked “can change”.');
+  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower the cells marked “can change”.');
 
 // The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.
 function scrollerOf(el) {

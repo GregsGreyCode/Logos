@@ -8,8 +8,11 @@ The file is ``<people dir>/households.json`` (0600, beside the people the dashbo
 
     {"version": 1,
      "households": [{"id": "household", "name": "Household", "agent": "household", "addons": {}},
-                    {"id": "rivers", "name": "The Rivers", "agent": null, "addons": {}}],
+                    {"id": "rivers", "name": "The Rivers", "agent": null, "addons": {}, "admins": ["sam"]}],
      "people": {"sam": "rivers", "alex": ""}}
+
+``admins`` (optional): the household admins of that household, made so by whoever manages Logos
+(docs/roles.md). A household without it has none listed; whoever manages Logos is one of every household's.
 
 ``people`` holds only what an admin chose: ``"" `` is "in no household". Everyone else is placed by
 the rule that was there before households existed: the owners of a household agent belong to that
@@ -30,6 +33,8 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 #: agent called ``household``; its id never changes, so the paths stay as they are.
 FIRST = "household"
 FIRST_NAME = "Household"
+#: The household the house speaker (and its wake words) belongs to: the first, the only one with the voice add-on.
+SPEAKER_HOUSEHOLD = FIRST
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,20}$")
 MAX_NAME = 40
 MAX_HOUSEHOLDS = 20
@@ -159,6 +164,72 @@ def members(homes_map: Optional[Mapping[str, str]], hid: str) -> List[str]:
     return sorted(p for p, h in (homes_map or {}).items() if h == hid)
 
 
+def agent_household(agent: Optional[Mapping[str, Any]], homes_map: Optional[Mapping[str, str]]) -> Optional[str]:
+    """The household an agent belongs to, for deciding who may manage it: a household agent's own; a person's agent's
+    owners' household when they are all in the same one. None: an agent of no household, of people in different
+    households, or shared with everyone (only whoever manages Logos manages those). Stricter than the table an agent's
+    cells are kept in (permissions.agent_household): nothing falls back to the first household here."""
+    if not agent:
+        return None
+    hid = agent_home(agent)
+    if hid:
+        return hid
+    owners = _owners(agent)
+    if not owners or homes_map is None:
+        return None
+    hs = {homes_map.get(o) for o in owners}
+    return hs.pop() if len(hs) == 1 and None not in hs else None
+
+
+class Where:
+    """Which household a person or an agent is in, worked out once (blocking: from loaded agents)."""
+
+    def __init__(self, env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]]):
+        self.agents = agents
+        self.homes = homes(env, agents)
+
+    def person(self, username: Any) -> Optional[str]:
+        return None if self.homes is None else self.homes.get(str(username or "").lower())
+
+    def agent(self, name: Any) -> Optional[str]:
+        return agent_household(self.agents.get(str(name or "")), self.homes)
+
+
+# ── household admins (docs/roles.md) ─────────────────────────────────────────────────────────
+
+def admins_of(data: Optional[Mapping[str, Any]], hid: str) -> List[str]:
+    """The household admins a household has (stored with it: ``admins``). Whoever manages Logos is one of every
+    household's too, without being listed; a file from before household admins has none listed."""
+    for h in (data or {}).get("households") or []:
+        if isinstance(h, dict) and h.get("id") == hid:
+            return sorted({str(u).lower() for u in h.get("admins") or [] if isinstance(u, str) and u})
+    return []
+
+
+def admin_households(data: Optional[Mapping[str, Any]], username: Any) -> List[str]:
+    """The households this person is listed as a household admin of."""
+    me = str(username or "").lower()
+    if not me:
+        return []
+    return [str(h["id"]) for h in (data or {}).get("households") or []
+            if isinstance(h, dict) and h.get("id") and me in admins_of(data, h["id"])]
+
+
+def set_admin(data: dict, hid: str, username: str, on: bool, homes_map: Optional[Mapping[str, str]]) -> List[str]:
+    """Make a person a household admin of their household, or no longer. Only someone in that household."""
+    h = find(data, hid)
+    username = str(username or "").lower()
+    now = set(admins_of(data, hid))
+    if on:
+        if (homes_map or {}).get(username) != hid:
+            raise HouseholdError("Only someone in this household can be its household admin.")
+        now.add(username)
+    else:
+        now.discard(username)
+    h["admins"] = sorted(now)
+    return h["admins"]
+
+
 def addons_of(data: Optional[Mapping[str, Any]], hid: str) -> Dict[str, bool]:
     """The add-ons a household has; with no households at all, everything (as before F50)."""
     if data is None:
@@ -262,7 +333,11 @@ def move(data: dict, username: str, hid: str) -> None:
     owners would place them there anyway, so it holds if that agent changes."""
     if hid:
         find(data, hid)
-    data.setdefault("people", {})[str(username).lower()] = hid
+    username = str(username).lower()
+    data.setdefault("people", {})[username] = hid
+    for h in data.get("households") or []:          # a household admin of the household they leave no longer is
+        if isinstance(h, dict) and h.get("id") != hid and username in (h.get("admins") or []):
+            h["admins"] = [u for u in h["admins"] if u != username]
 
 
 def set_addons(data: dict, hid: str, changes: Mapping[str, Any]) -> Dict[str, bool]:

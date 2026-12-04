@@ -4,8 +4,9 @@ gateway/visibility_api.py, gateway/ui/who-sees-what.js). Each line is backed by 
 Each "can" line names the admin capability it comes from (gateway/auth/rbac.py ``ADMIN``); the page shows a line only
 while the registry still has that capability, and tests/unit/test_visibility_api.py fails when the registry gains a
 capability that touches another person and this table neither says it nor sets it aside in ``NOT_ABOUT_YOU``.
-Standard library only: the screen checks' fake server reads it too. With per-household admins (later), the
-``household`` capabilities apply to whoever manages your household.
+Standard library only: the screen checks' fake server reads it too. A line's capability has a scope in the registry
+(docs/roles.md): ``household`` lines are what your household's admin can do too (as well as whoever manages Logos);
+``logos`` lines whoever manages Logos alone. The page groups them so (gateway/ui/who-sees-what.js).
 """
 
 from typing import Dict, List
@@ -23,7 +24,7 @@ ADMIN_CAN: List[Dict[str, str]] = [
      "short": "Lower it (calendar, email drafts, lights …), never above its setup",
      "more": "Settings › Permissions: they can take an ability away or give it back, never more than the agent was set up "
              "with. You get a notification saying who changed what."},
-    # voice_tuning — voice_id.py:821-830: an admin also gets counts (samples, days, hits), "no voices" (816);
+    # voice_tuning — voice_id.py handle_people: an admin also gets counts (samples, days, hits), "no voices";
     # voiceprint.py keeps embeddings, never audio (voice_id.py:28-29).
     {"id": "voice", "capability": "voice_tuning", "title": "Your voice print",
      "short": "How far along it is, as numbers; never your recordings",

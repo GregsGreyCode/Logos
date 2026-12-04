@@ -2,6 +2,8 @@
 // Add household (a name, in a sheet) makes an empty one ("No household agent yet"); a person is moved with the choice
 // on their row (a dropdown on a desktop, a sheet on a phone: the same rows as every Settings page, 3 Dec);
 // an empty household without an agent can be deleted; someone who does not manage Logos sees no row.
+// Household admins (docs/roles.md): a "Household admin" switch under each person in a household saves at once, the
+// person's row then says so; moving them out ends it.
 // Made-up names. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -39,9 +41,16 @@ function fakeServer() {
       s.households.push({ id: 'rivers', name: body.name, first: false, agent: null, agent_name: '', agent_state: 'none', addons: { house: false, lists: true, voice: false, email: true, drafts: true, widgets: true }, lists_mode: 'prepared', members: [] });
       return r.fulfill({ status: 201, json: { id: 'rivers', ...out() } });
     }
+    const adm = url.pathname.match(/\/households\/([^/]+)\/admins\/(.+)$/);
+    if (m === 'PUT' && adm) {
+      const p = s.households.find((x) => x.id === adm[1]).members.find((y) => y.username === adm[2]);
+      p.household_admin = body.on;
+      return r.fulfill({ json: out() });
+    }
     const move = url.pathname.match(/\/people\/(.+)$/);
     if (m === 'PUT' && move) {
       const p = everyone().find((x) => x.username === move[1]);
+      p.household_admin = false;                        // leaving a household ends being its admin
       for (const x of s.households) x.members = x.members.filter((y) => y.username !== p.username);
       s.outside = s.outside.filter((y) => y.username !== p.username);
       if (body.household) s.households.find((x) => x.id === body.household).members.push(p); else s.outside.push(p);
@@ -117,6 +126,24 @@ for (const phone of [true, false]) {
   ok(await page.locator('.hh-outside').count() === 0, `${n}: no "Not in a household" when everyone is in one`);
   ok(await first.locator('.hh-setup').count() === 0, `${n}: the first household's agent is not set up from here`);
   await page.screenshot({ path: `${OUT}/households-moved-${n}.png`, fullPage: phone });
+
+  // Household admins: a switch under each person, saved at once.
+  const samAdmin = rivers.locator('.hh-admin[data-user="sam"]');
+  ok(await samAdmin.count() === 1 && /Household admin/.test(await samAdmin.textContent()) && !(await samAdmin.locator('input').isChecked()),
+    `${n}: a "Household admin" switch under each person, off`);
+  ok(await first.locator('.hh-admin').count() === await first.locator('.hh-person').count(), `${n}: one for each person in a household`);
+  ok(await page.locator('.hh-outside .hh-admin').count() === 0, `${n}: none for someone in no household`);
+  const adminBox = await samAdmin.boundingBox();
+  ok(adminBox && adminBox.height >= 44, `${n}: the switch's row is a 44 px target`);
+  await tap(samAdmin.locator('.switch')); await page.waitForTimeout(500);
+  ok(s.calls.some(([m, p, b]) => m === 'PUT' && p.endsWith('/households/rivers/admins/sam') && b.on === true), `${n}: the switch saves it`);
+  ok(await rivers.locator('.hh-admin[data-user="sam"] input').isChecked()
+    && /household admin/.test(await rivers.locator('.hh-person[data-user="sam"]').textContent()), `${n}: the switch is on and the person's row says so`);
+  ok(/Sam now manages the agents and permissions of The Rivers/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: it says what it means`);
+  await page.screenshot({ path: `${OUT}/households-admin-${n}.png`, fullPage: phone });
+  await tap(rivers.locator('.hh-admin[data-user="sam"] .switch')); await page.waitForTimeout(500);
+  ok(s.calls.some(([m, p, b]) => m === 'PUT' && p.endsWith('/households/rivers/admins/sam') && b.on === false)
+    && !(await rivers.locator('.hh-admin[data-user="sam"] input').isChecked()), `${n}: and off again`);
 
   // Phase 2: set up the new household's agent; the steps show while it works.
   const setupBtn = rivers.locator('.hh-setup');

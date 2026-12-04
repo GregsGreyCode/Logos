@@ -532,5 +532,41 @@ const TWO = (d) => ({ ...d, households: [{ id: 'household', name: 'Household' },
   ok(errs.length === 0, `households phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
+// ── a household admin (docs/roles.md): Sam manages The Rivers, and Logos is managed by someone else ─────────────────
+// The server gives Sam his household only (gateway/permissions.py households_for) with admin true for it; the page shows
+// no picker, his household's agents with the cells he may lower, and Settings has none of the Logos-only rows.
+const HH_CAPS = ['permissions_edit', 'speaker_button', 'voice_tuning', 'skills_unshare_any', 'agents_all', 'sites_all', 'advisor_budgets', 'homelab_approve'];
+const SAM_ME = { username: 'sam', display_name: 'Sam', role: 'user', admins: ['Greg'], admin_capabilities: [], logos_admin: false,
+  household_admin: [{ id: 'rivers', name: 'The Rivers' }], household_capabilities: { rivers: HH_CAPS }, prefs: {}, version: {} };
+for (const phone of [false, true]) {
+  const n = phone ? 'phone' : 'desktop';
+  const { ctx, page, errs } = await open(phone);
+  await page.route('**/api/v2/me', (r) => r.fulfill({ json: SAM_ME }));
+  const asked = [];
+  await page.route('**/api/v2/permissions*', async (r) => {
+    if (r.request().method() !== 'GET') return r.continue();
+    asked.push(r.request().url());
+    const res = await r.fetch({ url: `${BASE}/api/v2/permissions?household=rivers` });
+    r.fulfill({ json: { ...(await res.json()), households: [{ id: 'rivers', name: 'The Rivers' }] } });
+  });
+  await goto(page);
+  ok(await page.locator('.perm-household').count() === 0, `household admin ${n}: one household of his own: no picker`);
+  if (phone) {
+    const tabs = await page.$$eval('.perm-seg .perm-seg-btn', (els) => els.map((e) => e.textContent.trim()).join('|'));
+    ok(tabs === "Sam's agent", `household admin ${n}: only his household's agents (${tabs})`);
+  } else {
+    await openArea(page, 'calendar');
+    const cols = await page.$$eval('#perm-area-calendar thead th.perm-agent', (els) => els.map((e) => e.textContent.trim()).join('|'));
+    ok(cols === "Sam's agent", `household admin ${n}: only his household's agents (${cols})`);
+    ok(await page.locator('#perm-area-calendar .perm-can').count() > 0, `household admin ${n}: the cells he may lower are marked`);
+  }
+  ok(/You can lower the cells marked “can change”/.test(await page.locator('.st-intro').innerText()), `household admin ${n}: the top note says he can change them`);
+  await page.screenshot({ path: `${OUT}/permissions-household-admin-${n}.png` });
+  await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1200);
+  ok(await page.locator('a.set-row[href="#/settings/households"]').count() === 0 && await page.locator('a.set-row[href="#/settings/updates"]').count() === 0,
+    `household admin ${n}: no Households or Updates row (whoever manages Logos only)`);
+  ok(errs.length === 0, `household admin ${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
 await reset();
 await browser.close();

@@ -463,9 +463,10 @@ def act(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], action
 # ── the approver's side ──────────────────────────────────────────────────────────────────────
 
 def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, Any], now: Optional[float] = None,
-           runner: Runner = run_action) -> Tuple[int, Dict[str, Any], Optional[Dict[str, Any]]]:
+           runner: Runner = run_action, where: Any = None) -> Tuple[int, Dict[str, Any], Optional[Dict[str, Any]]]:
     """``approve`` runs the change (live) or writes it down (practice); ``deny`` does not. Only an
-    approver who is a Logos admin. (status, body, log line). Blocking."""
+    approver who has homelab_approve for the asking agent's household (``where``: gateway.households.Where, for a
+    household admin). (status, body, log line). Blocking."""
     now = time.time() if now is None else now
     if decision not in ("approve", "deny"):
         return 404, {"error": "not_found"}, None
@@ -477,7 +478,8 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
         if req is None:
             save(env, data)
             return 404, {"error": "not_found", "message": "That has already been answered, or it ran out of time."}, None
-        if not rbac.is_admin(user, "homelab_approve") or me not in (req.get("approvers") or []):
+        home = where.agent(req["agent"]) if where is not None else None
+        if not rbac.is_admin(user, "homelab_approve", household=home) or me not in (req.get("approvers") or []):
             line = _log(data, now, req["agent"], "refused_not_approver", req, by=me, rid=rid)
             save(env, data)
             return 403, {"error": "forbidden", "message": "Only the Household Admin can answer this."}, line
@@ -522,15 +524,19 @@ EVENT_WORDS = {"done": "Done", "failed": "Did not work", "denied": "Denied", "ex
 
 
 def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible: Mapping[str, str], now: float,
-                       since: float) -> List[Dict[str, Any]]:
+                       since: float, where: Any = None) -> List[Dict[str, Any]]:
     """For GET /api/v2/notifications: the questions (approvers only) and the week's answers and
-    refusals (admins only). Never a reply's text."""
+    refusals (homelab_approve for the agent's household: whoever manages Logos, or a household admin of it, with
+    ``where``). Never a reply's text."""
     me = str(user.get("username") or "").lower()
-    if not rbac.is_admin(user, "homelab_approve"):
+    if not rbac.is_admin_anywhere(user, "homelab_approve"):
         return []
+
+    def mine(agent: Any) -> bool:
+        return rbac.is_admin(user, "homelab_approve", household=where.agent(agent) if where is not None else None)
     items: List[Dict[str, Any]] = []
     for r in pending(env, now):
-        if me not in (r.get("approvers") or []):
+        if me not in (r.get("approvers") or []) or not mine(r["agent"]):
             continue
         who = visible.get(r["agent"]) or r["agent"]
         text = (r.get("about") + ". " if r.get("about") else "") + (
@@ -540,7 +546,7 @@ def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible:
                       "agent": r["agent"], "who": who, "rid": r["id"],
                       "title": f"{who} wants to: {r['label']}", "text": text})
     for l in recent(env, since):
-        if l.get("event") not in EVENT_WORDS:
+        if l.get("event") not in EVENT_WORDS or not mine(l.get("agent")):
             continue
         who = visible.get(l["agent"]) or l["agent"]
         by = "You" if l.get("by") == me else str(l.get("by") or "").capitalize()
@@ -652,8 +658,10 @@ async def handle_decide(request: "Any") -> "Any":
     runtime = _runtime(request.app)
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
+    from gateway import households_api
+    where = await asyncio.to_thread(households_api.where_sync, runtime, user)
     status, body, line = await asyncio.to_thread(decide, runtime.env, request.match_info["rid"],
-                                                 request.match_info["decision"], user)
+                                                 request.match_info["decision"], user, where=where)
     if line:
         _audit(user.get("id") or None, line)
     return web.json_response(body, status=status)
@@ -664,7 +672,8 @@ def notifications_for(app: Any, user: Mapping[str, Any], visible: Mapping[str, s
     try:
         runtime = _runtime(app)
         env = runtime.env if runtime is not None else os.environ
-        return notification_items(env, user, visible, now, since)
+        from gateway import households_api
+        return notification_items(env, user, visible, now, since, where=households_api.where_sync(runtime, user))
     except Exception as e:
         logger.warning("homelab: notifications could not be read: %s", e)
         return []

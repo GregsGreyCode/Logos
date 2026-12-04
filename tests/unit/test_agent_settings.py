@@ -456,7 +456,7 @@ def test_mail_calendar_only_its_person_or_the_admin(client, repo, env):
     owners["alpha"] = ["greg", "robin"]
     who["username"] = "robin"                                               # shares the agent, not the mail
     (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))
-    assert s == 400 and "Household Admin" in out["message"] and S.overlay(env, "alpha") == {}
+    assert s == 400 and "household's admin" in out["message"] and S.overlay(env, "alpha") == {}
     who["role"] = "admin"
     assert call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))[0][0] == 200
     # A hand edit in a .local.yaml wins, and the switch says so.

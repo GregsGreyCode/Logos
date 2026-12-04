@@ -56,16 +56,20 @@ def _runtime(request: web.Request):
 
 
 async def _agent(request: web.Request):
-    """(name, owners, user, runtime) for an agent this person may change: one they may use, or any
-    shown agent for an admin. Anything else is a 404, as for the agent's other pages."""
-    from gateway import dashboard_api as d
+    """(name, owners, user, runtime) for an agent this person may change: one they may use, or any shown agent for
+    whoever manages Logos, or any agent of their household for a household admin (``request["agent_household"]``: the
+    agent's household, as the server works it out). Anything else is a 404, as for the agent's other pages."""
+    from gateway import dashboard_api as d, households_api
     user = d._user(request)
     name = request.match_info["name"]
     runtime = _runtime(request)
     if runtime is None:
         raise web.HTTPServiceUnavailable(text='{"error":"no_backend"}', content_type="application/json")
     shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
-    if name not in shown or not (agent_chat.may_use(shown[name], user["username"]) or rbac.is_admin(user, "agents_all")):
+    home = households_api.agent_household(await households_api.where_for(request.app, user), name) if name in shown else None
+    request["agent_household"] = home
+    if name not in shown or not (agent_chat.may_use(shown[name], user["username"])
+                                 or rbac.is_admin(user, "agents_all", household=home)):
         raise web.HTTPNotFound(text='{"error":"not_found"}', content_type="application/json")
     return name, shown[name], user, runtime
 
@@ -401,7 +405,7 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
         if not person:
             raise S.Invalid("This agent does not read a person's email with their calendar.")
         if not admin and by.strip().lower() != person.strip().lower():
-            raise S.Invalid("Only the person whose email it is, or the Household Admin, can change this.")
+            raise S.Invalid("Only the person whose email it is, or your household's admin, can change this.")
         if not isinstance(body["mail_calendar"], bool):
             raise S.Invalid("Dates from email is on or off.")
         if body["mail_calendar"] == bool((plain.get("mail") or {}).get("calendar")):
@@ -479,7 +483,7 @@ async def handle_settings(request: web.Request) -> web.Response:
     was_pending = await asyncio.to_thread(S.pending, runtime.env, name)
     try:
         done = await asyncio.to_thread(change, runtime, name, body, user["username"], models, people,
-                                       rbac.is_admin(user, "agents_all"))
+                                       rbac.is_admin(user, "agents_all", household=request.get("agent_household")))
     except S.Invalid as e:
         return _err(400, "invalid", str(e))
     if "confirm" in done:
@@ -606,10 +610,11 @@ async def handle_apply(request: web.Request) -> web.Response:
 
 # ── F12: stop and start ──────────────────────────────────────────────────────────────────────
 
-def may_power(owners: Optional[List[str]], user: Mapping[str, str]) -> bool:
-    """Who may stop or start an agent (Greg, 30 Nov): an admin, any agent; anyone else only their own
-    (one whose owners name them, so never an agent shared with everyone, such as the household's)."""
-    return rbac.is_admin(user, "agents_all") or (
+def may_power(owners: Optional[List[str]], user: Mapping[str, str], household: Optional[str] = None) -> bool:
+    """Who may stop or start an agent (Greg, 30 Nov): whoever manages Logos, any agent; a household admin, any agent of
+    their household (``household``: the agent's, worked out on the server); anyone else only their own (one whose owners
+    name them, so never an agent shared with everyone, such as the household's)."""
+    return rbac.is_admin(user, "agents_all", household=household) or (
         owners is not None and str(user.get("username") or "").strip().lower() in owners)
 
 
@@ -644,9 +649,9 @@ async def handle_power(request: web.Request) -> web.Response:
     jobs = request.app.setdefault("agent_power_jobs", {})
     if request.method == "GET":
         return web.json_response({**job_view(jobs.get(name)), "stopped": await asyncio.to_thread(runtime.is_stopped, name),
-                                  "can_power": may_power(owners, user)})
-    if not may_power(owners, user):        # checked here, whatever the page showed
-        return _err(403, "forbidden", "Only the Household Admin, or the agent's own person, can stop or start it.")
+                                  "can_power": may_power(owners, user, request.get("agent_household"))})
+    if not may_power(owners, user, request.get("agent_household")):        # checked here, whatever the page showed
+        return _err(403, "forbidden", "Only your household's admin, or the agent's own person, can stop or start it.")
     action = request.path.rsplit("/", 1)[-1]
     # Starting may recreate the agent, which refreshes the shared services: one change at a time.
     busy = next((n for d in (jobs, request.app.get("agent_settings_jobs") or {}) for n, j in d.items()

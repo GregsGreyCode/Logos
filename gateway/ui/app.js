@@ -19,7 +19,7 @@ import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
-import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
+import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, householdAdminOf, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -389,7 +389,7 @@ drawSide();
 rememberSide();
 window.addEventListener('logos:side-nav', () => drawSide());
 for (const el of document.querySelectorAll('.sheet-who .who')) el.textContent = shown;
-for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = isAdmin() ? 'Manages Logos' : 'Member';
+for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = isAdmin() ? 'Manages Logos' : householdAdminOf().length ? 'Household admin' : 'Member';
 for (const el of document.querySelectorAll('.avatar')) el.textContent = (shown || '?').trim().charAt(0).toUpperCase();
 for (const b of [acctBtn, acctDesk]) { b.setAttribute('aria-label', `Your account (${shown})`); b.title = `Your account (${shown})`; }
 // Keep the "waiting on you" count in the menu current on every screen.

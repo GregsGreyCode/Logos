@@ -406,7 +406,9 @@ async def _handle_chat(request: web.Request) -> web.StreamResponse:
     # return 404 (not 403) so the endpoint doesn't leak agent existence
     # to users who shouldn't know about it.
     _auth_user = request.get("current_user") or {}
-    if not rbac.is_admin(_auth_user, "agents_all"):
+    from gateway import households_api as _hha
+    _home = _hha.agent_household(await _hha.where_for(request.app, _auth_user), _agent_config.get("name") or "")
+    if not rbac.is_admin(_auth_user, "agents_all", household=_home):
         _is_shared = bool(_agent_config.get("shared"))
         _creator = _agent_config.get("creator_id") or ""
         _caller = _auth_user.get("id") or ""

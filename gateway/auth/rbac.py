@@ -16,16 +16,18 @@ Each capability has a ``scope``:
 * ``"logos"``: the whole install (updates, models, metrics, the servers
   widgets, people across households). Only whoever manages Logos.
 * ``"household"``: something done for one household's people and agents
-  (permissions, the speaker button, voice tuning, ...). Today also only
-  whoever manages Logos; the tag is there so a per-household admin role can
-  later be given these for its own household, without touching the handlers'
-  callers beyond passing the household.
+  (permissions, the speaker button, voice tuning, ...). Whoever manages Logos,
+  and a *household admin* of that household (listed with the household in
+  gateway/households.py, made so by whoever manages Logos): each check passes
+  ``household=`` the household of the agent, person or thing acted on, worked
+  out on the server.
 """
 
 import json
+import os
 from dataclasses import dataclass
 from functools import wraps
-from typing import Any, Callable, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "admin": {
@@ -89,8 +91,10 @@ _CAPS = (
                 "DELETE /api/v2/people/{username}/invite", "POST /api/v2/people/{username}/setup",
                 "POST /api/v2/people/{username}/remove", "POST /api/v2/people/{username}/restore", "POST /users"),
                permission="manage_users"),
-    Capability("households", LOGOS, "Create, change and delete households, move people between them, set up a household agent.",
+    Capability("households", LOGOS, "Create, change and delete households, move people between them, set up a household "
+               "agent, and make a member their household's admin.",
                ("GET /api/v2/households", "POST /api/v2/households", "PUT /api/v2/households/people/{username}",
+                "PUT /api/v2/households/{hid}/admins/{username}",
                 "POST /api/v2/households/{hid}/agent", "PATCH /api/v2/households/{hid}",
                 "DELETE /api/v2/households/{hid}"),
                permission="manage_users"),
@@ -108,17 +112,17 @@ _CAPS = (
     Capability("whats_new_details", LOGOS, "See the technical changes in What's new, not only the household ones."),
     Capability("voice_timings", LOGOS, "See how long each step of a voice command took.",
                ("GET /api/v2/voice/timings",)),
-    Capability("permissions_edit", HOUSEHOLD, "Change what each agent may do in Settings › Permissions, for every household.",
+    Capability("permissions_edit", HOUSEHOLD, "Change what each agent of the household may do in Settings › Permissions.",
                ("PUT /api/v2/permissions",)),
     Capability("speaker_button", HOUSEHOLD, "Change what the household speaker's button does.",
                ("PUT /api/v2/speaker/button",)),
-    Capability("voice_tuning", HOUSEHOLD, "See everyone's voice-print progress and tune or reset the wake words.",
+    Capability("voice_tuning", HOUSEHOLD, "See the household's voice-print progress and tune or reset the speaker's wake words.",
                ("POST /api/v2/voice-learn/wake/reset",)),
-    Capability("skills_unshare_any", HOUSEHOLD, "Take any skill out of the household's skills library."),
-    Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent, read every agent's timeline and "
-               "skills, and chat with private agents."),
-    Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent was allowed."),
-    Capability("advisor_budgets", HOUSEHOLD, "Read another person's Claude Advisor log and raise or reset their budget."),
+    Capability("skills_unshare_any", HOUSEHOLD, "Take any skill an agent of the household shared out of the skills library."),
+    Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent of the household, read their "
+               "timelines and skills, and chat with its private agents."),
+    Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),
+    Capability("advisor_budgets", HOUSEHOLD, "Read a household member's Claude Advisor log and raise or reset their budget."),
     Capability("homelab_approve", HOUSEHOLD, "Answer the household agent's homelab requests (as one of their approvers) "
                "and see the week's answers."),
 )
@@ -132,21 +136,96 @@ def _role_of(user: Any) -> str:
     return str(user or "")
 
 
-def is_admin(user: Any, capability: Optional[str] = None) -> bool:
-    """Whether ``user`` (a user or token dict with a ``role``, or a role name) has this admin capability;
-    with no capability, whether they are an admin at all (to show "Manages Logos" next to someone).
-    An unknown capability name is a bug, so it raises rather than quietly refusing everyone.
-
-    For a later per-household admin role: ``household`` capabilities will also take the household the
-    check is about; today an admin has every capability and a member none."""
-    if capability is not None and capability not in ADMIN:
-        raise KeyError(f"unknown admin capability: {capability}")
+def is_logos_admin(user: Any) -> bool:
+    """Whoever manages Logos: the ``admin`` role. They are a household admin of every household too."""
     return _role_of(user) == "admin"
 
 
+_HH_CACHE: dict = {}
+
+
+def _households_file() -> Optional[dict]:
+    """The households file (gateway/households.py), read again only when it changed."""
+    from gateway import households as hh
+    p = hh.path(os.environ)
+    try:
+        st = p.stat()
+        key = (str(p), st.st_ino, st.st_mtime_ns, st.st_size)     # each save is a new file (os.replace)
+    except OSError:
+        return None
+    if _HH_CACHE.get("key") != key:
+        _HH_CACHE.update(key=key, data=hh.read(os.environ))
+    return _HH_CACHE.get("data")
+
+
+def _username_of(user: Any) -> str:
+    if not isinstance(user, Mapping):
+        return ""
+    name = str(user.get("username") or "")
+    if not name:
+        uid = str(user.get("sub") or user.get("id") or "")
+        if uid:
+            try:
+                from gateway.auth import db as auth_db
+                name = str((auth_db.get_user_by_id(uid) or {}).get("username") or "")
+            except Exception:
+                name = ""
+    return name.lower()
+
+
+def household_admin_of(user: Any) -> List[str]:
+    """The households this person was made a household admin of (listed with each household in the households
+    file). Whoever manages Logos is one of every household's without being listed: see :func:`admin_households`."""
+    if is_logos_admin(user):
+        return []
+    from gateway import households as hh
+    return hh.admin_households(_households_file(), _username_of(user))
+
+
+def admin_households(user: Any) -> Optional[List[str]]:
+    """The households this person manages: None for whoever manages Logos (every one), else their own list."""
+    return None if is_logos_admin(user) else household_admin_of(user)
+
+
+def is_admin(user: Any, capability: Optional[str] = None, household: Optional[str] = None) -> bool:
+    """Whether ``user`` (a user or token dict with a ``role``, or a role name) has this admin capability.
+
+    * No capability: whether they manage Logos (to show "Manages Logos" next to someone).
+    * A ``logos`` capability: only whoever manages Logos.
+    * A ``household`` capability: whoever manages Logos, or a household admin of ``household``, the household of the
+      agent, person or thing being acted on, worked out on the server (never what the browser said alone). With no
+      household given, only whoever manages Logos.
+
+    An unknown capability name is a bug, so it raises rather than quietly refusing everyone."""
+    if capability is not None and capability not in ADMIN:
+        raise KeyError(f"unknown admin capability: {capability}")
+    if is_logos_admin(user):
+        return True
+    if capability is None or ADMIN[capability].scope != HOUSEHOLD or not household:
+        return False
+    return str(household) in household_admin_of(user)
+
+
+def is_admin_anywhere(user: Any, capability: str) -> bool:
+    """Whether this person has the capability for at least one household (the gate before a handler that then
+    checks the household it acts on)."""
+    if capability not in ADMIN:
+        raise KeyError(f"unknown admin capability: {capability}")
+    if is_logos_admin(user):
+        return True
+    return ADMIN[capability].scope == HOUSEHOLD and bool(household_admin_of(user))
+
+
 def admin_capabilities(user: Any) -> list[str]:
-    """The capability names this user has (for GET /api/v2/me), in registry order."""
+    """The capability names this user has everywhere (for GET /api/v2/me), in registry order: every one for whoever
+    manages Logos, none for anyone else (a household admin's are in :func:`household_capabilities`)."""
     return [name for name in ADMIN if is_admin(user, name)]
+
+
+def household_capabilities(user: Any) -> Dict[str, List[str]]:
+    """``{household id: [capability, ...]}`` for a household admin (GET /api/v2/me); empty for anyone else, and for
+    whoever manages Logos (who has every one everywhere)."""
+    return {hid: [name for name, c in ADMIN.items() if c.scope == HOUSEHOLD] for hid in household_admin_of(user)}
 
 
 _UNSET = object()
@@ -160,7 +239,8 @@ def _signed_in(request: Any) -> Mapping[str, Any]:
 
 
 def require_admin(capability: str, *, status: int = 403, body: object = _UNSET,
-                  who: Optional[Callable[[Any], Mapping[str, Any]]] = None):
+                  who: Optional[Callable[[Any], Mapping[str, Any]]] = None,
+                  household: Optional[Callable[[Any], Any]] = None):
     """Decorator factory for an aiohttp handler: refuse anyone without this admin capability, before the
     handler runs. Use it on the handler's ``def`` so the check goes wherever the handler goes.
 
@@ -169,10 +249,18 @@ def require_admin(capability: str, *, status: int = 403, body: object = _UNSET,
     ROLE_PERMISSIONS name); ``body=None`` for a bare aiohttp error with no JSON; ``status=404`` where the page
     pretends there is nothing there. (No session never gets this far: auth_middleware answers 401.) ``who``:
     the module's own way of finding the signed-in person, when it has one. The wrapper carries ``admin_capability`` (functools.wraps passes it on
-    to outer decorators), so tests can find every admin-only route."""
+    to outer decorators), so tests can find every admin-only route.
+
+    A ``household`` capability: ``household(request)`` (a function, or a coroutine function) gives the household the
+    request acts on, worked out on the server, and the check is :func:`is_admin` for it. Without one, this lets through
+    whoever is a household admin anywhere, and the handler itself must check the household it acts on
+    (``wrapper.admin_household`` says which: "route" or "handler"; the tests call each such route as a household admin
+    of another household)."""
     if capability not in ADMIN:
         raise KeyError(f"unknown admin capability: {capability}")
     cap = ADMIN[capability]
+    if household is not None and cap.scope != HOUSEHOLD:
+        raise ValueError(f"{capability} is not a household capability")
     if body is _UNSET:
         body = {"error": "forbidden", "requires": cap.permission} if cap.permission else {"error": "forbidden"}
 
@@ -181,12 +269,25 @@ def require_admin(capability: str, *, status: int = 403, body: object = _UNSET,
         async def wrapper(request: Any) -> Any:
             from aiohttp import web
             user = (who or _signed_in)(request)
-            if is_admin(user, capability):
+            if cap.scope != HOUSEHOLD:
+                ok = is_admin(user, capability)
+            elif is_logos_admin(user):
+                ok = True
+            elif household is not None:
+                hid = household(request)
+                if hasattr(hid, "__await__"):
+                    hid = await hid
+                ok = is_admin(user, capability, household=hid)
+            else:
+                ok = is_admin_anywhere(user, capability)
+            if ok:
                 return await handler(request)
             exc = web.HTTPNotFound if status == 404 else web.HTTPForbidden
             if body is None:
                 raise exc()
             raise exc(text=json.dumps(body, separators=(",", ":")), content_type="application/json")
         wrapper.admin_capability = capability
+        if cap.scope == HOUSEHOLD:
+            wrapper.admin_household = "route" if household is not None else "handler"
         return wrapper
     return decorator

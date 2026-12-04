@@ -46,8 +46,12 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
     out: Dict[str, Any] = {
         "me": {"username": username, "display_name": me.get("display_name") or username, "is_admin": manages},
         "admins": admins, "you_manage": manages,
-        # only the lines whose capability the registry still has (gateway/auth/rbac.py ADMIN)
-        "admin_can": [r for r in ADMIN_CAN if r.get("capability") in rbac.ADMIN], "admin_cannot": ADMIN_CANNOT,
+        # only the lines whose capability the registry still has (gateway/auth/rbac.py ADMIN), each with its scope:
+        # "household" (your household's admin too) or "logos" (whoever manages Logos alone; docs/roles.md)
+        "admin_can": [{**r, "scope": rbac.ADMIN[r["capability"]].scope} for r in ADMIN_CAN if r.get("capability") in rbac.ADMIN],
+        "admin_cannot": ADMIN_CANNOT,
+        # your household's own household admins (households.py admins_of), by name; whoever manages Logos is one too
+        "household_admins": [], "you_household_admin": False,
         "agents": None, "household": None, "email": None, "voice": None, "advisor": None, "alerts": None, "calendar": None,
     }
     # The agents you use, from the same rule as everywhere: agent_chat.may_use.
@@ -81,6 +85,9 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
                 h = next((x for x in (data or {}).get("households") or [] if x.get("id") == hid), {})
                 out["household"] = {"name": str(h.get("name") or ""), "walls": True,
                                     "others": sorted(who(u) for u in hh.members(homes, hid) if u != username and u in names)}
+                admins = hh.admins_of(data, hid)
+                out["household_admins"] = [who(u) for u in admins if u in names]
+                out["you_household_admin"] = username.lower() in admins
             else:
                 out["household"] = {"name": "", "others": [], "walls": True}
         except Exception as e:

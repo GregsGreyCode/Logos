@@ -1,8 +1,10 @@
 // Settings › Who can see what (approved by the household admin, 4 Dec): what others can see about YOU, in plain
 // household words, from your own setup (GET /api/v2/me/visibility, gateway/visibility_api.py). Nothing here is
 // assumed: each statement has, beside it in this file, where the code makes it true (file:line, under gateway/ unless
-// another folder is named). When the code changes, change the words here. What whoever manages Logos can and cannot do
-// is one table on the server (visibility_api.ADMIN_CAN / ADMIN_CANNOT), to be switched to the capabilities registry.
+// another folder is named). When the code changes, change the words here. What whoever manages Logos and your household's
+// admin can and cannot do is one table on the server (visibility_facts.ADMIN_CAN / ADMIN_CANNOT), each line with the scope
+// of its capability in the registry (auth/rbac.py ADMIN; docs/roles.md): "household" lines your household's admin can
+// do too, "logos" lines whoever manages Logos alone.
 import { h, getJSON, loading, emptyState } from './util.js';
 import { setRow, intro, group, blocks, slot, openRow } from './setting.js';
 
@@ -16,23 +18,34 @@ const names = (list) => {
 const value = (text) => (text ? h('span', { class: 'st-value wsw-value' }, text) : null);
 const row = (id, o) => setRow({ ...o, control: value(o.value), attrs: { 'data-wsw': id } });
 
-// ── whoever manages Logos ──────────────────────────────────────────────────────────────────────────────────────────
+// ── your household's admin, and whoever manages Logos ──────────────────────────────────────────────────────────────
+// Two roles (docs/roles.md; auth/rbac.py is_admin): whoever manages Logos (the admin role: dashboard_api.py _admin_names) has
+// every capability for every household; a household admin (households.py admins_of) has the "household" ones for their own
+// household only. A line's scope comes from the registry (visibility_api.py gather: admin_can[].scope).
 function adminGroups(d) {
   const admins = (d.admins || []).filter((n) => n !== d.me.display_name);
-  // Whoever manages Logos: an admin (auth/rbac.py is_admin; dashboard_api.py:42 _user, _admin_names 380-386). Today one role for
-  // the whole of Logos (auth/rbac.py ADMIN, each capability scoped logos or household); per-household admins would change who it is.
-  const note = d.you_manage
-    ? (admins.length ? `You and ${names(admins)} manage Logos: what each of you can see of the others.`
-      : 'You manage Logos: this is what you can see of the others.')
-    : `${names(d.admins) || 'Whoever manages Logos'} ${(d.admins || []).length > 1 ? 'manage' : 'manages'} Logos (or your household).`;
+  const logosWho = d.you_manage
+    ? (admins.length ? `You and ${names(admins)} manage Logos` : 'You manage Logos')
+    : `${names(d.admins) || 'Whoever manages Logos'} ${(d.admins || []).length > 1 ? 'manage' : 'manages'} Logos`;
+  const hhAdmins = (d.household_admins || []).filter((n) => n !== d.me.display_name);
+  const hhWho = d.you_household_admin
+    ? (hhAdmins.length ? `You and ${names(hhAdmins)} are your household’s admins` : 'You are your household’s admin')
+    : hhAdmins.length ? `${names(hhAdmins)} ${hhAdmins.length > 1 ? 'are your household’s admins' : 'is your household’s admin'}` : '';
+  // No household admin of its own: whoever manages Logos is its admin.
+  const hhNote = hhWho ? `${hhWho}. ${logosWho} and can see this too.`
+    : `Whoever manages Logos is your household’s admin: ${d.you_manage ? 'you' : names(d.admins) || 'ask in your household'}.`;
   const advisorOn = !!(d.advisor && d.advisor.on);
   const can = (d.admin_can || []).filter((r) => r.when !== 'advisor' || advisorOn);
+  const line = (r) => row(`admin-${r.id}`, { title: r.title, short: r.short, more: r.more || null });
+  const household = can.filter((r) => r.scope !== 'logos');
+  const logos = can.filter((r) => r.scope === 'logos');
   return [
-    group('Whoever manages Logos can see', { cls: 'wsw-admin-can', note },
-      ...can.map((r) => row(`admin-${r.id}`, { title: r.title, short: r.short, more: r.more || null }))),
-    group('…and cannot', { cls: 'wsw-admin-cannot' },
+    group('Your household’s admin can see', { cls: 'wsw-admin-can wsw-household-admin-can',
+      note: hhNote }, ...household.map(line)),
+    logos.length ? group('Only whoever manages Logos can see', { cls: 'wsw-admin-can wsw-logos-admin-can', note: `${logosWho}.` }, ...logos.map(line)) : null,
+    group('…and neither can', { cls: 'wsw-admin-cannot' },
       ...(d.admin_cannot || []).map((r) => row(`admin-not-${r.id}`, { title: r.title, short: r.short, more: r.more || null }))),
-  ];
+  ].filter(Boolean);
 }
 
 // ── the people of your household ───────────────────────────────────────────────────────────────────────────────────
@@ -81,12 +94,12 @@ function peopleGroup(d) {
   rows.push(row('people-chats', { title: 'Your chats with a shared agent', short: 'Only you see your conversations',
     value: shared.length ? names(shared.map((a) => a.display_name)) : null,
     more: 'Everyone who uses the agent sees its shared room and its scheduled messages.' }));
-  // Voice print: every signed-in person sees each print's name and state, not only your household's
-  // (voice_id.py:815-831; the numbers: the voice_tuning capability only, 821-830).
+  // Voice print: the people of your household (and its household admins, whoever manages Logos) see its name and state;
+  // nobody in another household does (voice_id.py _people_seen, handle_people; the numbers: voice_tuning only).
   const v = d.voice;
-  rows.push(row('people-voice', { title: 'Your voice print', short: 'Everyone signed in to Logos sees whether it is learning or on',
+  rows.push(row('people-voice', { title: 'Your voice print', short: 'Your household sees whether it is learning or on',
     value: v ? (!v.enrolled ? 'None' : v.state === 'active' ? 'On' : 'Learning') : null,
-    more: 'Its name and state only: no numbers, no recordings. It lists everyone with a print, in every household.' }));
+    more: 'Its name and state only: no numbers, no recordings. People in other households do not see it; whoever manages Logos does.' }));
   // Energy budget: the Calendar shows only your own (home.py:485-495); adding to your calendar shows the adder which
   // of your rules it breaks, by name (calendar_service.py:1921-1956, 968-992).
   rows.push(row('people-energy', { title: 'Your energy budget', short: 'Only you see it; someone adding to your calendar sees a rule it breaks',

@@ -1627,9 +1627,10 @@ def agent_household(env: Mapping[str, str], a: Mapping[str, Any]) -> str:
 
 
 def households_for(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], username: str,
-                   admin: bool) -> Dict[str, Any]:
+                   admin: Any) -> Dict[str, Any]:
     """``{"list": [{id, name}], "default": id or None}``: the households this person may look at here. Whoever manages
-    Logos manages every household on it; anyone else sees their own only."""
+    Logos (``admin`` True) manages every household on it; a household admin (``admin`` the list of households they
+    manage) sees those and their own; anyone else their own only."""
     from gateway import households as hh
     data = hh.current(env, agents)
     if data is None:                    # no households at all: one, the first (as before F50)
@@ -1637,7 +1638,8 @@ def households_for(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any
     every = [{"id": str(h["id"]), "name": str(h.get("name") or h["id"])}
              for h in data.get("households") or [] if isinstance(h, dict) and h.get("id")]
     mine = (hh.homes_of(data, agents) or {}).get(str(username).lower())
-    allowed = every if admin else [h for h in every if h["id"] == mine]
+    managed = set(admin) if isinstance(admin, (list, tuple, set)) else set()
+    allowed = every if admin is True else [h for h in every if h["id"] == mine or h["id"] in managed]
     ids = [h["id"] for h in allowed]
     default = mine if mine in ids else (ids[0] if ids else None)
     return {"list": allowed, "default": default}
@@ -1645,17 +1647,26 @@ def households_for(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any
 
 def view(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], household: Optional[str]) -> Dict[str, Any]:
     """Blocking: the page for this person (and household). Raises PermissionError for a household they may not see."""
-    from gateway import agent_chat, permission_table as pt
-    admin = rbac.is_admin(user, "permissions_edit")
+    from gateway import agent_chat, households as hh, permission_table as pt
+    logos_admin = rbac.is_logos_admin(user)
+    managed = rbac.admin_households(user)               # None: every household (whoever manages Logos)
     agents = load_agents(runtime)
-    hs = households_for(runtime.env, agents, user["username"], admin)
+    hs = households_for(runtime.env, agents, user["username"], True if logos_admin else (managed or []))
     ids = [h["id"] for h in hs["list"]]
     if household and household not in ids:
         raise PermissionError(household)
     hid = household or hs["default"]
-    shown = [n for n, owners in sorted(listed.items()) if admin or agent_chat.may_use(owners, user["username"])]
-    if admin and len(ids) > 1:          # one household at a time
-        shown = [n for n in shown if n in agents and agent_household(runtime.env, agents[n]) == hid]
+    # Whoever manages Logos, or a household admin of the household shown: they change its agents (permissions_edit).
+    admin = logos_admin or (bool(hid) and rbac.is_admin(user, "permissions_edit", household=hid))
+    if logos_admin:
+        shown = [n for n, owners in sorted(listed.items())]
+        if len(ids) > 1:                # one household at a time
+            shown = [n for n in shown if n in agents and agent_household(runtime.env, agents[n]) == hid]
+    elif admin:                         # a household admin: the household's own agents only (none of no household)
+        homes = hh.homes(runtime.env, agents)
+        shown = [n for n in sorted(listed) if n in agents and hh.agent_household(agents[n], homes) == hid]
+    else:
+        shown = [n for n, owners in sorted(listed.items()) if agent_chat.may_use(owners, user["username"])]
     out = gather(runtime, shown, agents, hid)
     mine = {n for n, owners in listed.items() if agent_chat.may_use(owners, user["username"])}
     order = {"person": 0, "household": 1}
@@ -1858,6 +1869,8 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
     hid = grid["household"]
     if not hid:
         raise Refusal("This person is in no household.")
+    if not grid["admin"]:               # the household shown is not one this person manages
+        raise PermissionError(hid)
     raw = body.get("changes") if isinstance(body.get("changes"), list) else [body]
     if not raw or len(raw) > 40:
         raise Refusal("Nothing to change.")
@@ -1900,9 +1913,11 @@ async def handle(request: Any) -> Any:
 
 
 @rbac.require_admin("permissions_edit", body={"error": "forbidden",
-                                              "message": "Only whoever manages Logos changes permissions."})
+                                              "message": "Only your household's admin or whoever manages Logos changes permissions."})
 async def handle_put(request: Any) -> Any:
-    """PUT /api/v2/permissions: the household admin lowers (or raises back) a cell; only whoever manages Logos.
+    """PUT /api/v2/permissions: the household admin lowers (or raises back) a cell: whoever manages Logos, or a household
+    admin of the household (change() checks it: the household asked for must be one they manage, and every agent changed
+    one of its own, as the server works them out).
     ``undo: true`` (the toast's Undo) changes nothing in what is done, only the words the agent's people are told."""
     from aiohttp import web
     from gateway import agent_chat, people_api

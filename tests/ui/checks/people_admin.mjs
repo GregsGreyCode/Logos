@@ -38,7 +38,10 @@ ok((await page.locator('.person-page h1').textContent()) === 'Ann', 'a person ha
 ok(await page.locator('.check.warn', { hasText: 'Household agent' }).count() === 1, 'a step that failed is marked');
 ok(await page.getByRole('button', { name: 'Run the setup again' }).count() === 1, 'and the setup can be run again');
 ok(await page.locator('section[aria-label="Who can see what is theirs"] .row-item').count() === 2, 'who can see what is theirs');
-ok(/busy times only/.test(await page.locator('section[aria-label="Who can see what is theirs"]').textContent()), 'down to the household agent seeing busy times only');
+const whoSees = await page.locator('section[aria-label="Who can see what is theirs"]').textContent();
+ok(/Greg: read and change/.test(whoSees) && !/read only/.test(whoSees), 'their household reads and changes their calendar (as calendar_host.py gives it)');
+ok(/never another household/.test(whoSees), 'and says the household walls');
+ok(await page.locator('section[aria-label="Who can see what is theirs"] a[href="#/settings/privacy"]').count() === 1, 'links to Settings › Who can see what');
 ok(await page.locator('section[aria-label="Agents they use"] .row-item').count() === 2, 'the agents they use');
 const rm = page.locator('section[aria-label="Remove"]');
 ok(/30 days/.test(await rm.textContent()), 'removing says what is kept, and for how long');

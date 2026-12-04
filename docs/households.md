@@ -11,7 +11,8 @@ install (decision D7; F39 is parked). A **household** is a group of people with:
 - **add-ons**: optional features switched on per household (Home Assistant, Lists, the house speaker and voice, email,
   calendar drafts, Home widgets).
 
-Settings › Households (admins only) lists the households, who is in each, and their agent.
+Settings › Households (whoever manages Logos only) lists the households, who is in each, and their agent, and makes a
+member their household's admin (the "Household admin" switch under each person; docs/roles.md).
 
 Code: `gateway/households.py` (the data model), `gateway/households_api.py` (the endpoints),
 `gateway/ui/households.js` (the page). Tests: `tests/unit/test_households.py`, `tests/ui/checks/households.mjs`.
@@ -24,7 +25,8 @@ it with them). It names people, so it is never in the repo.
 ```json
 {"version": 1,
  "households": [{"id": "household", "name": "Household", "agent": "household", "addons": {"house": true, "lists": true}},
-                {"id": "rivers", "name": "The Rivers", "agent": null, "addons": {"lists": true, "house": false}}],
+                {"id": "rivers", "name": "The Rivers", "agent": null, "addons": {"lists": true, "house": false},
+                 "admins": ["sam"]}],
  "people": {"sam": "rivers", "kim": ""}}
 ```
 
@@ -36,6 +38,8 @@ it with them). It names people, so it is never in the repo.
   before households: **the owners of a household agent belong to that agent's household** (`owners` in
   `agents/household.yaml`, plus the people who joined it from People › Add a person). A choice in the file wins.
 - **agent**: the household agent's name, or null ("No household agent yet").
+- **admins** (optional): the household's own household admins (docs/roles.md), only people in it; leaving the
+  household ends it. Missing (every file from before) is none: whoever manages Logos is every household's admin.
 - **addons**: see below. A key that is missing means the default (everything on for the first household; for a new one
   Lists, email, drafts and widgets on, Home Assistant and the speaker off).
 

@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from aiohttp import web
 
@@ -128,6 +129,24 @@ def _state(user: Mapping[str, Any], invite: Optional[Mapping[str, Any]], grave: 
 
 # ── the list ───────────────────────────────────────────────────────────────────────────────────
 
+def _homes(runtime: Any, agents: Mapping[str, Any]) -> Optional[Dict[str, str]]:
+    """Blocking: ``{person: household}`` (None: no households, everyone together)."""
+    from gateway import households as hh
+    return hh.homes(runtime.env if runtime is not None else os.environ, agents)
+
+
+def _household_admin_names(runtime: Any) -> Dict[str, List[str]]:
+    """Blocking: ``{username: [household name, ...]}`` for the household admins (docs/roles.md), to say so by their name."""
+    from gateway import households as hh
+    data = hh.read(runtime.env if runtime is not None else os.environ)
+    out: Dict[str, List[str]] = {}
+    for h in (data or {}).get("households") or []:
+        if isinstance(h, dict) and h.get("id"):
+            for u in hh.admins_of(data, h["id"]):
+                out.setdefault(u, []).append(str(h.get("name") or h["id"]))
+    return out
+
+
 async def handle_people(request: web.Request) -> web.Response:
     """GET /api/v2/people — who can sign in, and which agents each person can use. An admin also sees
     the people invited and removed, and what this Logos can set up for a new person."""
@@ -141,6 +160,7 @@ async def handle_people(request: web.Request) -> web.Response:
         for name in shown:
             names[name] = str((await asyncio.to_thread(runtime.load, name)).get("display_name") or name)
     users, _total = auth_db.list_users(page=1, limit=100)
+    hh_admin = await asyncio.to_thread(_household_admin_names, runtime)
     graves = {}
     if is_admin and runtime is not None:
         graves = {g["username"]: g for g in pp.Graveyard(runtime.env).list()}
@@ -164,6 +184,7 @@ async def handle_people(request: web.Request) -> web.Response:
         row = {
             "username": u["username"], "display_name": name,
             "is_admin": rbac.is_admin(u), "is_you": u["id"] == me["id"],
+            "household_admin": hh_admin.get(str(u["username"]).lower(), []),
             "signed_in_before": bool(u.get("last_login")),
             "agents": {n: agent_chat.may_use(owners, u["username"]) for n, owners in shown.items()},
         }
@@ -366,9 +387,10 @@ async def handle_person(request: web.Request) -> web.Response:
     out: Dict[str, Any] = {
         "username": username, "display_name": user.get("display_name") or username,
         "is_admin": rbac.is_admin(user), "is_you": user["id"] == me["id"],
+        "household_admin": (await asyncio.to_thread(_household_admin_names, runtime)).get(username.lower(), []),
         "created_at": user.get("created_at"), "last_login": user.get("last_login"),
         "state": _state(user, invite, grave, steps, busy), "busy": busy,
-        "visibility": pp.visibility(username, agents, names) if not grave else None,
+        "visibility": pp.visibility(username, agents, names, await asyncio.to_thread(_homes, runtime, agents)) if not grave else None,
     }
     if rbac.is_admin(me, "people"):
         mgr = _people(request)

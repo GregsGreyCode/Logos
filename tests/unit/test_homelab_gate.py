@@ -381,7 +381,7 @@ def http(repo, monkeypatch):
     runs = Recorder()
     monkeypatch.setattr(hg, "run_action", runs)
     monkeypatch.setattr(hg.act, "__defaults__", (None, runs))
-    monkeypatch.setattr(hg.decide, "__defaults__", (None, runs))
+    monkeypatch.setattr(hg.decide, "__defaults__", (None, runs, None))
 
     class Backend:
         runtime = r

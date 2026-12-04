@@ -29,11 +29,15 @@ for (const mob of [true, false]) {
   await page.waitForSelector('.wsw-admin-can', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(300);
   const heads = await page.$$eval('.settings-body .st-group > h2.st-h', (els) => els.map((e) => e.textContent));
-  ok(['Whoever manages Logos can see', '…and cannot', 'People in your household', 'Agents', 'What leaves this machine', 'The Logos machine itself']
-    .every((x) => heads.includes(x)), `${size}: the groups (${heads.join(' | ')})`);
+  ok(['Your household’s admin can see', 'Only whoever manages Logos can see', '…and neither can', 'People in your household', 'Agents',
+    'What leaves this machine', 'The Logos machine itself'].every((x) => heads.includes(x)), `${size}: the groups (${heads.join(' | ')})`);
   const text = (sel) => page.locator(sel).innerText().catch(() => '');
-  ok(/You manage Logos/.test(await text('.wsw-admin-can')), `${size}: says who manages Logos (you, here)`);
-  ok(/Your Claude Advisor log/.test(await text('.wsw-admin-can')), `${size}: Advisor log listed, since the Advisor is on for you`);
+  // The two roles (docs/roles.md): your household's admin (Béré, here) and whoever manages Logos (you, here).
+  const hhCan = await text('.wsw-household-admin-can'), logosCan = await text('.wsw-logos-admin-can');
+  ok(/Béré is your household’s admin\. You manage Logos and can see this too/.test(hhCan), `${size}: says who your household's admin is, and that whoever manages Logos is one too`);
+  ok(/You manage Logos/.test(logosCan), `${size}: says who manages Logos (you, here)`);
+  ok(/Your Claude Advisor log/.test(hhCan) && /What your agent may do/.test(hhCan), `${size}: the household lines under your household's admin (Advisor on for you)`);
+  ok(/Your sign-in and household/.test(logosCan) && !/Your sign-in and household/.test(hhCan), `${size}: inviting and removing people is whoever manages Logos alone`);
   ok(/Your chats with your agent/.test(await text('.wsw-admin-cannot')) && /Your email/.test(await text('.wsw-admin-cannot')), `${size}: what they cannot do`);
   const people = await text('.wsw-people');
   ok(/you and Béré/.test(people), `${size}: your household's people by name`);

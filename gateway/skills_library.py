@@ -576,26 +576,34 @@ def _runtime(request: Any) -> Any:
 
 
 async def _agents(request: Any, user: Mapping[str, str]) -> Dict[str, dict]:
-    """``{name: {owners, display_name, yours}}`` for every agent this person may see listed (an admin: all)."""
+    """``{name: {owners, display_name, yours, household}}`` for every agent this person may see listed (whoever manages
+    Logos: all; a household admin: also every agent of their households)."""
     import asyncio
-    from gateway import agent_chat
+    from gateway import agent_chat, households_api
     from gateway import dashboard_api as d
     runtime = _runtime(request)
     if runtime is None:
         return {}
     shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, d.auth_db)
-    admin = rbac.is_admin(user, "agents_all")
+    where = await households_api.where_for(request.app, user)
     out = {}
     for n, owners in sorted(shown.items()):
         yours = agent_chat.may_use(owners, user["username"])
-        if not (yours or admin):
+        home = households_api.agent_household(where, n)
+        if not (yours or rbac.is_admin(user, "agents_all", household=home)):
             continue
         a = await asyncio.to_thread(runtime.load, n)
         if a.get("sandbox") is False:
             continue
         out[n] = {"owners": owners, "display_name": str(a.get("display_name") or n), "yours": yours,
-                  "shared_agent": owners is None or len(owners) != 1}
+                  "shared_agent": owners is None or len(owners) != 1, "household": home}
     return out
+
+
+async def _skill_household(request: Any, user: Mapping[str, str], entry: Mapping[str, Any]) -> Optional[str]:
+    """The household a shared skill is of, for a household admin: that of the agent it was shared from."""
+    from gateway import households_api
+    return households_api.agent_household(await households_api.where_for(request.app, user), entry.get("from_agent"))
 
 
 def _person_name(username: str) -> str:
@@ -650,10 +658,15 @@ async def handle_list(request: Any) -> Any:
     names = {n: a["display_name"] for n, a in agents.items()}
     people = {u: _person_name(u) for u in {e["shared_by"] for e in entries}}
     admin = rbac.is_admin(user, "skills_unshare_any")
+    from gateway import households_api
+    where = await households_api.where_for(request.app, user)
+
+    def may_unshare(e: Mapping[str, Any]) -> bool:
+        return (rbac.is_admin(user, "skills_unshare_any", household=households_api.agent_household(where, e["from_agent"]))
+                or e["shared_by"] == user["username"] or bool(agents.get(e["from_agent"], {}).get("yours")))
     lib_rows = [{**e, "from_agent_name": names.get(e["from_agent"]) or e["from_agent"],
                  "shared_by_name": people.get(e["shared_by"]) or e["shared_by"],
-                 "may_unshare": admin or e["shared_by"] == user["username"]
-                 or bool(agents.get(e["from_agent"], {}).get("yours"))} for e in entries]
+                 "may_unshare": may_unshare(e)} for e in entries]
     rows.sort(key=lambda r: (-max(r["changed"], r["made"]), r["agent"], r["name"]))
     return web.json_response({"admin": admin, "agents": [{"name": n, **{k: a[k] for k in ("display_name", "yours", "shared_agent")}}
                                                          for n, a in agents.items()],
@@ -764,9 +777,9 @@ async def handle_unshare(request: Any) -> Any:
         return _no(404, "not_found")
     user = d._user(request)
     agents = await _agents(request, user)
-    if not (rbac.is_admin(user, "skills_unshare_any") or got["shared_by"] == user["username"]
-            or agents.get(got["from_agent"], {}).get("yours")):
-        return _no(403, "forbidden", "Only who shared it, or whoever manages Logos, can take it out.")
+    if not (rbac.is_admin(user, "skills_unshare_any", household=await _skill_household(request, user, got))
+            or got["shared_by"] == user["username"] or agents.get(got["from_agent"], {}).get("yours")):
+        return _no(403, "forbidden", "Only who shared it, your household's admin, or whoever manages Logos, can take it out.")
     await asyncio.to_thread(lib.unshare, sid)
     await asyncio.to_thread(_audit, user, "skill_unshared", id=sid, skill=got["name"])
     return web.json_response({"ok": True})

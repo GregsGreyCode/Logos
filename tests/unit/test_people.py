@@ -305,9 +305,13 @@ def test_visibility(world):
     assert next(u for u in v["uses"] if u["name"] == "household")["shared_with"] == ["Greg"]
     seen = {s["what"]: s["who"] for s in v["seen_by"]}
     assert seen["Ann's agent: its chats and its brain"] == ["Ann"]
-    cal = seen["Their own calendar"]
-    assert "Greg's agent (read only)" in cal and "Household agent (busy times only)" in cal
-    assert "Greg, on their phone (read only)" in cal
+    # The people of their household read and change it (calendar_host.py: view-* links are rw, within one household).
+    assert seen["Their own calendar"] == ["Greg: read and change"]
+    assert not any("read only" in w for s in v["seen_by"] for w in s["who"])
+    # Walls: Greg in another household, or in none, does not see it.
+    assert pp.visibility("ann", agents, {}, {"ann": "household", "greg": "rivers"})["seen_by"][1]["who"] == ["No one else"]
+    assert pp.visibility("ann", agents, {}, {"greg": "household"})["seen_by"][1]["who"] == ["No one else"]
+    assert pp.visibility("ann", agents, {"greg": "Greg"}, None)["seen_by"][1]["who"] == ["Greg: read and change"]
     assert any("email" in r.lower() for r in v["reach"])
     g = pp.visibility("greg", agents, {"ann": "Ann", "greg": "Greg"})
     assert [u["name"] for u in g["uses"]] == ["greg", "household"]

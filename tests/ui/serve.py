@@ -100,7 +100,8 @@ FAKE['/api/v2/permissions'] = perm_grid()
 from gateway import visibility_facts as _vf_facts
 FAKE['/api/v2/me/visibility'] = {
     'me': {'username': 'greg', 'display_name': 'Greg', 'is_admin': True}, 'admins': ['Greg'], 'you_manage': True,
-    'admin_can': _vf_facts.ADMIN_CAN, 'admin_cannot': _vf_facts.ADMIN_CANNOT,
+    'admin_can': [{**_r, 'scope': 'logos' if _r['capability'] in ('metrics', 'people') else 'household'} for _r in _vf_facts.ADMIN_CAN],
+    'admin_cannot': _vf_facts.ADMIN_CANNOT, 'household_admins': ['Béré'], 'you_household_admin': False,
     'agents': [{'name': 'greg', 'display_name': "Greg's agent", 'household': False, 'own': True, 'shared_with': []},
                {'name': 'household', 'display_name': 'Household agent', 'household': True, 'own': False, 'shared_with': ['Béré']}],
     'household': {'name': 'Home', 'others': ['Béré'], 'walls': True},
@@ -243,7 +244,8 @@ PEOPLE = {
                                                 {'name': 'household', 'display_name': 'Household agent', 'shared_with': ['Greg'], 'household': True}],
                    'reach': ['Chats in Element X, only with the people it is set to answer', 'Calendars: their own and Household (read and change), Greg (read only)'],
                    'seen_by': [{'what': "Ann's agent: its chats and its brain", 'who': ['Ann'], 'note': 'Admins get no exception.'},
-                               {'what': 'Their own calendar', 'who': ["Ann's agent (read and change)", "Greg's agent (read only)", 'Household agent (busy times only)'], 'note': ''}]}},
+                               {'what': 'Their own calendar', 'who': ['Greg: read and change'],
+                                'note': 'Only the people of their household, never another household. Which agents read it: Settings › Who can see what.'}]}},
   '/api/v2/people/cleo': {'username': 'cleo', 'display_name': 'Cléo', 'is_admin': False, 'is_you': False, 'state': 'invited', 'busy': None, 'steps': [],
     'visibility': {'own_agent': None, 'uses': [], 'reach': [], 'seen_by': []}, 'invite': {'expires_at': _NOW + 6 * 86400, 'options': {}},
     'removable': False, 'not_removable_because': 'Cancel the invitation instead.'},

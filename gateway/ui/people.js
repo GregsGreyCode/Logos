@@ -65,7 +65,7 @@ export async function peopleView(root, [who], state) {
     if (!alive) return;
     const page = (p) => (d.is_admin || p.is_you ? `#/people/${encodeURIComponent(p.username)}` : null);
     const line = (p) => [`@${p.username}`, p.is_you ? 'you' : p.signed_in_before ? '' : 'not signed in yet', p.is_admin ? 'manages Logos' : '',
-      STATE[p.state] || '', (() => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name); return uses.length ? `uses ${uses.join(', ')}` : 'no agents'; })()]
+      (p.household_admin || []).length ? `household admin of ${p.household_admin.join(', ')}` : '', STATE[p.state] || '', (() => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name); return uses.length ? `uses ${uses.join(', ')}` : 'no agents'; })()]
       .filter(Boolean).join(' · ');
     everyone.replaceChildren(h('h2', { class: 'set-group-title' }, 'People'),
       ...d.people.map((p) => personRow(page(p), p.display_name, line(p), !!STATE[p.state])));
@@ -234,8 +234,10 @@ async function personView(root, username, state) {
       h('strong', {}, u.display_name),
       h('span', { class: 'when' }, u.shared_with.length ? `Shared with ${u.shared_with.join(', ')}` : 'Theirs alone')))) : h('p', { class: 'none' }, 'None yet.')));
     if (v.reach.length) parts.push(card('What their agent can reach', h('ul', { class: 'plain-list' }, v.reach.map((r) => h('li', {}, r)))));
+    // A few lines; the whole of it is Settings › Who can see what (each person sees it for themselves).
     if (v.seen_by.length) parts.push(card('Who can see what is theirs', h('div', { class: 'rows' }, v.seen_by.map((s) => h('div', { class: 'row-item' },
-      h('strong', {}, s.what), h('span', {}, s.who.join(' · ')), s.note ? h('span', { class: 'when' }, s.note) : null)))));
+      h('strong', {}, s.what), h('span', {}, s.who.join(' · ')), s.note ? h('span', { class: 'when' }, s.note) : null))),
+      h('p', { class: 'when wsw-people-link' }, 'All of it, for each person: ', h('a', { href: '#/settings/privacy' }, 'Settings › Who can see what'), '.')));
     return parts;
   }
 
@@ -290,7 +292,7 @@ async function personView(root, username, state) {
     title.textContent = p.display_name;
     const name = document.getElementById('screen-name');
     if (name) name.textContent = p.display_name;
-    sub.textContent = [`Signs in as ${p.username}`, p.is_admin ? 'Manages Logos' : 'Member',
+    sub.textContent = [`Signs in as ${p.username}`, p.is_admin ? 'Manages Logos' : (p.household_admin || []).length ? `Household admin of ${p.household_admin.join(', ')}` : 'Member',
       p.last_login ? `last signed in ${when(p.last_login / 1000)}` : 'has not signed in yet', p.email || ''].filter(Boolean).join(' · ');
     const parts = [];
     if (STATE[p.state]) parts.push(h('p', { class: 'notice person-state' }, STATE[p.state]));
