@@ -449,7 +449,7 @@ export function permissionsPage(body) {
       return;
     }
     top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do, and how strongly each rule holds.',
-      keep: keepLine(d), more: scaleMore(d) }));
+      keep: keepLine(d), more: [...scaleMore(d), h('p', {}, 'What others, people and agents, can see about you: ', h('a', { href: '#/settings/privacy' }, 'Who can see what ›'))] }));
     const wide = matchMedia(WIDE).matches;
     if (!d.agents.some((a) => a.name === picked)) picked = (wantAgent && d.agents.some((a) => a.name === wantAgent)) ? wantAgent : d.agents[0].name;
     const redraw = () => {

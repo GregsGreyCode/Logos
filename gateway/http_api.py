@@ -593,6 +593,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _skills_library.register(app)
     from gateway import permissions as _permissions      # Settings › Permissions: what each agent may do, read only
     _permissions.register(app)
+    from gateway import visibility_api as _visibility    # Settings › Who can see what: the person's own setup
+    _visibility.register(app)
     from gateway import household_words_api as _household_words  # Settings › Household words, for speech-to-text
     _household_words.register(app)
     from gateway import widgets as _widgets             # F42: homelab widgets on Home

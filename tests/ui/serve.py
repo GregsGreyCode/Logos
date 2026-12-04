@@ -95,6 +95,21 @@ def perm_put(body):
     _pt.save(_PERM_ENV, hid, data)
     return 200, {**perm_grid(hid), 'done': done, 'applied': 'applied'}
 FAKE['/api/v2/permissions'] = perm_grid()
+# Settings › Who can see what (4 Dec): the signed-in person's own setup, as gateway/visibility_api.py answers it, with
+# the real table of what whoever manages Logos can and cannot do (gateway/visibility_facts.py, standard library only).
+from gateway import visibility_facts as _vf_facts
+FAKE['/api/v2/me/visibility'] = {
+    'me': {'username': 'greg', 'display_name': 'Greg', 'is_admin': True}, 'admins': ['Greg'], 'you_manage': True,
+    'admin_can': _vf_facts.ADMIN_CAN, 'admin_cannot': _vf_facts.ADMIN_CANNOT,
+    'agents': [{'name': 'greg', 'display_name': "Greg's agent", 'household': False, 'own': True, 'shared_with': []},
+               {'name': 'household', 'display_name': 'Household agent', 'household': True, 'own': False, 'shared_with': ['Béré']}],
+    'household': {'name': 'Home', 'others': ['Béré'], 'walls': True},
+    'email': {'mailboxes': 1, 'kinds': ['outlook'], 'drafts': 0, 'agent': "Greg's agent"},
+    'voice': {'enrolled': True, 'state': 'learning'}, 'advisor': {'on': True}, 'alerts': {'private': True},
+    'calendar': {'has': True, 'mine': [{'name': 'Football', 'shared_with': ['Béré'], 'agents_too': []},
+                                       {'name': 'Gym', 'shared_with': [], 'agents_too': []}],
+                 'shared_with_you': [{'name': 'Choir', 'owner': 'Béré'}]},
+}
 # Settings › Calendar (F52): the energy budget on, so its page is drawn in full (checks/settings_consistency.mjs);
 # checks/calendar_energy.mjs answers it for itself, starting off.
 _EN_RULES = {'week': {'on': True, 'n': 3}, 'row': {'on': True, 'n': 2}, 'evenings': {'on': True, 'n': 2}, 'weekend': {'on': False, 'n': 1},

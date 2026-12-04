@@ -18,6 +18,7 @@ import { speakerButtonGroup } from './speaker-button.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
+import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
 import * as notices from './notices.js';
@@ -29,6 +30,7 @@ import { entries as searchEntries, search as searchRows, open as openFound, reve
 // arrow), on a wider screen the list stays on the left beside the page.
 // One name each (28 Nov): the row's name is its page's title.
 const SECTIONS = [
+  { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec), under Your account
   { id: 'appearance', name: 'Look', icon: 'palette', group: 'You' },
   { id: 'home', name: 'Home', icon: 'home', group: 'You' },               // the phone's layout (28 Nov)
   { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
@@ -330,7 +332,8 @@ function account(state) {
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
     setRow({ title: 'Name', short: 'Shown in Logos and in chats.', control: nameBtn }),
-    setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }))];
+    setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
+    whoSeesWhatLink())];
 }
 
 function chat() {
@@ -1497,6 +1500,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'whatsnew') done = whatsNewPage(body);
   else if (id === 'skills') done = skillsPage(body, sub || '', wide);
   else if (id === 'permissions') done = permissionsPage(body);
+  else if (id === 'privacy') done = whoSeesWhatPage(body);
   else if (id === 'updates') done = await updatesView(body, [], state, true);
   reveal(body);                // a search result led here: its row, in view and highlighted
   // Turning a foldable or resizing across the line: the other layout.
