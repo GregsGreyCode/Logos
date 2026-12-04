@@ -1,7 +1,8 @@
 // One Calendar at every width (Greg, 3 Dec: "Calendar is inconsistent looking on fold and mobile"): from a 412 px phone
 // through a Fold's inner screen (920) to 1920, Month and List have the same parts in the same order, only scaled:
 // the header row (‹ month ›, Month · List, "+ Add"; on a phone ‹ month › is in the top bar), the calendars as one row
-// that scrolls sideways, what is said and the drafts, then the month or the list. No round Add over the corner; an
+// that scrolls sideways, what is said and the drafts, then the month or the list. On a phone Add is the round button
+// over the bottom right corner (an agent's request, 4 Dec), which must not cover the month; wider, it is in the row. An
 // event's time never on a line of its own; "+N more" for what does not fit, never covered; nothing sideways. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -31,7 +32,7 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
     await page.evaluate(() => { document.querySelector('.cal-note').textContent = '“Yoga” is cancelled.'; });
     const r = await page.evaluate((view) => {
       const q = (s) => document.querySelector(s);
-      const vis = (e) => !!e && !!e.offsetParent && e.getBoundingClientRect().height > 0;
+      const vis = (e) => !!e && (!!e.offsetParent || getComputedStyle(e).position === 'fixed') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;   // (a fixed element has no offsetParent)
       const box = (e) => e.getBoundingClientRect();
       const phone = innerWidth < 600;
       const head = phone ? q('.cal-bar') : q('.cal-band');
@@ -45,11 +46,15 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
       const fixed = [...document.querySelectorAll('.page.calendar *')].filter((e) => vis(e) && getComputedStyle(e).position === 'fixed').map((e) => e.className);
       const out = {
         head: vis(head) && head.contains(views) && head.contains(add) && (phone ? !!nav.closest('.topbar') : head.contains(nav)),
-        headRow: phone ? Math.abs(mid(box(views)) - mid(box(add))) < 4
+        headRow: phone ? box(views).top >= H.top - 1 && box(views).bottom <= H.bottom + 1
           : Math.abs(mid(box(views)) - mid(box(add))) < 4 && (innerWidth < 720 || Math.abs(mid(box(nav)) - mid(box(add))) < 6),
         arrows: (() => { const [p, n] = nav.querySelectorAll('.cal-step'), t = box(nav.querySelector('.cal-title'));
           return box(p).right <= t.left + 1 && t.left - box(p).right < 10 && box(n).left >= t.right - 1 && box(n).left - t.right < 10; })(),
-        addWords: vis(add) && /^\s*Add\s*$/.test(add.textContent) && !!add.querySelector('.icon'),
+        addWords: vis(add) && /^\s*Add\s*$/.test(add.textContent) && !!add.querySelector('.icon') && add.getAttribute('aria-label') === 'Add an event',
+        // a phone's round Add: 56 px, over the bottom right corner, clear of the tab bar
+        addRound: (() => { const a = box(add), bar = document.querySelector('.tabbar'), bt = bar ? box(bar).top : innerHeight;
+          return getComputedStyle(add).position === 'fixed' && Math.round(a.width) === 56 && Math.round(a.height) === 56 && parseFloat(getComputedStyle(add).fontSize) === 0
+            && innerWidth - a.right >= 12 && innerWidth - a.right <= 24 && bt - a.bottom >= 12 && bt - a.bottom <= 24; })(),
         noCalendarTitle: [...document.querySelectorAll('.page.calendar h1')].every((h) => box(h).width <= 1),
         order: H.bottom <= K.top + 1 && K.bottom <= N.top + 1 && N.bottom <= D.top + 1 && D.bottom <= B.top + 1,
         draftsShown: vis(drafts) && /To add\?/.test(drafts.textContent) && vis(note),
@@ -87,14 +92,15 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
       }
       return out;
     }, v);
-    ok(r.head && r.headRow, `${tag}: the header row has ${w < 600 ? 'Month · List and Add (‹ month › in the top bar)' : '‹ month ›, Month · List and Add'} on one line`);
+    ok(r.head && r.headRow, `${tag}: the header row has ${w < 600 ? 'Month · List (‹ month › in the top bar)' : '‹ month ›, Month · List and Add'} on one line`);
     ok(r.arrows, `${tag}: ‹ and › hug the month's name`);
-    ok(r.addWords, `${tag}: "+ Add" is a visible button in the header row`);
+    if (w < 600) ok(r.addWords && r.addRound, `${tag}: Add is a round button over the bottom right corner, above the tab bar`);
+    else ok(r.addWords, `${tag}: "+ Add" is a visible button in the header row`);
     ok(r.noCalendarTitle, `${tag}: no separate "Calendar" title on the page (the top bar or the side bar names it)`);
     ok(r.order && r.draftsShown, `${tag}: header row, then the calendars, then what is said and the drafts, then the ${v}`);
     ok(r.chipsOneRow, `${tag}: the calendars are one row that scrolls sideways, Colours last`);
     ok(r.fade, `${tag}: a cut-off row of calendars fades at its edge`);
-    ok(r.fixed.length === 0, `${tag}: no floating button on the page (${r.fixed.join(', ')})`);
+    ok(w < 600 ? r.fixed.length === 1 && /cal-add/.test(r.fixed[0]) : r.fixed.length === 0, `${tag}: ${w < 600 ? 'only Add floats over the page' : 'no floating button on the page'} (${r.fixed.join(', ')})`);
     ok(!r.wide, `${tag}: nothing goes sideways`);
     ok(r.stripWords === 0, `${tag}: no "1/3" on the energy bars`);
     if (v === 'month') {

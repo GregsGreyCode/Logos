@@ -142,8 +142,8 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
 }
 
 // A 320 px phone: "‹ period ›" in the top bar where "Calendar" was (Greg, 29 Nov), between the logo and the bell, on one
-// line; the views first on the page under it, Today hidden while today is shown; a compact Add at the end of their row
-// (Greg, 3 Dec: no round one over the corner); nothing sideways.
+// line; the views first on the page under it, Today hidden while today is shown; Add round over the bottom right corner
+// (an agent's request, 4 Dec), clear of the tab bar; nothing sideways.
 {
   const ctx = await browser.newContext({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
@@ -160,11 +160,11 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
           && t.top >= top.top && t.bottom <= top.bottom, oneLine: t.height < line * 1.5,
         noName: !name.offsetParent, today: getComputedStyle(document.querySelector('.cal-today')).display === 'none',
         row2: vw.top >= top.bottom && vw.top - top.bottom < 24,
-        add: ad.right <= innerWidth && ad.left >= vw.right - 1 && Math.abs((ad.top + ad.height / 2) - (vw.top + vw.height / 2)) < 4 && ad.bottom <= bar.top - 4
-          && getComputedStyle(document.querySelector('.cal-add')).position !== 'fixed' && /Add/.test(document.querySelector('.cal-add').textContent),
+        add: ad.right <= innerWidth - 12 && ad.left > innerWidth / 2 && ad.bottom <= bar.top - 12 && ad.top > innerHeight / 2 && Math.round(ad.width) === 56 && Math.round(ad.height) === 56
+          && getComputedStyle(document.querySelector('.cal-add')).position === 'fixed' && document.querySelector('.cal-add').getAttribute('aria-label') === 'Add an event',
         th: Math.round(t.height), lh: line, wide: document.documentElement.scrollWidth > innerWidth + 1, text: document.querySelector('.cal-title').textContent };
     });
-    ok(r.row1 && r.oneLine && r.noName && r.today && r.row2 && r.add && !r.wide, `320 ${v}: "‹ ${r.text} ›" in the top bar in place of its name, the views first under it, Add at their end (${JSON.stringify(r)})`);
+    ok(r.row1 && r.oneLine && r.noName && r.today && r.row2 && r.add && !r.wide, `320 ${v}: "‹ ${r.text} ›" in the top bar in place of its name, the views first under it, Add round over the bottom right corner (${JSON.stringify(r)})`);
     await page.screenshot({ path: `${OUT}/calendar-320-${v}-bar.png` });
   }
   await ctx.close();
