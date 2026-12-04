@@ -46,12 +46,20 @@ def household_levels(apply: bool) -> int:
                 report.append({"household": hid, "state": f"not read ({content['errcode']})"})
                 continue
             users = content.get("users") or {}
-            report.append({"household": hid, "state": "read", "agent_level": users.get(agent_id, "creator (unlisted)"),
+            made = mx.create_event(token, str(room))
+            version = str((made.get("content") or {}).get("room_version") or "")
+            maker = str(made.get("sender") or "?")
+            if maker == agent_id and version in hrp.CREATORS_UNLISTED:
+                level = "creator (outranks everyone)"
+            else:
+                level = users.get(agent_id, content.get("users_default", 0))
+            report.append({"household": hid, "state": "read", "agent_level": level, "room_version": version,
+                           "made_by": "the household agent" if maker == agent_id else maker.lstrip("@").split(":", 1)[0],
                            "levels": {u.lstrip("@").split(":", 1)[0]: v for u, v in sorted(users.items()) if u != agent_id},
                            **{k: content.get(k, hrp.DEFAULTS[k]) for k in ("kick", "invite", "ban", "redact", "state_default")}})
     for r in report:
         print(f"{r['household']}: {r['state']}")
-        for k in ("admins", "set", "unset", "missing", "agent_level", "levels", "kick", "invite", "ban", "redact",
+        for k in ("admins", "set", "unset", "missing", "made_by", "room_version", "agent_level", "levels", "kick", "invite", "ban", "redact",
                   "state_default", "rules", "detail"):
             if r.get(k) not in (None, [], {}):
                 print(f"  {k}: {r[k]}")
