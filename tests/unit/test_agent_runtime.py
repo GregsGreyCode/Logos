@@ -1730,6 +1730,9 @@ def test_context_with_one_slot_is_the_window_less_room_for_the_reply(repo, tmp_p
     assert r.context_for("alpha", agent) == 118784                    # 1 slot: the window less 16,384
     runner.http_response = b"not json"                                 # the PC is off: the last seen, slots too
     assert r.context_for("alpha", agent) == 118784
+    runner.http_response = json.dumps({"data": [{"id": "some/model", "state": "loaded",
+                                                 "loaded_context_length": 135168}]}).encode()
+    assert r.context_for("alpha", agent) == 118784                    # window read, slots not: the last slots seen
     seen = json.loads(r.model_windows_file().read_text())
     assert seen["agent alpha"] == 118784 and any(k.endswith(" slots") and v == 1 for k, v in seen.items())
 

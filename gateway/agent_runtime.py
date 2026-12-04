@@ -792,7 +792,8 @@ class AgentRuntime:
         fresh = lm.served_window(self.runner.http, base, str(m["default"])) if ask else 0
         if fresh:
             seen[key] = fresh
-            seen[f"{key} slots"] = lm.served_slots(self.runner.http, base, str(m["default"]))
+            # A slot count that cannot be read this time (an HTTP 500 mid-reload) keeps the last one seen.
+            seen[f"{key} slots"] = lm.served_slots(self.runner.http, base, str(m["default"])) or seen.get(f"{key} slots", 0)
         window = fresh or int(seen.get(key) or 0)
         slots = int(seen.get(f"{key} slots") or 0)
         auto = lm.auto_context(window, slots)
