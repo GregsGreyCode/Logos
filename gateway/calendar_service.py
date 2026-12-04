@@ -1165,12 +1165,17 @@ class Service:
         # A person's further calendar of their own (calendar_host extras) says so, with its colour: the Calendar screen
         # shows it by its name, and asks no kind of plan for it.
         me = self._me(agent) if a.get("editor") or a.get("read_only") else None
-        more = lambda v: {"extra": True, "colour": str(v.get("colour") or ""),
+        # It is private (an event type's name can say something private): the speaker privacy filter
+        # (gateway/speaker_privacy.py) holds a spoken answer that listed one while private details may not be said.
+        # "private_calendars" leads the output so the gateway sees it in hermes's short preview of the result.
+        more = lambda v: {"extra": True, "private": True, "colour": str(v.get("colour") or ""),
                           **({"mine": True} if me and v.get("owner") == me else {})} if v.get("extra") else {}
-        return {"calendars": [{"name": k, "shows": v["label"], "access": "suggest only (propose_event: your person adds it)"
-                               if v.get("suggest") else access, **more(v)} for k, v in (a.get("full") or {}).items()]
-                + [{"name": k, "shows": v["label"], "access": "read only (see, never change)", **more(v)} for k, v in (a.get("read") or {}).items()]
-                + [{"name": k, "shows": v["label"], "access": "busy times only"} for k, v in (a.get("busy") or {}).items()],
+        listed = ([{"name": k, "shows": v["label"], "access": "suggest only (propose_event: your person adds it)"
+                    if v.get("suggest") else access, **more(v)} for k, v in (a.get("full") or {}).items()]
+                  + [{"name": k, "shows": v["label"], "access": "read only (see, never change)", **more(v)}
+                     for k, v in (a.get("read") or {}).items()]
+                  + [{"name": k, "shows": v["label"], "access": "busy times only"} for k, v in (a.get("busy") or {}).items()])
+        return {"private_calendars": sum(1 for c in listed if c.get("private")), "calendars": listed,
                 "timezone": a.get("timezone") or "UTC"}
 
     def list_events(self, agent: str, start: str, end: str = "") -> Dict[str, Any]:

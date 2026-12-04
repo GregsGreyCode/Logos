@@ -890,7 +890,7 @@ def _sp_private(g: Agent, f: Facts) -> dict:
     return cell("tell", "Says private things out loud only when the person is recognised by voice and their phone is at "
                 "home; otherwise it says only that it is private, and the answer goes to the chat. In a conversation "
                 "Logos holds back any answer that used a private tool (mail, its person's calendar, past chats, files, "
-                "brain), whatever the model wrote; a private fact it knew without a tool rests on the model's "
+                "brain) or listed a private calendar by name, whatever the model wrote; a private fact it knew without a tool rests on the model's "
                 "instruction. Speaking up unasked, Logos refuses a message the agent marks private unless the "
                 "person's phone is at home.",
                 VOICE + " (presence.at_home + gateway/speaker_privacy.py: checked on the tools used); speaking up "
@@ -900,6 +900,9 @@ def _sp_private(g: Agent, f: Facts) -> dict:
                 parts=[part("An answer that used a private tool is held back unless the recognised person's phone is "
                             "home; it goes to the chat instead.", "checked",
                             "gateway/speaker_privacy.py, presence.at_home"),
+                       part("An answer whose list of calendars named a private one (an event type) is held back the "
+                            "same way, so a private calendar's name is not said aloud.", "checked",
+                            "gateway/speaker_privacy.py (the list_calendars result)"),
                        part("Speaking up unasked: a message marked private is refused unless the phone is home.",
                             "checked", "speaking up (gateway/speaker_say.py `decide`)")],
                 gaps=[part("Private facts the AI already knows without a tool are not caught: for those it is only "

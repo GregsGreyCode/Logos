@@ -403,6 +403,9 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
             elif ev.type == "tool_started":
                 if watch is not None:
                     watch.see(ev.tool, ev.preview)
+            elif ev.type == "tool_completed":
+                if watch is not None:
+                    watch.result(ev.tool, ev.preview)
             elif ev.type == "run_completed":
                 return "ok", (ev.text or "".join(parts))
             elif ev.terminal:
@@ -520,7 +523,8 @@ def rest_after(full: str, said: str) -> str:
 
 async def answer_deltas(client: Any, text: str, *, session_id: str, instructions: str):
     """The answer's text as it is written (hermes ``message.delta``), then ``("done", final)`` or ``("failed", "")``.
-    Yields ``("delta", text)`` pieces, and ``("tool", (name, preview))`` as the agent calls a tool. Raises
+    Yields ``("delta", text)`` pieces, ``("tool", (name, preview))`` as the agent calls a tool and
+    ``("result", (name, preview of its result))`` as the tool completes. Raises
     HermesError when the run cannot start."""
     run_id = await client.start_run(text, session_id=session_id, instructions=instructions)
     parts: list = []
@@ -530,6 +534,8 @@ async def answer_deltas(client: Any, text: str, *, session_id: str, instructions
             yield "delta", ev.text
         elif ev.type == "tool_started":
             yield "tool", (ev.tool or "", ev.preview or "")
+        elif ev.type == "tool_completed":
+            yield "result", (ev.tool or "", ev.preview or "")
         elif ev.type == "run_completed":
             yield "done", (ev.text or "".join(parts))
             return
@@ -546,7 +552,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
     ``filler_after`` seconds with nothing to say yet (once), and the first sentence as soon as it is complete.
     Returns (outcome, the whole answer, what was already said of it, whether the filler was said). The caller says
     the rest (it may still change it: an offer dropped, the wording for French). ``deltas`` is
-    :func:`answer_deltas` (or a fake in tests). ``watch`` (a speaker_privacy.Watch) is told each tool call; once it
+    :func:`answer_deltas` (or a fake in tests). ``watch`` (a speaker_privacy.Watch) is told each tool call and result; once it
     holds the answer (D2: private, and the phone is not home) nothing more is said here."""
     from gateway.hermes_client import HermesError
     started = clock()
@@ -557,7 +563,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
         try:
             async for kind, piece in deltas:
                 await queue.put((kind, piece))
-                if kind not in ("delta", "tool"):
+                if kind not in ("delta", "tool", "result"):
                     return
             await queue.put(("failed", ""))
         except HermesError as e:
@@ -587,6 +593,10 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             if kind == "tool":
                 if watch is not None:
                     watch.see(*piece)
+                continue
+            if kind == "result":
+                if watch is not None:
+                    watch.result(*piece)
                 continue
             state["buf"] += piece
             if watch is not None and watch.held:

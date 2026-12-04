@@ -238,3 +238,117 @@ def test_the_plugin_asks_on_the_fast_home_door(monkeypatch):
                                       (403, {"error": "forbidden"})]
     finally:
         sp.TURNS.clear()
+
+
+# ── private calendars' names (4 Dec): list_calendars naming an event type is held ───────────────────────────────────
+
+SHARED_ONLY = {"private_calendars": 0, "calendars": [
+    {"name": "personal", "shows": "Your own calendar", "access": "read and change"},
+    {"name": "household", "shows": "Household", "access": "read and change"}], "timezone": "Europe/London"}
+WITH_TYPE = {"private_calendars": 1, "calendars": SHARED_ONLY["calendars"] + [
+    {"name": "clinic-1a2b", "shows": "Clinic", "access": "read and change", "extra": True, "private": True,
+     "colour": "#0ea5e9", "mine": True}], "timezone": "Europe/London"}
+LIST = "mcp_calendar_list_calendars"
+
+
+def preview_of(payload):
+    """As hermes puts an MCP tool's result on the run stream: ``{"result": "<text>"}``, its first 500 characters."""
+    text = json.dumps({"result": json.dumps(payload, ensure_ascii=False)}, ensure_ascii=False)
+    return text if len(text) <= 500 else text[:497] + "..."
+
+
+def done(name, payload):
+    return SimpleNamespace(type="tool_completed", text="", tool=name, preview=preview_of(payload), terminal=False)
+
+
+def test_a_list_naming_a_private_calendar_is_private():
+    assert sp.private_result(LIST, preview_of(WITH_TYPE))
+    assert not sp.private_result(LIST, preview_of(SHARED_ONLY))
+    assert sp.private_result(LIST, "")                                        # cannot tell: held
+    assert sp.private_result(LIST, preview_of({"calendars": []}))             # no count: held
+    many = {"private_calendars": 2, "calendars": [{"name": f"c{i}", "shows": "x" * 40} for i in range(30)]}
+    assert sp.private_result(LIST, preview_of(many))                          # the count leads: seen though cut
+    many["private_calendars"] = 0
+    assert not sp.private_result(LIST, preview_of(many))
+    assert not sp.private_result("mcp_calendar_list_events", preview_of(WITH_TYPE))   # only list_calendars' result
+    assert not sp.private_result("mcp_house_lights", '{"private_calendars": 3}')
+
+
+def test_the_calendar_service_counts_its_private_calendars_first():
+    from tests.unit import test_calendar_service as tcs
+    svc = tcs.cs.Service(tcs.FakeDAV(), tcs.agents(), log=lambda m: None, clock=lambda: tcs.NOW)
+    out = svc.calendars("greg")
+    assert next(iter(out)) == "private_calendars" and out["private_calendars"] == 0
+    assert not sp.private_result(LIST, preview_of(out))
+    svc.agents["greg"].setdefault("read", {})["clinic"] = {"path": "/greg/clinic/", "label": "Clinic", "extra": True,
+                                            "colour": "#0ea5e9", "owner": "greg"}
+    out = svc.calendars("greg")
+    assert out["private_calendars"] == 1 and [c for c in out["calendars"] if c.get("private")][0]["name"] == "clinic"
+    assert sp.private_result(LIST, preview_of(out))
+
+
+def test_the_watch_holds_on_a_private_list_only_while_private_details_may_not_be_said():
+    for definition in (PERSONAL, HOUSEHOLD):
+        w = sp.Watch(definition, private_ok=False)
+        assert not w.see(LIST) and not w.result(LIST, preview_of(SHARED_ONLY)) and not w.held
+        assert w.result(LIST, preview_of(WITH_TYPE)) and w.held
+    w = sp.Watch(PERSONAL, private_ok=True)
+    assert not w.result(LIST, preview_of(WITH_TYPE)) and not w.held
+
+
+def test_collect_tells_the_watch_each_result():
+    w = sp.Watch(PERSONAL, private_ok=False)
+    c = FakeClient([tool(LIST), done(LIST, WITH_TYPE), ev("run_completed", "You have Clinic and Household.")])
+    asyncio.run(vc.collect(c, "which calendars?", session_id="s", watch=w))
+    assert w.held
+
+
+def test_a_list_naming_a_private_calendar_is_held_while_the_phone_is_away(monkeypatch):
+    sp.TURNS.clear()
+    _away(monkeypatch)
+    said = "You have your own calendar, Household and Clinic."
+    links = FakeLinks(FakeClient([tool(LIST), done(LIST, WITH_TYPE), ev("token", said), ev("run_completed", said)]))
+    status, _, out = _post(_app(links, PERSONAL), {"text": "which calendars do I have?", "device_id": "pe1"})
+    assert status == 200 and tts.unmark(out["speech"])[0] == "That's private: it's in the chat."
+    assert sp.TURNS.held(*_turn_of(links)) is True                              # the chat post alerts: it has it
+    sp.TURNS.clear()
+
+
+def test_a_list_of_shared_calendars_only_is_spoken(monkeypatch):
+    _away(monkeypatch)
+    said = "Your own calendar and Household."
+    links = FakeLinks(FakeClient([tool(LIST), done(LIST, SHARED_ONLY), ev("token", said), ev("run_completed", said)]))
+    _, _, out = _post(_app(links, PERSONAL), {"text": "which calendars do I have?", "device_id": "pe1"})
+    assert tts.unmark(out["speech"])[0] == said
+
+
+def test_a_list_naming_a_private_calendar_is_spoken_when_the_phone_is_home(monkeypatch):
+    _away(monkeypatch, home=True)
+    said = "You have your own calendar, Household and Clinic."
+    links = FakeLinks(FakeClient([tool(LIST), done(LIST, WITH_TYPE), ev("token", said), ev("run_completed", said)]))
+    _, _, out = _post(_app(links, PERSONAL), {"text": "which calendars do I have?", "device_id": "pe1"})
+    assert tts.unmark(out["speech"])[0] == said
+
+
+def test_streamed_a_list_naming_a_private_calendar_says_only_the_line(monkeypatch):
+    sp.TURNS.clear()
+    monkeypatch.setenv(vc.STREAM_ENV, "1")
+    _away(monkeypatch)
+    links = FakeLinks(FakeClient([ev("token", "Let me look. "), tool(LIST), done(LIST, WITH_TYPE),
+                                  ev("token", "You have Clinic. "), ev("token", "And Household."),
+                                  ev("run_completed", "Let me look. You have Clinic. And Household.")]))
+    _, _, text = _post(_app(links, PERSONAL), {"text": "which calendars?", "device_id": "pe1", "stream": True},
+                       raw=True)
+    said = [tts.unmark(json.loads(x)["speech"])[0] for x in text.splitlines()]
+    assert said == ["Let me look.", "That's private: it's in the chat.", "That's private: it's in the chat."]
+    assert "Clinic" not in text and sp.TURNS.held(*_turn_of(links)) is True
+    sp.TURNS.clear()
+
+    links = FakeLinks(FakeClient([tool(LIST), done(LIST, SHARED_ONLY), ev("token", "Your own calendar and Household. "),
+                                  ev("run_completed", "Your own calendar and Household.")]))
+    _, _, text = _post(_app(links, PERSONAL), {"text": "which calendars?", "device_id": "pe1", "stream": True},
+                       raw=True)
+    said = [tts.unmark(json.loads(x)["speech"])[0] for x in text.splitlines()]
+    assert "Your own calendar and Household." in said and not any("private" in s for s in said)
+    assert sp.TURNS.held(*_turn_of(links)) is False
+    sp.TURNS.clear()

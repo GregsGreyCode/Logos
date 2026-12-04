@@ -702,7 +702,16 @@ timing record has it as its outcome. What counts as private is one table, `gatew
 |---|---|
 | Mail: every mail tool (`mcp_mail_*`), any agent | Lists, lights, timers, weather, the web, the noticeboard |
 | A person's agent's calendar tools (it sees its person's own calendar and the others'; a call does not show which it touched) | The household agent's calendar (shared calendars and busy times only) |
-| A person's agent's past chats (`session_search`), kept files (`vault_search`) and brain files (`read_file` / `search_files` under `brain`) | `list_calendars`, birthdays and anniversaries; the household agent's own chats, files and brain |
+| A person's agent's past chats (`session_search`), kept files (`vault_search`) and brain files (`read_file` / `search_files` under `brain`) | `list_calendars` listing only the shared calendars and people's own; birthdays and anniversaries; the household agent's own chats, files and brain |
+| `list_calendars` whose result names a private calendar (a person's event type, their own or one shared with them), any agent (4 Dec) | |
+
+**Private calendars' names (4 Dec).** Since 3 Dec people have private event-type calendars (their own, and
+others' shared with them "and their agent"), and `list_calendars` names them: a calendar's name can itself be
+private. So Logos also reads each tool's result as it completes (hermes's `tool.completed` event carries the first
+500 characters of it). The calendar service's `list_calendars` starts its result with `"private_calendars": n`
+and marks each such calendar `"private": true`; when n is above 0 (or the count is missing, so it cannot tell) and
+private details may not be said, the answer is held as above. A list of only the shared calendars and people's own
+is said as usual, so ordinary household answers that start by listing calendars still are.
 
 What it cannot catch: a private fact the model already has without a tool call in that turn (its memory and brain
 index in its instructions, or an earlier answer in the same speaker conversation). For those the instruction is

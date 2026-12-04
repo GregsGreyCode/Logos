@@ -15,6 +15,11 @@ Private (hermes names an MCP server's tools ``mcp_<server>_<tool>``):
   calendar and the other people's, and a tool's call does not show which calendar it touched. Except the
   shared ones only: ``list_calendars`` and the Birthdays and Anniversaries tools. The household agent sees only
   the shared calendars (household, other, birthdays, anniversaries) and busy times, so its calendar is not private.
+- **Private calendars' names** (approved 4 Dec), for any agent: since 3 Dec a person has private event-type
+  calendars (their own, and others' shared with them "and their agent"), and ``list_calendars`` names them. Its
+  result is watched too (hermes's ``tool.completed`` preview): it counts its private calendars first
+  (``"private_calendars": n``, each one marked ``"private": true``), and a turn whose list named one is held. A
+  list of the shared calendars and people's own only is said as usual.
 - **A person's agent's own memory of them**: past chats (``session_search``), the files they sent it
   (``vault_search``), and its brain read as files (``read_file`` / ``search_files`` on a path under ``brain``).
   The household agent's are household things.
@@ -34,6 +39,7 @@ answer does not depend on the model.
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
@@ -55,6 +61,13 @@ HELD = {
     "en": {"yours": "That's private, so I've put it in your chat.", "chat": "That's private: it's in the chat."},
     "fr": {"yours": "C'est privé, je l'ai mis dans ta conversation.", "chat": "C'est privé : c'est dans la conversation."},
 }
+
+
+LIST_CALENDARS = CALENDAR_PREFIX + "list_calendars"
+#: list_calendars' count of private calendars in its result (gateway/calendar_service.py ``calendars``), its first
+#: key; the result reaches the gateway as hermes's preview JSON of ``{"result": "<the text>"}``, so quotes may be
+#: escaped.
+_PRIVATE_COUNT = re.compile(r'\\*"private_calendars\\*"\s*:\s*(\d+)')
 
 
 def household(definition: Mapping[str, Any]) -> bool:
@@ -79,9 +92,20 @@ def private_tool(name: str, definition: Mapping[str, Any], preview: str = "") ->
     return False
 
 
+def private_result(name: str, preview: str = "") -> bool:
+    """Whether a tool's result (``preview``: hermes's first 500 characters of it, ``tool.completed``) names a private
+    thing. Only list_calendars: it names the calendars the agent may use, and a person's event types among them are
+    private (their names can say something private). It counts them first in its result; a result without the count
+    (not this calendar service's, or cut) is taken as private."""
+    if str(name or "") != LIST_CALENDARS:
+        return False
+    m = _PRIVATE_COUNT.search(str(preview or ""))
+    return m is None or int(m.group(1)) > 0
+
+
 class Watch:
-    """One speaker turn: told each tool call; ``held`` once a private one was made while private details may not be
-    said. Never keeps the calls themselves."""
+    """One speaker turn: told each tool call and result; ``held`` once a private one was made (or a result named a
+    private calendar) while private details may not be said. Never keeps the calls or results themselves."""
 
     def __init__(self, definition: Optional[Mapping[str, Any]], private_ok: bool) -> None:
         self.definition = definition or {}
@@ -90,6 +114,12 @@ class Watch:
 
     def see(self, tool: Any, preview: Any = "") -> bool:
         if not self.private_ok and not self.held and private_tool(str(tool or ""), self.definition, str(preview or "")):
+            self.held = True
+        return self.held
+
+    def result(self, tool: Any, preview: Any = "") -> bool:
+        """Told each tool's result as it completes: held too when it names a private thing (:func:`private_result`)."""
+        if not self.private_ok and not self.held and private_result(str(tool or ""), str(preview or "")):
             self.held = True
         return self.held
 
