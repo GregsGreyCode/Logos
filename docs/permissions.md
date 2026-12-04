@@ -198,8 +198,8 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 3. **Lists** (done 4 Dec).
 4. **Speaker** (done 4 Dec).
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
-6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers, agent-to-agent, skills, home
-   network, model.
+6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers (done 4 Dec), agent-to-agent, skills,
+   home network, model.
 
 What every area shares:
 
@@ -249,6 +249,19 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
   byte for byte what it was (`tests/unit/test_permission_rest.py`).
 - **Only the services concerned.** Since this change a save looks only at the services that hold one of
   the cells that changed (`permissions.service_of`), not at all of them.
+
+#### Timers (done 4 Dec)
+
+| Cell | Levels offered | Enforced by Logos as |
+|---|---|---|
+| Timers and alarms | No access, Act and tell | No access: Logos refuses the agent's timer tool at each call (`timers_api.agent_op` asks `permission_table.timers_off`): nothing is set, listed, paused or cancelled, and the refusal names Settings › Permissions |
+
+- **The person's own ways stay.** A timer said to the speaker, typed in a chat ("timer 10 minutes") or
+  set on the Timers card is Logos's own code acting for the person, not the agent: never changed here.
+  Timers already running keep running and still ring.
+- **The household agent** has the same cell (its timer tool is the same one).
+- **Applies** at once: asked at each call, nothing restarts, no service config changes.
+- An agent with `timers: false` in its definition has nothing to lower.
 
 ### Email (done 4 Dec)
 

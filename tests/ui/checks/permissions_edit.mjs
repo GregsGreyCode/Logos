@@ -296,6 +296,9 @@ await reset();
   await fixed('web', 'web.search', 'household', /./);
   await fixed('web', 'web.always', 'greg', /Not changeable here: .*Settings › Sites/s);
   await fixed('web', 'web.ask', 'greg', /Not changeable here: .*sandbox/s);
+  // Timers: the agent's own timer tool on or off, asked at each call; the household agent's too.
+  await lower('timers', 'timers.timers', 'greg', ['none', 'tell'], /each time the agent uses its timer tool; nothing restarts/, /People still set them at the speaker/, { back: 'tell' });
+  await lower('timers', 'timers.timers', 'household', ['none', 'tell'], /nothing restarts/, /Timers card/, { back: 'tell' });
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

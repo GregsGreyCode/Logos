@@ -110,6 +110,8 @@ function levelWords(d, ab, id) {
   const REST = {
     'web.search': { none: 'It cannot search the web or read web pages. The weather and the sites its people chose for it are untouched.',
       read: 'Searches the web and reads the pages it finds, when asked.' },
+    'timers.timers': { none: 'It cannot set, list or change timers and alarms. People still set them at the speaker, in a chat and on the Timers card.',
+      tell: 'Sets, lists, pauses and cancels timers and alarms when asked, then says what it did.' },
   };
   if (REST[ab.id]) return REST[ab.id][id] || '';
   if (ab.id.startsWith('speaker.')) {

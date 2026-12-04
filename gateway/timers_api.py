@@ -725,6 +725,12 @@ async def in_chat(app: Any, agent: str, text: str, chat_id: str, who: str) -> Re
     return out
 
 
+# Settings › Permissions (4 Dec): "Timers and alarms" at No access. Asked at each call; nothing is set, listed or changed.
+TURNED_OFF_TELL = ("Not done: timers and alarms are turned off for you in Settings › Permissions (Timers). Whoever manages "
+                   "Logos can turn them back on there. Your person can still set one themselves: by saying it to the "
+                   "speaker, typing it in the chat (\"timer 10 minutes\") or on the Timers card. Say so, and do not try again.")
+
+
 async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     svc: Optional[Timers] = app.get("timers")
     fast = app.get("fast_home")
@@ -733,6 +739,10 @@ async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, A
     definition = await asyncio.to_thread(fast.definition, agent) if fast is not None else {}
     if not uses_timers(definition):
         return {"done": False, "tell": "Timers are switched off for you."}
+    from gateway import permission_table
+    if permission_table.timers_off(getattr(svc, "env", None) or os.environ, agent):
+        logger.info("timers: %s by agent %s refused: turned off in Permissions", str(body.get("action") or "")[:10], agent)
+        return {"done": False, "tell": TURNED_OFF_TELL}
     hid = await asyncio.to_thread(household_for_agent, app, definition)
     out = svc.agent_op(body, agent, hid, owner_of(definition))
     logger.info("timers: %s by agent %s", str(body.get("action") or "")[:10], agent)

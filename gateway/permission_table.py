@@ -17,7 +17,7 @@ service's config, and that file is also loaded by path. gateway/house_host.py re
 for the house service's config (the lights, the scenes and the lists), and quick commands ask :func:`quick_off`.
 The speaker asks :func:`speaker_off` at each turn and each time an agent wants to speak up, and gateway/wake_host.py
 reads :func:`speaker_levels` when it writes the wake words. The web reader's config takes :func:`web_off`
-(gateway/web_host.py).
+(gateway/web_host.py); the agents' timer tool asks :func:`timers_off` at each call (gateway/timers_api.py).
 """
 from __future__ import annotations
 
@@ -150,6 +150,16 @@ def lists_off(env: Mapping[str, str], agent: str) -> bool:
     itself; this only keeps Logos from offering to remember words for something it would refuse."""
     cells = overrides(env).get(agent) or {}
     return cells.get("lists.household") in ("none", "read")
+
+
+def timers_off(env: Mapping[str, str], agent: str) -> bool:
+    """An agent's "Timers and alarms" turned off in Settings › Permissions. Asked each time the agent uses its timer
+    tool (gateway/timers_api.agent_op), so a change holds from the next call on. Never raises: a table that cannot be
+    read turns nothing off."""
+    try:
+        return (overrides(env).get(agent) or {}).get("timers.timers") == "none"
+    except Exception:
+        return False
 
 
 def web_off(env: Mapping[str, str]) -> List[str]:

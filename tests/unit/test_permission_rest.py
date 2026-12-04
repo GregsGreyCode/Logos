@@ -1,7 +1,10 @@
 """Settings › Permissions, stage 2, area 6 (4 Dec): the rest, one at a time. Websites first: "Search and read the web"
 can be turned off for an agent; the web reader then refuses its ``search_web`` and ``read_page`` (the weather, the
 homelab's notes and feature requests stay). It is the reader's own refusal, from its config
-(gateway/web_host.reader_config); with no table that config is byte for byte what it was."""
+(gateway/web_host.reader_config); with no table that config is byte for byte what it was.
+
+Timers: the agent's own timer tool on or off, asked by Logos at each call (gateway/timers_api.agent_op). What people
+say to the speaker, type in a chat or tap on the Timers card is theirs and never changed."""
 import asyncio
 import json
 import types
@@ -12,6 +15,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import dashboard_api as d
 from gateway import permission_table as pt, permissions as p
+from gateway import timers_api
 from gateway import web_host as wh, web_service as ws
 
 ALEX = {"name": "alex", "display_name": "Alex's agent", "owners": ["alex"], "noticeboard": True,
@@ -186,3 +190,56 @@ def test_only_the_services_that_hold_a_changed_cell_are_applied(monkeypatch):
     done.clear()
     p.apply_services(object())                                                                # every one, as at a deploy
     assert sorted(done) == sorted(list(p.APPLY) + ["speaker"])
+
+
+# ── Timers ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def timer_app(env, tmp_path):
+    t = timers_api.Timers(env, clock=lambda: 1000.0, path=tmp_path / "timers.json")
+    fast = types.SimpleNamespace(definition=lambda agent: AGENTS[agent], household=lambda definition: "h")
+    return {"timers": t, "fast_home": fast}, t
+
+
+def test_timers_off_refuses_the_agents_tool_at_each_call_and_names_settings(env, tmp_path):
+    app, t = timer_app(env, tmp_path)
+    op = lambda agent, **body: asyncio.run(timers_api.agent_op(app, agent, body))
+    assert op("alex", action="set", duration="10 minutes")["done"] is True           # no table: as before
+    pt.save(env, "household", {"agents": {"alex": {"timers.timers": "none"}}})
+    assert pt.timers_off(env, "alex") and not pt.timers_off(env, "robin")
+    for body in ({"action": "set", "duration": "5 minutes"}, {"action": "list"}, {"action": "cancel"}):
+        out = op("alex", **body)
+        assert out["done"] is False and "Settings › Permissions" in out["tell"] and "do not try again" in out["tell"]
+    assert len(t.store.live("h")) == 1                                                 # nothing set, nothing cancelled
+    assert op("robin", action="set", duration="5 minutes")["done"] is True            # the other agent is untouched
+    # The person's own ways are Logos's, not the agent's: a timer typed in the chat still starts.
+    assert t.handle("timer 3 minutes", context="chat:alex", household="h", who="alex").handled
+    assert len(t.store.live("h")) == 3
+    # Back on: it holds from the next call, nothing restarted.
+    pt.save(env, "household", {"agents": {}})
+    assert op("alex", action="list")["done"] is True
+    # Its definition's own "timers: false" still says what it always said.
+    assert "switched off for you" in op("sam", action="list")["tell"]
+
+
+def test_timers_off_never_raises_on_a_broken_table(env):
+    path = pt._file(env, "household")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json")
+    assert pt.timers_off(env, "alex") is False and pt.timers_off({}, "alex") is False
+
+
+def test_timers_cell_and_put(put, env):
+    g = grid(env)
+    assert ed(g, "timers.timers", "alex")["options"] == ["none", "tell"] and "nothing restarts" in ed(g, "timers.timers", "alex")["applies"]
+    assert ed(g, "timers.timers", "household")["options"] == ["none", "tell"]
+    assert "options" not in ed(g, "timers.timers", "sam") and ed(g, "timers.timers", "sam")["reason"]     # timers: false
+    c = grid(env, {"alex": {"timers.timers": "none"}})["timers.timers"]["alex"]
+    assert c["level"] == "none" and c["strength"] == "checked" and c["note"] == "turned off here" and "Timers card" in c["allows"]
+    s, out = put({"agent": "alex", "cell": "timers.timers", "level": "none"})
+    assert s == 200 and pt.load(env, "household")["agents"] == {"alex": {"timers.timers": "none"}}
+    s, out = put({"changes": [{"agent": e["agent"], "cell": e["cell"], "level": e["from"]} for e in out["done"]]})
+    assert s == 200 and pt.load(env, "household")["agents"] == {}
+    assert put({"agent": "sam", "cell": "timers.timers", "level": "tell"})[0] == 400          # not more than its definition
+    assert put({"agent": "alex", "cell": "timers.timers", "level": "act"})[0] == 400          # never without telling
+    assert put({"agent": "alex", "cell": "timers.timers", "level": "none"}, role="user")[0] == 403
+    assert p.service_of("timers.timers") == ""                                                # asked at each call: no service to restart

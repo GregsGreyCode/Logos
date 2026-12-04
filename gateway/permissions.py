@@ -675,6 +675,9 @@ EDITABLE = {
     # The rest (4 Dec), one at a time. Websites: on or off, the web reader refuses a lowered agent's searches and page
     # reads (its other tools there stay: the weather, the homelab's notes, feature requests).
     "web.search": ("none", "read"),
+    # Timers: the agent's own timer tool on or off, asked by Logos at each call. What people say to the speaker, type in
+    # a chat or tap on the Timers card is Logos's own and theirs: never changed here.
+    "timers.timers": ("none", "tell"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -706,6 +709,8 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
                                           "that service only (a few seconds). The agent is not restarted: its "
                                           "email-to-calendar job keeps running and finds nothing.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
+                   "timers.timers": "Applies at once: Logos checks it each time the agent uses its timer tool; nothing "
+                                    "restarts. Timers already running keep running and still ring.",
                    "speaker.answers": "Applies within a few seconds: Logos takes its names out of the speaker's wake "
                                       "words (the wake service reads them again by itself) and checks at each turn; "
                                       "nothing restarts.",
@@ -974,6 +979,13 @@ def _timers(g: Agent, f: Facts) -> dict:
     if not timers_api.uses_timers(g.a):
         return cell("none", "Cannot set timers.", "timers (gateway/timers_api.py), sandbox rule `fast_home`", src,
                     parts=[setting_off(g, "Timers are switched off in its definition.", "timers")])
+    if f.levels_of(g.name).get("timers.timers") == "none":
+        return cell("none", "Cannot set, list or change timers and alarms: its timer tool is refused. People still set "
+                    "them by voice at the speaker, by typing one in a chat and on the Timers card. Turned off in "
+                    "Settings › Permissions.", "timers (gateway/timers_api.py `agent_op`, the permissions table)",
+                    src + "; " + TABLE, note="turned off here",
+                    parts=[part("Logos refuses its timer tool at each call.", "checked",
+                                "timers (gateway/timers_api.py `agent_op`; gateway/permission_table.py `timers_off`)")])
     return cell("tell", "Sets, lists, pauses and cancels the household's timers and alarms when asked; they ring on the "
                 "speaker and in Notifications.", "timers (gateway/timers_api.py), sandbox rule `fast_home`", src,
                 parts=[part("Only timers and alarms; they always ring on the speaker and show in Notifications.",
@@ -1447,9 +1459,9 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
-AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web")
+AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:

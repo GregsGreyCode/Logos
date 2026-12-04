@@ -83,7 +83,9 @@ def test_ceilings_offer_only_levels_up_to_what_the_definition_gives(env):
     assert "options" not in ed("calendar.own_read", "household") and ed("calendar.own_read", "household")["reason"]
     assert ed("calendar.people_read", "household")["options"] == ["none", "read"]          # busy times only
     # No calendar at all: nothing to lower. Not yet editable: said why.
-    assert all("options" not in ed(c, "sam") for c in p.EDITABLE)
+    # (Timers and the other cells every sandboxed agent has are in tests/unit/test_permission_rest.py.)
+    assert all("options" not in ed(c, "sam") for c in p.EDITABLE
+               if c.split(".")[0] in ("calendar", "email", "lights", "lists", "speaker", "web"))
     assert "noticeboard" in ed("calendar.people_write", "alex")["reason"]
     assert ed("calendar.from_email", "alex")["options"] == ["none", "suggest"]              # with Email (area 5): the mail service
     # Act is never offered (not enforceable), nor any level above the definition's; other areas not editable.
