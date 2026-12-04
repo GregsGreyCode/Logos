@@ -2,9 +2,14 @@
 
 * ``GET /api/v2/household-words``: ``{words: [{word, heard_as, note?, source?}]}``: the saved words,
   then the ones that join by themselves (``source``: ``person`` or ``agent``).
-* ``PUT /api/v2/household-words`` ``{words: [...]}``: the whole saved list. Anyone signed in may change it
-  (one list for the whole install, shared by every household on it). Words with nothing heard and no note that
-  would join by themselves anyway are not kept.
+* ``PUT /api/v2/household-words`` ``{words: [...]}``: the whole saved list. Anyone in the household may change it.
+  Words with nothing heard and no note that would join by themselves anyway are not kept.
+
+**Each household its own list** (4 Dec; docs/households.md). Every request is for the signed-in person's household
+(``?household=<id>``: another one, for whoever manages Logos or that household's admin); someone in no household
+(where there are households) has none to see or change. The words that join by themselves are that household's
+people and agents; the names known automatically, those from that household. With no households at all there is one
+list, as before. The first household's list is the file it always was (household_words.path).
 * ``POST /api/v2/household-words/fix`` ``{heard, word}`` (4 Dec): one word put right from the chat (a voice
   note's transcript, "Always"): ``heard`` joins the word's "heard as" (the word is added if it is not
   there). ``{heard, word, undo: true, created, moved_from}`` takes it back.
@@ -16,10 +21,12 @@ The list itself is :mod:`gateway.household_words`. Every minute, and at once aft
 :func:`sync` sends it where it is used, each only when it changed (the house speaker's
 speech-to-text every time: it keeps the list in memory only):
 
-- the house speaker's speech-to-text (``logos-stt``, its HTTP door on 127.0.0.1, with its token);
-- the voice service for voice notes and dictation (``logos-voice``: ``words.json`` in its volume);
+- the house speaker's speech-to-text (``logos-stt``, its HTTP door on 127.0.0.1, with its token): the speaker's
+  household's list (speaker_button.speaker_household_of);
+- the voice service for voice notes and dictation (``logos-voice``: ``words.json`` in its volume): every household's,
+  and which household each agent is in;
 - every agent (``logos-words.json`` in its home, read by the ``logos-household-words`` plugin on
-  each turn: one line, "Names here: …").
+  each turn: one line, "Names here: …"): its own household's.
 
 No container is restarted for a change.
 """
@@ -82,15 +89,54 @@ def _agents(runtime: Any) -> Dict[str, Mapping[str, Any]]:
     return out
 
 
-def auto(runtime: Any) -> List[Dict[str, Any]]:
+def _where(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]]) -> Any:
+    """Who is in which household (households.Where); None on trouble. ``.homes`` None: no households (one list)."""
+    from gateway import households
+    try:
+        return households.Where(env, agents)
+    except Exception:
+        return None
+
+
+def _walls(where: Any) -> bool:
+    return where is not None and where.homes is not None
+
+
+def household_ids(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]]) -> List[str]:
+    """Every household's id, the first first; [] with no households (one list)."""
+    from gateway import households
+    try:
+        data = households.current(env, agents)
+    except Exception:
+        data = None
+    ids = [str(h["id"]) for h in (data or {}).get("households") or [] if isinstance(h, dict) and h.get("id")]
+    return sorted(ids, key=lambda h: (h != households.FIRST, h))
+
+
+def auto(runtime: Any, household: Optional[str] = None, where: Any = None,
+         agents: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """The words that join by themselves: people's first names and the agents' names; with households, only
+    ``household``'s people and agents."""
     env = runtime.env if runtime is not None else os.environ
-    return hw.defaults(people_words(env), agent_words(_agents(runtime)))
+    agents = _agents(runtime) if agents is None else agents
+    if where is None:
+        where = _where(env, agents) if household else None
+    if not _walls(where):
+        return hw.defaults(people_words(env), agent_words(agents))
+    people: List[str] = []
+    for r in _people_rows(env):
+        shown = str(r.get("display_name") or "").split()
+        if shown and shown[0] not in people and where.person(r.get("username")) == household:
+            people.append(shown[0])
+    mine = {n: a for n, a in agents.items() if household and where.agent(n) == household}
+    return hw.defaults(people, agent_words(mine))
 
 
-def listing(runtime: Any, env: Optional[Mapping[str, str]] = None) -> List[Dict[str, Any]]:
-    """Blocking: the saved words, then the automatic ones."""
+def listing(runtime: Any, env: Optional[Mapping[str, str]] = None, household: Optional[str] = None, where: Any = None,
+            agents: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Blocking: a household's saved words (with no households, the one list), then the automatic ones."""
     env = (runtime.env if runtime is not None else os.environ) if env is None else env
-    return hw.merged(hw.load(hw.path(env)), auto(runtime))
+    return hw.merged(hw.load(hw.path(env, household)), auto(runtime, household, where, agents))
 
 
 def keepable(entries: Any, automatic: List[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -294,19 +340,47 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def _speaker_home(runtime: Any, env: Mapping[str, str]) -> Optional[str]:
+    from gateway import speaker_button
+    try:
+        return speaker_button.speaker_household_of(runtime, env)
+    except Exception:
+        return None
+
+
 def sync(runtime: Any, sent: Dict[str, str], env: Optional[Mapping[str, str]] = None,
          stt_send: Optional[Callable[[List[Dict[str, Any]], List[str]], Any]] = None,
-         voice_write: Optional[Callable[[List[Dict[str, Any]], List[str]], Any]] = None,
+         voice_write: Optional[Callable[..., Any]] = None,
          agent_volume: Optional[Callable[[str], bool]] = None,
-         names: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any]:
-    """Blocking. Send the list where it is used, with the names known automatically (``names``, from
+         names: Optional[Sequence[Mapping[str, Any]]] = None,
+         speaker: Any = "auto") -> Dict[str, Any]:
+    """Blocking. Send the lists where they are used, with the names known automatically (``names``, from
     :func:`gather`) to speech-to-text; ``sent`` (kept by the caller) remembers what each place last got, so
-    only changes go out. Returns what was done, for the log and the tests (counts, never the names)."""
+    only changes go out. With households, each household's own: the speaker gets its household's (``speaker``: its
+    id; worked out when not given), each agent its own household's, the voice service all of them. Returns what was
+    done, for the log and the tests (counts, never the names)."""
     env = (runtime.env if runtime is not None else os.environ) if env is None else env
-    entries = [{k: v for k, v in e.items() if k != "source"} for e in listing(runtime, env)]
-    known = for_services(names or [], hw.load_excluded(hw.path(env)), entries)
-    done: Dict[str, Any] = {"words": len(entries), "names": len(known)}
-    digest = _digest([entries, known])
+    agents = _agents(runtime)
+    where = _where(env, agents)
+    walls = _walls(where)
+    per: Dict[Optional[str], Tuple[List[Dict[str, Any]], List[str]]] = {}
+    for hid in (household_ids(env, agents) if walls else [None]):
+        entries = [{k: v for k, v in e.items() if k != "source"} for e in listing(runtime, env, hid, where, agents)]
+        recs = shown_to(names or [], hid) if walls else (names or [])
+        per[hid] = (entries, for_services(recs, hw.load_excluded(hw.path(env, hid)), entries))
+    from gateway import households
+    first = per.get(None if not walls else households.FIRST) or ([], [])
+    if speaker == "auto":
+        speaker = _speaker_home(runtime, env) if walls else None
+    spoken = per.get(speaker) if walls else first
+    spoken = spoken if spoken is not None else ([], [])
+    done: Dict[str, Any] = {"words": len(first[0]), "names": len(first[1])}
+    if walls:
+        done["households"] = len(per)
+    homes_of_agents = {n: where.agent(n) or "" for n in sorted(agents)} if walls else {}
+    extra = {"households": {h: {"words": e, "names": k} for h, (e, k) in per.items()},
+             "agents": {n: h for n, h in homes_of_agents.items() if h}} if walls else {}
+    digest = _digest([first, extra])
 
     if stt_send is None:
         from gateway import stt_host
@@ -317,7 +391,7 @@ def sync(runtime: Any, sent: Dict[str, str], env: Optional[Mapping[str, str]] = 
         stt_send = (lambda e, n: stt_host.send_words(e, env, names=n)) if on else None
     if stt_send is not None:                        # every time: a restarted container has nothing
         try:
-            stt_send(entries, known)
+            stt_send(*spoken)
             done["stt"] = True
         except Exception as e:
             done["stt"] = False
@@ -332,19 +406,19 @@ def sync(runtime: Any, sent: Dict[str, str], env: Optional[Mapping[str, str]] = 
             from gateway import voice_host
             voice_write = voice_host.VoiceHost(runtime).write_words
         try:
-            done["voice"] = bool(voice_write(entries, known)) if voice_write else False
+            done["voice"] = bool(voice_write(*first, **extra)) if voice_write else False
             if done["voice"]:                       # no voice service yet: try again next time
                 sent["voice"] = digest
         except Exception as e:
             done["voice"] = False
             logger.info("household words: the voice service did not take them (%s)", type(e).__name__)
 
-    note = hw.agent_note(entries)
-    body = json.dumps({"text": note}, ensure_ascii=False)
     if agent_volume is None and runtime is not None:
         agent_volume = lambda vol: runtime.runner.run(["docker", "volume", "inspect", vol]).returncode == 0  # noqa: E731
     written = []
     for name in (runtime.defined() if runtime is not None else []):
+        own = (per.get(homes_of_agents.get(name) or "") or ([], [])) if walls else first
+        body = json.dumps({"text": hw.agent_note(own[0])}, ensure_ascii=False)
         key = f"agent:{name}"
         if sent.get(key) == _digest(body):
             continue
@@ -400,32 +474,90 @@ def _home_of(app: Any, username: str) -> Optional[str]:
     return (walls or {}).get(username.lower()) if walls is not None else None
 
 
-def _names_view(app: Any, username: str) -> Dict[str, Any]:
-    """Blocking: the names one person sees (their household's), in use and left out."""
+class NoHousehold(Exception):
+    """Someone in no household (where there are households), or asking for one that is not theirs."""
+
+
+def household_for(app: Any, user: Mapping[str, Any], asked: str = "") -> Dict[str, Any]:
+    """Blocking: the list a request is about. ``{"id", "name", "choices"}``: ``id`` None with no households (the one
+    list); else the signed-in person's household, or ``asked`` when they manage Logos or are its household admin.
+    ``choices``: the households they may switch to (only when more than one). Raises NoHousehold."""
+    from gateway import households
+    from gateway.auth import rbac
     runtime = _runtime(app)
     env = runtime.env if runtime is not None else os.environ
-    recs = shown_to(known_names(app), _home_of(app, username))
-    excluded = hw.load_excluded(hw.path(env))
-    entries = hw.load(hw.path(env))
+    agents = _agents(runtime)
+    where = _where(env, agents)
+    if not _walls(where):
+        return {"id": None, "name": "", "choices": [], "several": False}
+    data = households.current(env, agents)
+    ids = household_ids(env, agents)
+    logos = rbac.is_logos_admin(user)
+    manages = set(ids) if logos else set(rbac.household_admin_of(user))
+    mine = where.person(user.get("username"))
+    allowed = [h for h in ids if h == mine or h in manages]
+    if asked:
+        if asked not in allowed:
+            raise NoHousehold("That is not your household's list.")
+        hid = asked
+    elif mine:
+        hid = mine
+    elif logos and ids:                                      # whoever manages Logos, in no household: the first
+        hid = ids[0]
+    else:
+        raise NoHousehold("You are not in a household, so there are no household words to see.")
+    return {"id": hid, "name": households.household_name(data, hid), "several": len(ids) > 1,
+            "choices": [{"id": h, "name": households.household_name(data, h)} for h in allowed] if len(allowed) > 1 else []}
+
+
+async def _household(request: Any, user: Mapping[str, Any]) -> Dict[str, Any]:
+    from aiohttp import web
+    asked = str(request.query.get("household") or "")[:24]
+    try:
+        return await asyncio.to_thread(household_for, request.app, user, asked)
+    except NoHousehold as e:
+        raise web.HTTPForbidden(text=json.dumps({"error": "no_household", "message": str(e)}), content_type="application/json")
+
+
+def _env_of(app: Any) -> Mapping[str, str]:
+    runtime = _runtime(app)
+    return runtime.env if runtime is not None else os.environ
+
+
+def _names_view(app: Any, username: str, hid: Optional[str] = None) -> Dict[str, Any]:
+    """Blocking: the names one household sees (with no households, everyone's), in use and left out."""
+    env = _env_of(app)
+    recs = shown_to(known_names(app), hid if hid is not None else _home_of(app, username))
+    file = hw.path(env, hid)
+    excluded = hw.load_excluded(file)
+    entries = hw.load(file)
     used = set(map(hw._key, for_services(recs, excluded, entries)))
     row = lambda r: {"name": r["name"], "from": r["from"]}  # noqa: E731
     return {"names": [row(r) for r in recs if hw._key(r["name"]) in used],
             "left_out": [row(r) for r in recs if _left_out(r["name"], excluded)]}
 
 
+def _about(home: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the page says about whose list it is (nothing with no households)."""
+    return ({"household": home["id"], "household_name": home["name"], "households": home["choices"],
+             "several": home["several"]} if home["id"] else {})
+
+
 async def handle_get(request: Any) -> Any:
     from aiohttp import web
     user = _signed_in(request)
-    words = await asyncio.to_thread(listing, _runtime(request.app))
-    view = await asyncio.to_thread(_names_view, request.app, user["username"])
-    return web.json_response({"words": words, "max": hw.MAX_WORDS,
+    home = await _household(request, user)
+    words = await asyncio.to_thread(listing, _runtime(request.app), None, home["id"])
+    view = await asyncio.to_thread(_names_view, request.app, user["username"], home["id"])
+    return web.json_response({"words": words, "max": hw.MAX_WORDS, **_about(home),
                               "names": {"count": len(view["names"]), "left_out": len(view["left_out"])}})
 
 
 async def handle_names(request: Any) -> Any:
     from aiohttp import web
     user = _signed_in(request)
-    return web.json_response(await asyncio.to_thread(_names_view, request.app, user["username"]))
+    home = await _household(request, user)
+    return web.json_response(await asyncio.to_thread(_names_view, request.app, user["username"], home["id"]))
 
 
 async def handle_leave_out(request: Any) -> Any:
@@ -439,19 +571,19 @@ async def handle_leave_out(request: Any) -> Any:
         return web.json_response({"error": "bad_request", "message": "Say which name."}, status=400)
     if not name:
         return web.json_response({"error": "bad_request", "message": "Say which name."}, status=400)
-    runtime = _runtime(request.app)
-    env = runtime.env if runtime is not None else os.environ
+    home = await _household(request, user)
+    env = _env_of(request.app)
 
     def change() -> Dict[str, Any]:
-        file = hw.path(env)
+        file = hw.path(env, home["id"])
         excluded = [x for x in hw.load_excluded(file) if hw._key(x) != hw._key(name)]
         if leave:
             excluded.insert(0, name)
         hw.save(file, hw.load(file), excluded[:hw.MAX_EXCLUDED])
-        return _names_view(request.app, user["username"])
+        return _names_view(request.app, user["username"], home["id"])
 
     out = await asyncio.to_thread(change)
-    _audit(user, "household_names_changed", {"left_out": len(out["left_out"])})
+    _audit(user, "household_names_changed", {"left_out": len(out["left_out"]), "household": home["id"] or ""})
     _sync_soon(request.app)
     return web.json_response(out)
 
@@ -515,12 +647,13 @@ async def handle_fix(request: Any) -> Any:
         heard, word = str(body["heard"]), str(body["word"])
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "bad_request", "message": "Say what was heard and how it is written."}, status=400)
+    home = await _household(request, user)
     runtime = _runtime(request.app)
     env = runtime.env if runtime is not None else os.environ
 
     def change() -> Dict[str, Any]:
-        file = hw.path(env)
-        automatic = auto(runtime)
+        file = hw.path(env, home["id"])
+        automatic = auto(runtime, home["id"])
         if body.get("undo"):
             hw.save(file, keepable(unfix(hw.load(file), heard, word, bool(body.get("created")), str(body.get("moved_from") or "")), automatic))
             return {"undone": True}
@@ -532,7 +665,7 @@ async def handle_fix(request: Any) -> Any:
         out = await asyncio.to_thread(change)
     except ValueError as e:
         return web.json_response({"error": "refused", "message": str(e)}, status=400)
-    _audit(user, "household_words_changed", {"fix": "undo" if body.get("undo") else "always"})
+    _audit(user, "household_words_changed", {"fix": "undo" if body.get("undo") else "always", "household": home["id"] or ""})
     _sync_soon(request.app)
     return web.json_response(out)
 
@@ -562,19 +695,21 @@ async def handle_put(request: Any) -> Any:
         return web.json_response({"error": "bad_request", "message": "Send the list as words."}, status=400)
     if not isinstance(raw, list) or len(raw) > hw.MAX_WORDS:
         return web.json_response({"error": "too_many", "message": f"{hw.MAX_WORDS} words at most."}, status=400)
+    home = await _household(request, user)
     runtime = _runtime(request.app)
     env = runtime.env if runtime is not None else os.environ
 
     def save() -> List[Dict[str, Any]]:
-        automatic = auto(runtime)
-        hw.save(hw.path(env), keepable(raw, automatic))
-        return hw.merged(hw.load(hw.path(env)), automatic)
+        automatic = auto(runtime, home["id"])
+        file = hw.path(env, home["id"])
+        hw.save(file, keepable(raw, automatic))
+        return hw.merged(hw.load(file), automatic)
 
     words = await asyncio.to_thread(save)
-    _audit(user, "household_words_changed", {"words": len(words)})
+    _audit(user, "household_words_changed", {"words": len(words), "household": home["id"] or ""})
     request.app["household_names"].clear()                  # worked out again with the next sync
     _sync_soon(request.app)
-    return web.json_response({"words": words, "max": hw.MAX_WORDS})
+    return web.json_response({"words": words, "max": hw.MAX_WORDS, **_about(home)})
 
 
 def register(app: Any) -> None:

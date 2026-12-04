@@ -305,7 +305,8 @@ class FastHome:
         self.env = env
         self.runtime_of = runtime_of
         self.call = caller or HouseCaller(runtime_of)
-        self.words = words or self._household_words
+        self.words = words or self._household_words        # per agent: its household's (several households)
+        self._words_per_agent = words is None
         self.clock = clock
         self.lock = threading.RLock()
         self.recent: Dict[str, Deque[Action]] = {}
@@ -342,9 +343,18 @@ class FastHome:
         except Exception:
             return False
 
-    def _household_words(self) -> List[Mapping[str, Any]]:
+    def _household_words(self, agent: str = "") -> List[Mapping[str, Any]]:
+        """The household words of this agent's household (with no households file: the one list)."""
         from gateway import household_words as hw
-        return hw.load(hw.path(self.env))
+        hid = None
+        if agent:
+            try:
+                rt = self.runtime_of()
+                first = getattr(rt, "_first_household_owners", None) or (lambda: ())
+                hid = household_of(self.env, self.definition(agent), first)
+            except Exception:
+                hid = None
+        return hw.load(hw.path(self.env, hid))
 
     def definition(self, agent: str) -> dict:
         got = self._defs.get(agent)
@@ -368,7 +378,8 @@ class FastHome:
         Settings), asked with the screens' token, so it is what the agent's definition gives whatever Settings ›
         Permissions lowered for the agent itself."""
         call = getattr(self.call, "screen", self.call) if screen else self.call
-        cat = fh.Catalogue.build(call(agent, "fast_index", {"speaker": speaker} if speaker else {}), self.words())
+        cat = fh.Catalogue.build(call(agent, "fast_index", {"speaker": speaker} if speaker else {}),
+                                 self.words(agent) if self._words_per_agent else self.words())
         self._scene_words[agent] = ([fh._bare(sc.name) for sc in cat.scenes], time.monotonic())
         return cat
 

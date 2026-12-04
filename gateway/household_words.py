@@ -16,6 +16,12 @@ and every speech-to-text path uses it:
 The list lives on the server only (``~/.config/logos/household-words.json``, owner-only), never in
 the repo. People's first names and the agents' own names join it by themselves (:func:`defaults`).
 
+**Each household its own** (4 Dec, several households on one Logos: docs/households.md): the first household's list
+is the file it always was; another household's is ``household-words-<id>.json`` beside it (:func:`path`). An install
+with one household is unchanged. In the voice service's ``words.json`` the dashboard also writes ``households`` (each
+household's words and names) and ``agents`` (which household each agent is in), so a voice note is put right with
+its agent's household's words (:class:`Watched`); the top-level words are the first household's.
+
 **Names known automatically** (4 Dec): the dashboard also works out a list of names the household
 already has (people, agents and the names they wake to, birthdays, anniversaries, the places in its
 calendars; gateway/household_words_api.py) and sends it with the words. Parakeet cannot be told
@@ -39,6 +45,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 FILE = "household-words.json"
+FIRST = "household"                     # the first household's id (gateway/households.py): its list is FILE
+_HID = re.compile(r"^[a-z][a-z0-9-]{1,20}$")
 MAX_WORDS = 100
 MAX_HEARD = 10
 MAX_LEN = 40
@@ -95,10 +103,16 @@ def clean(raw: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def path(env: Optional[Mapping[str, str]] = None) -> Path:
+def path(env: Optional[Mapping[str, str]] = None, household: Optional[str] = None) -> Path:
+    """A household's list: the first household's (or, with no households, the one list) is ``household-words.json``,
+    as before households; another's ``household-words-<id>.json``."""
     env = os.environ if env is None else env
     base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".config")
-    return Path(base) / "logos" / FILE
+    if not household or household == FIRST:
+        return Path(base) / "logos" / FILE
+    if not _HID.match(household):
+        raise ValueError("not a household id")
+    return Path(base) / "logos" / f"household-words-{household}.json"
 
 
 def _read(file: Path) -> Any:
@@ -457,7 +471,11 @@ def put_right(text: str, entries: Sequence[Mapping[str, Any]], names: Sequence[s
 
 class Watched:
     """A list kept in a file that something else replaces (the voice service's volume): read again
-    when the file changes, checked at most every ``every_s`` seconds. [] while there is none."""
+    when the file changes, checked at most every ``every_s`` seconds. [] while there is none.
+
+    With several households the file also has ``households`` ({id: {words, names}}) and ``agents`` ({agent: id}):
+    ``entries(agent=…)`` and ``names(agent=…)`` give that agent's household's; an agent not listed (or no agent) gets
+    the top-level ones (the first household's)."""
 
     def __init__(self, file: str, every_s: float = 5.0):
         self.file, self.every_s = file, every_s
@@ -465,6 +483,8 @@ class Watched:
         self._checked = -1e9
         self._entries: List[Dict[str, Any]] = []
         self._names: List[str] = []
+        self._homes: Dict[str, Any] = {}
+        self._agents: Dict[str, str] = {}
 
     def _check(self, now: Optional[float]) -> None:
         import time
@@ -480,12 +500,24 @@ class Watched:
                 self._stamp = stamp
                 self._entries = load(Path(self.file)) if stamp else []
                 self._names = load_names(Path(self.file)) if stamp else []
+                data = _read(Path(self.file)) if stamp else None
+                homes = data.get("households") if isinstance(data, Mapping) else None
+                agents = data.get("agents") if isinstance(data, Mapping) else None
+                self._homes = {str(h): (clean(v.get("words")), clean_names(v.get("names")))
+                               for h, v in (homes.items() if isinstance(homes, Mapping) else []) if isinstance(v, Mapping)}
+                self._agents = {str(a): str(h) for a, h in (agents.items() if isinstance(agents, Mapping) else [])}
 
-    def entries(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    def _home(self, agent: Optional[str]) -> Optional[Any]:
+        hid = self._agents.get(str(agent)) if agent else None
+        return self._homes.get(hid) if hid else None
+
+    def entries(self, now: Optional[float] = None, agent: Optional[str] = None) -> List[Dict[str, Any]]:
         self._check(now)
-        return self._entries
+        home = self._home(agent)
+        return home[0] if home is not None else self._entries
 
-    def names(self, now: Optional[float] = None) -> List[str]:
+    def names(self, now: Optional[float] = None, agent: Optional[str] = None) -> List[str]:
         """The names known automatically, sent with the words."""
         self._check(now)
-        return self._names
+        home = self._home(agent)
+        return home[1] if home is not None else self._names

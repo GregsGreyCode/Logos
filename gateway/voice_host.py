@@ -138,16 +138,19 @@ class VoiceHost:
                 self.rt.runner.sleep(1)
         raise TimeoutError("the voice service did not start; see: docker logs " + CONTAINER)
 
-    def write_words(self, entries: Any, names: Any = ()) -> bool:
+    def write_words(self, entries: Any, names: Any = (), households: Any = None, agents: Any = None) -> bool:
         """Settings › Household words into the volume (``words.json``, owner-only, as config.json), with the
         names known automatically; the server reads it again within seconds. False when the service has
-        never been set up."""
+        never been set up. With several households, ``households`` ({id: {words, names}}) and ``agents``
+        ({agent: id}) too: each agent's voice notes get its own household's (household_words.Watched)."""
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
             return False
         self.rt.run(["docker", "run", "--rm", "-i", "-v", f"{VOLUME}:/v", HELPER, "sh", "-c",
                      f"cat > /v/words.json.tmp && chown {RUN_AS} /v/words.json.tmp && chmod 0600 /v/words.json.tmp"
                      " && mv /v/words.json.tmp /v/words.json"],
-                    input=json.dumps({"words": list(entries), "names": list(names)}, ensure_ascii=False))
+                    input=json.dumps({"words": list(entries), "names": list(names),
+                                      **({"households": households, "agents": agents} if households else {})},
+                                     ensure_ascii=False))
         return True
 
     def down(self) -> None:

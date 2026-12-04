@@ -314,13 +314,14 @@ class Transcriber:
                                                 **({"hotwords": hot} if hot else {}))
         return " ".join(s.text.strip() for s in segments).strip(), info.language
 
-    def transcribe(self, path: str, language: Optional[str] = None) -> dict:
-        """``{"text", "language", "duration", "engine", "gain_db"}``; the last two are for the log only."""
+    def transcribe(self, path: str, language: Optional[str] = None, agent: Optional[str] = None) -> dict:
+        """``{"text", "language", "duration", "engine", "gain_db"}``; the last two are for the log only. ``agent``:
+        whose recording it is, so its household's words are used (several households: household_words.Watched)."""
         with self._lock:                 # one recording at a time; others wait their turn
             engine = self._ensure()
             audio, gain = normalise(decode(path))
-            words = self.words() if hw else []
-            names = self.names() if hw else []
+            words = _for(self.words, agent) if hw else []
+            names = _for(self.names, agent) if hw else []
             if engine == "parakeet":
                 text = self._parakeet(audio)
                 heard = language or guess_language(text)
@@ -333,7 +334,17 @@ class Transcriber:
                     "engine": engine, "gain_db": gain}
 
 
-def make_handler(tokens: Mapping[str, str], transcribe: Callable[[str, Optional[str]], dict]):
+def _for(get: Callable[..., Any], agent: Optional[str]) -> Any:
+    """The words (or names) for this agent's household, from a getter that may not know about agents."""
+    if agent:
+        try:
+            return get(agent=agent)
+        except TypeError:
+            pass
+    return get()
+
+
+def make_handler(tokens: Mapping[str, str], transcribe: Callable[..., dict]):
     class Handler(BaseHTTPRequestHandler):
         server_version = "logos-voice"
 
@@ -382,7 +393,10 @@ def make_handler(tokens: Mapping[str, str], transcribe: Callable[[str, Optional[
                 f.write(upload[1])
                 f.flush()
                 try:
-                    result = transcribe(f.name, fields.get("language") or None)
+                    try:
+                        result = transcribe(f.name, fields.get("language") or None, agent=agent)
+                    except TypeError:            # a transcriber that does not take the agent (tests)
+                        result = transcribe(f.name, fields.get("language") or None)
                 except Exception as e:
                     print(f"{agent}: could not transcribe ({type(e).__name__})", flush=True)
                     return self._error(422, "could not read that recording")

@@ -49,7 +49,7 @@ import os
 import re
 import secrets
 from pathlib import Path
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 NETWORK = "logos-web"
 SEARXNG = "logos-searxng"
@@ -215,23 +215,38 @@ def household_names(runtime: Any, gather: Optional[Any] = None) -> Tuple[List[st
       name that is also a common word (a person called Grace) counts only with its capital, as ``=Rose`` in
       home-names.txt.
 
+    Several households (4 Dec): each has its own list (household_words.path), and the filter is one for the whole
+    install, so it takes every household's: a name private to any household never leaves the house. A name known
+    automatically is left out only when every household it comes from left it out.
+
     Blocking (it reads the calendars, as Settings does); ([], []) on any trouble."""
     from gateway import household_words as hw
     names: List[str] = []
     exact: List[str] = []
     try:
         env = getattr(runtime, "env", None) or os.environ
-        file = hw.path(env)
-        for e in hw.load(file):
-            if not hw.is_common(e["word"]):
-                names.append(e["word"])
-        excluded = {hw._key(x) for x in hw.load_excluded(file)}
+        from gateway import household_words_api as hwa
+        try:
+            agents = {n: runtime.load(n) for n in runtime.defined()}
+            homes = hwa.household_ids(env, agents) if hwa._walls(hwa._where(env, agents)) else []
+        except Exception:
+            homes = []
+        excluded: Dict[Optional[str], set] = {}
+        for hid in homes or [None]:
+            file = hw.path(env, hid)
+            for e in hw.load(file):
+                if not hw.is_common(e["word"]) and e["word"] not in names:
+                    names.append(e["word"])
+            excluded[hid] = {hw._key(x) for x in hw.load_excluded(file)}
         if gather is None:
-            from gateway import household_words_api as hwa
             gather = hwa.gather
         for rec in gather(runtime):
             name = str(rec.get("name") or "")
-            if rec.get("from") not in PRIVATE_NAME_FROM or not name or hw._key(name) in excluded:
+            if rec.get("from") not in PRIVATE_NAME_FROM or not name:
+                continue
+            # the households it comes from (everyone's, or none known: every household's list must leave it out)
+            of = ([h for h in rec.get("homes") or [] if h in excluded] or list(excluded)) if homes else [None]
+            if all(hw._key(name) in excluded[h] for h in of):
                 continue
             (exact if hw.is_common(name) else names).append(name)
     except Exception as e:

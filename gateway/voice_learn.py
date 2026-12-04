@@ -547,9 +547,10 @@ def _pkey(word: str, heard: str) -> str:
     return hashlib.sha256(f"{word.casefold()}\n{heard.casefold()}".encode()).hexdigest()[:16]
 
 
-def learn_words(heard: str, said: str, env: Optional[Mapping[str, str]] = None, now: Optional[float] = None) -> List[str]:
+def learn_words(heard: str, said: str, env: Optional[Mapping[str, str]] = None, now: Optional[float] = None,
+                household: Optional[str] = None) -> List[str]:
     """Count the mishearings a correction shows; add those seen PROPOSE_AFTER times to the household words
-    (capped). Returns the words added now."""
+    (capped): the speaker's household's (``household``; the clips are the speaker's). Returns the words added now."""
     from gateway import household_words as hw
     now = time.time() if now is None else now
     path = _proposals_path(env)
@@ -562,7 +563,8 @@ def learn_words(heard: str, said: str, env: Optional[Mapping[str, str]] = None, 
         p["at"] = now
         live = sum(1 for v in pairs.values() if v.get("added") and not v.get("removed"))
         if p["count"] >= PROPOSE_AFTER and not p.get("added") and not p.get("removed") and live < MAX_PROPOSALS:
-            file = hw.path(env)
+            file = hw.path(env, household)
+            p["household"] = household or ""
             words = hw.load(file)
             hit = next((e for e in words if e["word"].casefold() == word.casefold()), None)
             if hit is None:
@@ -586,7 +588,7 @@ def remove_proposal(key: str, env: Optional[Mapping[str, str]] = None) -> bool:
     if not isinstance(p, dict):
         return False
     if p.get("added") and not p.get("removed"):
-        file = hw.path(env)
+        file = hw.path(env, p.get("household") or None)          # the list it was added to
         words = hw.load(file)
         for e in words:
             if e["word"].casefold() == str(p["word"]).casefold():
@@ -721,7 +723,8 @@ async def handle_patch(request: Any) -> Any:
     if got and got.get("said") and _norm(got["said"]) != _norm(got.get("heard") or ""):
         if not before.get("signals") and before.get("said") is None:
             await asyncio.to_thread(count, "misheard")
-        added = await asyncio.to_thread(learn_words, got.get("heard") or "", got["said"])
+        added = await asyncio.to_thread(learn_words, got.get("heard") or "", got["said"], None, None,
+                                        await _speaker_household(request.app))
         if added and "household_words_lock" in request.app:
             from gateway import household_words_api
             asyncio.ensure_future(household_words_api.sync_now(request.app))

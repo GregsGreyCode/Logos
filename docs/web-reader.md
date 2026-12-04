@@ -174,7 +174,9 @@ Gathered on every `up` of the web reader:
    To remove one, edit that file:
    `docker run --rm -it -v logos-reader-names:/v alpine:3 vi /v/added.txt`, then restart
    `logos-reader`.
-5. Settings › Household words: saved words that are not common words, and the person, agent,
+5. Settings › Household words (every household's list: the filter is one for the whole install, so a name private to
+   any household never leaves the house; a name known automatically is left out only when every household it comes
+   from left it out): saved words that are not common words, and the person, agent,
    birthday and anniversary names Logos already knows.
 
 After editing the file, run `scripts/logos-agent up <agent>` for one agent (or redeploy) to

@@ -614,6 +614,122 @@ def test_skills_shared_before_belong_to_their_sharers_household(two, tmp_path):
     assert lib.file.stat().st_mtime_ns == before                                 # once only
 
 
+def _words_app(monkeypatch, recs=()):
+    from gateway import household_words_api as hwa
+    monkeypatch.setattr(hwa, "gather", lambda runtime, *a, **k: [dict(r) for r in recs])
+
+    async def no_sync(app):
+        return None
+    monkeypatch.setattr(hwa, "sync_now", no_sync)
+    return {"household_names": {}, "household_words_sent": {}}
+
+
+def test_household_words_are_each_households_own(two, monkeypatch):
+    """Two households: each has its own list (the first's is the file it always was), edited by its own people; whoever
+    manages Logos (or a household's admin) may open another's; the names known automatically are each household's."""
+    from gateway import household_words as hw, household_words_api as hwa
+    recs = [{"name": "Melody", "from": "birthday", "homes": ["household"]}, {"name": "Carnac", "from": "place", "homes": ["rivers"]}]
+    items = _words_app(monkeypatch, recs)
+    routes = [("GET", hwa.PATH, hwa.handle_get), ("PUT", hwa.PATH, hwa.handle_put), ("GET", hwa.PATH + "/names", hwa.handle_names),
+              ("POST", hwa.PATH + "/fix", hwa.handle_fix)]
+    s, out = hit(routes, BOB, "PUT", hwa.PATH, {"words": [{"word": "Zoé", "heard_as": ["Zoey"]}]}, items)
+    assert s == 200 and out["household"] == "household" and out["household_name"] == "Household" and "households" in out
+    assert hw.load(hw.path(two.env)) == [{"word": "Zoé", "heard_as": ["Zoey"]}]              # the first's: the old file
+    s, out = hit(routes, TOM, "PUT", hwa.PATH, {"words": [{"word": "Quill", "heard_as": ["Quil"]}]}, items)
+    assert s == 200 and out["household"] == "rivers"
+    assert hw.load(hw.path(two.env, "rivers")) == [{"word": "Quill", "heard_as": ["Quil"]}]
+    assert hw.path(two.env, "rivers").name == "household-words-rivers.json"
+    words = lambda user, q="": [e["word"] for e in hit(routes, user, "GET", hwa.PATH + q, items=items)[1]["words"]]  # noqa: E731
+    assert words(ANN) == ["Zoé", "Ann", "Bob"] and words(SAM) == ["Quill", "Sam", "Tom"]    # each its own people
+    # Another household's list: only for whoever manages Logos or that household's admin.
+    assert hit(routes, ANN, "GET", hwa.PATH + "?household=rivers", items=items)[0] == 403
+    assert hit(routes, ANN, "PUT", hwa.PATH + "?household=rivers", {"words": []}, items)[0] == 403
+    assert words(GREG, "?household=rivers")[0] == "Quill"
+    got = hit(routes, GREG, "GET", hwa.PATH, items=items)[1]                                # in no household: the first
+    assert got["household"] == "household" and [c["id"] for c in got["households"]] == ["household", "rivers"]
+    assert hit(routes, ANN, "GET", hwa.PATH, items=items)[1]["households"] == []             # one to choose: no choice
+    # Names known automatically: each household's.
+    names = lambda user: [n["name"] for n in hit(routes, user, "GET", hwa.PATH + "/names", items=items)[1]["names"]]  # noqa: E731
+    assert names(ANN) == ["Melody"] and names(TOM) == ["Carnac"]
+    # The chat's Always: the person's own household's list.
+    s, _ = hit(routes, SAM, "POST", hwa.PATH + "/fix", {"heard": "Karnak", "word": "Carnac"}, items)
+    assert s == 200 and [e["word"] for e in hw.load(hw.path(two.env, "rivers"))][0] == "Carnac"
+    assert "Carnac" not in [e["word"] for e in hw.load(hw.path(two.env))]
+    # Someone in no household, where there are households: no list.
+    hh.write(two.env, {**hh.read(two.env), "people": {**hh.read(two.env)["people"], "bob": ""}})
+    s, out = hit(routes, BOB, "GET", hwa.PATH, items=items)
+    assert s == 403 and out["error"] == "no_household"
+
+
+def test_household_words_go_to_each_households_speech_to_text_and_agents(two, monkeypatch):
+    from gateway import household_words as hw, household_words_api as hwa, web_host
+    hw.save(hw.path(two.env), [{"word": "Zoé", "heard_as": ["Zoey"]}])
+    hw.save(hw.path(two.env, "rivers"), [{"word": "Quill", "heard_as": ["Quil"]}])
+    puts, stt, voice = [], [], []
+    two.runtime.put = lambda vol, rel, body, mode="0640": puts.append((vol, json.loads(body)["text"]))
+    recs = [{"name": "Melody", "from": "birthday", "homes": ["household"]}, {"name": "Carnac", "from": "place", "homes": ["rivers"]}]
+    sync = lambda **k: hwa.sync(two.runtime, {}, two.env, stt_send=lambda e, n: stt.append(([x["word"] for x in e], list(n))),  # noqa: E731
+                                voice_write=lambda e, n, **extra: voice.append((e, n, extra)) or True,
+                                agent_volume=lambda v: True, names=recs, **k)
+    done = sync()
+    assert done["households"] == 2
+    assert stt[-1] == (["Zoé", "Ann", "Bob"], ["Melody"])                     # the speaker: its household's (the first)
+    notes = dict(puts)
+    assert "Zoé" in notes["logos-home-ann"] and "Quill" not in notes["logos-home-ann"]
+    assert "Quill" in notes["logos-home-sam"] and "Zoé" not in notes["logos-home-sam"]
+    assert "Quill" in notes["logos-home-household-rivers"] and "Zoé" in notes["logos-home-household"]
+    assert notes["logos-home-greg"] == ""                                       # Greg's agent: in no household
+    top, names, extra = voice[-1]
+    assert [e["word"] for e in top][0] == "Zoé" and names == ["Melody"]
+    assert extra["agents"]["sam"] == "rivers" and extra["agents"]["bob"] == "household" and "greg" not in extra["agents"]
+    assert [e["word"] for e in extra["households"]["rivers"]["words"]][0] == "Quill" and extra["households"]["rivers"]["names"] == ["Carnac"]
+    # The speaker configured to the Rivers: it gets theirs.
+    sync(speaker="rivers")
+    assert stt[-1] == (["Quill", "Sam", "Tom"], ["Carnac"])
+    # The voice service's file: each agent's voice notes put right with its own household's words.
+    f = two.env["HOME"] + "/words.json"
+    with open(f, "w") as out:
+        json.dump({"words": top, "names": names, **extra}, out)
+    w = hw.Watched(f)
+    assert [e["word"] for e in w.entries(agent="sam")][0] == "Quill" and w.names(agent="sam") == ["Carnac"]
+    assert [e["word"] for e in w.entries(agent="ann")][0] == "Zoé" and [e["word"] for e in w.entries()][0] == "Zoé"
+    # The web reader's filter is one for the whole install: every household's private words.
+    private = lambda: set(sum(web_host.household_names(two.runtime, gather=lambda rt: recs), []))  # noqa: E731
+    hw.save(hw.path(two.env, "rivers"), [{"word": "Ysolde", "heard_as": []}])    # "Quill" is a common word: never private
+    assert {"Zoé", "Ysolde", "Melody"} <= private()
+    hw.save(hw.path(two.env, "rivers"), hw.load(hw.path(two.env, "rivers")), ["Melody"])   # left out by another household
+    assert "Melody" in private()
+    hw.save(hw.path(two.env), hw.load(hw.path(two.env)), ["Melody"])                         # by its own: left out
+    assert "Melody" not in private()
+
+
+def test_household_words_one_household_as_before(tmp_path, monkeypatch):
+    """An install as it is today (no households file, one household agent): its list is the file it always was, and
+    the speaker, the voice service and every agent get it, as before."""
+    from gateway import agent_chat, dashboard_api, household_words as hw, household_words_api as hwa
+    import gateway.auth.db as auth_db
+    env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config"), "LOGOS_HOME": str(tmp_path / "logos")}
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    agents = {n: copy.deepcopy(HH_AGENTS[n]) for n in ("ann", "bob", "household")}
+    runtime = types.SimpleNamespace(defined=lambda: list(agents), load=lambda n, settings=True: copy.deepcopy(agents[n]), env=env,
+                                    put=lambda *a, **k: None)
+    monkeypatch.setattr(agent_chat, "runtime_of", lambda backend: runtime)
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: dict(USERS[request["current_user"]["sub"]]))
+    monkeypatch.setattr(auth_db, "list_users", lambda **k: ([{**u, "status": "active"} for u in (ANN, BOB)], 2))
+    monkeypatch.setattr(auth_db, "write_audit_log", lambda *a, **k: None)
+    hw.save(hw.path(env), [{"word": "Zoé", "heard_as": ["Zoey"]}], ["Melody"])               # the list as it is on disk
+    items = _words_app(monkeypatch)
+    routes = [("GET", hwa.PATH, hwa.handle_get)]
+    got = hit(routes, BOB, "GET", hwa.PATH, items=items)[1]
+    assert [e["word"] for e in got["words"]] == ["Zoé", "Ann", "Bob"] and got["households"] == []
+    stt, voice = [], []
+    hwa.sync(runtime, {}, env, stt_send=lambda e, n: stt.append(e), voice_write=lambda e, n, **x: voice.append((e, x)) or True,
+             agent_volume=lambda v: True, names=[])
+    assert [e["word"] for e in stt[0]] == ["Zoé", "Ann", "Bob"] and [e["word"] for e in voice[0][0]] == ["Zoé", "Ann", "Bob"]
+    assert hw.load_excluded(hw.path(env)) == ["Melody"] and sorted(p.name for p in (tmp_path / "config" / "logos").iterdir()) == ["household-words.json"]
+
+
 def test_sites_a_household_admin_sees_and_takes_back_their_households(two):
     from gateway import network_api as net_api
     revoked = []

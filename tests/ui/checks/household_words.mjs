@@ -134,4 +134,33 @@ for (const phone of [true, false]) {
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }
+
+// Several households (4 Dec): each its own list. Whoever may open more than one chooses the household; the list, its
+// saves and its names follow the choice. A member of one household sees only its name.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  const LISTS = { household: [{ word: 'Zoé', heard_as: ['Zoey'] }], rivers: [{ word: 'Ysolde', heard_as: ['Isolde'] }] };
+  const HH = [{ id: 'household', name: 'Household' }, { id: 'rivers', name: 'The Rivers' }];
+  const asked = [];
+  await page.route(/\/api\/v2\/household-words(\?.*)?$/, (r) => {
+    const hid = new URL(r.request().url()).searchParams.get('household') || 'household';
+    asked.push(`${r.request().method()} ${hid}`);
+    return r.fulfill({ json: { max: 100, words: LISTS[hid], household: hid, household_name: HH.find((x) => x.id === hid).name, households: HH, several: true, names: { count: 0, left_out: 0 } } });
+  });
+  await page.goto(`${BASE}/#/settings/words`); await page.waitForTimeout(1500);
+  const pick = page.locator('.hw-household select');
+  ok(await pick.count() === 1 && await pick.inputValue() === 'household', 'several households: a choice of whose words, your own first');
+  ok(await page.locator('.hw-row[data-word="Zoé"]').count() === 1, 'several households: your household’s words');
+  await pick.selectOption('rivers'); await page.waitForTimeout(800);
+  ok(asked.includes('GET rivers') && await page.locator('.hw-row[data-word="Ysolde"]').count() === 1 && await page.locator('.hw-row[data-word="Zoé"]').count() === 0,
+    'several households: choosing another shows its words instead');
+  await page.unroute(/\/api\/v2\/household-words(\?.*)?$/);
+  await page.route(/\/api\/v2\/household-words(\?.*)?$/, (r) => r.fulfill({ json: { max: 100, words: LISTS.rivers, household: 'rivers', household_name: 'The Rivers', households: [], several: true } }));
+  await page.reload(); await page.waitForTimeout(1500);
+  ok(await page.locator('.hw-household select').count() === 0 && /The Rivers: only this household’s people/.test(await page.locator('.hw-household').textContent()), 'several households: a member sees whose words, no choice');
+  ok(errs.length === 0, `several households: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await page.close();
+}
 await browser.close();

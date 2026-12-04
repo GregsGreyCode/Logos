@@ -152,9 +152,12 @@ On the Agents screen each of your agents' marks has a small microphone: tap it, 
 ## Household words (28 Nov)
 
 Speech-to-text writes a name it does not know as a word it does ("Zoé" as "Zoey"). **Settings ›
-Household words** keeps the names and what speech-to-text writes instead; anyone signed in can add, edit or remove one
-(there is one list for the whole install, shared by every household on it). People's first names and the agents' own names (a single-word name, the
-name the speaker wakes to) are on the list by themselves; you add what it gets wrong for them.
+Household words** keeps the names and what speech-to-text writes instead; anyone in the household can add, edit or
+remove one. **Each household has its own list** (4 Dec; docs/households.md): the page is your household's (it says
+which when there are several); whoever manages Logos, or another household's admin, chooses the household at the top.
+Someone in no household (where there are households) has none. People's first names and the agents' own names (a
+single-word name, the name the speaker wakes to) of the household are on the list by themselves; you add what it gets
+wrong for them.
 
 - **Put right afterwards, everywhere:** every transcript, from the house speaker (`logos-stt`, also
   the wake words' second check) and from voice notes and dictation (`logos-voice`), has each "written
@@ -173,10 +176,17 @@ name the speaker wakes to) are on the list by themselves; you add what it gets w
   (speech-to-text may write Zoey), …", for older messages and spellings nobody has added yet.
 
 The list is kept on the server only, `~/.config/logos/household-words.json` (owner-only), never
-in the repo. The dashboard sends it on within a minute of a change, with no container restarted:
-to `logos-stt` through its 127.0.0.1 door (`POST /words`, with its token; the Wyoming side still
-has no token behind it; kept in memory, sent again every minute), to `logos-voice` as `words.json` in
-its volume (read again within seconds), and to each agent as `logos-words.json` in its home.
+in the repo: that is the first household's (and, with no households, the one list), as it always was; another
+household's is `household-words-<id>.json` beside it. Nothing is moved: an install with one household is unchanged,
+and a household made later starts with only its people's and agents' names. The dashboard sends the lists on within a
+minute of a change, with no container restarted: to `logos-stt` through its 127.0.0.1 door (`POST /words`, with its
+token; the Wyoming side still has no token behind it; kept in memory, sent again every minute) **the speaker's
+household's list** (docs/households.md, "The speaker's household"); to `logos-voice` as `words.json` in its volume
+(read again within seconds): the first household's at the top, as before, and with several households also
+`households` (each one's words and names) and `agents` (which household each agent is in), so a voice note is put
+right with its agent's household's words; and to each agent as `logos-words.json` in its home: its own household's
+(an agent in no household: none). Words learned from the speaker (Settings › Your voice › Learning) join the
+speaker's household's list.
 
 ### Names known automatically (4 Dec)
 
@@ -224,7 +234,7 @@ The list is held in memory by the dashboard and `logos-stt` (sent with the words
 log (the log says how many). **Settings › Household words** shows "Also known automatically: N
 names from your household, calendars and birthdays"; it opens the list (only the names from your
 own household, if this Logos has several) where any name can be **left out** (and used again): kept
-as `exclude` in `household-words.json`.
+as `exclude` in that household's file.
 
 ### Fixing a word from the chat (4 Dec)
 

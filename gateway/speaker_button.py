@@ -194,18 +194,22 @@ def speaker_household(app: Any) -> Optional[str]:
     """Blocking: the household the house speaker belongs to: the one configured (``LOGOS_SPEAKER_HOUSEHOLD``, or
     ``"speaker"`` in the households file: households.speaker_config), else that of the agent that answers it by default
     (the first household's agent on every install from before)."""
+    return speaker_household_of(_runtime(app), _env(app))
+
+
+def speaker_household_of(rt: Any, env: Mapping[str, str]) -> Optional[str]:
+    """:func:`speaker_household` from a runtime and its environment (no app: household_words_api's sync)."""
     from gateway import fast_home_api, households as hh
-    configured = hh.speaker_config(_env(app))
+    configured = hh.speaker_config(env)
     if configured:
         return configured
-    rt = _runtime(app)
     if rt is None:
         return None
     try:
         definition = rt.load(os.environ.get("LOGOS_VOICE_AGENT") or "household")
     except Exception:
         return None
-    return fast_home_api.household_of(_env(app), definition, _first(rt))
+    return fast_home_api.household_of(env, definition, _first(rt))
 
 
 # ── a press ──────────────────────────────────────────────────────────────────────────────────

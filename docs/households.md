@@ -166,7 +166,16 @@ install from before is unchanged. A value that names no household is ignored. Th
   Logos) change it; another household's people get nothing (403), whatever household they are in;
 - **wake word tuning** (Settings › Your voice › Wake words): its household admins and whoever manages Logos, with the
   household's name;
-- **household words** go to the speaker's speech-to-text (gateway/household_words_api.py).
+- **household words** go to the speaker's speech-to-text (gateway/household_words_api.py), and the words learned
+  from the speaker join that household's list.
+
+### Household words
+
+Each household has its own Settings › Household words (docs/voice.md): its people edit it, whoever manages Logos and
+its household admins may open it from another household. The first household's list is the file it always was
+(`~/.config/logos/household-words.json`), another's `household-words-<id>.json`; nothing is migrated, so one household
+is exactly as before. Each agent is told its own household's words, voice notes are put right with the agent's
+household's words, the speaker with its household's, and the web reader's name filter takes every household's.
 
 Voice prints are per person: Settings › Your voice › Household lists the people of one's own household (and of the
 households one is a household admin of, with how far along each is); whoever manages Logos sees everyone, each with
