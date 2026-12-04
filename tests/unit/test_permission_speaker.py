@@ -191,7 +191,7 @@ def test_an_agent_turned_off_answers_nothing_at_the_speaker(env):
     # Nobody named (the speaker's own wake word): it would be the household agent's. Refused, in a fixed line.
     status, out = _post(speaker_app(links), auth, {"text": "what is on tonight", "device_id": "pe1", "conversation_id": "c1"})
     assert status == 200 and out["agent"] == "household" and out["continue"] is False
-    assert "turned off at the speaker" in out["speech"] and "Permissions" in out["speech"]
+    assert "permission to answer at the speaker" in out["speech"] and "Permissions" in out["speech"]
     assert links.asked == [] and links._client.started == []                       # nothing reached the agent
     # In French to someone who spoke French.
     status, out = _post(speaker_app(links), auth, {"text": "qu'est-ce qu'il y a ce soir à la maison", "device_id": "pe2",
@@ -205,7 +205,7 @@ def test_an_agent_turned_off_answers_nothing_at_the_speaker(env):
     vc._chains.clear()
     wake_host.press("household")
     status, out = _post(speaker_app(links), auth, {"text": "what is on tonight", "device_id": "pe1", "conversation_id": "c4"})
-    assert out["agent"] == "household" and "turned off at the speaker" in out["speech"] and links.asked == ["alex"]
+    assert out["agent"] == "household" and "permission to answer at the speaker" in out["speech"] and links.asked == ["alex"]
     # Turned back on: the household agent answers again, at the next turn (nothing restarted).
     lower(env, "household", answers="tell")
     vc._chains.clear()

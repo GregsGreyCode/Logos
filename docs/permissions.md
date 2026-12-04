@@ -289,8 +289,8 @@ the PUT applies calendar and mail, each restarting only when its config changed)
   does not take them away. The person's own screens (Settings › Speaker, Your voice, Quick commands) are
   untouched.
 - **What the person hears.** Calling a turned-off agent by name does nothing: the speaker does not wake.
-  Reached another way it says "I'm turned off at the speaker. Whoever manages Logos can turn me back on, in
-  Settings, under Permissions." (in French to someone who spoke French). An agent that tries to speak up is
+  Reached another way it says "I don't have permission to answer at the speaker. Whoever manages Logos can
+  allow it, in Settings, under Permissions." (in French to someone who spoke French). An agent that tries to speak up is
   told the same and to use the chat instead.
 - **Applying.** Nothing restarts, neither an agent nor a service. Answering: Logos writes the wake words
   again (`permissions.apply_speaker`) and the wake service reads the file again by itself, within a few

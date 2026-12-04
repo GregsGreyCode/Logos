@@ -77,8 +77,8 @@ DOWN = "I can't reach my agent right now. Try again in a minute."
 FAILED = "Sorry, something went wrong while I was working that out."
 #: An agent whose "Answers at the speaker" is at No access in Settings › Permissions, reached all the same (the
 #: speaker's own wake word, a held button, a follow-up): this, and nothing is asked of it.
-TURNED_OFF = {"en": "I'm turned off at the speaker. Whoever manages Logos can turn me back on, in Settings, under Permissions.",
-              "fr": "Je suis désactivé sur l'enceinte. La personne qui gère Logos peut me réactiver, dans Réglages, Permissions."}
+TURNED_OFF = {"en": "I don't have permission to answer at the speaker. Whoever manages Logos can allow it, in Settings, under Permissions.",
+              "fr": "Je n'ai pas la permission de répondre sur l'enceinte. La personne qui gère Logos peut l'autoriser, dans Réglages, Permissions."}
 #: The same, for someone who spoke French.
 FRENCH = {
     SLOW: "Ça me prend un moment. Je mettrai la réponse dans notre conversation.",
