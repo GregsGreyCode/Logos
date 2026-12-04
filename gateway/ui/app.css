@@ -3640,7 +3640,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 /* Whose list (4 Dec): a small round badge at the card's top left, after the handle: an initial, or a house */
 .list-owner { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
   font-size: 12px; font-weight: 700; line-height: 1; color: var(--ink); background: var(--chip, var(--raised, var(--surface))); border: 1.5px solid var(--line); }
-.list-owner.person { border-color: var(--owner, var(--accent)); background: color-mix(in srgb, var(--owner, var(--accent)) 22%, transparent); }
+.list-owner.person, .list-owner.household { border-color: var(--owner, var(--accent)); background: color-mix(in srgb, var(--owner, var(--accent)) 22%, transparent); }
 .list-owner .icon { width: 14px; height: 14px; }
 .lists-sec-head > .lists-whose { margin: 0; min-width: 0; }
 .list-home[aria-pressed="true"] { color: var(--accent); }

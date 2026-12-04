@@ -22,6 +22,14 @@ import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, none, rev
 import { getPref, setPref } from './prefs.js';
 import { forget } from './cache.js';
 
+// The badge's colour: as Calendar draws that calendar (calendar.js paletteFor): your pick, else the person's or Household's own.
+function ownerColour(key, username) {
+  const own = getPref('calendar_colours', {}) || {};
+  if (/^#[0-9a-f]{6}$/i.test(own[key] || '')) return own[key];
+  const cls = String(key === 'personal' ? username || '' : key).replace(/[^a-z0-9_-]/gi, '');
+  return cls ? `var(--agent-${cls}, var(--${cls}, var(--accent)))` : 'var(--accent)';
+}
+
 const PATH = '/api/v2/lists';
 const ORDER = 'lists_order';
 const OPEN = 'lists_open';                     // the lists open here (their keys); any other is folded
@@ -487,7 +495,8 @@ export async function listsView(root, rest, state) {
     const whose = !personal ? (them() === ALL ? 'Household: everyone sees it' : `Household: ${us()} see it`) : theirs ? `${theirs}’s list` : 'Yours: only you see it';
     const person = theirs || me.display_name || me.username || '';
     const badge = h('span', { class: `list-owner ${personal ? 'person' : 'household'}`, role: 'img', 'aria-label': whose, title: whose,
-      style: personal && !theirs && me.username ? `--owner: var(--agent-${String(me.username).replace(/[^a-z0-9_-]/gi, '')}, var(--accent))` : null },
+      // Its colour is that calendar's on your Calendar (4 Dec): the one you picked there, else the person's own, else Household's.
+      style: theirs ? null : `--owner: ${ownerColour(personal ? 'personal' : 'household', me.username)}` },
       personal ? (person.trim()[0] || '?').toUpperCase() : icon(ICONS.home));
     // The head never wraps: whose it is at the top left, the name (the fold button), how many are left, the pin, and
     // the handle outermost on the right, where a thumb holds a phone (4 Dec; one hook can put it on the left for a
