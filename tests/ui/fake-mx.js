@@ -8,9 +8,19 @@ class Ev {
   isDecryptionFailure() { return false; } getRoomId() { return this.room; } getSenderKey() { return 'own'; }
 }
 const NAMES = { [ME]: 'Greg', [BERE]: 'Béré', [HH]: 'Household agent', [GA]: 'Greg agent' };
+// Power levels (group Remove, 4 Dec): localStorage 'fake.pl' = {"<room id>": {"users": {...}, "kick": 50}} before the page
+// draws; by default the Household Group was made by the household agent (100) and you are a moderator there (50).
+// Members' powerLevel is worked out as the library does (users, else users_default).
+const PL = { '!group:test': { users: { '@household-agent:test': 100, '@greg:test': 50 }, users_default: 0, kick: 50 } };
+const CREATOR = { '!group:test': '@household-agent:test' };
+try { Object.assign(PL, JSON.parse(localStorage.getItem('fake.pl') || '{}')); } catch (e) {}
 function mkRoom(id, name, members, events, mine = 'join') {
-  const mems = members.map((u) => ({ userId: u, name: NAMES[u], membership: 'join', roomId: id }));
-  return { roomId: id, name, hasEncryptionStateEvent: () => true, getMyMembership: () => mine, getMember: (u) => mems.find((m) => m.userId === u) || null, getMembers: () => mems,
+  const pl = () => PL[id] || { users: { [members[0]]: 100 } };
+  const mems = members.map((u) => ({ userId: u, name: NAMES[u], membership: 'join', roomId: id,
+    get powerLevel() { const p = pl(); return Number((p.users || {})[u] ?? p.users_default ?? 0); } }));
+  const state = { getStateEvents: (type) => (type === 'm.room.power_levels' ? { getContent: () => pl() }
+    : type === 'm.room.create' ? { getSender: () => CREATOR[id] || members[0] } : null) };
+  return { roomId: id, name, currentState: state, hasEncryptionStateEvent: () => true, getMyMembership: () => mine, getMember: (u) => mems.find((m) => m.userId === u) || null, getMembers: () => mems,
     getJoinedMemberCount: () => mems.length, getLastActiveTimestamp: () => Date.now(), getLiveTimeline: () => ({ getEvents: () => events }),
     findEventById: (x) => events.find((e) => e.id === x), getEventReadUpTo: () => (id === D ? events[events.length - 1].id : null), getThreads: () => [], getTypingMembers: () => [], events };
 }
@@ -76,6 +86,9 @@ const client = {
   joinRoom: async (id) => { (window.__mx.joined ||= []).push(id); return {}; },
   leave: async (id) => { (window.__mx.left ||= []).push(id); return {}; },
   invite: async (id, u) => { (window.__mx.invited ||= []).push([id, u]); return {}; },
+  // Remove: the member leaves the room (as the server's kick does); window.__mx.kickFails: the server says no.
+  kick: async (id, u) => { if (window.__mx.kickFails) { const e = new Error('You do not have permission'); e.errcode = 'M_FORBIDDEN'; e.httpStatus = 403; throw e; }
+    (window.__mx.kicked ||= []).push([id, u]); const m = client.getRoom(id)?.getMember(u); if (m) m.membership = 'leave'; return {}; },
   mxcUrlToHttp: (mxc) => (window.__mx.blobs || {})[mxc] || null,
   getAccessToken: () => 'tok',
   fetchRoomEvent: async (roomId, id) => { const f = window.__mx.far[id]; if (!f) throw new Error('M_NOT_FOUND'); f.asked += 1;

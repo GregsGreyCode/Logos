@@ -151,6 +151,7 @@ def test_me_and_agents_are_per_user(run):
     assert [(a["name"], a["running"], a["shared"]) for a in body["agents"]] == [
         ("greg", True, False), ("household", False, True)]
     assert [a["name"] for a in run("u-bere", "/api/v2/agents")[1]["agents"]] == ["household"]
+    assert all(a["home_room"] is None for a in body["agents"])          # no chat here: no home room to keep
 
 
 def test_me_names_who_manages_logos(run):

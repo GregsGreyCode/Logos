@@ -1787,6 +1787,11 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .group-actions > .group-invite { align-self: stretch; }
 .group-actions > p:empty { display: none; }
 .group-leave { margin-top: 12px !important; }
+/* A member, and Remove when you may (4 Dec). */
+.group-member { align-items: center; }
+.group-member-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; flex: 1; min-width: 0; }
+.convs .group-member .group-remove { margin: 0 0 0 auto; flex: none; min-height: 36px; padding: 0 14px; display: inline-flex;
+  align-items: center; justify-content: center; text-align: center; background: none; border: 1px solid var(--line); border-radius: 999px; }
 .group-invite { display: flex; flex-direction: column; }
 .group-invite[hidden] { display: none; }
 .group-invite-pick { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }

@@ -8,7 +8,7 @@
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (21 Nov).
 // On a phone the conversations are chips above the chat (K2 chosen).
 import { chatDrafts } from './mail-outbox.js';
-import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends } from './util.js';
+import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask } from './util.js';
 import * as mx from './mx.js';
 import { clearRoom, viewingRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
@@ -73,6 +73,29 @@ export function groupsOf(c, agents) {
   }
   return out.sort((a, b) => b.room.getLastActiveTimestamp() - a.room.getLastActiveTimestamp());
 }
+// Removing someone from a group (4 Dec): Matrix lets you only with the room's "kick" power, and only someone below
+// you. The library works out each member's level (room creators included); the room's own rules say what kick takes.
+export function powerOf(room, userId) {
+  const mb = room?.getMember?.(userId);
+  if (mb && typeof mb.powerLevel === 'number') return mb.powerLevel;
+  const pl = room?.currentState?.getStateEvents?.('m.room.power_levels', '')?.getContent?.() || {};
+  return Number((pl.users || {})[userId] ?? pl.users_default ?? 0);
+}
+export function mayRemove(room, me, userId) {
+  if (!room || !userId || userId === me) return false;
+  const pl = room.currentState?.getStateEvents?.('m.room.power_levels', '')?.getContent?.() || {};
+  const mine = powerOf(room, me);
+  return mine >= Number(pl.kick ?? 50) && powerOf(room, userId) < mine;
+}
+// An agent this room is set up for (its home room, or it made the room, as the household agent made the household's
+// group): its reminders and the household's messages go there, so it is taken out only with a clear yes.
+export function roomNeeds(room, agents, userId) {
+  const a = agents.find((x) => x.matrix_id === userId);
+  if (!a) return null;
+  const creator = room?.currentState?.getStateEvents?.('m.room.create', '')?.getSender?.();
+  return a.home_room === room?.roomId || creator === userId ? a : null;
+}
+
 // The Agents screen's list (22 Nov): each agent's own chat and each group, newest first, with its
 // last message and how many of the others' messages you have not read.
 export function conversationsOf(c, agents) {
@@ -1281,16 +1304,46 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   if (group) {
     // The group's panel (≡): who is in it, invite someone (a person of the household or an agent), leave the group.
     const memberBox = h('div', { class: 'convs' });
+    const groupNote = h('p', { class: 'when', role: 'status' });
+    // Remove (4 Dec): only for someone you have the power to remove (mayRemove), after a yes; an agent the room is set up
+    // for (roomNeeds) needs the box ticked as well, and otherwise stays.
+    const removeOne = async (mb, btn) => {
+      const needed = roomNeeds(room, allAgents, mb.userId);
+      const invited = mb.membership === 'invite';
+      const answer = await ask(needed ? {
+        title: `Remove ${mb.name} from this group?`, danger: true, yes: 'Remove',
+        text: `This group is where ${mb.name} lives: its reminders, briefings and answers for everyone here come to it. `
+          + 'Taken out, it stops seeing and answering here until someone invites it again.',
+        check: `Yes, take ${mb.name} out of this group`,
+      } : {
+        title: invited ? `Cancel ${mb.name}'s invitation?` : `Remove ${mb.name} from this group?`, danger: true, yes: invited ? 'Cancel invitation' : 'Remove',
+        text: invited ? 'They will not be able to join unless they are invited again.'
+          : 'They stop seeing new messages here. They can come back only if someone invites them again.',
+      });
+      if (!answer || (needed && !answer.checked)) {
+        if (needed && answer) groupNote.textContent = `${mb.name} stays: tick the box to take it out.`;
+        return;
+      }
+      btn.disabled = true;
+      try { await c.kick(room.roomId, mb.userId); groupNote.textContent = invited ? `${mb.name}'s invitation is cancelled.` : `${mb.name} is removed from this group.`; setTimeout(drawMembers, 800); }
+      catch (err) {
+        groupNote.textContent = /M_FORBIDDEN|403/.test(`${err.errcode} ${err.httpStatus} ${err.message}`)
+          ? `${mb.name} could not be removed: you no longer have the power to remove people here.` : `${mb.name} could not be removed: ${err.message}`;
+        btn.disabled = false;
+      }
+    };
     const drawMembers = () => memberBox.replaceChildren(...room.getMembers().filter((mb) => ['join', 'invite'].includes(mb.membership))
-      .map((mb) => h('p', { class: 'conv-link' },
-        h('span', { class: 'conv-title' }, mb.userId === me ? `${mb.name} (you)` : mb.name),
-        h('span', { class: 'when' }, agentIds.has(mb.userId) ? 'agent · answers when @mentioned or replied to' : mb.membership === 'invite' ? 'invited' : ''))));
+      .map((mb) => h('div', { class: 'conv-link group-member' },
+        h('span', { class: 'group-member-who' },
+          h('span', { class: 'conv-title' }, mb.userId === me ? `${mb.name} (you)` : mb.name),
+          h('span', { class: 'when' }, agentIds.has(mb.userId) ? 'agent · answers when @mentioned or replied to' : mb.membership === 'invite' ? 'invited' : '')),
+        mayRemove(room, me, mb.userId) ? h('button', { type: 'button', class: 'btn quiet small danger-text group-remove',
+          'aria-label': `Remove ${mb.name}`, onclick: (e) => removeOne(mb, e.currentTarget) }, 'Remove') : null)));
     drawMembers();
     // Who reads what (household admin, 4 Dec): an agent here sees only what asks it; the rest is for the people.
     const askNote = h('p', { class: 'when group-ask-note' }, 'An agent answers only a message that asks it: type @ and pick it (or turn on its "@" chip above the box), '
       + 'or reply to one of its messages. It does not see the others.');
     const inviteBox = h('div', { class: 'group-invite', hidden: true });
-    const groupNote = h('p', { class: 'when', role: 'status' });
     const inviteBtn = h('button', { type: 'button', class: 'btn quiet small', 'aria-expanded': 'false', onclick: async () => {
       if (!inviteBox.hidden) { inviteBox.hidden = true; inviteBtn.setAttribute('aria-expanded', 'false'); return; }
       inviteBox.hidden = false; inviteBtn.setAttribute('aria-expanded', 'true');

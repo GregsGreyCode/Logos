@@ -85,6 +85,15 @@ already exist.
   someone allowed to use it invites it (hermes `_on_invite`). A private agent therefore joins only
   when its owner adds it, and in a group it still answers only its owner. People see the invitation
   at the top of their Conversations, with Join and Decline.
+- **Remove someone** (4 Dec): the group's panel (≡) has **Remove** beside each member you have the Matrix power to
+  remove: your power level is at least the room's `kick` level (50 unless the room says otherwise) and above theirs
+  (`mayRemove` in `chat-mx.js`; the library's own member levels, room creators included). It asks first; an invited
+  person's invitation is cancelled the same way. An agent the room is set up for (its `matrix.home_room`, now in
+  `/api/v2/agents`, or the agent that made the room, as the household agent made the household's group) is taken out
+  only with "Yes, take … out of this group" ticked as well; otherwise it stays and the panel says so. Limits: whoever
+  made a group has power 100 and everyone else 0 (`private_chat` preset), so in the household's group, made by its
+  household agent, nobody but that agent can remove anyone; there is no Logos button to change power levels. The server
+  checks the power again; a refusal is said plainly.
 
 ## The house speaker in the chat (V1.3, 27 Nov 2026)
 

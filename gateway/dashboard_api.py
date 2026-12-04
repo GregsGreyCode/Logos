@@ -636,6 +636,10 @@ async def handle_agents(request: web.Request) -> web.Response:
             # M2: the agent's own Matrix account (@<name>-agent:server), for finding its room
             "matrix_id": (await asyncio.to_thread(matrix_id_of, request, f"{name}-agent"))
             if (definition.get("matrix") or {}).get("enabled") else None,
+            # Its home room (the household's group, or its person's chat), where its reminders and briefings go: the
+            # chat's group panel will not remove it from there without a clear yes (4 Dec).
+            "home_room": str((definition.get("matrix") or {}).get("home_room") or "") or None
+            if (definition.get("matrix") or {}).get("enabled") else None,
         })
     # Agents this person cannot use are shown by name and up/down only.
     others = []
