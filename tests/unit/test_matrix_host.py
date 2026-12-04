@@ -116,6 +116,12 @@ def test_a_written_recovery_key_is_handed_back_on_start(monkeypatch):
     art.AgentRuntime._matrix_env(RT({}), {"name": "dev", "matrix": {"enabled": True, "require_mention": False}},
                                  cur, "logos-home-dev")
     assert cur["MATRIX_REQUIRE_MENTION"] == "false"
+    art.AgentRuntime._matrix_env(RT({}), {"name": "household", "display_name": "Household agent", "speaker_name": "Home",
+                                          "matrix": {"enabled": True, "display_name": "Home \U0001F916"}},
+                                 cur, "logos-home-household")
+    assert cur["LOGOS_MENTION_NAMES"] == "Household agent,Home"    # "@Home" typed by hand asks it (logos-reply-mention)
+    art.AgentRuntime._matrix_env(RT({}), {"name": "dev"}, cur, "logos-home-dev")
+    assert "LOGOS_MENTION_NAMES" not in cur
 
 
 def test_the_client_url_can_differ_from_the_server_name():

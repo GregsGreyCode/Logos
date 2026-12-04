@@ -1,0 +1,9 @@
+name: logos-reply-mention
+label: Logos replies count as asking
+kind: standalone
+version: 1.0.0
+description: >
+  In a room where the agent answers only when @mentioned (matrix.require_mention), a reply to one of
+  the agent's own messages counts as asking it too, from Element X and from the Logos web chat alike.
+author: Logos
+provides_hooks: []

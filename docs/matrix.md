@@ -54,7 +54,13 @@ The household agent talks to both people in one shared room.
 1. Someone creates a group, for example "Household", in the Logos chat (Conversations › + New group).
 2. They add the other people and the household agent. The agent joins by itself.
 
-In the room it answers only when @mentioned (`require_mention: true`). Once it replies in a thread, follow-ups in that thread need no mention. A one-to-one chat with the agent always gets an answer.
+In the room it answers only when asked (`require_mention: true`, the household admin's choice of 4 Dec; until then it answered every message):
+
+- an @mention: in the Logos chat, type @ and pick the agent (or tap its "@" chip above the box); in any Matrix app, a mention pill;
+- "@" and its name typed in full, for example "@Home": what Logos calls it, its wake name on the house speaker, or its Matrix display name (`LOGOS_MENTION_NAMES` and the `logos-reply-mention` plugin);
+- a reply to one of its own messages (the `logos-reply-mention` plugin: hermes on its own counts a reply only when the app adds the agent to `m.mentions`).
+
+Every other message is for the people: hermes drops it before the agent, so the agent does not see it. Once it replies in a thread, follow-ups in that thread need no mention. A one-to-one chat with the agent (two members) always gets an answer, and so does the house speaker; what it says at the speaker is still posted into the room by the agent itself, which never wakes it.
 
 It answers only people in its `allowed_users`, and any room they invite it to works.
 

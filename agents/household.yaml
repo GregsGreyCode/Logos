@@ -49,7 +49,8 @@ matrix:                           # the household's own Matrix server (docs/matr
   e2ee: required
   verified_only: true            # answer only devices the person verified (M5, docs/matrix-chat.md)
   allowed_users: []               # set in agents/household.local.yaml (untracked): both people, @name:example.org
-  require_mention: false          # in the household room it answers every message (voice notes too)
+  require_mention: true           # in the household room it answers only when @mentioned or replied to
+                                  # (household admin, 4 Dec); a one-to-one chat and the house speaker always answer
   display_name: "Household \U0001F916"   # its name in Element (others default to "<display_name> 🤖")
 
 consolidation:                  # nightly brain tidy-up (hermes cron job `consolidate`)

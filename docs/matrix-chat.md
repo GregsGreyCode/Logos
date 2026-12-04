@@ -65,11 +65,21 @@ already exist.
   - Each run of someone else's messages starts with their name.
   - Threads show inline, and a scheduled post's thread start is a small label.
   - There are no conversation chips, and no archive of old web chats.
-- **Asking an agent:** agents in a group answer only when @mentioned (`MATRIX_REQUIRE_MENTION`).
-  Above the message box is one "@ <agent>" chip per agent in the room. With a chip on, the message
-  starts with the agent's name and carries `m.mentions` (which hermes goes by) and a mention pill.
-  With none on, only the people read it. The choice is remembered per group in this browser. "…is
-  thinking" shows only after a message that asks an agent.
+- **Asking an agent:** agents in a group answer only when asked (`MATRIX_REQUIRE_MENTION`; the
+  household agent too since 4 Dec). Three ways, each putting the agent in `m.mentions` (which hermes
+  goes by) with a mention pill:
+  - type @ in the box: a list of the agents in the room opens above it (arrow keys, Enter or Tab to
+    pick, Escape to close); the pick puts "@Name " in the box, where it stays as typed. "@Name" typed in
+    full works the same;
+  - the "@ <agent>" chip above the box: with it on, the message starts with the agent's name. The
+    choice is remembered per group in this browser;
+  - Reply on one of the agent's messages: the reply asks that agent. The agent's side checks this too
+    (`logos-reply-mention` plugin), for apps that do not add it to `m.mentions`.
+  With none of these, only the people read it: the agent never sees it. The group's panel (≡) says so
+  under its members. "…is thinking" shows only after a message that asks an agent.
+- **An agent's chat that is a shared room:** with no two-person room with an agent, its chat opens the
+  busiest room you share with it; there every message carries the agent in `m.mentions`, so it still
+  answers.
 - **New group** (F36 part 2): "+ New group" in Conversations asks for a name, people and agents (at
   least one agent). It creates an encrypted room and invites them. An agent joins by itself when
   someone allowed to use it invites it (hermes `_on_invite`). A private agent therefore joins only

@@ -261,7 +261,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     files = []; drawPending();
     note.textContent = list.length === 1 ? `Sending ${list[0].name}…` : `Sending ${list.length} files…`;
     try {
-      const extra = group ? (() => { const g = groupMessage(text || ''); return { 'm.mentions': g['m.mentions'] || {} }; })() : {};
+      const extra = group ? (() => { const g = groupMessage(text || ''); return { 'm.mentions': g['m.mentions'] || {} }; })() : askThis();
       const contents = await Promise.all(list.map((f) => prepareFile(c, room.roomId, f)));
       const where = threadId && !isNew ? threadId : null;
       for (const content of contents) await sendPrepared(c, room.roomId, content, { threadId: where, extra });
@@ -286,6 +286,53 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   };
   const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); submit(); } },
     h('label', { for: inputId, class: 'sr' }, 'Message'), attach, picker, input, voice.mic, send, voice.bar);
+  // @ in a group (household admin, 4 Dec: the household chats only here now): typing @ offers the agents in the
+  // room; picking one puts "@Name " in the box, and the message then asks that agent (groupMessage: m.mentions and a
+  // pill, as its chip does). Arrow keys move, Enter or Tab pick, Escape closes. Typing "@Name" in full works too.
+  const mentionList = h('div', { class: 'mx-mention-list', role: 'listbox', 'aria-label': 'Agents to ask', hidden: true });
+  let mentionAt = -1, mentionPick = 0, mentionChoices = [];
+  const mentionQuery = () => {
+    const upto = input.value.slice(0, input.selectionStart ?? input.value.length);
+    const m = /(^|\s)@([^\s@]{0,30})$/.exec(upto);
+    return m ? { at: upto.length - m[2].length - 1, q: m[2].toLowerCase() } : null;
+  };
+  function closeMentions() { mentionList.hidden = true; mentionChoices = []; input.removeAttribute('aria-activedescendant'); }
+  function drawMentions() {
+    const mq = group && room ? mentionQuery() : null;
+    mentionChoices = mq ? inRoom().filter((a) => a.display_name.toLowerCase().startsWith(mq.q)
+      || a.display_name.toLowerCase().split(/\s+/).some((w) => w.startsWith(mq.q))) : [];
+    if (!mentionChoices.length) { closeMentions(); return; }
+    mentionAt = mq.at; mentionPick = Math.min(mentionPick, mentionChoices.length - 1);
+    mentionList.replaceChildren(...mentionChoices.map((a, i) => h('button', { type: 'button', role: 'option', id: `${inputId}-at-${i}`,
+      class: `mx-mention${i === mentionPick ? ' on' : ''}`, 'aria-selected': String(i === mentionPick), tabindex: '-1',
+      onmousedown: (e) => e.preventDefault(), onclick: () => pickMention(a) }, `@${a.display_name}`)));
+    input.setAttribute('aria-activedescendant', `${inputId}-at-${mentionPick}`);
+    mentionList.hidden = false;
+  }
+  function pickMention(a) {
+    const caret = input.selectionStart ?? input.value.length;
+    const put = `@${a.display_name} `;
+    input.value = input.value.slice(0, mentionAt) + put + input.value.slice(caret);
+    const at = mentionAt + put.length;
+    input.setSelectionRange(at, at);
+    closeMentions(); input.focus(); grow(); syncSend(); draft?.save?.();
+  }
+  input.addEventListener('keydown', (e) => {
+    if (mentionList.hidden || !mentionChoices.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      mentionPick = (mentionPick + (e.key === 'ArrowDown' ? 1 : mentionChoices.length - 1)) % mentionChoices.length; drawMentions();
+    } else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+      e.preventDefault(); e.stopImmediatePropagation(); pickMention(mentionChoices[mentionPick]);
+    } else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeMentions(); }
+  });
+  if (group) {
+    form.classList.add('has-mention');
+    form.append(mentionList);
+    input.addEventListener('input', () => { mentionPick = 0; drawMentions(); });
+    input.addEventListener('click', drawMentions);
+    input.addEventListener('blur', () => setTimeout(closeMentions, 150));
+  }
   input.addEventListener('keydown', (e) => { messageKey(e, submit); });
   if (!enterSends()) input.setAttribute('enterkeyhint', 'enter');      // the phone keyboard shows a return key, not Send
   // Send, Stop or resting, from what is in the box and whether the agent is working (thinkingRow shows it).
@@ -1108,14 +1155,27 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
 
   // A group message for the agents picked above: their names first (as Element writes a mention) and
   // m.mentions, which is what hermes goes by. With none picked, only the people read it.
+  // "@Name" typed (or picked from the @ list) asks that agent too: it stays where it was typed, as a pill.
   function groupMessage(text) {
-    const to = inRoom().filter((a) => asking.has(a.matrix_id));
+    const esc = (n) => n.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+    const atName = (a) => new RegExp(`(^|[^\\p{L}\\p{N}_@])@${esc(a.display_name)}(?![\\p{L}\\p{N}_])`, 'iu');
+    const typed = inRoom().filter((a) => a.display_name && atName(a).test(text));
+    const chips = inRoom().filter((a) => asking.has(a.matrix_id) && !typed.includes(a));
+    const to = [...chips, ...typed];
     if (!to.length) return { msgtype: 'm.text', body: text, 'm.mentions': {} };
-    const names = to.map((a) => a.display_name).join(', ');
-    const pills = to.map((a) => `<a href="https://matrix.to/#/${escapeHtml(a.matrix_id)}">${escapeHtml(a.display_name)}</a>`).join(', ');
-    return { msgtype: 'm.text', body: `${names}: ${text}`, format: 'org.matrix.custom.html',
-      formatted_body: `${pills}: ${escapeHtml(text).replace(/\n/g, '<br>')}`, 'm.mentions': { user_ids: to.map((a) => a.matrix_id) } };
+    const pill = (a) => `<a href="https://matrix.to/#/${escapeHtml(a.matrix_id)}">${escapeHtml(a.display_name)}</a>`;
+    let html = escapeHtml(text);
+    for (const a of typed) html = html.replace(new RegExp(`(^|[^\\p{L}\\p{N}_@])@${esc(escapeHtml(a.display_name))}(?![\\p{L}\\p{N}_])`, 'giu'), (m0, pre) => `${pre}${pill(a)}`);
+    html = html.replace(/\n/g, '<br>');
+    const lead = chips.length ? { body: `${chips.map((a) => a.display_name).join(', ')}: `, html: `${chips.map(pill).join(', ')}: ` } : { body: '', html: '' };
+    return { msgtype: 'm.text', body: `${lead.body}${text}`, format: 'org.matrix.custom.html',
+      formatted_body: `${lead.html}${html}`, 'm.mentions': { user_ids: to.map((a) => a.matrix_id) } };
   }
+
+  // An agent's own chat that is really a shared room (no two-person chat with it, so pickRoom took a room you share
+  // with it and others): the message asks the agent, which in a room answers only when @mentioned (4 Dec).
+  const askThis = () => (!group && room && agent.matrix_id && room.getJoinedMemberCount() > 2
+    ? { 'm.mentions': { user_ids: [agent.matrix_id] } } : {});
 
   async function sendText(text, spoken) {
     text = String(text || '').trim();
@@ -1142,19 +1202,24 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       if (isNew) {
         // The title as a notice (agents ignore notices), then the first message inside its thread.
         const r = await c.sendMessage(room.roomId, { msgtype: 'm.notice', body: TITLE_MARK + text.split('\n')[0].slice(0, 80) });
-        await c.sendMessage(room.roomId, r.event_id, { msgtype: 'm.text', body: text });
+        await c.sendMessage(room.roomId, r.event_id, { msgtype: 'm.text', body: text, ...askThis() });
         go(`${main}/thread/${encodeURIComponent(r.event_id)}`);
         return;
       }
       let sent = null;
-      if (threadId) sent = await c.sendMessage(room.roomId, threadId, { msgtype: 'm.text', body: text, ...extra });
+      if (threadId) sent = await c.sendMessage(room.roomId, threadId, { msgtype: 'm.text', body: text, ...askThis(), ...extra });
       else if (group) {
         // The quote goes before the names in a group, so the agents' "@Name:" prefix stays first after it.
         const g = groupMessage(quoting ? stripReplyFallback(text) : text);
         if (quoting) g.body = `${fallback(quoting)}\n\n${g.body}`;
+        // A reply to an agent's message asks that agent (as Element does: the replied-to sender in m.mentions).
+        if (quoting && agentIds.has(quoting.sender)) {
+          const ids = g['m.mentions'].user_ids || [];
+          if (!ids.includes(quoting.sender)) g['m.mentions'] = { ...g['m.mentions'], user_ids: [...ids, quoting.sender] };
+        }
         sent = await c.sendMessage(room.roomId, { ...g, ...extra });
       }
-      else sent = await c.sendMessage(room.roomId, { msgtype: 'm.text', body: text, ...extra });
+      else sent = await c.sendMessage(room.roomId, { msgtype: 'm.text', body: text, ...askThis(), ...extra });
       if (sent && sent.event_id) keepSent(room.findEventById?.(sent.event_id));
       tellMentions(sent && sent.event_id, text, quoting);
     } catch (e) {
@@ -1216,8 +1281,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const drawMembers = () => memberBox.replaceChildren(...room.getMembers().filter((mb) => ['join', 'invite'].includes(mb.membership))
       .map((mb) => h('p', { class: 'conv-link' },
         h('span', { class: 'conv-title' }, mb.userId === me ? `${mb.name} (you)` : mb.name),
-        h('span', { class: 'when' }, agentIds.has(mb.userId) ? 'agent · answers when asked' : mb.membership === 'invite' ? 'invited' : ''))));
+        h('span', { class: 'when' }, agentIds.has(mb.userId) ? 'agent · answers when @mentioned or replied to' : mb.membership === 'invite' ? 'invited' : ''))));
     drawMembers();
+    // Who reads what (household admin, 4 Dec): an agent here sees only what asks it; the rest is for the people.
+    const askNote = h('p', { class: 'when group-ask-note' }, 'An agent answers only a message that asks it: type @ and pick it (or turn on its "@" chip above the box), '
+      + 'or reply to one of its messages. It does not see the others.');
     const inviteBox = h('div', { class: 'group-invite', hidden: true });
     const groupNote = h('p', { class: 'when', role: 'status' });
     const inviteBtn = h('button', { type: 'button', class: 'btn quiet small', 'aria-expanded': 'false', onclick: async () => {
@@ -1244,7 +1312,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       try { await c.leave(room.roomId); go('#/chat'); }
       catch (err) { groupNote.textContent = `Could not leave: ${err.message}`; leaveBtn.disabled = false; }
     } }, 'Leave group');
-    sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox,
+    sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox, askNote,
       h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote,
         h('button', { type: 'button', class: 'btn quiet small group-mute', 'aria-haspopup': 'menu',
           onclick: (e) => openMuteMenu(e.currentTarget, room.roomId) }, icon(ICONS.bell), ' Notifications for this group…'),

@@ -60,7 +60,8 @@ MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
-                 "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard")
+                 "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
+                 "logos-reply-mention")
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar", "plan-kinds",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
@@ -258,6 +259,18 @@ def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_ag
                  "reply with exactly [SILENT]. A reminder or a shared change from them still goes to the group as "
                  "above, and is not answered here (an answer to it would be refused).\n")
     return text
+
+
+def mention_names(agent: Mapping[str, Any]) -> list:
+    """The names that, typed after an @, ask this agent in a group: what Logos calls it, its wake name
+    on the house speaker, and its Matrix name without the robot (logos-reply-mention plugin)."""
+    mx = agent.get("matrix") or {}
+    out: list = []
+    for raw in (agent.get("display_name"), agent.get("speaker_name"), mx.get("display_name")):
+        name = " ".join(re.sub(r"[^\w\s'.-]", " ", str(raw or "")).split()).replace(",", " ").strip()
+        if len(name) > 1 and name.lower() not in (n.lower() for n in out):
+            out.append(name)
+    return out
 
 
 class AgentRuntimeError(Exception):
@@ -990,7 +1003,7 @@ class AgentRuntime:
     MATRIX_EXPORTED = ("MATRIX_HOMESERVER", "MATRIX_ACCESS_TOKEN", "MATRIX_USER_ID", "MATRIX_DEVICE_ID",
                        "MATRIX_ALLOWED_USERS", "MATRIX_E2EE_MODE", "MATRIX_HOME_ROOM",
                        "MATRIX_RECOVERY_KEY_OUTPUT_FILE", "MATRIX_RECOVERY_KEY", "MATRIX_REQUIRE_MENTION",
-                       "MATRIX_SESSION_SCOPE")
+                       "MATRIX_SESSION_SCOPE", "LOGOS_MENTION_NAMES")
     MATRIX_RECOVERY_FILE = "matrix-recovery-key"      # in the home volume (/opt/data)
 
     def _matrix_env(self, agent: Mapping[str, Any], cur: dict, home: str = "") -> None:
@@ -1018,6 +1031,9 @@ class AgentRuntime:
         cur["MATRIX_E2EE_MODE"] = str(mx.get("e2ee", "required"))
         # In a room with more than two people, answer only when @mentioned (DMs always answer).
         cur["MATRIX_REQUIRE_MENTION"] = "true" if mx.get("require_mention", True) else "false"
+        # A reply to the agent's own message, or its name typed as "@Home" without picking it from the list,
+        # counts as an @mention too (logos-reply-mention plugin; the Matrix display name is read live there).
+        cur["LOGOS_MENTION_NAMES"] = ",".join(mention_names(agent))
         # One conversation per room. hermes otherwise starts a thread, and a fresh session, for every
         # top-level message in a group room, so the household agent forgot the message before
         # ("Try again" -> "I don't have the context"). DMs are one session already.

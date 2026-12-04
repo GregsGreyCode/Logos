@@ -1824,6 +1824,15 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .mx-ask-chip { cursor: pointer; user-select: none; font: inherit; font-size: var(--t-sm); min-height: 34px; padding: 0 14px;
   border: 1px dashed var(--line); border-radius: 999px; background: transparent; color: var(--muted); }
 .mx-ask-chip.on { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); font-weight: 600; }
+/* @ in a group's message box: the agents to ask, above the box (chat-mx.js, 4 Dec) */
+.composer.has-mention { position: relative; }
+.mx-mention-list { position: absolute; left: 16px; bottom: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column;
+  min-width: 220px; max-width: calc(100% - 32px); padding: 4px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.mx-mention-list[hidden] { display: none; }
+.mx-mention { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit;
+  text-align: left; cursor: pointer; }
+.mx-mention.on, .mx-mention:hover { background: var(--accent); color: var(--accent-ink); }
 /* A long post (the daily changes) folds after about twelve lines, with Show all under it (22 Nov). */
 .msg.folded { max-height: 18em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 75%, transparent); mask-image: linear-gradient(to bottom, #000 75%, transparent); }
 .mx-fold { align-self: flex-start; margin: 2px 0 0 4px; font-size: var(--t-sm); }
