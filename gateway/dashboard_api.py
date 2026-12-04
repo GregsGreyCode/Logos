@@ -2068,10 +2068,10 @@ async def _advisor_admin(request: web.Request, user: Mapping[str, Any], person: 
 
 async def _advisor_budget_ok(request: web.Request, user: Mapping[str, Any], person: str) -> bool:
     """Whether this person may change ``person``'s budget (4 Dec): whoever manages Logos, anyone's; a household admin,
-    the people of their own household but not their own (that goes to whoever manages Logos, as a member's does)."""
+    the people of their own household, their own budget included (decided 4 Dec)."""
     if rbac.is_logos_admin(user):
         return True
-    return person != user.get("username") and await _advisor_admin(request, user, person)
+    return await _advisor_admin(request, user, person)
 
 
 def advisor_figures(body: Mapping[str, Any]) -> Dict[str, Any]:
@@ -2139,7 +2139,7 @@ async def handle_advisor_decide(request: web.Request) -> web.Response:
 async def handle_advisor_budget(request: web.Request) -> web.Response:
     """POST /api/v2/advisor-budget/ask {reason}: the signed-in person asks the admin for more.
     POST /api/v2/advisor-budget/{person}/{raise|reset|no} {dollars}: whoever manages budgets answers (4 Dec):
-    whoever manages Logos for anyone, a household admin for the people of their own household (not themselves). The
+    whoever manages Logos for anyone, a household admin for the people of their own household (themselves too). The
     advisor takes the change from the dashboard with who made it and what was checked (advisor_service.change_budget)."""
     user = _user(request)
     try:

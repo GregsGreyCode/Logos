@@ -53,8 +53,7 @@ Every change is in the budget log, with who made it.
 The default goes back to $20 on the 1st.
 
 **Who may change a budget (4 Dec).** On the dashboard: whoever manages Logos, for anyone (their own too); a household
-admin, for the people of their own household, but not their own budget (that goes to whoever manages Logos, as a
-member's ask does). The dashboard checks this (`advisor_budgets` for the person's household, `dashboard_api.py`
+admin, for the people of their own household, their own budget included. The dashboard checks this (`advisor_budgets` for the person's household, `dashboard_api.py`
 `_advisor_budget_ok`) and passes the change to the advisor with who made it and what was checked (`checked`:
 `logos` or `household`); only the dashboard holds the advisor's dashboard token, so that is the one door. The
 advisor's log line says "by sam (their household admin)". The screen lists only the budgets the signed-in person may

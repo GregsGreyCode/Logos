@@ -284,6 +284,8 @@ def test_a_budget_change_the_dashboard_checked_is_taken_with_who_made_it(svc):
     assert out["budget"]["limit_usd"] == 25.0
     assert [r["decided_by"] for r in svc.budget_log("bere") if r["status"] == "change"] == ["ann"]
     assert svc.change_budget("greg", "bere", "reset", checked="logos")["change"].startswith("reset")
+    # A household admin's own budget (decided 4 Dec): the dashboard checked it, so the advisor takes it.
+    assert svc.change_budget("bere", "bere", "raise", 2, checked="household")["budget"]["limit_usd"] > 20.0
 
 
 def test_the_dashboard_asks_for_everyones_figures(svc):

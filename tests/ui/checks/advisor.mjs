@@ -27,8 +27,12 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const posts = await page.evaluate((b) => fetch(`${b}/__advisor_posts`).then((r) => r.json()), base);
   ok(JSON.stringify(posts) === JSON.stringify([['/api/v2/advisor-budget/bere/raise', { dollars: 25 }], ['/api/v2/advisor-budget/bere/raise', { dollars: 40 }]]),
     `${n}: $25 and $40 went to the budget call (${JSON.stringify(posts)})`);
-  const btn = await holiday.locator('.raise-pick button').first().boundingBox();
-  ok(btn && btn.x + btn.width <= w, `${n}: the raise buttons fit the screen`);
+  // Each change repaints the screen 1.2 s later (advisor.js budgetBox): measured mid-repaint, the button was detached
+  // and boundingBox gave null (4 Dec, a busy machine). Measure once the repaints are done, and again if one lands.
+  await page.waitForTimeout(1500);
+  let btn = null;
+  for (let i = 0; i < 5 && !btn; i++) { btn = await holiday.locator('.raise-pick button').first().boundingBox(); if (!btn) await page.waitForTimeout(200); }
+  ok(btn && btn.x + btn.width <= w, `${n}: the raise buttons fit the screen (${btn ? Math.round(btn.x + btn.width) : 'not found'} of ${w}px)`);
   await page.screenshot({ path: `${process.argv[2] || 'out'}/advisor-raise-${n}.png` });
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await page.close();
