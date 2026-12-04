@@ -50,7 +50,7 @@ for (const mob of [true, false]) {
     ok(JSON.stringify(heads) === JSON.stringify([['household', 'Béré'], ['agents', "Béré's agent"], ['home', 'Household agent'], ['hh_admin', 'Béré'], ['logos', 'You']]),
       `${size}: the columns by name (${heads.map((x) => x[1]).join(' | ')})`);
     const cell = (r, c) => text(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"] .wsw-short`);
-    ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'busy times only' && await cell('calendar', 'agents') === "read in full (Béré's agent)",
+    ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'busy times only' && await cell('calendar', 'agents') === 'read in full',
       `${size}: your own calendar: your household see and change it, Home busy times only, their agents read it in full`);
     ok(await cell('email', 'hh_admin') === 'mailbox count only' && await cell('chats', 'logos') === '✗' && await cell('chats', 'agents') === '✗',
       `${size}: short answers: a few words or ✗`);
@@ -110,7 +110,7 @@ for (const mob of [true, false]) {
     ok(await what('calendar') === 'see and change' && await what('email') === '✗', `${size}: your things and what they see`);
     ok(await page.locator('.wsw-list .wsw-unknown').count() === 0, `${size}: no "—" left`);
     await pick('Agents');
-    ok(await what('calendar') === "read in full (Béré's agent)" && await page.locator('.wsw-list .wsw-item[data-row="calendar"] .wsw-live').count() === 1
+    ok(await what('calendar') === 'read in full' && await page.locator('.wsw-list .wsw-item[data-row="calendar"] .wsw-live').count() === 1
       && await page.locator('.wsw-list .wsw-item[data-row="recordings"] .wsw-live').count() === 0, `${size}: Agents picked: the settings mark on config answers only`);
     await page.screenshot({ path: `${OUT}/who-live-phone-agents.png` });
     const agItem = page.locator('.wsw-list .wsw-item[data-row="calendar"]');

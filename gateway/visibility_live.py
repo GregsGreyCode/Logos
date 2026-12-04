@@ -179,7 +179,7 @@ def _agents_summary(s: Setup, results: Dict[str, str], words: Mapping[str, str],
         groups.setdefault(results[n], []).append(n)
     if len(groups) == 1:
         lv = next(iter(groups))
-        short = words[lv] if len(agents) > 1 else f"{words[lv]} ({s.label(agents[0])})"
+        short = words[lv]  # one agent: the column header already names it; 2+ agents getting the same: one word
     else:
         short = " · ".join(f"{words[lv]} ({_names([s.label(n) for n in ns])})" for lv, ns in groups.items())
     full = " ".join(f"{s.label(n)}: {sentences[results[n]]}" + (" Lowered in Settings › Permissions." if lowered.get(n) else "")

@@ -123,7 +123,7 @@ def test_an_admin_gets_their_own_facts_too_never_anyone_elses(api):
             else:
                 assert c == {"short": r["cells"][col]["short"], "full": r["cells"][col]["full"]}, (r["id"], col)
     cells = {r["id"]: r["cells"] for r in d["rows"]}
-    assert cells["calendar"]["agents"]["short"] == "read in full (Bob's agent)"            # from calendars_for
+    assert cells["calendar"]["agents"]["short"] == "read in full"            # from calendars_for
     assert cells["calendar"]["home"]["short"] == "busy times only"
     assert cells["private_cals"]["household"]["short"] == "none added"                    # no calendars file here
 
@@ -227,18 +227,32 @@ def _lower(env, agent, cell, level, hid="household"):
 def test_lowering_an_agent_in_permissions_changes_its_cell(tmp_path):
     s, env = _setup(tmp_path)
     c = _cells(s)
-    assert c["calendar"]["agents"]["short"] == "read in full (Bob's agent)"
+    assert c["calendar"]["agents"]["short"] == "read in full"
     assert c["calendar"]["agents"]["link"] == "#/settings/permissions?agent=bob&cell=calendar.people_read"
     assert c["calendar"]["home"]["short"] == "busy times only"
-    assert c["shared_cals"]["agents"]["short"] == "change with OK (Bob's agent)"
+    assert c["shared_cals"]["agents"]["short"] == "change with OK"
     _lower(env, "bob", "calendar.people_read", "none")
     _lower(env, "household", "calendar.people_read", "none")
     _lower(env, "bob", "calendar.household_write", "suggest")
     c = _cells(_setup(tmp_path)[0])
-    assert c["calendar"]["agents"]["short"] == "nothing (Bob's agent)" and "Lowered in Settings › Permissions" in c["calendar"]["agents"]["full"]
+    assert c["calendar"]["agents"]["short"] == "nothing" and "Lowered in Settings › Permissions" in c["calendar"]["agents"]["full"]
     assert c["calendar"]["home"]["short"] == "✗" and "lowered" in c["calendar"]["home"]["full"]
-    assert c["shared_cals"]["agents"]["short"] == "suggest only (Bob's agent)"
-    assert c["energy"]["agents"]["short"] == "nothing (Bob's agent)" and c["energy"]["home"]["short"] == "✗"
+    assert c["shared_cals"]["agents"]["short"] == "suggest only"
+    assert c["energy"]["agents"]["short"] == "nothing" and c["energy"]["home"]["short"] == "✗"
+
+
+def test_agents_cell_names_agents_only_when_there_are_several(tmp_path):
+    s, env = _setup(tmp_path)
+    c = _cells(s)["calendar"]["agents"]
+    assert c["short"] == "read in full" and c["full"].startswith("Bob's agent: ")   # one agent: the header names it
+    agents = {n: dict(a) for n, a in AGENTS.items()}
+    agents["household"]["owners"] = ["ann", "bob", "dan"]
+    agents["dan"] = {"name": "dan", "display_name": "Dan's agent", "owners": ["dan"], "calendar": {"enabled": True, "person": "dan"}}
+    s, env = _setup(tmp_path, agents=agents)
+    assert _cells(s)["calendar"]["agents"]["short"] == "read in full"                 # two agents, same: one word
+    _lower(env, "bob", "calendar.people_read", "none")
+    c = _cells(_setup(tmp_path, agents=agents)[0])["calendar"]["agents"]
+    assert "(Bob's agent)" in c["short"] and "(Dan's agent)" in c["short"]            # two agents, different: named
 
 
 def test_home_busy_times_follow_its_definition(tmp_path):
