@@ -886,10 +886,32 @@ def test_each_email_about_one_parcel_updates_it_and_never_asks_again(dsvc):
     assert "already" in dsvc.propose_event("greg", "personal", "Dentist check-up reminder", "2026-12-08 09:00")
 
 
+def test_two_deadlines_on_one_day_from_one_sender_are_two_suggestions(dsvc):
+    """4 Dec: two certificates' expiry emails, one sender, one day. The second was folded into the first (most of the
+    title's words in common), so one deadline never reached the calendar, and the agent, told only "already proposed",
+    proposed it again. Two things are two drafts; a real repeat says which draft it was taken for."""
+    a = dsvc.propose_event("greg", "personal", "First certificate exam eligibility expires", "2027-03-03",
+                           source="email from an exam board", sender="noreply@exams.example")["draft"]
+    b = dsvc.propose_event("greg", "personal", "Second certificate exam eligibility expires", "2027-03-03",
+                           source="email from an exam board", sender="noreply@exams.example")
+    assert "draft" in b and b["draft"]["id"] != a["id"]
+    assert sorted(x["title"] for x in dsvc.list_drafts("greg")["drafts"]) == [
+        "First certificate exam eligibility expires", "Second certificate exam eligibility expires"]
+    again = dsvc.propose_event("greg", "personal", "Reminder: first certificate exam eligibility expires", "2027-03-03",
+                               sender="noreply@exams.example")
+    assert again["already"]["id"] == a["id"]                                   # the same thing, told again: still one
+    assert "'First certificate exam eligibility expires'" in again["note"] and "same thing" in again["note"]
+    assert len(dsvc.list_drafts("greg")["drafts"]) == 2
+
+
 def test_same_thing():
     assert cs.same_thing("Google TV Streamer delivery", "Parcel delivery — Google TV Streamer (4K)")
     assert not cs.same_thing("Dunelm parcel: cushions", "Dunelm parcel: lamp shade")
     assert not cs.same_thing("Kettle delivery", "Google TV Streamer delivery")
+    # Two things that share most of their words are still two things (4 Dec: two certificates' deadlines, one day).
+    assert not cs.same_thing("First certificate exam eligibility expires", "Second certificate exam eligibility expires")
+    assert not cs.same_thing("ABC exam eligibility expires", "ABD exam eligibility expires")
+    assert cs.same_thing("ABC exam eligibility expires", "Reminder: ABC exam eligibility expires soon")
 
 
 def test_same_title():

@@ -83,13 +83,15 @@ def thing_words(title: str) -> set:
 
 
 def same_thing(a: str, b: str) -> bool:
-    """The same thing, told again: the same title (see same_title), or most of the words that name it in common,
-    two at least ("Google TV Streamer delivery" / "Parcel delivery — Google TV Streamer (4K)")."""
+    """The same thing, told again: the same title (see same_title), or every word that names the one is among the
+    other's, two at least ("Google TV Streamer delivery" / "Parcel delivery — Google TV Streamer (4K)"). Not the same
+    when each has a naming word the other lacks (4 Dec: "First certificate exam eligibility expires" and "Second
+    certificate exam eligibility expires", one sender, one day, were folded into one suggestion and a deadline lost):
+    two things that share most of their words are still two things."""
     if same_title(a, b):
         return True
     x, y = thing_words(a), thing_words(b)
-    common = x & y
-    return bool(x and y) and len(common) >= 2 and len(common) >= 0.6 * min(len(x), len(y))
+    return len(x & y) >= 2 and (x <= y or y <= x)
 
 
 class Yearly:
@@ -1709,13 +1711,17 @@ class Service:
             changed = (not vaguer and (when != r["start"] or e_txt != (r["end_"] or ""))) or bool(loc and loc != (r["location"] or ""))
             if not changed:
                 return {"already": self._draft_out(r, tz),
-                        "note": "This is already proposed or in the calendar, as it is; nothing new was made."}
+                        "note": f"Nothing new was made: this was taken as the same thing as '{r['title']}', which is already "
+                                f"{'waiting as a draft' if r['status'] == 'open' else 'in the calendar'}, as it is. Proposing "
+                                f"it again gives this same answer. Only if it really is a different thing, propose it "
+                                f"with a title that says what differs."}
             if r["status"] == "open":
                 self.drafts.run("UPDATE drafts SET start = ?, end_ = ?, location = ? WHERE id = ?",
                                 (when, e_txt, loc or r["location"], r["id"]))
                 self.log(f"{agent} propose_event {r['id']} updated")
                 return {"updated": self._draft_out(self.drafts.get(person, r["id"]), tz),
-                        "note": "The draft already waiting was brought up to date; nothing new was made. No need to ask again."}
+                        "note": f"Nothing new was made: this was taken as the same thing as the draft '{r['title']}' "
+                                f"already waiting, which was brought up to date. No need to ask again."}
             if r["event_id"]:
                 try:
                     self.update_event(agent, r["event_id"], start=when, end=e_txt, location=loc or None)

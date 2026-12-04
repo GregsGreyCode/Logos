@@ -217,6 +217,11 @@ added: the agent saves it with `propose_event` as a **draft** and tells its pers
 
 - **Where they wait:** above the calendar on the Calendar screen, each with **Add** and **Discard**; or the person
   answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits.
+- **The same thing, told again:** a second proposal for something already waiting, added or discarded makes
+  nothing new: the waiting draft or the event is brought up to date, and the answer names the one it was taken for.
+  "The same thing" is the same title, or every naming word of one title among the other's (two at least), on the
+  same day or, from the same sender, within a week. Two titles that each have a naming word of their own are two
+  things, even from one sender on one day (two certificates' deadlines), and each gets its own draft.
 - **Trusted senders:** a draft from an email carries its sender's address. When the person has tapped **Add** on
   three drafts from the same address, its events go straight in, each reported with **Undo** (and listed on the
   Calendar screen under "Added on their own this week"). A **Discard** starts that address's count again; an
