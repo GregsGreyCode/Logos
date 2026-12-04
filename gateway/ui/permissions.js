@@ -233,7 +233,11 @@ function areaBlock(ctx, area, agents, inner) {
       can ? h('span', { class: 'perm-can-tag' }, 'can change') : ''),
     h('span', { class: 'when perm-sum' }, summary(d, area, agents))),
     h('span', { class: 'st-caret perm-caret', 'aria-hidden': 'true' }, '›'));
-  btn.addEventListener('click', () => { opened[area.id] = !opened[area.id]; saveOpen(); ctx.redraw(); });
+  btn.addEventListener('click', () => {
+    opened[area.id] = !opened[area.id]; saveOpen();
+    ctx.pin = { sel: `.perm-fold[data-fold="${area.id}"]`, top: btn.getBoundingClientRect().top };   // stays where it was tapped
+    ctx.redraw();
+  });
   const body = h('div', { class: 'perm-area-body', id: bodyId, hidden: open ? null : '' }, ...(open ? inner() : []));
   return h('section', { class: `st-group perm-area${open ? ' perm-open' : ''}${can ? ' perm-editable' : ''}`, 'aria-label': area.name, 'data-area': area.id },
     h('h2', { class: 'perm-fold-h' }, btn), body);
@@ -352,6 +356,15 @@ const scaleMore = (d) => [
 const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions, lights and scenes, lists, the speaker, and email; the other areas are read only for now.'
   : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions, lights and scenes, lists, the speaker, and email.');
 
+// The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.
+function scrollerOf(el) {
+  for (let n = el.parentElement; n; n = n.parentElement) {
+    const o = getComputedStyle(n).overflowY;
+    if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight) return n;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+
 export function permissionsPage(body) {
   let alive = true;
   // A search result or a link to a cell opens its area (read before reveal(), which takes the search's note away).
@@ -420,6 +433,12 @@ export function permissionsPage(body) {
       if (!alive) return;
       const a = document.activeElement;
       const focus = a && (a.dataset.filter || a.dataset.agent || a.dataset.fold) ? { filter: a.dataset.filter, agent: a.dataset.agent, fold: a.dataset.fold } : null;
+      // Where the tapped control sits on screen, so it stays there (Greg, 4 Dec: on a phone, opening an area jumped the
+      // page elsewhere: everything is drawn again, the page is shorter for a moment and the scroll position is lost).
+      const held = ctx.pin || (focus && body.contains(a) ? { top: a.getBoundingClientRect().top } : null);
+      ctx.pin = null;
+      const scroller = held ? scrollerOf(body) : null;
+      const keepTop = scroller ? scroller.scrollTop : 0;
       tools.fill(wide ? null : agentSwitch(d, redraw), key(ctx));
       box.fill(...(wide ? grids(ctx) : rows(ctx)));
       recent.fill(changesBlock(d));
@@ -428,6 +447,13 @@ export function permissionsPage(body) {
           : `.perm-seg [data-agent="${focus.agent}"]`;
         const again = body.querySelector(sel);
         if (again) again.focus({ preventScroll: true });
+      }
+      const back = held && held.sel ? body.querySelector(held.sel) : null;
+      const target = back || (focus && body.contains(document.activeElement) ? document.activeElement : null);
+      if (scroller && target) {
+        const settle = () => { scroller.scrollTop += target.getBoundingClientRect().top - held.top; };
+        scroller.scrollTop = keepTop; settle();
+        requestAnimationFrame(() => requestAnimationFrame(settle));   // and again once late layout (fonts, the bar) is done
       }
     };
     ctx.redraw = redraw;

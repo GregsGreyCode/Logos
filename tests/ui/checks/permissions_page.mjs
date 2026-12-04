@@ -149,6 +149,22 @@ ok(await page.locator('.perm-grid').count() === 0, 'phone: no grid');
 const seg = page.locator('.perm-seg .perm-seg-btn');
 ok(await seg.count() === 3, `phone: an agent switch, one button per agent (${await seg.count()})`);
 ok(/Greg's agent/.test(await page.locator('.perm-seg [aria-selected="true"]').innerText()), 'phone: on your own agent first');
+// Greg, 4 Dec: on a phone, opening an area lower down jumped the page somewhere else. The tapped header stays put.
+{
+  const folds = page.locator('.perm-fold');
+  for (const i of [0, 1, 2]) { await folds.nth(i).tap(); await page.waitForTimeout(150); }   // a long page above
+  const low = folds.nth((await folds.count()) - 5);                  // with areas below it, so the page can stay put
+  if ((await low.getAttribute('aria-expanded')) === 'true') { await low.tap(); await page.waitForTimeout(200); }
+  await low.evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(800);   // the top bar settles first
+  const y0 = (await low.boundingBox()).y;
+  await low.tap(); await page.waitForTimeout(300);
+  const y1 = (await page.locator(`.perm-fold[data-fold="${await low.getAttribute('data-fold')}"]`).boundingBox()).y;
+  ok(Math.abs(y1 - y0) < 3, `phone: an area opened lower down stays where it was tapped (${Math.round(y0)} -> ${Math.round(y1)})`);
+  await page.locator(`.perm-fold[data-fold="${await low.getAttribute('data-fold')}"]`).tap(); await page.waitForTimeout(300);
+  const y2 = (await page.locator(`.perm-fold[data-fold="${await low.getAttribute('data-fold')}"]`).boundingBox()).y;
+  ok(Math.abs(y2 - y0) < 3, `phone: and closing it too (${Math.round(y0)} -> ${Math.round(y2)})`);
+  for (const i of [2, 1, 0]) { await folds.nth(i).tap(); await page.waitForTimeout(150); }
+}
 const row = (ability) => page.locator(`.perm-value[data-ability="${ability}"]`);
 ok(/Read/.test(await row('email.read').innerText()), 'phone: its abilities as rows with their level');
 ok(await row('email.read').count() === 1, 'phone: one agent at a time (one row per ability)');
