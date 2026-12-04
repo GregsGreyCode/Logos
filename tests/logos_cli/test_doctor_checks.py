@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -366,6 +367,37 @@ def test_fresh_start_failed_tidy_warns(world):
     assert r[0] == dc.WARN and "missing" in r[2]
 
 
+def test_tidy_job_made_again_since_its_last_due_time_is_not_never_run(world):
+    """Each `up` makes the jobs again (new ids, no last run): until the tidy is next due that is not "never run"."""
+    probe = _probe()
+    probe["runs"] = {}
+    made, due = NOW - 3600, NOW + 7200
+    iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
+    probe["jobs"] = {"consolidate": {"created": iso(made), "next_run": iso(due), "last_run": "", "last_status": ""}}
+    ctx = world.ctx(answers(probe=probe))
+    ctx.now = NOW
+    (r,) = dc.check_fresh_start(ctx)
+    assert r[0] == dc.OK and "not due since the agent was last set up" in r[2] and "not run yet" not in r[2]
+    # made more than a day ago and still no run: that is a tidy that never ran
+    probe["jobs"]["consolidate"]["created"] = iso(NOW - 3 * 86400)
+    ctx = world.ctx(answers(probe=probe))
+    ctx.now = NOW
+    (r,) = dc.check_fresh_start(ctx)
+    assert "brain tidy not run yet" in r[2]
+
+
+def test_tidy_outcome_from_the_jobs_own_record_when_the_executions_are_gone(world):
+    """hermes keeps only its newest executions; the job's own last run says how the night went."""
+    probe = _probe()
+    probe["runs"] = {}
+    probe["jobs"] = {"consolidate": {"last_run": "2026-11-30T02:31:00+00:00", "last_status": "ok"}}
+    (r,) = dc.check_fresh_start(world.ctx(answers(probe=probe)))
+    assert r[0] == dc.OK and "brain tidy ok 2026-11-30 02:31" in r[2]
+    probe["jobs"]["consolidate"]["last_status"] = "error"
+    (r,) = dc.check_fresh_start(world.ctx(answers(probe=probe)))
+    assert r[0] == dc.WARN and "brain tidy failed (error)" in r[2]
+
+
 def test_fresh_start_skipped_without_reset(world):
     (world.repo / "agents" / "alex.local.yaml").write_text("session_reset: {mode: none}\n")
     (r,) = dc.check_fresh_start(world.ctx(answers(probe=_probe())))
@@ -409,6 +441,27 @@ def test_probe_script_reports_kinds_never_values(tmp_path):
     assert out["config"] == {"literal_bearer": 1, "reset_plugin": True, "reset_mode": "daily", "reset_hour": 3}
     assert out["runs"]["consolidate"]["status"] == "completed"
     assert out["sessions"] == {"messages_since": 2, "in_old_session": 1, "last_started": 1100.0}
+    assert out["jobs"]["consolidate"] == {"schedule": "", "last_status": "", "last_run": "", "created": "", "next_run": ""}
+
+
+def test_probe_counts_only_messages_a_person_sent(tmp_path):
+    """hermes writes "user" rows nobody sent into a room's conversation (a scheduled message's delivery, a speaker
+    exchange); they never pass the reset plugin, so they sit in the old conversation by design and are not counted."""
+    h = tmp_path / "data"
+    h.mkdir()
+    s = sqlite3.connect(h / "state.db")
+    s.execute("create table sessions (id, source, user_id, started_at, ended_at)")
+    s.execute("create table messages (id, session_id, role, timestamp, content, platform_message_id)")
+    s.executemany("insert into sessions values (?, 'matrix', '', ?, null)", [("old", 500.0), ("new", 1100.0)])
+    s.executemany("insert into messages values (?, ?, 'user', ?, '', ?)",
+                  [(1, "old", 1150.0, None), (2, "old", 1160.0, None),          # mirrored into the room's old conversation
+                   (3, "new", 1100.0, "$event1"), (4, "new", 1200.0, "$event2")])
+    s.commit()
+    s.close()
+    p = subprocess.run([sys.executable, "-c", dc.PROBE, "[]", "1000.0"], capture_output=True, text=True,
+                       env={**os.environ, "LOGOS_DOCTOR_HOME": str(h)}, timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout)["sessions"] == {"messages_since": 2, "in_old_session": 0, "last_started": 1100.0}
 
 
 def test_probe_runs_in_a_no_network_read_only_helper(world):

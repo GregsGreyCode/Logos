@@ -161,7 +161,10 @@ try:
     for j in jobs:
         names[str(j.get("id"))] = str(j.get("name") or j.get("id"))
         out["jobs"][names[str(j.get("id"))]] = {"schedule": str(j.get("schedule_display") or j.get("schedule") or ""),
-                                                "last_status": str(j.get("last_status") or "")}
+                                                "last_status": str(j.get("last_status") or ""),
+                                                "last_run": str(j.get("last_run_at") or ""),
+                                                "created": str(j.get("created_at") or ""),
+                                                "next_run": str(j.get("next_run_at") or "")}
 except Exception:
     pass
 def db(rel):
@@ -181,9 +184,14 @@ try:
     c = db("state.db")
     if c:
         chat = "('matrix', 'telegram')"
+        # Only what a person sent: hermes also writes "user" rows nobody sent into a room's conversation (a scheduled
+        # message's delivery, a speaker exchange: its delivery mirror), which never pass the reset plugin and so
+        # stay in the old conversation by design. Those carry no message id of the chat platform.
+        sent = " and m.platform_message_id is not null" if any(
+            r[1] == "platform_message_id" for r in c.execute("pragma table_info(messages)")) else ""
         after, stale = c.execute(
             "select count(*), coalesce(sum(s.started_at < ?), 0) from messages m join sessions s on s.id = m.session_id "
-            "where m.role = 'user' and m.timestamp >= ? and s.source in " + chat, (boundary, boundary)).fetchone()
+            "where m.role = 'user' and m.timestamp >= ? and s.source in " + chat + sent, (boundary, boundary)).fetchone()
         last = c.execute("select max(started_at) from sessions where source in " + chat).fetchone()[0]
         out["sessions"] = {"messages_since": int(after or 0), "in_old_session": int(stale or 0),
                            "last_started": float(last or 0)}
@@ -511,7 +519,8 @@ def check_secret_files(ctx: Context) -> Result:
 
 def check_fresh_start(ctx: Context) -> List[Result]:
     """Per running agent with ``session_reset``: hermes has the reset on, the first chat message after
-    the boundary (03:00) started a new conversation, and the 02:30 brain tidy (consolidate) ran."""
+    the boundary (03:00) started a new conversation, and the 02:30 brain tidy (consolidate) ran.
+    Only messages a person sent count (the probe leaves out hermes's delivery mirrors)."""
     out: List[Result] = []
     for name, agent in ctx.running():
         label = f"Fresh start {name}"
@@ -530,7 +539,7 @@ def check_fresh_start(ctx: Context) -> List[Result]:
             continue
         boundary = ctx.boundary_epoch(agent)
         s = probe.get("sessions") or {}
-        con = _consolidate(probe, agent)
+        con = _consolidate(probe, agent, ctx.now)
         if s.get("in_old_session"):
             out.append((WARN, label, f"{s['in_old_session']} message(s) since {hour:02d}:00 went to a conversation "
                         f"started before it; {con}", f"check the hermes-session-reset-policy plugin loads: openshell logs {name}"))
@@ -551,7 +560,19 @@ def check_fresh_start(ctx: Context) -> List[Result]:
     return out
 
 
-def _consolidate(probe: Mapping[str, Any], agent: Mapping[str, Any]) -> str:
+def _iso_epoch(text: str) -> Optional[float]:
+    try:
+        at = _dt.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=_dt.timezone.utc)).timestamp()
+
+
+def _consolidate(probe: Mapping[str, Any], agent: Mapping[str, Any], now: Optional[float] = None) -> str:
+    """What is known of the nightly brain tidy. Every ``logos-agent up`` (so most deploys) removes the
+    managed jobs and makes them again under new ids, with no last run; and hermes keeps only its
+    newest executions (about 1000: a few hours of the minute jobs). So "no run on record" for a job
+    made since its last due time says nothing about last night, and is not reported as never run."""
     if not (agent.get("consolidation") or {}).get("enabled", True):
         return "brain tidy off"
     jobs = probe.get("jobs")
@@ -559,8 +580,16 @@ def _consolidate(probe: Mapping[str, Any], agent: Mapping[str, Any]) -> str:
         return "brain tidy unknown (no cron/jobs.json)"
     if "consolidate" not in jobs:
         return "brain tidy job missing"
+    job = jobs.get("consolidate") or {}
     run = (probe.get("runs") or {}).get("consolidate")
+    if not run and job.get("last_run"):               # the job's own record outlives the executions list
+        status = str(job.get("last_status") or "")
+        run = {"status": "completed" if status == "ok" else status or "unknown", "at": job["last_run"]}
     if not run:
+        made, due = _iso_epoch(job.get("created") or ""), _iso_epoch(job.get("next_run") or "")
+        if now is not None and made and due and now - made < 86400 and due > now:
+            return (f"brain tidy not due since the agent was last set up ({_when(made)}; next {_when(due)}), "
+                    "so last night's is not on record")
         return "brain tidy not run yet"
     when = run.get("at", "")[:16].replace("T", " ")
     if run.get("status") == "completed":
