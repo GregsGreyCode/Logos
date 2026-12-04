@@ -15,6 +15,7 @@ Never prints a secret value.
 from __future__ import annotations
 
 import os
+import sys
 import secrets as _secrets
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional
@@ -34,6 +35,10 @@ SERVICE_SECRETS: Dict[str, tuple] = {
 }
 #: Also per agent, but special: the agent's own API key, and its Matrix access token.
 AGENT_SECRETS = tuple(SERVICE_SECRETS) + ("api", "matrix")
+#: The agent's Matrix encryption: a new recovery key over the same identity (the usual one), or a new identity.
+CRYPTO_ROTATIONS = ("recovery", "reset-identity")
+RECOVERY_FILE = "matrix-recovery-key"          # in the home volume, as gateway/agent_runtime.py hands it back
+PENDING_FILE = RECOVERY_FILE + ".new"         # a new key not yet in place (a rotation stopped half-way)
 
 
 class RotateError(Exception):
@@ -46,10 +51,11 @@ def new_value(secret: str) -> str:
 
 
 class Rotator:
-    def __init__(self, rt, say: Callable[[str], None] = print):
+    def __init__(self, rt, say: Callable[[str], None] = print, busy: Optional[Callable[[str], Optional[bool]]] = None):
         self.rt = rt
         self.say = say
         self.sec = rt_sibling(rt, "agent_secrets")
+        self._busy = busy
 
     # ── helpers ───────────────────────────────────────────────────────────
 
@@ -93,8 +99,12 @@ class Rotator:
             return self.rotate_api(name)
         if secret == "matrix":
             return self.rotate_matrix(name)
+        if secret == "recovery":
+            return self.rotate_recovery(name)
+        if secret == "reset-identity":
+            return self.reset_identity(name)
         if secret not in SERVICE_SECRETS:
-            raise RotateError(f"unknown secret {secret}; one of: {', '.join(AGENT_SECRETS)}")
+            raise RotateError(f"unknown secret {secret}; one of: {', '.join(AGENT_SECRETS + CRYPTO_ROTATIONS)}")
         key, module, cls = SERVICE_SECRETS[secret]
         if not self.rt.secret(name, key):
             raise RotateError(f"{name} has no {secret} secret (is the service on for it?)")
@@ -115,8 +125,9 @@ class Rotator:
         self.say(f"{name}: api rotated (if its chat in the dashboard says it is not allowed in, restart "
                  "the dashboard: systemctl --user restart logos-gateway)")
 
-    def rotate_matrix(self, name: str) -> None:
-        """A new access token for the same device: its encryption keys and verified status stay."""
+    def rotate_matrix(self, name: str, recreate: bool = True) -> None:
+        """A new access token for the same device: its encryption keys and verified status stay. ``recreate=False``:
+        the caller recreates the agent itself afterwards (reset-identity)."""
         host = self.sec.load(self.rt.env, name)
         env = self._env(name)
         user = env.get("LOGOS_MATRIX_USER_ID") or env.get("MATRIX_USER_ID", "")
@@ -134,8 +145,132 @@ class Rotator:
         else:
             self.sec.update(self.rt.env, name, {"LOGOS_MATRIX_ACCESS_TOKEN": token})
             self._set_env(name, {"MATRIX_ACCESS_TOKEN": token})
-            self._recreate(name)
+            if recreate:
+                self._recreate(name)
         self.say(f"{name}: matrix rotated")
+
+    # ── the agent's Matrix encryption (docs/secrets.md "The Matrix recovery key") ──────────────
+
+    def busy(self, name: str) -> Optional[bool]:
+        """Is the agent in the middle of a reply? Its own conversations say (as the dashboard asks before a restart);
+        when it cannot be asked, any reply the model guard is writing counts. None: nothing could tell."""
+        if self._busy is not None:
+            return self._busy(name)
+        import asyncio
+        import time
+        from gateway import dashboard_api as d
+        from gateway.agent_links import AgentLinks
+
+        async def ask() -> bool:
+            links = AgentLinks(self.rt)
+            try:
+                return await d.agent_is_working(await links.client(name), time.time())
+            finally:
+                await links.close()
+        try:
+            return bool(asyncio.run(asyncio.wait_for(ask(), 30)))
+        except Exception:
+            try:
+                live = d.model_progress(self.rt).get("live")
+            except Exception:
+                return None
+            return None if live is None else bool(live)
+
+    def _matrix_account(self, name: str):
+        """``(ssss.Account, user id, password, device id)`` for the agent's own Matrix login (from the host)."""
+        ssss = rt_sibling(self.rt, "matrix_ssss")
+        mh = rt_sibling(self.rt, "matrix_host")
+        user, token = mh.agent_matrix_login(self.rt, name)
+        if not user or not token:
+            raise RotateError(f"{name} has no Matrix login (is Matrix on for it?)")
+        env = self._env(name)
+        host = self.sec.load(self.rt.env, name)
+        device = env.get("LOGOS_MATRIX_DEVICE_ID") or env.get("MATRIX_DEVICE_ID", "")
+        password = host.get("LOGOS_MATRIX_PASSWORD") or env.get("LOGOS_MATRIX_PASSWORD", "")
+        server = mh.MatrixHost(self.rt)
+        acct = ssss.Account(user, lambda method, path, body: server._call(path, body, token=token, method=method))
+        try:
+            if acct.whoami() != user:
+                raise RotateError(f"{name}: its Matrix login is not {user}")
+        except ssss.SSSSError as e:
+            raise RotateError(f"{name}: {e}")
+        return acct, user, password, device
+
+    @staticmethod
+    def _home(name: str) -> str:
+        return f"logos-home-{name}"
+
+    def _key_steps(self, name: str):
+        """The two saves of a new recovery key: aside first (``.new``), then in place (file and .env)."""
+        def pending(key: str) -> None:
+            self.rt.put(self._home(name), PENDING_FILE, key + "\n", mode="0600")
+
+        def commit(key: str) -> None:
+            self.rt.put(self._home(name), RECOVERY_FILE, key + "\n", mode="0600")
+            self._set_env(name, {"MATRIX_RECOVERY_KEY": key})
+            # (here, not in agent_runtime: a change there recreates every agent at the next deploy)
+            helper = getattr(sys.modules.get(type(self.rt).__module__), "HELPER", "alpine:3")
+            self.rt.run(["docker", "run", "--rm", "-v", f"{self._home(name)}:/v", helper, "rm", "-f",
+                         f"/v/{PENDING_FILE}"], check=False)
+        return pending, commit
+
+    def _crypto(self, name: str, fn):
+        ssss = rt_sibling(self.rt, "matrix_ssss")
+        try:
+            return fn()
+        except ssss.SSSSError as e:
+            raise RotateError(f"{name}: {e}")
+
+    def rotate_recovery(self, name: str, dry_run: bool = False) -> None:
+        """A new recovery key, the same identity (R1). The agent's secret storage on the server is locked with a new
+        key and its cross-signing and backup keys stored again under it; the old key then opens nothing. Nobody has
+        to verify the agent again. The running agent needs no restart: it already holds its keys, and reads the new
+        recovery key (file and .env) at its next start."""
+        if name not in self.rt.defined():
+            raise RotateError(f"no agent {name}")
+        ssss = rt_sibling(self.rt, "matrix_ssss")
+        current = (self.rt.get(self._home(name), RECOVERY_FILE) or "").strip()
+        if not current:
+            raise RotateError(f"{name} has no recovery key in its home volume yet (start it once with Matrix on)")
+        acct, _user, _pw, _device = self._matrix_account(name)
+        pending, commit = self._key_steps(name)
+        names = self._crypto(name, lambda: ssss.rekey(acct, current, pending=pending, commit=commit, dry_run=dry_run,
+                                                      say=lambda m: self.say(f"{name}: {m}")))
+        if dry_run:
+            self.say(f"{name}: dry run: would lock {', '.join(names)} under a new recovery key, save it in its home "
+                     f"volume ({RECOVERY_FILE}, 0600) and .env, and stop the old one working. Nothing changed.")
+            return
+        self.say(f"{name}: recovery rotated: same identity, nobody needs to verify {name} again")
+
+    def reset_identity(self, name: str, dry_run: bool = False, by: str = "") -> None:
+        """A new identity (R2, when the agent's keys themselves may have leaked): new cross-signing keys, its device
+        signed with them, a new recovery key, a new access token, and a record of it (gateway/agent_identity.py)
+        that the Logos chat checks before accepting the change. Recreates the agent."""
+        if name not in self.rt.defined():
+            raise RotateError(f"no agent {name}")
+        ssss = rt_sibling(self.rt, "matrix_ssss")
+        ai = rt_sibling(self.rt, "agent_identity")
+        current = (self.rt.get(self._home(name), RECOVERY_FILE) or "").strip()
+        acct, user, password, device = self._matrix_account(name)
+        if not password:
+            raise RotateError(f"{name}: its Matrix password is not on this machine, and the server asks for it")
+        if not device:
+            raise RotateError(f"{name}: no Matrix device id in its .env")
+        pending, commit = self._key_steps(name)
+        say = lambda m: self.say(f"{name}: {m}")  # noqa: E731
+        master = self._crypto(name, lambda: ssss.reset_identity(
+            acct, password, device, current, pending=pending, commit=commit, dry_run=dry_run, say=say,
+            record=lambda mk: ai.record(self.rt.env, name, user, mk, by=by),
+            unrecord=lambda mk: ai.unrecord(self.rt.env, name, mk)))
+        if dry_run:
+            self.say(f"{name}: dry run: would also give it a new Matrix access token, record the reset for the "
+                     "Logos chat, and recreate it. Nothing changed.")
+            return
+        self.say(f"{name}: new identity (master key {master[:8]}…) recorded for the Logos chat")
+        self.rotate_matrix(name, recreate=False)
+        self._recreate(name)
+        self.say(f"{name}: identity reset; the Logos chat accepts the new identity, other Matrix apps ask to verify "
+                 "it again")
 
     def rotate_alert_key(self, running: Optional[List[str]] = None) -> None:
         """A new alert key: every agent's phone-alert and speaker tokens change (they are HMACs of it)."""

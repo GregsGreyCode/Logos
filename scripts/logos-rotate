@@ -11,8 +11,21 @@ Usage:
                                                verification stay)
         api                                    its own API key (the agent is recreated)
         all                                    every one of the above it has
+  scripts/logos-rotate <agent> recovery [--dry-run] [--yes]
+                                               a new Matrix recovery key, the same identity: the
+                                               usual rotation of it. Nobody verifies the agent again;
+                                               the old key stops working; no restart
+  scripts/logos-rotate <agent> reset-identity [--dry-run] [--yes] [--by NAME]
+                                               the rare one, when the agent's keys themselves may
+                                               have leaked: new cross-signing keys, recovery key and
+                                               access token, recorded so the Logos chat accepts the
+                                               change (other Matrix apps ask to verify it again).
+                                               The agent is recreated
   scripts/logos-rotate alert-key               the key behind every agent's phone-alert and speaker
                                                tokens (all running agents get the new tokens)
+
+recovery and reset-identity refuse while the agent is writing a reply, and ask first (--yes: don't ask).
+--dry-run checks everything (its login, that the current key opens its secret storage) and changes nothing.
 
 A secret the agent holds as an OpenShell placeholder is changed live: the host store and the agent's
 provider get the new value and only the service that checks it restarts. A secret in the agent's .env
@@ -36,14 +49,59 @@ def _runtime_module():
     return mod
 
 
-def main(argv, art=None) -> int:
+def crypto_rotation(r, rot, name, args, ask=input) -> int:
+    """``<agent> recovery|reset-identity [--dry-run] [--yes] [--by NAME]``."""
+    which = [a for a in args if a in rot.CRYPTO_ROTATIONS]
+    flags = [a for a in args if a not in rot.CRYPTO_ROTATIONS]
+    by = ""
+    if "--by" in flags:
+        i = flags.index("--by")
+        by = flags[i + 1] if i + 1 < len(flags) else ""
+        flags = flags[:i] + flags[i + 2:]
+    unknown = [f for f in flags if f not in ("--dry-run", "--yes")]
+    if len(which) != 1 or unknown:
+        print("say one of recovery or reset-identity, with --dry-run, --yes or --by NAME only", file=sys.stderr)
+        return 2
+    which, dry, yes = which[0], "--dry-run" in flags, "--yes" in flags
+    busy = r.busy(name)
+    if busy and not dry:
+        print(f"logos-rotate: {name} is writing a reply right now; try again when it has finished", file=sys.stderr)
+        return 1
+    if busy is None:
+        print(f"{name}: could not tell whether it is in the middle of a reply")
+    elif dry:
+        print(f"{name}: {'busy with a reply now (a real run would wait)' if busy else 'not busy'}")
+    if not dry and not yes:
+        if which == "recovery":
+            q = (f"Give {name} a new Matrix recovery key? Its identity stays, so nobody verifies it again; "
+                 "the old key stops working. [y/N] ")
+            if ask(q).strip().lower() not in ("y", "yes"):
+                print("Nothing changed.")
+                return 1
+        else:
+            q = (f"Reset {name}'s Matrix identity? Other Matrix apps will ask to verify it again, and it restarts. "
+                 f"Type {name} to go on: ")
+            if ask(q).strip() != name:
+                print("Nothing changed.")
+                return 1
+    if which == "recovery":
+        r.rotate_recovery(name, dry_run=dry)
+    else:
+        r.reset_identity(name, dry_run=dry, by=by)
+    return 0
+
+
+def main(argv, art=None, rotator=None, ask=input) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0 if argv else 2
     art = art or _runtime_module()
-    rt = art.AgentRuntime(REPO)
     rot = art._sibling("secret_rotation")
-    r = rot.Rotator(rt)
+    if rotator is not None:
+        r, rt = rotator, rotator.rt
+    else:
+        rt = art.AgentRuntime(REPO)
+        r = rot.Rotator(rt)
     try:
         if argv[0] == "status":
             for name in argv[1:] or rt.defined():
@@ -55,6 +113,9 @@ def main(argv, art=None) -> int:
             r.rotate_alert_key()
             return 0
         name, wanted = argv[0], argv[1:]
+        crypto = [w for w in wanted if w in rot.CRYPTO_ROTATIONS]
+        if crypto:
+            return crypto_rotation(r, rot, name, wanted, ask=ask)
         if not wanted:
             print("say which secret: " + ", ".join(rot.AGENT_SECRETS) + " or all", file=sys.stderr)
             return 2

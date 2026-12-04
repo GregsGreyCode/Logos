@@ -500,6 +500,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _people_api.register(app)
     from gateway import households_api as _households_api  # F50: Settings › Households (admin)
     _households_api.register(app)
+    from gateway import agent_identity as _agent_identity  # agent identity resets Logos made (read only)
+    _agent_identity.register(app)
     from gateway import vault_files as _vault_files        # F47 phase 3: an agent's Files (its vault), pin, delete, restore
     _vault_files.register(app)
     from gateway import push as _push                   # F37: phone notifications; its /_matrix/push route goes first

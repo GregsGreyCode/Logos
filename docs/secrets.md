@@ -88,7 +88,7 @@ that has taken over its tools. "Host user" means the account that runs Logos.
 | --- | --- | --- | --- | --- | --- |
 | `MATRIX_ACCESS_TOKEN` (the agent's chat login) | Host store; placeholder in the sandbox (off: `.env`) | Host user; the Matrix server | `Authorization` header to the household Matrix server | `logos-rotate <agent> matrix` (same device, live) | The agent's chat account: read and send in its rooms, including unencrypted history. Encrypted history also needs the device keys in the home volume |
 | `LOGOS_MATRIX_PASSWORD` | Host store only (before E7: the agent's `.env`) | Host user | Logos signs the agent in again (`relogin`) | Matrix admin reset-password, then `logos-rotate <agent> matrix` | New logins as the agent from anywhere the server is reachable; it outlives a token rotation |
-| `MATRIX_RECOVERY_KEY` | `.env` and `matrix-recovery-key` in the home volume (0600) | The agent; host user | The agent unlocks its cross-signing keys at each start | Manual (below) | Lets someone verify devices as the agent; together with its login, read its encrypted history |
+| `MATRIX_RECOVERY_KEY` | `.env` and `matrix-recovery-key` in the home volume (0600) | The agent; host user | The agent unlocks its cross-signing keys at each start | `logos-rotate <agent> recovery` (same identity, no re-verifying); `reset-identity` if its keys leaked | Lets someone verify devices as the agent; together with its login, read its encrypted history |
 | `API_SERVER_KEY` | `.env` in the home volume | The agent (it must: it checks requests to it); host user | The dashboard to the agent's API, through `openshell forward` | `logos-rotate <agent> api` (recreates the agent) | Only reachable through the forward on the host: talking to the agent as the dashboard |
 | `LOGOS_MODEL_KEY` (model gateway virtual key) | Host store; placeholder (off: `.env`); `logos-models` config (0600) | Host user | hermes `key_env`; vault digest | `logos-rotate <agent> model` (live; restarts the model gateway) | Spending that agent's monthly model budget, from inside the sandbox network only |
 | `LOGOS_NOTICEBOARD_TOKEN` | Host store; placeholder; noticeboard config | Host user | MCP header and `/pending`, `/urgent` polls | `logos-rotate <agent> noticeboard` | Reading and sending noticeboard messages as the agent |
@@ -197,16 +197,51 @@ This writes a new key (0600). For each running Matrix agent it then either updat
 providers (live) or recreates the agent. Phone alerts say "New message" for the few seconds in
 between.
 
-### The Matrix recovery key (manual)
+### The Matrix recovery key (usual: same identity)
 
-Only after a leak. In a Matrix app such as Element, signed in as the agent's account (Logos has no
-screen for this): Settings › Security › reset the cross-signing / secure backup, and keep the new recovery
-key. Then:
+```shell
+scripts/logos-rotate <agent> recovery --dry-run   # checks its login and that the current key works; changes nothing
+scripts/logos-rotate <agent> recovery             # asks first; --yes does not ask
+```
 
-1. Put the new key in the home volume's `matrix-recovery-key` (0600, owner 10000).
-2. Run `scripts/logos-agent up <agent> --no-model-load`.
-3. The people verify the agent again. Logos has no way to verify another account; it takes another
-   Matrix app.
+This is the normal rotation of an agent's recovery key, for example when the key itself (the file, a
+screenshot of it, a backup of the home volume without its `.env`) may have been seen. The agent's
+secret storage on the Matrix server gets a new key; its cross-signing keys and its message-backup key
+are stored again under it, and the old key then opens nothing. The agent's **identity stays the
+same**, so every device that verified it still trusts it: nobody has to verify the agent again.
+
+The new key goes where the old one was: `matrix-recovery-key` in the home volume (0600, owner 10000)
+and `MATRIX_RECOVERY_KEY` in its `.env`. It is never printed. The running agent needs no restart (it
+already holds its keys; it reads the new one at its next start). The script refuses while the agent
+is writing a reply. It goes in steps so that stopping half-way never leaves the agent without a key
+that works: the new key is saved aside as `matrix-recovery-key.new` before the server knows it, the
+secrets are stored under both keys, the new key is checked, and only then put in place and the old
+one retired. If a run stopped half-way, the old key still works: run it again.
+
+Code: `gateway/matrix_ssss.py` (the spec's secret storage, as mautrix and matrix-js-sdk use it).
+
+### The agent's identity (rare: only if its keys may have leaked)
+
+A recovery key alone is useless without the agent's login. Only if the key **and** its login (its
+access token, or its home volume's `.env` and `crypto.db`) may have been read could someone hold the
+agent's cross-signing private keys. Then reset its identity:
+
+```shell
+scripts/logos-rotate <agent> reset-identity --dry-run
+scripts/logos-rotate <agent> reset-identity --by "Household Admin"   # asks you to type the agent's name
+```
+
+This makes new cross-signing keys, uploads them (the server asks for the agent's Matrix password,
+kept on the host), signs the agent's device with them, stores them (and the existing message-backup
+key) under a new recovery key, gives the agent a new access token and recreates it.
+
+Every device that knew the agent sees its identity change. Before uploading, the script records the
+reset on this machine (`<LOGOS_HOME>/agent-identity/resets.json`, 0600: the agent, its Matrix
+account, the new master key, when, `--by`); `GET /api/v2/agents/identity-resets` serves it to the
+signed-in people of that agent's household. The Logos chat accepts an agent's identity change
+quietly only when it matches the newest record (same account, same new master key), and otherwise
+says so in that chat ("<Agent>'s security identity changed and Logos didn't make this change. Ask
+whoever manages Logos.") and does not accept it. Other Matrix apps ask to verify the agent again.
 
 ### Outside secrets
 
@@ -219,7 +254,8 @@ reads it (or restart the dashboard, for the dashboard's own). Revoke the old one
 
 Run `scripts/logos-rotate <agent> all`. With placeholders on, the tokens it could have shown anyone
 are only `API_SERVER_KEY`, the switched-off ones, and its Matrix recovery and device keys. Rotate
-the recovery key as well if the person thinks it was read.
+the recovery key as well if the person thinks it was read (`logos-rotate <agent> recovery`); reset its
+identity only if its keys themselves may have been read.
 
 ### If a backup leaked
 
