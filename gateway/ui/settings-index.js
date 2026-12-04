@@ -165,6 +165,7 @@ export const ROWS = [
   {"p":"permissions","t":"Scenes","g":"Lights & scenes","v":"p","x":1},
   {"p":"permissions","t":"Quick commands","g":"Lights & scenes","s":"with Undo","v":"p","x":1},
   {"p":"permissions","t":"Switches and plugs","g":"Switches & devices","s":"only those chosen","v":"p","x":1},
+  {"p":"permissions","t":"Robot vacuum","g":"Switches & devices","s":"if one is set up","v":"p","x":1},
   {"p":"permissions","t":"Locks, alarms, heating, covers, cameras","g":"Switches & devices","v":"p","x":1},
   {"p":"permissions","t":"Household lists","g":"Lists","v":"p","x":1},
   {"p":"permissions","t":"Personal lists","g":"Lists","v":"p","x":1},

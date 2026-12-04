@@ -115,6 +115,12 @@ function levelWords(d, ab, id) {
       tell: 'Turns the chosen switches and plugs on and off when asked, then says what it did. Which ones: Settings › Switches and plugs.' };
     return S[id] || '';
   }
+  if (ab.id === 'devices.vacuum') {
+    const V = { none: 'It cannot see or start the robot vacuum.',
+      read: 'Sees what the robot vacuum is doing and can say so; it cannot start, stop or send it anywhere.',
+      tell: 'Sends the robot vacuum to rooms, pauses, stops and docks it when asked, then says what it did.' };
+    return V[id] || '';
+  }
   if (ab.id.startsWith('lists.')) {
     const own = ab.id === 'lists.personal';
     const L = { none: own ? 'It cannot see or change its person’s own lists. They still have them on the Lists screen.'

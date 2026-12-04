@@ -160,7 +160,7 @@ def calendar_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
 def house_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
     """What the house service's config is built with (gateway/house_host.service_config): for each agent with a
     Lights & scenes or a Lists cell lowered, ``{"light": "none" | "read", "scene": "none", "todo": "none" | "read",
-    "personal": "none" | "read", "switch": "none" | "read"}`` (a kind that is not there is as the definition gives it). A scene sets lights, so
+    "personal": "none" | "read", "switch": "none" | "read", "vacuum": "none" | "read"}`` (a kind that is not there is as the definition gives it). A scene sets lights, so
     lights that may not be switched take the scenes away too. ``todo`` is the household's shared lists, ``personal``
     its person's own; neither needs the other."""
     out: Dict[str, Dict[str, str]] = {}
@@ -172,7 +172,8 @@ def house_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
             lv["scene"] = "none"
         if cells.get("lights.scenes") == "none":
             lv["scene"] = "none"
-        for cell, kind in (("lists.household", "todo"), ("lists.personal", "personal"), ("devices.switches", "switch")):
+        for cell, kind in (("lists.household", "todo"), ("lists.personal", "personal"), ("devices.switches", "switch"),
+                           ("devices.vacuum", "vacuum")):
             if cells.get(cell) in ("none", "read"):
                 lv[kind] = cells[cell]
         if lv:
@@ -318,6 +319,8 @@ TOOLS_OFF = (
     ("lights.scenes", ("none",), "house", ("list_scenes", "activate_scene")),
     ("devices.switches", ("none",), "house", ("list_switches", "set_switches")),
     ("devices.switches", ("read",), "house", ("set_switches",)),
+    ("devices.vacuum", ("none",), "house", ("vacuum_status", "clean_rooms", "vacuum_control")),
+    ("devices.vacuum", ("read",), "house", ("clean_rooms", "vacuum_control")),
     ("network.alerts", ("none",), "homelab_alerts", "*"),
     ("model.advisor", ("none",), "advisor", ("ask_advisor", "request_more_budget")),
 )

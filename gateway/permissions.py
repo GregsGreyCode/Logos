@@ -698,6 +698,9 @@ EDITABLE = {
     # Switches and plugs (4 Dec): the house service refuses a lowered agent. Read is looking only (which are on). Which
     # switches there are for any agent at all is the admin's ticked list (Settings › Switches and plugs), not this cell.
     "devices.switches": ("none", "read", "tell"),
+    # The robot vacuum (4 Dec): the house service refuses a lowered agent. Read is looking only (what it is doing).
+    # Whether there is a robot at all is the machine's own config (docs/house.md), not this cell.
+    "devices.vacuum": ("none", "read", "tell"),
     # Lists (4 Dec): the house service refuses a lowered agent, each kind on its own. Read is looking only (what is on
     # the lists); Act and tell is adding, ticking, changing, removing and making lists, as its definition gives.
     "lists.household": ("none", "read", "tell"),
@@ -792,7 +795,8 @@ APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's 
                              "only (a few seconds); the agents keep running.",
                    "devices": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                               "only (a few seconds); the agents keep running. Which switches and plugs there are for "
-                              "any agent is chosen in Settings › Switches and plugs, not here.",
+                              "any agent is chosen in Settings › Switches and plugs, not here; whether there is a "
+                              "robot vacuum is set up on the Logos machine.",
                    "lists": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                             "only (a few seconds); the agents keep running, and the Lists screen stays the person's.",
                    "web": "Applies at once: Logos rewrites the web reader's settings and restarts that service only (a "
@@ -939,6 +943,55 @@ def _switches(g: Agent, f: Facts) -> dict:
                             HOUSE_SERVICE + " (`switches`: the ticked list, held by the service)"),
                        part(f"Which ones is the Household Admin's choice, in {SWITCHES_PLACE}.", "setting", SWITCHES_PLACE),
                        part("Only when asked.", "told", "the agent's own instructions (its soul)"), told_tell()])
+
+
+VACUUM_PLACE = "the Logos machine's own settings (docs/house.md, The robot vacuum)"
+
+
+@devices("vacuum", "Robot vacuum")
+def _vacuum(g: Agent, f: Facts) -> dict:
+    """Rooms by name, three ways of cleaning, pause, resume, stop and dock: only when the machine's private config
+    names a robot (gateway/house_host.vacuum_config), and then at this cell's level, held by the house service."""
+    from gateway import house_host
+    d = _domains(g)
+    if not d or "vacuum" not in d:
+        return cell("none", "Cannot see or start the robot vacuum.", HOUSE_SERVICE, g.src("house.enabled", "house.domains"),
+                    parts=[setting_off(g, "`vacuum` is not among the house domains it is given.",
+                                       "house.enabled", "house.domains")])
+    try:
+        robot = house_host.vacuum_config(f.env)
+    except Exception:
+        robot = None
+    if not robot:
+        return cell("none", "Cannot see or start a robot vacuum: none is set up for Logos on this machine.",
+                    HOUSE_SERVICE + " (no robot in its settings, so no such tools)", VACUUM_PLACE,
+                    note="not set up",
+                    parts=[part(f"No robot vacuum is set up: that is done in {VACUUM_PLACE}.", "setting", VACUUM_PLACE)])
+    lowered = (f.levels.get(g.name) or {}).get("devices.vacuum")
+    if lowered == "none":
+        return cell("none", "Cannot see or start the robot vacuum. Turned off in Settings › Permissions.",
+                    HOUSE_SERVICE + " (refused)", TABLE, note="turned off here",
+                    parts=[part("The house service refuses it, and says where that is set.", "checked", HOUSE_CHECKED)])
+    if lowered == "read":
+        return cell("read", "Sees what the robot vacuum is doing and can say so. It cannot start, stop or send it "
+                    "anywhere: set in Settings › Permissions.", HOUSE_SERVICE + " (`vacuum_status` only)", TABLE,
+                    note="look only",
+                    parts=[part("Looks only: the house service refuses every start, stop and pause it tries.", "checked",
+                                HOUSE_CHECKED)])
+    hidden = len(robot.get("hide_rooms") or [])
+    return cell("tell", "Sends the robot vacuum to rooms (hoover, mop or both), pauses, stops and docks it, when asked, "
+                "and says what it did." + (f" Never the {hidden} room{'s' if hidden != 1 else ''} hidden on the machine."
+                                           if hidden else ""),
+                HOUSE_SERVICE + " (a non-admin Home Assistant login; the one robot, rooms by name)",
+                g.src("house.enabled", "house.domains") + f"; {VACUUM_PLACE}",
+                parts=[part("Only the one robot named on the machine, only its rooms that are not hidden there, and "
+                            "only three fixed ways of cleaning: nothing it writes is passed on as a command.", "checked",
+                            HOUSE_SERVICE + " (`vacuum`: the machine's settings, held by the service)"),
+                       part("Refused while the robot is already cleaning.", "checked", HOUSE_SERVICE),
+                       part(f"Which robot, the rooms' names and the presets are set in {VACUUM_PLACE}.", "setting",
+                            VACUUM_PLACE),
+                       part("Only when its person asks it directly; never from a page, a message, a calendar entry or a "
+                            "routine.", "told", "the agent's own instructions (its soul)"), told_tell()])
 
 
 @devices("never", "Locks, alarms, heating, covers, cameras")
