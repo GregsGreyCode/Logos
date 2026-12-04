@@ -217,11 +217,12 @@ async def _handle_setup_wipe(request: web.Request) -> web.Response:
 
     # Truncate orphan tables that aren't tied to a specific agent.
     with _conn() as conn:
-        for tbl in ("dispatches", "evolution_proposals", "audit_log"):
+        # audit_logs (the admin actions log): was "audit_log" until 4 Dec, which failed unseen and kept the log.
+        for tbl in ("dispatches", "evolution_proposals", "audit_logs"):
             try:
                 conn.execute(f"DELETE FROM {tbl}")
-            except Exception:
-                pass  # missing table is fine
+            except Exception as exc:
+                logger.warning("wipe: could not empty %s: %s", tbl, exc)
 
         # Wipe ALL users — this is true factory reset, not just data.
         # The next /setup visit will mint a fresh admin account from

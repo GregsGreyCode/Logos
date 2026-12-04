@@ -292,6 +292,22 @@ def test_factory_reset_then_setup_again(fresh_db):
     assert total == 1 and users[0]["email"] == "greg@new.example"
 
 
+def test_wipe_empties_the_admin_actions_log(fresh_db, caplog):
+    """4 Dec: the wipe emptied "audit_log" but the table is audit_logs; the error was swallowed and the log kept."""
+    async def flow(client, jar):
+        assert (await client.post("/api/setup/complete", json=GREG)).status == 200
+        auth_db.write_audit_log(None, "user_role_changed", target_type="user", target_id="x")
+        assert auth_db.list_audit()
+        csrf = {"X-CSRF-Token": _cookie(jar, "csrf_token")}
+        r = await client.post("/api/setup/wipe", json={"confirm": "WIPE"}, headers=csrf)
+        assert r.status == 200
+
+    with caplog.at_level("WARNING", logger="gateway.http_api"):
+        _with_client(flow)
+    assert auth_db.list_audit() == []
+    assert "could not empty" not in caplog.text
+
+
 def test_wipe_requires_admin(fresh_db):
     async def flow(client, jar):
         assert (await client.post("/api/setup/complete", json={**GREG, "second": BERE})).status == 200
