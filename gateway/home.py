@@ -182,8 +182,8 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # whole series, 2 Dec; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
-CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert", "reminder"),
-                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert",
+CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "every", "alert", "reminder"),
+                 "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "every", "alert",
                             "occurrence"),
                  "cancel": ("id",)}
 REPEATS = ("", "none", "daily", "weekly", "monthly", "yearly")  # "none": a series stops (2 Dec)      # calendar_service.REPEATS (1 Dec: any event, any calendar)
@@ -289,6 +289,11 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
         raise ValueError("That is not how an event repeats.")
     if not args.get("repeat"):
         args.pop("repeat", None)
+    # Every so many days, weeks, months or years (4 Dec): only with a repeat; the calendar service checks the range.
+    if "every" in args and not re.fullmatch(r"\d{1,2}", args["every"]):
+        raise ValueError("That is not how often an event repeats.")
+    if args.get("repeat") in (None, "none") or args.get("every") in ("", "0", "1", "01"):
+        args.pop("every", None)
     # An alert (2 Dec): minutes before the start, or "none" to take it off; the calendar service checks the range.
     if "occurrence" in args and not re.fullmatch(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?", args["occurrence"]):
         raise ValueError("That is not which one of a repeating event.")

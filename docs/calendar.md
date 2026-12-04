@@ -277,6 +277,7 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 - **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
 - **Adding, changing, cancelling:** these use your own editor key (30 Nov): your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
   - a repeating event as a whole series (2 Dec), and a birthday or anniversary through their own tools
+  - Repeat offers every week, month or year, and Custom (4 Dec): every so many days, weeks, months or years ("every 3 months"; sent as `repeat` with `every`)
   - "All day" can be ticked or unticked when changing an event; a timed event may end on a later day ("Ends on")
   - The calendar service checks all of this. Changes show in Radicale's history as the service's.
   - Without an editor key yet, changes go through your own agent (yours alone, with `calendar: {person: <you>}`), with its rights.

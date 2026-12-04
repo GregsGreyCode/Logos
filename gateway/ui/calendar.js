@@ -150,7 +150,14 @@ export function repeatWords(kind, day) {
   if (kind === 'weekly') return d && m ? `Every week on ${WEEKDAY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}` : 'Every week';
   if (kind === 'monthly') return d ? `Every month on the ${ordinal(d)}` : 'Every month';
   if (kind === 'yearly') return d && m ? `Every year on the ${ordinal(d)} of ${MONTH3[m - 1]}` : 'Every year';
+  if (kind === 'custom') return 'Custom…';
   return "Don't repeat";
+}
+// "Every 3 months", "Every week": a repeating event's own words, with its "every so many" (4 Dec).
+const UNIT = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+export function everyWords(rule, n) {
+  if (!UNIT[rule]) return 'Yes';
+  return n > 1 ? `Every ${n} ${UNIT[rule]}s` : `Every ${UNIT[rule]}`;
 }
 export function alertWords(min) {
   if (min === null || min === undefined) return 'No alert';
@@ -251,7 +258,6 @@ const YEARLY = {
 // The yearly kind an event is (its calendar's, when this service marked it), else null.
 // Never counted in the energy budget, so no kind of plan asked or shown (2 Dec): Other, birthdays, anniversaries.
 const NO_ENERGY = ['other', 'birthdays', 'anniversaries'];
-const RULE_WORDS = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' };
 const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.field] ? y : null; };
 // Its year: a birthday's "Born 6 December 1986" and "40 that day"; an anniversary's "Since 6 December 1986" and
 // "40 years that day".
@@ -1216,7 +1222,7 @@ export async function calendarView(root, rest, state) {
         // when and how many years; without a year, neither.
         bornOf(e) ? [h('dt', {}, bornOf(e).label), h('dd', {}, bornOf(e).date), h('dt', {}, bornOf(e).ageLabel), h('dd', {}, bornOf(e).age)] : null,
         energy && e.energy && !e.busy && !noEnergy(e.calendar) ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
-        series(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, RULE_WORDS[e.rule] || 'Yes')] : null,
+        series(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, everyWords(e.rule, e.every || 1))] : null,
         yearlyOf(e) && !bornOf(e) ? [h('dt', {}, 'Repeats'), h('dd', {}, 'Every year')] : null,
         e.notes ? [h('dt', {}, 'Notes'), h('dd', { class: 'cal-notes' }, e.notes)] : null),
       why ? h('p', { class: 'when' }, why) : null, guessFix(e, msg, close), msg,
@@ -1274,7 +1280,12 @@ export async function calendarView(root, rest, state) {
         h('option', { value: '' }, "Don't repeat"),
         series(e) && e.rule === 'daily' ? h('option', { value: 'daily' }, 'Every day') : null, h('option', { value: 'weekly' }, 'Every week'),
         h('option', { value: 'monthly' }, 'Every month'),
-        h('option', { value: 'yearly' }, 'Every year')),
+        h('option', { value: 'yearly' }, 'Every year'),
+        h('option', { value: 'custom' }, 'Custom…')),
+      // Custom (4 Dec): every so many days, weeks, months or years ("every 3 months")
+      everyNum: h('input', { type: 'number', id: 'cal-f-every-n', min: '1', max: '99', value: '2', inputmode: 'numeric', 'aria-label': 'Every how many' }),
+      everyUnit: h('select', { id: 'cal-f-every-unit', 'aria-label': 'Days, weeks, months or years' },
+        ...Object.entries(UNIT).map(([k, w]) => h('option', { value: k }, `${w}s`))),
       // An alert on the phone before it starts (2 Dec): off by default; 10 min, 30 min, 1 hour or your own.
       alert: h('input', { type: 'checkbox', id: 'cal-f-alert', role: 'switch', checked: e && e.alert != null ? true : null }),
       // min 0 (4 Dec): "At the start" is 0, what every reminder has; with min 1 the browser held the form back for a
@@ -1340,10 +1351,22 @@ export async function calendarView(root, rest, state) {
     const allDayRow = h('label', { class: 'cal-check', for: 'cal-f-allday' }, f.allDay, 'All day');
     const noYearWord = h('span', {}, 'Year of birth not known');
     const noYearRow = h('label', { class: 'cal-check', for: 'cal-f-noyear' }, f.noYear, noYearWord);
-    if (series(e)) f.repeat.value = e.rule || '';
-    const rule0 = series(e) ? f.repeat.value : '';
+    // How it repeats, as "monthly:3": the choice in the list, or Custom with its number and unit. One that repeats
+    // every 3 months opens as Custom, 3, months (4 Dec: it read "Every month").
+    const everyN = () => Math.max(1, Math.min(99, parseInt(f.everyNum.value, 10) || 1));
+    const repeatNow = () => (f.repeat.value === 'custom' ? `${f.everyUnit.value}:${everyN()}` : f.repeat.value ? `${f.repeat.value}:1` : '');
+    if (series(e) && (e.every || 1) > 1 && UNIT[e.rule]) { f.repeat.value = 'custom'; f.everyNum.value = String(e.every); f.everyUnit.value = e.rule; }
+    else if (series(e)) f.repeat.value = e.rule || '';
+    const rule0 = series(e) ? repeatNow() : '';
+    const everyRow = h('div', { class: 'cal-alert-custom cal-every', hidden: true }, h('span', { class: 'when' }, 'Every'), f.everyNum, f.everyUnit);
+    const syncEvery = () => {
+      everyRow.hidden = f.repeat.value !== 'custom';
+      for (const o of f.everyUnit.options) o.textContent = UNIT[o.value] + (everyN() === 1 ? '' : 's');
+    };
+    for (const el of [f.repeat, f.everyNum]) el.addEventListener('input', syncEvery);
+    f.repeat.addEventListener('change', syncEvery);
     const repeatNote = h('span', { class: 'when cal-repeat-note', hidden: !series(e) }, 'A change here is made to every one.');
-    const repeats = line(FORM_ICONS.repeat, h('div', { class: 'cal-line-body' }, f.repeat, repeatNote));
+    const repeats = line(FORM_ICONS.repeat, h('div', { class: 'cal-line-body' }, f.repeat, everyRow, repeatNote));
     const alerts = line(ICONS.bell, h('div', { class: 'cal-line-body' },
       h('label', { class: 'cal-check cal-alert-toggle', for: 'cal-f-alert' }, f.alert, alertSaid), alertPick, custom));
     const where = line(FORM_ICONS.pin, f.location);
@@ -1388,6 +1411,7 @@ export async function calendarView(root, rest, state) {
       if (headEl) headEl.textContent = headOf();
       if (!rest) endWord.textContent = f.allDay.checked ? 'Last day' : 'Ends on';
       repeatSay();
+      syncEvery();
       syncAlert();
     };
     // F52: with your energy budget on, what kind of plan it is (kept in the event), and a warning
@@ -1466,10 +1490,12 @@ export async function calendarView(root, rest, state) {
           : { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(), ...when() };
         // A series: its rule is sent only when changed (so its days and end are kept), "none" to stop it repeating,
         // and which one was opened, so the others move with it (2 Dec).
+        const [kind, n] = repeatNow().split(':');
         if (series(e)) {
-          if (f.repeat.value !== rule0) payload.repeat = f.repeat.value || 'none';
+          if (repeatNow() !== rule0) payload.repeat = kind || 'none';
           payload.occurrence = e.start;
-        } else if (f.repeat.value) payload.repeat = f.repeat.value;
+        } else if (kind) payload.repeat = kind;
+        if (payload.repeat && payload.repeat !== 'none' && Number(n) > 1) payload.every = n;
         // Sent only when it changed: an alert set on a phone (one Logos does not read) is never wiped by a save here.
         const al = alertValue();
         if (!rem && al !== (e ? alert0 : null)) payload.alert = al === null ? 'none' : String(al);

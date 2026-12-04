@@ -753,6 +753,24 @@ def test_the_calendar_screen_passes_a_repeat_through():
     assert "repeat" not in home.change_args("update", {"id": "personal/x.ics", "repeat": ""})
     with pytest.raises(ValueError):
         home.change_args("add", {"calendar": "other", "title": "Rent", "start": "2026-12-01", "repeat": "hourly"})
+    # 4 Dec: every so many (the form's Custom), only with a repeat; 1 is just the repeat
+    args = home.change_args("update", {"id": "personal/x.ics", "repeat": "monthly", "every": 3})
+    assert (args["repeat"], args["every"]) == ("monthly", "3")
+    assert "every" not in home.change_args("update", {"id": "personal/x.ics", "repeat": "weekly", "every": "1"})
+    assert "every" not in home.change_args("update", {"id": "personal/x.ics", "every": "3"})
+    assert "every" not in home.change_args("update", {"id": "personal/x.ics", "repeat": "none", "every": "3"})
+    with pytest.raises(ValueError):
+        home.change_args("add", {"calendar": "other", "title": "Rent", "start": "2026-12-01", "repeat": "monthly", "every": "x"})
+
+
+def test_every_so_many_is_read_back_and_changed(svc):
+    # 4 Dec: a reminder every 3 months read "Every month" in its form; the form's Custom sets and shows the number
+    svc.add_event("greg", "personal", "Turn the mattress", "2026-12-06", repeat="monthly", every=3)
+    (ev,) = svc.list_events("greg", "2026-12-06")["events"]
+    assert (ev["rule"], ev["every"]) == ("monthly", 3)
+    assert [e["start"] for e in svc.list_events("greg", "2027-01-01", "2027-03-31")["events"]] == ["2027-03-06"]
+    svc.add_event("greg", "personal", "Bins", "2026-12-07", repeat="weekly")
+    assert "every" not in svc.list_events("greg", "2026-12-07")["events"][0]
 
 
 def test_an_event_alert_is_kept_changed_and_taken_off(svc):

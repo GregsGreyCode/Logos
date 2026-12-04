@@ -408,6 +408,8 @@ def _fields(ev) -> Dict[str, Any]:
             "location": val("location", "") or "", "notes": val("description", "") or "",
             "repeats": "rrule" in ev.contents or "rdate" in ev.contents or "recurrence-id" in ev.contents,
             "rule": (re.search(r"FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)", str(val("rrule", "")).upper()) or [None, ""])[1].lower(),
+            # every 3 months: 3 (4 Dec: the form's own "every so many"); 1 when the rule does not say
+            "every": int((re.search(r"INTERVAL=(\d{1,4})", str(val("rrule", "")).upper()) or [None, "1"])[1]) or 1,
             "transparent": str(val("transp", "")).upper() == "TRANSPARENT",
             "cancelled": str(val("status", "")).upper() == "CANCELLED",
             "birthday": str(val("x-logos-birthday", "") or ""),
@@ -480,7 +482,7 @@ def instances(ics: str, a: dt.datetime, b: dt.datetime) -> List[Dict[str, Any]]:
                 continue                            # moved or cancelled: its own VEVENT says how
             start = when if isinstance(base["start"], dt.datetime) else when.date()
             out.append({**base, "start": start, "end": start + length, "repeats": True})
-        out += [{**_fields(v), "repeats": True, "yearly": base["yearly"], "rule": base["rule"]} for v in moved]
+        out += [{**_fields(v), "repeats": True, "yearly": base["yearly"], "rule": base["rule"], "every": base["every"]} for v in moved]
     return out
 
 
@@ -1219,6 +1221,8 @@ class Service:
                         "notes": ev["notes"][:300], "repeats": ev["repeats"]}
                 if ev.get("rule"):
                     item["rule"] = ev["rule"]       # daily, weekly, monthly or yearly: the form shows it
+                    if ev.get("every", 1) > 1:
+                        item["every"] = ev["every"]  # every 3 months: the form and the event say so (4 Dec)
                 if ev.get("alert") is not None:
                     item["alert"] = ev["alert"]
                 if ev.get("reminder"):

@@ -27,6 +27,8 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
       { id: 'personal/trip.ics', calendar: 'personal', title: 'Trip day', start: d.today, end: next(d.today), all_day: true },
       { id: 'other/open-day.ics', calendar: 'other', title: "Allotment open day", start: d.today, end: next(next(d.today)), all_day: true,
         repeats: true, rule: 'yearly' },
+      { id: 'personal/mattress.ics', calendar: 'personal', title: 'Turn the mattress', start: d.today, end: next(d.today), all_day: true,
+        repeats: true, rule: 'monthly', every: 3 },
       { id: 'birthdays/jo.ics', calendar: 'birthdays', title: "Jo's birthday", start: d.today, end: next(d.today), all_day: true,
         repeats: true, birthday: 'Jo', born: 1990 },
       { id: 'birthdays/kim.ics', calendar: 'birthdays', title: "Kim's birthday", start: d.today, end: next(d.today), all_day: true,
@@ -194,6 +196,35 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.locator('.cal-panel:not(.cal-day-popup)').last().locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
   await page.selectOption('#cal-f-repeat', ''); await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
   ok((sent.at(-1) || [])[1].repeat === 'none', `${n}: Don't repeat stops the series`);
+  // 2d. Custom (4 Dec): every so many days, weeks, months or years. One every 3 months opens as that, not "Every month".
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  await dayEvent('Turn the mattress'); await page.waitForTimeout(300);
+  const md = page.locator('.cal-panel:not(.cal-day-popup)').last();
+  ok(/Every 3 months/.test(await md.innerText()), `${n}: an event every 3 months says so`);
+  await md.locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  ok(await page.inputValue('#cal-f-repeat') === 'custom' && await page.inputValue('#cal-f-every-n') === '3'
+    && await page.inputValue('#cal-f-every-unit') === 'monthly' && await page.isVisible('.cal-every'),
+    `${n}: its form opens on Custom: every 3 months`);
+  await page.fill('#cal-f-title', '🛏 Turn the mattress');
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
+  const pm = (sent.at(-1) || [])[1];
+  ok(pm.title === '🛏 Turn the mattress' && !('repeat' in pm) && !('every' in pm), `${n}: a new title leaves its rule alone (${JSON.stringify(pm)})`);
+  await dayEvent('Turn the mattress'); await page.waitForTimeout(300);
+  await page.locator('.cal-panel:not(.cal-day-popup)').last().locator('button', { hasText: /^Change$/ }).click(); await page.waitForTimeout(300);
+  await page.fill('#cal-f-every-n', '6'); await page.selectOption('#cal-f-every-unit', 'weekly');
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
+  const pm2 = (sent.at(-1) || [])[1];
+  ok(pm2.repeat === 'weekly' && pm2.every === '6', `${n}: changed to every 6 weeks (${JSON.stringify(pm2)})`);
+  for (let i = 0; i < 4 && await page.locator('.cal-layer').count(); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
+  await page.locator('.cal-add').first().click(); await page.waitForTimeout(300);
+  ok(!(await page.isVisible('.cal-every')), `${n}: a new event shows no "every" until Custom is picked`);
+  await page.fill('#cal-f-title', 'Water the cactus');
+  await page.selectOption('#cal-f-repeat', 'custom'); await page.waitForTimeout(100);
+  ok(await page.isVisible('#cal-f-every-n') && await page.isVisible('#cal-f-every-unit'), `${n}: Custom asks every how many of what`);
+  await page.fill('#cal-f-every-n', '10'); await page.selectOption('#cal-f-every-unit', 'daily');
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
+  const [aw, pw] = sent.at(-1) || [];
+  ok(aw === 'add' && pw.repeat === 'daily' && pw.every === '10', `${n}: added every 10 days (${JSON.stringify(pw)})`);
   await dayEvent("Allotment open day"); await page.waitForTimeout(300);
   await page.locator('.cal-panel:not(.cal-day-popup)').last().locator('button', { hasText: /^Cancel event$/ }).click(); await page.waitForTimeout(300);
   ok(await page.getByText(/every time it repeats/).isVisible(),
