@@ -625,9 +625,16 @@ def test_health_shows_each_streaming_reply_as_numbers_only():
         assert len(live) == 1 and live[0]["who"] == "person" and live[0]["thinking_chars"] > 0
         assert live[0]["answer_chars"] == 0 and set(live[0]) == {"seconds", "who", "thinking_chars", "answer_chars", "loop_ratio"}
         t.join(10)
-        conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=5)
-        conn.request("GET", "/guard/health")
-        assert json.loads(conn.getresponse().read())["live"] == []      # gone once it finished
+        # Gone once it finished: the client has the whole reply a moment before the guard's handler has let go of
+        # it (4 Dec: CI read it in between), so ask again for a little while.
+        for _ in range(50):
+            conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=5)
+            conn.request("GET", "/guard/health")
+            live = json.loads(conn.getresponse().read())["live"]
+            if not live:
+                break
+            time.sleep(0.05)
+        assert live == []
     finally:
         Thinker.delay = 0.0
         g.shutdown(); up.shutdown()
