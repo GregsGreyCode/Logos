@@ -1716,6 +1716,24 @@ def test_context_follows_the_model_servers_window_and_remembers_it(repo, tmp_pat
     assert r.context_for("alpha", agent) == int(agent["model"]["context_length"])
 
 
+def test_context_with_one_slot_is_the_window_less_room_for_the_reply(repo, tmp_path):
+    runner = FakeRunner()
+    def answer(parallel):           # LM Studio's two lists in one answer (FakeRunner gives one for every address)
+        return json.dumps({"data": [{"id": "some/model", "state": "loaded", "loaded_context_length": 135168}],
+                           "models": [{"key": "some/model", "loaded_instances": [
+                               {"id": "some/model", "config": {"context_length": 135168, "parallel": parallel}}]}]}).encode()
+    runner.http_response = answer(3)
+    r = rt(repo, runner, env={"HOME": str(tmp_path)})
+    agent = r.load("alpha")
+    assert r.context_for("alpha", agent) == 101376                    # 3 slots: 3/4 of the window
+    runner.http_response = answer(1)
+    assert r.context_for("alpha", agent) == 118784                    # 1 slot: the window less 16,384
+    runner.http_response = b"not json"                                 # the PC is off: the last seen, slots too
+    assert r.context_for("alpha", agent) == 118784
+    seen = json.loads(r.model_windows_file().read_text())
+    assert seen["agent alpha"] == 118784 and any(k.endswith(" slots") and v == 1 for k, v in seen.items())
+
+
 def test_context_with_no_window_ever_seen_keeps_the_definition(repo, tmp_path):
     r = rt(repo, FakeRunner(), env={"HOME": str(tmp_path)})
     agent = r.load("alpha")

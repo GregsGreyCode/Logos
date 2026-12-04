@@ -34,10 +34,32 @@ def levels(out):
 
 
 def test_a_good_setup_says_so():
-    listed = [ms.describe(lm_model(QWEN, instances=[LOADED]))]
+    listed = [ms.describe(lm_model(QWEN, instances=[{**LOADED, "parallel": 1}]))]
     lv, text = levels(ms.checks(ms.wanted(defs())[BASE], listed, vram=16))
     assert "warn" not in lv and "enough for the agents" in text
-    assert "parallel slots share" in text and "mixture-of-experts" in text          # 22.1 GB on a 16 GB GPU
+    assert "one reply at a time" in text and "mixture-of-experts" in text          # 22.1 GB on a 16 GB GPU
+
+
+def test_several_slots_on_the_server_are_a_warning_naming_the_fix():
+    listed = [ms.describe(lm_model(QWEN, instances=[{**LOADED, "parallel": 3}]))]
+    lv, text = levels(ms.checks(ms.wanted(defs())[BASE], listed, vram=16, swap=True))
+    assert lv.count("warn") == 1
+    assert ("The model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model, "
+            "so the window isn't split") in text
+    _, lms = levels(ms.checks(ms.wanted(defs())[BASE], listed, vram=16))
+    assert "LM Studio still runs 3 parallel requests" in lms
+
+
+def test_each_agent_s_context_follows_the_slots_and_shows_a_stale_one():
+    d = defs()
+    d["bere"]["model"]["context_auto"] = False
+    one = ms.contexts(d, QWEN, 135168, 1, {"agent greg": 101376, "agent bere": 65536}, lambda n: False)
+    assert one == [{"agent": "bere", "gets": 65536, "runs": 65536, "fixed": True, "restart": False},
+                   {"agent": "greg", "gets": 118784, "runs": 101376, "fixed": False, "restart": True}]
+    three = ms.contexts(d, QWEN, 135168, 3, {"agent greg": 101376}, lambda n: False)
+    assert three[1] == {"agent": "greg", "gets": 101376, "runs": 101376, "fixed": False, "restart": False}
+    picked = ms.contexts(d, QWEN, 135168, 1, {}, lambda n: n == "greg")
+    assert picked[1]["gets"] == 65536 and picked[1]["fixed"] and not picked[1]["restart"]
 
 
 def test_problems_are_named():
@@ -45,7 +67,7 @@ def test_problems_are_named():
     listed = [ms.describe(lm_model(QWEN, instances=[small, {**LOADED, "id": QWEN + ":2"}])),
               ms.describe(lm_model("google/gemma-4-31b", 19.9e9, instances=[LOADED]))]
     lv, text = levels(ms.checks(ms.wanted(defs())[BASE], listed))
-    assert lv.count("warn") == 5
+    assert lv.count("warn") == 6                                    # with "still runs 4 parallel requests"
     assert "loaded 2 times" in text and "smaller than the 65,536" in text and "Flash attention is off" in text
     assert "KV cache is kept in RAM" in text and "gemma-4-31b is loaded but no agent uses it" in text
 

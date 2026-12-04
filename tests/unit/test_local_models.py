@@ -143,6 +143,25 @@ def test_llama_swap_loads_with_its_own_settings_and_is_left_alone_when_loaded():
     assert lm.loaded(s.http, SWAP) == {}
 
 
+def test_auto_context_with_one_slot_is_the_window_less_room_for_the_reply():
+    assert lm.auto_context(135168, 1) == 118784       # 4 Dec: --parallel 1, one reply at a time
+    assert lm.auto_context(135168, 3) == 101376       # several slots: 3/4, as before
+    assert lm.auto_context(135168, 0) == 101376       # slots unknown: the cautious rule
+    assert lm.auto_context(20000, 1) == lm.AUTO_MIN   # never under the floor
+    assert lm.auto_context(0, 1) == 0
+
+
+def test_slots_come_from_the_servers_own_props_before_the_command_line():
+    class Props(Swap):
+        def http(self, url, **kw):
+            if url == SWAP + "/upstream/qwen/q/props":
+                return json.dumps({"total_slots": 1, "default_generation_settings": {"n_ctx": 135168}}).encode()
+            return super().http(url, **kw)
+    assert lm.served_slots(Props().http, SWAP, "qwen/q") == 1            # the command line says 3
+    assert lm.served_slots(Swap().http, SWAP, "qwen/q") == 3             # no /props answer: the command line
+    assert lm.served_slots(Swap(running=False).http, SWAP, "qwen/q") == 0
+
+
 def test_auto_context_is_three_quarters_of_the_loaded_window():
     assert lm.auto_context(135168) == 101376          # llama-swap's -c 135168, 3 slots sharing it
     assert lm.auto_context(96512) == 71680

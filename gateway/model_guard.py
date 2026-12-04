@@ -16,13 +16,18 @@ reply. The guard holds a reply's headers until its first bytes arrive; if those 
 refusal, it waits and sends the request again, within the same minute. A request that really
 is too large still fails after that, and hermes then shortens the conversation itself.
 
-Several agents share the one model, and the server shares one context window between its parallel
-slots. When two long requests overlap they do not fit, and both slow down on one GPU. So chat
-requests go through a queue (:class:`Gate`): at most :data:`SLOTS` at once, and only while the
-estimated size of everything running fits in the loaded window. A question from the house speaker goes first (waiting at most 5 s, then alongside), then a
-person's message, then scheduled work (consolidation, digests, noticeboard checks). Each request's wait and duration is
-logged as one JSON line, and ``/guard/health`` shows the queue, so the number of slots can be
-chosen from measurements.
+Several agents share the one model. Two replies at once split the server's one window between its
+slots and both slow down on one GPU, so since 4 Dec the model runs one reply at a time
+(:data:`SLOTS`, llama-server ``--parallel 1``) and each agent gets nearly the whole window
+(``local_models.auto_context``). Chat requests wait their turn in a queue (:class:`Gate`): a question
+from the house speaker first, then people's messages in the order they came, then scheduled work
+(consolidation, digests, noticeboard checks). Nothing is cut short for the speaker: it goes next.
+A request that has waited :data:`AGE_BUMP` seconds moves up one place in that order (scheduled work
+joins people's messages, by arrival), so nothing waits for ever. If the model server still runs
+several slots the guard still sends one reply at a time; only a request that has waited
+:data:`MAX_QUEUE_WAIT` may then go in beside another (the server has the room), and the Models page
+says to set ``--parallel 1``. Each request's wait and duration is logged as one JSON line, and
+``/guard/health`` shows the queue and who is waiting.
 
 The house speaker's first question used to wait some 35 seconds while the model read the Household
 agent's instructions (about 24,000 tokens) afresh. So the guard keeps the latest house-speaker
@@ -185,13 +190,15 @@ def model_of(body: bytes) -> str:
 
 # ── the queue ────────────────────────────────────────────────────────────────
 
-SLOTS = 2                    # chat requests at once (GUARD_SLOTS overrides); never more than LM Studio's own
+SLOTS = 1                    # replies at once (GUARD_SLOTS overrides); never more than the server's own slots
 MAX_QUEUE_WAIT = 300.0       # seconds; then it goes anyway (Bifrost gives up on a silent stream after 900)
 REPLY_RESERVE = 8192         # tokens kept for the reply (thinking included) when the request sets no max
 BYTES_PER_TOKEN = 3.5        # a deliberately high estimate: JSON and tool schemas are dense
 CRON_MARK = b"You are running as a scheduled cron job"
 SPEAKER, PERSON, SCHEDULED = -1, 0, 1     # lower goes first
-SPEAKER_MAX_WAIT = 5.0       # a house-speaker question waits at most this long, then runs alongside (GUARD_SPEAKER_MAX_WAIT)
+SPEAKER_MAX_WAIT = 5.0       # a house-speaker question waits at most this long, then runs alongside if a slot is free (GUARD_SPEAKER_MAX_WAIT)
+AGE_BUMP = 300.0             # seconds waited per step up the order (GUARD_AGE_BUMP); never above people's messages
+WHO = {-1: "speaker", 0: "person", 1: "scheduled"}
 
 
 # A picture costs the model a fixed number of tokens, whatever the size of its base64 text. On 27 Nov
@@ -243,12 +250,18 @@ class Gate:
     """At most ``slots`` requests at once, and only while their estimated tokens fit ``window()``.
 
     Waiting requests go in order of priority, then arrival; only the first in line may enter, so a
-    large request is never passed over for ever. One request always runs alone, however large (the
-    model server then refuses it, and hermes shortens the conversation). After ``max_wait`` the
-    first in line goes in anyway."""
+    large request is never passed over for ever. Every ``age_bump`` seconds waited moves a request one
+    priority up, never above a person's message (the speaker stays first), so scheduled work is not
+    starved by a busy chat. One request always runs alone, however large (the model server then
+    refuses it, and hermes shortens the conversation). After ``max_wait`` the first in line goes in
+    anyway, but only while ``room`` (the model server's own slots) has space: with one slot on the
+    server it keeps its place, as the server would only queue it (and lose the order)."""
 
-    def __init__(self, slots: int, window, max_wait: float = MAX_QUEUE_WAIT, clock=time.monotonic):
+    def __init__(self, slots: int, window, max_wait: float = MAX_QUEUE_WAIT, clock=time.monotonic,
+                 age_bump: float = AGE_BUMP):
         self.slots, self.window, self.max_wait, self.clock = max(1, int(slots)), window, max_wait, clock
+        self.room = self.slots            # the model server's own slots, when known (make_handler sets it)
+        self.age_bump = age_bump
         self.cond = threading.Condition()
         self.running = {}                 # ticket -> tokens
         self.waiting = []                 # (priority, seq, tokens, since)
@@ -261,6 +274,19 @@ class Gate:
         window = int(self.window() or 0)
         return len(self.running) < self.slots and (not window or sum(self.running.values()) + tokens <= window)
 
+    def _rank(self, w: tuple, now: float) -> tuple:
+        """Where a waiting request stands: its priority, raised one step per ``age_bump`` waited (never
+        above a person's message), then its arrival."""
+        prio = w[0]
+        if prio > PERSON and self.age_bump > 0:
+            prio = max(PERSON, prio - int((now - w[3]) // self.age_bump))
+        return prio, w[1]
+
+    def _line(self) -> list:
+        """The waiting requests in the order they will go."""
+        now = self.clock()
+        return sorted(self.waiting, key=lambda w: self._rank(w, now))
+
     def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None) -> tuple:
         """Block until this request may run. Returns (ticket, seconds waited, forced).
         ``max_wait`` overrides the gate's own (a speaker question's is a few seconds)."""
@@ -268,16 +294,19 @@ class Gate:
         with self.cond:
             me = (prio, next(self.seq), tokens, self.clock())
             self.waiting.append(me)
-            self.waiting.sort()
             queued = False
             while True:
                 waited = self.clock() - me[3]
                 forced = waited >= limit
-                if self.waiting[0] is me and (self._fits(tokens) or (forced and len(self.running) < self.slots)
-                                              or (forced and prio != SPEAKER)):
+                if self._line()[0] is me and (
+                        self._fits(tokens) or (forced and len(self.running) < self.slots)
+                        or (forced and prio != SPEAKER and len(self.running) < max(self.slots, self.room))):
                     break
                 queued = True
-                self.cond.wait(timeout=max(0.05, min(5.0, limit - waited)))
+                wake = 5.0 if forced else limit - waited
+                if prio > PERSON and self.age_bump > 0:
+                    wake = min(wake, self.age_bump - waited % self.age_bump)
+                self.cond.wait(timeout=max(0.05, min(5.0, wake)))
             self.waiting.remove(me)
             self.running[me[1]] = tokens
             self.stats["served"] += 1
@@ -303,7 +332,11 @@ class Gate:
         with self.cond:
             s = dict(self.stats)
             served = s.pop("waited_total")
-            return {"slots": self.slots, "running": len(self.running), "waiting": len(self.waiting),
+            now = self.clock()
+            return {"slots": self.slots, "server_slots": self.room, "running": len(self.running),
+                    "waiting": len(self.waiting),
+                    # in the order they will go: who (speaker, person, scheduled) and how long so far
+                    "line": [{"who": WHO.get(w[0], "person"), "seconds": round(now - w[3])} for w in self._line()],
                     "tokens_running": sum(self.running.values()), "window": int(self.window() or 0),
                     "served": s["served"], "queued": s["queued"], "forced": s["forced"],
                     "wait_avg_s": round(served / s["served"], 1) if s["served"] else 0.0,
@@ -615,7 +648,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                  known_off: float = KNOWN_OFF, slots: int = SLOTS, max_queue_wait: float = MAX_QUEUE_WAIT,
                  log=print, loop_ratio: float = LOOP_RATIO, loop_window: int = LOOP_WINDOW, loop_every: int = LOOP_EVERY,
                  windows: dict = None, warm_every: float = WARM_EVERY, warm_idle: float = WARM_IDLE,
-                 speaker_wait: float = SPEAKER_MAX_WAIT):
+                 speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP):
     target = urllib.parse.urlsplit(upstream)
     host, port = target.hostname, target.port or 80
     loader = Loader(host, port, windows or {}, log=log)
@@ -630,11 +663,12 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     live: dict = {}
     live_ids = itertools.count(1)
     options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
-    gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait)
+    gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump)
     warmer = Warmer(warm_every, warm_idle)
 
     def swap_options() -> None:
-        """llama-swap: the window and slots of the running model (from its list and command line)."""
+        """llama-swap: the window and slots of the running model (its list; llama-server's ``/props``
+        ``total_slots``, else ``--parallel`` in its command line)."""
         def get(path):
             conn = http.client.HTTPConnection(host, port, timeout=connect_timeout)
             try:
@@ -652,10 +686,19 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
         for r in running:
             windows.append(int((listed.get(str(r.get("model"))) or {}).get("context_length") or 0))
             m = re.search(r"(?:^|\s)(?:-np|--parallel)[\s=]+(\d+)", str(r.get("cmd") or ""))
-            par.append(int(m.group(1)) if m else 1)
+            try:            # the server's own count first: /running's command line may be stale (4 Dec)
+                total = int(get(f"/upstream/{r.get('model')}/props").get("total_slots") or 0)
+            except (OSError, ValueError, AttributeError, http.client.HTTPException):
+                total = 0
+            par.append(total or (int(m.group(1)) if m else 1))
         options["by_model"] = {}
         options["window"] = max(windows or [0])
         options["parallel"] = max(par or [0])
+
+    def fit_slots() -> None:
+        """One reply at a time (``slots``), never more than the server's own slots; ``room``: those."""
+        gate.slots = max(1, min(slots, options["parallel"] or slots))
+        gate.room = max(gate.slots, int(options["parallel"] or 0))
 
     def options_for(model: str) -> list:
         """LM Studio's published reasoning options for ``model``, refreshed every ten minutes."""
@@ -677,11 +720,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 options["parallel"] = max([int(c.get("parallel") or 0) for c in configs] or [0])
                 if not models:
                     swap_options()
-                gate.slots = max(1, min(slots, options["parallel"] or slots))
+                fit_slots()
             except (OSError, ValueError, http.client.HTTPException):
                 try:
                     swap_options()
-                    gate.slots = max(1, min(slots, options["parallel"] or slots))
+                    fit_slots()
                 except (OSError, ValueError, http.client.HTTPException):
                     pass                            # unknown: requests pass unchanged
         return options["by_model"].get(model, [])
@@ -789,7 +832,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return self._forward(body)          # lookups, and "the model is off" answers, never queue
             options_for("")                          # keeps the window and slots fresh (every ten minutes)
             tokens, prio = estimate(body), priority(body)
-            self._who = {SCHEDULED: "scheduled", SPEAKER: "speaker"}.get(prio, "person")
+            self._who = WHO.get(prio, "person")
             spoken = warmer.saw(body, self.headers.get("Authorization"), self.path)
             held = warmer.hold(spoken) if spoken else 0.0
             ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None)
@@ -806,7 +849,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 gate.leave(ticket)
                 warmer.ended()
                 log(json.dumps({"event": "chat", "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                "who": {SCHEDULED: "scheduled", SPEAKER: "speaker"}.get(prio, "person"), "est_tokens": tokens,
+                                "who": WHO.get(prio, "person"), "est_tokens": tokens,
                                 "waited_s": round(waited, 1), "forced": forced, "alongside": alongside,
                                 "seconds": round(time.monotonic() - began, 1), **record}), flush=True)
 
@@ -960,7 +1003,8 @@ def main() -> int:
         max_queue_wait=float(os.environ.get("GUARD_MAX_QUEUE_WAIT", str(MAX_QUEUE_WAIT))),
         loop_ratio=float(os.environ.get("GUARD_LOOP_RATIO", str(LOOP_RATIO))),
         windows=json.loads(os.environ.get("GUARD_LOAD") or "{}"), warm_every=warm_every,
-        speaker_wait=float(os.environ.get("GUARD_SPEAKER_MAX_WAIT", str(SPEAKER_MAX_WAIT)))))
+        speaker_wait=float(os.environ.get("GUARD_SPEAKER_MAX_WAIT", str(SPEAKER_MAX_WAIT))),
+        age_bump=float(os.environ.get("GUARD_AGE_BUMP", str(AGE_BUMP)))))
     server.daemon_threads = True
     if warm_every > 0:
         threading.Thread(target=warm_loop, args=(server.RequestHandlerClass, warm_every), daemon=True).start()

@@ -754,18 +754,18 @@ class AgentRuntime:
 
     def context_for(self, name: str, agent: Mapping[str, Any], ask: bool = True) -> int:
         """The context length the agent runs with: set from the window the model server has loaded its model
-        with (local_models.auto_context), so hermes compresses against the real room, not a fixed guess.
-        The last window seen is remembered (~/.logos/model-windows.json) for a deploy while the model PC is
-        off; with neither, the definition's ``context_length``. A size picked in Agents › Settings, or
-        ``model.context_auto: false`` in the definition, keeps the definition's number. ``ask=False``
-        (``--no-model-load``) uses only the remembered window and sends nothing to the model server."""
+        with, and its parallel slots (local_models.auto_context: one slot, the window less room for the reply;
+        several, 3/4 of it), so hermes compresses against the real room, not a fixed guess.
+        The last window and slots seen are remembered (~/.logos/model-windows.json) for a deploy while the
+        model PC is off; with neither, the definition's ``context_length``. A size picked in Agents › Settings,
+        or ``model.context_auto: false`` in the definition, keeps the definition's number. ``ask=False``
+        (``--no-model-load``) uses only the remembered window and sends nothing to the model server.
+        The number chosen is remembered too (``agent <name>``), for the Models page."""
         m = agent["model"]
         fixed = int(m["context_length"])
         lm = _sibling("local_models")
         base = lm.server(m)
-        if not base or m.get("context_auto") is False:
-            return fixed
-        if (_sibling("agent_settings").overlay(self.env, name).get("model") or {}).get("context_length"):
+        if not base:
             return fixed
         path, key = self.model_windows_file(), f"{base} {m['default']}"
         try:
@@ -773,20 +773,36 @@ class AgentRuntime:
             seen = seen if isinstance(seen, dict) else {}
         except (OSError, ValueError):
             seen = {}
-        window = lm.served_window(self.runner.http, base, str(m["default"])) if ask else 0
-        if window and seen.get(key) != window:
-            seen[key] = window
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps(seen, indent=1, sort_keys=True) + "\n")
-            except OSError:
-                pass
-        auto = lm.auto_context(window or int(seen.get(key) or 0))
+        before = dict(seen)
+
+        def keep(ctx: int) -> int:
+            seen[f"agent {name}"] = ctx
+            if seen != before:
+                try:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(seen, indent=1, sort_keys=True) + "\n")
+                except OSError:
+                    pass
+            return ctx
+
+        if m.get("context_auto") is False:
+            return keep(fixed)
+        if (_sibling("agent_settings").overlay(self.env, name).get("model") or {}).get("context_length"):
+            return keep(fixed)
+        fresh = lm.served_window(self.runner.http, base, str(m["default"])) if ask else 0
+        if fresh:
+            seen[key] = fresh
+            seen[f"{key} slots"] = lm.served_slots(self.runner.http, base, str(m["default"]))
+        window = fresh or int(seen.get(key) or 0)
+        slots = int(seen.get(f"{key} slots") or 0)
+        auto = lm.auto_context(window, slots)
         if not auto:
-            return fixed
-        print(f"model: context {auto:,} for {name} ({window or seen.get(key):,}-token window"
-              + ("" if window else ", the last one seen") + ")")
-        return auto
+            return keep(fixed)
+        rule = "less room for the reply, one slot" if slots == 1 else (
+            f"3/4 of it, {slots} slots" if slots else "3/4 of it, slots not known")
+        print(f"model: context {auto:,} for {name} ({window:,}-token window, {rule}"
+              + ("" if fresh else ", the last seen") + ")")
+        return keep(auto)
 
     def config_text(self, name: str, agent: Mapping[str, Any], noticeboard_token: str = "",
                     voice_token: str = "", calendar_token: str = "", web_token: str = "",

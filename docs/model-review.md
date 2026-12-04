@@ -95,7 +95,7 @@ schtasks /Run /TN "Logos GPU watch"      # afterwards: the watcher (and its game
 ```
 
 If llama-swap is not running after `/End`, start it by hand:
-`C:\llama\llama-swap.exe --config C:\llama\config.yaml --listen 0.0.0.0:8080`.
+`C:\llama\llama-swap.exe --config C:\llama\config.yaml --listen 0.0.0.0:8080 -watch-config`.
 
 **Run.** On the Logos machine, in `tmux` or `screen` (it takes hours), baseline first:
 

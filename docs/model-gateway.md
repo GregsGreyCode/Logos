@@ -34,7 +34,8 @@ model:
   provider: lmstudio
   base_url: http://192.0.2.117:1234/v1   # real address in agents/<name>.local.yaml
   default: qwen/qwen3.6-35b-a3b
-  context_length: 65536        # fallback only: a deploy sets it to 3/4 of the window the server has loaded
+  context_length: 65536        # fallback only: set from the server's window when the agent starts
+                               # (one slot: the window less 16,384 for the reply; several: 3/4 of it)
   load_context_length: 96512   # LM Studio only: the window Logos loads it with, if larger (one window
                                # shared by its parallel slots). On llama-swap the window is llama-swap's
                                # own config (config.yaml on the model PC) and Logos sends none.
@@ -110,32 +111,43 @@ server is switched off it still switches the agents; the model loads when the se
 
 ## Taking turns on the model (the queue)
 
-Three agents share one model on one GPU, and the server shares one context window between its
-parallel slots. Two long requests at once do not fit ("Context size has been exceeded": seen in
-the same minute across agents at 01:31, 09:51 and 09:53 on 20 Nov), and on one 16 GB card two
-replies at once are each slower. So the model guard queues chat requests (`Gate` in
-`gateway/model_guard.py`):
+Three agents share one model on one GPU. Two long requests at once split the server's one window
+("Context size has been exceeded": seen in the same minute across agents at 01:31, 09:51 and 09:53
+on 20 Nov), and on one 16 GB card two replies at once are each slower. So since 4 Dec the model
+writes **one reply at a time**, and each agent gets nearly the whole window as its memory
+(llama-server `--parallel 1`, docs/llama-swap.md; 118,784 of a 135,168 window). The model guard
+queues chat requests (`Gate` in `gateway/model_guard.py`):
 
-- **At most `SLOTS` at once** (2; `GUARD_SLOTS` overrides; never more than the server's own
-  `parallel`), and only while the estimated tokens of everything running fit in the loaded window
-  (read from the server every ten minutes). An estimate is the request's size in bytes / 3.5, on
-  the high side, plus 8192 for the reply.
-- **The speaker first, then people.** A question from the house speaker goes before a person's
-  message; it waits at most 5 s and then runs alongside. A request carrying hermes's "You are running
-  as a scheduled cron job" line (consolidation, digests, briefings, noticeboard checks) waits behind
-  both. Otherwise first come, first served; only the first in line may go, so a large request is never
-  passed over.
+- **One at a time** (`SLOTS` = 1; `GUARD_SLOTS` overrides; never more than the server's own
+  `parallel`, read from llama-swap's `/running` command line or LM Studio's list every ten minutes).
+  If the server still runs several slots the guard keeps to one, and the Models page warns: "The
+  model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model".
+- **The speaker first, then people, then scheduled work.** A question from the house speaker goes
+  before everything waiting; it does not cut a running reply short, it goes next. Then people's
+  messages, first come, first served. A request carrying hermes's "You are running as a scheduled
+  cron job" line (consolidation, digests, briefings, noticeboard checks) waits behind both.
+- **Nothing waits for ever.** Every 5 minutes (`AGE_BUMP`, `GUARD_AGE_BUMP`) in line moves a
+  request one step up: scheduled work then joins people's messages by arrival, so a busy chat
+  cannot hold a job back for good (never ahead of the speaker). Only the first in line may go, so a
+  large request is never passed over.
 - **Never stuck.** One request always runs alone, however large. After 300 s in the queue the
-  first in line goes anyway (Bifrost gives up on a silent stream at 900 s). When the model server
-  is known to be off, requests skip the queue and get the "AI computer is off" answer at once.
-  The "context full" retry stays as a backstop.
+  first in line may go in beside another only if the server has a free slot of its own; with one
+  slot it keeps its place (the server would only queue it, out of order). A reply that loops is cut
+  (`LoopWatch`), and every reply ends by Bifrost's 900 s. When the model server is known to be off,
+  requests skip the queue and get the "AI computer is off" answer at once. The "context full" retry
+  stays as a backstop.
+- **Who is waiting.** `/guard/health` shows `queue.line`: who is in line (speaker, person,
+  scheduled) and for how long, in the order they will go, and `server_slots`. The Models page shows
+  it; the chat's "is thinking" line says "waiting its turn" when the model is busy with the speaker
+  or a scheduled job, and how many more replies wait (the guard cannot tell which agent a request is
+  for, so it does not name it).
 
-**Choosing 1 or 2 slots.** Each chat request is logged as one JSON line
+**Measuring.** Each chat request is logged as one JSON line
 (`docker logs logos-model-guard | grep '"event": "chat"'`): who (person or scheduled), the
 estimate, `waited_s`, `alongside` (how many others were running), `seconds`, and the token counts
-when the server reports them. `/guard/health` shows the queue now and since start. Compare
-requests that ran alone (`alongside: 0`) with ones that ran beside another (`alongside: 1`): if
-sharing roughly doubles `seconds`, two slots gain nothing and one slot answers each person sooner.
+when the server reports them. `/guard/health` shows the queue now and since start. Before 4 Dec,
+with two at once, sharing roughly doubled `seconds` (`alongside: 1`), which is why one slot answers
+each person about as soon and leaves the whole window to one conversation.
 
 ## When the model server is off
 

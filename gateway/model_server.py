@@ -136,6 +136,36 @@ def describe(m: dict) -> dict:
                 "eval_batch_size", "kv_cache_type", "n_cpu_moe")}} for i in (m.get("loaded_instances") or [])]}
 
 
+def slots_warning(slots: int, swap: bool) -> str:
+    """The model server still splits its window between several slots, though the guard runs one reply at a time."""
+    if swap:
+        return (f"The model PC still runs {slots} slots: set --parallel 1 in config.yaml and Restart the model, "
+                "so the window isn't split. Logos runs one reply at a time either way.")
+    return (f"LM Studio still runs {slots} parallel requests: set it to 1 in the model's load settings and "
+            "reload, so the window isn't split. Logos runs one reply at a time either way.")
+
+
+def contexts(definitions: Mapping[str, Mapping[str, Any]], model: str, window: int, slots: int,
+             applied: Mapping[str, Any], fixed: Callable[[str], bool]) -> List[dict]:
+    """The context each agent on ``model`` gets with this window and these slots
+    (``local_models.auto_context``), next to the one it runs with now (``applied``: the
+    ``agent <name>`` entries of ~/.logos/model-windows.json, written when it was last started).
+    ``fixed(name)``: a size picked in Agents › Settings. ``restart``: it runs with a different number
+    until it is started again (``scripts/logos-agent up <name>``)."""
+    out = []
+    for name, d in sorted(definitions.items()):
+        m = d.get("model") or {}
+        if str(m.get("default") or "") != model or not local_models.server(m):
+            continue
+        own = m.get("context_auto") is False or fixed(name)
+        gets = int(m.get("context_length") or 0) if own else (local_models.auto_context(window, slots)
+                                                              or int(m.get("context_length") or 0))
+        runs = int(applied.get(f"agent {name}") or 0)
+        out.append({"agent": name, "gets": gets, "runs": runs, "fixed": bool(own),
+                    "restart": bool(runs and runs != gets and not own)})
+    return out
+
+
 def checks(want: Mapping[str, dict], listed: List[dict], vram: float = 0.0, swap: bool = False) -> List[dict]:
     """Plain warnings ("warn") and notes ("ok", "info") for what is loaded against what is wanted. ``swap``: the
     server is llama-swap, whose settings are in its config.yaml (4 Dec: the hint named LM Studio there too)."""
@@ -166,10 +196,12 @@ def checks(want: Mapping[str, dict], listed: List[dict], vram: float = 0.0, swap
                                                  "which leaves room for a second request beside a long one."})
         else:
             out.append({"level": "ok", "text": f"{model}: {ctx:,}-token window, enough for the agents' "
-                                               f"{w['uses']:,} plus room beside it."})
+                                               f"{w['uses']:,} plus room for the reply."})
         if slots > 1 and ctx:
-            out.append({"level": "info", "text": f"The server's {slots} parallel slots share that one window; "
-                                                 "the model guard lets at most 2 requests run at once."})
+            out.append({"level": "warn", "text": slots_warning(slots, swap)})
+        elif ctx:
+            out.append({"level": "ok", "text": "One slot: the agents take turns, one reply at a time (a question "
+                                               "at the house speaker goes first), and each has the whole window."})
         if inst.get("flash_attention") is False:
             out.append({"level": "warn", "text": "Flash attention is off. Turn it on: it saves memory and is faster."})
         if inst.get("offload_kv_cache_to_gpu") is False:

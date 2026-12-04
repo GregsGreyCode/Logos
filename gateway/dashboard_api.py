@@ -1933,11 +1933,17 @@ def _local_definitions(runtime: Any) -> Dict[str, Mapping[str, Any]]:
 
 def local_model_view(runtime: Any) -> dict:
     """Everything the "Local model" section shows, one block per local model server. Blocking."""
-    from gateway import local_models, model_gateway, model_server
+    from gateway import agent_settings, local_models, model_gateway, model_server
     http = runtime.runner.http
     known = model_server.hardware(runtime.env)
     servers = []
-    for base, want in sorted(model_server.wanted(_local_definitions(runtime)).items()):
+    defs = _local_definitions(runtime)
+    try:
+        applied = json.loads(runtime.model_windows_file().read_text())
+        applied = applied if isinstance(applied, dict) else {}
+    except (AttributeError, OSError, ValueError):
+        applied = {}
+    for base, want in sorted(model_server.wanted(defs).items()):
         key = model_server.server_key(base)
         hw = known.get(key, {})
         view: Dict[str, Any] = {"server": key, "want": want, "up": False, "hardware": hw}
@@ -1955,6 +1961,11 @@ def local_model_view(runtime: Any) -> dict:
                 snap = model_server_metrics.SCRAPER.get(http, base)
                 for m in view["loaded"]:
                     m["live"] = model_server_metrics.live(snap, m["key"])
+            for m in view["loaded"]:          # the context each agent gets, and the one it runs with now
+                inst = (m["instances"] or [{}])[0]
+                m["contexts"] = model_server.contexts(
+                    defs, m["key"], int(inst.get("context_length") or 0), int(inst.get("parallel") or 0),
+                    applied, lambda n: bool((agent_settings.overlay(runtime.env, n).get("model") or {}).get("context_length")))
         except Exception as e:
             view["error"] = f"The model server did not answer ({type(e).__name__})."
             view["advice"] = model_server.advice(None, float(hw.get("vram_gb") or 0))
@@ -1986,7 +1997,10 @@ def model_progress(runtime: Any) -> dict:
     except Exception:
         return {"live": None}
     keys = ("seconds", "who", "thinking_chars", "answer_chars")
+    line = ((h.get("queue") or {}).get("line") or []) if isinstance(h.get("queue"), dict) else []
     return {"live": [{k: r.get(k) for k in keys} for r in (h.get("live") or []) if isinstance(r, dict)],
+            # replies waiting their turn (one runs at a time), in the order they will go: who and how long
+            "waiting": [{"who": r.get("who"), "seconds": r.get("seconds")} for r in line if isinstance(r, dict)],
             "model_server_off": bool(h.get("model_server_off"))}
 
 

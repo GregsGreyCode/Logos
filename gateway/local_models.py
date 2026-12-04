@@ -87,6 +87,17 @@ def listing_v0(http: Callable[..., bytes], base: str) -> dict:
     return {"data": data}
 
 
+def props_slots(http: Callable[..., bytes], base: str, model_id: str) -> int:
+    """The slots the running llama-server really has (``total_slots`` of its ``/props``, through
+    llama-swap's ``/upstream/<model>``); 0 when it does not say. The source of truth: llama-swap's
+    ``/running`` command line is the config it started with, which may differ (4 Dec: config.yaml said
+    ``--parallel 1`` while the server still had 3)."""
+    try:
+        return int((json.loads(http(f"{base}/upstream/{model_id}/props", timeout=5)) or {}).get("total_slots") or 0)
+    except Exception:
+        return 0
+
+
 def listing_v1(http: Callable[..., bytes], base: str) -> List[dict]:
     """``GET /api/v1/models`` (LM Studio's full list, with loaded instances), from either kind."""
     if kind(http, base) != LLAMA_SWAP:
@@ -100,9 +111,10 @@ def listing_v1(http: Callable[..., bytes], base: str) -> List[dict]:
         inst = []
         if run:
             fa = _flag(cmd, "-fa", "--flash-attn")
+            slots = props_slots(http, base, mid) or int(_flag(cmd, "-np", "--parallel") or 1)
             inst = [{"id": mid, "config": {
                 "context_length": _swap_context(row, run),
-                "parallel": int(_flag(cmd, "-np", "--parallel") or 1),
+                "parallel": slots,
                 "flash_attention": None if not fa else fa.lower() not in ("off", "false", "0"),
                 "offload_kv_cache_to_gpu": False if "--no-kv-offload" in cmd or " -nkvo" in cmd else True,
                 "kv_cache_type": _flag(cmd, "-ctk", "--cache-type-k") or "f16",
@@ -138,19 +150,29 @@ def load_window(model: Mapping[str, Any]) -> int:
     return max(int(model.get("context_length") or 0), int(model.get("load_context_length") or 0))
 
 
-#: An agent's own conversation gets this share of the window the model server has loaded; the rest is room
-#: for a second reply (and the house speaker) beside it, as the slots share one window (--kv-unified).
+#: With several slots (``--parallel`` above 1) an agent's own conversation gets this share of the window the
+#: model server has loaded; the rest is room for a second reply (and the house speaker) beside it, as the
+#: slots share one window (--kv-unified).
 AUTO_SHARE = 0.75
 AUTO_MIN = 16_384
+#: With one slot (4 Dec: the model guard runs one reply at a time) an agent gets the whole window but this
+#: much, kept for the reply itself and its thinking. hermes sends no ``max_tokens`` to a local model, so
+#: llama-server writes until its window is full; compression keeps the conversation under the agent's
+#: context, which leaves at least this much for the answer.
+REPLY_RESERVE = 16_384
 
 
-def auto_context(window: int) -> int:
-    """The context an agent should use on a model loaded with ``window`` tokens (0 when unknown):
-    :data:`AUTO_SHARE` of it, in whole 1,024s, never under :data:`AUTO_MIN` (nor over the window)."""
+def auto_context(window: int, slots: int = 0) -> int:
+    """The context an agent should use on a model loaded with ``window`` tokens (0 when unknown).
+
+    ``slots``: the server's parallel slots (0 when unknown). One slot: the window less
+    :data:`REPLY_RESERVE`. Several, or unknown: :data:`AUTO_SHARE` of it. In whole 1,024s, never
+    under :data:`AUTO_MIN` (nor over the window)."""
     window = int(window or 0)
     if window <= 0:
         return 0
-    return min(window, max(AUTO_MIN, int(window * AUTO_SHARE) // 1024 * 1024))
+    room = window - REPLY_RESERVE if int(slots or 0) == 1 else int(window * AUTO_SHARE)
+    return min(window, max(AUTO_MIN, room // 1024 * 1024))
 
 
 def served_window(http: Callable[..., bytes], base: str, model_id: str) -> int:
@@ -159,6 +181,19 @@ def served_window(http: Callable[..., bytes], base: str, model_id: str) -> int:
         return int(loaded(http, base).get(model_id) or 0)
     except Exception:
         return 0
+
+
+def served_slots(http: Callable[..., bytes], base: str, model_id: str) -> int:
+    """The parallel slots ``model_id`` runs with right now (llama-swap: ``--parallel`` in its command;
+    LM Studio: its loaded instance's ``parallel``). 0: not loaded, not reported, or no answer."""
+    try:
+        for m in listing_v1(http, base):
+            if str(m.get("key") or m.get("id") or "") == model_id:
+                for inst in m.get("loaded_instances") or []:
+                    return int((inst.get("config") or {}).get("parallel") or 0)
+    except Exception:
+        pass
+    return 0
 
 
 def wanted(agents: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, int]]:

@@ -1146,22 +1146,32 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     clearTimeout(progressTimer);
     if (thinkingRow.hidden || !askedAt) { thinkingMore.textContent = ''; return; }
     const secs = (Date.now() - askedAt) / 1000;
-    if (secs < 60) { progressTimer = setTimeout(progress, (60 - secs) * 1000 + 50); return; }
+    // From 10 s the model guard is asked what is happening: the model writes one reply at a time (4 Dec),
+    // so a reply may be waiting its turn; the minutes are added from 1 min.
+    if (secs < 10) { progressTimer = setTimeout(progress, (10 - secs) * 1000 + 50); return; }
     const mins = Math.floor(secs / 60);
-    const base = ` · ${mins} min`;
-    if (!thinkingMore.textContent.startsWith(base)) thinkingMore.textContent = base;
+    const base = mins ? ` · ${mins} min` : '';
+    if (base && !thinkingMore.textContent.startsWith(base)) thinkingMore.textContent = base;
     if (Date.now() - lastProgress > 4000) {
       lastProgress = Date.now();
       getJSON('/api/v2/models/progress').then((p) => {
         if (thinkingRow.hidden) return;
         const people = (p.live || []).filter((r) => r.who === 'person');
+        const line = (p.waiting || []).filter((r) => r.who === 'person');
+        const busy = (p.live || []).find((r) => r.who !== 'person');
         let more = '';
         if (p.model_server_off) more = ' · the AI computer is off; the answer comes when it is back';
-        else if (people.length === 1 && people[0].answer_chars > 0) more = ' · writing the answer';
+        else if (!people.length && line.length && busy) {
+          // No message is being answered and one is in line: this one is waiting its turn.
+          more = busy.who === 'speaker' ? ' · waiting its turn: the model is answering at the house speaker'
+            : ' · waiting its turn: the model is finishing a scheduled job';
+        } else if (people.length === 1 && people[0].answer_chars > 0) more = ' · writing the answer';
         else if (people.length === 1 && people[0].thinking_chars > 0) {
           const words = Math.round(people[0].thinking_chars / 6 / 50) * 50;
           more = words ? ` · about ${words.toLocaleString()} words of thinking so far` : '';
         } else if (people.length > 1) more = ` · ${people.length} replies being written`;
+        // One reply at a time: say how many wait, as it may be this one (the guard cannot tell whose).
+        if (people.length && line.length) more += line.length === 1 ? ' · 1 more reply waiting its turn' : ` · ${line.length} more replies waiting their turn`;
         thinkingMore.textContent = base + more;
       }).catch(() => {});
     }

@@ -424,13 +424,126 @@ def test_the_speaker_is_recognised_by_its_instructions():
     assert model_guard.priority(b'{"messages":[]}') == model_guard.PERSON
 
 
-def test_after_the_longest_wait_it_goes_anyway():
+def test_after_the_longest_wait_it_goes_anyway_if_the_server_has_a_free_slot():
     gate = model_guard.Gate(1, lambda: 0, max_wait=0.3)
+    gate.room = 3                                                  # the server still runs 3 slots
     gate.enter(10)
     began = time.monotonic()
     ticket, waited, forced = gate.enter(10)
     assert forced and 0.3 <= waited < 1.5 and time.monotonic() - began < 1.5
     assert gate.view()["forced"] == 1
+
+
+def test_with_one_slot_on_the_server_a_long_wait_keeps_its_place():
+    gate = model_guard.Gate(1, lambda: 0, max_wait=0.2)
+    first, _, _ = gate.enter(10)
+    t, out = run_in_thread(gate.enter, 10)
+    time.sleep(0.6)
+    assert "r" not in out and gate.view()["running"] == 1          # never two at once
+    gate.leave(first)
+    t.join(2)
+    assert out["r"][2] is True and gate.view()["forced"] == 0
+
+
+def _order(gate, arrivals, pause=0.1):
+    """Hold the gate, queue ``arrivals`` [(prio, name)] in that order, then release: the order served."""
+    first, _, _ = gate.enter(10)
+    order, threads = [], []
+    def go(prio, name):
+        t = gate.enter(10, prio)[0]
+        order.append(name)
+        time.sleep(0.02)
+        gate.leave(t)
+    for prio, name in arrivals:
+        threads.append(threading.Thread(target=go, args=(prio, name), daemon=True))
+        threads[-1].start()
+        time.sleep(pause)
+    gate.leave(first)
+    for t in threads:
+        t.join(3)
+    return order
+
+
+def test_the_queue_puts_the_speaker_first_then_chats_in_order_then_background():
+    gate = model_guard.Gate(1, lambda: 0)
+    order = _order(gate, [(model_guard.SCHEDULED, "digest"), (model_guard.PERSON, "chat 1"),
+                          (model_guard.SCHEDULED, "briefing"), (model_guard.PERSON, "chat 2"),
+                          (model_guard.SPEAKER, "speaker")])
+    assert order == ["speaker", "chat 1", "chat 2", "digest", "briefing"]
+
+
+def test_background_work_that_waited_long_enough_joins_the_chats_and_is_not_starved():
+    gate = model_guard.Gate(1, lambda: 0, age_bump=0.3)
+    first, _, _ = gate.enter(10)
+    order = []
+    def go(prio, name):
+        t = gate.enter(10, prio)[0]
+        order.append(name)
+        gate.leave(t)
+    job = threading.Thread(target=go, args=(model_guard.SCHEDULED, "digest"), daemon=True)
+    job.start()
+    time.sleep(0.5)                                                # older than one age step
+    chat = threading.Thread(target=go, args=(model_guard.PERSON, "chat"), daemon=True)
+    speaker = threading.Thread(target=go, args=(model_guard.SPEAKER, "speaker"), daemon=True)
+    chat.start(); speaker.start()
+    time.sleep(0.1)
+    line = gate.view()["line"]
+    assert [w["who"] for w in line] == ["speaker", "scheduled", "person"]
+    gate.leave(first)
+    for t in (job, chat, speaker):
+        t.join(3)
+    assert order == ["speaker", "digest", "chat"]                  # it came before the chat; never before the speaker
+
+
+def test_one_at_a_time_whatever_slots_the_server_reports():
+    up = serve(Upstream)
+    try:
+        g = serve(model_guard.make_handler(f"http://127.0.0.1:{up.server_address[1]}", connect_timeout=1))
+        assert model_guard.SLOTS == 1
+        conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=5)
+        conn.request("GET", model_guard.HEALTH_PATH)
+        q = json.loads(conn.getresponse().read())["queue"]
+        assert q["slots"] == 1 and q["line"] == []
+        g.shutdown()
+    finally:
+        up.shutdown()
+
+
+def test_the_gate_follows_the_servers_own_slot_count():
+    class Studio(Upstream):
+        parallel = 3
+        def do_GET(self):
+            if self.path != "/api/v1/models":
+                return super().do_GET()
+            body = json.dumps({"models": [{"key": "qwen/q", "loaded_instances": [
+                {"id": "qwen/q", "config": {"context_length": 135168, "parallel": Studio.parallel}}]}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    up = serve(Studio)
+    g = serve(model_guard.make_handler(f"http://127.0.0.1:{up.server_address[1]}", connect_timeout=1, slots=2))
+    def queue():
+        body = json.dumps({"model": "qwen/q", "stream": True}).encode()
+        conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=5)
+        conn.request("POST", "/v1/chat/completions", body=body, headers={"Content-Type": "application/json"})
+        conn.getresponse().read()
+        conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=5)
+        conn.request("GET", model_guard.HEALTH_PATH)
+        return json.loads(conn.getresponse().read())["queue"]
+    try:
+        q = queue()
+        assert q["slots"] == 2 and q["server_slots"] == 3           # never more than asked for
+    finally:
+        g.shutdown(); up.shutdown()
+    Studio.parallel = 1
+    up = serve(Studio)
+    g = serve(model_guard.make_handler(f"http://127.0.0.1:{up.server_address[1]}", connect_timeout=1, slots=2))
+    try:
+        q = queue()
+        assert q["slots"] == 1 and q["server_slots"] == 1           # one slot on the server: one at a time
+    finally:
+        g.shutdown(); up.shutdown()
 
 
 def test_chats_through_one_slot_take_turns_and_are_logged():

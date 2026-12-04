@@ -3,7 +3,10 @@
 # On the PC that runs the model. Every 10 seconds it looks for a running game:
 #   - a game starts      -> llama-swap and llama-server are stopped (the GPU memory is freed at once);
 #   - no game for 2 min  -> llama-swap is started again, hidden; the model loads on the next request.
-# It also starts llama-swap at logon, so it doubles as the launcher.
+# It also starts llama-swap at logon, so it doubles as the launcher. llama-swap runs with -watch-config:
+# saving config.yaml makes it read the file again (it checks every few seconds), so a changed setting
+# (say --parallel 1) needs no restart of llama-swap. Without it, only a restart of llama-swap reads the
+# file again ("Restart the model" on the Models page unloads and reloads with the settings it has).
 # Logos handles the gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -12,6 +15,11 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # Pause it (model stays off):  schtasks /End /TN "Logos GPU watch"  then stop llama-swap.
 # Its log: C:\llama\gpu-watch.log
+# After copying a new version of this file: stop llama-swap once so the watcher starts it with the new
+# options (it only starts llama-swap when none is running):
+#   schtasks /End /TN "Logos GPU watch"
+#   Stop-Process -Name llama-server, llama-swap -Force
+#   schtasks /Run /TN "Logos GPU watch"
 
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
@@ -43,7 +51,7 @@ function Find-Game {
 function Start-Model {
     if (-not (Get-Process llama-swap -ErrorAction SilentlyContinue)) {
         Start-Process (Join-Path $Dir 'llama-swap.exe') -WorkingDirectory $Dir -WindowStyle Hidden `
-            -ArgumentList '--config', 'config.yaml', '--listen', $Listen
+            -ArgumentList '--config', 'config.yaml', '--listen', $Listen, '-watch-config'
         Say 'model on (llama-swap started)'
     }
 }

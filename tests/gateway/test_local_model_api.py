@@ -129,10 +129,12 @@ def test_model_progress_passes_on_numbers_only(monkeypatch):
     # F33: the chat's "still thinking" line reads what the model guard says is streaming now.
     rt = Runtime({})
     live = [{"seconds": 95, "who": "person", "thinking_chars": 5400, "answer_chars": 0, "loop_ratio": 2.4, "text": "x"}]
-    rt.runner.http = lambda url, timeout=10, **k: json.dumps({"model_server_off": False, "live": live}).encode()
+    line = [{"who": "person", "seconds": 40, "extra": "x"}]           # 4 Dec: replies waiting their turn
+    rt.runner.http = lambda url, timeout=10, **k: json.dumps({"model_server_off": False, "live": live,
+                                                               "queue": {"line": line}}).encode()
     got = dashboard_api.model_progress(rt)
     assert got == {"live": [{"seconds": 95, "who": "person", "thinking_chars": 5400, "answer_chars": 0}],
-                   "model_server_off": False}
+                   "waiting": [{"who": "person", "seconds": 40}], "model_server_off": False}
 
     def down(url, timeout=10, **k):
         raise OSError("refused")

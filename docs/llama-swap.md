@@ -32,7 +32,7 @@ which LM Studio's API cannot set.
          C:\llama\llama-server.exe --port ${PORT}
          -m "C:\Users\<you>\.lmstudio\models\...\Qwen3.6-35B-A3B-Q4_K_M.gguf"
          --mmproj "C:\Users\<you>\.lmstudio\models\...\mmproj-Qwen3.6-35B-A3B-BF16.gguf"
-         -c 135168 --parallel 3 --kv-unified
+         -c 135168 --parallel 1
          -ngl 99 --n-cpu-moe 25 -b 2048 -ub 2048 --load-mode none
          -fa on -ctk q8_0 -ctv q8_0
          --jinja
@@ -40,14 +40,27 @@ which LM Studio's API cannot set.
    ```
 
    - `--mmproj` lets the agents see photos; without it a photo fails.
-   - `--parallel 3`: the guard runs two replies at once, and a waiting speaker question a
-     third. `--kv-unified` lets them share the one window.
+   - `--parallel 1` (since 4 Dec): one reply at a time, with the whole window. The model guard
+     queues the rest: a question at the house speaker first, then messages in the order they came,
+     scheduled jobs last. The trade-off: a second message waits for the reply before it (at about
+     13 tokens a second a long reply can take minutes), but nothing is split, so each agent keeps
+     nearly the whole window as memory (118,784 of 135,168) instead of 3/4 of it, and a reply on its
+     own is not slowed by another on the same GPU. Write `--parallel 1` out: without it llama-server
+     picks several slots itself. `--kv-unified` (one window shared by the slots) means nothing with
+     one slot and can go. After changing it, press "Restart the model" on the Models page, then
+     restart the agents so they take the bigger context (In Logos, below).
    - `--n-cpu-moe N`: the experts of N layers stay on the CPU, the rest go to the GPU. Lower
      is faster until the GPU is full: keep Task Manager's "Shared GPU memory" near 0 (it was
      14.8 of 16 GB dedicated at 25, with the image part).
    - Keep every line of the `>` block at the same indent.
 3. `infra/gpu-pc/logos-gpu-watch.ps1` starts llama-swap at logon and stops it while a game
-   runs (install steps at its top). By hand: `llama-swap.exe --config config.yaml --listen 0.0.0.0:8080`.
+   runs (install steps at its top). By hand: `llama-swap.exe --config config.yaml --listen 0.0.0.0:8080 -watch-config`.
+   - `-watch-config` (4 Dec): llama-swap checks config.yaml every few seconds and reads it again when
+     it is saved, so a changed setting takes effect without restarting llama-swap. Without it,
+     llama-swap reads config.yaml only when it starts: "Restart the model" on the Models page unloads
+     the model and llama-swap loads it again with the settings it already had. A running llama-swap
+     started without the flag keeps running without it until it is stopped (the watcher then starts
+     it with the flag; see the steps at the top of the script).
 
 ## In Logos
 
@@ -56,15 +69,31 @@ which LM Studio's API cannot set.
   gives llama-swap's list in LM Studio's shapes, so the Models page, the model picker and the
   chat's "Loading the model" work as before. Waking the model asks `/upstream/<model>/health`.
 - The model guard (`gateway/model_guard.py`) loads nothing on llama-swap, and reads the
-  window and slots from its list and command line.
-- The Models page shows what is running (window, slots, KV cache, experts on the CPU) and
-  "Restart the model" (with the config's settings) instead of LM Studio's app-only advice.
-- Each agent's context length (what hermes compresses against) follows the window the server has the
-  model loaded with: a deploy sets it to 3/4 of that window (`local_models.auto_context`; 101,376 of
-  135,168), leaving the rest for a second reply and the speaker, which share the window (`--kv-unified`).
-  The last window seen is kept in `~/.logos/model-windows.json` for a deploy while the PC is off; before
-  any, the definition's `context_length` is used. A size picked in Agents › Settings, or
+  window from its list and the slots from llama-server itself (`/upstream/<model>/props`,
+  `total_slots`; the `--parallel` in `/running`'s command line only when that does not answer, as it
+  is the config llama-swap started with and may be stale). The Models page and the agents' context
+  use the same number.
+- The Models page shows what is running (window, slots, KV cache, experts on the CPU), the context
+  each agent gets, the guard's queue (who is in line, and for how long), and "Restart the model"
+  (with the config's settings) instead of LM Studio's app-only advice. While the PC still runs more
+  than one slot it warns: "The model PC still runs 3 slots: set --parallel 1 in config.yaml and
+  Restart the model".
+- Each agent's context length (what hermes compresses against) follows the window and slots the server
+  runs the model with (`local_models.auto_context`), set whenever the agent is started (a deploy, or
+  `scripts/logos-agent up <name>`):
+  - **one slot** (`--parallel 1`): the window less 16,384 tokens kept for the reply and its thinking
+    (`REPLY_RESERVE`): 118,784 of 135,168. hermes sends no `max_tokens` to the local model, so
+    llama-server writes until the window is full; compression keeps the conversation under the
+    agent's context, which leaves that room for the answer.
+  - **several slots**: 3/4 of the window (101,376 of 135,168), the rest for a reply beside it.
+  The last window and slots seen are kept in `~/.logos/model-windows.json` for a deploy while the PC is
+  off (with the context each agent was last started with, for the Models page); before any, the
+  definition's `context_length` is used. A size picked in Agents › Settings, or
   `model.context_auto: false` in the definition, keeps that number instead.
+- After changing the slots in config.yaml: "Restart the model", then, with the agents idle, start each
+  agent again so it takes the new context: `for a in greg bere household; do scripts/logos-agent up $a; done`
+  (or the next deploy that recreates them). The Models page shows each agent's context, and "runs
+  with … until restarted" while one still has the old number.
 - Back to LM Studio: put port 1234 back in the agents' `base_url` and run `scripts/logos-deploy`.
 
 ## Numbers for Prometheus and Grafana (28 Nov)

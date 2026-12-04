@@ -176,6 +176,14 @@ function liveRows(lv) {
   return rows;
 }
 
+// The context each agent gets from this window (local_models.auto_context), and the one it runs with
+// until it is started again when they differ (4 Dec: one slot gives each agent nearly the whole window).
+function contextRows(list) {
+  return (list || []).map((c) => [`Context: ${c.agent}`, `${count(c.gets)} tokens`,
+    c.fixed ? 'a size picked in Agents › Settings'
+      : c.restart ? `runs with ${count(c.runs)} until restarted (scripts/logos-agent up ${c.agent})` : '']);
+}
+
 function serverBlock(srv, canChange, repaint) {
   // P5: the server's address and GPU sit in the model card's own heading, and the checks, the
   // reload button and, on LM Studio, "Settings only the LM Studio app can change" at its foot.
@@ -191,8 +199,10 @@ function serverBlock(srv, canChange, repaint) {
     const ours = srv.want[m.key];
     for (const i of m.instances) {
       const rows = [
-        ['Window', `${count(i.context_length)} tokens`, ours ? `agents use up to ${count(ours.uses)} each; Logos loads ${count(ours.load)}` : ''],
-        ['Parallel slots', i.parallel ?? '—', 'they share the one window'],
+        ['Window', `${count(i.context_length)} tokens`, (m.contexts || []).length ? 'each agent\'s context is below' : ours ? `agents use up to ${count(ours.uses)} each; Logos loads ${count(ours.load)}` : ''],
+        ['Parallel slots', i.parallel ?? '—', i.parallel === 1 ? 'as the model server reports them; one reply at a time, a question at the house speaker first'
+          : 'they split the one window: set --parallel 1 (Logos runs one reply at a time anyway)'],
+        ...contextRows(m.contexts),
         ['Flash attention', yes(i.flash_attention), ''],
         ['KV cache on GPU', yes(i.offload_kv_cache_to_gpu), ''],
         ...(srv.kind === 'llama-swap' ? [
@@ -241,7 +251,9 @@ function serverBlock(srv, canChange, repaint) {
       } }, srv.kind === 'llama-swap' ? 'Restart the model' : 'Reload with Logos settings'), status));
   }
   if (srv.kind === 'llama-swap') {
-    foot.append(h('p', { class: 'when' }, 'llama-swap runs this model with the settings in config.yaml on that PC (window, GPU layers, experts, KV cache). Change them there; the card above shows what is running.'));
+    foot.append(h('p', { class: 'when' }, 'llama-swap runs this model with the settings in config.yaml on that PC (window, slots, GPU layers, experts, KV cache). Change them there; the card above shows what is running.'));
+    // llama-swap does not say whether it watches its config (4 Dec): the plain rule instead.
+    foot.append(h('p', { class: 'when config-note' }, 'Changes to config.yaml need llama-swap restarted: "Restart the model" reloads it with the settings llama-swap already read, unless llama-swap runs with -watch-config (the GPU watch script starts it so).'));
     return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
   }
   foot.append(h('details', { class: 'lms-only' }, h('summary', {}, 'Settings only the LM Studio app can change'),
@@ -265,7 +277,10 @@ async function localModel(repaint) {
   if (s && (s.alone.replies || s.shared.replies)) lines.push(`Waited in the queue ${s.queued} times; longest ${Math.round(s.longest_wait_s)} s`);
   const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week'),
     lines.length ? lines.map((l) => h('p', {}, l)) : none('No replies recorded since the model guard last restarted.'),
-    q ? h('p', { class: 'when' }, `Now: ${q.running} running, ${q.waiting} waiting (at most ${q.slots} at once)`) : null));
+    q ? h('p', { class: 'when' }, `Now: ${q.running} running, ${q.waiting} waiting`
+      + (q.slots === 1 ? ' (one at a time: the house speaker first, then messages in order, scheduled jobs last)' : ` (at most ${q.slots} at once)`)) : null,
+    q && (q.line || []).length ? h('p', { class: 'when queue-line' }, 'In line: ' + q.line.map((w, n) =>
+      `${n + 1}. ${{ speaker: 'house speaker', person: 'a message', scheduled: 'a scheduled job' }[w.who] || w.who} (${w.seconds < 90 ? `${w.seconds} s` : `${Math.round(w.seconds / 60)} min`})`).join(', ')) : null));
   return h('div', {}, d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed);
 }
 
