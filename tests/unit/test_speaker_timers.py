@@ -395,3 +395,11 @@ def test_a_ring_ended_on_the_speaker_stops_the_timer(tmp_path, caplog):
     assert status == 200 and out == {"action": "none"} and t.store.ringing(None) == []
     assert list(t.ended_by.values()) == ["speaker"]
     assert "speaker: ring ended; 1 ringing timer stopped" in caplog.text
+
+
+def test_sync_path_passes_the_login_check():
+    """Home Assistant's timer sync carries the speaker's token, not a login: the login check lets it through
+    to speaker_timers, which checks the token itself (the 401 of 4 Dec)."""
+    from gateway.auth import middleware
+    from gateway import speaker_timers
+    assert speaker_timers.SYNC_PATH in middleware._PUBLIC_PATHS
