@@ -240,14 +240,19 @@ def call(make, *steps):
 
 def settled(path, within=10.0):
     """A step that waits until the job at ``path`` is no longer waiting or restarting (polled: a fixed
-    sleep was flaky on a busy machine, e.g. "'restarting' == 'done'" in CI)."""
+    sleep was flaky on a busy machine, e.g. "'restarting' == 'done'" in CI). Then until the job's task has ended
+    too: the job says "done" before its people are told and the change logged (4 Dec: CI saw the previous notice)."""
     async def step(c):
-        end = asyncio.get_running_loop().time() + within
-        while asyncio.get_running_loop().time() < end:
+        loop = asyncio.get_running_loop()
+        end = loop.time() + within
+        while loop.time() < end:
             resp = await c.get(path)
             if resp.status != 200 or (await resp.json()).get("state") not in api.RUNNING:
-                return
+                break
             await asyncio.sleep(0.02)
+        tasks = c.server.app.get("agent_settings_tasks") or set()
+        if tasks:
+            await asyncio.wait(set(tasks), timeout=max(0.1, end - loop.time()))
     return step
 
 
