@@ -124,13 +124,17 @@ def test_cap_and_more():
 
 def test_their_day_starts_at_their_morning():
     tue = dt.datetime(2026, 12, 1, 4, 30, tzinfo=LONDON).timestamp()
-    assert wn.their_day(tue, LONDON, {}) == dt.date(2026, 11, 30)                   # before 05:00: still yesterday
-    assert wn.their_day(tue + 3600, LONDON, {}) == dt.date(2026, 12, 1)             # 05:30
+    assert wn.their_day(tue, LONDON, {}) == dt.date(2026, 11, 30)                   # before 07:00: still yesterday
+    assert wn.their_day(tue + 3600, LONDON, {}) == dt.date(2026, 11, 30)            # 05:30: no morning set is 07:00 (4 Dec)
+    assert wn.their_day(tue + 3 * 3600, LONDON, {}) == dt.date(2026, 12, 1)         # 07:30
+    assert wn.their_day(tue + 3600, LONDON, {"morning_time": "05:00"}) == dt.date(2026, 12, 1)
     assert wn.their_day(tue + 3600, LONDON, {"morning_time": "07:00"}) == dt.date(2026, 11, 30)
     assert wn.their_day(tue + 3 * 3600, LONDON, {"morning_time": "07:00"}) == dt.date(2026, 12, 1)
     sat = dt.datetime(2026, 12, 5, 8, 0, tzinfo=LONDON).timestamp()
     assert wn.their_day(sat, LONDON, {"morning_time": "07:00", "morning_time_weekend": "09:00"}) == dt.date(2026, 12, 4)
-    assert wn.their_day(sat, LONDON, {"morning_time": "07:00"}) == dt.date(2026, 12, 5)   # no weekend morning: 05:00
+    assert wn.their_day(sat, LONDON, {"morning_time": "07:00"}) == dt.date(2026, 12, 5)   # no weekend morning: 07:00
+    from gateway import notify_prefs
+    assert wn.morning_of({}, dt.date(2026, 12, 1)) == tuple(map(int, notify_prefs.MORNING_DEFAULT.split(":")))
     # The same moment, another zone: Auckland is already well into its day.
     assert wn.their_day(tue, AUCKLAND, {}) == dt.date(2026, 12, 1)
 

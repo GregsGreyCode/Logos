@@ -65,7 +65,7 @@ sheet from the bottom, on a desktop a dialog in the middle; it moves as Settings
 device's reduced motion say, in each person's own look.
 
 **When it shows.** A person's day starts at their morning (`morning_time`, or `morning_time_weekend` on
-Saturday and Sunday, when they set one; else 05:00), in their time zone (the browser's, else their own
+Saturday and Sunday, when they set one; else 07:00, the default Settings shows), in their time zone (the browser's, else their own
 agent's). The first look of the day decides: something new, and the switch on, shows the sheet; nothing
 new counts as the day's look, so an update later that day waits for tomorrow. Never more than once a day.
 It waits while a text field has the focus (typing) and while another pop-up, the account panel or

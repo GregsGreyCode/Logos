@@ -2,7 +2,7 @@
 the household agent's daily post.
 
 On a person's first visit of the day (their morning: ``morning_time``, or ``morning_time_weekend`` on Saturday
-and Sunday, when they set one; else 05:00, in their time zone), if Logos was updated since the version they were
+and Sunday, when they set one; else notify_prefs.MORNING_DEFAULT, 07:00, in their time zone), if Logos was updated since the version they were
 last shown, the dashboard opens a "What's new in Logos" sheet (gateway/ui/whats-new.js): the changes in plain
 words, grouped by day, at most :data:`MAX_ITEMS` lines and "and N more". "Got it" marks the running version seen.
 Never more than once a day; never on the very first visit (the version is noted silently, no history dump).
@@ -55,7 +55,6 @@ REPO = Path(__file__).resolve().parent.parent
 NOTES = Path(__file__).resolve().parent / "whats_new_notes.md"
 STATE_KEY = "whats_new_seen"
 PREF = "whats_new"
-DEFAULT_MORNING = "05:00"
 MAX_ITEMS = 12
 HISTORY_DAYS = 30
 MAX_COMMITS = 600                  # far more than a month of Logos; a very old version is cut short, not slow
@@ -63,7 +62,6 @@ MAX_LINE = 160
 POSTS_CACHE_S = 600
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
 # ── the words ────────────────────────────────────────────────────────────
@@ -322,12 +320,10 @@ def zone(name: Optional[str]) -> Optional[ZoneInfo]:
 
 def morning_of(prefs: Mapping[str, Any], day: dt.date) -> Tuple[int, int]:
     """When the person's day starts on ``day``: their morning (the weekend's on Saturday and Sunday) when they
-    set one, else 05:00."""
-    from gateway.notify_prefs import MORNING_KEYS
-    v = prefs.get(MORNING_KEYS["weekend" if day.weekday() >= 5 else "weekday"])
-    m = _HHMM.match(v) if isinstance(v, str) else None
-    m = m or _HHMM.match(DEFAULT_MORNING)
-    return int(m.group(1)), int(m.group(2))
+    set one, else the one default Settings shows (notify_prefs.MORNING_DEFAULT, 07:00; it was 05:00 here until 4 Dec)."""
+    from gateway.notify_prefs import morning_on
+    hh, mm = morning_on(prefs, day).split(":")
+    return int(hh), int(mm)
 
 
 def their_day(now: float, tz: dt.tzinfo, prefs: Mapping[str, Any]) -> dt.date:

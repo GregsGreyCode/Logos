@@ -3,6 +3,9 @@
 // This browser keeps a copy, used before sign-in has answered and if saving fails.
 import { api } from './util.js';
 
+// When a person's morning starts if they have not set one: the same as the server's (notify_prefs.MORNING_DEFAULT).
+export const MORNING_DEFAULT = '07:00';
+
 const LOCAL = { thinking: 'logos-show-thinking', jobs: 'logos-show-jobs', panel: 'logos-side-pinned' };
 let saved = null;
 

@@ -5,7 +5,7 @@
 // on you, say) follows Settings › Notifications.
 // From the chat's bell in its header, or a long press (right click) on the chat in the Chats list.
 import { h, icon, ICONS } from './util.js';
-import { getPref, setPref } from './prefs.js';
+import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 
 export const BELL_OFF = [...ICONS.bell, 'M3 3l18 18'];
 const KEY = 'chat_mutes';
@@ -53,7 +53,7 @@ export const mutedMark = (roomId) => {
 
 async function tomorrowMorning() {
   const { morning } = await import('./settings.js');            // your morning, weekdays and weekends apart
-  return morning({ weekday: getPref('morning_time', '07:00'), weekend: getPref('morning_time_weekend', '07:00') });
+  return morning({ weekday: getPref('morning_time', MORNING_DEFAULT), weekend: getPref('morning_time_weekend', MORNING_DEFAULT) });
 }
 
 // The menu itself: the choices, or Unmute when muted.

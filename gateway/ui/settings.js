@@ -5,7 +5,7 @@ import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyStat
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
-import { getPref, setPref } from './prefs.js';
+import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { phoneMode, setPhoneMode } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
 import { reset as resetTips } from './tips.js';
@@ -640,7 +640,7 @@ function kindSections(settingsP, focus) {
 // start is yours to set (30 Nov), weekdays and weekends apart (morning_time, morning_time_weekend), here or by
 // telling your own agent. 3 Dec (no pills): one row, Off / For 1 hour / Until tomorrow morning; one row for the
 // morning, its two times in a sheet.
-const MORNING = '07:00';
+const MORNING = MORNING_DEFAULT;
 const weekend = (d) => d.getDay() === 0 || d.getDay() === 6;
 // The next morning after now: today's, if it is still to come (a pause set at 2 am), else tomorrow's, each at that
 // day's time (a weekday's or the weekend's).
