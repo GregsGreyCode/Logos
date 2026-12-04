@@ -18,7 +18,7 @@ const groupRows = (p, title) => p.$$eval('.set-index .set-group', (gs, t) => {
   const g = gs.find((x) => (x.querySelector('.set-group-title') || {}).textContent === t);
   return g ? [...g.querySelectorAll('a.set-row:not(.set-elsewhere) .set-name')].map((e) => e.textContent) : [];
 }, title);
-const LOGOS = ["What's new", 'Tips', 'Updates', 'Households', 'Metrics'];
+const LOGOS = ["What's new", 'Tips', 'Updates', 'Households', 'Metrics', 'Health'];   // Health: logos doctor's checks (4 Dec)
 const logosOrder = await groupRows(page, 'Logos');
 ok(JSON.stringify(logosOrder) === JSON.stringify(LOGOS), `the Logos group in order, for an admin (${logosOrder.join(', ')})`);
 ok(await page.locator('.set-profile', { hasText: 'Greg' }).count() === 1, 'your name and initial at the top');

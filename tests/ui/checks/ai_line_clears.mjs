@@ -19,11 +19,11 @@ async function open({ clock = false } = {}) {
   await page.route('**/api/v2/activity', (route) => route.fulfill({ json: { working: [], model_up: s.up } }));
   if (clock) await page.clock.install();
   await page.goto(`${BASE}/#/chat/greg`);
-  if (clock) { for (let i = 0; i < 30 && !(await page.locator(".model-line.down").first().isVisible().catch(() => false)); i++) { await page.clock.runFor(500); await page.waitForTimeout(150); } }
-  else { await page.locator('.model-line.down').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {}); await page.locator('.log .msg').first().waitFor({ timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500); }
+  if (clock) { for (let i = 0; i < 30 && !(await page.locator(".model-line.down:not(.mx-identity-line)").first().isVisible().catch(() => false)); i++) { await page.clock.runFor(500); await page.waitForTimeout(150); } }
+  else { await page.locator('.model-line.down:not(.mx-identity-line)').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {}); await page.locator('.log .msg').first().waitFor({ timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500); }
   return { page, s, errs };
 }
-const line = (page) => page.locator('.model-line.down').first();
+const line = (page) => page.locator('.model-line.down:not(.mx-identity-line)').first();
 
 // 1. By itself, while on screen: the next look (15 s) finds it on.
 {

@@ -13,4 +13,9 @@ ok(keep('#/chat/room/!hTfw642zHuebo9BSK6_qwVbfQKTf41q6cy2jhntq71Y') === '#/chat/
 ok(keep('#/chat/greg/group/%21abc%3Aserver') === '#/chat/greg/group/%21abc%3Aserver', 'an encoded one too');
 ok(keep('') === '', 'no address: nothing added');
 for (const bad of ['#javascript:alert(1)', '#//evil.example/x', '#/a b', '#/x"onload=1', "#/x'y", '#/<script>']) ok(keep(bad) === '', `not carried over: ${bad}`);
-ok((src.match(/'\/' \+ keepHash\(\)/g) || []).length === 3, 'all three ways past the login page keep it (already signed in, signed in, set up)');
+ok((src.match(/appHome\(\) \+ keepHash\(\)/g) || []).length === 3, 'all three ways past the login page keep it (already signed in, signed in, set up)');
+// 4 Dec: the Calendar app signs in at /calendar/login and goes back to /calendar; everything else to /.
+const home = src.match(/function appHome\(\) \{[^\n]*\}/);
+ok(!!home, 'the login page has appHome');
+const appHome = (pathname) => new Function('location', `${home[0]}; return appHome();`)({ pathname });
+ok(appHome('/login') === '/' && appHome('/calendar/login') === '/calendar', 'back to Logos from /login, to the Calendar app from /calendar/login');
