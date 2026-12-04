@@ -161,7 +161,8 @@ def reply_message(own_address: str, orig: Any, text: str, subject: str = "", rep
 # ── the local copy ───────────────────────────────────────────────────────────
 
 class Store:
-    """The copy. ``box`` is the mailbox id (F43); ``meta`` rows are kept per mailbox, as ``box:<id>``."""
+    """The copy. ``box`` is the mailbox id (F43); ``meta`` rows are kept per mailbox, as ``box:<id>``,
+    and per person, as ``person:<name>`` (see Service.adopt)."""
     COLS = ("person", "box", "folder", "id", "thread", "date", "from_name", "from_addr", "to_addrs", "cc_addrs",
             "subject", "snippet", "body", "unread", "automated", "attachments", "headers")
     OLD = ("person", "folder", "id", "thread", "date", "from_name", "from_addr", "to_addrs", "subject",
@@ -821,20 +822,39 @@ class Service:
         # E3 step 1: the drafts each agent saved (when, where; never their text), for the daily limit.
         self.store.execute("CREATE TABLE IF NOT EXISTS drafts_saved (agent TEXT, box TEXT, at TEXT, reply_to TEXT)")
 
+    # ``meta`` rows are namespaced by owner: ``box:<id>`` holds a mailbox's own state (synced, error,
+    # filled_<folder>), ``person:<name>`` a person's (calendar_since, C6). Rows under a bare person name are
+    # from before F43 (mailbox state) or from before this namespace (calendar_since); adopt moves them.
+    PERSON_KEYS = ("calendar_since",)
+
     def adopt(self) -> None:
         """Copied mail belongs to a mailbox that is still connected. The copy made before F43 (one
-        mailbox per person) goes to the mailbox carried over from it; a disconnected mailbox's copy goes."""
+        mailbox per person) goes to the mailbox carried over from it; a disconnected mailbox's copy goes.
+        Only a gone mailbox's rows and the rows of a person with no mailbox left are deleted."""
+        people = sorted({box.get("person") or "" for box in self.mailboxes.values()} - {""})
+        keys = ",".join("?" * len(self.PERSON_KEYS))
+        for person in people:
+            self.store.execute(f"UPDATE OR IGNORE meta SET person = ? WHERE person = ? AND key IN ({keys})",
+                               ("person:" + person, person) + self.PERSON_KEYS)
         for bid, box in self.mailboxes.items():
             person = box.get("person") or ""
             if box.get("carried_over") and person:
                 n = self.store.execute("UPDATE messages SET box = ? WHERE box = '' AND person = ?", (bid, person))
-                self.store.execute("UPDATE OR IGNORE meta SET person = ? WHERE person = ?", ("box:" + bid, person))
+                self.store.execute(f"UPDATE OR IGNORE meta SET person = ? WHERE person = ? AND key NOT IN ({keys})",
+                                   ("box:" + bid, person) + self.PERSON_KEYS)
                 if n:
                     self.log(f"kept {n} copied messages for the carried-over mailbox {bid}")
         keep = list(self.mailboxes)
         marks = ",".join("?" * len(keep)) or "''"
         gone = self.store.execute(f"DELETE FROM messages WHERE box NOT IN ({marks})", tuple(keep))
-        self.store.execute(f"DELETE FROM meta WHERE person NOT IN ({marks})", tuple("box:" + b for b in keep))
+        owners = ["box:" + b for b in keep] + ["person:" + p for p in people]
+        self.store.execute(f"DELETE FROM meta WHERE person NOT IN ({','.join('?' * len(owners)) or repr('')})",
+                           tuple(owners))
+        with self.store.lock:
+            if self.store.db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_seen'"
+                                     ).fetchone():
+                self.store.db.execute(f"DELETE FROM calendar_seen WHERE box NOT IN ({marks})", tuple(keep))
+                self.store.db.commit()
         if gone:
             self.log(f"{gone} copied messages of disconnected mailboxes deleted")
 
@@ -1210,9 +1230,9 @@ class Service:
     def _calendar_pending(self, person: str) -> List[dict]:
         """Inbox emails that came after this was switched on and are not yet looked at for dates. Switching on
         is the first call: nothing from before it is ever read for this (Greg, 19 Nov: no looking back)."""
-        since = self.store.meta(person, "calendar_since")
+        since = self.store.meta("person:" + person, "calendar_since")
         if not since:
-            self.store.meta(person, "calendar_since", iso(now()))
+            self.store.meta("person:" + person, "calendar_since", iso(now()))
             return []
         with self.store.lock:
             self.store.db.execute("CREATE TABLE IF NOT EXISTS calendar_seen (person TEXT, box TEXT, id TEXT, "

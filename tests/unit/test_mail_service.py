@@ -455,6 +455,41 @@ def test_only_mail_after_switching_on_is_given_for_the_calendar(svc):
         svc.mail_for_calendar("household")
 
 
+def test_a_restart_keeps_the_calendar_marker_and_drops_a_removed_mailbox(tmp_path):
+    # The startup clean-up used to delete every meta row not owned by a mailbox, so calendar_since was
+    # reset on each restart and the job looked back over older mail.
+    s = two_boxes(tmp_path)
+    s.mail_for_calendar("greg")                                          # switches it on
+    since = s.store.meta("person:greg", "calendar_since")
+    assert since
+    s.store.put([{**row("g:inbox:30", subject="Party Sat", hours=-1), "person": "greg", "box": W}])
+    s.mail_calendar_done("greg", [f"{W}:g:inbox:30"])
+    again = ms.Service(s.store, s.agents, dict(s.mailboxes), log=lambda m: None)   # a restart
+    assert again.store.meta("person:greg", "calendar_since") == since
+    assert again.meta(W, "synced") and again.meta(G, "synced")
+    assert again.mail_for_calendar("greg", peek=True)["waiting"] == 0
+    fewer = ms.Service(s.store, s.agents, {G: s.mailboxes[G]}, log=lambda m: None)  # W disconnected
+    assert fewer.store.meta("person:greg", "calendar_since") == since
+    assert not fewer.store.query("SELECT * FROM meta WHERE person = ?", ("box:" + W,))
+    assert not fewer.store.query("SELECT * FROM calendar_seen WHERE box = ?", (W,))
+    gone = ms.Service(s.store, s.agents, {}, log=lambda m: None)                     # no mailbox left
+    assert gone.store.query("SELECT * FROM meta", ()) == []
+
+
+def test_a_marker_from_before_the_namespace_is_kept_even_with_a_carried_over_mailbox(tmp_path):
+    store = ms.Store(str(tmp_path / "m.db"))
+    store.meta("greg", "calendar_since", "2026-11-20T00:00:00+00:00")
+    store.meta("greg", "synced", "2026-11-20T00:00:00+00:00")
+    s = ms.Service(store, {"greg": {"token": "tg", "person": "greg"}},
+                   {G: {"client": FakeBox(), "person": "greg", "address": "greg@hotmail.example", "exclude": [],
+                        "carried_over": True}}, log=lambda m: None)
+    assert s.store.meta("person:greg", "calendar_since") == "2026-11-20T00:00:00+00:00"
+    assert s.meta(G, "synced") == "2026-11-20T00:00:00+00:00"
+    assert s.store.query("SELECT key FROM meta WHERE person = 'greg'", ()) == []
+    ms.Service(store, s.agents, s.mailboxes, log=lambda m: None)
+    assert s.store.meta("person:greg", "calendar_since") == "2026-11-20T00:00:00+00:00"
+
+
 def test_the_calendar_tools_are_listed_and_let_through(svc):
     assert {"mail_for_calendar", "mail_calendar_done"} <= set(ms.TOOL_NAMES)
     from gateway import agent_runtime as art
