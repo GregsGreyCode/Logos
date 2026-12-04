@@ -22,7 +22,7 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
       ok(inner === 0 && outer >= 2, `${n} ${mode}: Settings search is one outlined pill (outline ${outer}px, inner box ${inner}px)`);
     }
     await page.goto(`${BASE}#/brain/greg`); await page.waitForTimeout(1800);
-    const q = page.locator(mob ? '.brain-phone-search' : '.tree-top input[type="search"]');
+    const q = page.locator('.brain-nav .bt-search');          // Brain phase 1 (4 Dec): the box is the outlined pill, its input bare
     const [bw, bg] = await q.first().evaluate((e) => [parseFloat(getComputedStyle(e).borderTopWidth), getComputedStyle(e).backgroundColor]);
     const ask = await page.locator('.composer textarea, .brain-ask input, .brain-ask textarea, input:not([type="search"])').first().evaluate((e) => getComputedStyle(e).backgroundColor).catch(() => bg);
     ok(bw >= 2 && bg === ask, `${n} ${mode}: the Brain's search has the look's outline (${bw}px) and fill (${bg})`);

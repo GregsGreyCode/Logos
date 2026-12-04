@@ -4,7 +4,7 @@ const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/brain/greg`); await page.waitForTimeout(2200);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/brain/greg/projects/House/Kitchen%20refit/Quotes.md`); await page.waitForTimeout(2200);
 const foot = await page.locator('.doc-foot').innerText();
 ok(!/Changed \./.test(foot), `brain footer reads well: "${foot}"`);
 const heads = await page.$$eval('.tree-head', (els) => els.map((e) => { const l = e.querySelector('.label').getBoundingClientRect(), b = e.querySelector('.tree-add')?.getBoundingClientRect(); return b ? Math.abs((l.top + l.height / 2) - (b.top + b.height / 2)) : 0; }));

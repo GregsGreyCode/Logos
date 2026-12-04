@@ -442,7 +442,6 @@ function groupItems(rows, here) {
 const LABELS = { chat: 'Chat', brain: 'Brain', files: 'Files', about: 'Routines', activity: 'Activity', settings: 'Settings' };
 // Picking another agent keeps you where you are (23 Nov): its chat, brain, routines, activity (S6.6) or settings.
 const PLACE = { chat: (n) => `#/chat/${n}`, brain: (n) => `#/brain/${n}`, files: (n) => `#/agents/${n}/files`, about: (n) => `#/agents/${n}`, activity: (n) => `#/agents/${n}/activity`, settings: (n) => `#/agents/${n}/settings` };
-const phone = () => window.matchMedia('(max-width: 599px)').matches;
 
 // One header for every agent screen (UI review, recommendation 6, 28 Nov: each screen had its own name switch and
 // view pill, and the group's header was another again). As Home Assistant's one top bar: ‹ back to all agents and chats;
@@ -554,8 +553,7 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
 export function viewPill(agent, active, chats = null) {
   if (!LABELS[active]) return null;
   const item = (k, href, extra = {}) => h('a', { href, class: `agent-tab${k === active ? ' on' : ''}`, role: 'menuitem',
-    'aria-current': k === active ? 'page' : null, ...extra }, LABELS[k],
-    k === 'brain' && phone() ? h('span', { class: 'agent-tab-out', 'aria-hidden': 'true' }, ' ↗') : null);
+    'aria-current': k === active ? 'page' : null, ...extra }, LABELS[k]);
   // In the chat itself, Chat shows or hides your Chats list (and says which it will do).
   const summary = h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Files, Routines, Activity or Settings` },
     LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾'));
@@ -578,10 +576,8 @@ export function viewPill(agent, active, chats = null) {
   const menu = h('details', { class: 'agent-menu' }, summary,
     h('div', { class: 'agent-menu-list', role: 'menu' },
       chatItem,
-      // On a phone Brain opens the agent's vault straight in Obsidian (21 Nov); a desktop has no Obsidian, so
-      // there it is the reader in Logos.
-      phone() ? item('brain', `obsidian://open?vault=${encodeURIComponent(agent.obsidian_vault || `brain-${agent.name}`)}&file=README.md`,
-        { title: 'Open this brain in Obsidian' }) : item('brain', `#/brain/${agent.name}`),
+      // The Brain in Logos, on a phone too (Brain phase 1, 4 Dec: Obsidian is retired).
+      item('brain', `#/brain/${agent.name}`),
       // F47 phase 3: the photos and documents people sent it (files.js), beside its Brain.
       item('files', `#/agents/${agent.name}/files`),
       item('about', `#/agents/${agent.name}`),

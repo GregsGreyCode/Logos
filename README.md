@@ -76,7 +76,8 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
 ### Memory
 
 - **Brain.** Each agent writes what it learns into a markdown vault, which you can browse and
-  edit from the Brain screen. Each night the agent tidies it, and a weekly digest sums up what
+  edit from the Brain screen: a folder tree with pins, recent pages and search, pages with working
+  links and "Linked from" lists, on the phone as well as the desktop. Each night the agent tidies it, and a weekly digest sums up what
   changed.
 - **Obsidian** (being retired). [Syncthing](https://syncthing.net) shares each brain with its owner's
   devices; the Brain screen is replacing it.

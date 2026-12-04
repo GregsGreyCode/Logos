@@ -82,5 +82,6 @@
 [data-look="pop"] .set-search { border: 2px solid var(--ink); background: var(--surface); }
 [data-look="pop"][data-theme="dark"] .set-search { border-color: var(--line); }
 [data-look="pop"] .set-search input { border: 0; border-radius: 0; background: none; box-shadow: none; }
-[data-look="pop"] .tree-top input[type="search"], [data-look="pop"] .brain .chat-head input[type="search"] { border: 2px solid var(--ink); background: var(--surface); }
-[data-look="pop"][data-theme="dark"] .tree-top input[type="search"], [data-look="pop"][data-theme="dark"] .brain .chat-head input[type="search"] { border-color: var(--line); }
+[data-look="pop"] .brain-nav .bt-search { border: 2px solid var(--ink); background: var(--surface); }
+[data-look="pop"][data-theme="dark"] .brain-nav .bt-search { border-color: var(--line); }
+[data-look="pop"] .brain-nav .bt-search input { border: 0; border-radius: 0; background: none; box-shadow: none; }

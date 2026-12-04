@@ -396,7 +396,8 @@ def search(runtime: Any, agent: str, query: str) -> List[Dict[str, str]]:
 # title (the shortest path wins).
 
 _WIKI = re.compile(r"!?\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|[^\[\]]*)?\]\]")
-_MDLINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+# (a target may hold spaces when it ends in .md, as agents write them: [Quotes](Kitchen refit/Quotes.md))
+_MDLINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)<>\n]+?\.md(?:#[^)\s]*)?|[^)\s<>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
@@ -454,7 +455,10 @@ class Resolver:
 
 
 def _context(line: str) -> str:
-    s = plain(line)
+    s = line.strip()
+    for pat, to in _MD:
+        s = pat.sub(to, s)
+    s = s.strip()
     return s if len(s) <= 160 else s[:159].rsplit(" ", 1)[0] + "…"
 
 

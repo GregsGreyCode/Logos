@@ -453,7 +453,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .composer .mic[aria-pressed="true"] { width: auto; padding: 0 12px; }
   .side { display: none; }
 
-  /* On a phone the brain is edited in Obsidian: no Edit or New page, an Open in Obsidian link instead */
+  /* wide-only: desktop-only controls (the Brain's Edit and New page until phone editing comes, phase 2) */
   .wide-only { display: none !important; }
   .phone-only { display: revert !important; }
   a.phone-only.btn { display: inline-flex !important; }
@@ -1277,7 +1277,6 @@ a.btn.mx-new { justify-content: center; }
   .ask .field-label { display: none; }
   .ask-row { flex-wrap: nowrap; align-items: center; }
   .ask-row textarea { flex: 1 1 auto; min-height: 48px; height: 48px; padding: 13px 16px; border-radius: 24px; resize: none; }
-  .doc-head .obsidian-link { margin-left: auto; }
   .brain .side, .tree { padding-left: 16px; padding-right: 16px; }
   .tree a, .tree .label, .tree-head .label { padding-left: 0; padding-right: 0; }
   /* Settings: light or dark as one segmented row; radios as rings */

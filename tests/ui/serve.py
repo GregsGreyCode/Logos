@@ -43,6 +43,8 @@ FAKE = {
 # Settings › Notifications (30 Nov): the kinds, as the real server lists them, nothing chosen yet.
 sys.path.insert(0, REPO)
 from gateway import notify_prefs as _np                # standard library only
+sys.path.insert(0, HERE)
+import brain_fixture as BRAIN                          # Greg's made-up brain (Brain phase 1, 4 Dec)
 FAKE['/api/v2/notifications/settings'] = _np.settings_for({}, True, widgets=[('services', 'Services'), ('backups', 'Backups')])
 # Settings › Permissions (3 Dec): the grid as the real derivation draws it (gateway/permissions.py, standard library
 # only), from made-up definitions: a person's agent with mail, the household agent, and an agent with no calendar.
@@ -803,6 +805,20 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'reset=1' in self.path: HEALTH.update(running=False, wait_s=0, ran_at=_NOW - 3600, by='schedule'); HEALTH_RUNS.clear()
             elif HEALTH['running']: HEALTH.update(running=False, wait_s=55, ran_at=_NOW, by='app')   # the run ends at the next ask
             return self.send(200, json.dumps({**HEALTH, 'runs': len(HEALTH_RUNS)}).encode(), 'application/json')
+        # Greg's brain (Brain phase 1, 4 Dec): a made-up nested brain answering as gateway/brain_api.py does
+        if p == '/__brain_reset': BRAIN.reset(); return self.send(200, b'{}', 'application/json')
+        if p.startswith('/api/v2/agents/greg/brain'):
+            import urllib.parse as _u
+            got = BRAIN.get(p, {k: v[0] for k, v in _u.parse_qs(self.path.partition('?')[2]).items()}, self.headers)
+            if got:
+                code, body, extra = got
+                data = json.dumps(body).encode() if body is not None else b''
+                self.send_response(code)
+                for k, v in extra.items(): self.send_header(k, v)
+                if body is not None: self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data))); self.end_headers()
+                if data: self.wfile.write(data)
+                return
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')
         if p == '/api/v2/permissions/restart':
             name = (re.search(r'[?&]agent=([\w-]+)', self.path) or [None, ''])[1]
@@ -879,6 +895,9 @@ class H(http.server.BaseHTTPRequestHandler):
             ann['household_admin'] = ['Household'] if body.get('on') else []
             ann['household']['admins'] = ['ann', 'bere'] if body.get('on') else ['bere']
             return self.send(200, json.dumps({'ok': True, 'username': 'ann', 'household': ann['household'], 'on': body.get('on')}).encode(), 'application/json')
+        if self.path.startswith('/api/v2/agents/greg/brain/'):
+            got = BRAIN.put(self.path.split('?')[0], json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
+            if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
         if self.path == '/api/v2/permissions':
             code, out = perm_put(json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
             return self.send(code, json.dumps(out).encode(), 'application/json')

@@ -1,0 +1,173 @@
+"""A made-up brain for the screen checks (Brain phase 1, 4 Dec): about 200 pages in nested folders, links between
+them, a daily folder big enough to group by month and a recipes folder big enough for "Newest 10 · Show all". Served
+by serve.py for Greg's agent, answering as gateway/brain_api.py does (listing with an ETag, pages, search, backlinks,
+changes, pins and recent). Nothing in it is real."""
+import datetime
+import hashlib
+import json
+import re
+import time
+
+NOW = int(time.time())
+QUOTES = """# Quotes
+
+Three quotes for the kitchen refit; we pick one by the end of January. See [Timeline](Timeline.md) and [[Worktops]], and *ask* about [[Extractor fans]].
+
+## Summary
+
+- Cheapest: **Builder B**, but six weeks later start
+- Best reviewed: Builder A
+  - recommended by [[Tom (neighbour)]]
+  - two reviews _online_
+- [ ] Ask Builder C about the extractor fan
+- [x] Send the floor plan to all three
+
+## Builder A
+
+- Quote: 14,200 including fitting
+- Can start 12 January
+- Reviews: [a review site](https://example.com/reviews)
+
+## Builder B
+
+- Quote: 12,900, fitting extra
+- Earliest start late February
+
+### Payment terms
+
+- A third up front
+
+## Builder C
+
+- Quote: 13,600
+- Waiting on the extractor question
+
+## Decisions
+
+> Worktops are oak, not quartz.
+
+- 2026-11-30: decided worktops are oak, not quartz
+"""
+LONG_EXTRA = "\n".join(f"- Note {i}: something long enough to make this a long page, line {i}." for i in range(40))
+
+
+def _pages():
+    out = {}
+
+    def add(path, title, ago_h, text=None):
+        out[path] = {"path": path, "title": title, "modified": NOW - int(ago_h * 3600),
+                     "text": text if text is not None else f"# {title}\n\nA made-up page about {title.lower()}.\n"}
+    add("README.md", "How this brain works", 900, "# How this brain works\n\nStart at [[About me]] or [Quotes](projects/House/Kitchen refit/Quotes.md).\n")
+    add("about-me.md", "About me", 400)
+    for folder, titles in (("people", ["Sam Rivers", "Priya Shah", "Jo Baker", "Tom (neighbour)", "Lena Fischer", "Marco Rossi", "Kai Tanaka", "Nina Park"]),
+                           ("topics", ["Lessons", "Open questions", "Car", "Boiler and heating", "Insurance", "Bins and recycling", "Running", "Books to read"]),
+                           ("projects", ["Garden shed", "Summer trip", "Tax return 2026", "New laptop"])):
+        for i, t in enumerate(titles):
+            add(f"{folder}/{t}.md", t, 10 + i * 13)
+    for sub, titles in (("projects/House/Kitchen refit", ["Worktops", "Electrician", "Timeline"]),
+                        ("projects/House/Kitchen refit/Suppliers", ["Appliances", "Tiles", "Worktop firms"]),
+                        ("projects/House/Garden", ["Planting plan", "Shed base", "Irrigation"]),
+                        ("projects/House/Loft", ["Insulation", "Skylight"]),
+                        ("projects/Travel/Summer trip", ["Ferries", "Packing list", "Itinerary"]),
+                        ("topics/Health", ["Allergies", "Vaccinations"]),
+                        ("topics/Money", ["Budget 2027", "Pensions", "Savings goals"])):
+        for i, t in enumerate(titles):
+            add(f"{sub}/{t}.md", t, 30 + i * 7)
+    add("projects/House/Kitchen refit/Quotes.md", "Quotes", 2, QUOTES)
+    add("projects/House/Kitchen refit/Timeline.md", "Timeline", 168, "# Timeline\n\nBack to [[Quotes|the quotes]].\n")
+    add("topics/Budget notes.md", "Budget notes", 50, "# Budget notes\n\nKitchen: see [Quotes](../projects/House/Kitchen%20refit/Quotes.md).\n")
+    add("topics/Long page.md", "Long page", 60, "# Long page\n\nIntro line.\n\n## First part\n\n" + LONG_EXTRA + "\n\n## Second part\n\n" + LONG_EXTRA + "\n\n## Third part\n\n- the end\n")
+    for i in range(70):
+        d = (datetime.date.today() - datetime.timedelta(days=i)).isoformat()
+        add(f"daily/{d}.md", d, i * 24 + 2, f"# {d}\n\n- A made-up day.\n" + ("- added Builder C to [[Quotes]]\n" if i == 2 else ""))
+    for i in range(6):
+        d = (datetime.date.today() - datetime.timedelta(days=i)).isoformat()
+        add(f"inbox/{d}.md", d, i * 24 + 1)
+    for i, t in enumerate(["Apple crumble", "Banana bread", "Beef stew", "Carrot soup", "Chili", "Dal", "Egg fried rice", "Fish pie", "Flapjacks",
+                           "Gnocchi", "Granola", "Hummus", "Irish stew", "Jambalaya", "Kedgeree", "Lasagne", "Lemon tart", "Mac and cheese",
+                           "Minestrone", "Nachos", "Omelette", "Pancakes", "Pesto pasta", "Quiche", "Risotto", "Roast chicken", "Shepherd's pie",
+                           "Shortbread", "Tacos", "Tomato soup", "Udon", "Veg curry", "Waffles", "Yoghurt pots", "Zucchini fritters", "Éclairs"]):
+        add(f"topics/Recipes/{t}.md", t, 3 + i * 5)
+    out["projects/Garden shed.sync-conflict-20261201-101010-ABC123.md"] = {"conflict": True}
+    return out
+
+
+PAGES = _pages()
+SHELF = {"pins": [], "recent": []}
+
+
+def index():
+    pages, conflicts, folders = [], [], set()
+    for path, p in PAGES.items():
+        if p.get("conflict"):
+            conflicts.append({"path": path, "of": re.sub(r"\.sync-conflict-[^.]+(?=\.md$)", "", path), "modified": NOW, "title": "Garden shed"})
+            continue
+        folder = path.rsplit("/", 1)[0] if "/" in path else ""
+        pages.append({"path": path, "folder": folder, "title": p["title"], "modified": p["modified"], "size": len(p["text"])})
+        while folder:
+            folders.add(folder)
+            folder = folder.rsplit("/", 1)[0] if "/" in folder else ""
+    folders.add("projects/House/Empty")
+    pages.sort(key=lambda x: x["path"].lower())
+    version = hashlib.sha1(json.dumps([pages, sorted(folders)]).encode()).hexdigest()[:20]
+    return {"pages": pages, "folders": sorted(folders), "conflicts": conflicts, "version": version}
+
+
+def get(path, query, headers):
+    """(status, body or None, extra headers) for a GET under /api/v2/agents/greg/brain, else None."""
+    import sys
+    from gateway import brain_reader as b
+    base = "/api/v2/agents/greg/brain"
+    if path == base:
+        idx = index()
+        tag = f'"{idx["version"]}"'
+        h = {"ETag": tag, "Cache-Control": "private, no-cache"}
+        if headers.get("If-None-Match") == tag:
+            return 304, None, h
+        return 200, idx, h
+    if path == base + "/page":
+        p = PAGES.get(query.get("path", ""))
+        if not p or p.get("conflict"):
+            return 404, {"error": "no_page", "message": "There is no page there."}, {}
+        rel = p["path"]
+        SHELF["recent"] = ([rel] + [x for x in SHELF["recent"] if x != rel])[:12]
+        return 200, {"path": rel, "folder": rel.rsplit("/", 1)[0] if "/" in rel else "", "title": p["title"], "text": p["text"],
+                     "modified": p["modified"], "version": hashlib.sha256(p["text"].encode()).hexdigest()}, {}
+    if path == base + "/shelf":
+        return 200, SHELF, {}
+    if path == base + "/changes":
+        recent = sorted((p for p in PAGES.values() if not p.get("conflict")), key=lambda p: -p["modified"])[:6]
+        return 200, {"changes": [{"path": p["path"], "title": p["title"], "when": p["modified"], "summary": "A made-up change.", "added": 2, "removed": 0} for p in recent],
+                     "conflicts": index()["conflicts"]}, {}
+    if path == base + "/search":
+        q = query.get("q", "").lower()
+        hits = [{"path": p["path"], "title": p["title"], "folder": p["path"].rsplit("/", 1)[0] if "/" in p["path"] else "",
+                 "snippet": next((l for l in p["text"].splitlines() if q in l.lower()), "")}
+                for p in PAGES.values() if not p.get("conflict") and q and q in p["text"].lower()][:40]
+        return 200, {"hits": hits}, {}
+    if path == base + "/backlinks":
+        target = query.get("path", "")
+        pages = index()["pages"]
+        res = b.Resolver(pages)
+        links = []
+        for p in PAGES.values():
+            if p.get("conflict") or p["path"] == target:
+                continue
+            for line in p["text"].splitlines():
+                if any(res.resolve(k, t, p["path"]) == target for k, t in b.links_in(line)):
+                    links.append({"path": p["path"], "title": p["title"], "folder": "", "context": b._context(line)})
+                    break
+        return 200, {"path": target, "links": links, "more": False}, {}
+    return None
+
+
+def put(path, body):
+    if path == "/api/v2/agents/greg/brain/pins":
+        p = str(body.get("path") or "")
+        SHELF["pins"] = [x for x in SHELF["pins"] if x != p] + ([p] if body.get("pinned") else [])
+        return 200, {"pins": SHELF["pins"]}
+    return None
+
+
+def reset():
+    SHELF["pins"], SHELF["recent"] = [], []

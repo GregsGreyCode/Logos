@@ -510,59 +510,139 @@ export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = fals
 }
 
 // A small, safe Markdown subset: everything is escaped by building DOM nodes, never innerHTML.
-function inline(text) {
+// Inline: `code`, **bold**, *italic* / _italic_, ~~struck~~, [text](url), [[Page]] / [[Page|label]], ![alt](url).
+// Links (Brain phase 1, 4 Dec): `opts.link(kind, target, label)` may return the node for a page link ("wiki" for
+// [[…]], "md" for a relative [text](path)); without it, or when it returns null, a page link is its words. Web
+// links (http, https, mailto) open in a new tab with an ↗; any other scheme (obsidian:, file:, javascript:) stays
+// text. Images are never loaded (no beacons from notes): an image is a link to it, or its words.
+const INLINE = /(`[^`]+`)|(!?\[\[[^\[\]\n]+\]\])|(!?\[[^\]\n]*\]\(\s*<?(?:[^)<>\n]+?\.md(?:#[^)\s]*)?|[^)\s>]+)>?(?:\s+"[^"]*")?\s*\))|(\*\*[^*\n]+\*\*|__[^_\n]+__)|(\*[^*\s][^*\n]*\*|(?<![\w\\])_[^_\s][^_\n]*_(?![\w]))|(~~[^~\n]+~~)/g;
+const WEB = /^(https?:|mailto:)/i;
+function webLink(href, label) {
+  return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'md-ext' }, label, h('span', { 'aria-hidden': 'true' }, ' ↗'),
+    h('span', { class: 'sr' }, ' (opens in a new tab)'));
+}
+function inline(text, opts = {}) {
   const out = [];
-  const re = /(`[^`]+`|\*\*[^*]+\*\*)/g;
   let last = 0, m;
+  const re = new RegExp(INLINE.source, 'g');
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
-    out.push(m[0][0] === '`' ? h('code', {}, m[0].slice(1, -1)) : h('strong', {}, m[0].slice(2, -2)));
-    last = m.index + m[0].length;
+    const t = m[0];
+    if (m[1]) out.push(h('code', {}, t.slice(1, -1)));
+    else if (m[2]) {
+      const image = t[0] === '!';
+      const inner = t.slice(image ? 3 : 2, -2);
+      const [target, label] = inner.split('|');
+      const words = (label || target.split('#')[0].split('/').pop()).trim() || target;
+      const node = !image && opts.link ? opts.link('wiki', target.trim(), words) : null;
+      out.push(node || words);
+    } else if (m[3]) {
+      const image = t[0] === '!';
+      const mm = t.match(/^!?\[([^\]]*)\]\(\s*<?([^)<>\n]+?\.md(?:#[^)\s]*)?|[^)\s>]+)>?/);
+      const words = mm[1] || (image ? 'image' : mm[2]);
+      const href = mm[2];
+      if (WEB.test(href)) out.push(webLink(href, image ? `${words} (picture)` : inline(words, opts)));
+      else if (!image && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') && opts.link) {
+        let target = href;
+        try { target = decodeURIComponent(href); } catch (e) { /* as written */ }
+        out.push(opts.link('md', target, words) || words);
+      } else out.push(words);
+    } else if (m[4]) out.push(h('strong', {}, ...inline(t.slice(2, -2), opts)));
+    else if (m[5]) out.push(h('em', {}, ...inline(t.slice(1, -1), opts)));
+    else if (m[6]) out.push(h('s', {}, ...inline(t.slice(2, -2), opts)));
+    last = m.index + t.length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
 
-export function markdown(text) {
+const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+// One list item: a to-do ("- [ ] thing", "- [x] thing") or words.
+function listItem(body, opts) {
+  const todo = body.match(/^\[( |x|X)\]\s+(.*)$/);
+  if (!todo) return h('li', {}, ...inline(body, opts));
+  const done = todo[1] !== ' ';
+  return h('li', { class: `todo${done ? ' done' : ''}` },
+    h('span', { class: 'box', role: 'img', 'aria-label': done ? 'Done' : 'To do' }, done ? '☑' : '☐'), ' ', ...inline(todo[2], opts));
+}
+
+function blocks(text, opts) {
   const nodes = [];
-  // HTML comments are notes for programs (the lists copy says which Home Assistant list is which), and
-  // Obsidian hides them too.
+  const lines = text.split('\n');
+  let p = null;            // the paragraph being written (its lines joined by line breaks)
+  let stack = [];          // the lists being written: [{ indent, el, li }]
+  const endPara = () => { p = null; };
+  const endLists = () => { stack = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l.trim()) { endPara(); endLists(); continue; }
+    // A table: rows of |cells|, the second row the |---| line under the header.
+    if (TABLE_ROW.test(l) && i + 1 < lines.length && TABLE_ROW.test(lines[i + 1]) && /^[\s|:-]+$/.test(lines[i + 1])) {
+      endPara(); endLists();
+      const rows = [];
+      while (i < lines.length && TABLE_ROW.test(lines[i])) rows.push(lines[i++]);
+      i--;
+      const cells = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      nodes.push(h('div', { class: 'md-table' }, h('table', {},
+        h('thead', {}, h('tr', {}, cells(rows[0]).map((c) => h('th', {}, inline(c, opts))))),
+        h('tbody', {}, rows.slice(2).map((r) => h('tr', {}, cells(r).map((c) => h('td', {}, inline(c, opts)))))))));
+      continue;
+    }
+    const hm = l.match(/^(#{1,6})\s+(.*)$/);
+    if (hm) {
+      endPara(); endLists();
+      nodes.push(h(hm[1].length === 1 ? 'h2' : hm[1].length === 2 ? 'h3' : 'h4', {}, inline(hm[2], opts)));
+      continue;
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l)) { endPara(); endLists(); nodes.push(h('hr')); continue; }
+    if (/^\s{0,3}>/.test(l)) {
+      endPara(); endLists();
+      const quoted = [];
+      while (i < lines.length && /^\s{0,3}>/.test(lines[i])) quoted.push(lines[i++].replace(/^\s{0,3}>\s?/, ''));
+      i--;
+      nodes.push(h('blockquote', {}, ...blocks(quoted.join('\n'), opts)));
+      continue;
+    }
+    const li = l.match(LIST_ITEM);
+    if (li) {
+      endPara();
+      const indent = li[1].replace(/\t/g, '    ').length;
+      const tag = /\d/.test(li[2]) ? 'ol' : 'ul';
+      while (stack.length && stack[stack.length - 1].indent > indent) stack.pop();
+      let top = stack[stack.length - 1];
+      if (top && top.indent === indent && top.el.tagName.toLowerCase() !== tag) { stack.pop(); top = stack[stack.length - 1]; }
+      if (!top || indent > top.indent) {
+        // A new list: at the top, or nested in the item above (two spaces or more further in)
+        const el = h(tag);
+        if (top && top.li) top.li.append(el); else nodes.push(el);
+        stack.push({ indent, el, li: null });
+        top = stack[stack.length - 1];
+      }
+      top.li = listItem(li[3], opts);
+      top.el.append(top.li);
+      continue;
+    }
+    if (stack.length && /^\s+\S/.test(l)) {
+      // An indented line under a list item belongs to it
+      const top = stack[stack.length - 1];
+      if (top.li) { top.li.append(h('br'), ...inline(l.trim(), opts)); continue; }
+    }
+    endLists();
+    if (!p) { p = h('p', {}); nodes.push(p); } else p.append(h('br'));
+    p.append(...inline(l, opts));
+  }
+  return nodes;
+}
+
+export function markdown(text, opts = {}) {
+  const nodes = [];
+  // HTML comments are notes for programs (the lists copy says which Home Assistant list is which); not shown.
   text = String(text).replace(/<!--[\s\S]*?-->\n?/g, '');
   const parts = text.split(/```[^\n]*\n?/);
   parts.forEach((part, i) => {
     if (i % 2) { nodes.push(h('pre', {}, h('code', {}, part.replace(/\n$/, '')))); return; }
-    for (const block of part.split(/\n{2,}/)) {
-      const lines = block.split('\n').filter((l) => l.trim());
-      if (!lines.length) continue;
-      // A table: rows of |cells|, the second row the |---| line under the header.
-      if (lines.length >= 2 && lines.every((l) => /^\s*\|.*\|\s*$/.test(l)) && /^[\s|:-]+$/.test(lines[1])) {
-        const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
-        nodes.push(h('div', { class: 'md-table' }, h('table', {},
-          h('thead', {}, h('tr', {}, cells(lines[0]).map((c) => h('th', {}, inline(c))))),
-          h('tbody', {}, lines.slice(2).map((l) => h('tr', {}, cells(l).map((c) => h('td', {}, inline(c)))))))));
-      } else if (lines.every((l) => /^\s*[-*]\s+/.test(l))) {
-        // Bullets; "- [ ] thing" and "- [x] thing" are to-dos.
-        nodes.push(h('ul', {}, lines.map((l) => {
-          const item = l.replace(/^\s*[-*]\s+/, '');
-          const todo = item.match(/^\[( |x|X)\]\s+(.*)$/);
-          if (!todo) return h('li', {}, inline(item));
-          const done = todo[1] !== ' ';
-          return h('li', { class: `todo${done ? ' done' : ''}` },
-            h('span', { class: 'box', role: 'img', 'aria-label': done ? 'Done' : 'To do' }, done ? '\u2611' : '\u2610'), ' ', inline(todo[2]));
-        })));
-      } else if (lines.every((l) => /^\s*\d+[.)]\s+/.test(l))) {
-        nodes.push(h('ol', {}, lines.map((l) => h('li', {}, inline(l.replace(/^\s*\d+[.)]\s+/, ''))))));
-      } else {
-        // Headings become real headings; other lines of a block stay one paragraph.
-        let p = null;
-        for (const l of lines) {
-          const hm = l.match(/^(#{1,6})\s+(.*)$/);
-          if (hm) { p = null; nodes.push(h(hm[1].length === 1 ? 'h2' : hm[1].length === 2 ? 'h3' : 'h4', {}, inline(hm[2]))); continue; }
-          if (!p) { p = h('p', {}); nodes.push(p); } else p.append(h('br'));
-          p.append(...inline(l));
-        }
-      }
-    }
+    nodes.push(...blocks(part, opts));
   });
   return nodes;
 }

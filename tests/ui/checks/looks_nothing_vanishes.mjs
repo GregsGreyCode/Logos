@@ -25,7 +25,8 @@ const ALLOW = [
 ];
 const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a.key.test(key) && (!a.look || a.look === look));
 
-const MAIN = ['home', 'chat', 'chat/greg', 'calendar/month', 'calendar/list', 'lists', 'brain/greg', 'noticeboard', 'noticeboard/log', 'agents',
+const MAIN = ['home', 'chat', 'chat/greg', 'calendar/month', 'calendar/list', 'lists', 'brain/greg', 'brain/greg/projects/House/',
+  'brain/greg/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents',
   'agents/greg', 'agents/greg/settings', 'agents/greg/activity', 'agents/household/files', 'people', 'settings'];
 const EXTRA_SETTINGS = ['settings/notifications/services', 'settings/quick/new', 'settings/permissions#open'];
 // Something to do on a screen before it is read: Permissions with an area opened.

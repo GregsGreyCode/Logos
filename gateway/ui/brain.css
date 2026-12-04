@@ -1,0 +1,158 @@
+/* The Brain, phase 1 of the phone/desktop redesign (4 Dec; brain.js, brain-tree.js). Only the app's variables, so each
+   look dresses it with no rules of its own (but hud's wide display font, below). Desktop: the tree on the left, the page
+   on the right. Phone: one or the other, as the address says (.on-page / .on-folder). */
+.brain .brain-body { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; flex: 1; }
+.brain-nav { position: sticky; top: 0; align-self: stretch; min-width: 0; padding: 16px 14px 32px; border-right: 1px solid var(--line);
+  max-height: calc(100dvh - var(--topbar-h, 56px)); overflow-y: auto; overscroll-behavior: contain; }
+.brain .brain-body > .doc { min-width: 0; }
+
+/* search */
+.bt-search { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 14px; border-radius: var(--r-pill);
+  background: var(--chip); border: 1px solid var(--line); color: var(--muted); }
+.bt-search:focus-within { border-color: var(--accent-text); }
+.bt-search-icon .icon { width: 18px; height: 18px; }
+.bt-search .bt-search-input { flex: 1; min-width: 0; min-height: 42px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; outline: none; padding: 0; }
+.bt-search .search-clear { position: static; flex: none; width: 36px; height: 36px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); cursor: pointer; }
+.bt-results { margin-top: 10px; }
+.bt-caps, .doc h2.bt-caps { margin: 16px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; font-family: inherit; }
+.bt-hit { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; border-radius: var(--r-small); }
+.bt-hit:hover { background: var(--chip); }
+.bt-where { color: var(--muted); font-size: 13px; }
+.bt-snip { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.bt-snip mark { background: var(--accent-soft); color: var(--accent-text); border-radius: 3px; padding: 0 1px; }
+.bt-new { margin-top: 12px; }
+.bt-new .brain-new { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+.bt-new .brain-new .icon { width: 18px; height: 18px; }
+
+/* Pinned and Recent */
+.bt-sec { margin-top: 10px; }
+.bt-sec-head { width: 100%; display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; text-align: left; font: inherit; }
+.bt-sec-head .bt-caps { margin: 0; }
+.bt-sec-hint { margin-left: auto; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+.bt-tree-head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.bt-tree-head .bt-caps { margin: 0; }
+.bt-text-btn { min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--accent-text); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
+
+/* a folder stepped into */
+.bt-folder:empty { display: none; }
+.bt-folder { margin-top: 10px; }
+.bt-folder-nav { display: flex; align-items: center; gap: 2px; margin-left: -8px; }
+.bt-up { flex: none; color: var(--ink); }
+.bt-crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+.bt-crumbs li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.bt-crumbs li + li::before { content: '›'; color: var(--muted); }
+.bt-crumbs a { color: var(--accent-text); text-decoration: none; padding: 6px 2px; overflow-wrap: anywhere; }
+.bt-crumbs a:hover { text-decoration: underline; }
+.bt-crumbs [aria-current] { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.bt-folder-title { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
+.bt-folder-title h1 { margin: 0; flex: 0 1 auto; min-width: 0; font-size: 24px; font-family: var(--font-display, inherit); overflow-wrap: anywhere; }
+.bt-folder-title > .bt-count { white-space: nowrap; }
+.bt-folder-title .bt-pin { margin-left: auto; flex: none; }
+
+/* the tree's rows: the whole row is the target, at least 48 px; folders show a count and ›, pages when they changed */
+.bt-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.bt-sub { list-style: none; margin: 0; padding: 0; }
+.bt-row > .bt-go, .bt-row { min-width: 0; }
+.bt-row { display: flex; flex-wrap: wrap; align-items: center; padding-left: calc(var(--lvl, 0) * 22px); }
+.bt-row > .bt-sub { flex: 1 0 100%; }
+.bt-gap { flex: none; width: 32px; }
+.bt-chev { flex: none; width: 32px; height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-small);
+  background: none; color: var(--muted); cursor: pointer; }
+.bt-chev:hover { color: var(--ink); background: var(--chip); }
+.bt-chev .icon, .bt-chev-icon .icon { width: 16px; height: 16px; transition: transform .15s; }
+.bt-chev.open .icon, .bt-chev-icon.open .icon { transform: rotate(90deg); }
+.bt-chev-icon { display: inline-flex; width: 28px; justify-content: center; color: var(--muted); flex: none; }
+.bt-go { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 6px; border-radius: var(--r-small); color: var(--ink); text-decoration: none;
+  border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.bt-go:hover { background: var(--chip); }
+.bt-go:focus-visible, .bt-chev:focus-visible, .bt-group-head:focus-visible, .bt-sec-head:focus-visible, .fold-head:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.bt-row.current > .bt-go { background: var(--accent-soft); color: var(--accent-text); }
+.bt-row.current .bt-name { font-weight: 600; }
+.bt-kind { display: inline-flex; color: var(--muted); flex: none; }
+.bt-kind .icon { width: 19px; height: 19px; }
+.k-folder .bt-kind { color: var(--accent-text); }
+.bt-label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bt-name { overflow-wrap: anywhere; font-size: 15px; line-height: 1.3; }
+.k-folder .bt-name { font-weight: 600; }
+.bt-meta { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-under { display: none; font-size: 12.5px; color: var(--muted); font-weight: 400; }
+.bt-count { flex: none; font-size: 12.5px; color: var(--muted); padding: 1px 8px; border-radius: var(--r-pill); background: var(--chip); }
+.bt-enter { flex: none; width: 22px; text-align: center; font-size: 22px; line-height: 1; color: var(--muted); }
+.bt-pinmark { display: inline-flex; color: var(--muted); flex: none; }
+.bt-pinmark .icon { width: 15px; height: 15px; }
+.bt-more-link { color: var(--accent-text); font-weight: 600; font-size: 14px; }
+.bt-caption { padding: 10px 0 2px 38px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.bt-none, .bt-empty { color: var(--muted); font-size: 14px; padding: 12px 6px; }
+.bt-group { list-style: none; }
+.bt-group-head { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px 0 2px; border: 0; border-radius: var(--r-small); background: none;
+  color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.bt-group-head:hover { background: var(--chip); }
+.bt-group-name { flex: 1; min-width: 0; }
+.bt-group > .bt-sub { padding-left: 14px; }
+
+/* the page */
+.doc .bt-crumbs { margin-bottom: 2px; }
+.doc > .doc-head:not(.editing) { flex-direction: column; align-items: stretch !important; gap: 4px; }
+.doc-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.doc-title-row h1 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.doc-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.doc-tools .btn .icon { width: 18px; height: 18px; }
+.doc-meta { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: 13px; }
+.doc-meta .icon { width: 15px; height: 15px; }
+.bt-pin { color: var(--muted); }
+.bt-pin.on { color: var(--accent-text); background: var(--accent-soft); }
+.bt-pin .icon, .bt-outline .icon { width: 19px; height: 19px; }
+.wikilink { color: var(--accent-text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.wikilink.missing { color: var(--muted); text-decoration-style: dashed; cursor: help; }
+.md-ext { color: var(--accent-text); }
+.doc-body blockquote, .msg blockquote { margin: 0 0 10px; padding: 2px 0 2px 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.doc-body hr, .msg hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+.doc-body ul ul, .doc-body ol ol, .doc-body ul ol, .doc-body ol ul, .msg ul ul, .msg ol ol, .msg ul ol, .msg ol ul { margin: 2px 0 2px; padding-left: 22px; }
+.doc-body li.todo ul, .msg li.todo ul { margin-left: 18px; }
+.fold { border-top: 1px solid var(--line); }
+.fold .fold-h { margin: 0; font-size: inherit; }
+.fold-head { width: 100%; display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; text-align: left;
+  font: inherit; font-family: var(--font-display, inherit); font-size: 17px; font-weight: 600; }
+.fold-head .bt-count { font-family: var(--font-body, inherit); font-weight: 400; margin-left: 6px; }
+.fold-title { min-width: 0; overflow-wrap: anywhere; }
+.fold-body { padding: 0 0 12px 32px; }
+.fold-foot { border-top: 1px solid var(--line); text-align: right; }
+.bt-backlinks { margin-top: 20px; padding: 2px 14px 8px; border-radius: var(--r-card); background: var(--raised, var(--chip)); border: 1px solid var(--line); }
+.bt-backlinks .bl-h { margin: 0; font-size: inherit; }
+.bl-head { font-family: inherit; font-size: 15px; gap: 8px; }
+.bl-head .icon { width: 17px; height: 17px; }
+.bl-link { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.bl-link span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.bl-link:hover strong { text-decoration: underline; }
+.outline-list { display: flex; flex-direction: column; }
+.outline-item { min-height: 46px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.outline-item:hover { background: var(--chip); }
+.outline-item.lvl-2 { padding-left: 22px; } .outline-item.lvl-3, .outline-item.lvl-4 { padding-left: 40px; color: var(--muted); }
+.bt-overview .bt-hint { margin-top: 18px; }
+.conflicts a { color: var(--accent-text); }
+
+/* hud: its wide display font wraps a folder's name, so the count goes under the name and long names use the body font */
+[data-look="hud"] .k-folder .bt-count { display: none; }
+[data-look="hud"] .k-folder .bt-under { display: block; }
+[data-look="hud"] .bt-name.long, [data-look="hud"] .bt-folder-title h1 { font-family: var(--font-body, inherit); }
+/* pop: thick rules are heavy between sections */
+[data-look="pop"] .fold, [data-look="pop"] .fold-foot { border-top-width: 1px; }
+
+@media (prefers-reduced-motion: reduce) { .bt-chev .icon, .bt-chev-icon .icon { transition: none; } }
+[data-anim="off"] .bt-chev .icon, [data-anim="off"] .bt-chev-icon .icon { transition: none; }
+
+/* phone: one thing at a time */
+@media (max-width: 599px) {
+  .brain .brain-body { display: block; }
+  .brain-nav { position: static; max-height: none; overflow: visible; border-right: 0; padding: 12px 16px calc(24px + var(--tabbar-h, 60px)); }
+  .brain.on-page .brain-nav { display: none; }
+  .brain.on-folder .brain-body > .doc { display: none; }
+  .bt-row { padding-left: calc(var(--lvl, 0) * 22px); }
+  .bt-go { min-height: 52px; }
+  .bt-name { font-size: 16px; }
+  .bt-chev { width: 36px; height: 48px; }
+  .bt-gap { width: 36px; }
+  .doc-title-row h1 { font-size: 24px; }
+  .fold-body { padding-left: 8px; }
+}
+.bt-search .bt-search-input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
