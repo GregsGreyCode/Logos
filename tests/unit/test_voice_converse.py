@@ -563,3 +563,18 @@ def test_an_agent_without_a_chat_has_nothing_held(home, matrix):
     f = _fast(home)
     _turn(links, HEARD, fast=f)
     assert matrix == [] and f.held("household") == 0
+
+
+def test_a_restart_of_the_agent_starts_the_speaker_conversation_afresh(tmp_path):
+    env = {"XDG_STATE_HOME": str(tmp_path)}
+    noon = datetime(2026, 11, 27, 12)
+    before = vc.session_for("household", "pe1", noon, env=env)
+    assert before == "voice-household-pe1-20261127"
+    vc.note_up("household", env=env, at=datetime(2026, 11, 27, 13, 5, 9).timestamp())
+    assert vc.session_for("household", "pe1", noon, env=env) == before                      # not before it happened
+    after = vc.session_for("household", "pe1", datetime(2026, 11, 27, 14), env=env)
+    assert after == "voice-household-pe1-20261127-r130509"
+    assert vc.session_for("greg", "pe1", datetime(2026, 11, 27, 14), env=env) == "voice-greg-pe1-20261127"   # the agent restarted only
+    assert vc.session_for("household", "pe1", datetime(2026, 11, 28, 9), env=env) == "voice-household-pe1-20261128"   # a new day: as ever
+    (tmp_path / "logos" / "agent-up" / "household").write_text("rubbish")
+    assert vc.session_for("household", "pe1", datetime(2026, 11, 27, 14), env=env) == before

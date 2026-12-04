@@ -142,12 +142,37 @@ def authorised(header: str, env: Optional[Mapping[str, str]] = None) -> bool:
 _SAFE = re.compile(r"[^A-Za-z0-9_-]")
 
 
-def session_for(agent: str, device: str, now: Optional[datetime] = None) -> str:
+def _up_marks(env: Optional[Mapping[str, str]] = None) -> Path:
+    env = os.environ if env is None else env
+    return Path(env.get("XDG_STATE_HOME") or Path(env.get("HOME") or Path.home()) / ".local" / "state") / "logos" / "agent-up"
+
+
+def note_up(agent: str, env: Optional[Mapping[str, str]] = None, at: Optional[float] = None) -> None:
+    """An agent is being (re)created: its speaker conversations start afresh. Never raises."""
+    try:
+        folder = _up_marks(env)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / _SAFE.sub("-", agent)).write_text(f"{at if at is not None else time.time():.0f}\n")
+    except OSError:
+        pass
+
+
+def session_for(agent: str, device: str, now: Optional[datetime] = None, env: Optional[Mapping[str, str]] = None) -> str:
     """One hermes session per speaker per day: follow-ups keep their context, and a new day
-    starts afresh (like the agents' own 03:00 reset)."""
-    day = (now or datetime.now()).strftime("%Y%m%d")
+    starts afresh (like the agents' own 03:00 reset). So does a restart of the agent that day
+    (4 Dec: a session keeps the instructions it began with, so after a restart that gave the agent
+    a new tool the speaker went on saying it had none): the time of the last one is in the name."""
+    now = now or datetime.now()
+    day = now.strftime("%Y%m%d")
     dev = _SAFE.sub("-", device or "speaker")[:40] or "speaker"
-    return f"voice-{_SAFE.sub('-', agent)}-{dev}-{day}"
+    tag = ""
+    try:
+        up = datetime.fromtimestamp(float((_up_marks(env) / _SAFE.sub("-", agent)).read_text().strip()))
+        if up.strftime("%Y%m%d") == day and up <= now:
+            tag = f"-r{up:%H%M%S}"
+    except (OSError, ValueError, OverflowError):
+        pass
+    return f"voice-{_SAFE.sub('-', agent)}-{dev}-{day}{tag}"
 
 
 _FENCE = re.compile(r"```.*?```", re.S)

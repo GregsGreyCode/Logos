@@ -2060,6 +2060,8 @@ class AgentRuntime:
                                     "on Matrix. Remove the telegram section from the definition.")
         # F13: the policy must be proven inside the boundary before anything is changed.
         print(f"policy: {self.prove(name, agent)} ({BOUNDARY})")
+        # Its speaker conversations start afresh: a session keeps the instructions it began with (4 Dec).
+        _sibling("voice_converse").note_up(name)
         home, brain = volumes(name)
         for v in (home, brain):
             self.ensure_volume(v)
