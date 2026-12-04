@@ -631,8 +631,9 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _whats_new.register(app)
     from gateway import mail_connect as _mail_connect   # F40: connect your own mailbox from Settings › Email
     _mail_connect.register(app)
-    import mimetypes as _mt
-    _mt.add_type("font/woff2", ".woff2")                # the self-hosted fonts (ui/vendor/fonts); some systems lack it
+    # The self-hosted fonts (ui/vendor/fonts): aiohttp's file responses use their own table, which lacks .woff2.
+    from aiohttp import web_fileresponse as _wf
+    getattr(_wf, "CONTENT_TYPES", None) and _wf.CONTENT_TYPES.add_type("font/woff2", ".woff2")
     app.router.add_static("/ui", str(Path(__file__).parent / "ui"), show_index=False)
 
     async def _handle_sw(request):
