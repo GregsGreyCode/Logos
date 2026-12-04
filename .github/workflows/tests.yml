@@ -43,13 +43,15 @@ jobs:
   # Screen checks (tests/ui): the dashboard in a real Chrome at phone, foldable and desktop sizes against
   # a fake server. Screenshots are kept for a week as the run's "ui-screenshots".
   ui:
-    # The screen checks, in three parts at once (about 6 minutes in one on 23 Nov; by 2 Dec about 14 minutes a part, close to the limit below).
+    # The screen checks, in parts at once (about 6 minutes in one on 23 Nov). 4 Dec: 195 files at about 21 s each made
+    # a third about 23 minutes, so every run was cancelled at the 15-minute limit since 2 Dec. Six parts (about
+    # 12 minutes each), with room to grow before the limit; add a part when one nears 20 minutes.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]
+        part: [0, 1, 2, 3, 4, 5]
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -62,9 +64,9 @@ jobs:
       - name: Install the browser library
         run: npm install --prefix tests/ui --no-audit --no-fund
 
-      - name: Screen checks (every third file, from this part's place)
+      - name: Screen checks (every sixth file, from this part's place)
         run: |
-          checks=$(cd tests/ui/checks && ls *.mjs | sed 's/\.mjs$//' | awk -v p=${{ matrix.part }} 'NR % 3 == p')
+          checks=$(cd tests/ui/checks && ls *.mjs | sed 's/\.mjs$//' | awk -v p=${{ matrix.part }} 'NR % 6 == p')
           CHROME="$(command -v google-chrome)" tests/ui/run.sh $checks
 
       - name: Keep the screenshots
