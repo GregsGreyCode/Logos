@@ -43,7 +43,7 @@ await reset();
 {
   const { ctx, page, errs } = await open(false);
   await goto(page);
-  ok(/You can lower the calendar permissions, lights and scenes, lists, and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(/You can lower the calendar permissions, lights and scenes, lists, the speaker, and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
   ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="web"] .perm-can-tag').count() === 0,
     'desktop: the Calendar header says "can change", the others do not');
   await openArea(page, 'calendar');
@@ -163,6 +163,45 @@ await reset();
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
   ok((await cell('greg', 'lists.household').innerText()).startsWith('Act and tell'), 'desktop: Undo puts it back');
+  // Speaker (4 Dec): answering, speaking up and private things aloud, each on or off; "Speaks to guests" stays as it is.
+  ok(await page.locator('.perm-fold[data-fold="speaker"] .perm-can-tag').count() === 1, 'desktop: the Speaker header says "can change"');
+  await openArea(page, 'speaker');
+  ok(await cell('greg', 'speaker.answers').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('greg', 'speaker.say').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('household', 'speaker.private').evaluate((e) => e.classList.contains('perm-can'))
+    && !(await cell('household', 'speaker.guests').evaluate((e) => e.classList.contains('perm-can')))
+    && !(await cell('greg', 'speaker.guests').evaluate((e) => e.classList.contains('perm-can')))
+    && !(await cell('bere', 'speaker.answers').evaluate((e) => e.classList.contains('perm-can'))),
+    'desktop: the three Speaker cells are marked for agents on the speaker; Speaks to guests is not, nor an agent that is not there');
+  await cell('greg', 'speaker.answers').click();
+  await page.waitForTimeout(250);
+  await page.locator('.st-panel .perm-change').click();
+  await page.waitForTimeout(300);
+  const spLevels = await page.locator('.perm-edit-sheet .st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  ok(JSON.stringify(spLevels) === JSON.stringify(['none', 'tell']), `desktop: Answers at the speaker is on or off (${spLevels})`);
+  ok(/nothing restarts/.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()) && /wake words/.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()),
+    'desktop: it says its names leave the wake words and nothing restarts');
+  ok(/no longer wakes the speaker/.test(await page.locator('.perm-edit-sheet .st-option[data-level="none"]').innerText())
+    && /Timers/.test(await page.locator('.perm-edit-sheet .st-option[data-level="none"]').innerText()), 'desktop: off is said in plain words, timers still working');
+  await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-speaker.png` });
+  await page.locator('.perm-edit-sheet .fs-save').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'speaker.answers').innerText()).startsWith('No access') && (await cell('greg', 'speaker.say').innerText()).startsWith('Act and tell')
+    && (await cell('greg', 'speaker.guests').innerText()).startsWith('No access')
+    && (await cell('household', 'speaker.answers').innerText()).startsWith('Act and tell') && !/more/.test(await toast.innerText()),
+    'desktop: answering off leaves its speaking up, and every other agent, alone');
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-speaker-saved.png` });
+  await toast.locator('.perm-undo').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'speaker.answers').innerText()).startsWith('Act and tell'), 'desktop: Undo puts answering back');
+  // Speaks to guests, the household agent's: not changeable, and its details say why.
+  await cell('household', 'speaker.guests').click();
+  await page.waitForTimeout(250);
+  ok(await page.locator('.st-panel .perm-change').count() === 0 && /voice print/.test(await page.locator('.st-panel').innerText()),
+    'desktop: Speaks to guests cannot be changed, and says why');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
@@ -266,6 +305,27 @@ await reset();
   await page.locator('.perm-toast .perm-undo').tap();
   await page.waitForTimeout(600);
   ok((await page.locator('.perm-value[data-ability="lists.personal"]').innerText()).includes('Act and tell'), 'phone: Undo puts Personal lists back');
+  // The speaker on a phone: speaking up off for the agent, and back.
+  await openArea(page, 'speaker');
+  const speakUp = page.locator('.perm-value[data-ability="speaker.say"]');
+  await speakUp.scrollIntoViewIfNeeded();
+  ok(await speakUp.evaluate((e) => e.classList.contains('perm-can')), 'phone: Speaks up unasked is marked as changeable');
+  await speakUp.tap();
+  await page.waitForTimeout(400);
+  const spkLevels = await sheet.locator('.st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  const spk = await sheet.locator('.fs-save').boundingBox();
+  ok(JSON.stringify(spkLevels) === JSON.stringify(['none', 'tell']) && spk && spk.y >= 0 && spk.y + spk.height <= 915, `phone: Speaks up unasked is on or off, Save in view (${spkLevels})`);
+  ok(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'phone: nothing sideways in the speaker sheet');
+  await sheet.locator('.st-option[data-level="none"]').tap();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${OUT}/permissions-edit-speaker-phone.png` });
+  await sheet.locator('.fs-save').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="speaker.say"]').innerText()).includes('No access')
+    && (await page.locator('.perm-value[data-ability="speaker.answers"]').innerText()).includes('Act and tell'), 'phone: speaking up off leaves the answering');
+  await page.locator('.perm-toast .perm-undo').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="speaker.say"]').innerText()).includes('Act and tell'), 'phone: Undo puts speaking up back');
   ok(errs.length === 0, `phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

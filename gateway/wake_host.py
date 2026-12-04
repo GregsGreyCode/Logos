@@ -193,6 +193,20 @@ def definitions_of(runtime: Any) -> Dict[str, Mapping[str, Any]]:
     return out
 
 
+def answering(definitions: Mapping[str, Mapping[str, Any]], env: Optional[Mapping[str, str]] = None) -> Dict[str, Mapping[str, Any]]:
+    """The agents whose names may wake the speaker: all of them, less any whose "Answers at the speaker" the household
+    admin turned off in Settings › Permissions (gateway/permission_table.py). Its names leave names.json, so nothing
+    wakes it; the wake service reads the file again by itself. With no table: every agent, as before."""
+    try:
+        from gateway import permission_table
+        off = {n for n, lv in permission_table.speaker_levels(os.environ if env is None else env).items()
+               if lv.get("answers") == "none"}
+    except Exception as e:                  # a table that cannot be read turns nothing off
+        logger.warning("wake words: permissions not read: %s", type(e).__name__)
+        off = set()
+    return {n: d for n, d in definitions.items() if n not in off}
+
+
 #: Wake words that are not names, for a while: "Stop" while a timer rings (Greg, 2 Dec: stopping a timer must not need
 #: the agent's name). Set by gateway/timers_api.py, written into names.json with the names; a speaker picks them up
 #: when its next listening starts (after each announcement), and loses them the same way.
@@ -218,7 +232,7 @@ def write_names(runtime: Any, env: Optional[Mapping[str, str]] = None, create: b
             return None
         folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o755)
-    phrases = all_phrases(definitions_of(runtime))
+    phrases = all_phrases(answering(definitions_of(runtime), getattr(runtime, "env", None) or env))
     try:                                   # each phrase's learned threshold/boost, within bounds (gateway/wake_tune.py)
         from gateway import wake_tune
         phrases = wake_tune.apply(phrases, env)

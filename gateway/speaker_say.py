@@ -77,6 +77,10 @@ LIMIT_TELL = "Not said aloud: the speaker has had enough from you for now ({why}
 BUSY_TELL = "Not said aloud: the speaker said something less than a minute ago. Put it in the chat instead."
 OFF_TELL = "Not said: the house speaker is not set up for announcements. Put it in the chat instead."
 NOT_YOURS_TELL = "Not said: you do not speak on the house speaker. Put it in the chat instead."
+TURNED_OFF_TELL = ("Not said: speaking up on the house speaker by yourself is turned off for you in Settings › Permissions "
+                   "(whoever manages Logos can turn it back on). Put it in the chat instead.")
+PRIVATE_OFF_TELL = ("Not said aloud: saying private things on the house speaker is turned off for you in Settings › "
+                    "Permissions. Put it in the chat instead.")
 FAILED_TELL = "Not said: Home Assistant did not take it ({why}). Put it in the chat instead; do not retry in a loop."
 
 
@@ -246,6 +250,11 @@ async def decide(app: Any, agent: str, definition: Mapping[str, Any], text: str,
 
     if not speaks(definition):
         return no("not_on_speaker", NOT_YOURS_TELL)
+    # Settings › Permissions (4 Dec): "Speaks up unasked" at No access. Asked each time; nothing is said or chimed.
+    from gateway import permission_table
+    table_env = os.environ if env is None else env
+    if permission_table.speaker_off(table_env, agent, "say"):
+        return no("turned_off", TURNED_OFF_TELL)
     conf = settings(env)
     if not conf["entity"]:
         return no("off", OFF_TELL)
@@ -256,6 +265,8 @@ async def decide(app: Any, agent: str, definition: Mapping[str, Any], text: str,
         return no("too_long", LONG_TELL.format(n=len(words), max=MAX_CHARS))
     if is_quiet(conf["quiet"], now or now_for(definition)):
         return no("quiet_hours", QUIET_TELL.format(hours=hours_text(conf["quiet"])))
+    if private and permission_table.speaker_off(table_env, agent, "private"):
+        return no("private_off", PRIVATE_OFF_TELL)          # "Says private things aloud" at No access: never, home or not
     if private:
         who = (person or "").strip().lower() or owner_of(definition)
         if not who:

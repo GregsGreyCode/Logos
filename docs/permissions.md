@@ -110,10 +110,10 @@ household agent can differ; both are given where they do.
 | Brain: its own | Locked (mounts). |
 | Brain: the household's | Person's agent: Told (cannot open it: Locked; a person accepting the shared change: Told). Household agent: Locked. |
 | Timers and alarms | Told ("when asked", "says"); what it can touch is Checked. |
-| Speaker: Answers | Checked (voice print for a person's agent; every exchange in the chat). |
+| Speaker: Answers | Checked (voice print for a person's agent; every exchange in the chat). Turned off in Settings › Permissions: Checked (its names leave the wake words; each turn refused). |
 | Speaker: Speaks to guests | Household agent: Told ("the speaker may be a guest"; private details are still filtered, Checked). Person's agent: Checked. |
-| Speaker: Says private things aloud | Checked: an answer that used a private tool (mail, its person's calendar, past chats, files, brain) is held back unless the recognised person's phone is home; speaking up, a private message is refused away from home. Not caught: facts the AI already remembers, and whether it marks a message private (Told). |
-| Speaker: Speaks up unasked | Checked (quiet hours, limits). |
+| Speaker: Says private things aloud | Checked: an answer that used a private tool (mail, its person's calendar, past chats, files, brain) is held back unless the recognised person's phone is home; speaking up, a private message is refused away from home. Turned off in Settings › Permissions: Checked, always held back or refused. Not caught: facts the AI already remembers, and whether it marks a message private (Told). |
+| Speaker: Speaks up unasked | Checked (quiet hours, limits). Turned off in Settings › Permissions: Checked (each one refused). |
 | Websites: Search and read | Checked (privacy filter; only through the web reader: Locked). Household agent: Locked. |
 | Websites: Always-allowed sites; Other sites | Locked (sandbox network rules). None always allowed: Setting. |
 | Skills: its own | Checked (only a person shares). |
@@ -195,7 +195,7 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 1. **Calendars** (done 4 Dec).
 2. **Lights & scenes** (done 4 Dec).
 3. **Lists** (done 4 Dec).
-4. Speaker.
+4. **Speaker** (done 4 Dec).
 5. Email: "Save drafts in the mailbox" (done 4 Dec, with E3 step 1); the email-to-calendar job still to come.
 6. The rest (websites, skills, agent-to-agent, timers, home network, model).
 
@@ -268,6 +268,44 @@ the PUT applies calendar and mail, each restarting only when its config changed)
   reads the lights, rooms and scenes with the screens' token as well (`FastHome.house_catalogue`,
   `HouseCaller.screen`), so it lists them whatever the agent's own Lights or Scenes are set to. A command made
   there is still only done while that agent's Quick commands and Lights allow it.
+
+### Speaker (done 4 Dec)
+
+| Cell | Levels the admin may pick | How it is enforced |
+|---|---|---|
+| Answers at the speaker | No access, Act and tell | Logos itself, twice. Its names are left out of the speaker's wake words (`gateway/wake_host.py` `answering`, when `names.json` is written), so nothing wakes it. Reached another way (the speaker's own wake word when it is the default agent, a held button, a follow-up), `gateway/voice_converse.py` answers for it with one fixed line and passes nothing on: no quick command, no words to the agent, nothing posted. |
+| Says private things aloud | No access, Act and tell | Logos itself. At the speaker the turn is treated as "nobody recognised at home", whoever speaks: an answer that used a private tool, or named a private calendar, is held back and goes to the chat (`gateway/speaker_privacy.py`). Speaking up, a message marked private is refused (`gateway/speaker_say.py` `decide`). |
+| Speaks up unasked | No access, Act and tell | Logos itself: `speaker_say.decide` refuses each thing the agent wants to say aloud, before quiet hours and the limits are even looked at; nothing is said and no chime plays. |
+| Speaks to guests | not editable | See below. |
+
+- **On or off.** A Speaker cell has no middle level: there is nothing to "read" at a speaker. Each is its
+  own switch; none needs another. With answering off, "Speaks to guests" shows No access too (it answers
+  nobody); "Says private things aloud" keeps its own level whatever the other two say.
+- **Ceilings.** Only an agent on the speaker (`speaker_name`, or the household agent) can have its
+  answering lowered; only one that may speak up (`speaker_say` not switched off) has that to lower. An agent
+  that is not on the speaker has nothing here.
+- **What still works for everyone.** Timers and alarms (set, asked about, stopped, and their ringing), the
+  time and the volume are Logos's own and are answered before the agent is looked at: turning an agent off
+  does not take them away. The person's own screens (Settings › Speaker, Your voice, Quick commands) are
+  untouched.
+- **What the person hears.** Calling a turned-off agent by name does nothing: the speaker does not wake.
+  Reached another way it says "I'm turned off at the speaker. Whoever manages Logos can turn me back on, in
+  Settings, under Permissions." (in French to someone who spoke French). An agent that tries to speak up is
+  told the same and to use the chat instead.
+- **Applying.** Nothing restarts, neither an agent nor a service. Answering: Logos writes the wake words
+  again (`permissions.apply_speaker`) and the wake service reads the file again by itself, within a few
+  seconds; the turn itself is checked each time, so the change holds even where the wake words were not
+  written. The other two are asked each time (`permission_table.speaker_off`). With no table, `names.json`
+  is byte for byte what it was (pinned by a test).
+- **Not editable: Speaks to guests.** For a person's agent it is fixed already (only its person's voice,
+  once learnt). For the household agent, turning guests away would mean answering only voices Logos
+  recognises, and a voice print is not learnt for everyone yet: until then it would turn the household away
+  too. To stop it answering anyone, lower Answers at the speaker.
+- **Still only told.** A private fact the AI knows without using a tool, and whether a message it speaks up
+  with is marked private, rest on its instructions, on or off (listed under "Not caught" in the cell).
+- **Not yet.** The agent's own instructions (its soul's speaker rules) are not rewritten when a cell is
+  lowered: that would need the agent recreated. A lowered agent learns it from the refusal instead. Quiet
+  hours and the hourly limit stay in Settings › Speaker.
 
 ### Lists (done 4 Dec)
 

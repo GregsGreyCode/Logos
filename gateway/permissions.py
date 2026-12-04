@@ -26,7 +26,10 @@ household by household when there is more than one (``household``: the one shown
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Callable, Dict, List, Mapping, Optional
+
+logger = logging.getLogger(__name__)
 
 # The scale, weakest first. A cell is one of these.
 LEVELS = [
@@ -633,6 +636,11 @@ EDITABLE = {
     # the lists); Act and tell is adding, ticking, changing, removing and making lists, as its definition gives.
     "lists.household": ("none", "read", "tell"),
     "lists.personal": ("none", "read", "tell"),
+    # Speaker (4 Dec): each is on or off, and Logos itself holds it: the wake words and each turn at the speaker
+    # (answers), each time the agent wants to speak up (say), and what may be said aloud (private).
+    "speaker.answers": ("none", "tell"),
+    "speaker.private": ("none", "tell"),
+    "speaker.say": ("none", "tell"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -647,11 +655,21 @@ NOT_YET = {
     "calendar.from_email": "The email-to-calendar job is part of the agent itself (changing it restarts the agent): it "
                            "comes with the Email area. Lowering its own calendar to Suggest makes its drafts wait "
                            "always.",
+    "speaker.guests": "Turning guests away would mean answering only voices Logos recognises, and a voice print is "
+                      "not learnt for everyone yet: until then it would turn the household away too. To stop it "
+                      "answering anyone, lower Answers at the speaker.",
 }
 APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
            "seconds); the agents keep running.")
 APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts.",
-                   "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts."}
+                   "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
+                   "speaker.answers": "Applies within a few seconds: Logos takes its names out of the speaker's wake "
+                                      "words (the wake service reads them again by itself) and checks at each turn; "
+                                      "nothing restarts.",
+                   "speaker.private": "Applies at once: Logos checks it at each turn at the speaker and each time the "
+                                      "agent speaks up; nothing restarts.",
+                   "speaker.say": "Applies at once: Logos checks it each time the agent wants to speak up; nothing "
+                                  "restarts."}
 APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's settings and restarts that service only "
                             "(a few seconds); the agents keep running.",
                    "lights": "Applies at once: Logos rewrites the house service's settings and restarts that service "
@@ -922,6 +940,23 @@ def _timers(g: Agent, f: Facts) -> dict:
 
 speaker = area("speaker", "Speaker")
 VOICE = "the speaker (gateway/voice_converse.py)"
+SPEAKER_TABLE = "gateway/permission_table.py `speaker_off`"
+
+
+def _sp_off(f: Facts, name: str, what: str) -> bool:
+    """A Speaker cell of this agent at No access in the household's permissions table (``answers``, ``say``,
+    ``private``), as the speaker itself asks it (permission_table.speaker_off)."""
+    return (f.levels.get(name) or {}).get(f"speaker.{what}") == "none"
+
+
+def _sp_silenced(g: Agent, f: Facts) -> Optional[dict]:
+    """The cell of an agent whose answering was turned off here, for the cells that describe how it answers."""
+    if not _sp_off(f, g.name, "answers"):
+        return None
+    return cell("none", "It answers nobody at the house speaker: Answers at the speaker is turned off in Settings › "
+                "Permissions.", VOICE + " (refused at each turn)", TABLE, note="turned off here",
+                parts=[part("Nothing wakes it, and it answers nothing there.", "checked",
+                            "wake words (gateway/wake_host.py `answering`); " + VOICE + ", " + SPEAKER_TABLE)])
 
 
 @speaker("answers", "Answers at the speaker")
@@ -931,6 +966,18 @@ def _sp_answers(g: Agent, f: Facts) -> dict:
     if not wake_host.uses_wake(g.a):
         return cell("none", "Is not on the house speaker: no name wakes it.", VOICE + "; wake words (gateway/wake_host.py)", src,
                     parts=[setting_off(g, "No speaker name: nothing wakes it.", "speaker_name")])
+    if _sp_off(f, g.name, "answers"):
+        return cell("none", "Does not answer at the house speaker: its names no longer wake it, and reached another "
+                    "way (the speaker's own wake word, a held button) it says only that it is turned off. Nothing "
+                    "said there is done or passed to it. Timers, the time and the volume are Logos's own and still "
+                    "work for everyone. Turned off in Settings › Permissions.",
+                    VOICE + " (refused at each turn); wake words (gateway/wake_host.py: its names taken out)", TABLE,
+                    note="turned off here",
+                    parts=[part("Its names are not among the speaker's wake words.", "checked",
+                                "wake words (gateway/wake_host.py `answering`)"),
+                           part("Reached another way, Logos answers for it that it is turned off: nothing goes to "
+                                "the agent, and no quick command is done in its name.", "checked",
+                                VOICE + ", " + SPEAKER_TABLE)])
     personal = voice_id.personal(g.a) is not None
     who = "its person" if personal else "anyone"
     parts = [part("Every exchange is posted in its chat.", "checked", VOICE)]
@@ -948,6 +995,9 @@ def _sp_guests(g: Agent, f: Facts) -> dict:
     if not wake_host.uses_wake(g.a):
         return cell("none", "Is not on the house speaker.", VOICE, g.src("speaker_name"),
                     parts=[setting_off(g, "No speaker name: nothing wakes it.", "speaker_name")])
+    silenced = _sp_silenced(g, f)
+    if silenced:
+        return silenced
     if voice_id.personal(g.a) is None:
         return cell("tell", "Answers whoever speaks, guests included; it is told the speaker may be a guest.",
                     VOICE + " (voice_id.personal: the household's agent answers anyone)", src,
@@ -971,6 +1021,23 @@ def _sp_private(g: Agent, f: Facts) -> dict:
     if not (wake_host.uses_wake(g.a) or speaker_say.speaks(g.a)):
         return cell("none", "Is not on the house speaker.", VOICE, g.src("speaker_name"),
                     parts=[setting_off(g, "No speaker name: nothing wakes it.", "speaker_name")])
+    if _sp_off(f, g.name, "private"):
+        return cell("none", "Never says private things out loud, even when its person is recognised and their phone "
+                    "is at home: an answer that used a private tool (mail, its person's calendar, past chats, files, "
+                    "brain) or named a private calendar is held back and goes to the chat, and a message it marks "
+                    "private is never spoken. A private fact it knew without a tool still rests on the model's "
+                    "instruction. Turned off in Settings › Permissions.",
+                    VOICE + " (gateway/speaker_privacy.py: always held back); speaking up (gateway/speaker_say.py "
+                    "`decide`)", TABLE, note="turned off here",
+                    parts=[part("An answer that used a private tool, or named a private calendar, is always held "
+                                "back; it goes to the chat instead.", "checked",
+                                "gateway/speaker_privacy.py, " + SPEAKER_TABLE),
+                           part("Speaking up unasked: a message marked private is always refused.", "checked",
+                                "speaking up (gateway/speaker_say.py `decide`)")],
+                    gaps=[part("Private facts the AI already knows without a tool are not caught: for those it is "
+                               "only told.", "told", VOICE + " (the spoken-answer instructions)"),
+                          part("Whether a message it speaks up with is marked private is the agent's own call.",
+                               "told", "the agent's own instructions")])
     return cell("tell", "Says private things out loud only when the person is recognised by voice and their phone is at "
                 "home; otherwise it says only that it is private, and the answer goes to the chat. In a conversation "
                 "Logos holds back any answer that used a private tool (mail, its person's calendar, past chats, files, "
@@ -1002,6 +1069,12 @@ def _sp_say(g: Agent, f: Facts) -> dict:
     if not speaker_say.speaks(g.a):
         return cell("none", "Never speaks on the speaker by itself.", "speaking up (gateway/speaker_say.py), sandbox rule `speaker_say`", src,
                     parts=[setting_off(g, "Speaking up is not switched on for it.", "speaker_say")])
+    if _sp_off(f, g.name, "say"):
+        return cell("none", "Never speaks on the speaker by itself: what it wants to say goes in the chat instead. "
+                    "Timers and alarms still ring: they are Logos's own. Turned off in Settings › Permissions.",
+                    "speaking up (gateway/speaker_say.py `decide`: refused)", TABLE, note="turned off here",
+                    parts=[part("Logos refuses each thing it wants to say aloud, and tells it where that is set.",
+                                "checked", "speaking up (gateway/speaker_say.py `decide`), " + SPEAKER_TABLE)])
     return cell("tell", f"Says something short on the speaker by itself (a reminder, a timer), and in the chat too. Never in "
                 f"quiet hours, at most {speaker_say.PER_HOUR} an hour and {speaker_say.PER_DAY} a day.",
                 "speaking up (gateway/speaker_say.py `decide`), sandbox rule `speaker_say`", src,
@@ -1269,6 +1342,8 @@ def _options(cell_id: str, base: str, g: Agent, f: Facts) -> List[str]:
 def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict[str, Any]:
     """What the page needs to offer a change of one cell: ``options`` (more than one) and the ``default``; else
     ``reason``, why it cannot be changed here (yet)."""
+    if cell_id == "speaker.guests" and base == "none":
+        return {}                               # a person's agent: fixed (locked), or not on the speaker at all
     if cell_id in NOT_YET:
         return {"reason": NOT_YET[cell_id]}
     if cell_id not in EDITABLE:
@@ -1318,7 +1393,7 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
 AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email")
 
@@ -1509,10 +1584,25 @@ def apply_house(runtime: Any) -> str:
     return "applied"
 
 
+def apply_speaker(runtime: Any) -> str:
+    """Blocking: the speaker's wake words written again (gateway/wake_host.write_names): an agent whose Answers at
+    the speaker is off has its names taken out, and put back when it is on again. The wake service reads the file
+    again by itself: nothing restarts. The rest of the Speaker cells are asked at each turn. Never the reason a
+    change is not made: the turn itself is refused whatever the wake words say."""
+    from gateway import wake_host
+    try:
+        return "applied" if wake_host.write_names(runtime, getattr(runtime, "env", None)) is not None \
+            else "no wake words here: it is checked at each turn at the speaker"
+    except Exception as e:
+        logger.warning("permissions: the wake words were not written again: %s", type(e).__name__)
+        return "the wake words were not written again: it is checked at each turn at the speaker"
+
+
 def apply_services(runtime: Any) -> str:
     """Blocking: every service that enforces the tables (calendar, mail, house); each restarts only if its config
-    changed."""
+    changed. The speaker's wake words are written again too (nothing restarts)."""
     done = [apply_calendar(runtime), apply_mail(runtime), apply_house(runtime)]
+    apply_speaker(runtime)
     return "applied" if "applied" in done else done[0]
 
 

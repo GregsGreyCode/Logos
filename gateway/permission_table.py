@@ -15,6 +15,8 @@ the table can take away, never add. ``log`` keeps the last changes (who, when, f
 Standard library only: gateway/calendar_host.py reads it (:func:`calendar_levels`) when it writes the calendar
 service's config, and that file is also loaded by path. gateway/house_host.py reads :func:`house_levels` the same way
 for the house service's config (the lights, the scenes and the lists), and quick commands ask :func:`quick_off`.
+The speaker asks :func:`speaker_off` at each turn and each time an agent wants to speak up, and gateway/wake_host.py
+reads :func:`speaker_levels` when it writes the wake words.
 """
 from __future__ import annotations
 
@@ -138,6 +140,33 @@ def quick_off(env: Mapping[str, str], agent: str) -> bool:
     No access, or its lights lowered (a quick command switches the lights with the agent's own login)."""
     cells = overrides(env).get(agent) or {}
     return cells.get("lights.quick") == "none" or cells.get("lights.lights") in ("none", "read")
+
+
+#: The Speaker cells the household admin may turn off, and what each is called where it is checked.
+SPEAKER_CELLS = {"speaker.answers": "answers", "speaker.say": "say", "speaker.private": "private"}
+
+
+def speaker_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
+    """For each agent with a Speaker cell at No access, ``{"answers": "none", "say": "none", "private": "none"}``
+    (only those turned off are there). ``answers``: nothing wakes it at the house speaker and it answers nothing
+    there; ``say``: it never speaks up by itself; ``private``: nothing private is said aloud, even with its
+    person recognised and at home."""
+    out: Dict[str, Dict[str, str]] = {}
+    for name, cells in overrides(env).items():
+        lv = {what: "none" for cell, what in SPEAKER_CELLS.items() if cells.get(cell) == "none"}
+        if lv:
+            out[name] = lv
+    return out
+
+
+def speaker_off(env: Mapping[str, str], agent: str, what: str) -> bool:
+    """One of an agent's Speaker cells (``answers``, ``say`` or ``private``) turned off in Settings › Permissions.
+    Asked at each turn at the speaker and each time an agent wants to speak up, so a change holds from the next one
+    on. Never raises: a table that cannot be read turns nothing off (as for the services)."""
+    try:
+        return (speaker_levels(env).get(agent) or {}).get(what) == "none"
+    except Exception:
+        return False
 
 
 def put(data: Dict[str, Any], agent: str, cell: str, level: str, base: str, by: str,

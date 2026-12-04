@@ -75,6 +75,10 @@ SLOW = "That's taking me a while. I'll put the answer in our chat."
 OFF = "My model is switched off right now. Try again in a few minutes."
 DOWN = "I can't reach my agent right now. Try again in a minute."
 FAILED = "Sorry, something went wrong while I was working that out."
+#: An agent whose "Answers at the speaker" is at No access in Settings › Permissions, reached all the same (the
+#: speaker's own wake word, a held button, a follow-up): this, and nothing is asked of it.
+TURNED_OFF = {"en": "I'm turned off at the speaker. Whoever manages Logos can turn me back on, in Settings, under Permissions.",
+              "fr": "Je suis désactivé sur l'enceinte. La personne qui gère Logos peut me réactiver, dans Réglages, Permissions."}
 #: The same, for someone who spoke French.
 FRENCH = {
     SLOW: "Ça me prend un moment. Je mettrai la réponse dans notre conversation.",
@@ -891,6 +895,13 @@ async def handle_converse(request: "Any") -> "Any":
         if basic.intent == "basic_stop":
             chains.pop(device, None)                    # nothing to stop: the conversation is over
         return timer_answer(basic)
+    # Settings › Permissions (4 Dec): "Answers at the speaker" at No access. Its names no longer wake the speaker
+    # (gateway/wake_host.py answering); reached another way, it answers nothing and does nothing: no quick command,
+    # no words to the agent, nothing posted. Timers, the time and the volume above are Logos's own, for anyone.
+    from gateway import permission_table
+    if permission_table.speaker_off(os.environ, agent, "answers"):
+        logger.info("voice: %s via %s: turned off at the speaker in Permissions, not answered", agent, device[:12])
+        return answer("refused", TURNED_OFF.get(lang, TURNED_OFF["en"]), "refused")
     # Words that claim to be someone whose voice this clearly is not (gateway/impostor.py, Greg 27 Nov).
     suspect, extra = await check_claim(request.app, session_id, text, who, agent, definition)
     # VO.3: learn from it afterwards (labelled when its person's agent's name woke the speaker). Never waited for.
@@ -974,6 +985,8 @@ async def handle_converse(request: "Any") -> "Any":
                     turn="first" if await is_first(client, session_id) else "followup")
     # D2: private details out loud only while the speaker's own phone is home (gateway/presence.py).
     private_ok = await presence.at_home(who.username if who is not None and who.known else None)
+    if private_ok and permission_table.speaker_off(os.environ, agent, "private"):
+        private_ok = False        # "Says private things aloud" at No access (Settings › Permissions): never, home or not
     instructions = " ".join(p for p in (voice_id.instructions(INSTRUCTIONS, who), voice_id.learning_line(definition, who),
                                         presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else "",
                                         THINK_RULE if timing["thinking"] else SHORT_RULE, language_rule(heard, lang),
