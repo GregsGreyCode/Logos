@@ -20,3 +20,11 @@
 }
 .wn-page { margin: 0; gap: 18px; }
 .wn-switch { margin-top: 8px; }
+/* After an update (#/settings/whatsnew?since=…): what is new since this device's last version, first and highlighted. */
+.wn-fresh { border-radius: var(--r-card, 12px); padding: 14px 16px; background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); display: flex; flex-direction: column; gap: 10px; }
+.wn-fresh-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wn-fresh-title { margin: 0; font-size: 16px; }
+.wn-fresh .wn-done { flex: none; min-height: 40px; min-width: 72px; }
+.wn-small { margin: 0; }
+.wn-earlier { margin: 0; font-size: 16px; }

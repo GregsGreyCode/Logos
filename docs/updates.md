@@ -100,7 +100,9 @@ last look>}` and `whats_new` = `"on"` / `"off"`.
 | `GET /api/v2/whats-new[?tz=Area/City]` | `{show, groups: [{day, label, items}], more, commit, day, enabled, first}` |
 | `POST /api/v2/whats-new/shown` | the sheet opened: nothing more today |
 | `POST /api/v2/whats-new/seen {commit}` | Got it: that version (else the running one) is seen |
-| `GET /api/v2/whats-new/history` | `{groups}`: the last 30 days, for Settings › What's new |
+| `GET /api/v2/whats-new/history[?since=<commit>]` | `{groups}`: the last 30 days, for Settings › What's new; with `since`, also `fresh` and `since_known` |
 
-The "Logos has been updated · Reload" bar is separate: it is about this page's own code, not about telling
-people what changed.
+Since 4 Dec, tapping **Reload** on "Logos has been updated" (or **Update now** here) starts over on
+Settings › What's new with what is new since the version that device ran, highlighted; an update that
+reloads by itself only shows a small "Logos was updated · See what's new" card. Hand-written notes and a
+commit's own `What's new:` line give the words: [whats-new.md](whats-new.md).

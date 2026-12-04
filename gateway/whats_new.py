@@ -13,7 +13,9 @@ Kept with the person's login (``user_settings.ui_prefs``, so it follows them bet
   last check>}``. A day is the person's own: it starts at their morning.
 - ``whats_new``: ``"on"`` (default) or ``"off"``, Settings › Notifications › Show what's new after updates.
 
-Where the lines come from: the commits between the version seen and the one running (``git log``; a named merge
+Where the lines come from, first found first: for a whole day, the hand-written notes (``gateway/whats_new_notes.md``,
+docs/whats-new.md); for one change, its commit message's ``What's new: <plain line>`` (``What's new: -`` hides it);
+otherwise the commits between the version seen and the one running (``git log``; a named merge
 "Merge X: what it does" is one line, git's own merge wording and a branch name alone are left out and the
 branch's commits stand instead). For a whole day already in the household brain's changelog
 (``changelog/YYYY-MM.md``, the day's plain-words post, infra/agent-jobs/changelog_book.py) that post's lines are
@@ -23,7 +25,8 @@ what only an admin sees (Updates, Homelab, People, Models, Claude Advisor and th
 ``GET /api/v2/whats-new[?tz=Area/City]``      what is new for you, and whether to show it now
 ``POST /api/v2/whats-new/shown``              the sheet opened (no second one today)
 ``POST /api/v2/whats-new/seen {commit}``      Got it: the version shown is seen
-``GET /api/v2/whats-new/history``             Settings › What's new: the last :data:`HISTORY_DAYS` days
+``GET /api/v2/whats-new/history[?since=<commit>]``  Settings › What's new: the last :data:`HISTORY_DAYS` days; with
+                                              ``since`` (after tapping Update) also ``fresh``: what is new since it
 """
 from __future__ import annotations
 
@@ -43,6 +46,7 @@ from aiohttp import web
 logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parent.parent
+NOTES = Path(__file__).resolve().parent / "whats_new_notes.md"
 STATE_KEY = "whats_new_seen"
 PREF = "whats_new"
 DEFAULT_MORNING = "05:00"
@@ -150,8 +154,30 @@ def _log(repo: Path, *args: str) -> List[Dict[str, Any]]:
     return rows
 
 
-def _item(sha: str, ts: int, subject: str, files: List[str] = ()) -> Optional[Dict[str, Any]]:
+#: A commit's own plain line for What's new, in its message: ``What's new: <line>`` (``-`` or ``none``: not shown),
+#: ``[admin]`` at its end for what only whoever manages Logos sees.
+TRAILER = re.compile(r"^\s*What(?:'|’)?s new:\s*(.*?)\s*$", re.I | re.M)
+_ADMIN_MARK = re.compile(r"\s*\[admin\]\s*$", re.I)
+
+
+def own_line(body: str) -> Optional[Tuple[str, bool]]:
+    """(line, admin) from a commit message's ``What's new:`` line; ("", False) to hide the commit; None when it has none."""
+    m = TRAILER.search(str(body or ""))
+    if not m:
+        return None
+    line = m.group(1).strip()
+    if line.lower() in ("", "-", "none", "nothing"):
+        return "", False
+    admin = bool(_ADMIN_MARK.search(line))
+    line = _ADMIN_MARK.sub("", line).strip()
+    return (line if len(line) <= MAX_LINE else line[:MAX_LINE - 1].rstrip() + "…"), admin
+
+
+def _item(sha: str, ts: int, subject: str, files: List[str] = (), body: str = "") -> Optional[Dict[str, Any]]:
     """One change as a person would read it, or None for noise."""
+    own = own_line(body)
+    if own is not None:
+        return {"sha": sha, "ts": ts, "title": own[0], "admin": own[1]} if own[0] else None
     title = clean(subject)
     if not title or is_noise(subject, files) or is_noise(title):
         return None
@@ -164,18 +190,18 @@ def changes_between(seen: str, running: str, repo: Path = REPO) -> List[Dict[str
     out: List[Optional[Dict[str, Any]]] = []
     for c in _log(repo, "--first-parent", f"{seen}..{running}"):
         if len(c["parents"]) < 2:
-            out.append(_item(c["sha"], c["ts"], c["subject"], c["files"]))
+            out.append(_item(c["sha"], c["ts"], c["subject"], c["files"], c["body"]))
             continue
         if PULL_MERGE.match(c["subject"]) and c["body"]:          # a pull request: its title, the body's first line
             out.append(_item(c["sha"], c["ts"], c["body"].splitlines()[0]))
             continue
         named = NAMED_MERGE.match(c["subject"])
         if named and not GIT_MERGE.match(c["subject"]):
-            out.append(_item(c["sha"], c["ts"], f"{named.group('what')}: {named.group('detail')}"))
+            out.append(_item(c["sha"], c["ts"], f"{named.group('what')}: {named.group('detail')}", body=c["body"]))
             continue
         # A branch merged under its name alone (or git's words): its own commits, at the time of the merge.
         for b in _log(repo, "--no-merges", c["parents"][1], f"^{c['parents'][0]}", f"^{seen}"):
-            out.append(_item(b["sha"], c["ts"], b["subject"], b["files"]))
+            out.append(_item(b["sha"], c["ts"], b["subject"], b["files"], b["body"]))
     return [c for c in out if c]
 
 
@@ -212,6 +238,69 @@ def post_lines(text: str, admin: bool) -> List[str]:
             continue
         out.append(line if len(line) <= MAX_LINE else line[:MAX_LINE - 1].rstrip() + "…")
     return out
+
+
+# ── the hand-written notes ───────────────────────────────────────────────
+
+_NOTE_DAY = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\b")
+
+
+def parse_notes(text: str) -> Dict[dt.date, List[Tuple[str, bool]]]:
+    """``## YYYY-MM-DD`` then ``- a plain line`` (``[admin]`` at its end: only for whoever manages Logos) ->
+    {day: [(line, admin)]}. Anything else (the file's own notes, blank lines) is left alone."""
+    out: Dict[dt.date, List[Tuple[str, bool]]] = {}
+    day: Optional[dt.date] = None
+    for raw in str(text or "").splitlines():
+        m = _NOTE_DAY.match(raw)
+        if m:
+            try:
+                day = dt.date.fromisoformat(m.group(1))
+            except ValueError:
+                day = None
+            if day:
+                out.setdefault(day, [])
+            continue
+        if raw.startswith("#"):
+            day = None
+            continue
+        b = _BULLET.match(raw)
+        if day and b:
+            line = b.group(1).strip()
+            admin = bool(_ADMIN_MARK.search(line))
+            line = _ADMIN_MARK.sub("", line).strip()
+            if line:
+                out[day].append((line if len(line) <= MAX_LINE else line[:MAX_LINE - 1].rstrip() + "…", admin))
+    return {d: v for d, v in out.items() if v}
+
+
+_notes_cache: Dict[str, Any] = {}
+
+
+def read_notes(path: Path = NOTES) -> Tuple[Dict[dt.date, List[Tuple[str, bool]]], float]:
+    """The notes, and when they were last written (the last commit that changed the file; its time on disk when it is
+    not committed yet). A day's notes stand for that day's changes up to then; changes after it still show."""
+    try:
+        st = path.stat()
+    except OSError:
+        return {}, 0.0
+    key = (str(path), st.st_mtime, st.st_size)
+    if _notes_cache.get("key") != key:
+        try:
+            out = subprocess.run(["git", "log", "-1", "--format=%ct", "--", path.name], cwd=path.parent, text=True,
+                                 capture_output=True, timeout=10).stdout.strip()
+            written = float(out) if out else 0.0
+            dirty = subprocess.run(["git", "status", "--porcelain", "--", path.name], cwd=path.parent, text=True,
+                                   capture_output=True, timeout=10).stdout.strip()
+            if not written or dirty:
+                written = max(written, st.st_mtime)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            written = st.st_mtime
+        try:
+            notes = parse_notes(path.read_text(encoding="utf-8"))
+        except OSError:
+            notes = {}
+        _notes_cache.update(key=key, value=(notes, written))
+    return _notes_cache["value"]
 
 
 # ── days ─────────────────────────────────────────────────────────────────
@@ -274,20 +363,28 @@ def _same_topic(lines: List[str]) -> List[str]:
 
 
 def group_days(changes: List[Dict[str, Any]], posts: Mapping[dt.date, str], tz: dt.tzinfo, admin: bool, today: dt.date,
-               running_ts: float, seen_ts: float = 0.0) -> List[Dict[str, Any]]:
-    """[{day, label, items}] newest day first. A day takes its changelog post's lines when there is one, the day is
-    over before the running version's (so all of it is here) and none of it was seen already; else the commits'."""
-    by_day: Dict[dt.date, List[str]] = {}
+               running_ts: float, seen_ts: float = 0.0, notes: Optional[Mapping[dt.date, List[Tuple[str, bool]]]] = None,
+               notes_ts: float = 0.0) -> List[Dict[str, Any]]:
+    """[{day, label, items}] newest day first. When none of a day was seen already: its hand-written notes when there
+    are some (and the day's changes made after the notes were written), else its changelog post's lines when the day is
+    over before the running version's (so all of it is here); else the commits'."""
+    notes = notes or {}
+    by_day: Dict[dt.date, List[Tuple[float, str]]] = {}
     for c in sorted(changes, key=lambda c: -c["ts"]):
-        if c.get("admin") and not admin:
-            continue
-        by_day.setdefault(dt.datetime.fromtimestamp(c["ts"], tz).date(), []).append(c["title"])
+        day = dt.datetime.fromtimestamp(c["ts"], tz).date()
+        got = by_day.setdefault(day, [])
+        if not (c.get("admin") and not admin):
+            got.append((c["ts"], c["title"]))
     running_day = dt.datetime.fromtimestamp(running_ts, tz).date() if running_ts else today
     seen_day = dt.datetime.fromtimestamp(seen_ts, tz).date() if seen_ts else None
     out = []
     for day in sorted(by_day, reverse=True):
-        lines = by_day[day]
-        if day in posts and day < running_day and (seen_day is None or seen_day < day):
+        whole = seen_day is None or seen_day < day
+        lines = [t for _ts, t in by_day[day]]
+        if day in notes and whole:
+            later = [t for when, t in by_day[day] if when > notes_ts]
+            lines = [n for n, adm in notes[day] if admin or not adm] + [t for t in _same_topic(later) if t]
+        elif day in posts and day < running_day and whole:
             from_post = post_lines(posts[day], admin)
             lines = from_post or lines
         else:
@@ -447,7 +544,8 @@ def build(app: Any, runtime: Any, household: Optional[str], seen: str, running: 
     today = dt.datetime.fromtimestamp(now, tz).date()
     days = {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}
     posts = read_posts(app, runtime, household, _months(min(days), max(days))) if days else {}
-    return group_days(changes, posts, tz, admin, today, _commit_ts(running), _commit_ts(full))
+    notes, notes_ts = read_notes()
+    return group_days(changes, posts, tz, admin, today, _commit_ts(running), _commit_ts(full), notes, notes_ts)
 
 
 async def handle_get(request: web.Request) -> web.Response:
@@ -525,10 +623,12 @@ def history_build(app: Any, runtime: Any, household: Optional[str], running: str
             cache[key] = [c for c in changes_between(_root(running), running) if c["ts"] >= start]
     changes = cache[key]
     posts = read_posts(app, runtime, household, _months(first, today))
-    # Days with a post but no commit left here (all of it noise, or only the homelab's): the post still counts.
-    stand_ins = [{"sha": "", "ts": dt.datetime.combine(d, dt.time(12), tz).timestamp(), "title": "", "admin": False}
-                 for d in posts if first <= d <= today and d not in {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}]
-    groups = group_days(changes + stand_ins, posts, tz, admin, today, _commit_ts(running))
+    notes, notes_ts = read_notes()
+    # Days with a post or notes but no commit left here (all of it noise, or only the homelab's): they still count.
+    have = {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}
+    stand_ins = [{"sha": "", "ts": dt.datetime.combine(d, dt.time(0), tz).timestamp(), "title": "", "admin": False}
+                 for d in set(posts) | set(notes) if first <= d <= today and d not in have]
+    groups = group_days(changes + stand_ins, posts, tz, admin, today, _commit_ts(running), 0.0, notes, notes_ts)
     for g in groups:
         g["items"] = [i for i in g["items"] if i]
     return [g for g in groups if g["items"]]
@@ -541,19 +641,45 @@ def _root(running: str) -> str:
         return running
 
 
+def without(groups: List[Dict[str, Any]], fresh: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The history less what ``fresh`` already lists above it (the same day's same line), and days left empty."""
+    shown = {(g["day"], i) for g in fresh for i in g["items"]}
+    out = []
+    for g in groups:
+        items = [i for i in g["items"] if (g["day"], i) not in shown]
+        if items:
+            out.append({**g, "items": items})
+    return out
+
+
 async def handle_history(request: web.Request) -> web.Response:
-    """GET /api/v2/whats-new/history — {groups}: the last 30 days, for everyone."""
+    """GET /api/v2/whats-new/history[?since=<commit>] — {groups}: the last 30 days, for everyone. With ``since`` (the
+    version this device ran before its person tapped Update): also ``fresh``, everything new since then (not capped),
+    and ``since_known`` (false when that version is not in this Logos: an install from elsewhere, a version gone);
+    ``groups`` then leaves out what ``fresh`` lists."""
     from gateway.dashboard_api import _user
     user = _user(request)
     running = await asyncio.to_thread(running_commit)
     tz, household, runtime = await _where(request, user["username"])
+    admin, now = user["role"] == "admin", time.time()
     try:
-        groups = await asyncio.to_thread(history_build, request.app, runtime, household, running, tz,
-                                         user["role"] == "admin", time.time()) if running else []
+        groups = await asyncio.to_thread(history_build, request.app, runtime, household, running, tz, admin, now) if running else []
     except Exception:
         logger.warning("whats-new: could not read the history", exc_info=True)
         groups = []
-    return web.json_response({"groups": groups, "days": HISTORY_DAYS, "commit": running})
+    out: Dict[str, Any] = {"groups": groups, "days": HISTORY_DAYS, "commit": running}
+    since = str(request.query.get("since") or "")
+    if since:
+        fresh: Optional[List[Dict[str, Any]]] = None
+        if running and _SHA.match(since):
+            try:
+                fresh = await asyncio.to_thread(build, request.app, runtime, household, since, running, tz, admin, now)
+            except Exception:
+                logger.warning("whats-new: could not list the changes since %s", since[:12], exc_info=True)
+        out.update(fresh=fresh or [], since_known=fresh is not None)
+        if fresh:
+            out["groups"] = without(groups, fresh)
+    return web.json_response(out)
 
 
 def register(app: web.Application) -> None:

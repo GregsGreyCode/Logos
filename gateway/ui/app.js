@@ -18,6 +18,7 @@ import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
+import * as whatsNew from './whats-new.js';
 import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
@@ -311,12 +312,21 @@ mx.bind(state.me.matrix_id);
 const loadedCommit = (state.me.version || {}).commit || '';
 const AWAY_MS = 60000;
 let updating = false, hiddenAt = 0, updateShown = false;
+// 4 Dec ("when a user hits update ... always a What's new page"): every start over for a newer Logos first notes the
+// version this device ran and the screen (whats-new.js noteUpdate); asked for (Reload, Update now) opens What's new
+// after it, by itself only a small card offering it.
+const noteUpdate = (manual) => whatsNew.noteUpdate({ user: state.me.username, from: loadedCommit, manual });
+{
+  const after = whatsNew.afterLoad({ user: state.me.username, commit: loadedCommit });
+  if (after.open) { try { history.pushState(null, '', after.open); } catch (e) { location.hash = after.open; } }
+  else if (after.toast) setTimeout(() => whatsNew.updatedToast(after.toast), 1500);
+}
 // In the page's message stack (notices.js), with Reload and Later (✕: not offered again until the next start).
 const showUpdateBar = () => {
   if (updateShown) return;
   updateShown = true;
   notices.show('update', { tone: 'calm', cls: 'update-bar', text: [h('strong', {}, 'Logos has been updated.'), ' Reload to get the new version.'],
-    actions: [{ label: 'Reload', onClick: () => { updating = true; reloadFor('update-tap'); } }], dismiss: () => {}, dismissLabel: 'Later' });
+    actions: [{ label: 'Reload', onClick: () => { updating = true; noteUpdate(true); reloadFor('update-tap'); } }], dismiss: () => {}, dismissLabel: 'Later' });
 };
 // The chat is open in another window on this computer (mx.js: one window runs it): say so, with Use here, and where
 // it is when that can be told ("in the Logos app", "in another browser tab"). Only on the chat's screens (Greg, 2 Dec);
@@ -335,10 +345,23 @@ const upToDate = async (returning = false) => {
   let now = '';
   try { now = ((await getJSON('/api/v2/me')).version || {}).commit || ''; } catch (e) { return; }
   if (!now || now === loadedCommit) return;
-  if (returning && !wouldLose()) { updating = true; reloadFor('update'); return; }
-  if (getPref('update_reload', 'ask') === 'auto' && reloadWhenSafe('update')) { updating = true; return; }
+  if (returning && !wouldLose()) { updating = true; noteUpdate(false); reloadFor('update'); return; }
+  if (getPref('update_reload', 'ask') === 'auto') {
+    noteUpdate(false);
+    if (reloadWhenSafe('update')) { updating = true; return; }
+  }
   showUpdateBar();
 };
+// Settings › Updates' Update now (whoever manages Logos): the update was asked for, so once the new version runs the
+// page starts over on What's new, as after Reload.
+window.addEventListener('logos:update-started', () => noteUpdate(true));
+window.addEventListener('logos:update-finished', async () => {
+  if (updating || !loadedCommit) return;
+  let now = '';
+  try { now = ((await getJSON('/api/v2/me')).version || {}).commit || ''; } catch (e) { return; }
+  if (!now || now === loadedCommit) return;
+  updating = true; noteUpdate(true); reloadWhenSafe('update-tap');
+});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
   upToDate(!!hiddenAt && Date.now() - hiddenAt >= AWAY_MS);

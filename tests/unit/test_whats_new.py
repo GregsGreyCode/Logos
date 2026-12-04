@@ -317,3 +317,81 @@ def test_posts_need_the_csrf_token(server):
         async with TestClient(TestServer(make())) as client:
             return (await client.post("/api/v2/whats-new/seen", json={})).status
     assert asyncio.run(go()) == 403
+
+
+# ── a commit's own line, the hand-written notes, and "since" (4 Dec) ───────
+
+def test_a_commits_own_whats_new_line():
+    assert wn.own_line("Body.\n\nWhat's new: Lights show their colour\n\nCo-Authored-By: x") == ("Lights show their colour", False)
+    assert wn.own_line("What’s new: Updates screen tidier [admin]") == ("Updates screen tidier", True)
+    assert wn.own_line("What's new: -") == ("", False)
+    assert wn.own_line("nothing to say") is None
+    assert wn._item("s", 1, "feat(x): jargon_name refactor", ["gateway/x.py"], "What's new: A plain line")["title"] == "A plain line"
+    assert wn._item("s", 1, "Calendar: a thing", ["gateway/x.py"], "What's new: none") is None
+
+
+NOTES = """# What's new: hand-written notes
+
+- not a day's line
+
+## 2026-12-01
+
+- Calendar: a plain line
+- The Updates screen is tidier [admin]
+
+## 2026-11-30
+- Lists: another
+"""
+
+
+def test_notes_parse_by_day():
+    got = wn.parse_notes(NOTES)
+    assert got == {dt.date(2026, 12, 1): [("Calendar: a plain line", False), ("The Updates screen is tidier", True)],
+                   dt.date(2026, 11, 30): [("Lists: another", False)]}
+
+
+def test_notes_stand_for_a_whole_day_and_later_changes_still_show():
+    notes = wn.parse_notes(NOTES)
+    today = dt.date(2026, 12, 1)
+    changes = [ch("feat(cal): jargon", ts(2026, 12, 1, 9)), ch("Brain: after the notes", ts(2026, 12, 1, 15)),
+               ch("Lists: raw", ts(2026, 11, 30, 9)), ch("Brain: e", ts(2026, 11, 29))]
+    groups = wn.group_days(changes, {}, UTC, False, today, ts(2026, 12, 1, 16), 0.0, notes, ts(2026, 12, 1, 12))
+    assert [g["items"] for g in groups] == [["Calendar: a plain line", "Brain: after the notes"], ["Lists: another"], ["Brain: e"]]
+    admin = wn.group_days(changes, {}, UTC, True, today, ts(2026, 12, 1, 16), 0.0, notes, ts(2026, 12, 1, 12))
+    assert "The Updates screen is tidier" in admin[0]["items"]
+    # a day partly seen already: its notes would repeat what was seen, so its own changes stand
+    partial = wn.group_days(changes, {}, UTC, False, today, ts(2026, 12, 1, 16), ts(2026, 12, 1, 8), notes, ts(2026, 12, 1, 12))
+    assert partial[0]["items"] == ["Brain: after the notes", "feat(cal): jargon"]
+
+
+def test_the_shipped_notes_read_cleanly():
+    import re
+    notes = wn.parse_notes(wn.NOTES.read_text(encoding="utf-8"))
+    assert notes, "gateway/whats_new_notes.md has no days"
+    for lines in notes.values():
+        for line, _admin in lines:
+            assert not line.endswith("…") and not wn.is_noise(line) and not re.search(r"[0-9a-f]{7,}|\.py\b|\.js\b", line), line
+
+
+def test_history_leaves_out_what_since_lists():
+    groups = [{"day": "2026-12-01", "label": "Today", "items": ["a", "b"]}, {"day": "2026-11-30", "label": "Yesterday", "items": ["c"]}]
+    fresh = [{"day": "2026-12-01", "label": "Today", "items": ["a", "b"]}]
+    assert wn.without(groups, fresh) == [{"day": "2026-11-30", "label": "Yesterday", "items": ["c"]}]
+
+
+def test_history_since_after_tapping_update(server, monkeypatch):
+    _db, world, make = server
+    yesterday = {"day": "2026-11-30", "label": "Yesterday", "items": ["Brain: x"]}
+    monkeypatch.setattr(wn, "history_build", lambda *a, **k: SOME + [yesterday])
+    monkeypatch.setattr(wn, "build", lambda app, rt, hh, seen, running, tz, admin, now:
+                        None if len(seen) != 40 else [] if seen == running else world["groups"])
+    world["running"] = "b" * 40
+    (s1, got), (_, same), (_, unknown), (_, plain) = run(make, [
+        ("GET", "/api/v2/whats-new/history?since=" + "a" * 40, None),
+        ("GET", "/api/v2/whats-new/history?since=" + "b" * 40, None),
+        ("GET", "/api/v2/whats-new/history?since=" + "c" * 7, None),
+        ("GET", "/api/v2/whats-new/history", None)])
+    assert s1 == 200 and got["fresh"] == SOME and got["since_known"] and got["groups"] == [yesterday]
+    assert same["fresh"] == [] and same["since_known"]                     # nothing worth a line: the page says "Small fixes"
+    assert unknown["fresh"] == [] and not unknown["since_known"]
+    assert "fresh" not in plain and len(plain["groups"]) == 2

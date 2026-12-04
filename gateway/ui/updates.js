@@ -135,6 +135,8 @@ export async function updatesView(root, _args, state, embedded = false) {
     const out = r ? await r.json().catch(() => ({})) : {};
     note.textContent = r && r.ok ? '' : (out.error || 'Could not start the update.');
     busy = false;
+    // Update now is "hitting update": once the new version runs, this page starts over on What's new (app.js).
+    if (r && r.ok) window.dispatchEvent(new CustomEvent('logos:update-started'));
     refresh(false);
   });
 
@@ -350,7 +352,10 @@ export async function updatesView(root, _args, state, embedded = false) {
     if (!check && !d.back && last && last.back && !d.running) d.back = last.back;
     render(d);
     if (d.running) { wasRunning = true; timer = setTimeout(() => refresh(false), 2000); }
-    else if (wasRunning) { wasRunning = false; refresh(true, true); }   // finished: show what is left
+    else if (wasRunning) {                       // finished: show what is left; a new version: app.js starts over on What's new
+      wasRunning = false; refresh(true, true);
+      window.dispatchEvent(new CustomEvent('logos:update-finished'));
+    }
   }
 
   const parts = [top, newBox, restartBox, stepsBox, lastBox, histBox];

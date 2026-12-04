@@ -5,8 +5,17 @@
 // words, by day, "Got it" to mark it seen, "See everything" for Settings › What's new (the last 30 days).
 // Never over something open (a pop-up, the account panel, first-visit tips), never while a text field has the focus:
 // it waits for those to end. Settings › Notifications › Show what's new after updates turns it off.
+//
+// After an update (4 Dec: "when a user hits update in Logos they should always be provided with a What's new page"):
+// before the page starts over for a newer Logos, app.js notes here (noteUpdate) the version this device ran, the screen
+// it was on and whether the person asked for it (Reload on "Logos has been updated", Update now in Settings › Updates).
+// On the next start (afterLoad), a version that changed opens Settings › What's new?since=<old> when they asked, with
+// "New since your last update" at the top and Done back to that screen; when it happened by itself (coming back after
+// a while, the reload-by-itself choice, the app opened again later) only a small "Logos was updated" card offers it.
+// Kept per person on this device (localStorage), so each person on each device sees it once per update.
 import { h, api, getJSON, dialog, loading, emptyState } from './util.js';
 import { getPref, setPref } from './prefs.js';
+import * as notices from './notices.js';
 import { setRow, toggle, intro, group, blocks, block } from './setting.js';
 
 const CHECK_EVERY = 15 * 60000;          // while the app stays open
@@ -14,7 +23,67 @@ const AT_MOST = 5 * 60000;               // coming back to the screen asks again
 const WAIT = 1500;                       // waiting for typing or another pop-up to end, checked this often
 
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } };
-const withZone = (path) => (zone() ? `${path}?tz=${encodeURIComponent(zone())}` : path);
+const withZone = (path, more = {}) => {
+  const q = new URLSearchParams({ ...(zone() ? { tz: zone() } : {}), ...more }).toString();
+  return q ? `${path}?${q}` : path;
+};
+
+// ── after an update ──
+const UPDATE_KEY = 'logos-update';                 // {user, from, route, manual, at}: the reload about to happen
+const BACK_KEY = 'logos.whatsnew.back';            // where Done goes back to (this tab)
+const VERSION_KEY = (user) => `logos-version:${user}`;   // the version this person last ran on this device
+const KEEP_MS = 30 * 60000;                        // Update now: the new version may take a while to start
+const SINCE = /^[0-9a-f]{7,40}$/;
+const store = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+
+// Just before the page starts over for a newer Logos (or Update now was tapped): what this device ran and where it was.
+export function noteUpdate({ user, from, manual }) {
+  if (!user || !from) return;
+  const had = read(UPDATE_KEY);
+  // A request already noted (Update now, then the reload) stays one; a later reload by itself does not undo it.
+  const kept = !!(had && had.manual && had.user === user && had.from === from && Date.now() - had.at < KEEP_MS);
+  store(UPDATE_KEY, { user, from, route: (kept ? had.route : location.hash) || '#/home', manual: manual || kept, at: Date.now() });
+}
+
+// Where What's new's Done (and the phone's back arrow) goes: the screen before the update, when it came from one.
+export function returnRoute() {
+  try { return sessionStorage.getItem(BACK_KEY) || ''; } catch (e) { return ''; }
+}
+export const sinceOf = (hash = location.hash) => {
+  const v = new URLSearchParams(hash.split('?')[1] || '').get('since') || '';
+  return SINCE.test(v) ? v : '';
+};
+export const pageFor = (from) => `#/settings/whatsnew?since=${encodeURIComponent(from)}`;
+const rememberBack = (route) => { try { sessionStorage.setItem(BACK_KEY, route || '#/home'); } catch (e) { /* none */ } };
+
+// On start, once the person and the running version are known: {open: hash} to show What's new now, {toast: old
+// version} for the small card, or {}.
+export function afterLoad({ user, commit }) {
+  if (!user || !commit) return {};
+  const rec = read(UPDATE_KEY);
+  let last = '';
+  try { last = localStorage.getItem(VERSION_KEY(user)) || ''; localStorage.setItem(VERSION_KEY(user), commit); } catch (e) { /* private mode */ }
+  const mine = rec && rec.user === user && SINCE.test(rec.from || '') && Date.now() - (rec.at || 0) < KEEP_MS;
+  if (mine && rec.from === commit && rec.manual) return {};            // Update now still running: kept for the reload after it
+  store(UPDATE_KEY, null);
+  if (mine && rec.from !== commit) {
+    if (rec.manual) { rememberBack(rec.route); return { open: pageFor(rec.from) }; }
+    return { toast: rec.from };
+  }
+  return last && SINCE.test(last) && last !== commit ? { toast: last } : {};
+}
+
+// "Logos was updated · See what's new": a small card in the page's message stack (notices.js), never in the way.
+let toastTimer = null;
+export function updatedToast(from) {
+  clearTimeout(toastTimer);
+  notices.show('updated', { tone: 'calm', cls: 'update-bar updated-note', text: [h('strong', {}, 'Logos was updated.')],
+    actions: [{ label: "See what's new", cls: 'updated-see', onClick: () => {
+      notices.hide('updated'); rememberBack(location.hash); location.hash = pageFor(from); } }],
+    dismiss: () => clearTimeout(toastTimer), dismissLabel: 'Dismiss' });
+  toastTimer = setTimeout(() => notices.hide('updated'), 30000);
+}
 const post = (path, body = {}) => api(withZone(path), { method: 'POST', body }).catch(() => null);
 
 let pending = null, open = null, asked = 0, waiting = null;
@@ -39,6 +108,7 @@ function lines(groups, more) {
 // The sheet (a bottom sheet on a phone, a dialog in the middle of a desktop: util.js dialog()).
 export function showSheet(data) {
   if (open) return open;
+  notices.hide('updated');
   post('/api/v2/whats-new/shown');
   let gone = false;
   const done = (then) => {
@@ -69,6 +139,7 @@ function whenFree() {
 
 export async function check(force = false) {
   if (open || pending || document.visibilityState !== 'visible') return;
+  if (location.hash.startsWith('#/settings/whatsnew')) return;        // already reading it
   if (!force && Date.now() - asked < AT_MOST) return;
   asked = Date.now();
   let d = null;
@@ -87,16 +158,28 @@ export function start() {
 
 // Settings › What's new: the last 30 days, the same words, for everyone. One line at the top (Greg, 3 Dec); the days'
 // changes are content (.st-content), not settings; the switch is a row at the foot, as on every Settings page.
+// After an update (#/settings/whatsnew?since=<the version before>): "New since your last update" first, highlighted,
+// with "Small fixes and improvements" when nothing there is worth a line, and Done back to where the person was.
 export function whatsNewPage(body) {
   let alive = true;
-  const top = () => intro({ title: "What's new", short: 'What changed in Logos over the last 30 days.' });
+  const since = sinceOf();
+  const back = since ? returnRoute() : '';
+  const top = () => intro({ title: "What's new", short: since ? 'Logos was updated. Here is what changed.' : 'What changed in Logos over the last 30 days.' });
+  const done = () => { try { sessionStorage.removeItem(BACK_KEY); } catch (e) { /* none */ } location.hash = back || '#/home'; };
   body.replaceChildren(blocks(top(), loading('rows', 4)));
-  getJSON(withZone('/api/v2/whats-new/history')).then((d) => {
+  getJSON(withZone('/api/v2/whats-new/history', since ? { since } : {})).then((d) => {
     if (!alive) return;
     const groups = (d && d.groups) || [];
-    body.replaceChildren(blocks(top(),
-      groups.length ? block('wn-body wn-page st-content', ...lines(groups, 0))
-        : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' })),
+    const fresh = (d && d.fresh) || [];
+    const freshBlock = since ? block('wn-fresh st-content', h('div', { class: 'wn-fresh-head' },
+      h('h2', { class: 'wn-fresh-title' }, 'New since your last update'),
+      back ? h('button', { type: 'button', class: 'btn small wn-done', 'aria-label': 'Done: back to where you were', onclick: done }, 'Done') : ''),
+    fresh.length ? h('div', { class: 'wn-body' }, ...lines(fresh, 0)) : h('p', { class: 'wn-small' }, 'Small fixes and improvements.')) : '';
+    // Read: the morning sheet need not say it again (whats_new.py: this version is seen).
+    if (since && d && d.commit) post('/api/v2/whats-new/seen', { commit: d.commit });
+    body.replaceChildren(blocks(top(), freshBlock,
+      groups.length ? block('wn-body wn-page st-content', since ? h('h2', { class: 'wn-earlier' }, 'Earlier') : '', ...lines(groups, 0))
+        : since ? '' : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' })),
       showSwitch()));
   }).catch(() => {
     if (alive) body.replaceChildren(blocks(emptyState({ icon: 'update', heading: 'Could not load what changed', text: 'Try again in a moment.' })));

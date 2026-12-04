@@ -19,7 +19,7 @@ import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
 import { energyPage, energySummary } from './energy.js';
-import { whatsNewPage, showSwitch as whatsNewSwitch } from './whats-new.js';
+import { whatsNewPage, showSwitch as whatsNewSwitch, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
 import * as notices from './notices.js';
 import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot } from './setting.js';
 import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
@@ -1452,7 +1452,10 @@ export async function settingsView(root, [section, sub], state) {
     // A skill's own page (Settings › Skills › one skill) goes back to Skills.
     // A quick command's own page (Settings › Quick commands › one command) goes back to Quick commands.
     const deep = (id === 'skills' || id === 'quick') && sub;
-    page.append(subpage(deep && id === 'quick' ? { title: quickTitle(sub), back: '#/settings/quick', backLabel: 'Quick commands' }
+    // What's new after an update (whats-new.js): back to the screen the person was on before it.
+    const afterUpdate = id === 'whatsnew' && sinceOf() && whatsNewBack();
+    page.append(subpage(afterUpdate ? { title: sec.name, back: afterUpdate, backLabel: 'where you were' }
+      : deep && id === 'quick' ? { title: quickTitle(sub), back: '#/settings/quick', backLabel: 'Quick commands' }
       : deep ? { title: skillTitle(sub), back: '#/settings/skills', backLabel: 'Skills' }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
