@@ -36,5 +36,14 @@ for (const look of ['paper', 'pop']) for (const r of ['home', 'chat/greg', 'noti
   await page.evaluate((l) => { document.documentElement.dataset.look = l; }, look); await page.waitForTimeout(200);
   ok((await page.locator('#view').innerText()).length > 20, `${look}: ${r} draws`);
 }
+// Greg, 4 Dec: picking Terminal HUD (dark only) hid every other look with the Light-or-dark row: the rule hid their
+// shared section. Only the Light-or-dark row goes.
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/look`); await page.waitForTimeout(1500);
+await page.locator('.look-option.look-hud').click(); await page.waitForTimeout(400);
+ok(await page.locator('.look-option').count() >= 5 && await page.locator('.look-option.look-glass').isVisible()
+  && await page.locator('.look-option.look-hud input').isChecked(), 'Terminal HUD picked: every look is still offered');
+ok(!(await page.locator('.look-mode').isVisible()), 'and only the Light-or-dark row is hidden');
+await page.locator('.look-option.look-glass').click(); await page.waitForTimeout(400);
+ok(await page.locator('.look-mode').isVisible(), 'another look picked: Light or dark is back');
 ok(errs.length === 0, `no page errors ${errs.slice(0, 2).join('; ')}`);
 await browser.close();

@@ -16,7 +16,6 @@
 .st-info::before { content: ''; position: absolute; inset: -9px; }
 .st-info:hover, .st-info[aria-expanded="true"] { color: var(--accent-text, var(--ink)); border-color: var(--accent-text, var(--accent)); }
 .st-info:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-section:has(> .look-mode.single) { display: none; }
 .st-more { padding: 10px 12px; border-left: 3px solid var(--line); border-radius: 6px; background: var(--surface); line-height: 1.5; }
 .st-more > * { margin: 0 0 6px; }
 .st-more > :last-child { margin-bottom: 0; }
