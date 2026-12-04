@@ -27,7 +27,13 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await link.click(); await page.waitForTimeout(1500);
   ok(page.url().endsWith('#/agents/greg/settings'), `${label}: it opens #/agents/greg/settings`);
   const heads = await page.$$eval('.agent-settings .st-group > .st-h', (els) => els.map((e) => e.textContent));
-  ok(heads.join('|') === 'Personality|Model|Chat', `${label}: three sections, no Apply section (${heads})`);
+  ok(heads.join('|') === 'Personality|Model|Chat|Changes', `${label}: four sections, no Apply section (${heads})`);
+  // Changes (4 Dec): who changed what, and when; the latest in view, the rest in a sheet.
+  ok(/Stopped · .* · by Robin/.test(await page.locator('.agent-changes .st-short').innerText()), `${label}: the latest change, by whom`);
+  await page.locator('.agent-changes .st-open').click(); await page.waitForTimeout(400);
+  const changeRows = await page.locator('.agent-change').allInnerTexts();
+  ok(changeRows.length === 2 && /Instructions, Model/.test(changeRows[1]) && /by Greg/.test(changeRows[1]), `${label}: the Changes sheet lists them (${changeRows.length})`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   ok(await page.locator('.apply-go, .apply-save').count() === 0 && await page.locator('.agent-settings button', { hasText: /^Save( and restart)?$/ }).count() === 0,
     `${label}: no Save or "Save and restart" at the bottom`);
   ok(!(await banner.isVisible()), `${label}: nothing waiting, no banner`);

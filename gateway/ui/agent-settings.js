@@ -90,6 +90,7 @@ export async function agentSettingsView(root, name) {
     const warn = (d.warnings || []).filter((w) => !w.confirm).map((w) => w.text);
     modelNote.textContent = warn.join(' ');
     drawSoul();
+    drawChanges();
     said(row, v.pending ? `Saved. Used when ${v.display_name} restarts.` : 'Saved.');
     banner();
     return true;
@@ -167,6 +168,28 @@ export async function agentSettingsView(root, name) {
     if (hs) hs.textContent = k ? `${k} kept` : 'None yet';
   }
   const personality = group('Personality', { label: 'Personality', cls: 'agent-soul' }, soulRow, historyRow, resetRow);
+
+  // ── Changes (4 Dec): who changed what, and when, and who stopped or started it ───────────────────────────
+  // The kind of change only, never the new text (gateway/agent_settings.py changes). Its other people are told too
+  // (permission_notices.agent_change).
+  const WHAT = { soul: 'Instructions', model: 'Model', display_name: 'Name', speaker_name: 'Name at the speaker',
+    voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Dates from email' };
+  const changeText = (r) => (r.action === 'stop' ? 'Stopped' : r.action === 'start' ? 'Started'
+    : [...new Set((r.what || []).map((k) => WHAT[k] || 'Settings'))].join(', ') || 'Settings');
+  const changeMeta = (r) => [when(r.ts), r.by_name || r.by ? `by ${r.by_name || r.by}` : ''].filter(Boolean).join(' · ');
+  const changesRow = openRow({ title: 'Changes', short: 'None yet', cls: 'agent-changes', onOpen: () => {
+    const rows = v.changes || [];
+    sheet({ title: 'Changes', body: [h('p', { class: 'when' }, 'Who changed what, and when. The people it belongs to are told when someone else changes it.'),
+      rows.length ? h('div', { class: 'rows' }, ...rows.map((r) => h('div', { class: 'row-item agent-change' },
+        h('span', { class: 'row-main' }, changeText(r)), h('span', { class: 'row-meta' }, changeMeta(r)))))
+        : h('p', { class: 'when' }, 'None yet.')] });
+  } });
+  function drawChanges() {
+    const r = (v.changes || [])[0];
+    const s = changesRow.querySelector('.st-short');
+    if (s) s.textContent = r ? `${changeText(r)} · ${changeMeta(r)}` : 'None yet';
+  }
+  const history = group('Changes', { label: 'Changes', cls: 'agent-history' }, changesRow);
 
   // ── Model ─────────────────────────────────────────────────────────────────────────────────
   const m = v.model;
@@ -348,13 +371,14 @@ export async function agentSettingsView(root, name) {
   if (!canModel) modelPick.dataset.off = '1';
 
   drawSoul();
+  drawChanges();
   const title = h('h1', { class: 'agents-title visually-hidden' }, `${v.display_name}: settings`);   // the agent bar says it (UI review, 28 Nov)
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       intro({ title: v.display_name, short: v.shared ? 'Shared: everyone it belongs to can change these.' : `What ${v.display_name} is like, and how it answers.`,
         more: [`Its personality, the model that writes its answers, and how it shows in chats. Each change is saved as you make it. A new name is used at once; the rest once ${v.display_name} restarts, and the page says so at the top.`,
           'A restart takes about a minute, and it does not reply meanwhile; if it is writing a reply, Logos waits for it to finish first. Its memory, brain and chats are kept.'] }),
-      personality, model, chat)))));
+      personality, model, chat, history)))));
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

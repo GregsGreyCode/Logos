@@ -327,6 +327,7 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         "soul": {"text": own, "default": S.default_soul(runtime.repo, agent), "custom": S.soul_file(env, name) is not None,
                  "limit": S.SOUL_LIMIT, "total": total, "total_limit": ar.SOUL_MAX_CHARS,
                  "history": S.history(env, name)},
+        "changes": S.changes(env, name),
         "model": {"default": str(m.get("default") or ""), "context_length": int(m.get("context_length") or 0),
                   "vision": bool(m.get("vision")), "local": m.get("provider") == "lmstudio",
                   "definition": {"default": str(pm.get("default") or ""), "context_length": int(pm.get("context_length") or 0)},
@@ -452,6 +453,42 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
     return {"changed": changed, "warnings": warnings}
 
 
+# ── telling the agent's people (4 Dec) ──────────────────────────────────────────────────────────────────────────
+
+def people_of(runtime: Any, name: str, owners: Optional[List[str]]) -> List[str]:
+    """Everyone the agent belongs to: its owners; for one open to everyone (the household agent), its household's
+    members. Blocking."""
+    from gateway import households as hh, permission_notices as pn
+    if owners is not None:
+        return sorted({str(o).strip().lower() for o in owners if str(o).strip()})
+    from gateway.permissions import load_agents
+    agents = load_agents(runtime)
+    return pn.members_of(runtime.env, agents, hh.agent_home(agents.get(name) or {}))
+
+
+async def tell_people(app: Any, runtime: Any, name: str, owners: Optional[List[str]], user: Mapping[str, str],
+                      changed: Optional[List[str]] = None, action: str = "") -> int:
+    """A save or a stop/start: kept in the agent's change log (who, when, what kind), and its other people told
+    (permission_notices.agent_change: a notification, and a phone alert at Alert). Never raises; returns how many
+    people were told."""
+    try:
+        await asyncio.to_thread(S.log_change, runtime.env, name, str(user.get("username") or ""),
+                                str(user.get("display_name") or ""), list(changed or []), action)
+    except Exception as e:
+        logger.warning("agent settings: the change was not logged: %s", type(e).__name__)
+    try:
+        from gateway import permission_notices as pn
+        people = await asyncio.to_thread(people_of, runtime, name, owners)
+        shown = str((await asyncio.to_thread(runtime.load, name)).get("display_name") or name)
+        notices = pn.agent_change(name, shown, people, user, changed or (), action)
+        for m in notices.values():
+            m["room"] = f"agent-change-{name}"
+        return await pn.tell(app, notices, runtime.env)
+    except Exception as e:
+        logger.warning("agent settings: the agent's people were not told: %s", type(e).__name__)
+        return 0
+
+
 # ── handlers ─────────────────────────────────────────────────────────────────────────────────
 
 async def handle_settings(request: web.Request) -> web.Response:
@@ -492,6 +529,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         auth_db.write_audit_log(user["id"], "agent_settings", target_type="agent", target_id=name,
                                 metadata={"changed": done["changed"]}, ip_address=request.remote)
         logger.info("agent settings: %s changed %s for %s", user["username"], ", ".join(done["changed"]), name)
+        await tell_people(request.app, runtime, name, owners, user, changed=done["changed"])
     if set(done["changed"]) & {"display_name", "speaker_name"}:
         # A new name is used at once, as when the agent renames itself (gateway/agent_rename.py):
         # Matrix, the wake words, the dashboard; the rest of the settings wait for the restart.
@@ -619,7 +657,7 @@ def may_power(owners: Optional[List[str]], user: Mapping[str, str], household: O
 
 
 async def _power(app: web.Application, runtime: Any, name: str, action: str, job: dict,
-                 user: Mapping[str, str], ip: Any) -> None:
+                 user: Mapping[str, str], ip: Any, owners: Optional[List[str]] = None) -> None:
     shown = str((await asyncio.to_thread(runtime.load, name)).get("display_name") or name)
     try:
         if action == "stop":
@@ -642,6 +680,8 @@ async def _power(app: web.Application, runtime: Any, name: str, action: str, job
         auth_db.write_audit_log(user["id"], f"agent_{action}", target_type="agent", target_id=name,
                                 metadata={"result": job["state"], "seconds": int(job["finished"] - job["started"])},
                                 ip_address=ip)
+    if job.get("state") == "done":
+        await tell_people(app, runtime, name, owners, user, action=action)
 
 
 async def handle_power(request: web.Request) -> web.Response:
@@ -662,7 +702,7 @@ async def handle_power(request: web.Request) -> web.Response:
            "finished": None, "lines": [], "by": user["username"], "action": action}
     jobs[name] = job
     tasks = request.app.setdefault("agent_settings_tasks", set())
-    task = asyncio.create_task(_power(request.app, runtime, name, action, job, user, request.remote))
+    task = asyncio.create_task(_power(request.app, runtime, name, action, job, user, request.remote, owners))
     tasks.add(task)
     task.add_done_callback(tasks.discard)
     return web.json_response(job_view(job), status=202)

@@ -254,7 +254,7 @@ What every area shares:
   of the household; never to whoever made the change. It says who changed it, which agent, what changed
   from what to what in the page's own words (three cells, then "And N more."), and that it is in Settings ›
   Permissions; its link opens the page at that cell. The toast's Undo sends `undo: true` with its PUT, which
-  only changes the words ("put back"). Kind "Changes to what your agents may do" in Settings ›
+  only changes the words ("put back"). Kind "Changes to your agents" in Settings ›
   Notifications: Alert by default, Quiet allowed, never Off (it is about the person's own agent); a pause
   of phone alerts holds it back like any ordinary kind. `gateway/permission_notices.py`, kept in
   `<LOGOS_HOME>/permission-notices.json` (0600, a month).

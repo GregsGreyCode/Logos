@@ -39,6 +39,7 @@ On the machine, outside the repo, so nothing personal reaches the public repo an
     settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, model, mail: {calendar}
     soul.md            the agent's own soul, used instead of the file its definition names
     history/           the last 20 saved versions of soul.md (history.json: when, who, how long)
+    changes.json       the last 50 saves and stops/starts: when, who, which kinds of setting (never the words)
     applied.json       what the running agent was made from (`pending`: the page's "Applies when it restarts" banner)
 ```
 
@@ -174,6 +175,13 @@ definition takes them away too. The questions and answers are kept in `~/.config
 Code: `gateway/agent_rename.py` (asking, confirming, applying), `infra/agent-plugins/logos-rename`
 (the tool and the note), `gateway/ui/noticeboard.js` (`renameCard`). Tests: `tests/unit/test_agent_rename.py`,
 `tests/ui/checks/agent_rename.mjs`.
+
+**Its people are told when someone else changes it** (4 Dec). Every save and every stop or start is kept in
+`changes.json` and listed on the page under Changes (who, when, what kind: "Instructions", "Model", "Stopped").
+Each other person the agent belongs to (its owners; for one open to everyone, its household's members) gets a
+notification and, at Alert, a phone alert: "Sam changed your agent Finn's instructions", or "… stopped your agent
+Finn". It names the kind of change, never the new instructions. Whoever made the change is not told. Kind
+"Changes to your agents" in Settings › Notifications (`permission_notices.agent_change`, `tell_people`).
 
 Code: `gateway/agent_settings.py` (the folder, checks, history), `gateway/agent_settings_api.py`
 (the endpoints and the restart), `gateway/ui/agent-settings.js` (the page). Tests:

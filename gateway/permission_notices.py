@@ -6,6 +6,10 @@ cell goes in the same save). Each person the agent belongs to gets **one** notif
 the agent's own people, and for the household agent every member of its household. Whoever made the change is not
 told about their own change. An Undo is a save like any other and is told the same way, as "put back".
 
+The same notifications tell an agent's people when someone else changes its settings (instructions, model, names) or
+stops or starts it (agent_change, from gateway/agent_settings_api.py): who, which agent and what kind of change, never
+the text itself.
+
 The notification says who changed it, which agent, and what changed, in the page's own words for the levels (three
 cells at most, then "and N more"), and that it is under Settings › Permissions; its link opens that page at the first
 cell changed. Nothing else is in it: no message, no address, no key.
@@ -59,6 +63,56 @@ def recipients(done: Iterable[Mapping[str, Any]], kinds: Mapping[str, str],
             if person != str(by or "").strip().lower():
                 out.setdefault(person, []).append(dict(e))
     return out
+
+
+# ── someone else changed your agent's settings, or stopped or started it (4 Dec) ─────────────────────────────────
+# Settings of an agent (gateway/agent_settings_api.py): whoever manages Logos may change them for any agent, and every
+# person an agent belongs to may change their own. The others it belongs to are told, here, in the same notifications:
+# who, which agent, and what kind of thing changed (never the new instructions themselves). Kept beside the agent's
+# settings too, with who and when (agent_settings.log_change).
+
+SETTING_WORDS = {
+    "soul": "instructions", "model": "model", "display_name": "name", "speaker_name": "name at the speaker",
+    "voice_echo": "voice note text", "speaker_think": "thinking at the speaker", "mail": "dates from email",
+}
+
+
+def setting_words(changed: Iterable[str]) -> List[str]:
+    """``["instructions", "model"]``: the kinds of thing a save changed, in plain words, each once."""
+    out: List[str] = []
+    for k in changed:
+        w = SETTING_WORDS.get(str(k), "settings")
+        if w not in out:
+            out.append(w)
+    return out
+
+
+def _and(words_: List[str]) -> str:
+    return words_[0] if len(words_) == 1 else f"{', '.join(words_[:-1])} and {words_[-1]}"
+
+
+def agent_change_words(by_name: str, agent_shown: str, changed: Iterable[str] = (), action: str = "") -> Tuple[str, str]:
+    """``(title, text)``: "Sam changed your agent Finn's instructions" or "Sam stopped your agent Finn"."""
+    who = by_name.strip() or "Someone"
+    if action in ("stop", "start"):
+        title = f"{who} {'stopped' if action == 'stop' else 'started'} your agent {agent_shown}"
+        text = (f"{agent_shown} does not answer until someone starts it again." if action == "stop"
+                else f"{agent_shown} is running again.")
+        return title, f"{text} You can see it in {agent_shown}'s settings."
+    what = setting_words(changed) or ["settings"]
+    return (f"{who} changed your agent {agent_shown}'s {_and(what)}",
+            f"What changed: {_and(what)}. You can see who changed what, and when, in {agent_shown}'s settings.")
+
+
+def agent_change(agent: str, agent_shown: str, people: Iterable[str], user: Mapping[str, str],
+                 changed: Iterable[str] = (), action: str = "") -> Dict[str, Dict[str, str]]:
+    """``{person: {title, text, link}}`` for each of the agent's people but whoever made the change."""
+    by = str(user.get("username") or "").strip().lower()
+    title, text = agent_change_words(str(user.get("display_name") or user.get("username") or ""), agent_shown,
+                                     changed, action)
+    link = f"#/agents/{quote(agent, safe='')}/settings"
+    return {p: {"title": title, "text": text, "link": link}
+            for p in sorted({str(x).strip().lower() for x in people if str(x).strip()}) if p != by}
 
 
 # ── the words ─────────────────────────────────────────────────────────────────────────────────────────────────────

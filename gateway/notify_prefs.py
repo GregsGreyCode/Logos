@@ -72,10 +72,12 @@ GROUPS: List[Dict[str, Any]] = [
      "levels": (ALERT, QUIET), "locked": "A safety alert: you should always know.", "always": True},
     # 4 Dec: whoever manages Logos changed what this person's agent may do (gateway/permission_notices.py). It is
     # about their own agent, so it can be made quiet but never switched off; not urgent, so a pause holds it back.
-    {"id": "permissions", "name": "Changes to what your agents may do",
-     "short": "Whoever manages Logos changed a permission of your agent.",
-     "text": "Whoever manages Logos changed what one of your agents may do, in Settings › Permissions: what changed, "
-             "and from what to what.",
+    # Also (4 Dec): someone else changed your agent's settings (instructions, model, names), or stopped or started it.
+    {"id": "permissions", "name": "Changes to your agents",
+     "short": "Someone else changed your agent, what it may do, or stopped it.",
+     "text": "Someone else changed one of your agents: what it may do (Settings › Permissions: what changed, and from "
+             "what to what), its instructions, model or names (what kind of change, not the words), or stopped or "
+             "started it.",
      "levels": (ALERT, QUIET), "locked": "It is about your own agent: you should always know."},
     {"id": "voice", "name": "Your voice print",
      "text": "The speaker starts recognising your voice, or goes back to learning it.", "levels": PUSHED},

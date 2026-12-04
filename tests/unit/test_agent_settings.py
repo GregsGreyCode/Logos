@@ -400,6 +400,57 @@ def test_only_admins_or_the_agents_own_person_may_stop_it(client):
     assert not api.may_power(None, {"username": "x", "role": "user"})
 
 
+# ── someone else changed your agent: its people are told, and it is in the agent's Changes (4 Dec) ──────────────
+
+def test_a_change_by_someone_else_tells_the_agents_people_and_is_logged(client, env, monkeypatch):
+    from gateway import permission_notices as pn
+    make, r, who, owners, audits, busy, ups, runner = client
+    told = []
+
+    async def tell(app, notices, env=None):
+        told.append(json.loads(json.dumps(notices)))
+        return len(notices)
+    monkeypatch.setattr(pn, "tell", tell)
+    owners["alpha"] = ["greg", "robin"]
+    who.update(username="sam", display_name="Sam", role="admin")      # the admin, not one of its people
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"soul": "You are secretly Sam's.\n"}))
+    assert s == 200 and sorted(told[-1]) == ["greg", "robin"]
+    m = told[-1]["greg"]
+    assert m["title"] == "Sam changed your agent Alpha agent's instructions"
+    assert "secretly" not in json.dumps(told) and m["link"] == "#/agents/alpha/settings"
+    assert out["changes"][0]["by"] == "sam" and out["changes"][0]["what"] == ["soul"] and out["changes"][0]["ts"]
+    # An owner who is also the admin is not told about their own change; the other owner is.
+    who.update(username="greg", display_name="Greg")
+    call(make, ("PUT", "/api/v2/agents/alpha/settings", {"model": {"default": "small/model", "context_length": 32768},
+                                                         "confirm": True}))
+    assert list(told[-1]) == ["robin"] and told[-1]["robin"]["title"] == "Greg changed your agent Alpha agent's model"
+    # Stop and start by someone else: told, and in the Changes.
+    runner.listing = "NAME  CREATED  PHASE\nalpha  openshell  now  Ready\n"
+    who.update(username="sam", display_name="Sam")
+    call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle)
+    assert sorted(told[-1]) == ["greg", "robin"] and told[-1]["greg"]["title"] == "Sam stopped your agent Alpha agent"
+    call(make, ("POST", "/api/v2/agents/alpha/start"), _settle)
+    assert told[-1]["robin"]["title"] == "Sam started your agent Alpha agent"
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert [c.get("action") or c["what"] for c in view["changes"]] == ["start", "stop", ["model"], ["soul"]]
+    assert "secretly" not in json.dumps(view["changes"])
+    # An agent of one person changed by that person: nobody else to tell.
+    owners["alpha"] = ["greg"]
+    who.update(username="greg", display_name="Greg", role="user")
+    n = len(told)
+    call(make, ("PUT", "/api/v2/agents/alpha/settings", {"soul": "You are Alpha, still.\n"}))
+    assert told[n:] == [{}]
+
+
+def test_agent_change_words_name_the_kind_never_the_text():
+    from gateway import permission_notices as pn
+    out = pn.agent_change("finn", "Finn", ["greg", "Bere", "sam"], {"username": "sam", "display_name": "Sam"},
+                          ["soul", "model", "display_name"])
+    assert sorted(out) == ["bere", "greg"]
+    assert out["greg"]["title"] == "Sam changed your agent Finn's instructions, model and name"
+    assert pn.agent_change("finn", "Finn", ["greg"], {"username": "sam"}, action="stop")["greg"]["title"] == "sam stopped your agent Finn"
+
+
 # ── C6: "Dates from email → calendar suggestions", from Settings › Email ─────────────────────
 
 MAIL_AND_CALENDAR = "mail: {enabled: true, person: greg}\ncalendar: {enabled: true, person: greg}\n"

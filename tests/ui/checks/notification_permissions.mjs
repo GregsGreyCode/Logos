@@ -37,7 +37,7 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
   // Its kind in Settings › Notifications: Alert by default, Quiet allowed, no Off, and why.
   await page.goto(`${base}/#/settings/notifications`); await page.waitForTimeout(2000);
   const kind = page.locator('.notify-kind[data-kind="permissions"]');
-  ok(await kind.count() === 1 && (await kind.locator('.st-title').textContent()) === 'Changes to what your agents may do', `${tag}: listed with the other kinds`);
+  ok(await kind.count() === 1 && (await kind.locator('.st-title').textContent()) === 'Changes to your agents', `${tag}: listed with the other kinds`);
   ok((await kind.innerText()).includes('Cannot be turned off') && await kind.locator('.st-keep').isVisible(), `${tag}: cannot be turned off, and says why`);
   if (mobile) {
     ok(await kind.locator('.st-pick').getAttribute('data-value') === 'alert', `${tag}: Alert by default`);

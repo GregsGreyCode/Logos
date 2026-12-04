@@ -332,6 +332,8 @@ FAKE['/api/v2/agents/greg/settings'] = {'name': 'greg', 'display_name': "Greg's 
   'soul': {'text': SOUL, 'default': SOUL, 'custom': False, 'limit': 8000, 'total': 24000, 'total_limit': 40000,
            'history': [{'id': '20261127T101500Z-ab12', 'ts': 1795342500, 'by': 'greg', 'chars': 40, 'what': 'edited'},
                        {'id': '20261127T101459Z-cd34', 'ts': 1795342499, 'by': '', 'chars': len(SOUL), 'what': 'default'}]},
+  'changes': [{'ts': 1795342600, 'by': 'robin', 'by_name': 'Robin', 'action': 'stop'},
+              {'ts': 1795342500, 'by': 'greg', 'by_name': 'Greg', 'what': ['soul', 'model']}],
   'model': {'default': 'qwen/qwen3.6-35b-a3b', 'context_length': 65536, 'vision': True, 'local': True, 'custom': False, 'locked': None, 'server_up': True,
             'definition': {'default': 'qwen/qwen3.6-35b-a3b', 'context_length': 65536}, 'context_choices': [16384, 32768, 65536, 96512, 131072],
             'choices': [{'id': 'qwen/qwen3.6-35b-a3b', 'vision': True, 'max_context': 262144, 'loaded': True, 'loaded_context': 96512},

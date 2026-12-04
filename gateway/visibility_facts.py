@@ -13,11 +13,13 @@ from typing import Dict, List
 
 ADMIN_CAN: List[Dict[str, str]] = [
     # agents_all — agent_settings_api.py:68 (may_use … or is_admin agents_all); settings_view returns the soul and its
-    # history (296-337); change() limits an admin in one place only (403); may_power (609-613): stop and start.
+    # history (S.history, S.changes); may_power: stop and start. Every save and stop/start: tell_people → agent_settings
+    # log_change (who, when, which kinds) and permission_notices.agent_change (each of its people but whoever did it).
     {"id": "settings", "capability": "agents_all", "title": "Your agent’s settings",
      "short": "Open and change them, its instructions too, and stop or start it",
-     "more": "Your agent’s settings page is open to them as it is to you: its name, model and instructions. A change is "
-             "written to the admin log; you are not told."},
+     "more": "Your agent’s settings page is open to them as it is to you: its name, model and instructions. You are "
+             "told when someone else changes it, stops it or starts it (what kind of change, not the words), and its "
+             "settings page lists who changed what, and when."},
     # permissions_edit — permissions.py:1902-1904 (PUT: require_admin); 1499 _options and 1704: never above what its
     # definition gives; 1938-1945 and permission_notices.py:1-11: the agent's people are told, once a save.
     {"id": "permissions", "capability": "permissions_edit", "title": "What your agent may do",

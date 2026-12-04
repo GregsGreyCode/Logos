@@ -236,6 +236,34 @@ def reset_soul(env: Mapping[str, str], repo: Path, agent: Mapping[str, Any], by:
     return row
 
 
+# ── who changed what, and when (4 Dec) ──────────────────────────────────────────────────────────────────────────
+# Every save on the settings page and every stop or start, by whom: shown on the agent's settings page, so its people
+# can see what whoever manages Logos (or another of its people) did. The kind of change, never the new text.
+
+CHANGES_KEEP = 50
+
+
+def changes(env: Mapping[str, str], name: str) -> List[dict]:
+    """Newest first: [{ts, by, by_name, what: [setting keys]} or {ts, by, by_name, action: stop | start}]."""
+    try:
+        rows = json.loads((agent_dir(env, name) / "changes.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def log_change(env: Mapping[str, str], name: str, by: str, by_name: str = "", what: Optional[List[str]] = None,
+               action: str = "", now: Optional[float] = None) -> dict:
+    row: Dict[str, Any] = {"ts": int(time.time() if now is None else now), "by": str(by or ""),
+                           "by_name": str(by_name or by or "")}
+    if action:
+        row["action"] = action
+    else:
+        row["what"] = [str(w) for w in (what or [])]
+    _write(agent_dir(env, name) / "changes.json", json.dumps(([row] + changes(env, name))[:CHANGES_KEEP], indent=1))
+    return row
+
+
 # ── checks for the other settings ────────────────────────────────────────────────────────────
 
 def check_display_name(value: Any) -> str:
