@@ -98,7 +98,8 @@ household agent can differ; both are given where they do.
 | --- | --- |
 | Email: Read | Checked (its person's mailboxes only). Household agent: Locked (no token, `up` refuses a `mail:` on it). Off: Setting. Turned off in Settings › Permissions: Checked (the mail service refuses every tool). |
 | Email: Save drafts in the mailbox | Act and tell where its person switched "Let <agent> save drafts here" on for a mailbox that may be written: Told (only its person's mailboxes, the switch: Checked by the mail service; the switch itself: Setting; never sends: Locked; says it saved one: Told). Off, or connected read-only: Suggest, in chat only (Setting). Household agent: Locked. |
-| Email: Send; Delete or move | Locked (no tool or code in the mail service sends, deletes or moves; Outlook sign-ins never get Mail.Send). |
+| Email: Send | Suggest, locked (E3 step 2, 4 Dec): the agent prepares a draft, its person presses Send on their own screen. Checked: the mail service's `/drafts` takes only the token of Logos's own screens for that person and refuses every agent token; the draft's version is checked at Send and after the Undo wait. No tool sends: Locked. No access (Locked) for the household agent, an agent without email, or one whose reading or drafting is turned off. |
+| Email: Delete or move | Locked (no tool in the mail service deletes, moves or marks). |
 | Calendar: Own, read | Checked. |
 | Calendar: Own, change | Told: the write is Checked (own calendar only; never changes a repeating series), but "only when asked", "waits for its person's yes" and "says what it did" are Told. |
 | Calendar: Household / Other, read | Checked (own household only). |
@@ -148,7 +149,7 @@ and the grid does not, the test fails.
 
 | Area | Abilities | Enforced by | Decided by |
 | --- | --- | --- | --- |
-| Email | Read; Save drafts in the mailbox (Act and tell where the person's switch is on, else Suggest, in chat only); Send and Delete or move (fixed: none) | mail service (`gateway/mail_service.py`, `mail_save_draft`), sandbox rule `mail`; no code that sends | `mail.enabled`, `mail.person`, the mailboxes in Settings › Email; the household's `email` add-on |
+| Email | Read; Save drafts in the mailbox (Act and tell where the person's switch is on, else Suggest, in chat only); Send (fixed: Suggest, the person presses Send) and Delete or move (fixed: none) | mail service (`gateway/mail_service.py`, `mail_save_draft`; `/drafts` for the person's own screens only), sandbox rule `mail`; no tool that sends | `mail.enabled`, `mail.person`, the mailboxes in Settings › Email; the household's `email` add-on |
 | Calendar | Own, Household, Other: read and change; people's own calendars; changing them (fixed: only through their agent and their yes); calendar events from email | calendar service (`_full` on every change), sandbox rule `calendar`; the calendar rules (`souls/_shared/calendar.md`) say when to tell and when to wait for a yes | `calendar.enabled`, `calendar.person`, `calendar.free_busy`, the household it is in; `mail.calendar` and the `drafts` add-on |
 | Lights & scenes | Lights, Scenes, Quick commands | house service (non-admin Home Assistant login), sandbox rules `house` and `fast_home` | `house.enabled`, `house.domains`, `house.exclude`; the `house` add-on |
 | Switches & devices | Switches and plugs (the ticked ones, on and off); locks, alarms, heating, covers, cameras (fixed: none) | house service (the ticked list `switches`, `SUPPORTED_DOMAINS`, `NEVER`), sandbox rule `house` | `house.domains: [switch]`; Settings › Switches and plugs (which ones) |
@@ -211,7 +212,7 @@ with its reason), or it says in its details why it cannot be changed here.
 
 ### What is still not editable, and why
 
-- **Fixed rules** (locked, never a setting): sending or deleting email; switches, locks, alarms, heating,
+- **Fixed rules** (locked, never a setting): sending email (only a person sends, from their own screen) or deleting it; switches, locks, alarms, heating,
   covers and cameras; the home network and its devices; a paid model as an agent's brain ("the brain stays
   local"); sharing a skill; and, for the household agent, reading email or web pages, the advisor and a
   person's own calendar. Nothing on this page can raise them.
@@ -556,7 +557,7 @@ takes a few seconds, and no agent is restarted.
   to one is refused with words that name Settings › Permissions and tell it to say so if asked and not to try
   again. Its instructions (souls/_shared/mail.md, the briefing's email line) are not rewritten: that would
   need the agent recreated.
-- **Not editable.** Send, and Delete or move: fixed (the mail service has no tool or code for them). Which
+- **Not editable.** Send (Suggest, fixed: only the person's own Send sends; docs/mail.md, "The person sends"), and Delete or move (the mail service has no tool for it). Which
   mailboxes, and which senders are never copied: the person's own, in Settings › Email. With "Suggestions
   from email" on and its own calendar at Suggest, its drafts always wait (Calendars, below).
 
@@ -725,6 +726,6 @@ of the plan, and for stage 3.
   - Every change goes in the audit log and applies at the agent's next restart, as on its Settings page.
 - **The first new abilities: email drafts and sending (E3).**
   - Email "Save drafts in the mailbox" is built (E3 step 1, 4 Dec, above and docs/mail.md). "Send:
-    Suggest (a person presses Send)" is step 2, not built: the first time the lock on Send would move,
-    and only to Suggest.
+    Suggest (a person presses Send)" is step 2, built 4 Dec: the lock on Send moved for the first time,
+    and only to Suggest; it stays locked there (docs/mail.md, "The person sends").
   - They are added as new rows of the table from the start, not as new definition keys.

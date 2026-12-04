@@ -2,7 +2,7 @@
 
 Story E1 (read), F43 (several mailboxes, 27 Nov 2026), E2 (the agent drafts replies, 27 Nov), E3 step 1
 (the agent saves reply drafts in the person's own Drafts, 4 Dec). Decided 20 Nov 2026: read, then
-drafts, then sending only after the person presses **Send** on the dashboard (E3 step 2, not built). Each person's own agent; the household agent never: `mail_host.uses_mail` is
+drafts, then sending only after the person presses **Send** on the dashboard (E3 step 2, 4 Dec: "The person sends", below). Each person's own agent; the household agent never: `mail_host.uses_mail` is
 false for it, the service is given no token for it, and `scripts/logos-agent up` stops with an error if a
 `mail:` is added to its definition.
 
@@ -16,9 +16,9 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
   takes an `inbox` (an address, part of one, or "gmail" / "outlook") to look in one only. Email
   ids are `<mailbox id>:<id>`.
 - **A local copy.** Every 5 minutes the service copies the last 90 days of Inbox and Sent of each
-  mailbox into `logos-mail-state` (SQLite), and the tools read the copy. Nothing can send, delete,
-  move or mark mail: Gmail is read with `BODY.PEEK`, Outlook with GET requests only; the one write is
-  a reply draft (E3 step 1, below).
+  mailbox into `logos-mail-state` (SQLite), and the tools read the copy. No agent can send, delete,
+  move or mark mail: Gmail is read with `BODY.PEEK`, Outlook with GET requests only; the one write an
+  agent can cause is a reply draft (E3 step 1, below). Sending is the person's own (E3 step 2).
   A busy mailbox's first copy stops at 2,000 (Outlook) or 1,500 (Gmail) messages a folder; each
   sync then copies one more batch of older mail until the 90 days are in, and until then the tools
   say how far back the copy goes.
@@ -117,9 +117,9 @@ Send in their own mail app.
   mailbox" for the agent (Settings › Permissions: Suggest or No access); text only, at most 10,000
   characters; at most 20 drafts a day per agent. Each saved draft is noted in `drafts_saved` (who,
   which mailbox, when; never the text).
-- **No way to send.** There is no tool, no SMTP and no Graph send request in the service, and the
-  Outlook sign-in never asks for `Mail.Send`; `tests/unit/test_mail_drafts.py` checks the source and
-  every request the drafts make.
+- **No way for an agent to send.** There is no tool that sends, deletes or moves, and saving a draft
+  cannot reach a send request (`Outlook._write` refuses any; `tests/unit/test_mail_drafts.py`). The
+  one code path that sends is the person's own Send (E3 step 2, below).
 - **The switch.** Settings › Email › Reply drafts: one switch a mailbox, "Let <agent> save drafts
   here" (`drafts: true` in the login file, `PUT /api/v2/mail/drafts`). **Off until the person turns it
   on.** Changing it restarts the mail service only (a few seconds); the agents keep running.
@@ -137,19 +137,81 @@ Send in their own mail app.
   mailbox and allow "Logos mail" (it now asks to read and to save drafts). The login is renewed in
   place: the same mailbox, its private senders and its copy kept. Then turn its switch on if it is
   not. The app registration needs `Mail.ReadWrite` among its Delegated permissions if Microsoft
-  says one is missing (AADSTS65001); never `Mail.Send`.
+  says one is missing (AADSTS65001). `Mail.Send` only if people are to send from Logos (below).
 - **Permissions**: Settings › Permissions, Email, "Save drafts in the mailbox": Act and tell for a
   person's agent where a switch is on (Checked by the mail service; the switch is the Setting part;
   the telling is Told); Suggest (in chat only) when off; the household agent: Locked. The household
   admin can lower it (No access / Suggest / Act and tell); the mail service is restarted with it.
-  Send and Delete or move stay Locked. Since 4 Dec the admin can also turn an agent's reading off there
+  Delete or move stays Locked; Send is Suggest and locked there (below). Since 4 Dec the admin can also turn an agent's reading off there
   (Email, "Read": every email tool is refused, and its drafts and calendar events from email go with it) or only its
   calendar events from email (Calendar, "Calendar events from email": `mail_for_calendar` gives it no email, and what
   came meanwhile is never looked at later). Both are the mail service's own refusals, from `read` and
   `calendar` in the agent's entry of its config; docs/permissions.md, "Email".
 
-**E3 step 2 (not built):** sending only after the person taps **Send** on the dashboard, with Undo
-for a few seconds, enforced by the service (the agent still cannot send by itself).
+## The person sends (E3 step 2, 4 Dec 2026)
+
+**The rule: an agent can never send mail. Only the person, pressing Send on their own screen while
+signed in, sends; and what is sent is exactly the draft they were shown.** The mail service enforces
+it, not the agent's instructions.
+
+- **Where.** Settings › Email › **Drafts to send**: the drafts the person's agent saved, newest
+  first. One opens in a sheet: the mailbox it goes from, To / Cc / Bcc, the email it answers, the
+  subject and the text (both can be changed there; who it goes to is changed in the mail app).
+  **Discard** deletes it from Drafts (asks first). **Send**, then **Undo** for 8 seconds
+  (`UNDO_S`), then it is sent from that mailbox, as a reply in the same conversation, and the list
+  says Sent. The draft is always also in the person's own mail app, where they can send it as before.
+- **Only the person's own screens.** The service's `POST /drafts` (ops `list`, `view`, `edit`,
+  `discard`, `send`, `undo`) takes one credential: the token of Logos's own screens for one person
+  (`mail_host.person_token`: an HMAC of Logos's own key, which never enters a sandbox, in `people`
+  of the service's config). **Every agent token is refused there (401)**, and a person's token is
+  refused at `/mcp`. The dashboard's routes (`/api/v2/mail/outbox…`, `gateway/mail_connect.py`) need
+  a signed-in session and the CSRF header for anything that changes, and always act as the signed-in
+  person: there is no way to name someone else. A draft is found only by its person
+  (`drafts` table: where each draft is and how far it got; never its text). No tool and no sandbox
+  rule leads to any of it.
+- **Exactly what was shown.** The draft is read from the mailbox each time, never from a copy in
+  Logos. Its `version` is a hash of who it goes to (To, Cc, Bcc), its subject and its text. Send
+  carries the version shown; the service reads the draft again and refuses when it differs
+  (`changed`: the page shows the draft as it is now, to read again), and checks once more at the end
+  of the Undo wait. Changes typed in the sheet are saved first, and the version sent is that one.
+- **Someone outside the conversation.** A recipient who is not in the conversation the draft answers
+  (nor one of the person's own addresses) is pointed out in the sheet, and Send is refused
+  (`confirm_outside`) until the person answers "Send outside this conversation?" with Send.
+- **Undo.** Send only starts the wait, in the service; Undo or Discard during it sends nothing. A
+  restart of the service during the wait sends nothing either (the draft is back to waiting, and
+  says so).
+- **How it is sent.** Outlook: Graph `POST /me/messages/<draft>/send` with a token asked for
+  `Mail.Send` at that moment only (the draft Graph made with createReply is already threaded; Graph
+  moves it to Sent Items). Gmail: the draft's own message (its In-Reply-To and References kept, Bcc
+  and Logos's marker header taken off) by SMTP to `smtp.gmail.com:465` with the app password; Gmail
+  files the copy in Sent Mail in the same conversation; then the draft is removed from Drafts.
+- **When it fails** the draft stays in Drafts, the list says "Not sent" and why, and Send can be
+  pressed again. If Gmail sent it but the draft could not be removed, it counts as sent and says to
+  delete the draft.
+- **Outlook needs to be reconnected to allow sending.** Sign-ins ask for `Mail.Read` and
+  `Mail.ReadWrite` only, as before. An Outlook mailbox therefore cannot send from Logos until its
+  person presses **Reconnect to allow sending** (Drafts to send, or in the draft's sheet): the same
+  sign-in code as before, for that mailbox only, now also asking for `Mail.Send`
+  (`POST /api/v2/mail/outlook {box, send: true}`); a mailbox that has it keeps it at later
+  reconnects. Until then the sheet has no Send button, the service refuses (`reconnect`) and nothing
+  is asked of Microsoft. **Whoever manages Logos adds `Mail.Send` to the app registration's
+  Delegated permissions first** (entra.microsoft.com, App registrations, Logos mail, API
+  permissions), or Microsoft refuses the sign-in (AADSTS65001). Gmail needs nothing: an app password
+  can already send. Granting `Mail.Send` gives Logos's login the ability to send; the only code that
+  uses it is the person's own Send above.
+- **What the agent learns.** `mail_thread` gives `your_draft`: that its draft is waiting, was sent
+  or was discarded, and the day. Not what the person changed, nor who it went to. `mail_save_draft`
+  tells it where its person can send from.
+- **Permissions.** Email › Send: **Suggest** for a person's agent that can draft ("prepares a
+  reply as a draft; its person presses Send"), **locked**: never a setting and never higher. No
+  access for the household agent, an agent without email, or one whose reading or drafting was
+  turned off. Private senders are untouched: the agent never sees their email, so it never drafts
+  to them.
+- **Tests.** `tests/unit/test_mail_send.py` (an agent token refused at `/drafts` for every op; only
+  the owner; a changed draft refused at Send and after the wait; outside recipients; Undo; restart;
+  Outlook without `Mail.Send`; Gmail's threading headers and removal from Drafts; a failure keeps
+  the draft; what the agent is told), with made-up Graph, IMAP and SMTP: no test talks to a mail
+  provider. Screen check: `tests/ui/checks/mail_send.mjs`.
 
 ## Connecting a mailbox
 
@@ -171,8 +233,9 @@ and, if no mailbox is left, stops the service.
      **Personal Microsoft accounts only**, no redirect URI.
   2. Authentication: **Allow public client flows: Yes**.
   3. API permissions, Microsoft Graph, Delegated: `Mail.Read`, `Mail.ReadWrite` (to save reply
-     drafts, E3 step 1) and `offline_access`. Never `Mail.Send`: remove it if an older registration
-     has it.
+     drafts, E3 step 1) and `offline_access`. `Mail.Send` only if people are to send drafts from
+     Logos (E3 step 2: each then reconnects their mailbox "to allow sending"); without it Outlook
+     drafts are sent from the mail app as before.
   4. Paste the Application (client) ID into Settings › Email (kept in `outlook-app.json`).
 
   Then anyone presses **Get a sign-in code**, opens microsoft.com/devicelogin and types the code; the
