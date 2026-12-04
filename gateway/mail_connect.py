@@ -42,6 +42,9 @@ LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
 # Reading, and (E3 step 1, 4 Dec) saving reply drafts: Mail.ReadWrite creates and changes messages but cannot send
 # (that is Mail.Send, never asked for). Mail.Read stays in the list: the service refreshes its reading token with it.
 SCOPES = "offline_access User.Read Mail.Read Mail.ReadWrite"
+# E3 step 2: asked for only when a person reconnects a mailbox "to allow sending" (or renews one that already had
+# it). The mail service uses it only after that person pressed Send on their own screen; no agent can reach it.
+SEND_SCOPE = "Mail.Send"
 APP_FILE = "outlook-app.json"
 GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 ADDRESS = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
@@ -136,7 +139,7 @@ MS_ERRORS = {
                      "client flows\" to Yes and Save.",
     "AADSTS90002": "Microsoft could not find that account type. Make the app \"Personal Microsoft accounts only\".",
     "AADSTS65001": "The app is missing a permission: add Microsoft Graph, Delegated, Mail.Read, Mail.ReadWrite and "
-                   "offline_access (never Mail.Send).",
+                   "offline_access (and Mail.Send if people are to send their drafts from Logos).",
 }
 
 
@@ -148,8 +151,8 @@ def ms_reason(answer: dict) -> str:
     return "Microsoft said: " + text.split("\r")[0].split(" Trace ID")[0]
 
 
-def outlook_start(client_id: str, post=_post) -> dict:
-    start = post(LOGIN + "/devicecode", {"client_id": client_id, "scope": SCOPES})
+def outlook_start(client_id: str, post=_post, send: bool = False) -> dict:
+    start = post(LOGIN + "/devicecode", {"client_id": client_id, "scope": SCOPES + (" " + SEND_SCOPE if send else "")})
     if "device_code" not in start:
         raise Refused(ms_reason(start))
     return start
@@ -258,8 +261,10 @@ async def handle_get(request: web.Request) -> web.Response:
                        "exclude": b.get("exclude") or [], "health": health.get(b["id"]),
                        # E3 step 1: the switch, and whether the login may save drafts (else: reconnect)
                        "drafts": b.get("drafts") is True, "can_draft": mail_host.may_write(b),
-                       "drafts_state": mail_host.drafts_state(b)} for b in have],
-        "signin": {k: flow[k] for k in ("state", "code", "url", "expires", "error") if k in flow} if flow else None,
+                       "drafts_state": mail_host.drafts_state(b),
+                       # E3 step 2: whether you can send a draft from Logos with this login (else: reconnect)
+                       "can_send": mail_host.may_send(b)} for b in have],
+        "signin": {k: flow[k] for k in ("state", "code", "url", "expires", "error", "send") if k in flow} if flow else None,
         "calendar": None,
         # Saving drafts lowered for the agent in Settings › Permissions: the switches show off and greyed.
         "drafts_lowered": False,
@@ -355,15 +360,24 @@ async def handle_outlook(request: web.Request) -> web.Response:
     old = flows.get(person)
     if old and old.get("state") == "waiting" and old.get("task") and not old["task"].done():
         old["task"].cancel()
+    asked = await _body(request)
+    again = str(asked.get("box") or "")                           # reconnecting this mailbox (E3 step 1)
+    if not mail_host.BOX_ID.match(again):
+        again = ""
+    # E3 step 2: "Reconnect to allow sending" asks Microsoft for Mail.Send too, for this mailbox only; a mailbox
+    # that already had it keeps it when it is reconnected for anything else.
+    had = again and await asyncio.to_thread(_pick, env, person, again)
+    send = bool(again) and (asked.get("send") is True or bool(had and mail_host.may_send(had)))
     try:
-        start = await asyncio.to_thread(outlook_start, client_id)
+        start = await asyncio.to_thread(lambda: outlook_start(client_id, send=True) if send else outlook_start(client_id))
     except Refused as e:
         return _refused(e, 502)
     flows[person] = {"state": "waiting", "code": start["user_code"], "url": start["verification_uri"],
                      "expires": time.time() + int(start.get("expires_in", 900))}
-    again = str((await _body(request)).get("box") or "")         # reconnecting this mailbox (E3 step 1)
-    if mail_host.BOX_ID.match(again):
+    if again:
         flows[person]["box"] = again
+    if send:
+        flows[person]["send"] = True
     flows[person]["task"] = asyncio.ensure_future(_outlook_flow(request.app, request, person, client_id, start))
     return web.json_response({k: v for k, v in flows[person].items() if k != "task"})
 
@@ -430,6 +444,73 @@ async def handle_drafts(request: web.Request) -> web.Response:
                               "needs_reconnect": bool(b["on"]) and not mail_host.may_write(box)})
 
 
+# ── E3 step 2: your drafts, to check and send yourself ──────────────────────────────────────────────
+
+def _service_drafts(rt, env: Mapping[str, str], person: str, body: dict) -> tuple:
+    """One call to the mail service's ``/drafts`` as this person (their own token, made from Logos's key)."""
+    token = mail_host.person_token(env, person)
+    if not token or rt is None:
+        return 503, {"error": "refused", "message": "Logos cannot reach the mail service just now."}
+    host = mail_host.MailHost(rt)
+    req = urllib.request.Request(f"http://{host.bind_address()}:{mail_host.PORT}/drafts", method="POST",
+                                 data=json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.load(e)
+        except ValueError:
+            return e.code, {"error": "refused", "message": "The mail service did not answer properly."}
+    except (OSError, ValueError):
+        return 503, {"error": "refused", "message": "The mail service is not answering. Try again in a moment."}
+
+
+async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Response:
+    """Always as the signed-in person themselves: there is no way to name anyone else."""
+    person = _user(request)["username"]
+    status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
+    if op in ("send", "discard", "undo", "edit"):
+        logger.info("mail: %s %s a draft (%s)", person, op, status)
+    return web.json_response(out, status=status if status in (200, 400, 409, 503) else 502)
+
+
+async def handle_outbox(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/outbox: the drafts your agent saved that wait for you (who to, subject, when)."""
+    return await _drafts_call(request, "list")
+
+
+async def handle_outbox_one(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/outbox/{key}: that draft as it is in your Drafts now, with its ``version``."""
+    return await _drafts_call(request, "view", key=request.match_info["key"])
+
+
+async def handle_outbox_edit(request: web.Request) -> web.Response:
+    """PUT /api/v2/mail/outbox/{key} {version, subject, text}: change its subject and text."""
+    b = await _body(request)
+    return await _drafts_call(request, "edit", key=request.match_info["key"], version=b.get("version"),
+                              subject=b.get("subject"), text=b.get("text"))
+
+
+async def handle_outbox_discard(request: web.Request) -> web.Response:
+    """DELETE /api/v2/mail/outbox/{key}: delete it from your Drafts."""
+    return await _drafts_call(request, "discard", key=request.match_info["key"])
+
+
+async def handle_outbox_send(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/outbox/{key}/send {version, confirm_outside?}: you pressed Send on the draft you were shown.
+    The mail service checks it is still that draft, waits a few seconds (Undo), then sends it from your mailbox."""
+    b = await _body(request)
+    return await _drafts_call(request, "send", key=request.match_info["key"], version=b.get("version"),
+                              confirm_outside=b.get("confirm_outside") is True)
+
+
+async def handle_outbox_undo(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/outbox/{key}/undo: within the few seconds after Send: do not send it after all."""
+    return await _drafts_call(request, "undo", key=request.match_info["key"])
+
+
 @rbac.require_admin("outlook_app", who=lambda r: _user(r))
 async def handle_outlook_app(request: web.Request) -> web.Response:
     """PUT /api/v2/mail/outlook-app {client_id}: the Logos app registration, once, by whoever manages Logos."""
@@ -452,5 +533,11 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/mail/outlook", require_csrf(handle_outlook))
     app.router.add_post("/api/v2/mail/exclude", require_csrf(handle_exclude))
     app.router.add_put("/api/v2/mail/drafts", require_csrf(handle_drafts))
+    app.router.add_get("/api/v2/mail/outbox", handle_outbox)
+    app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
+    app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))
+    app.router.add_delete("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_discard))
+    app.router.add_post("/api/v2/mail/outbox/{key}/send", require_csrf(handle_outbox_send))
+    app.router.add_post("/api/v2/mail/outbox/{key}/undo", require_csrf(handle_outbox_undo))
     app.router.add_put("/api/v2/mail/outlook-app", require_csrf(handle_outlook_app))
     app.router.add_delete("/api/v2/mail", require_csrf(handle_disconnect))

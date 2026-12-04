@@ -118,7 +118,7 @@ def test_connect_gmail_then_status_never_returns_the_password(client):
     assert s == 200 and out == {"connected": True, "inbox": 42, "id": bid} and restarts == [(bid, False)]
     s, out = call(app, "GET", "/m")
     assert out["mailboxes"] == [{"id": bid, "kind": "gmail", "address": "g@x.example", "exclude": [], "health": None,
-                                 "drafts": False, "can_draft": True, "drafts_state": "off"}]
+                                 "drafts": False, "can_draft": True, "drafts_state": "off", "can_send": True}]
     assert "abcdefghijklmnop" not in str(out)
 
 
@@ -240,3 +240,91 @@ def test_the_drafts_switch_and_a_read_only_outlook_sign_in(client):
 
 def test_new_outlook_sign_ins_ask_to_save_drafts_never_to_send():
     assert "Mail.ReadWrite" in mc.SCOPES and "Mail.Read" in mc.SCOPES.split() and "Send" not in mc.SCOPES
+
+
+# ── E3 step 2: your own drafts, sent by you ─────────────────────────────────────────────────────
+
+def test_sending_scope_is_asked_only_to_allow_sending():
+    asked = []
+    post = lambda url, fields: asked.append(fields["scope"]) or {"device_code": "d"}
+    mc.outlook_start("cid", post)
+    mc.outlook_start("cid", post, send=True)
+    assert "Mail.Send" not in asked[0] and asked[1].split()[-1] == "Mail.Send" and asked[1].startswith(mc.SCOPES)
+
+
+def test_reconnect_to_allow_sending_is_per_mailbox_and_kept_afterwards(client, monkeypatch):
+    make, env, who, restarts = client
+    mc.set_outlook_app(env, "1a2b3c4d-1111-2222-3333-444455556666")
+    plain = mc.save_box(env, "greg", {"kind": "outlook", "address": "a@hotmail.example", "client_id": "c",
+                                      "refresh_token": "r", "scope": "Mail.Read Mail.ReadWrite"})
+    sender = mc.save_box(env, "greg", {"kind": "outlook", "address": "b@hotmail.example", "client_id": "c",
+                                       "refresh_token": "r", "scope": "Mail.Read Mail.ReadWrite Mail.Send"})
+    starts = []
+
+    def start(client_id, send=False):
+        starts.append(send)
+        return {"device_code": "d", "user_code": "ABCD", "verification_uri": "https://example.org/device"}
+    monkeypatch.setattr(mc, "outlook_start", start)
+
+    async def flow(*a, **k):
+        return None
+    monkeypatch.setattr(mc, "_outlook_flow", flow)
+
+    def app():
+        a = web.Application()
+        a.router.add_post("/m/outlook", mc.handle_outlook)
+        a.router.add_get("/m", mc.handle_get)
+        return a
+    for body in (None, {"box": plain["id"]}, {"send": True}, {"box": plain["id"], "send": "yes"}):
+        assert call(app, "POST", "/m/outlook", body)[0] == 200
+    assert starts == [False, False, False, False]         # a new mailbox, a reconnect for drafts, no box, not a real yes
+    s, out = call(app, "POST", "/m/outlook", {"box": plain["id"], "send": True})
+    assert s == 200 and out["send"] is True and starts[-1] is True
+    call(app, "POST", "/m/outlook", {"box": sender["id"]})               # one that could already send keeps it
+    assert starts[-1] is True
+    boxes = {b["address"]: b for b in call(app, "GET", "/m")[1]["mailboxes"]}
+    assert boxes["a@hotmail.example"]["can_send"] is False and boxes["b@hotmail.example"]["can_send"] is True
+
+
+def test_the_outbox_acts_only_as_the_person_signed_in(client, monkeypatch):
+    make, env, who, restarts = client
+    seen = []
+
+    def service(rt, env_, person, body):
+        seen.append((person, body))
+        if body["op"] == "send" and not body.get("confirm_outside"):
+            return 409, {"error": "refused", "code": "confirm_outside", "message": "outside", "outside": ["x@y.example"]}
+        return 200, {"ok": True}
+    monkeypatch.setattr(mc, "_service_drafts", service)
+
+    def app():
+        a = web.Application()
+        a.router.add_get("/o", mc.handle_outbox)
+        a.router.add_get("/o/{key}", mc.handle_outbox_one)
+        a.router.add_put("/o/{key}", mc.handle_outbox_edit)
+        a.router.add_delete("/o/{key}", mc.handle_outbox_discard)
+        a.router.add_post("/o/{key}/send", mc.handle_outbox_send)
+        a.router.add_post("/o/{key}/undo", mc.handle_outbox_undo)
+        return a
+    assert call(app, "GET", "/o")[0] == 200
+    call(app, "GET", "/o/k1")
+    call(app, "PUT", "/o/k1", {"version": "v", "subject": "S", "text": "T", "person": "bere", "op": "send"})
+    s, out = call(app, "POST", "/o/k1/send", {"version": "v", "confirm_outside": "true", "person": "bere"})
+    assert s == 409 and out["code"] == "confirm_outside" and out["outside"] == ["x@y.example"]
+    call(app, "POST", "/o/k1/send", {"version": "v", "confirm_outside": True})
+    call(app, "POST", "/o/k1/undo")
+    call(app, "DELETE", "/o/k1")
+    assert {p for p, _ in seen} == {"greg"}                                 # whatever the page sends
+    assert [b["op"] for _, b in seen] == ["list", "view", "edit", "send", "send", "undo", "discard"]
+    assert seen[2][1] == {"op": "edit", "key": "k1", "version": "v", "subject": "S", "text": "T"}
+    assert seen[3][1]["confirm_outside"] is False and seen[4][1]["confirm_outside"] is True
+    who["username"] = "bere"
+    call(app, "GET", "/o/k1")
+    assert seen[-1][0] == "bere"
+
+
+def test_without_a_key_or_a_service_nothing_is_sent(tmp_path, monkeypatch):
+    from gateway import mail_host
+    monkeypatch.setattr(mail_host, "person_token", lambda env, person: "")
+    status, out = mc._service_drafts(object(), {}, "greg", {"op": "send", "key": "k"})
+    assert status == 503 and "message" in out
