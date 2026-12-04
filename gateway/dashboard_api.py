@@ -1914,7 +1914,7 @@ def local_model_view(runtime: Any) -> dict:
             swap = local_models.kind(http, base) == local_models.LLAMA_SWAP
             view.update(up=True, loaded=[m for m in listed if m["instances"]], downloaded=len(listed),
                         kind=local_models.LLAMA_SWAP if swap else local_models.LM_STUDIO,
-                        checks=model_server.checks(want, listed, vram),
+                        checks=model_server.checks(want, listed, vram, swap),
                         advice=[] if swap else model_server.advice(ours, vram))
             if swap:                          # GPU, tokens per second and cache from the PC (cached 15 s)
                 from gateway import model_server_metrics

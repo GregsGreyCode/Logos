@@ -148,3 +148,12 @@ def test_a_model_that_fits_says_so():
     listed = [ms.describe(lm_model(QWEN, instances=[LOADED]))]
     _, text = levels(ms.checks(ms.wanted(defs())[BASE], listed, vram=48))
     assert "fits in the GPU's 48 GB" in text and "mixture-of-experts" not in text
+
+
+def test_the_moe_hint_names_where_its_settings_are():
+    """4 Dec: on llama-swap the hint pointed at "LM Studio app settings below", which that page does not have."""
+    listed = [ms.describe(lm_model(QWEN, instances=[LOADED]))]
+    _, lms = levels(ms.checks(ms.wanted(defs())[BASE], listed, vram=16))
+    _, swap = levels(ms.checks(ms.wanted(defs())[BASE], listed, vram=16, swap=True))
+    assert "LM Studio app settings below" in lms
+    assert "LM Studio" not in swap and "config.yaml" in swap

@@ -82,7 +82,7 @@ def spell(name):
         server, _, tool = n[4:].partition("_")
         return (server.replace("-", " ") + (": " + tool.replace("_", " ").replace("-", " ") if tool else "")).strip()[:40]
     return " ".join(n.replace("-", "_").replace(".", "_").split("_")).strip()[:40]
-OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")
+OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")   # marks to find, not words shown: the last is in older outputs
 FINISH = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
 def at(s):
     try: return datetime.fromisoformat(str(s)).timestamp()

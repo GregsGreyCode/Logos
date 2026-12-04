@@ -136,8 +136,9 @@ def describe(m: dict) -> dict:
                 "eval_batch_size", "kv_cache_type", "n_cpu_moe")}} for i in (m.get("loaded_instances") or [])]}
 
 
-def checks(want: Mapping[str, dict], listed: List[dict], vram: float = 0.0) -> List[dict]:
-    """Plain warnings ("warn") and notes ("ok", "info") for what is loaded against what is wanted."""
+def checks(want: Mapping[str, dict], listed: List[dict], vram: float = 0.0, swap: bool = False) -> List[dict]:
+    """Plain warnings ("warn") and notes ("ok", "info") for what is loaded against what is wanted. ``swap``: the
+    server is llama-swap, whose settings are in its config.yaml (4 Dec: the hint named LM Studio there too)."""
     out: List[dict] = []
     by_key = {m["key"]: m for m in listed}
     loaded = [m for m in listed if m["instances"]]
@@ -181,7 +182,8 @@ def checks(want: Mapping[str, dict], listed: List[dict], vram: float = 0.0) -> L
             out.append({"level": "info", "text": (
                 f"The model file ({m['size_gb']} GB) is larger than the GPU's {vram:g} GB, so part of it runs "
                 "from RAM. " + ("Expected for this mixture-of-experts model: keep the experts on the CPU "
-                                "and everything else on the GPU (LM Studio app settings below)." if m["moe"]
+                                "and everything else on the GPU (" + ("in config.yaml on that PC" if swap else "LM Studio app settings below")
+                                + ")." if m["moe"]
                                 else "Replies will be slow; a smaller quantisation would fit."))})
     for m in loaded:
         if m["key"] not in want:
