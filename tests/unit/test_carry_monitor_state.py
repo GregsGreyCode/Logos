@@ -46,3 +46,45 @@ def test_save_then_restore_gives_new_jobs_the_old_state(tmp_path, monkeypatch, c
     assert (tmp_path / "cron" / "output" / "new1" / "monitor_last_output.txt").read_text() == "latest message 1"
     assert not (tmp_path / "cron" / ".monitor_carry.json").exists()
     mod.restore()                                   # nothing carried: nothing to do
+
+
+ROOM, PERSON = "!room:home.example", "@alex:home.example"
+
+
+def origins(tmp_path, monkeypatch, env, jobs):
+    (tmp_path / "cron").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".env").write_text(env)
+    store = {"jobs": jobs}
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps(store))
+    for key in ("MATRIX_HOME_ROOM", "MATRIX_ALLOWED_USERS"):
+        monkeypatch.delenv(key, raising=False)
+    load(tmp_path, monkeypatch, store).origin()
+    return {j["name"]: j.get("origin") for j in json.loads((tmp_path / "cron" / "jobs.json").read_text())["jobs"]}
+
+
+def test_jobs_that_speak_in_the_persons_chat_get_it_as_their_origin(tmp_path, monkeypatch, capsys):
+    """4 Dec: what a Logos job sent reached the chat, but hermes could not tell whose conversation it joined (no
+    origin), so the agent had no record of it. A direct chat's origin: the room, the one person, and "dm"."""
+    got = origins(tmp_path, monkeypatch, f"MATRIX_HOME_ROOM={ROOM}\nMATRIX_ALLOWED_USERS={PERSON}\n", [
+        {"id": "a", "name": "mail-calendar", "deliver": "matrix", "origin": None},
+        {"id": "b", "name": "brain-commit", "deliver": "local", "origin": None},
+        {"id": "c", "name": "daily-question", "deliver": "origin",
+         "origin": {"platform": "matrix", "chat_id": ROOM, "thread_id": None, "user_id": PERSON}},
+        {"id": "d", "name": "elsewhere", "deliver": "origin",
+         "origin": {"platform": "matrix", "chat_id": "!other:home.example", "user_id": PERSON}},
+        {"id": "e", "name": "in-a-thread", "deliver": "origin",
+         "origin": {"platform": "matrix", "chat_id": ROOM, "thread_id": "$t", "user_id": PERSON}}])
+    assert got["mail-calendar"] == {"platform": "matrix", "chat_id": ROOM, "chat_name": ROOM, "chat_type": "dm",
+                                    "thread_id": None, "user_id": PERSON, "scope_id": None}
+    assert got["brain-commit"] is None                                  # says nothing in the chat: left alone
+    assert got["daily-question"]["chat_type"] == "dm" and got["daily-question"]["user_id"] == PERSON   # made in the chat
+    assert "chat_type" not in got["elsewhere"] and "chat_type" not in got["in-a-thread"]              # not this chat
+    assert "daily-question, mail-calendar" in capsys.readouterr().out
+
+
+def test_a_room_with_several_people_or_no_home_room_is_left_alone(tmp_path, monkeypatch, capsys):
+    job = [{"id": "a", "name": "changes-daily", "deliver": "matrix", "origin": None}]
+    several = f"MATRIX_HOME_ROOM={ROOM}\nMATRIX_ALLOWED_USERS={PERSON},@sam:home.example\n"
+    assert origins(tmp_path, monkeypatch, several, job)["changes-daily"] is None
+    assert origins(tmp_path, monkeypatch, f"MATRIX_ALLOWED_USERS={PERSON}\n", job)["changes-daily"] is None
+    assert "left as they are" in capsys.readouterr().out

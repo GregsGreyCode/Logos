@@ -10,6 +10,20 @@ after each deploy, for nothing (and on 19 Nov one such run wandered for 50 minut
 A real change since the last run still differs from the carried state, so it is still noticed.
 Runs as the hermes user with hermes' own Python (it uses hermes' update_job, never edits
 jobs.json by hand). Never fails `up`: on any error the new job just starts fresh.
+
+    carry_monitor_state.py origin    after they are created: jobs that speak in the person's own
+                                     chat are given that chat as their origin
+
+Why the origin (4 Dec): a job Logos creates is delivered to "matrix" (the home room) and has no
+origin, so hermes did not know whose conversation the message joined. It tried to find the room's
+session without a user, found sessions of two users there (the person's, and the "system" ones
+hermes opens for each scheduled message's thread) and gave up: the message reached the chat, but
+the agent had no record of having sent it, and a reply to it found an agent that did not know what
+it was about. With the chat as the job's origin (the room, the one person in it, and that it is a
+direct chat) hermes writes each delivered message into that chat's own conversation. Only for an
+agent with exactly one person (a household room has several: left as it is). A job the agent made
+itself in that chat has an origin already, but without "direct chat", which sent its copy to an
+old, unused conversation: that is filled in too.
 """
 import json
 import os
@@ -67,8 +81,48 @@ def restore():
     print(f"restored monitor state: {', '.join(sorted(done)) or 'none'}")
 
 
+def settings():
+    """The agent's own settings file (KEY=value lines), under what the process was given."""
+    found = {}
+    try:
+        with open(os.path.join(HOME, ".env"), encoding="utf-8") as f:
+            for line in f:
+                key, eq, value = line.strip().partition("=")
+                if eq and key and not key.startswith("#"):
+                    found[key] = value.strip().strip("\"'")
+    except OSError:
+        pass
+    return {**found, **{k: v for k, v in os.environ.items() if k.startswith("MATRIX_")}}
+
+
+def origin():
+    env = settings()
+    room = (env.get("MATRIX_HOME_ROOM") or "").strip()
+    people = [u.strip() for u in (env.get("MATRIX_ALLOWED_USERS") or "").split(",") if u.strip()]
+    if not room or len(people) != 1:
+        print("job origins: left as they are (no home room, or not exactly one person)")
+        return
+    sys.path.insert(0, "/opt/hermes")
+    from cron.jobs import update_job
+    theirs = {"platform": "matrix", "chat_id": room, "chat_name": room, "chat_type": "dm", "thread_id": None,
+              "user_id": people[0], "scope_id": None}
+    done = []
+    for job in jobs():
+        had = job.get("origin")
+        if isinstance(had, dict) and had.get("platform") and had.get("chat_id"):
+            # Made in a chat: only say that it is a direct chat, when it is this one and does not say
+            if (str(had.get("platform")).lower() == "matrix" and str(had.get("chat_id")) == room
+                    and not had.get("thread_id") and not had.get("chat_type")):
+                update_job(job["id"], {"origin": {**had, "chat_type": "dm"}})
+                done.append(job.get("name") or job["id"])
+        elif job.get("deliver") == "matrix":
+            update_job(job["id"], {"origin": dict(theirs)})
+            done.append(job.get("name") or job["id"])
+    print(f"job origins set: {', '.join(sorted(done)) or 'none'}")
+
+
 if __name__ == "__main__":
     try:
-        {"save": save, "restore": restore}[sys.argv[1]]()
+        {"save": save, "restore": restore, "origin": origin}[sys.argv[1]]()
     except Exception as e:          # never fail `up`; the job then simply starts fresh
-        print(f"monitor state not carried: {type(e).__name__}: {e}")
+        print(f"{'job origins not set' if sys.argv[1:2] == ['origin'] else 'monitor state not carried'}: {type(e).__name__}: {e}")

@@ -82,7 +82,7 @@ ALL_LOCAL = "all.local.yaml"            # untracked overrides for every agent
 # Sessions opened with `openshell sandbox exec` do not inherit the image ENV, so hermes CLI calls
 # must be told where the agent's home is.
 HERMES = "export HERMES_HOME=/opt/data; hermes"
-# hermes' own Python, for the one helper that uses its job store (carry_monitor_state.py).
+# hermes' own Python, for the one helper that uses its job store (carry_monitor_state.py: save, restore, origin).
 HERMES_PY = "export HERMES_HOME=/opt/data; /opt/hermes/.venv/bin/python /opt/data/scripts/carry_monitor_state.py"
 # _config_version marks the file as current for the pinned hermes (v0.23.1 = 53); without it
 # hermes treats the file as pre-v12 and skips its config migrations. Bump with the image.
@@ -1397,6 +1397,9 @@ class AgentRuntime:
                            f'--timezone {tz} --deliver local "*/15 * * * *"')
         self.install_changes(name, agent, tz)
         self.sbx(name, f"{HERMES_PY} restore")
+        # A job that speaks in the person's own chat gets that chat as its origin, so hermes writes what it sent into
+        # that conversation and the agent knows what a reply is about (4 Dec; carry_monitor_state.py says why).
+        self.sbx(name, f"{HERMES_PY} origin")
         have = self.job_ids(name)
         print("jobs: " + ", ".join(sorted(have)) if have else "warning: no cron jobs registered")
 

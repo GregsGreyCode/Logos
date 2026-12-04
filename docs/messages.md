@@ -77,4 +77,9 @@ hermes' own "Cronjob Response: ... (job_id: ...)" wrapper is switched off for ev
 (`cron.wrap_response: false` in `gateway/agent_runtime.py`), so scheduled messages arrive exactly as
 written. `cron.mirror_delivery: true` also writes each delivered message into the chat's session,
 so the agent can see what its own jobs sent when the person replies (without it, a daily question
-arrives in the chat but the agent has no record of having asked it).
+arrives in the chat but the agent has no record of having asked it). hermes needs to know whose
+conversation that is: a job Logos creates is delivered to `matrix` (the home room) and has no origin,
+and the copy was dropped ("Mirror: no session found", 4 Dec). So after the jobs are created,
+`carry_monitor_state.py origin` gives every job that speaks in a person's own chat that chat as its
+origin (the room, the one person, a direct chat). An agent with several people in its home room (the
+household agent) is left as it is.

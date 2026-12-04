@@ -1152,6 +1152,8 @@ network_policies:
         restore = next(i for i, c in enumerate(cmds) if "carry_monitor_state.py restore" in c)
         created = [i for i, c in enumerate(cmds) if "cron create" in c]
         assert save < min(created) and restore > max(created)
+        origin = next(i for i, c in enumerate(cmds) if "carry_monitor_state.py origin" in c)
+        assert origin > restore                    # jobs that speak in the person's chat get it as their origin
         assert "/opt/hermes/.venv/bin/python" in cmds[save]
 
     def test_outage_jobs(self, repo):
