@@ -67,6 +67,15 @@ tap it and the item is ticked off in Home Assistant (through the house service, 
 household agent keeps (refreshed every 15 minutes) shows instead, to read only. `GET /api/v2/home/lists`,
 `POST /api/v2/home/lists/tick {list, item, done?}`.
 
+**Which lists, in which order (4 Dec).** Each person chooses on the **Lists** screen: the pin on a list's card keeps
+it on that person's Home ("On Home") or takes it off ("Not on Home"), and the order of the cards there is the order
+here (swipe order on a phone, reading order on a desktop). Someone who never chose has every household list and none
+of their own. A list only one person sees can be pinned too: it shows on that person's Home alone, read through
+their own agent's access to the lists (never the household agent's copy), and only when that agent may work the
+lists (Settings › Permissions). With nothing pinned the widget says "Choose lists for Home on the Lists screen".
+Kept with the login as `lists_home` ({"<personal|shared>/<name>": true|false}) and `lists_order`; the older
+`home_list_first` is accepted but no longer read.
+
 ## Lights: colour (4 Dec)
 
 A room whose lights can take a colour or a warm-to-cool white has a small round button at the right end of its pill,

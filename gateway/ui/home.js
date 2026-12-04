@@ -102,16 +102,17 @@ export async function homeView(root, rest, state) {
 
   let data = null;
 
-  // The household's shared lists (21 Nov), from the copy the household agent keeps in its brain
-  // (lists.md, refreshed every 15 minutes): each list, how many things are on it, and the first few.
+  // The lists you keep on Home (4 Dec; before: every shared list): chosen on the Lists screen with the pin on
+  // each list, a personal list of yours too (on your Home only), in the order of that screen ("lists_order"). Nobody
+  // chose: every shared list, as before. Each list, how many things are on it, and the first few.
   // A list on Home opens the Lists page on that list, on a phone and a desktop alike (Greg, 4 Dec: before, the phone went
   // to the Home Assistant app and the desktop to the copy in the Brain).
   const listHref = (l) => `#/lists/${encodeURIComponent(l.name)}`;
   const listsNote = h('p', { class: 'when home-lists-note', role: 'status' });
   const listsBox = h('div', { class: 'home-lists-row' }, loading('tiles', 2));
   // A phone, Full, more than one list (4 Dec: three lists one under another took most of Home): one list at a time,
-  // a swipe left or right for the next, a dot for each. It opens on the list chosen on the Lists screen
-  // ("home_list_first", each person's own), else the first; while Home is open it stays on the one you swiped to.
+  // a swipe left or right for the next, a dot for each, in the order of your Lists screen. It opens on the first;
+  // while Home is open it stays on the one you swiped to.
   const listsDots = h('div', { class: 'home-lists-dots', hidden: '' });
   let listAt = null, listCards = [], listSettle = 0;
   const listPaged = () => listsBox.classList.contains('pager');
@@ -140,7 +141,20 @@ export async function homeView(root, rest, state) {
     if (!alive) return;
     if (!d || d.error || !Array.isArray(d.lists)) { showListsCopy(); return; }
     listsLive = true;
-    drawListsData(d.lists.map((l) => ({ name: l.name, id: l.id, items: (l.items || []).map((i) => ({ text: i.text, due: i.due || '' })) })));
+    listsOffered = typeof d.offered === 'number' ? d.offered : d.lists.length;
+    drawListsData(d.lists.map((l) => ({ name: l.name, id: l.id, kind: l.kind === 'personal' ? 'personal' : 'shared',
+      items: (l.items || []).map((i) => ({ text: i.text, due: i.due || '' })) })));
+  }
+  // Yours to choose (the Lists screen): which lists, and in what order. The server answers that way already; done here
+  // too, from the options kept with your login, so a change made on the Lists screen shows at once from the kept copy.
+  let listsOffered = 0;
+  const listKey = (l) => `${l.kind === 'personal' ? 'personal' : 'shared'}/${l.name}`;
+  function listsChosen(lists) {
+    const chosen = getPref('lists_home', {}), order = getPref('lists_order', []);
+    const said = (l) => (chosen && typeof chosen === 'object' ? chosen[listKey(l)] : undefined);
+    const at = new Map((Array.isArray(order) ? order : []).map((k, i) => [k, i]));
+    return lists.filter((l) => (typeof said(l) === 'boolean' ? said(l) : l.kind !== 'personal'))
+      .map((l, i) => ({ l, i })).sort((a, b) => (at.get(listKey(a.l)) ?? 1e6 + a.i) - (at.get(listKey(b.l)) ?? 1e6 + b.i)).map((x) => x.l);
   }
   let listsData = null, listsLive = false;     // what is drawn, so changing the size or ticking redraws without asking again
   // Every widget comes Compact or Full (23 Nov for Lists; 24 Nov: every widget), chosen in Edit, each person's own.
@@ -162,7 +176,7 @@ export async function homeView(root, rest, state) {
     const lists = [];
     for (const line of String(page.text).split('\n')) {
       const head = line.match(/^##\s+(.+)/);
-      if (head) { lists.push({ name: head[1].trim(), items: [], id: '' }); continue; }
+      if (head) { lists.push({ name: head[1].trim(), items: [], id: '', kind: 'shared' }); continue; }
       const id = line.match(/^<!--\s*(todo\.[\w-]+)\s*-->/);
       if (id && lists.length) { lists[lists.length - 1].id = id[1]; continue; }
       const item = line.match(/^- \[ \]\s+(.+)/);
@@ -171,16 +185,21 @@ export async function homeView(root, rest, state) {
         lists[lists.length - 1].items.push({ text: item[1].replace(/\s*\(due [^)]*\)\s*$/, '').trim(), due: due ? due[1].trim() : '' });
       }
     }
+    listsOffered = lists.length;
     drawListsData(lists);
   }
   // Ticking off: the item is struck through at once, then Home Assistant is asked; if it says no, it comes back with
   // the reason. When it worked the item leaves the list, with Undo for a few seconds (the house service puts a ticked
   // item back when it is added again).
   let undoTimer = null;
+  // A shared list as before; a personal one of yours through the Lists screen's own way (your own agent's key).
+  const tickCall = (l, i, done) => (l.kind === 'personal'
+    ? api(`/api/v2/lists/${done ? 'tick' : 'untick'}`, { method: 'POST', body: { list: l.name, kind: 'personal', item: i.text } })
+    : api('/api/v2/home/lists/tick', { method: 'POST', body: { list: l.name, item: i.text, done } })).catch(() => null);
   async function tickOff(l, i, row, box) {
     row.classList.add('ticking'); box.setAttribute('aria-checked', 'true'); box.disabled = true;
     listsNote.replaceChildren();
-    const r = await api('/api/v2/home/lists/tick', { method: 'POST', body: { list: l.name, item: i.text, done: true } }).catch(() => null);
+    const r = await tickCall(l, i, true);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok || d.error) {
       row.classList.remove('ticking'); box.setAttribute('aria-checked', 'false'); box.disabled = false;
@@ -192,7 +211,7 @@ export async function homeView(root, rest, state) {
     clearTimeout(undoTimer);
     listsNote.replaceChildren(`Ticked off “${i.text}” · `, h('button', { type: 'button', class: 'linkish', onclick: async () => {
       listsNote.textContent = 'Putting it back…';
-      const u = await api('/api/v2/home/lists/tick', { method: 'POST', body: { list: l.name, item: i.text, done: false } }).catch(() => null);
+      const u = await tickCall(l, i, false);
       forget(LIVE);
       listsNote.textContent = u && u.ok ? '' : 'Could not put it back just now.';
       showLists();
@@ -202,8 +221,9 @@ export async function homeView(root, rest, state) {
   function drawListsData(lists) {
     if (!alive) return;
     listsData = lists;
-    const shown = lists.filter((l) => l.items.length);
-    listsSec.hidden = !lists.length;
+    const mine = listsChosen(lists);
+    const shown = mine.filter((l) => l.items.length);
+    listsSec.hidden = !lists.length && !listsOffered;
     const phone = window.matchMedia('(max-width: 599px)').matches;
     const full = sizeOf('lists') === 'full';
     listsBox.classList.toggle('full', full);
@@ -230,12 +250,13 @@ export async function homeView(root, rest, state) {
     listsDots.hidden = !paged;
     if (!paged) {
       listCards = []; listsBox.style.height = ''; listsDots.replaceChildren();
-      listsBox.replaceChildren(...(shown.length ? shown.map(full ? fullCard : tile) : [none('Every list is empty.')]));
+      // None chosen for Home (each taken off with its pin): say where to choose, not that there are none.
+      const choose = h('p', { class: 'when home-lists-choose' }, h('a', { href: '#/lists' }, 'Choose lists for Home on the Lists screen'), '.');
+      listsBox.replaceChildren(...(shown.length ? shown.map(full ? fullCard : tile) : [mine.length ? none('Every list is empty.') : choose]));
       return;
     }
-    const first = getPref('home_list_first', '');
-    let at = shown.findIndex((l) => l.name === (listAt === null ? first : listAt));
-    if (at < 0) at = Math.max(0, shown.findIndex((l) => l.name === first));
+    // It opens on the first list of your order; while Home is open, on the one you swiped to.
+    const at = Math.max(0, listAt === null ? 0 : shown.findIndex((l) => l.name === listAt));
     listCards = shown.map(fullCard);
     const go = (i, smooth) => listsBox.scrollTo({ left: listCards[i].offsetLeft - listsBox.offsetLeft, behavior: smooth ? 'smooth' : 'instant' });
     listsDots.replaceChildren(...shown.map((l, i) => h('button', { type: 'button', 'aria-label': `Show ${l.name}`, title: l.name, onclick: () => go(i, true) })));
