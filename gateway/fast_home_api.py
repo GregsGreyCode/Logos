@@ -439,13 +439,27 @@ class FastHome:
 
     def _switch(self, agent: str, ids: List[str], on: bool, brightness: Optional[int] = None,
                 extra: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-        args: Dict[str, Any] = {"targets": list(ids), "on": on, "quick": True}
-        if on and brightness is not None:
-            args["brightness"] = int(brightness)
-        for k, v in (extra or {}).items():
-            if on and k in ("kelvin", "color", "rgb") and v not in (None, ""):
-                args[k] = list(v) if k == "rgb" else v
-        return self.call(agent, "set_lights", args)
+        # The ticked switches and plugs (4 Dec) go through their own tool, on and off only; the lights as ever.
+        plugs = [i for i in ids if str(i).startswith("switch.")]
+        lamps = [i for i in ids if not str(i).startswith("switch.")]
+        out: Dict[str, Any] = {"done": "on" if on else "off", "ids": [], "before": []}
+        if lamps:
+            args: Dict[str, Any] = {"targets": lamps, "on": on, "quick": True}
+            if on and brightness is not None:
+                args["brightness"] = int(brightness)
+            for k, v in (extra or {}).items():
+                if on and k in ("kelvin", "color", "rgb") and v not in (None, ""):
+                    args[k] = list(v) if k == "rgb" else v
+            got = self.call(agent, "set_lights", args)
+            if not plugs:
+                return got
+            out["ids"] += list(got.get("ids") or [])
+            out["before"] += list(got.get("before") or [])
+        if plugs:
+            got = self.call(agent, "set_switches", {"targets": plugs, "on": on, "quick": True})
+            out["ids"] += list(got.get("ids") or [])
+            out["before"] += list(got.get("before") or [])
+        return out
 
     def _run(self, agent: str, m: fh.Match, cat: fh.Catalogue, t0: float) -> Tuple[Dict[str, Any], float, Optional[int]]:
         """Switch what a match says. Returns (the house service's answer, seconds to the call, level)."""
@@ -563,8 +577,7 @@ class FastHome:
                 m = fh.match(text, cat)
                 if m is not None and lib.blocked(m.key):
                     m = None
-            if (m is None or m.confidence < fh.CONFIDENT or not m.targets
-                    or any(not l.startswith("light.") for t in m.targets for l in t.lights)):
+            if m is None or m.confidence < fh.CONFIDENT or not m.targets or not fh.quick_ok(m):
                 sm = fh.match_scene(text, cat) if hit is None else None
                 if sm is not None and not lib.blocked(sm.key):
                     return self._scene_matched(agent, hid, context, who, text, sm, lang, t0, lib, cat)
@@ -752,12 +765,11 @@ class FastHome:
         except HouseRefused:
             cat = None
         targets, conf = fh.targets_of(fh.normalise(instead), cat) if cat is not None else ([], 0.0)
-        if cat is None or not targets or conf < fh.CONFIDENT or any(
-                not l.startswith("light.") for t in targets for l in t.lights):
-            return Result(False, back, "undo_handover",
-                          handover=HANDOVER.format(asked=last.phrase, did=last.does))
         m = fh.Match(last.action, targets, conf, brightness=last.brightness, source="corrected", key=last.key)
         m.extra = dict(last.extra)
+        if cat is None or not targets or conf < fh.CONFIDENT or not fh.quick_ok(m):
+            return Result(False, back, "undo_handover",
+                          handover=HANDOVER.format(asked=last.phrase, did=last.does))
         try:
             out = self._switch(last.agent, m.entities, m.action != "off", last.brightness, m.extra)
         except HouseRefused:

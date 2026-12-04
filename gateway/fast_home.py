@@ -19,9 +19,10 @@ Pure and deterministic: standard library only, no model, no network. The parts:
 - :func:`undo_kind`: "undo", "no", "put it back", "no, the lounge", "I meant the bedroom".
 - :func:`sentence`: the short fixed answer ("Done: kitchen lights off."). Never an offer of more help.
 
-Lights (and, once the house service has them, switches and fans) on and off, and scenes (:func:`match_scene`);
-quick commands may also be remembered list commands (gateway/fast_home_api.py). Never locks, alarms, covers,
-garage doors or heating, which always go to the agent.
+Lights, and (4 Dec) the switches and plugs the household's admin ticked in Settings, which the house service
+gives in ``fast_index`` as ``switches``: those on and off only, by their own name, never as part of a room or of
+"everything". Scenes too (:func:`match_scene`); quick commands may also be remembered list commands
+(gateway/fast_home_api.py). Never locks, alarms, covers, garage doors or heating, which always go to the agent.
 """
 from __future__ import annotations
 
@@ -230,6 +231,11 @@ class Catalogue:
             eid = str(l.get("id") or "")
             if eid.split(".", 1)[0] in SAFE_DOMAINS:
                 lights[eid] = dict(l)
+        # The ticked switches and plugs (4 Dec): single things with a name, in no room's lights.
+        for sw in index.get("switches") or []:
+            eid = str(sw.get("id") or "") if isinstance(sw, Mapping) else ""
+            if eid.startswith("switch."):
+                lights[eid] = dict(sw)
         targets: List[Target] = []
         for r in index.get("rooms") or []:
             members = [m for m in r.get("lights") or [] if m in lights]
@@ -460,6 +466,16 @@ def match(text: Any, cat: Catalogue) -> Optional[Match]:
             found.action, found.step = "brightness", STEP if m.group("d") in ("brighter", "lighter", "up") else -STEP
         return found
     return None
+
+
+def quick_ok(m: Match) -> bool:
+    """Whether a match is something a quick command does: lights (anything a light takes), and the ticked switches
+    and plugs on, off, toggled or asked about. A brightness or a colour for a switch is not, nor any other device."""
+    ids = [l for t in m.targets for l in t.lights]
+    if not ids or all(i.startswith("light.") for i in ids):
+        return bool(ids)
+    return (all(i.startswith(("light.", "switch.")) for i in ids)
+            and m.action in ("on", "off", "toggle", "query") and not m.extra)
 
 
 def step_to(match_: Match, cat: Catalogue) -> int:
