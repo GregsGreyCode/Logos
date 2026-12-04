@@ -233,6 +233,9 @@ dashboard settings (docs/agent-settings.md) and restarts the agent, about a minu
 `peek`). Only then the model reads them (`mail_for_calendar`, at most 8 at a time), proposes a draft per real date,
 marks them done (`mail_calendar_done`) and tells the person in a few lines, or stays silent. Only mail that arrives
 after it is switched on is ever read for this. A failed run is retried every half hour until the mail is marked done.
+Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Suggestions from email",
+4 Dec) without a restart: the job still checks, the mail service tells it nothing waits, and email that comes
+meanwhile is never looked at later. The lower of that cell and the Settings › Email switch wins.
 
 ## The Calendar screen in the dashboard
 

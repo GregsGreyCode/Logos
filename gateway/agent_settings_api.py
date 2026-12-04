@@ -118,7 +118,20 @@ def mail_calendar_view(runtime: Any, name: str) -> Optional[dict]:
         return None
     return {"agent": name, "person": person, "value": ar.mail_calendar(agent),
             "default": bool((plain.get("mail") or {}).get("calendar")),
-            "locked": locked(runtime, name).get("mail_calendar"), "pending": S.pending(runtime.env, name)}
+            "locked": locked(runtime, name).get("mail_calendar"), "pending": S.pending(runtime.env, name),
+            "lowered": mail_calendar_lowered(runtime.env, name)}
+
+
+def mail_calendar_lowered(env: Mapping[str, str], name: str) -> bool:
+    """Whoever manages Logos turned this agent's dates from email off in Settings › Permissions ("Suggestions from
+    email", or its reading altogether): the lower of the two wins, so this switch then does nothing until it is turned
+    back on there. The page says so beside the switch."""
+    try:
+        from gateway import permission_table
+        cells = permission_table.overrides(env).get(name) or {}
+    except Exception:
+        return False
+    return cells.get("calendar.from_email") == "none" or cells.get("email.read") == "none"
 
 
 def listing(runtime: Any, definition: Mapping[str, Any]) -> Optional[dict]:

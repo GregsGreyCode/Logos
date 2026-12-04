@@ -141,7 +141,11 @@ Send in their own mail app.
   person's agent where a switch is on (Checked by the mail service; the switch is the Setting part;
   the telling is Told); Suggest (in chat only) when off; the household agent: Locked. The household
   admin can lower it (No access / Suggest / Act and tell); the mail service is restarted with it.
-  Send and Delete or move stay Locked.
+  Send and Delete or move stay Locked. Since 4 Dec the admin can also turn an agent's reading off there
+  (Email, "Read": every email tool is refused, and its drafts and dates from email go with it) or only its
+  dates from email (Calendar, "Suggestions from email": `mail_for_calendar` gives it no email, and what
+  came meanwhile is never looked at later). Both are the mail service's own refusals, from `read` and
+  `calendar` in the agent's entry of its config; docs/permissions.md, "Email".
 
 **E3 step 2 (not built):** sending only after the person taps **Send** on the dashboard, with Undo
 for a few seconds, enforced by the service (the agent still cannot send by itself).

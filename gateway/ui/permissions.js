@@ -76,6 +76,16 @@ function levelWords(d, ab, id) {
       tell: 'Saves drafts in its person’s Drafts where they allow it, then says so. Never sends.' };
     return E[id] || '';
   }
+  if (ab.id === 'email.read') {
+    const R = { none: 'It cannot read, search or draft email, and takes no dates from it. Its person’s own mail and Settings › Email are untouched.',
+      read: 'Reads its person’s own mailboxes: new mail, conversations, search. Never anyone else’s.' };
+    return R[id] || '';
+  }
+  if (ab.id === 'calendar.from_email') {
+    const F = { none: 'No dates are taken from email. Its job still runs but is given no email, and what comes meanwhile is never looked at later.',
+      suggest: 'Dates in its person’s new email become draft events that wait for Add or Discard on the Calendar.' };
+    return F[id] || '';
+  }
   if (ab.id.startsWith('lights.')) {
     const L = ab.id === 'lights.lights'
       ? { none: 'It cannot see or switch the lights. No scenes or quick commands either.',
@@ -337,10 +347,10 @@ const scaleMore = (d) => [
   'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
-  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars, its lights and scenes, its lists, what it does at the speaker and its email drafts here: the calendar, house or mail service, or Logos itself at the speaker, then enforces it. Lowering an agent’s lights or lists never takes them from its person, who still has them on Home and the Lists screen. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
+  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars, its lights and scenes, its lists, what it does at the speaker and its email (reading it, drafts, dates from it) here: the calendar, house or mail service, or Logos itself at the speaker, then enforces it. Lowering an agent’s lights or lists never takes them from its person, who still has them on Home and the Lists screen. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions, lights and scenes, lists, the speaker, and email drafts; the other areas are read only for now.'
-  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions, lights and scenes, lists, the speaker, and email drafts.');
+const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions, lights and scenes, lists, the speaker, and email; the other areas are read only for now.'
+  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions, lights and scenes, lists, the speaker, and email.');
 
 export function permissionsPage(body) {
   let alive = true;

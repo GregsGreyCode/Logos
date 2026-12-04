@@ -43,7 +43,7 @@ await reset();
 {
   const { ctx, page, errs } = await open(false);
   await goto(page);
-  ok(/You can lower the calendar permissions, lights and scenes, lists, the speaker, and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(/You can lower the calendar permissions, lights and scenes, lists, the speaker, and email;/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
   ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="web"] .perm-can-tag').count() === 0,
     'desktop: the Calendar header says "can change", the others do not');
   await openArea(page, 'calendar');
@@ -202,6 +202,58 @@ await reset();
     'desktop: Speaks to guests cannot be changed, and says why');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
+  // Email, the rest (4 Dec): reading on or off (its drafts and its dates from email go with it, one Undo), and the
+  // Calendar's "Suggestions from email" on its own, held by the mail service with no restart of the agent.
+  await openArea(page, 'email');
+  await openArea(page, 'calendar');
+  ok(await cell('greg', 'email.read').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('greg', 'calendar.from_email').evaluate((e) => e.classList.contains('perm-can'))
+    && !(await cell('household', 'email.read').evaluate((e) => e.classList.contains('perm-can')))
+    && !(await cell('bere', 'email.read').evaluate((e) => e.classList.contains('perm-can')))
+    && !(await cell('greg', 'email.send').evaluate((e) => e.classList.contains('perm-can'))),
+    'desktop: Read and Suggestions from email are marked for the agent with email; not the household agent, one without email, or Send');
+  await cell('greg', 'email.read').click();
+  await page.waitForTimeout(250);
+  await page.locator('.st-panel .perm-change').click();
+  await page.waitForTimeout(300);
+  const mailLevels = await page.locator('.perm-edit-sheet .st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  ok(JSON.stringify(mailLevels) === JSON.stringify(['none', 'read']), `desktop: reading email is on or off (${mailLevels})`);
+  ok(/mail service/.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()), 'desktop: it says the mail service applies it');
+  ok(/Settings › Email are untouched/.test(await page.locator('.perm-edit-sheet .st-option[data-level="none"]').innerText()), 'desktop: off says the person keeps their own mail');
+  await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-email.png` });
+  await page.locator('.perm-edit-sheet .fs-save').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'email.read').innerText()).startsWith('No access') && (await cell('greg', 'email.draft').innerText()).startsWith('No access')
+    && (await cell('greg', 'calendar.from_email').innerText()).startsWith('No access') && (await cell('greg', 'calendar.own_write').innerText()).startsWith('Act and tell'),
+    'desktop: reading off takes its drafts and its dates from email with it, and leaves its calendar');
+  ok(/2 more|and 2/.test(await toast.innerText()), `desktop: the toast says two more went with it (${(await toast.innerText()).replace(/\n/g, ' ')})`);
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-email-saved.png` });
+  await toast.locator('.perm-undo').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'email.read').innerText()).startsWith('Read') && (await cell('greg', 'email.draft').innerText()).startsWith('Suggest')
+    && (await cell('greg', 'calendar.from_email').innerText()).startsWith('Suggest'), 'desktop: one Undo puts all three back');
+  await cell('greg', 'calendar.from_email').click();
+  await page.waitForTimeout(250);
+  await page.locator('.st-panel .perm-change').click();
+  await page.waitForTimeout(300);
+  const fromLevels = await page.locator('.perm-edit-sheet .st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  ok(JSON.stringify(fromLevels) === JSON.stringify(['none', 'suggest']), `desktop: Suggestions from email is on or off (${fromLevels})`);
+  ok(/agent is not restarted/.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()), 'desktop: it says the agent is not restarted and its job keeps running');
+  await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
+  await page.locator('.perm-edit-sheet .fs-save').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'calendar.from_email').innerText()).startsWith('No access') && (await cell('greg', 'email.read').innerText()).startsWith('Read')
+    && (await cell('greg', 'email.draft').innerText()).startsWith('Suggest') && !/more/.test(await toast.innerText()),
+    'desktop: the dates from email off leaves reading and drafts alone');
+  await cell('greg', 'calendar.from_email').click();
+  await page.waitForTimeout(250);
+  ok(/still runs/.test(await page.locator('.st-panel').innerText()), 'desktop: its details say the job still runs but is given no email');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await toast.locator('.perm-undo').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'calendar.from_email').innerText()).startsWith('Suggest'), 'desktop: Undo puts the dates from email back');
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
@@ -326,6 +378,29 @@ await reset();
   await page.locator('.perm-toast .perm-undo').tap();
   await page.waitForTimeout(600);
   ok((await page.locator('.perm-value[data-ability="speaker.say"]').innerText()).includes('Act and tell'), 'phone: Undo puts speaking up back');
+  // Email on a phone: reading off takes the drafts with it, and back.
+  await openArea(page, 'email');
+  const mailRead = page.locator('.perm-value[data-ability="email.read"]');
+  await mailRead.scrollIntoViewIfNeeded();
+  ok(await mailRead.evaluate((e) => e.classList.contains('perm-can')), 'phone: Email, Read is marked as changeable');
+  await mailRead.tap();
+  await page.waitForTimeout(400);
+  const mlLevels = await sheet.locator('.st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  const ml = await sheet.locator('.fs-save').boundingBox();
+  ok(JSON.stringify(mlLevels) === JSON.stringify(['none', 'read']) && ml && ml.y >= 0 && ml.y + ml.height <= 915, `phone: reading email is on or off, Save in view (${mlLevels})`);
+  ok(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'phone: nothing sideways in the email sheet');
+  await sheet.locator('.st-option[data-level="none"]').tap();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${OUT}/permissions-edit-email-phone.png` });
+  await sheet.locator('.fs-save').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="email.read"]').innerText()).includes('No access')
+    && (await page.locator('.perm-value[data-ability="email.draft"]').innerText()).includes('No access')
+    && (await page.locator('.perm-value[data-ability="calendar.from_email"]').innerText()).includes('No access'), 'phone: reading off takes drafts and dates from email with it');
+  await page.locator('.perm-toast .perm-undo').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="email.read"]').innerText()).includes('Read')
+    && (await page.locator('.perm-value[data-ability="calendar.from_email"]').innerText()).includes('Suggest'), 'phone: Undo puts them back');
   ok(errs.length === 0, `phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

@@ -1,8 +1,9 @@
 """Settings › Permissions: what each agent may read and do, ability by ability, worked out from the rules in force
 (stage 1, 3 Dec). Stage 2 (4 Dec): the household admin may lower cells, area by area, calendars first; the household's
 permissions table (gateway/permission_table.py) keeps what they chose, and the service enforces it (for calendars:
-gateway/calendar_host.apply_levels, in what the calendar service is given; for "Save drafts in the mailbox", the mail
-service: gateway/mail_host.service_config). Every other area stays read only.
+gateway/calendar_host.apply_levels, in what the calendar service is given; for Email (reading, "Save drafts in the
+mailbox") and the Calendar's "Suggestions from email", the mail service: gateway/mail_host.service_config; the lights,
+scenes and lists, the house service; the speaker, Logos itself). Every other area stays read only.
 
 The grid is computed from the same functions and settings the services use (``uses_mail``, ``calendars_for``,
 ``house_service`` domains, ``web_host``, ...), with each agent's definition loaded exactly as ``logos-agent up`` loads it
@@ -114,11 +115,14 @@ class Facts:
         self._mail: Dict[str, List[dict]] = {}
 
     def levels_of(self, name: str) -> Dict[str, str]:
-        """One agent's overrides, as the calendar service gets them: a calendar not read is not changed either."""
+        """One agent's overrides, as the services get them: a calendar not read is not changed either, and email not
+        read is neither drafted from nor looked at for dates (gateway/mail_host.service_config)."""
         lv = dict(self.levels.get(name) or {})
         for group in ("own", "household", "other"):
             if lv.get(f"calendar.{group}_read") == "none":
                 lv[f"calendar.{group}_write"] = "none"
+        if lv.get("email.read") == "none":
+            lv["email.draft"] = lv["calendar.from_email"] = "none"
         return lv
 
     def mailboxes(self, person: str) -> List[dict]:
@@ -257,6 +261,13 @@ def _email_read(g: Agent, f: Facts) -> dict:
     if not mail_host.uses_mail(g.a):
         return cell("none", "Cannot read any email.", MAIL_SERVICE, src,
                     parts=[setting_off(g, "No email: its definition does not switch mail on.", "mail.enabled", "mail.person")])
+    if f.levels_of(g.name).get("email.read") == "none":
+        return cell("none", "Cannot read any email: every email tool is refused, so it drafts nothing and takes no dates "
+                    "from email either. Its person's own Settings › Email is untouched. Turned off in Settings › "
+                    "Permissions.", MAIL_SERVICE + " (the permissions table: `read: none`)", src + "; " + TABLE,
+                    note="turned off here",
+                    parts=[part("The mail service refuses every one of its email tools.", "checked",
+                                MAIL_SERVICE + " (`Service.guard`, the permissions table)")])
     n = len(f.mailboxes(mail_host.person_of(g.a)))
     note = f"{n} mailboxes" if n > 1 else "" if n else "no mailbox connected yet"
     return cell("read", "Reads its person's own mailboxes: new mail, threads, search. Never anyone else's.",
@@ -284,6 +295,11 @@ def _email_draft(g: Agent, f: Facts) -> dict:
     on, waiting = states.count("on"), states.count("reconnect")
     lowered = f.levels_of(g.name).get("email.draft")
     src = g.src("mail.enabled") + "; " + DRAFT_SWITCH + (f"; {TABLE}" if lowered else "")
+    if f.levels_of(g.name).get("email.read") == "none":
+        return cell("none", "Does not draft replies: it may not read email (Settings › Permissions).",
+                    MAIL_SERVICE + " (the permissions table: `read: none`)", src, note="it reads no email",
+                    parts=[part("The mail service refuses every one of its email tools, drafts included.", "checked",
+                                MAIL_SERVICE + " (`Service.guard`, the permissions table)")])
     never_sends = part("Saved drafts wait for its person, who sends them: Logos can never send.", "locked",
                        MAIL_SERVICE + ": no tool or code that sends; Outlook sign-ins never get Mail.Send")
     if lowered == "none":
@@ -588,6 +604,16 @@ def _cal_from_email(g: Agent, f: Facts) -> dict:
     if not ar.mail_calendar(g.a):
         return cell("none", "Does not turn dates in email into calendar suggestions.", where, src,
                     parts=[setting_off(g, "The email-to-calendar job is switched off.", "mail.calendar")])
+    lv = f.levels_of(g.name)
+    if lv.get("calendar.from_email") == "none":
+        why = ("it may not read email" if lv.get("email.read") == "none" else "turned off here")
+        return cell("none", "Takes no dates from email. Its email-to-calendar job still runs every 15 minutes, but the "
+                    "mail service gives it no email to look at, and email that comes meanwhile is never shown to it "
+                    "later. Turned off in Settings › Permissions.",
+                    MAIL_SERVICE + " (`mail_for_calendar`, the permissions table: `calendar: none`)", src + "; " + TABLE,
+                    note=why,
+                    parts=[part("The mail service gives its email-to-calendar job no email.", "checked",
+                                MAIL_SERVICE + " (`mail_for_calendar`, the permissions table)")])
     at = _where(_calendars(g, f), "personal")
     if at in ("", "read"):
         return cell("none", "Its email-to-calendar job still runs, but the calendar service refuses its drafts: it may not "
@@ -627,6 +653,11 @@ EDITABLE = {
     # E3 step 1 (4 Dec): the mail service refuses a lowered agent's drafts in the mailbox; at No access the agent is
     # also told to write none in the chat (that part only told).
     "email.draft": ("none", "suggest", "tell"),
+    # Email, the rest (4 Dec): the mail service refuses a lowered agent. Reading is on or off (every tool refused; its
+    # drafts and its dates from email go with it). Suggestions from email is on or off too: the agent's job keeps
+    # firing (changing that would restart the agent), but the mail service gives it no email.
+    "email.read": ("none", "read"),
+    "calendar.from_email": ("none", "suggest"),
     # Lights & scenes (4 Dec): the house service refuses a lowered agent. Read is looking only (which lights are on);
     # a scene has nothing to look at, so it is on or off; quick commands are Logos's own doing, asked at each one.
     "lights.lights": ("none", "read", "tell"),
@@ -648,13 +679,12 @@ PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": 
 # What a cell needs of another, ``{cell: (the other, at least this level)}``: the pairs, and the lights (a scene sets
 # lights and a quick command switches them with the agent's own login, so both need the lights at Act and tell).
 NEEDS = {**{write: (read, "read") for write, read in PAIRS.items()},
-         "lights.scenes": ("lights.lights", "tell"), "lights.quick": ("lights.lights", "tell")}
+         "lights.scenes": ("lights.lights", "tell"), "lights.quick": ("lights.lights", "tell"),
+         # Email that may not be read is neither drafted from nor looked at for dates.
+         "email.draft": ("email.read", "read"), "calendar.from_email": ("email.read", "read")}
 NOT_YET = {
     "calendar.people_write": "Asking another person's agent goes through the noticeboard, not the calendar service: it "
                              "comes with the Agent-to-agent area.",
-    "calendar.from_email": "The email-to-calendar job is part of the agent itself (changing it restarts the agent): it "
-                           "comes with the Email area. Lowering its own calendar to Suggest makes its drafts wait "
-                           "always.",
     "speaker.guests": "Turning guests away would mean answering only voices Logos recognises, and a voice print is "
                       "not learnt for everyone yet: until then it would turn the household away too. To stop it "
                       "answering anyone, lower Answers at the speaker.",
@@ -662,6 +692,9 @@ NOT_YET = {
 APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
            "seconds); the agents keep running.")
 APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts.",
+                   "calendar.from_email": "Applies at once: Logos rewrites the mail service's settings and restarts "
+                                          "that service only (a few seconds). The agent is not restarted: its "
+                                          "email-to-calendar job keeps running and finds nothing.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
                    "speaker.answers": "Applies within a few seconds: Logos takes its names out of the speaker's wake "
                                       "words (the wake service reads them again by itself) and checks at each turn; "

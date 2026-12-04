@@ -224,15 +224,23 @@ def mailboxes(env: Mapping[str, str], people) -> Dict[str, dict]:
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
                    boxes: Mapping[str, dict], levels: Optional[Mapping[str, Mapping[str, str]]] = None) -> dict:
     """``levels``: the household permissions tables' overrides (gateway/permission_table.py); an agent whose
-    ``email.draft`` is lowered there gets it as ``drafts`` (``suggest`` or ``none``), and the service refuses its drafts."""
+    ``email.draft`` is lowered there gets it as ``drafts`` (``suggest`` or ``none``), and the service refuses its drafts.
+    One whose ``email.read`` is at No access gets ``read: none`` (every tool refused; its drafts and dates from email
+    go with it), and one whose ``calendar.from_email`` is at No access gets ``calendar: none`` (``mail_for_calendar``
+    gives it nothing). With nothing lowered the config is byte for byte what it was (pinned by a unit test)."""
     out = {"agents": {}, "mailboxes": dict(sorted(boxes.items()))}
     for n, a in sorted(agents.items()):
         if not uses_mail(a):                                                        # never the household agent
             continue
         out["agents"][n] = {"token": tokens[n], "person": person_of(a), "role": a.get("role") or "person"}
-        lowered = ((levels or {}).get(n) or {}).get("email.draft")
+        cells = (levels or {}).get(n) or {}
+        lowered = cells.get("email.draft")
         if lowered in ("none", "suggest"):
             out["agents"][n]["drafts"] = lowered
+        if cells.get("email.read") == "none":             # nothing read: nothing drafted, no dates taken from it
+            out["agents"][n].update(read="none", drafts="none", calendar="none")
+        elif cells.get("calendar.from_email") == "none":
+            out["agents"][n]["calendar"] = "none"
     return out
 
 

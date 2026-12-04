@@ -427,7 +427,13 @@ def test_mail_calendar_switch_overlays_the_yaml_and_installs_the_job(client, env
     with_mail_and_calendar(repo)
     (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
     assert view["mail_calendar"] == {"agent": "alpha", "person": "greg", "value": False, "default": False,
-                                     "locked": None, "pending": False}
+                                     "locked": None, "pending": False, "lowered": False}
+    # Turned off for it in Settings › Permissions (the lower of the two wins): the page is told, to say so by the switch.
+    from gateway import permission_table as pt
+    for cells_ in ({"calendar.from_email": "none"}, {"email.read": "none"}):
+        pt.save(env, "household", {"agents": {"alpha": cells_}})
+        assert call(make, ("GET", "/api/v2/agents/alpha/settings"))[0][1]["mail_calendar"]["lowered"] is True
+    pt.save(env, "household", {"agents": {}})
     (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": "on"}))
     assert s == 400
     out = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}),

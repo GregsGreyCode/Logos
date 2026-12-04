@@ -28,6 +28,11 @@ APPEND to Drafts with the \\Draft flag and In-Reply-To / References). Only where
 when the household admin lowered the agent's "Save drafts" permission (the agent's ``drafts``:
 ``suggest`` or ``none``), at most DRAFTS_PER_DAY a day. The person sends it themselves.
 
+Permissions stage 2, Email (4 Dec): the household admin may also turn an agent's reading off (the agent's
+``read: none``: every tool is refused, :meth:`Service.guard`) or only its dates from email (``calendar:
+none``: ``mail_for_calendar`` gives it no email, and what came meanwhile is never shown later). Both are
+refusals of this service, not instructions to the model.
+
 Run:  python mail_service.py   (config from $MAIL_CONFIG, state in $MAIL_STATE)
 """
 
@@ -81,6 +86,15 @@ ESP_PREFIXES = ("x-mc-", "x-mailchimp", "x-campaign", "x-sg-", "x-ses-", "x-mail
 
 class Refused(Exception):
     """Something the service will not do. ``str()`` is written for the agent to read."""
+
+
+# What a lowered agent is told (the household's permissions table, Settings › Permissions).
+READ_OFF = ("Reading your person's email is turned off for you in Settings › Permissions (Email). You cannot look at, "
+            "search or draft email. Whoever manages Logos can turn it back on there. Tell your person so if they ask "
+            "about their email; do not try again.")
+CALENDAR_OFF = ("Dates from email are turned off for you in Settings › Permissions (Suggestions from email): there is "
+                "no email to look at for dates, and none that came meanwhile will be shown later. Propose nothing and "
+                "say nothing about it unless asked.")
 
 
 def now() -> datetime:
@@ -821,6 +835,9 @@ class Service:
         self.adopt()
         # E3 step 1: the drafts each agent saved (when, where; never their text), for the daily limit.
         self.store.execute("CREATE TABLE IF NOT EXISTS drafts_saved (agent TEXT, box TEXT, at TEXT, reply_to TEXT)")
+        for n in sorted(self.agents):                   # dates from email turned off: nothing from now on is kept for it
+            if self.calendar_off(n):
+                self._calendar_skip(n)
 
     # ``meta`` rows are namespaced by owner: ``box:<id>`` holds a mailbox's own state (synced, error,
     # filled_<folder>), ``person:<name>`` a person's (calendar_since, C6). Rows under a bare person name are
@@ -868,6 +885,32 @@ class Service:
             if token and a.get("token") and hmac.compare_digest(token.encode(), a["token"].encode()):
                 return name
         return None
+
+    # ── what the household's permissions table lowered (Settings › Permissions, Email) ──────────────────
+
+    def read_off(self, agent: str) -> bool:
+        """Reading email turned off for this agent (cell ``email.read`` at No access, as ``read: none`` in its
+        config): every tool is refused, whatever else its config says."""
+        return str(self.agents[agent].get("read") or "") == "none"
+
+    def calendar_off(self, agent: str) -> bool:
+        """Dates from email turned off for this agent (cell ``calendar.from_email`` at No access, as ``calendar:
+        none``), or its reading altogether: ``mail_for_calendar`` gives it no email."""
+        return self.read_off(agent) or str(self.agents[agent].get("calendar") or "") == "none"
+
+    def _calendar_skip(self, agent: str) -> None:
+        """While dates from email are off, the marker moves to now: email that came meanwhile is never looked at for
+        dates once it is turned on again (as when it was first switched on: no looking back)."""
+        person = self.agents[agent].get("person") or ""
+        if person and self.store.meta("person:" + person, "calendar_since"):
+            self.store.meta("person:" + person, "calendar_since", iso(now()))
+
+    def guard(self, agent: str, tool: str) -> None:
+        """Before any tool call: what the permissions table took away is refused here, with words that say where."""
+        if self.calendar_off(agent):
+            self._calendar_skip(agent)                    # each call while it is off (the job asks every 15 minutes)
+        if self.read_off(agent):
+            raise Refused(READ_OFF)
 
     def person(self, agent: str) -> str:
         person = self.agents[agent].get("person") or ""
@@ -1249,6 +1292,10 @@ class Service:
         """The next new emails to look at for dates (oldest first), in full; with ``peek`` only how many wait and
         the newest one's id (the job's cheap check)."""
         person = self.person(agent)
+        if self.calendar_off(agent):                      # the job still asks; it finds nothing, and is told why
+            self._calendar_skip(agent)
+            return ({"waiting": 0, "newest": "", "off": CALENDAR_OFF} if peek
+                    else {"emails": [], "more_waiting": 0, "note": CALENDAR_OFF})
         rows = self._calendar_pending(person)
         if peek:
             return {"waiting": len(rows), "newest": (f"{rows[-1]['box']}:{rows[-1]['id']}" if rows else "")}
@@ -1263,6 +1310,8 @@ class Service:
 
     def mail_calendar_done(self, agent: str, ids: Any) -> dict:
         person = self.person(agent)
+        if self.calendar_off(agent):
+            return {"done": 0, "note": CALENDAR_OFF}
         mine = set(self.boxes_of(person))
         done = []
         for raw in ids if isinstance(ids, list) else [ids]:
@@ -1361,6 +1410,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
         try:
+            svc.guard(agent, name)
             payload = calls[name]()
             result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
         except (Refused, ValueError, TypeError) as e:

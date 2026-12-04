@@ -937,6 +937,10 @@ function email(body) {
     }
     calLocked = !!c.locked;
     if (!calPoll) { calSw.input.checked = !!c.value; calSw.input.disabled = calLocked; }
+    // Turned off for this agent in Settings › Permissions (4 Dec): the lower of the two wins, so say it here.
+    const off = 'Turned off in Settings › Permissions by whoever manages Logos: no dates are taken from your email until it is turned back on there.';
+    if (c.lowered && c.value && !calNote.textContent) calNote.textContent = off;
+    else if (!c.lowered && calNote.textContent === off) calNote.textContent = '';
     return calRow;
   }
   async function setCalendar(agent, on) {

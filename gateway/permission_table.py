@@ -103,7 +103,8 @@ def calendar_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
     A calendar that may not be read cannot be changed either."""
     out: Dict[str, Dict[str, str]] = {}
     for name, cells in overrides(env).items():
-        cal = {c: v for c, v in cells.items() if c.startswith("calendar.")}
+        # (not "Suggestions from email": the mail service holds that one, gateway/mail_host.service_config)
+        cal = {c: v for c, v in cells.items() if c.startswith("calendar.") and c != "calendar.from_email"}
         for group in ("own", "household", "other"):
             if cal.get(f"calendar.{group}_read") == "none":
                 cal[f"calendar.{group}_write"] = "none"
