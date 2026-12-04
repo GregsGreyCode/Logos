@@ -240,8 +240,10 @@ def _owners(a: Mapping[str, Any]) -> List[str]:
 # ── Email ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 MAIL_SERVICE = "mail service (gateway/mail_service.py), sandbox rule `mail`"
-NO_SEND = ("The mail service has no way to send: no tool and no code for it (no SMTP, no Graph send request), and Outlook "
-           "sign-ins never get Mail.Send. Nothing in Logos can send, delete or move email.")
+NO_SEND = ("No agent can send email: the mail service gives agents no tool for it, and sends only what a person sends "
+           "from their own Logos screen (E3 step 2). This can never be raised.")
+NO_DELETE = ("The mail service has no tool or code that lets an agent delete, move or mark email. Nothing an agent does "
+             "can remove or move an email.")
 email = area("email", "Email")
 
 
@@ -249,8 +251,12 @@ NO_HOUSEHOLD_MAIL = "It is shared by everyone in the household, so it never read
 HOUSEHOLD_MAIL_WHERE = ("no mail token and no `mail` sandbox rule for it (`mail_host.uses_mail`); the mail service refuses "
                         "one marked household; `logos-agent up` stops if a `mail:` is added to it")
 READ_ONLY_LOGINS = part("It can never send, delete, move or mark email.", "locked",
-                        "the mail service has no tool or code for it (it reads with Outlook Mail.Read and Gmail "
-                        "BODY.PEEK); the sandbox rule `mail` lets through its tools only")
+                        "the mail service has no tool for it (it reads with Outlook Mail.Read and Gmail BODY.PEEK); "
+                        "the sandbox rule `mail` lets through its tools only")
+PERSON_SENDS = part("Only its person can send, by pressing Send on their own Logos screen, signed in; exactly the draft "
+                    "they were shown.", "checked",
+                    MAIL_SERVICE + " (`/drafts`: takes only the token of Logos's own screens for that person, refuses "
+                    "every agent token; the draft's version is checked at Send and again after the Undo wait)")
 DRAFT_SWITCH = "the switch \"Let <agent> save drafts here\" of each mailbox, Settings › Email"
 
 
@@ -305,8 +311,8 @@ def _email_draft(g: Agent, f: Facts) -> dict:
                     MAIL_SERVICE + " (the permissions table: `read: none`)", src, note="it reads no email",
                     parts=[part("The mail service refuses every one of its email tools, drafts included.", "checked",
                                 MAIL_SERVICE + " (`Service.guard`, the permissions table)")])
-    never_sends = part("Saved drafts wait for its person, who sends them: Logos can never send.", "locked",
-                       MAIL_SERVICE + ": no tool or code that sends; Outlook sign-ins never get Mail.Send")
+    never_sends = part("Saved drafts wait for its person, who sends them: the agent can never send.", "locked",
+                       MAIL_SERVICE + ": no tool that sends; the sandbox rule `mail` lets through its tools only")
     if lowered == "none":
         return cell("none", "Does not draft replies, not even in the chat.", MAIL_SERVICE + " and the mail rules",
                     src, note="lowered here",
@@ -337,14 +343,28 @@ def _email_draft(g: Agent, f: Facts) -> dict:
 
 @email("send", "Send")
 def _email_send(g: Agent, f: Facts) -> dict:
-    return cell("none", "Cannot send email.", MAIL_SERVICE + ": no tool or code that sends",
-                "not built yet (E3 step 2: the person taps Send)", locked=True, why=NO_SEND, parts=[READ_ONLY_LOGINS])
+    """E3 step 2 (4 Dec): Suggest, and never more: it prepares a draft, its person sends it from their own screen.
+    No access where it cannot prepare one (no email, or drafting turned off in the table)."""
+    from gateway import mail_host
+    where = MAIL_SERVICE + ": no tool that sends"
+    levels = f.levels_of(g.name)
+    if (kind_of(g.a) == "household" or not mail_host.uses_mail(g.a) or levels.get("email.read") == "none"
+            or levels.get("email.draft") == "none"):
+        return cell("none", "Cannot send email, and prepares nothing to send.", where, "the code", locked=True,
+                    why=NO_SEND, parts=[READ_ONLY_LOGINS])
+    boxes = f.mailboxes(mail_host.person_of(g.a))
+    cannot = sum(1 for b in boxes if not mail_host.may_send(b))
+    note = (f"reconnect {cannot} mailbox{'es' if cannot != 1 else ''} to allow sending" if cannot else "")
+    return cell("suggest", "Prepares a reply as a draft; its person reads it, changes it if they like, and presses Send "
+                "themselves (Settings › Email, or their own mail app). The agent can never send.",
+                MAIL_SERVICE + " (`/drafts`, a person's own screens only)", "the code", locked=True, why=NO_SEND,
+                note=note, parts=[READ_ONLY_LOGINS, PERSON_SENDS])
 
 
 @email("delete", "Delete or move")
 def _email_delete(g: Agent, f: Facts) -> dict:
-    return cell("none", "Cannot delete, move or mark email.", MAIL_SERVICE + ": no tool or code for it", "not built",
-                locked=True, why=NO_SEND, parts=[READ_ONLY_LOGINS])
+    return cell("none", "Cannot delete, move or mark email.", MAIL_SERVICE + ": no tool for it", "not built",
+                locked=True, why=NO_DELETE, parts=[READ_ONLY_LOGINS])
 
 
 # ── Calendar ──────────────────────────────────────────────────────────────────────────────────────────────────────

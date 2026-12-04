@@ -78,7 +78,7 @@ def test_strengths_say_which_rules_are_only_words(env):
     pv = g["speaker.private"]["alex"]
     assert pv["strength"] == "checked" and any("without a tool" in x["what"] for x in pv["gaps"])
     # Things the sandbox makes impossible.
-    for ab in ("network.network", "email.send", "brain.own", "model.local"):
+    for ab in ("network.network", "email.delete", "brain.own", "model.local"):
         assert s(ab, "alex") == "locked", ab
     assert s("web.search", "household") == "locked" and s("devices.never", "alex") == "checked"
     assert s("lights.quick", "household") == "checked"                       # no model: Logos does it
@@ -87,7 +87,7 @@ def test_strengths_say_which_rules_are_only_words(env):
     import json as _json
     assert "changelog" not in _json.dumps(g)
 
-def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_nothing_ever_sends(env):
+def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_no_agent_ever_sends(env):
     g, _ = grid(env)
     assert level(g, "email.read", "alex") == "read" and g["email.read"]["alex"]["note"] == "no mailbox connected yet"
     assert level(g, "email.draft", "alex") == "suggest" and g["email.draft"]["alex"]["note"] == "in chat only"
@@ -95,11 +95,19 @@ def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_nothing_ever_sen
     hh = g["email.read"]["household"]
     assert hh["level"] == "none" and hh["locked"] and hh["strength"] == "locked" and "never" in hh["allows"]
     assert g["email.read"]["sam"]["strength"] == "setting"                    # sam's mail is merely off
-    assert g["email.read"]["alex"]["strength"] == "checked" and g["email.send"]["alex"]["strength"] == "locked"
+    assert g["email.read"]["alex"]["strength"] == "checked" and g["email.delete"]["alex"]["strength"] == "locked"
     assert level(g, "email.read", "sam") == "none" and level(g, "email.draft", "sam") == "none"
     for agent in AGENTS:
-        for ability in ("email.send", "email.delete"):
-            assert level(g, ability, agent) == "none" and g[ability][agent]["locked"]
+        assert level(g, "email.delete", agent) == "none" and g["email.delete"][agent]["locked"]
+        # E3 step 2: Send is Suggest for an agent with email (it prepares, its person presses Send), No access for
+        # the others; locked everywhere (never a setting, never higher), and no agent's cell can be edited.
+        send = g["email.send"][agent]
+        assert send["level"] == ("suggest" if agent == "alex" else "none") and send["locked"], agent
+        assert "No agent can send" in send["lock_reason"] and "options" not in (send.get("edit") or {})
+    send = g["email.send"]["alex"]
+    assert send["strength"] == "checked" and "presses Send" in send["allows"] and "never send" in send["allows"]
+    assert [x["strength"] for x in send["parts"]] == ["locked", "checked"]
+    assert "refuses every agent token" in send["parts"][1]["where"]
 
 
 def test_save_drafts_follows_each_mailboxs_switch_and_the_table(env, tmp_path):
@@ -129,8 +137,12 @@ def test_save_drafts_follows_each_mailboxs_switch_and_the_table(env, tmp_path):
     assert cell["level"] == "none" and cell["edit"]["changed"] and cell["edit"]["default"] == "tell"
     cfg = mail_host.service_config({"alex": ALEX}, {"alex": "t"}, {}, {"alex": {"email.draft": "none"}})
     assert cfg["agents"]["alex"]["drafts"] == "none"
-    for ability in ("email.send", "email.delete"):
-        assert level(g, ability, "alex") == "none" and g[ability]["alex"]["locked"]
+    assert level(g, "email.delete", "alex") == "none" and g["email.delete"]["alex"]["locked"]
+    send = g["email.send"]["alex"]
+    assert send["level"] == "suggest" and send["locked"] and send["note"] == "reconnect 1 mailbox to allow sending"
+    assert cell["level"] == "none"                         # drafting turned off: nothing to send either
+    low_send = {ab["id"]: ab["cells"] for a in low["areas"] for ab in a["abilities"]}["email.send"]["alex"]
+    assert low_send["level"] == "none" and low_send["locked"]
 
 
 def test_a_connected_mailbox_shows(env, tmp_path):
