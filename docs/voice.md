@@ -894,6 +894,36 @@ The words sent to the agent lose the name that woke the speaker ("Hey Juno, what
 "what's on?"): Home Assistant keeps the audio from just before the wake word, so the name is often
 heard as well.
 
+### Never "done" when nothing was sent (4 Dec)
+
+A model that answers without thinking sometimes says a thing was done that it never did: on 4 Dec the household
+agent answered "Hoovering the hallway now." three times at the speaker, in turns that called no tool, and the robot
+stayed docked. Logos now checks the one thing it knows for certain: which tools the turn called.
+
+- **What it looks for:** an answer that says the agent *just did, or is doing,* something in the house: the robot
+  vacuum (hoovering, mopping, cleaning a room, sent home, stopped), lights, switches and plugs, a scene. English
+  and French. A question, an offer ("Shall I…"), a refusal ("I can't…"), anything about later ("I'll…") and a
+  report of how things are ("The robot is docked.", "The kitchen lights are on.") are left alone.
+- **What counts as done:** a call, in that same turn, of a tool of that kind (`clean_rooms` or `vacuum_control`;
+  `set_lights`, `set_switches`, `activate_scene`, or undoing a quick command). Lights, switches and scenes back one
+  another (a scene sets lights; a lamp may be on a plug). Looking (`vacuum_status`, `list_lights`) is not doing. The
+  calls are read from the run's own events, the same ones the privacy check above uses, so it is that turn's calls
+  and nothing else.
+- **What happens:** the speaker says "I couldn't do that just now. Try saying it again." instead, and the mic
+  closes. The agent's chat gets a second post under its own: what it answered, that it was not said aloud, and that
+  no command was sent. Nothing is retried.
+- **Spoken as it comes:** a first sentence that makes such a claim with no call yet waits for the end of the turn
+  (a second or two, for that sentence only). Every other answer is said exactly as before, with no delay.
+- **When the evidence is missing** (the run's events ended early), the answer is said as it is and the log says so:
+  a gap in the diagnostics never mutes the speaker.
+- **Not for quick commands:** those answer from what the house service returned, so they cannot be wrong this way.
+- **Logged and counted:** the kind (vacuum, light, switch, scene), never the words; the turn's timing record has
+  the outcome `unbacked`, and `/metrics` has `logos_voice_unbacked_total{agent, kind}`.
+- **Off switch:** `LOGOS_SPEAKER_CLAIM_GUARD=off` in the dashboard's environment (default on).
+
+The words it recognises are in `gateway/claim_guard.py`; it is deliberately narrow, so an unusual wording can still
+get through. It tells you that it happened, not why the model did it.
+
 ### Someone saying they are you (27 Nov)
 
 A harder check applies when a voice says it is someone it is not. When the words at the speaker

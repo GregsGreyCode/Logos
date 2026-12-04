@@ -9,6 +9,7 @@ written here is shown in these words instead of the commit titles. How to add on
 
 ## 2026-12-04
 
+- The house speaker no longer says it hoovered or switched something when nothing was sent: it says it couldn't
 - The hoover answers at once: "hoover the hallway", "stop the hoover" and "is the hoover done?" no longer wait for the agent
 - Calendar: an event or reminder can repeat every so many days, weeks, months or years (Repeat › Custom, e.g. every 3 months)
 - Calendar can be its own app on your phone: open your Logos address with /calendar on the end in Chrome and choose Install

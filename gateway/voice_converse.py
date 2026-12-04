@@ -352,6 +352,7 @@ class Stats:
         self.probe: dict = {}   # (agent, model, turn) -> (seconds, outcome, timestamp)
         self.missed: dict = {}  # agent -> turns that sounded like a quick command and were not one (never the words)
         self.basics: dict = {}  # intent -> the time, the date, the volume, a stop, answered without the model
+        self.unbacked: dict = {}  # (agent, family) -> answers not said: a house action claimed, no call made (claim_guard)
 
     def observe(self, agent: str, model: str, turn: str, outcome: str, seconds: float) -> None:
         row = self.turns.setdefault((agent, model, turn, outcome), [0] * len(BUCKETS) + [0.0, 0])
@@ -393,6 +394,11 @@ class Stats:
                     "# TYPE logos_voice_basics_total counter"]
             for intent, n in sorted(self.basics.items()):
                 out.append(f'logos_voice_basics_total{{kind="{esc(intent.removeprefix("basic_"))}"}} {n}')
+        if self.unbacked:
+            out += ["# HELP logos_voice_unbacked_total Answers the speaker did not say: a house action claimed, no such tool call in the turn.",
+                    "# TYPE logos_voice_unbacked_total counter"]
+            for (agent, family), n in sorted(self.unbacked.items()):
+                out.append(f'logos_voice_unbacked_total{{agent="{esc(agent)}",kind="{esc(family)}"}} {n}')
         return "\n".join(out) + ("\n" if out else "")
 
 
@@ -413,9 +419,10 @@ async def is_first(client: Any, session_id: str) -> bool:
 
 
 async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT_S,
-                  instructions: str = INSTRUCTIONS, watch: Any = None) -> tuple[str, str]:
+                  instructions: str = INSTRUCTIONS, watch: Any = None, seen: Any = None) -> tuple[str, str]:
     """Run one turn and return (outcome, words). Outcome: ok, slow, failed, down. ``watch`` (a
-    speaker_privacy.Watch) is told each tool the agent calls."""
+    speaker_privacy.Watch) is told each tool the agent calls; so is ``seen`` (a claim_guard.Seen), which is also
+    told when the run was followed to its end."""
     from gateway.hermes_client import HermesError
 
     try:
@@ -432,10 +439,14 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
             elif ev.type == "tool_started":
                 if watch is not None:
                     watch.see(ev.tool, ev.preview)
+                if seen is not None:
+                    seen.see(ev.tool, ev.preview)
             elif ev.type == "tool_completed":
                 if watch is not None:
                     watch.result(ev.tool, ev.preview)
             elif ev.type == "run_completed":
+                if seen is not None:
+                    seen.complete = True
                 return "ok", (ev.text or "".join(parts))
             elif ev.terminal:
                 return "failed", FAILED
@@ -550,11 +561,11 @@ def rest_after(full: str, said: str) -> str:
     return f
 
 
-async def answer_deltas(client: Any, text: str, *, session_id: str, instructions: str):
+async def answer_deltas(client: Any, text: str, *, session_id: str, instructions: str, seen: Any = None):
     """The answer's text as it is written (hermes ``message.delta``), then ``("done", final)`` or ``("failed", "")``.
     Yields ``("delta", text)`` pieces, ``("tool", (name, preview))`` as the agent calls a tool and
-    ``("result", (name, preview of its result))`` as the tool completes. Raises
-    HermesError when the run cannot start."""
+    ``("result", (name, preview of its result))`` as the tool completes. ``seen`` (a claim_guard.Seen) is told
+    when the run was followed to its end. Raises HermesError when the run cannot start."""
     run_id = await client.start_run(text, session_id=session_id, instructions=instructions)
     parts: list = []
     async for ev in client.stream_events(run_id):
@@ -566,6 +577,8 @@ async def answer_deltas(client: Any, text: str, *, session_id: str, instructions
         elif ev.type == "tool_completed":
             yield "result", (ev.tool or "", ev.preview or "")
         elif ev.type == "run_completed":
+            if seen is not None:
+                seen.complete = True
             yield "done", (ev.text or "".join(parts))
             return
         elif ev.terminal:
@@ -576,16 +589,20 @@ async def answer_deltas(client: Any, text: str, *, session_id: str, instructions
 
 async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after: float = FILLER_S,
                             wait: float = WAIT_S, clock: Any = time.monotonic,
-                            watch: Any = None) -> tuple[str, str, str, bool]:
+                            watch: Any = None, seen: Any = None) -> tuple[str, str, str, bool]:
     """Run a turn whose pieces are spoken as they come: ``send(words, filler)`` (awaited) says the filler after
     ``filler_after`` seconds with nothing to say yet (once), and the first sentence as soon as it is complete.
     Returns (outcome, the whole answer, what was already said of it, whether the filler was said). The caller says
     the rest (it may still change it: an offer dropped, the wording for French). ``deltas`` is
     :func:`answer_deltas` (or a fake in tests). ``watch`` (a speaker_privacy.Watch) is told each tool call and result; once it
-    holds the answer (D2: private, and the phone is not home) nothing more is said here."""
+    holds the answer (D2: private, and the phone is not home) nothing more is said here. ``seen`` (a
+    claim_guard.Seen) is told each tool call too; a first sentence that says a house action was done while no call
+    so far backs it is not said here: it waits for the end of the turn, where the caller knows (gateway/claim_guard.py).
+    Any other first sentence is said at once, as before."""
+    from gateway import claim_guard
     from gateway.hermes_client import HermesError
     started = clock()
-    state = {"buf": "", "said": "", "filler": False}
+    state = {"buf": "", "said": "", "filler": False, "waits": False}
     queue: asyncio.Queue = asyncio.Queue()
 
     async def pump() -> None:
@@ -622,6 +639,8 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             if kind == "tool":
                 if watch is not None:
                     watch.see(*piece)
+                if seen is not None:
+                    seen.see(*piece)
                 continue
             if kind == "result":
                 if watch is not None:
@@ -631,10 +650,12 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             if watch is not None and watch.held:
                 continue                     # private, the phone away: the rest is for the chat only
             # "[not for me]" (a follow-up not meant for it) is never spoken: anything starting with "[" waits.
-            if not state["said"] and not state["buf"].lstrip().startswith("["):
+            if not state["said"] and not state["waits"] and not state["buf"].lstrip().startswith("["):
                 first = first_sentence(state["buf"])
                 words = spoken(first) if first else ""
-                if words:
+                if words and claim_guard.looks_unbacked(first, seen):
+                    state["waits"] = True        # "Hoovering the hall now." with no call yet: the end of the turn decides
+                elif words:
                     state["said"] = first
                     await send(words, False)
     finally:
@@ -654,6 +675,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
 # a day, 20 per agent, kept over a restart of Logos) and posted when it asks again, saying when it was heard
 # ("At 14:02. Not done: …"). Logos never sends it itself: it holds no keys for the room, so it could only send it
 # unencrypted (3 Dec: "hold the speaker posts encrypted"). The words are never logged.
+UNBACKED_NOTE_AFTER_S = 3.0
 NOT_DONE = {"off": "Not done: the AI computer is off.", "down": "Not done: {name} could not be reached."}
 
 
@@ -689,6 +711,27 @@ async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[
     except Exception as e:                       # never the speaker's problem
         logger.warning("voice: the turn %s missed was not kept (%s)", agent, type(e).__name__)
         return ""
+
+
+async def post_unbacked(app: Any, agent: str, definition: Mapping[str, Any], heard: str, said: str, family: str,
+                        username: str = "") -> bool:
+    """An answer the speaker did not say (it said a house action was done, and the turn sent none): told in the
+    agent's chat, after its own post of the exchange, by the same hand-over as a quick command's (the agent's plugin
+    posts it with its own client, encrypted, and notes it in the session, so the agent knows too). Never raises."""
+    from gateway import claim_guard, matrix_host as mh
+    try:
+        if not heard.strip() or not (definition.get("matrix") or {}).get("home_room") or not mh.uses_matrix(definition):
+            return False
+        fast = app.get("fast_home")
+        if fast is None:
+            return False
+        who = await asyncio.to_thread(voice_id.display_name, username) if username else ""
+        await asyncio.sleep(UNBACKED_NOTE_AFTER_S)          # after the agent's own post of what it answered
+        await asyncio.to_thread(fast.queue_post, agent, heard, claim_guard.chat_note(said, family), who)
+        return True
+    except Exception as e:                       # never the speaker's problem
+        logger.warning("voice: the answer that was not said was not noted in %s's chat (%s)", agent, type(e).__name__)
+        return False
 
 
 def _not_understood(fast: Any, agent: str, words: str, definition: Mapping[str, Any]) -> None:
@@ -1027,8 +1070,39 @@ async def handle_converse(request: "Any") -> "Any":
     # Whose request it is, when the voice is recognised for certain: a private one goes to their own chat with Home (4 Dec).
     watch.who = who.username if who is not None and who.known else ""
     speaker_privacy.TURNS.start(agent, session_id, watch)       # the plugin's chat post asks it: held → it alerts
+    # The speaker never says a house action happened when the turn sent nothing (4 Dec, gateway/claim_guard.py).
+    from gateway import claim_guard
+    seen = claim_guard.Seen()
+
+    def backed(outcome: str, words: str) -> tuple:
+        """(outcome, words) as they may be said: a claim no tool call of this turn backs becomes the honest line."""
+        if outcome != "ok" or watch.held:
+            return outcome, words
+        try:
+            said = presence.spoken_part(words) or ""
+            family = claim_guard.unbacked(said, seen)
+            if not family:
+                if not seen.complete and claim_guard.enabled() and claim_guard.claims(said):
+                    logger.info("voice: %s via %s: an answer that says something was done, and the turn's tool calls "
+                                "are not known (its events were not seen to the end): said as it is", agent, device[:12])
+                return outcome, words
+            # Never the words: the family, how long the request was, and where the evidence is from.
+            logger.info("voice: %s via %s: said a %s action was done with no such call in the turn (%d tool calls seen "
+                        "in the run's events, %d characters heard): not said aloud", agent, device[:12], family,
+                        seen.calls, len(text))
+            stats.unbacked[(agent, family)] = stats.unbacked.get((agent, family), 0) + 1
+            asyncio.ensure_future(post_unbacked(request.app, agent, definition, without_wake(text, agent, definition),
+                                                spoken(said), family,
+                                                who.username if who is not None and who.known else ""))
+            return claim_guard.OUTCOME, claim_guard.could_not(lang)
+        except Exception as e:                      # a fault here never mutes the speaker
+            logger.warning("voice: the check of what was said was not made (%s)", type(e).__name__)
+            return outcome, words
+
     if not timing["stream"]:
-        outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch)
+        outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
+                                       seen=seen)
+        outcome, words = backed(outcome, words)
         return answer(outcome, words, held=watch.held)
 
     # Spoken as it comes (above, "speaking sooner"): a line of JSON per piece.
@@ -1045,11 +1119,12 @@ async def handle_converse(request: "Any") -> "Any":
     from gateway.hermes_client import HermesError
     try:
         outcome, words, early, _ = await speak_as_it_comes(
-            answer_deltas(client, asked, session_id=session_id, instructions=instructions), send,
-            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch)
+            answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
+            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch, seen=seen)
     except HermesError as e:
         logger.warning("voice: could not start a run: %s", e)
         outcome, words, early = "down", DOWN, ""
+    outcome, words = backed(outcome, words)
     out = finish(outcome, words, held=watch.held)
     said = out.pop("said", "") or ""
     rest = rest_after(said, spoken(early)) if early and out["speech"] else said
