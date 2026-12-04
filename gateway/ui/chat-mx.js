@@ -10,6 +10,7 @@
 import { chatDrafts } from './mail-outbox.js';
 import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask } from './util.js';
 import * as mx from './mx.js';
+import * as identity from './agent-identity.js';
 import { clearRoom, viewingRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
 import { stepsView, jumpEvent } from './chat.js';
@@ -207,6 +208,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // The agent's own mark, pulsing in step with its mark in the header (28 Nov).
     h('span', { class: 'mx-thinking-mark', 'aria-hidden': 'true' }, mark(agent, { size: 'tiny' })),
     h('span', { class: 'mx-thinking-text' }, `${agent.display_name} is thinking`, h('span', { class: 'dots', 'aria-hidden': 'true' }, '…'), ' ', thinkingMore));
+  const idLine = h('div', { class: 'model-line down mx-identity-line', role: 'alert', hidden: true });
   const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: agent.model_up !== false },
     'AI computer off · your message will queue');
   // The line goes as soon as the AI computer is back (1 Dec: on his phone it stayed until he closed the app; it
@@ -448,7 +450,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
         ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
           ...(sideBits.extraTools || []), threadPill])),
-      group ? null : chipsRow, log, thinkingRow, note, modelLine, draftsLine, replyBar, pending, form),
+      group ? null : chipsRow, log, thinkingRow, note, idLine, modelLine, draftsLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
   // Phone (21 Nov): in a conversation the chat's own header replaces the Logos bar, and you go
@@ -539,6 +541,18 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       h('p', {}, 'You are not in this group any more, or it has not reached this browser yet.')));
     return () => { alive = false; for (const f of off) f(); };
   }
+  // An agent in this chat whose security identity changed without Logos making the change (agent-identity.js): one
+  // line saying so, until it is sorted out. A change Logos made (a recorded reset) is accepted quietly and shows nothing.
+  const idAgents = () => (group ? inRoom() : [agent]).filter((a) => a.matrix_id);
+  const drawIdentity = () => {
+    const odd = idAgents().filter((a) => identity.stateOf(a.matrix_id) === 'unexpected');
+    idLine.hidden = !odd.length;
+    idLine.textContent = odd.map((a) => identity.warningText(a.display_name || nameOf(a.matrix_id))).join(' ');
+  };
+  off.push(identity.onChange(drawIdentity));
+  identity.watch(c, allAgents.map((a) => a.matrix_id));
+  identity.watch(c, idAgents().map((a) => a.matrix_id));
+  drawIdentity();
   if (group) {
     groupTitle.textContent = room.name || 'Group';
     pageTitle.textContent = room.name || 'Group';

@@ -70,9 +70,23 @@ async function scrollback(room, n = 30) {
   room.events.unshift(...h.splice(Math.max(0, h.length - n)));
   return room;
 }
+// Agents' security identities (agent_identity): localStorage 'fake.identity' = {"<matrix id>": {"master": "<key>",
+// "changed": true, "wasVerified": false}} before the page draws; window.__mx.identityChange(id, master, wasVerified)
+// changes one later, as the library says (userTrustStatusChanged). Pins and withdrawals are counted in window.__mx.
+const ids_ = {};
+try { Object.assign(ids_, JSON.parse(localStorage.getItem('fake.identity') || '{}')); } catch (e) {}
+const vstatus = (u) => { const x = ids_[u] || {}; return { needsUserApproval: !!x.changed && !x.wasVerified,
+  isCrossSigningVerified: () => !!x.verified, wasCrossSigningVerified: () => !!x.wasVerified && !x.verified }; };
+const fakeCrypto = { getOwnDeviceKeys: async () => ({ curve25519: 'own' }), getUserDeviceInfo: async () => new Map(),
+  getUserVerificationStatus: async (u) => vstatus(u),
+  getUserCrossSigningKeys: async (u) => (ids_[u] ? { master_key: { keys: { [`ed25519:${ids_[u].master}`]: ids_[u].master } } } : null),
+  pinCurrentUserIdentity: async (u) => { (window.__mx.pinned ||= []).push(u); if (ids_[u]) ids_[u].changed = false; },
+  withdrawVerificationRequirement: async (u) => { (window.__mx.withdrawn ||= []).push(u); if (ids_[u]) { ids_[u].wasVerified = false; } } };
+window.__mx_ids = ids_;
 const client = {
   getUserId: () => ME, getRooms: () => rooms, getRoom: (id) => rooms.find((r) => r.roomId === id) || null,
-  getCrypto: () => ({ getOwnDeviceKeys: async () => ({ curve25519: 'own' }), getUserDeviceInfo: async () => new Map() }),
+  getCrypto: () => fakeCrypto,
+  downloadKeysForUsers: async (ids) => ({ master_keys: Object.fromEntries(ids.filter((u) => ids_[u]).map((u) => [u, { keys: { [`ed25519:${ids_[u].master}`]: ids_[u].master } }])) }),
   on: (name, f) => handlers.set(name, [...(handlers.get(name) || []), f]), off: () => {},
   sendReadReceipt: async (ev) => { (window.__mx.receipts ||= []).push(ev.getId()); }, scrollback, sendTyping: async () => {},
   sendMessage: async (roomId, a, b) => { const r = client.getRoom(roomId); const content = b || a; window.__mx.sent.push([roomId, content]);
@@ -120,6 +134,7 @@ class FakeSync {
 Object.assign(client, { clientRunning: true, clientOpts: {}, buildSyncApiOptions: () => ({}), syncApi: Object.assign(new FakeSync(), { running: true }),
   retryImmediately: () => { window.__mx.retries += 1; if (syncMode === 'soft') recovered(); return true; } });
 window.__mx.stall = (mode) => { syncMode = mode || 'soft'; };
+window.__mx.identityChange = (u, master, wasVerified = false) => { ids_[u] = { master, changed: true, wasVerified }; emit('userTrustStatusChanged', u, vstatus(u)); };
 window.__mx.serverSend = (roomId, body, sender) => { const c = [roomId, { msgtype: 'm.text', body }, sender || GA]; if (syncMode === 'ok') deliver(...c); else held.push(c); };
 setInterval(() => { if (syncMode === 'ok') emit('sync', 'SYNCING', 'SYNCING'); }, 10000);
 realWatch(client, { ClientEvent: { Sync: 'sync' }, RoomEvent: { Timeline: 'Room.timeline' } });
