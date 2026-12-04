@@ -5,7 +5,7 @@ drafting suite, `--only speed` the speed check, and `--only filing,long_chat,nig
 the S3.6 suites, below):
 
 ```shell
-scripts/logos-eval                      # all four suites, about 25 minutes on a local model
+scripts/logos-eval                      # the five default suites (writes, brain, noticeboard, judgement, about_me)
 scripts/logos-eval --only noticeboard   # one suite (or several: --only writes,brain)
 scripts/logos-eval --all                # all eleven, about an hour and a quarter
 scripts/logos-eval --only filing,nightly_tidy      # the brain filing rules and the nightly tidy
@@ -15,7 +15,7 @@ scripts/logos-eval --compare evals/results/A.json evals/results/B.json   # side 
 ```
 
 It runs against the throwaway `bench` agent, recreated with empty volumes each time. It never
-touches the real agents, their brains or Telegram. The exit code is 0 only when every check
+touches the real agents, their brains or chats. The exit code is 0 only when every check
 passes, and each run is saved under `evals/results/` (not committed).
 
 To test a different model, pass `--model <id>` (its id on the model server; nothing is written

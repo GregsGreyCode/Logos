@@ -1,12 +1,12 @@
 # Homelab widgets on Home (F42, 23 Nov 2026)
 
-The design covers adding a widget, the twelve widgets on a
+The design covers adding a widget, the widgets (fourteen kinds now, Timers and Bookmarks among them) on a
 phone, the states they share and desktop Home. Server: `gateway/widgets.py`. Page: `gateway/ui/widgets.js`.
 
 ## Using them
 
-Home › **Edit** › **Add** lists the widgets. One that is not set up shows a dashed card saying what
-it shows. Whoever manages Logos taps **Set it up**, fills in the sheet, taps **Test**, then **Save**
+Home › **Edit** › **Add** lists the widgets. A widget that is not set up is offered only to whoever can set it
+up (whoever manages Logos): there it shows a dashed card saying what it shows. Others never see unset ones. They tap **Set it up**, fills in the sheet, taps **Test**, then **Save**
 (Save also tests first: nothing is saved that does not work).
 
 | Widget | Who sees it | What setup asks |
@@ -89,8 +89,8 @@ anything else is refused (400) before the house service is asked. The house serv
 
 **Edit** (a pencil and the word) is at the right of Home's title band, where the other screens keep their actions and
 where Home Assistant has *Edit dashboard* (28 Nov: the pencil used to sit at the end of Home on a phone, out of
-sight until you scrolled down). On a phone the date is in the top bar, so the band is a slim row with only Edit at its
-right, like Notifications' *Mark all read*. A long press on any widget also starts Edit on a phone. While arranging,
+sight until you scrolled down). On a phone (under 600 px, since 29 Nov) the band's Edit is hidden: an **Edit Home** button sits centred at the
+foot of Home instead, and a long press on any widget also starts Edit. While arranging,
 **Done** takes Edit's place; on a desktop **Tidy up** and **Reset layout** sit beside it, and the band stays at the top
 as you scroll.
 
@@ -105,14 +105,16 @@ still works on the handle: arrows move it (on a desktop, with Alt they resize it
 
 ## Arranging Home on a phone
 
-While you arrange Home, the bar at the bottom (where Ask is) becomes one big **Done**, always in view.
+While you arrange Home on a phone, **Done** is in the title band, which stays at the top under the top bar. (Ask is a
+widget now, not a fixed bar, since 2 Dec.)
 
 ## Arranging Home on a desktop (F49)
 
 On a wide screen (1100 px and up) Home is a 12-column grid. In Edit: drag a widget (from anywhere on it) to anywhere,
 resize it by its corner (double-click the corner: as tall as its content again), and the others make room and pack upward.
-The layout is each person's own (`widget_grid`); the phone's order follows it, reading down then across. A phone keeps its
-single column, in that order.
+The layout is each person's own (`widget_grid`). With Settings › Home › Phone layout **Same as desktop**, the phone's
+order follows it, reading down then across, in a single column. The default is **Its own**: the phone keeps a separate
+order that the desktop never moves.
 
 - **Compact or Full, every widget** (24 Nov): each widget's bar in Edit has **Compact / Full**, each person's own
   (`widget_sizes`, `{widget: "compact" | "full"}`), on a phone too. A widget nobody chose for looks as it always did: Lists
@@ -128,7 +130,7 @@ single column, in that order.
   | Month | the small month with its dots, without today's events under it |
   | Lights | smaller pills with the room's name only (the fill still shows how bright) |
   | Lists | a tile per list (Full: every thing, with a box to tick it off) |
-  | Services | four at most, problems first, no times for the ones that are up |
+  | Services | six at most with their times, problems first, then "All N"; a sort picker |
   | Servers | a line a server: CPU, memory and disk as numbers, no bars |
   | Proxmox | a row a guest, running or stopped, without CPU and memory |
   | Backups | "fine", or when it ran for one that is not |

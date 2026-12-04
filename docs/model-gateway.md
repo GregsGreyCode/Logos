@@ -4,7 +4,7 @@ Every agent with `model.gateway: true` sends its model calls through one gateway
 instead of talking to a model provider itself (story S2.9).
 
 ```
-agent sandbox --(its own capped key)--> model gateway --+--> LM Studio (local, free)
+agent sandbox --(its own capped key)--> model gateway --+--> local model server (llama-swap or LM Studio; free)
                                                         +--> paid providers (real keys live here only)
 ```
 
@@ -34,10 +34,10 @@ model:
   provider: lmstudio
   base_url: http://192.0.2.117:1234/v1   # real address in agents/<name>.local.yaml
   default: qwen/qwen3.6-35b-a3b
-  context_length: 65536        # the most one conversation uses
-  load_context_length: 96512   # optional: the window Logos loads LM Studio with, if larger. LM Studio
-                               # shares one window between its parallel slots (4), so the extra is room
-                               # for a second request beside a long one. Never less than context_length.
+  context_length: 65536        # fallback only: a deploy sets it to 3/4 of the window the server has loaded
+  load_context_length: 96512   # LM Studio only: the window Logos loads it with, if larger (one window
+                               # shared by its parallel slots). On llama-swap the window is llama-swap's
+                               # own config (config.yaml on the model PC) and Logos sends none.
   gateway: true
   allow: []            # paid providers this agent may use, e.g. [anthropic]
 budget:
@@ -79,8 +79,10 @@ Not yet tested: a real paid provider (no key has been attached).
 
 ## The local model server
 
-Local model calls end at LM Studio. It loads a model by itself when a request names one, but
-with its own default context size, and it treats a second download of the same model (for
+Local model calls end at the local model server. The reference server is now llama-swap
+(docs/llama-swap.md): it loads the model with the settings in its own config.yaml, and Logos only lists,
+wakes and unloads models there. The rest of this section is about LM Studio, which also works: it loads
+a model by itself when a request names one, but with its own default context size, and it treats a second download of the same model (for
 example `qwen3.6-35b-a3b` next to `qwen/qwen3.6-35b-a3b`) as a different model and loads both.
 `gateway/local_models.py` is the one place that decides what should be loaded:
 
@@ -98,50 +100,52 @@ untracked `agents/all.local.yaml` (which applies to every agent), unloads the mo
 were using, loads the new one and restarts the agents, about two minutes in all. If the model
 server is switched off it still switches the agents; the model loads when the server is back.
 
-- `logos-agent up` loads the agent's model if it is missing, and replaces it if it is loaded
-  with too small a window. It never loads a second copy.
+- On LM Studio, `logos-agent up` loads the agent's model if it is missing, and replaces it if it is
+  loaded with too small a window. It never loads a second copy. On llama-swap it only checks that the
+  model answers (`/upstream/<model>/health`).
 - Web chat checks before each message. If the model was unloaded, it loads it with the agent's
   settings and the chat says "Loading the model" while it waits.
-- Matrix messages go straight from the agent to the gateway, so there LM Studio's own
+- Matrix messages go straight from the agent to the gateway, so there the server's own
   on-demand loading applies.
 
 ## Taking turns on the model (the queue)
 
-Three agents share one model on one GPU, and LM Studio shares one context window between its
+Three agents share one model on one GPU, and the server shares one context window between its
 parallel slots. Two long requests at once do not fit ("Context size has been exceeded": seen in
 the same minute across agents at 01:31, 09:51 and 09:53 on 20 Nov), and on one 16 GB card two
 replies at once are each slower. So the model guard queues chat requests (`Gate` in
 `gateway/model_guard.py`):
 
-- **At most `SLOTS` at once** (2; `GUARD_SLOTS` overrides; never more than LM Studio's own
+- **At most `SLOTS` at once** (2; `GUARD_SLOTS` overrides; never more than the server's own
   `parallel`), and only while the estimated tokens of everything running fit in the loaded window
-  (read from LM Studio every ten minutes). An estimate is the request's size in bytes / 3.5, on
+  (read from the server every ten minutes). An estimate is the request's size in bytes / 3.5, on
   the high side, plus 8192 for the reply.
-- **People first.** A request carrying hermes's "You are running as a scheduled cron job" line
-  (consolidation, digests, briefings, noticeboard checks) waits behind a person's message.
-  Otherwise first come, first served; only the first in line may go, so a large request is never
+- **The speaker first, then people.** A question from the house speaker goes before a person's
+  message; it waits at most 5 s and then runs alongside. A request carrying hermes's "You are running
+  as a scheduled cron job" line (consolidation, digests, briefings, noticeboard checks) waits behind
+  both. Otherwise first come, first served; only the first in line may go, so a large request is never
   passed over.
 - **Never stuck.** One request always runs alone, however large. After 300 s in the queue the
   first in line goes anyway (Bifrost gives up on a silent stream at 900 s). When the model server
   is known to be off, requests skip the queue and get the "AI computer is off" answer at once.
-  LM Studio's "context full" retry stays as a backstop.
+  The "context full" retry stays as a backstop.
 
 **Choosing 1 or 2 slots.** Each chat request is logged as one JSON line
 (`docker logs logos-model-guard | grep '"event": "chat"'`): who (person or scheduled), the
 estimate, `waited_s`, `alongside` (how many others were running), `seconds`, and the token counts
-when LM Studio reports them. `/guard/health` shows the queue now and since start. Compare
+when the server reports them. `/guard/health` shows the queue now and since start. Compare
 requests that ran alone (`alongside: 0`) with ones that ran beside another (`alongside: 1`): if
 sharing roughly doubles `seconds`, two slots gain nothing and one slot answers each person sooner.
 
 ## When the model server is off
 
-LM Studio runs on a machine that is also used for other things, so it is sometimes closed.
+The model server runs on a machine that is also used for other things, so it is sometimes off.
 That machine then drops connections without answering, and without help every caller would
 wait out a fifteen-minute timeout in silence. Three things prevent that:
 
 | Where | What happens | How fast |
 | --- | --- | --- |
-| Model guard (`logos-model-guard`, `gateway/model_guard.py`) | Sits between the gateway and LM Studio. If LM Studio does not accept the connection in 3 seconds, the call is refused with a plain 503: "The local model server is switched off or busy". Otherwise traffic passes straight through, streamed. | 3 s |
+| Model guard (`logos-model-guard`, `gateway/model_guard.py`) | Sits between the gateway and the model server. If the server does not accept the connection, the guard tries again every 5 seconds for up to a minute, then refuses the call with a plain 503: "The local model server is switched off or busy". Otherwise traffic passes straight through, streamed. | up to 60 s |
 | Agents (hermes `agent.auto_recovery_cycles: 0`) | After the normal three attempts the agent tells the person the model is unavailable, with the guard's words, instead of retrying in the background for another eight minutes. This is what a Matrix message gets. | about 20 s |
 | Web chat | Checks the model server before handing the message to the agent. If it is off, the chat says so, gives the typed words back, and shows "Model server off" in the header and on the Agents screen. | 3 s |
 
@@ -196,15 +200,15 @@ their local model, and the gateway does the rest.
 - **Which model answered.** Every reply carries it: `model` in the body, and the
   `x-bifrost-provider` / `x-bifrost-resolved-model` / `x-bifrost-routing-info-is-fallback`
   headers. The gateway's log (`logs.db` on the `logos-models` volume) records it with the cost.
-- **Waiting for LM Studio** (story D1). When LM Studio does not accept a model request, the
+- **Waiting for the model server** (story D1). When the server does not accept a model request, the
   guard tries again every 5 seconds for up to a minute before answering "switched off" (503,
   `model_server_off`), so a reload or a short close only makes the reply slower. The same goes
-  for LM Studio's "Context size has been exceeded" refusal when other requests fill its shared
+  for the "Context size has been exceeded" refusal when other requests fill its shared
   context: the guard holds the reply until its first bytes arrive, and if they are that refusal
   it sends the request again. Lookups (model lists, health) never wait. After a request has
   waited the whole minute in vain, the next ones in the following 2 minutes are answered at once
   (hermes retries a failed call). Tune with `GUARD_WAIT` (seconds). `GET /guard/health` tests
-  the connection to LM Studio and says whether it is off and since when. What the agents do
+  the connection to the model server and says whether it is off and since when. What the agents do
   while it is off: `docs/model-downtime.md`.
 - **`model.fallbacks` replaces `model.allow`** for that agent: with a chain, only the models in
   it can be reached.

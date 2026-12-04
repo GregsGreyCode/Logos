@@ -13,8 +13,8 @@ deleting it.
 ## Entries
 
 - [Hermes API client](./hermes-client.md) — the upstream hermes v0.23.1 endpoints and
-  SSE events `gateway/hermes_client.py` uses (with upstream file:line), and the open
-  question of how Logos reaches port 8642 inside the sandbox.
+  SSE events `gateway/hermes_client.py` uses (with upstream file:line), and how Logos reaches port 8642 inside the sandbox
+  (an `openshell forward service` per agent).
 
 Notes about the v1 architecture are in [../archive/v1/architecture/](../archive/v1/architecture/).
 

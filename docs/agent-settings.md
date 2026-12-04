@@ -8,8 +8,8 @@ Routines · Settings) or the **Settings** button on its Routines page. The addre
 | Section | What can be changed | Checked on the server |
 | --- | --- | --- |
 | Personality | The agent's own soul text (who it is, how it talks), with a preview of what changes, earlier versions to compare and restore, and Reset to default | At most 8,000 characters; with the shared rules no more than hermes takes whole (`SOUL_MAX_CHARS`); no control characters; refused if it looks like it holds a password or key |
-| Model | The model on the local model server (LM Studio) and its context window | The model must be on that server (its list is read, nothing is loaded); the window one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory) or when the window is larger than it is loaded with (a reload, which pauses the agents that share it); notes a small window and a model that cannot see photos; the brain-stays-local rule still applies |
-| Chat | Its name; "show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>") | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › House speaker (linked). A new name is used at once (see "Agents renaming themselves") |
+| Model | The model on the local model server (llama-swap, or LM Studio) and its context window | The model must be on that server (its list is read, nothing is loaded); the window one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory). On LM Studio a window larger than the loaded one means a reload, which pauses the agents that share it; on llama-swap the window is fixed by llama-swap's own config and Logos sends none. Notes a small window and a model that cannot see photos (`model.vision` is kept with the choice); the brain-stays-local rule still applies |
+| Chat | Its name; "show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>"); "Think before answering at the speaker" (`speaker_think`, used at once, no restart) | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › Speaker (linked). A new name is used at once (see "Agents renaming themselves") |
 
 One more lives on another page: **Dates from email → calendar suggestions** (C6, `mail: {calendar: true}`), in
 Settings › Email, for an agent that reads its person's mail and has their calendar. Only that person, or whoever
@@ -24,8 +24,8 @@ The shared rules every agent follows (`souls/_shared/`) are not editable here, a
 
 ## Who
 
-The people in the agent's `owners` (everyone, for an agent without owners), and whoever manages
-Logos (admin). Anyone else gets a 404, as for the agent's other pages. Every save is in the audit
+The people in the agent's `owners` (everyone, for an agent without owners), whoever manages
+Logos (admin), and a household admin with `agents_all` for the agent's household. Anyone else gets a 404, as for the agent's other pages. Every save is in the audit
 log as `agent_settings` (which settings changed, never the text) and every restart as
 `agent_restart` (how it went and how long it took).
 
@@ -36,7 +36,7 @@ On the machine, outside the repo, so nothing personal reaches the public repo an
 
 ```
 ~/.config/logos/agents/<name>/      ($XDG_CONFIG_HOME, or $LOGOS_AGENT_SETTINGS instead of the whole path)
-    settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, model, mail: {calendar}
+    settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, speaker_think, model (default, context_length, vision), mail: {calendar}
     soul.md            the agent's own soul, used instead of the file its definition names
     history/           the last 20 saved versions of soul.md (history.json: when, who, how long)
     changes.json       the last 50 saves and stops/starts: when, who, which kinds of setting (never the words)
@@ -92,8 +92,8 @@ the reason and **Try again**.
   page says so (the settings stay saved).
 - **One at a time:** `up` also refreshes the shared services (model gateway and guard, noticeboard,
   wake words), so a second restart waits until the first is done.
-- **LM Studio is left alone** (`--no-model-load`): the model guard loads the model at its window
-  when the agent next asks for it. A restart takes about a minute, with no replies meanwhile; the
+- **The model server is left alone** (`--no-model-load`): the model guard loads the model when the
+  agent next asks for it (on LM Studio at its window; llama-swap loads it by itself). A restart takes about a minute, with no replies meanwhile; the
   agent's memory, brain and chats are kept.
 - A restart started by hand (`scripts/logos-agent up`) or by a deploy picks up the same settings.
   Two `up`s of one agent at the same moment (say a person on the page and someone at the command
@@ -108,9 +108,20 @@ PUT  /api/v2/agents/{name}/settings                  {soul | soul_reset | soul_r
 GET  /api/v2/agents/{name}/settings/soul/{id}        one earlier version
 POST /api/v2/agents/{name}/settings/apply            restart (202), 409 while another restart runs
 GET  /api/v2/agents/{name}/settings/apply            {state: idle|waiting|restarting|done|failed, message, seconds, lines}
+GET  /api/v2/agents/{name}/power                     whether it runs, and whether you may stop or start it
+POST /api/v2/agents/{name}/stop                      stop it (it stays stopped until someone starts it)
+POST /api/v2/agents/{name}/start                     start it again
 POST /api/v2/agent-rename/ask                        from an agent's plugin: {agent, token, name, wake_name?}
 POST /api/v2/agent-rename/{id}/{confirm|dismiss}     one of the agent's own people
 ```
+
+Stop and start (F12): whoever manages Logos may stop or start any agent, a household admin any agent of
+their household (`agents_all`), anyone else only an agent whose `owners` name them; an agent with no
+owner list is for admins only.
+
+Stop and start (F12): whoever manages Logos may stop or start any agent, a household admin any agent of
+their household (`agents_all`), anyone else only an agent whose `owners` name them; an agent with no
+owner list is for admins only.
 
 A PUT checks every change before keeping any. A model change that needs agreeing to answers 409
 `{"error": "confirm", "warnings": [...]}` and keeps nothing; the page asks, then sends it again with

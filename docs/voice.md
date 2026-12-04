@@ -1,6 +1,6 @@
 # Voice notes
 
-Send an agent a voice note in Element X and it reads it as if you had typed it. The words are
+Send an agent a voice note in the Logos chat and it reads it as if you had typed it. The words are
 worked out on this server by one shared service; nothing goes to a cloud provider.
 
 ## How it works
@@ -128,7 +128,7 @@ start, tap again to finish; it was a hold, and letting go by mistake lost the re
    (48 bars) and its length, and its transcript underneath, to glance over and correct names in a
    later message. While the words are being worked out the bubble shows "Turning it into words…".
    The agent receives the words as an ordinary message; the shape and length travel beside them
-   (`org.logos.voice` in the message), which agents and Element X ignore (Element X shows plain text).
+   (`org.logos.voice` in the message), which agents and other Matrix apps ignore (they show plain text).
    The audio itself is not kept.
 3. **If it fails,** nothing is sent; the line under the box says why and **Try again** sends the same
    recording again.
@@ -152,8 +152,8 @@ On the Agents screen each of your agents' marks has a small microphone: tap it, 
 ## Household words (28 Nov)
 
 Speech-to-text writes a name it does not know as a word it does ("Zoé" as "Zoey"). **Settings ›
-Household words** keeps the names and what speech-to-text writes instead; anyone in the household
-can add, edit or remove one. People's first names and the agents' own names (a single-word name, the
+Household words** keeps the names and what speech-to-text writes instead; anyone signed in can add, edit or remove one
+(there is one list for the whole install, shared by every household on it). People's first names and the agents' own names (a single-word name, the
 name the speaker wakes to) are on the list by themselves; you add what it gets wrong for them.
 
 - **Put right afterwards, everywhere:** every transcript, from the house speaker (`logos-stt`, also
@@ -265,7 +265,7 @@ agent, a small Home Assistant integration kept in the private repo `logos-voice-
 ### Why the first question was slow, and what keeps it fast
 
 Every speaker request starts with the same thing: Home's tools and instructions, about 24,000
-tokens. Reading those afresh takes LM Studio about 35 seconds on the current GPU (27 Nov: the first
+tokens. Reading those afresh took LM Studio about 35 seconds on the current GPU (27 Nov: the first
 question took 40.3 s, 39.8 s of it in one model call for 23,982 tokens and a 42-token answer). Once
 it has read them, it holds them, and a later request that starts the same way skips straight to the
 new part: 0.1 s if nothing changed, about 1 s when only the end of the instructions did (a new
@@ -280,13 +280,13 @@ So the model guard keeps the speaker's prompt warm (`gateway/model_guard.py`, `W
 remembers the latest house-speaker request's system message and tools (in memory only, never what
 was said; the nightly check at 04:30 is the first each day) and every 15 minutes, once nothing has
 used the model for a minute, sends them again with a one-character question and a one-token answer.
-When LM Studio still holds them that costs 0.1 to 1 s; when something else pushed them out, the
+When the model server still holds them that costs 0.1 to 1 s; when something else pushed them out, the
 35 s is paid then, while nobody waits, instead of when someone speaks. It is a bare model call: no
 agent turn, nothing in any conversation, and never a model load. A speaker request that arrives
 during a warm-up of its own prompt waits for it rather than read the same prompt a second time
 alongside.
 
-Measured 27 Nov against the real LM Studio, with a 21,800-token speaker prompt: the warm-up 33.3 s
+Measured 27 Nov against the real model server (LM Studio then), with a 21,800-token speaker prompt: the warm-up 33.3 s
 (cold), then the first question of a new conversation started answering in 1.3 s, against 34.1 s
 without it.
 
@@ -383,7 +383,7 @@ and without thinking, and a chart of the typical times per day; whoever manages 
 ### In the chat (V1.3, 27 Nov)
 
 Every exchange at the speaker also shows in the agent's chat: its main Matrix room (`home_room`, where
-its scheduled messages go; for Home, the room everyone in the household shares), in Element X and in the Logos chat.
+its scheduled messages go; for Home, the room everyone in the household shares), in the Logos chat.
 
     🔊 Heard at the house speaker:
     > “What's on tomorrow?”
@@ -406,7 +406,7 @@ its scheduled messages go; for Home, the room everyone in the household shares),
   own conversation stays separate (one per speaker per day): the chat is not read out to the room.
 - **In the Logos chat** it shows as the agent's message with a microphone, "Heard at the house
   speaker" ("· answered here" when it came too late) and the words in italics, the answer underneath.
-  Only an agent's message is shown that way. Element X shows the plain text above.
+  Only an agent's message is shown that way. Other Matrix apps show the plain text above.
 - Not posted: the nightly timing check (`voice-probe-…`), a turn with no answer, and agents without a
   `home_room`. Nothing here is logged but that it was posted.
 - The phone alert works as for any agent message: Logos's own alerts show the first words
@@ -596,7 +596,8 @@ recognising whose voice it is until the agent is sure, with enough recordings, t
   speaker itself (its microphone, the room, every distance and day). It is not added when the words
   claim someone else, when it clearly is someone else whose print is ACTIVE, or when it is **clearly
   unlike the print** ("if a voice is very different then it should … not include that voice"):
-  - its median likeness to the person's samples must reach 0.20 (a median, so a few bad samples cannot
+  - until 5 labelled samples exist the name alone admits a command (`CORE_MIN`); after that its median
+    likeness to the person's samples must reach 0.30 (`ADMIT_CORE`; a median, so a few bad samples cannot
     pull more in; measured below: 1–3% of their own speaker-like commands fall under it, against 90%
     of other people's);
   - it must be more like this person than like anyone else who has a print;
@@ -643,10 +644,10 @@ an admin sees how far along each is, anyone else only names and states; what a g
 Settings › **Your voice**: read all the words on the screen (about 25 seconds; it stops by itself at 45),
 tap ■, and the voice print is made. Then it says, in plain words, where it is:
 
-- "**Learning your voice:** 23 recordings from the speaker, it would have recognised you 19 of the last
-  20 times. It switches on at 99%." Under **Details**: how many samples of each kind, on how many days,
-  how many were held back, what is still needed, and the strictness for a recording here and at the
-  speaker.
+- A card titled "**Learning your voice**", with one line ("Keep talking to the speaker: call your agent
+  by its name."). Its expandable text has the counts and a facts list (Recordings, Different days,
+  Recognised); a **Quality** row has how many samples of each kind, how many were held back, what is
+  still needed, and the strictness for a recording here and at the speaker.
 - "**Recognising you.**" with the same numbers, and **Start learning again**.
 
 Also:
@@ -654,17 +655,18 @@ Also:
 - **Test: me** and **Test: someone else** (hand the phone over): each says the score and whether it
   was recognised. Someone else heard makes it stricter if they came close (at the speaker too).
 - **Recording again** adds to the print (the speaker samples and the self-test are kept).
-- **At the house speaker:** **Check what it heard** lists the speaker's last 30 minutes, newest first,
+- On the **Learning** tab, the row **What it heard** (button **Check**) lists the speaker's last 30 minutes, newest first,
   with the time, the seconds of speech, the score against your print and what happened to it (added,
   held back and why, recognised or not). **That was me** adds one; **Not me** takes out one that was
   added (and its self-test). Optional: it learns without them.
-- An admin also sees **Everyone's voice**: each person's state and how far along (no voices, no
-  scores of single commands).
+- The **Household** tab's **People** group shows everyone's names and states, for the viewer's own
+  household (and households they admin; whoever manages Logos sees everyone). Only an admin with
+  `voice_tuning` also sees how far along each is (no voices, no scores of single commands).
 - **Delete my voice print.**
 
 Each person sees and manages only their own. The browser's own noise suppression is switched off
-for this recording, so the voice is heard as it is. Starting again, deleting and "Not me" are in the
-audit log (no audio, no words).
+for this recording, so the voice is heard as it is. Starting again, deleting and a kept clip's "Not me"
+are in the audit log (no audio, no words); "Not me" in the heard list is not.
 
 #### How it decides
 
@@ -990,7 +992,7 @@ Assistant's were, and nothing else changes for the lights: Logos's quick command
 
 #### In the chat, and for agents
 
-- **In the Logos chat** (and Element X), "set a timer for 10 minutes" is answered by Logos the same way, without the
+- **In the Logos chat**, "set a timer for 10 minutes" is answered by Logos the same way, without the
   model: the agent's `logos-fast-home` plugin sends each short message to Logos first (`op: try`, the lights' quick
   commands' door). The agent's chat session is told, so "is my timer still going?" makes sense to it.
 - **The agents' tools**: `set_timer` (`duration` in words or `seconds`, `label`, or `at` for an alarm, 24-hour),
@@ -1204,7 +1206,7 @@ keyword spotter (sherpa-onnx). Change a name and the speaker wakes to the new on
 speaker --(audio, all the time)--> Home Assistant --(Wyoming)--> logos-wake
                                                                      | heard "Hey Juno": alex
                                                                      v  (heard.json)
-speaker -> Home Assistant (Whisper) -> /api/v2/voice/converse -> Juno
+speaker -> Home Assistant (speech-to-text: logos-stt, Parakeet) -> /api/v2/voice/converse -> Juno
 ```
 
 - **The names** come from the agents' definitions:
@@ -1231,8 +1233,14 @@ speaker -> Home Assistant (Whisper) -> /api/v2/voice/converse -> Juno
 - **In Home Assistant** each name is its own wake word, plus "Any agent's name" (`logos_any`):
   choose that one in the pipeline and every name wakes it.
 - **Nothing is kept.** The audio goes through the model and is dropped. The log line has the
-  phrase, the agent, the threshold and how far into the stream, e.g.
-  `heard 'Hey Juno' -> alex (threshold 0.1) at 7.31 s into the stream`. Never sound or words.
+  phrase, the agent, how it was heard and how far into the stream, plus the sound levels, e.g.
+  `heard 'Hey Juno' -> alex (spotter) at 7.31 s into the stream; <levels>`. Never sound or words.
+  The one exception is **test mode**: while `test.json` in the wake state folder has a future `until`,
+  no name wakes anything and each stretch of sound is written to `test.jsonl` with the words
+  speech-to-text heard in it.
+- **Who is listened for.** An agent whose "Answers at the speaker" is at No access in Settings ›
+  Permissions has its names taken out of `names.json`. A name set in the agent's settings ("Name at
+  the house speaker") becomes `speaker_wake: ["Hey <name>"]`.
 - **What it can do:** say that it heard a name. Like `logos-tts` it is on the LAN without a login,
   so anyone there can stream audio to it; it can reach nothing. Read-only container, no
   capabilities, no DNS, one core and 512 MB at most. It runs as the Logos user (not 10000) so it
@@ -1406,7 +1414,8 @@ Not built yet. What stage 1's data is for.
 
 **What runs today.** The speaker's speech-to-text is NVIDIA Parakeet TDT 0.6B v3 (int8 ONNX, run by
 sherpa-onnx on the CPU in `logos-stt`). Voice notes use the same Parakeet model (CPU, `logos-voice`, since 4 Dec; Whisper small before).
-The machine has one GPU, used by the agents' model server (llama-swap on :8080).
+The agents' model server (llama-swap on :8080) runs on a GPU PC; in the reference install that is a
+separate machine and the Logos services run on the CPU, so the plan below needs a GPU where it runs.
 
 **Nightly, when the house is quiet:**
 

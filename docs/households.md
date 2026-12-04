@@ -61,7 +61,7 @@ anything.
 | Part | Rule | Phase |
 |---|---|---|
 | Calendars | People see each other's own calendars (and busy times) only inside one household; a household's agent sees only its people's. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household. | 1 (walls), 3 (per-household shared calendars) |
-| Household agent | One per household, made by "Set up this household's agent". Its owners are the household's people; it answers only them in chat. | 2 |
+| Household agent | One per household, made by **Set up** in Settings › Households. Its owners are the household's people; it answers only them in chat. | 2 |
 | Noticeboard | A person's agent may send a shared change only to its own household's agent; agents of different households do not exchange messages. | 3 |
 | Brain | The household brain is the household agent's own brain volume, so each household has its own. Lists mirror into that household's brain. | 2, 3 |
 | Lists | Each household's lists are its own: through Home Assistant when the household has it, else kept by Logos ("prepared"). | 3, 4 |
@@ -107,7 +107,7 @@ to tell a person). Moving them into Home Assistant later is by hand.
 
 1. **Data model, walls, Settings › Households.** The file and its migration; the page (list, new household, rename,
    delete an empty one, move a person); calendar walls follow household membership (agents, phones, Calendar screen).
-2. **A household agent per household.** "Set up this household's agent" on a household without one: a definition like
+2. **A household agent per household.** **Set up** on a household without one: a definition like
    `agents/household.yaml` written outside the repo (`household-<id>`, `household_id: <id>`), its chat account and room,
    the noticeboard, `up`.
 3. **Every part follows households.** Per-household shared calendars, lists, noticeboard routing, the household agent's
@@ -116,7 +116,7 @@ to tell a person). Moving them into Home Assistant later is by hand.
 
 ## A household agent for another household (phase 2)
 
-On a household without one, **Set up this household's agent** (Settings › Households) runs in the background and shows
+On a household without one, **Set up** (Settings › Households; **Try again** after a failure) runs in the background and shows
 its steps on the household's card (`gateway/household_agents.py`):
 
 1. **Its definition**, `~/.logos/people/agents/household-<id>.yaml` (0600): like `agents/household.yaml` (the household
@@ -125,7 +125,7 @@ its steps on the household's card (`gateway/household_agents.py`):
    them, and their busy times. Left out: the web, Home Assistant, the house speaker, the homelab's alerts, the daily
    changes post.
 2. **The household's group chat**: the agent's chat account (`household-<id>-agent`) and an encrypted room named after
-   the household, its people invited (they accept in Element X). It is the agent's home room.
+   the household, its people invited (they accept in the Logos chat, under Conversations). It is the agent's home room.
 3. **The household agent** is started (`up`, without loading the model). Starting gives it its keys for the
    noticeboard, the voice service and the calendar service, as for any agent.
 4. **Its calendars**: the calendar server and service are brought up to date.
@@ -135,8 +135,8 @@ with `scripts/logos-agent up household-<id>`.
 
 The household agents' owners follow the households (`households.fit_owners`, when a definition is loaded): someone moved
 out of a household stops being one of its agent's owners (and its chat stops answering them, where their chat id is
-known); someone moved in becomes one. People added from the dashboard with "join the household agent" join the
-**first** household's agent only.
+known); someone moved in becomes one. Someone added from the dashboard
+goes into the household chosen, and that household's agent takes them.
 
 ## Every part follows households (phase 3)
 

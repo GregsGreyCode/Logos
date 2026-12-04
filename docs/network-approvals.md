@@ -40,15 +40,17 @@ both people, and either can answer.
 | Answer | What happens |
 |---|---|
 | Allow once | Opened in the running sandbox at once, for an hour, then closed again. Not kept for the next start. |
-| Always allow | Opened at once and kept: `logos-agent up` puts it in the agent's policy from then on. |
+| Always allow | Opened at once and kept: `logos-agent up` puts it in the agent's policy from then on. Only for ports 443 and 80: any other port can only be allowed once. |
 | Deny | Stays closed. Not asked again for a week; a try after that asks again. |
 
 Answers show in everyone's Notifications (as updates) for the agents they share, and are in the
 audit log (`network_once`, `network_always`, `network_deny`, `network_removed`, `network_expired`,
-`network_refused`) with the agent, site and port: never what was fetched. The People page (admins)
-lists what each agent may reach beyond Logos, with **Remove**; an agent's own people see their
-sites on its Agents page under "Can reach" and can remove them too (`POST
-/api/v2/network-sites/{agent}/remove`).
+`network_refused`) with the agent, site and port: never what was fetched. **Settings › Sites** lists
+what each agent may reach beyond Logos, with **Remove**: an agent's own people see their agents' sites,
+whoever manages Logos sees all, and a household admin (`sites_all`) sees their household's agents'.
+People only links there; the agent's About on its Agents page shows "Can reach", read only. Routes:
+`POST /api/v2/network-sites/{agent}/remove`, `/add` (always allow a site by hand) and `/undeny` (end a
+Deny early).
 
 ## How OpenShell 0.1.8 surfaces a blocked connection
 

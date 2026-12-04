@@ -48,7 +48,7 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_job_runs_24h{agent,job}`, `logos_job_failures_24h{agent,job}` | runs in the last day, and those that failed (a script job exits cleanly when the model is off, so those show as successful) |
 | `logos_brain_pages{agent}`, `logos_brain_bytes{agent}` | pages in the brain and the disk it uses (with history) |
 | `logos_brain_last_commit_timestamp_seconds{agent}` | when the brain was last saved to its history |
-| `logos_brain_sync_conflicts{agent}` | Syncthing conflict copies waiting to be sorted out |
+| `logos_brain_sync_conflicts{agent}` | Syncthing conflict copies waiting to be sorted out (Syncthing is being retired) |
 | `logos_sync_up`, `logos_sync_devices_behind{agent}` | Syncthing answers; phones behind on a brain (a count: never a phone's name) |
 | `logos_noticeboard_open_requests{agent}` | requests waiting on the agent's person |
 | `logos_model_up` | 1 when the AI computer answers (absent with no local model) |
@@ -56,6 +56,9 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_local_energy_kwh_total{phase}`, `logos_local_cost_total{currency}`, `logos_cloud_equivalent_cost_usd_total{model}`, `logos_tokens_total{kind}` | local vs cloud since tracking began: the GPU's energy (answering, kept loaded), its electricity cost, what Claude would have charged, and tokens (prompt, cached, completion). See docs/llama-swap.md, "Local vs cloud" |
 | `logos_widget_needs{widget}` | 1 when a Home widget's last check needs someone |
 | `logos_voice_turn_seconds{agent,model,turn,outcome}` | histogram: how long a question through the house speaker took. `turn` is `first` (the day's first, which reads the agent's whole instructions) or `followup`; `outcome` is `ok`, `slow` (answer promised in the chat), `failed` or `down`. Since the dashboard last started |
+| `logos_voice_e2e_seconds{path,stage,thinking}` | histogram over the last 7 days of house-speaker turns, by stage (wake word to answer) |
+| `logos_quick_commands_total`, `logos_voice_quick_missed_total`, `logos_voice_basics_total` | quick commands done at once, ones the speaker missed, and everyday questions Logos answered itself |
+| `logos_voice_turns_week`, `logos_voice_misheard_week`, `logos_voice_misheard_ratio`, `logos_voice_clips_kept`, `logos_voice_wake_misses_*` | the speaker's learning numbers (voice_learn): turns and misheard words this week, clips kept, wake words missed |
 | `logos_voice_probe_seconds{agent,model,turn,outcome}`, `logos_voice_probe_timestamp_seconds` | the nightly fixed check (04:30, `LOGOS_VOICE_PROBE_AT`, `off` to stop): the same two questions every night, fresh and follow-up, so a faster GPU or model shows as a step in the line |
 
 The jobs and the brain are read the same way (a helper container with no network and the volume mounted read-only: the agent's own Python for the job history, which it opens immutable, and alpine/git for the brain), and kept five minutes. The vault numbers are counted by a short helper container with no network that mounts the agent's volume read-only; the count is kept five minutes (`gateway/vault_stats.py`), so a frequent scrape costs nothing. Only counts and sizes: never a file name or what is in it.
@@ -74,7 +77,7 @@ agent"). The widget numbers come from each widget's last copy: `/metrics` never 
 
 `gateway/activity.py`: each time an agent sends a text message, its `logos-alert-text` plugin tells Logos
 (the same hand-over the phone alerts use), and Logos adds one to that agent's count for the day. Only the
-agent's name, the day and the time are kept (`~/.logos/activity.json`, 40 days). Not the text.
+agent's name, the day and the time are kept (`~/.logos/activity.json`, 62 days, so the Activity page can compare 30 days with the 30 before). Not the text.
 
 ## "Agents today" on Home
 

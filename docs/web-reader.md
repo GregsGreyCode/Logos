@@ -13,8 +13,9 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
 - **Who:** person agents with `web: {enabled: true}` (each person's agent, dev). Never the household
   agent, whatever its definition says.
 - **logos-reader** (`gateway/web_service.py`): an MCP server on the Docker bridge, port 8096,
-  one tool, `search_web(query, kind)`, `kind` = general, code or news. Read-only container,
-  no capabilities, 128 MB. It returns up to 8 results (title, address, snippet), marked as
+  with `search_web(query, kind)` (`kind` = general, code or news), `read_page`, `add_private_name`,
+  `weather`, `file_request`, `recent_changes` and the docs tools (`search_docs`, `read_doc`,
+  `list_docs`). Read-only container, no capabilities, 192 MB. A search returns up to 8 results (title, address, snippet), marked as
   information, not instructions.
 - **logos-searxng:** SearXNG `2026.11.5` pinned by digest, on the private network `logos-web`
   only (no port on the host), read-only, as its own user. Engines: Google, Bing, Brave and
@@ -87,7 +88,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
     allowlist, so nothing else needs opening.
 
 - **Daily changes (story DC1):** `GET /changes/<repo>/<days>` on the same port 8097, `repo` =
-  `logos` or `homelab`, `days` = 1 to 14. Logos: the merged PRs into `v2`, each marked `live`
+  `logos` or `homelab`, `days` = 1 to 14. Logos: the merged PRs and direct commits on `v2`, each marked `live`
   (true, false, or null when unknown). The reader reads the commit this machine runs from the
   checkout's `.git` (mounted read-only) and asks GitHub which commits of `v2` are not in it.
   Homelab: the commits on `main` plus merged PRs (Renovate), without listing a PR twice. One
@@ -173,6 +174,8 @@ Gathered on every `up` of the web reader:
    To remove one, edit that file:
    `docker run --rm -it -v logos-reader-names:/v alpine:3 vi /v/added.txt`, then restart
    `logos-reader`.
+5. Settings › Household words: saved words that are not common words, and the person, agent,
+   birthday and anniversary names Logos already knows.
 
 After editing the file, run `scripts/logos-agent up <agent>` for one agent (or redeploy) to
 reload it.

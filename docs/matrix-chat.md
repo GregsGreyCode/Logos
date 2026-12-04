@@ -1,7 +1,7 @@
 # Chat as your Matrix conversation (option 3)
 
-The dashboard's chat is becoming an end-to-end-encrypted Matrix client in the browser, so the web
-chat and Element X are one conversation. Stories M0 to M5 are in the spec doc's tab "Settings, fixes,
+Logos's chat is an end-to-end-encrypted Matrix client in the browser: Logos is the household's chat
+app, and Matrix (on the Logos machine) is the chat server underneath. Stories M0 to M5 are in the spec doc's tab "Settings, fixes,
 Matrix chat". The spike on 21 Nov 2026 showed it works (a browser device talked to the dev agent,
 verified itself, restored history with the recovery key, and used threads).
 
@@ -38,16 +38,17 @@ Everyone's browsers are connected and verified (checked from the server: their E
 Element and Logos devices all carry their own cross-signing signature). Since then:
 
 - **Chat is only in the Matrix room.** A browser that is not connected sees "Connect this browser to chat
-  here" (Settings › Matrix device) and the old web chats of the last 30 days, read only. Agents without
+  here", with a button to Settings › Chats & devices, and the old web chats of the last 30 days, read only. Agents without
   Matrix (none on prod) keep the web chat.
 - **The agents answer verified devices only** (`matrix.verified_only: true` on each person's agent and household;
   plugin `infra/agent-plugins/logos-verified-only`). A message from a device below "cross-signed by its
   owner", or an unencrypted one, is dropped and logged ("not from a verified device"). So a Matrix
-  password alone is not enough to talk to an agent: a new device must be verified first, in Element
-  (or with the recovery key in Logos). Tested on dev: a verified browser's messages were let through;
+  password alone is not enough to talk to an agent: a new device must be verified first, with the recovery key in Logos (or
+  from another verified device). Tested on dev: a verified browser's messages were let through;
   an unverified device of the same account, same password, was ignored.
-- If a person's own Element X stops getting answers, check its device is verified: Element X › Settings ›
-  Sessions, or Logos › Settings › Matrix device (it lists each device as verified or not).
+- If a device stops getting answers, check it is verified: Logos › Settings › Chats & devices lists each
+  device as verified or not. (Any other Matrix app connected to the account must be verified the same
+  way; the household uses Logos only.)
 
 ## F36: groups (22 Nov 2026)
 
@@ -84,7 +85,7 @@ when the answer came too late for the speaker. The Logos chat shows it as a spea
 
 ## Voice notes, images and files (22 Nov 2026)
 
-Logos plays, shows and sends them itself, so Element X is not needed for them (`gateway/ui/media.js`).
+Logos plays, shows and sends them itself (`gateway/ui/media.js`).
 
 - **How a file is protected:** in an encrypted room it is encrypted on its own, using the Matrix
   attachment format v2 (AES-256-CTR, with the key, counter and SHA-256 in the message, which is
@@ -101,8 +102,8 @@ Logos plays, shows and sends them itself, so Element X is not needed for them (`
     ✕ or Escape or a swipe down to close);
   - a file shows its name and size, and a tap opens or downloads it;
   - a video plays in the bubble.
-- **What the agents do with a photo:** the agents' model is a vision model (LM Studio lists it as
-  one). `model.vision: true` in an agent's definition becomes `model.supports_vision` in hermes's
+- **What the agents do with a photo:** the agents' model is a vision model (on llama-swap that
+  needs its `--mmproj` file; LM Studio lists a vision model as one). `model.vision: true` in an agent's definition becomes `model.supports_vision` in hermes's
   config, so a photo reaches the model as an image rather than a description.
 
 Checked:

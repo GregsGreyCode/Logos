@@ -94,7 +94,7 @@ member of a household can be made its admin; moving them out of the household (o
 | `widgets_admin` | logos | Set up Home widgets, and see the servers, Proxmox, backups, network and camera widgets and their problems. | `POST /api/v2/widgets/{kind}/test`<br>`PUT /api/v2/widgets/{kind}`<br>`DELETE /api/v2/widgets/{kind}`<br>`GET /api/v2/widgets/cameras/snapshot/{camera}` | `dashboard_api.py`, `widgets.py` |
 | `whats_new_details` | logos | See the technical changes in What's new, not only the household ones. | – | `whats_new.py` |
 | `voice_timings` | logos | See how long each step of a voice command took. | `GET /api/v2/voice/timings` | `voice_timing.py` |
-| `permissions_edit` | household | Change what each agent of the household may do in Settings › Permissions. | `PUT /api/v2/permissions` | `permissions.py` |
+| `permissions_edit` | household | Change what each agent of the household may do in Settings › Permissions. | `PUT /api/v2/permissions`, `POST /api/v2/permissions/restart`, `POST /api/v2/permissions/discard` | `permissions.py` |
 | `speaker_button` | household | Change what the household speaker's button does. | `PUT /api/v2/speaker/button` | `speaker_button.py` |
 | `voice_tuning` | household | See the household's voice-print progress and tune or reset the speaker's wake words. | `POST /api/v2/voice-learn/wake/reset` | `voice_id.py`, `voice_learn.py` |
 | `skills_unshare_any` | household | Take any skill an agent of the household shared out of the skills library. | – | `skills_library.py` |

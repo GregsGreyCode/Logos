@@ -122,7 +122,7 @@ Checked from inside a sandbox, with the policy in `infra/agent-image/policy.yaml
 
 | A sandbox tries to reach | Result |
 | --- | --- |
-| LM Studio directly, the public internet, the OpenShell gateway, another agent's API | Blocked |
+| The model server directly (rule `lm_studio`), the public internet, the OpenShell gateway, another agent's API | Blocked |
 | The model gateway's admin API and web UI | Refused (only `/v1/**` is allowed) |
 | The noticeboard with a method or tool outside the list | Refused by the sandbox policy itself |
 | The noticeboard's poll port, any path but `/pending` and `/urgent` | Refused |
@@ -135,14 +135,13 @@ network path from one sandbox to another.
 Each brain has a `sharing.md` page with the written rule for what may leave it: nothing, unless
 its person says so each time.
 
-**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn off, per agent, what it
+**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos, or a household admin for their household (`permissions_edit`), can turn off, per agent, what it
 sends: messages (`fyi`), questions and reminders, shared changes (docs/permissions.md, "Agent-to-agent").
 The kinds are listed as `no_send` in that agent's entry of the config and the noticeboard refuses them
 (`turned_off`). Reading and answering always stay.
 
 ## Not built yet
 
-- No noticeboard page in the dashboard (S6.4).
 - Standing permissions in `sharing.md` are a record only; agents still ask every time.
 - The model gateway lists model names to a caller with no key (`/v1/models`). Inference needs a key.
 

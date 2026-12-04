@@ -1,57 +1,33 @@
-# Souls — authoring layout
+# Souls
 
-Each subdirectory under `souls/` defines one agent persona. The registry
-is loaded from this directory at gateway startup (`gateway/souls.py`)
-and exposed to the admin UI as the soul picker. Directory names are
-the slugs the UI displays (`general`, `news-anchor`, etc).
+A soul is the persona text an agent starts from: who it is and how it talks. Logos builds each
+agent's `SOUL.md` when the agent is created or restarted (`scripts/logos-agent up`, a deploy, or
+Restart now on the agent's Settings page), in `AgentRuntime.soul_text` (`gateway/agent_runtime.py`).
 
-## Per-soul files
+## Where the persona comes from
 
-A soul directory must contain:
+- **The person's own soul**, if the agent's people wrote one on its Settings page (Personality): kept
+  on the machine in `~/.config/logos/agents/<name>/soul.md`, never in the repo
+  (`agent_settings.own_soul`; see [docs/agent-settings.md](../docs/agent-settings.md)).
+- Otherwise **the file the agent's definition names**, `soul:` in `agents/<name>.yaml`:
+  - `general/soul.md`: a person's own agent;
+  - `household/soul.md`: a household's shared agent (also used for each new household's agent).
 
-- **`soul.md`** — the persona text. Becomes the agent's system prompt
-  (prepended with the `_shared/` fragments below and the per-session
-  context block). Write in second person: *"You are …"*.
-- **`soul.manifest.yaml`** — metadata + tool defaults. Required fields
-  are handled by `SoulManifest` in `gateway/souls.py`; the existing
-  souls are the canonical reference.
+Write in the second person ("You are …"), short and plain. No household's names or details: the repo
+is public, and the agent learns its people from its brain and settings.
 
-And may optionally contain:
+## The shared rules (`_shared/`)
 
-- **`boot.md`** — instructions the agent runs once on **every gateway
-  startup** inside its sandbox. Uploaded by `deploy_boot_md` in
-  `gateway/executors/hermes_server_mode.py` as `~/.hermes/BOOT.md`; the
-  built-in `boot_md` hook (shipped with the sandbox image) picks it up
-  and runs a one-shot `AIAgent` over it. Ideal for housekeeping:
-  > On startup:
-  > 1. If `~/outputs/news/` has nothing from yesterday, run the daily
-  >    digest and save there.
-  > 2. Create a 5-minute heartbeat cron if not already scheduled.
-  >
-  > Reply with `[SILENT]` if nothing needed doing.
+`_shared/*.md` are the rules every agent follows: brain filing (`brain.md`), honesty and checking
+(`judgement.md`), and one file per feature (calendar, house, lists, mail, web, noticeboard, speaker,
+advisor and so on). An agent gets only the parts its features call for: `soul_text` appends
+`brain.md` and `judgement.md` always, and each feature's file only when that feature is on for the
+agent. They are not editable from the dashboard.
 
-  A soul with no `boot.md` has no boot behavior — the spawn explicitly
-  clears any stale `BOOT.md` so changing your mind mid-life actually
-  takes effect on next respawn. Keep boot steps short; the hook caps
-  at 20 iterations and reply with `[SILENT]` when there's nothing to
-  say so the log stays clean.
+## Changing a soul
 
-## Shared fragments
+A change to any of these files reaches an agent at its next restart (`scripts/logos-agent up <name>`
+or a deploy); nothing is hot-reloaded. The Settings page shows "Applies when it restarts" for a
+saved personality that is not running yet.
 
-`_shared/` holds guidance that applies to every soul regardless of
-persona — filesystem layout, tool-use conventions, citation rules.
-Every `*.md` file in that directory is concatenated and appended to
-every soul's `soul.md` at load time (`gateway/souls.py::_load_shared_fragments`),
-so you don't have to copy the same paragraphs into ten souls. Keep it
-short and general — anything soul-specific belongs in the soul's own
-directory.
-
-## Hot-reload
-
-Editing `soul.md` / `soul.manifest.yaml` / `_shared/*.md` hot-reloads
-the in-process soul registry on save from the admin UI; the next agent
-dispatch picks up the new manifest without a gateway restart. Editing
-`boot.md` only takes effect on the next **sandbox spawn** for agents
-using that soul (the boot hook reads `BOOT.md` at gateway startup
-inside the sandbox, and `deploy_boot_md` only runs during
-`enable_hermes_server_mode` at spawn).
+`general/soul.manifest.yaml` is a v1 leftover: no v2 code reads it.

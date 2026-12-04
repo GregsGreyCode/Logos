@@ -28,7 +28,7 @@ photo or document ──► Matrix ──► agent (hermes) ──► logos-vaul
    - **a PDF with a text layer, a Word file, a text file:** its text, with a short summary above it when long;
    - **anything else, or a scan with no text layer:** its details only, saying it is not read yet (scans are
      read in a later phase, when a page can be rendered to an image);
-   - two files per run at most; if the model server is off nothing is counted and the next run tries again; a
+   - three files per run at most, only one of them needing the model; if the model server is off nothing is counted and the next run tries again; a
      file that fails three times gets a note saying so. The original is never touched.
 4. **The rule** (`souls/_shared/vault.md`, in every agent's persona): search `brain/files/` before ever asking
    someone to send a file again, and say where it was found. The brain index (`brain_index.py`) lists the notes
@@ -39,7 +39,8 @@ photo or document ──► Matrix ──► agent (hermes) ──► logos-vaul
 - In the agent's **own home volume** (`logos-home-<name>`): private to that agent. Robin's files never reach
   Alex's agent. The household agent's vault is the household's, like its chat.
 - The **originals are not in the brain**, so Syncthing does not carry them to phones. The **notes are**
-  (they are brain pages, as every note is), so they show up in Obsidian beside the agent's other pages.
+  (they are brain pages, as every note is), so they show on the Brain screen beside the agent's other pages,
+  and in Obsidian while Syncthing runs (it is being retired).
 - Nothing leaves the household: the vision model is the local one, through the model gateway.
 - To switch it off for an agent: `vault: false` in `agents/<name>.yaml`.
 

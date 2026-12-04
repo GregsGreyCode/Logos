@@ -58,13 +58,15 @@ Network is deny-by-default. Only the hermes Python interpreter
 (`/opt/hermes/tools/python-*/bin/python3*`; OpenShell matches real paths, not the venv symlink) may
 connect, and only to:
 
-| Rule | Destination | Notes |
-| --- | --- | --- |
-| `lm_studio` | `192.0.2.117:1234` (HTTP) | Private address, so pinned with `allowed_ips` |
+the rules in `policy.yaml`, about twenty of them: the model (`lm_studio`, a historic name: it is
+pointed at the model gateway when the agent uses it, else at `model.base_url`), `model_health`, and
+one per Logos service an agent may use (`noticeboard`, `web`, `calendar`, `house`, `homelab_alerts`,
+`weather`, `changes`, `attachments`, `voice`, `embed`, `advisor`, `mail`, `matrix`, `alerts`,
+`speaker_say`, `agent_rename`, …). Private addresses are pinned with `allowed_ips`.
 
-`192.0.2.117` is a placeholder. Put the real LM Studio address in the untracked
-`agents/<name>.local.yaml` (`model.base_url`); `scripts/logos-agent up` then rewrites the `lm_studio`
-rule into an untracked copy under `.rendered/` and creates the sandbox with that. Print the path
+`scripts/logos-agent up` fills in the real addresses (from the untracked `agents/<name>.local.yaml`
+and the services' own settings) in an untracked copy under `.rendered/` and creates the sandbox with
+that. Print the path
 with `scripts/logos-agent policy <name>`.
 
 `boundary.yaml` is the most any agent may ever be granted: every destination, each with its reason.
@@ -99,7 +101,8 @@ Denials show up in `openshell logs <sandbox> --since 5m --source sandbox` (don't
 
 hermes loads plugins from the agent's home, and a sandbox cannot reach GitHub, so plugins are
 cloned at image build time into `/opt/logos/plugins`, pinned by commit, and copied into
-`/opt/data/plugins` each time the agent starts.
+`/opt/data/plugins` each time the agent starts. Logos's own plugins (about twenty, in
+`infra/agent-plugins/`) are baked in too and copied into the home the same way by `up`.
 
 | Plugin | Version (commit) | Why |
 | --- | --- | --- |

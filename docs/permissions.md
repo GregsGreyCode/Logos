@@ -2,14 +2,15 @@
 
 **Settings › Permissions** shows, for every agent you may see, what it may read and do in each area of Logos.
 It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 Dec, below) whoever manages
-Logos can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker, its email
+Logos, or a household admin for their own household (`permissions_edit`), can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker, its email
 (reading, drafts, dates from email) and its web search on the page, and the calendar, house or mail service,
 the web reader (or Logos itself, for the speaker) enforces them. Since the rest of stage 2 (4 Dec) the same goes
 for its timers, what it sends other agents, the household's skills library, the homelab menu and alerts, and
 Ask Claude. The other cells are read only, and each says why.
 
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
-  every agent on the dashboard. This is the same `owners` rule the rest of the dashboard uses
+  every agent on the dashboard (one household at a time when there are several); a household admin sees
+  their household's agents. This is the same `owners` rule the rest of the dashboard uses
   (`agent_chat.may_use`), with the admin's wider view, as on Settings › Skills.
 - **Areas that open and close (4 Dec).** Each area (Email, Calendar, Lights & scenes, …) is a header, a real
   button with `aria-expanded`. All are closed at first, and each one's open or closed state is kept on the
@@ -38,7 +39,7 @@ Ask Claude. The other cells are read only, and each says why.
   - where the value comes from (the agent's definition key, a `.local.yaml` file, the agent's Settings
     page, the Routines page or the household's add-ons);
   - for a fixed rule, why it can never be raised;
-  - whether it can be changed here: "Change…" for whoever manages Logos, or why not.
+  - whether it can be changed here: "Change…" for whoever manages Logos or the household's admin, or why not.
 
 ```
 GET /api/v2/permissions[?household=<id>]
@@ -49,10 +50,10 @@ GET /api/v2/permissions[?household=<id>]
      admin, editable, household, households: [{id, name}], changes: [{at, by, agent, cell, from, to}]}
     403 for a household the person may not see.
 PUT /api/v2/permissions     {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
-    Whoever manages Logos only (403 otherwise; with the CSRF check). 400 for a level above the cell's
+    Whoever manages Logos, or an admin of that household (`permissions_edit`); 403 otherwise; with the CSRF check. 400 for a level above the cell's
     ceiling, a cell that is not editable, or an agent of another household. The new grid, with `done`
-    (what changed, with `from`, for Undo) and `applied`. 502 when the calendar service could not take it:
-    the table is put back as it was.
+    (what changed, with `from`, for Undo) and `applied`. 502 when a service the change applies to (calendar, mail,
+    house, web reader, noticeboard, alerts, advisor) could not take it: the table is put back as it was.
 ```
 
 ## The scale
@@ -265,15 +266,16 @@ What every area shares:
   `<LOGOS_HOME>/permission-notices.json` (0600, a month).
 - **A person's own switch that is overruled shows off and greyed.** Where a person has a switch of their own
   for something a lowered cell now refuses, their page shows it off and disabled, with one line under it
-  ("Turned off in Settings › Permissions by whoever manages Logos…"), tied to the switch for a screen reader
+  ("Turned off in Settings › Permissions by an admin…"), tied to the switch for a screen reader
   (`overrule` in `gateway/ui/setting.js`, one helper). What they chose is kept and shows again once the cell
   is raised. Today: Settings › Email "Dates from email" (`calendar.from_email` or `email.read` at No access)
   and "Let it save drafts" (`email.draft` lowered, or `email.read` at No access); Settings › Quick commands'
   own switch, when quick commands are off for every agent of the household that has the lights. The other
   lowered cells have no switch of the person's own: the speaker, timers, websites, lists and skills are
   changed in the agent's definition or not at all.
-- **Who.** Only whoever manages Logos (the admin role) changes anything, for any household on this Logos.
-  Everyone else sees the page read only, with no edit marks.
+- **Who.** Whoever manages Logos (the admin role) changes anything, for any household on this Logos; a
+  household admin with `permissions_edit` changes their own household's cells. Everyone else sees the page
+  read only, with no edit marks.
 - **The page.** An editable cell has a dashed border and a pencil ("can change" on its area's header). It
   opens a form sheet (`formSheet` in util.js) with the levels it may take, Save in view (across the top on
   a phone), and "Discard changes?" when closed unsaved. Saving shows a toast with Undo.

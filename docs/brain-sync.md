@@ -1,5 +1,9 @@
 # Opening a brain in Obsidian
 
+> **Being retired (decision 4 Dec 2026).** Syncthing still runs and everything below still works, but
+> the Brain screen in Logos is replacing it as the way to read and change a brain. This page stays until
+> sync is switched off.
+
 Each agent's brain is a folder of markdown on a Docker volume. `scripts/logos-sync` runs one
 Syncthing container (`logos-sync`) that shares each brain as its own folder with the devices
 it was given to, where Obsidian opens it as a normal vault.
@@ -44,7 +48,7 @@ Syncthing app is next opened, unless battery optimisation is turned off for it.
 
 | Path | Synced | Why |
 | --- | --- | --- |
-| Notes (`inbox/`, `daily/`, `people/`, `projects/`, `topics/`, `README.md`) | Yes, both ways | The brain itself |
+| Notes (`inbox/`, `daily/`, `people/`, `projects/`, `topics/`, `files/`, `README.md`, `about-me.md`, `sharing.md`) | Yes, both ways | The brain itself (`files/` holds the notes about the vault's photos and documents) |
 | `.obsidian/` settings | Yes | Same Obsidian setup on every device |
 | `.obsidian/workspace*.json` | No | Per-device window state; changes constantly |
 | `.git/` | No | History stays on the server; the agent commits hourly |

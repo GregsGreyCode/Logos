@@ -23,6 +23,9 @@ Use one labelled Docker named volume per agent (`logos-brain-<agent>`), mounted 
 `/opt/data/brain`. Keep resource admission enabled. Reach the files from the host with a short-lived
 helper container (`docker run --rm -v logos-brain-<agent>:/v ...`) for git commits, backups and sync.
 
+(Later note: each agent also has a home volume, `logos-home-<agent>`, mounted at `/opt/data`, for its
+memories, jobs, conversations and vault; the brain volume sits inside it at `/opt/data/brain`.)
+
 ## Spike results (2026-11-15, OpenShell 0.1.8, Docker 29.9.3)
 
 | Check | Result |

@@ -13,7 +13,7 @@ agent never gets it, whatever its definition says).
 
 - `gateway/alerts_service.py`, container `logos-alerts`, standard library only, SQLite in the
   `logos-alerts` volume, everything kept 30 days, text cut to 1,000 characters.
-- **Ingest, port 8103, on the LAN** (all addresses; set `LOGOS_ALERTS_INGEST_BIND` in the host
+- **Ingest, port 8103, on every address of the machine** (not only the LAN; set `LOGOS_ALERTS_INGEST_BIND` in the host
   user's environment to narrow it). Needs the ingest token from
   `~/.config/logos/homelab-alerts-ingest-token` (0600, made on the first `up`). No agent ever has it.
   - `POST /ingest/alertmanager`: an Alertmanager webhook (version 4). Each alert is kept by
@@ -56,7 +56,7 @@ A job such as the patcher:
 
 ```sh
 curl -fsS --max-time 10 http://192.0.2.20:8103/ingest/notice \
-  -H "Authorization: Bearer $LOGOS_ALERTS_TOKEN" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $(cat ~/.config/logos/homelab-alerts-ingest-token)" -H 'Content-Type: application/json' \
   -d '{"source":"patcher","title":"Patching done (29 Nov)","message":"docker: 60 upgraded, rebooted","priority":0}'
 ```
 

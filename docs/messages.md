@@ -1,6 +1,6 @@
 # How Logos talks to people
 
-Everything Logos or an agent sends the people in the household, in Element X or on the dashboard, follows
+Everything Logos or an agent sends the people in the household, in the Logos chat or elsewhere on the dashboard, follows
 these rules (decided 19 Nov 2026). Check a new message, prompt or fallback against them.
 
 ## Rules

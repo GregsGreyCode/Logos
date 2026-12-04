@@ -1,7 +1,8 @@
-# When LM Studio is offline
+# When the model server is offline
 
-Stories D1 and D2 (the **Model downtime** tab of the spec doc). All agents think with LM Studio
-on the model PC. The PC is usually on, but LM Studio is sometimes closed while the PC is in other use, and two large
+Stories D1 and D2 (the **Model downtime** tab of the spec doc). All agents think with the local
+model server (llama-swap; LM Studio before 28 Nov) on the model PC. The PC is usually on, but the model server is
+sometimes off while the PC is in other use, and two large
 requests at once can fill its shared context. The brain stays local, so there is no cloud
 fallback: agents wait, and nothing is lost. People see this as "the AI computer is off"
 (docs/messages.md).
@@ -10,21 +11,21 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
 
 | Moment | What happens |
 | --- | --- |
-| LM Studio reloads, closes briefly, or its context is full | The model guard waits up to a minute and sends the request again. The reply is just slower. |
+| The model server reloads, closes briefly, or its context is full | The model guard waits up to a minute and sends the request again. The reply is just slower. |
 | Still offline after that minute | The person gets one line at once: "I can't answer right now: the AI computer is off. I'll reply here as soon as it's back on." Once the group chat has been told (next row), the household agent answers in the group with one short line instead: "Noted. I'll answer this when the AI computer is back on." That line replaces hermes's own failed-turn text ("temporarily unavailable ... add a backup provider ... Send it again"), which before 20 Nov arrived instead of it (`patch_failed_turn_notice` in the waitlist plugin). |
 | Offline for over 2 minutes | The household agent tells the household group chat ("**The AI computer is off.** ..."); again when it is back on. |
-| LM Studio is back | Each agent answers its waiting conversations by itself, oldest first, one at a time (within about 30 seconds). |
+| The model server is back | Each agent answers its waiting conversations by itself, oldest first, one at a time (within about 30 seconds). |
 | A message waited over 12 hours | A short note instead of an answer: ask again if you still need it. |
 | Scheduled jobs | The weekly digest runs again the same day; the nightly brain tidy before 09:00. The morning briefing has already sent its plain version at 07:15. |
 | Noticeboard requests | Checked again every half hour until the agent has read them. |
-| Web chat (dashboard) | The message waits on the page (keep it open) and is sent by itself when LM Studio is back. Home says "The AI computer is off since 19:40". |
+| Web chat (dashboard) | The message waits on the page (keep it open) and is sent by itself when the model server is back. The Logos logo shows it on every screen: grey while the AI computer is off. |
 
 ## The parts
 
 - **Model guard** (`gateway/model_guard.py`, container `logos-model-guard`, port 8094): sits in
-  front of LM Studio.
-  - It waits up to a minute for a model request (`GUARD_WAIT`), and resends on LM Studio's
-    "Context size has been exceeded".
+  front of the model server.
+  - It waits up to a minute for a model request (`GUARD_WAIT`), and resends on the server's
+    "Context size has been exceeded" (LM Studio's wording).
   - After one full minute in vain, it answers "off" at once for the next 2 minutes, so hermes'
     own retries do not each wait another minute.
   - It watches each reply's thinking as it streams (F33). Thinking that goes round in circles
@@ -38,7 +39,7 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
     characters, loop score; numbers only). The chat's "is thinking" line reads it through
     `GET /api/v2/models/progress`: after a minute it shows the time since your message and how far
     the reply has got.
-  - `GET /guard/health` tests the connection to LM Studio (for at most a second, so it answers
+  - `GET /guard/health` tests the connection to the model server (for at most a second, so it answers
     inside the dashboard's 3 s limit) and says since when it is off.
 - **`logos-waitlist`** (`infra/agent-plugins/logos-waitlist/`): a hermes plugin that `logos-agent
   up` copies into every agent's home and enables.
@@ -65,11 +66,11 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
 
 ## Limits
 
-- A voice note sent while LM Studio is offline cannot be re-sent by `/retry` (hermes cannot
+- A voice note sent while the model server is offline cannot be re-sent by `/retry` (hermes cannot
   rebuild an attachment); the agent's reply then asks for it again.
 - The plugin starts watching on the first message or error after an agent starts. If an agent
   is re-created during an outage, its waiting list is kept and is answered after its next message.
-- If the person sends the message again themselves after LM Studio is back but before the agent
+- If the person sends the message again themselves after the model server is back but before the agent
   noticed (up to 30 seconds), it can be answered twice.
 
 ## Checking

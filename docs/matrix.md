@@ -1,6 +1,6 @@
 # Matrix: talking to agents privately
 
-Matrix is how people talk to their agents. Every message stays on our own machines and is end-to-end encrypted. (Telegram, used until 19 Nov 2026, has been removed.)
+Matrix is the chat server under the Logos chat: people chat with their agents in Logos, and Matrix carries the messages. Every message stays on our own machines and is end-to-end encrypted. (Telegram, used until 19 Nov 2026, has been removed.)
 
 - **Server:** Continuwuity, in the `logos-matrix` container and volume (`gateway/matrix_host.py`).
   - It listens on localhost, so `tailscale serve` can give it an HTTPS address on the tailnet.
@@ -8,7 +8,7 @@ Matrix is how people talk to their agents. Every message stays on our own machin
   - It is not reachable from the LAN or the internet.
 - **Federation is off.** The server never talks to any other Matrix server, and nothing ever looks up its name.
 - **Server name:** `example.org`. It is permanent and part of every ID (`@alex:example.org`). It does not have to resolve.
-- **Signing in:** people type the tailnet address into Element (prod: `logos.<tailnet>.ts.net`). The server's `/.well-known/matrix/client` answers with that same address.
+- **Signing in:** people connect each browser in Logos › Settings › Chats & devices. The server's client address is the tailnet address (`logos.<tailnet>.ts.net`), and its `/.well-known/matrix/client` answers with that same address; any other Matrix app can sign in there too, but the household uses Logos only.
 
 ## Settings
 
@@ -42,8 +42,8 @@ On its first `up`, the agent gets its own account, `@<name>-agent`. Its login is
 
 Use People › Add a person ([people.md](people.md)): it makes their chat account with the password they choose and a chat with their own agent. By hand:
 
-1. Create their account with a temporary password. Use `MatrixHost.register` or Element's sign-up with the registration token.
-2. They install Tailscale and Element X, sign in to the tailnet address, and change the password.
+1. Create their account with a temporary password. Use `MatrixHost.register` (or a Matrix app's sign-up with the registration token).
+2. They install Tailscale (for use away from home), sign in to Logos, connect the browser in Settings › Chats & devices, and change the password.
 3. Add them to the agent's `allowed_users` and run `scripts/logos-agent up <name>`.
 4. They start a chat with `@<name>-agent:example.org`. The agent joins by itself.
 
@@ -51,8 +51,8 @@ Use People › Add a person ([people.md](people.md)): it makes their chat accoun
 
 The household agent talks to both people in one shared room.
 
-1. Someone creates a private room, for example "Household", in Element X.
-2. They invite the other person and `@household-agent:example.org`. The agent joins by itself.
+1. Someone creates a group, for example "Household", in the Logos chat (Conversations › + New group).
+2. They add the other people and the household agent. The agent joins by itself.
 
 In the room it answers only when @mentioned (`require_mention: true`). Once it replies in a thread, follow-ups in that thread need no mention. A one-to-one chat with the agent always gets an answer.
 
@@ -70,5 +70,5 @@ admin command as `@logos-admin`. The command and the server's answer are redacte
 straight away, so the password does not stay in its history; the new password is checked by signing in
 once, then printed in your terminal only. Their phone stays signed in (no other sign-in is logged out),
 and their encryption is untouched: the **recovery key** is separate. If the recovery key is lost too,
-make a new one in Element X on their phone (Settings › Security & Privacy › Recovery), which still holds
-their keys.
+a new one has to be made from a device that still holds their keys. Logos itself does not make a new recovery
+key; a Matrix app with a recovery setting (such as Element X: Settings › Security & Privacy › Recovery) can.

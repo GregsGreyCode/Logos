@@ -33,8 +33,9 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
   dates in email (docs/calendar.md), and `mail_save_draft` (E3 step 1).
 - **Excluded senders** ("Private senders" in Settings › Email, or
   `scripts/logos-mail exclude <person> mybank.example [--inbox <address>]`) are kept per mailbox:
-  never copied from that mailbox, and mail from them already in its copy is deleted on the next
-  sync after the restart.
+  Inbox mail from them is never copied from that mailbox, and what is already in its copy is deleted
+  on the next sync after the restart. Mail the person sent **to** them stays in the Sent copy, so the
+  agent can still find it there.
 - **Disconnecting** a mailbox removes its login and, when the service restarts, its copy.
 - The container: its own network `logos-mail` (it needs the internet: Microsoft and Google),
   read only, uid 1000, no capabilities, 256 MB.

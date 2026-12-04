@@ -1,7 +1,9 @@
 # Morning briefing
 
-Story C4. Each person's agent sends one short message in Element X each morning: the date,
-today's weather and today's events. Decided 19 Nov 2026.
+Story C4. Each person's agent sends one short message in its Logos chat each morning: the date,
+today's weather and today's events, plus reminders it set for today, birthdays and anniversaries
+(on the day and a week ahead), the energy budget's lines when it is on, and how many emails wait for
+a reply and from whom. Decided 19 Nov 2026.
 
 ```
 Thursday 19 November. Rain, 6 to 10°C, 100% chance of rain.
@@ -12,18 +14,22 @@ Thursday 19 November. Rain, 6 to 10°C, 100% chance of rain.
 - **When:** 07:00 Monday to Friday, 09:00 Saturday and Sunday, in the agent's time zone. A
   morning missed while the server was off is skipped, never sent late.
 - **Who:** the person agents (`calendar.person` set, Matrix on). Never the household agent.
-- **Settings**, in `agents/<name>.yaml`:
+- **Settings:** the times and on/off are set by the person on the agent's **Routines › Morning
+  briefing** (kept in `~/.logos/routines.json`, which wins over the definition). The defaults are in
+  `agents/<name>.yaml`; `speaker: true` also says a short version on the house speaker:
 
   ```yaml
   briefing:
     enabled: true
     weekdays: "0 7 * * 1-5"
     weekends: "0 9 * * 0,6"
+    speaker: false
   ```
 
 ## How it works
 
-Four hermes jobs per agent, installed by `scripts/logos-agent up` (`gateway/agent_runtime.py`):
+Four hermes jobs per agent, installed by `scripts/logos-agent up` and made again at once when Routines
+changes them (`refresh_routines`, `gateway/agent_runtime.py`):
 
 | Job | When | What |
 | --- | --- | --- |

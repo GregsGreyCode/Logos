@@ -5,7 +5,7 @@ agent's bad decision. Agents may read; every change needs the Household Admin's 
 service enforces it, not the model; no other agent gets homelab access (they ask through the
 noticeboard).
 
-## Where it stands (30 Nov)
+## Where it stands (30 Nov, updated 4 Dec)
 
 | Piece | State |
 | --- | --- |
@@ -14,6 +14,7 @@ noticeboard).
 | What changed in the homelab | Built: daily changes and `recent_changes`, read only (docs/daily-changes.md) |
 | Lights and lists in Home Assistant | Built, separate (docs/house.md): a non-admin login, a fixed list of services, locks and heating refused in code |
 | **The gate: a fixed menu, reads at once, changes approved in Logos, everything logged** | **Built here, off by default** (`gateway/homelab_gate.py`) |
+| Lowering the gate | Built (4 Dec): the household admin can lower it in Settings › Permissions; waiting requests are then cancelled |
 | A separate homelab agent in its own sandbox | Not built: the gate is the household agent's for now (see Questions) |
 | What the menu holds, and the homelab side of each change | Not built: needs the Household Admin (see Questions) |
 

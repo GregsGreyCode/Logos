@@ -1,10 +1,10 @@
 # Hermes API client (`gateway/hermes_client.py`)
 
 Logos talks to a v2 agent (upstream hermes v0.23.1 in an OpenShell sandbox) through
-hermes' own HTTP API, using one small async client. The client is **not wired into
-`gateway/http_api.py` yet**; a later story does that. It takes a `base_url` and an API
-key and knows nothing about how that URL reaches the sandbox, which is the open
-question at the bottom of this note.
+hermes' own HTTP API, using one small async client. It is used for chat and history
+(`gateway/agent_chat.py`, `gateway/agent_links.py`). It takes a `base_url` and an API
+key and knows nothing about how that URL reaches the sandbox; that is decided at the
+bottom of this note.
 
 **Why the runs API and not `/v1/chat/completions`:** `/v1/runs` gives a run id up front,
 a stop endpoint, a resumable event stream with tool and reasoning events, and a
@@ -115,69 +115,14 @@ terminal event nor `: stream closed`; carries `last_seq` for resuming) and
 - Automatic reconnect. `stream_events(run_id, last_seq=...)` supports resuming; the
   retry policy belongs to the caller.
 
-## Open question: how Logos reaches port 8642
+## How Logos reaches port 8642 (decided)
 
-The API listens on `127.0.0.1:8642` **inside** the sandbox. The Logos gateway runs on
-the host. Something has to bridge the two. This note does not choose.
+The API listens on `127.0.0.1:8642` **inside** the sandbox; the Logos gateway runs on the host.
+Built: one `openshell forward service <name> --target-port 8642` per agent, which binds a free
+loopback port on the host and tunnels it over the OpenShell gateway's channel.
+`gateway/agent_links.py` (`AgentLinks`) keeps one forward process and one `HermesClient` per agent,
+starts them on first use and replaces them when they die (for example after the sandbox was
+recreated). See also [web-chat.md](web-chat.md).
 
-**Confidence:** the hermes side above is cited from source. The OpenShell side below
-is from `scripts/logos-agent` (which already uses `openshell sandbox exec`,
-`scripts/logos-agent:149`, `:156`) and from the earlier prototype note
-(`hermes-as-server-prototype.md`). The exact OpenShell 0.1.8 forwarding flags and
-their behaviour were **not verified** for this story (agents were told not to run
-`openshell`); whoever picks this up should check them first.
-
-### Option A: OpenShell port forward / service expose
-
-Forward a host port to the sandbox's 8642 (`--forward` at sandbox creation, or the
-service-expose mechanism), and give `HermesClient` `http://127.0.0.1:<host port>`.
-
-Pros
-- The client works as written: real HTTP, real SSE, streaming with no extra framing.
-- One long-lived connection per stream; stop and status calls are cheap.
-- Timeouts, cut-stream detection and `Last-Event-ID` resume behave as tested.
-
-Cons
-- Needs a host port per agent, allocated and recorded somewhere (`agents/<name>.yaml`
-  or derived), and it must not collide with 8091 or anything else on the host.
-- A host listener is new attack surface. It should bind to loopback only; the bearer
-  key is then the only thing between any local process and a terminal-capable agent.
-- The forward's lifetime is tied to OpenShell: whether it survives sandbox restart,
-  gateway restart or host reboot needs checking, and Logos would need to detect a dead
-  forward (it shows up as `HermesConnectionError`).
-- Unverified whether forwarding is configurable after creation or only at create time,
-  which decides whether existing sandboxes must be recreated.
-
-### Option B: `openshell sandbox exec ... curl`
-
-Run `curl` inside the sandbox for each call, as `scripts/logos-agent` already does for
-its health check, and read the response from the subprocess's stdout.
-
-Pros
-- No host port, no new listener; reachability is exactly what exists today.
-- Already proven for one-shot calls on this host.
-- Nothing to keep alive between calls.
-
-Cons
-- `HermesClient` cannot be used as is: it needs an aiohttp-compatible transport. Either
-  a second code path that shells out and feeds stdout to the same SSE parser and
-  `normalise_event`, or a small local proxy that does so.
-- One subprocess per request, and one held open for the length of each stream. Slower
-  per call and more moving parts under load, though load here is two users.
-- Streaming depends on `exec` passing stdout through unbuffered (`curl -N`); whether
-  OpenShell 0.1.8 does so without a TTY is unverified.
-- Error mapping gets worse: HTTP status, connection refused and a cut stream all have
-  to be reconstructed from curl exit codes and `-w` output.
-- The API key appears on a command line inside the sandbox unless passed by stdin or a
-  file; minor, since the key already lives in the sandbox's environment.
-
-### What would decide it
-
-- Does OpenShell 0.1.8 forwarding bind loopback-only and survive restarts?
-- Does `openshell sandbox exec` stream stdout promptly without a TTY?
-- Does the later wiring story want one transport for both chat and the short calls
-  (sessions, stop), or is a split acceptable?
-
-A unix socket was also listed in the prototype note; hermes v0.23.1's API server binds
-TCP only (`api_server.py:165-168`), so it would need a forwarder inside the sandbox and
-is not considered further here.
+The options weighed before (a host port forward, or `openshell sandbox exec ... curl` per call) are
+in this file's git history.

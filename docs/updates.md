@@ -13,7 +13,7 @@ from the same plan `logos-deploy --plan-json --to <commit>` prints. **Go back** 
 `logos-deploy --yes --to <commit>`.
 
 It lasts until the next **Update now**, which brings the changes back. A lasting undo is still a
-revert commit on `v2`.
+revert commit on the branch the machine follows (`main` or `v2`).
 
 ## Never past a bigger change
 

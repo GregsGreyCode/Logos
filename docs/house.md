@@ -21,7 +21,8 @@ which agent made each change.
 
 - The agent never holds a Home Assistant login. It calls the Logos house service
   (`gateway/house_service.py`, container `logos-house`): MCP on the Docker bridge, port 8098,
-  with its own token in its home volume.
+  with its own token (one of the E7 secrets, kept in the host's secret store; the home volume's `.env`
+  only as a fallback).
 - The service calls Home Assistant with its own **non-admin** account (`logos-household`).
   Home Assistant cannot limit a user to some devices, so the limits live in the service:
   - only the domains in the definition (`light`, `scene`, `todo`), minus `exclude`;
@@ -138,7 +139,8 @@ add-on is off (F50) has none: its agents' definitions have `house.enabled: false
 refuses someone else before any quick command (voice prints, as before). In the chat, only messages hermes
 already let in are looked at.
 
-**Lowered in Settings › Permissions (4 Dec).** Whoever manages Logos can lower an agent's Lights (to Read or No
+**Lowered in Settings › Permissions (4 Dec).** Whoever manages Logos, or a household admin for their own
+household, can lower an agent's Lights (to Read or No
 access), its Scenes and its Quick commands there (docs/permissions.md, "Lights & scenes"). The house service is
 given the lowered levels and refuses that agent, so the quick path, which calls as the agent, is refused with
 it; Logos also asks the table before each quick command and sends the words to the agent instead. Home's
@@ -396,7 +398,9 @@ and **Shared**. Add, tick, put back, edit and remove items; make a list (yours o
 one of yours or make a shared one yours, and delete one of yours, each asked first. It goes
 through `/api/v2/lists` with your own agent's house token, so the service decides exactly as it
 does for the agent (`lists_agent` in `gateway/home.py`). Someone whose own agent does not work
-the lists sees the shared lists only, through the household agent.
+the lists sees the shared lists only, through the household agent. Items and list cards can be dragged
+into order. A household without Home Assistant gets Logos-kept "prepared" lists on this screen instead
+(`gateway/prepared_lists.py`).
 
 **Setting it up** on a machine: nothing to configure. Deploy (or `scripts/logos-agent up` each
 agent) so that `logos-house` restarts with the new volume and each agent's sandbox rule lets the

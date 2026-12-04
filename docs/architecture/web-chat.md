@@ -39,12 +39,11 @@ or from the server itself, and the token is deleted once the first account exist
 ## Sessions
 
 Each dashboard conversation is one hermes session named `web-<user id>-<chat id>`, so the agent
-keeps the history itself and two users can never continue each other's conversation. Telegram
-conversations are different sessions of the same agent: memory and brain are shared, message
-history is not.
+keeps the history itself and two users can never continue each other's conversation. Matrix
+chats are different sessions of the same agent: memory and brain are shared, message history is
+not. (Telegram is no longer used.)
 
 ## Known gaps
 
-- The Logs and Mind panels still read v1 paths and show nothing useful.
 - Reloading the page mid-reply loses the live stream; the run finishes inside the agent.
 - Approval prompts from hermes are not shown in the dashboard yet.

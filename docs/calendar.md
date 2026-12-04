@@ -20,7 +20,7 @@ Personal and household calendars live on our own server, not with Google (decide
 
 The Logos calendar service (`gateway/calendar_service.py`) runs in the `logos-calendar-service` container.
 
-- It speaks MCP on the Docker bridge (port 8095). Each agent has its own token in its home volume.
+- It speaks MCP on the Docker bridge (port 8095). Each agent has its own token, kept in the host's secret store (E7; the home volume's `.env` only as a fallback).
 - It uses Radicale with its own account, `logos-service`, over a private Docker network called `logos-calendar`. Sandboxes cannot reach Radicale itself.
 - That account may read and write events, but cannot create or delete calendars.
 
@@ -107,7 +107,7 @@ Household, Other and the other household people's own calendars. Both keys are k
 | --- | --- |
 | `list_calendars` | What the agent can use, and how |
 | `list_events` | Events in a date range, repeats expanded. Busy-only calendars give times, never titles |
-| `add_event` | Add to `personal`, `household` or `other` |
+| `add_event` | Add to `personal`, `household`, `other` or one of the person's own event types, with `repeat`, `alert` and `reminder` if wanted |
 | `update_event` | Move or rename. Moving keeps the length. `calendar` moves it to another calendar the agent may change |
 | `cancel_event` | Delete one event |
 | `find_free_time` | Free slots across everything the agent can see. Books nothing |
@@ -115,10 +115,10 @@ Household, Other and the other household people's own calendars. Both keys are k
 | `change_birthday`, `remove_birthday` | Change the name or date, or remove it; only an event the service finds its own marker on |
 | `add_anniversary`, `change_anniversary`, `remove_anniversary` | The same in `anniversaries`: a wedding, the day two people met, anything yearly that is not a birthday |
 
-**Repeating events are read-only for agents.** The person changes or cancels a whole series on the Calendar screen (with their own editor key; the screen sends which one they opened as `occurrence`, and the series moves by as many days as that one did; `repeat: "none"` stops it repeating), so an agent can never move or delete a whole series by mistake. Birthdays and anniversaries are the only exception: the service writes the marker itself and checks it (one yearly all-day event in `birthdays`) before any change, so a series made on a phone is never touched.
+**Agents may make a repeating event** (`add_event` with `repeat`, or `update_event` giving a one-off a `repeat`), **but never change or cancel a series afterwards.** The person changes or cancels a whole series on the Calendar screen (with their own editor key; the screen sends which one they opened as `occurrence`, and the series moves by as many days as that one did; `repeat: "none"` stops it repeating), so an agent can never move or delete a whole series by mistake. Birthdays and anniversaries are the only exception: the service writes the marker itself and checks it (one yearly all-day event in `birthdays`) before any change, so a series made on a phone is never touched.
 
 **Morning briefing** (story C4): each person's agent sends the day's events and weather in
-Element X at 07:00 on weekdays and 09:00 at weekends. See `docs/briefing.md`.
+their Logos chat at 07:00 on weekdays and 09:00 at weekends. See `docs/briefing.md`.
 
 **A person's further calendars** (3 Dec): a private calendar of someone's own beside `personal`, for one subject,
 which the people it names also see. They are named in `~/.config/logos/calendar-extra.json` on the server (never
@@ -147,7 +147,8 @@ edit and delete event types. An event type is one of these further calendars, ma
 - **Delete**: only by the person who made it. It asks whether its events move to another calendar they may change
   or are deleted with it; the calendar service does that with their own key (`empty_calendar`, not an agent tool),
   then the type leaves the file.
-- The owner's own agent sees and changes it, as above; no other agent does, and it counts in no energy budget.
+- The owner's own agent sees and changes it, as above; so does the agent of a person given "<Name> and their agent"
+  access (below). No other agent does, and it counts in no energy budget.
 - Each change restarts the calendar service (a few seconds) so the new access applies at once.
 
 **Agents make and change event types** (4 Dec: "if a user can create a calendar event type then so should the agents
@@ -247,7 +248,7 @@ meanwhile is never looked at later. The lower of that cell and the Settings › 
 
 ## The Calendar screen in the dashboard
 
-Asked for on 27 Nov and made a full app the same day, it is in the side menu on a desktop and the fourth tab on a phone (after Home, Agents and Notifications), and Home's calendar widgets open it.
+Asked for on 27 Nov and made a full app the same day, it is in the side menu on a desktop and a tab on a phone (the bar is each person's choice in Settings › Home; by default Home, Agents, Calendar, Lists), and Home's calendar widgets open it.
 
 - **Views:** Month (the default) and List (only the days with something on, from the day shown: 2 weeks, 4 weeks or 3 months, chosen beside the range and kept with your login (`calendar_list`); 4 weeks unless chosen, and ‹ › step by it. On a wide screen the days go in rows, read left to right then down: two to a row from 1500 px, three from 2000 px). Week and Day went on 2 Dec; an old `#/calendar/week/...` address opens the month, and `#/calendar/day/<date>[/<event id>]` (Home's links) opens the month with that day's card (and the event over it).
   - **A day's card** (2 Dec): a click or tap on a day opens it over the month, the month blurred and dimmed behind. On a desktop it is a 380 px card beside the day, growing out of it (a fade only with reduced motion); on a phone, the sheet from the bottom. It has the date, the week's energy line when the energy budget is on, the day's events whole (title, whose, where, notes), **Add**, **Keep free** (energy budget on), and ‹ › to the day before or after without closing it (on a phone a sideways swipe too; past a month's end the month follows). An event in it opens over it. Escape, a click outside, or a swipe down on a phone close it, and the focus goes back to the day.
@@ -259,7 +260,8 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
   - Panels (an event, the form) have one ✕ in the top-right corner; Escape, a tap outside, or a swipe down on a phone close them too.
   - Long titles wrap; nothing is cut short with "…".
 - **Fast:** the calendar is always fetched a whole month at a time (as the month view shows it): switching Month and List never waits. This month and the ones either side are fetched quietly when the app opens; six months either side of the one shown are fetched ahead (nearest first, three at a time), with their energy bars in one request (`/api/v2/calendar/energy?from=YYYY-MM&to=YYYY-MM`), and the window follows as you page, so a month you go to draws at once with its bars. What the device kept (five minutes) draws at once; a fresh copy replaces it in place only if something changed, keeping the open day and event. A change (an event, Keep free, the budget's rules) forgets the kept energy. A first visit shows a placeholder. `tests/ui/checks/calendar_speed.mjs` times every switch with the calendar answering in 1.6 s.
-- **Calendars:** each has its colour and a switch: yours, Household, then everyone else's. The key with the switches sits at the top on a desktop, under the calendar on a phone. The switches are remembered on that device.
+- **Calendars:** each has its colour and a switch: yours, Household, Other, Birthdays, Anniversaries, then the others by name. The key with the switches sits at the top on a desktop, under the calendar on a phone. The switches are kept with your login (they follow you between devices), and your agent's morning briefing
+  skips the calendars you hid.
 - **An event:** tap it to see all of it (when, calendar, where, notes, whether it repeats).
 - **Whose it is** is said the same way everywhere (a day's card, the list, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them (30 Nov). The key keeps the plain names.
 - **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
@@ -309,7 +311,7 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   big event counts (2); n quiet days after a big event (off; asked when switched on). Days kept free (`rest`) are
   always protected.
 - **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
-  right, what is needed after a big day). The rules then show with a switch and − / + each, a weekly check-in switch
+  right, what is needed after a big day). The rules then show with one choice list each (Off or a number), a weekly check-in switch
   (off), and an agent's suggestion to accept or not. Days are kept free from the Calendar's + (a third kind,
   "Keep free", beside Event and Reminder, while the budget is on; 2 Dec). *Open question for the Household Admin: off by default was
   chosen; on with defaults for everyone is one line in `energy_defaults`.*
@@ -337,13 +339,13 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   3)"); on Mondays and the 1st, a month without a quiet weekend kept free, with the first free one to offer; and on
   Mondays, when the person switched the check-in on, "how did last week feel?".
 - **The Calendar screen:** with the budget on, each week of the month has a strip along its bottom (amber when over;
-  "3/3" on a desktop), the day's list and the phone's day pop-up say "This week: 3 of 3 outings", Week has a bar over
-  it, days kept free are striped. The form asks "Out of the house?" (Not out, Light, Out, Big) and for a Household or
-  Other event "Who goes"; it shows the warning before saving, and again after. An event that is a guess says so, with
+  "3/3" on a desktop), the day's list and the phone's day pop-up say "This week: 3 of 3 outings", days kept free are striped. The form
+  asks "What kind of plan?" (Friends out, Friends at ours, A date, A call, Work, Errand, Big day); who goes is the
+  calendar it is on (no "Who goes" question); it shows the warning before saving, and again after. An event that is a guess says so, with
   one tap to say what it is.
 - **API:** `GET /api/v2/calendar/energy?month=YYYY-MM`, `POST /api/v2/calendar/energy/check`,
   `POST /api/v2/calendar/energy/rest`, `GET|PUT /api/v2/me/energy` (`{settings}` or `{suggestion: use|dismiss}`); `add`
-  and `update` take `energy` and `who`. All with the person's own keys.
+  and `update` take `energy` (a `who` is still accepted but ignored). All with the person's own keys.
 - Code: `gateway/calendar_service.py`, `gateway/home.py` (`energy_*`), `gateway/ui/energy.js`, `gateway/ui/calendar.js`.
   Tests: `tests/unit/test_calendar_energy.py`, `tests/ui/checks/calendar_energy.mjs`.
 
@@ -365,7 +367,8 @@ After that, `scripts/logos-deploy` keeps the server up to date.
 3. In DAVx5, add an account with **Login with URL and user name**:
    - URL: `https://logos.<tailnet>.ts.net:8443/`
    - your user name and password
-4. Tick the calendars to sync: your own and Household.
+4. Tick the calendars to sync: your own and Household, and any of Other, Birthdays, Anniversaries and the
+   household's other people's calendars (`view-<name>`) you want.
 5. They now appear in the phone's calendar app next to any other accounts.
 
 ## Moving events in from Google (story C2)

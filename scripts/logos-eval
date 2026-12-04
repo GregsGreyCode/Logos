@@ -34,7 +34,7 @@ bench agent on that model instead of the one in agents/bench.yaml (nothing is wr
 definitions). --compare puts saved results side by side against the first one (or --baseline N) and
 says which meet the bar for a faster model (docs/model-review.md).
 
-Nothing here touches the real agents, their brains or Telegram. Results are also written to
+Nothing here touches the real agents, their brains or chats. Results are also written to
 evals/results/<timestamp>_<model>.json. See evals/README.md for what each check means.
 """
 import argparse, importlib.util, json, re, subprocess, sys, time, urllib.request

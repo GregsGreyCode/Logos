@@ -68,8 +68,8 @@ These are on by default because they were proven end to end on the dev machine: 
 `model`, `noticeboard`, `voice`, `calendar`, `web`, `alert` (the alert one needs the dashboard to
 run E7 code too: an older one reads the token only from the request body).
 
-`changes`, `house`, `mail`, `advisor` and `speaker_say` use exactly the same mechanism but are off
-by default. Their services (the daily changes, Home Assistant, a real mailbox, the advisor, the
+`changes`, `house`, `mail`, `advisor`, `speaker_say` and `homelab_alerts` use exactly the same mechanism but
+are off by default. Their services (the daily changes, Home Assistant, a real mailbox, the advisor, the
 speaker) do not run on the dev machine. Switch them on per agent after a check on the machine that
 runs them (see Rollout).
 
@@ -199,13 +199,14 @@ between.
 
 ### The Matrix recovery key (manual)
 
-Only after a leak. In Element, signed in as the agent, or from an Element session for the agent's
-account: Settings › Security › reset the cross-signing / secure backup, and keep the new recovery
+Only after a leak. In a Matrix app such as Element, signed in as the agent's account (Logos has no
+screen for this): Settings › Security › reset the cross-signing / secure backup, and keep the new recovery
 key. Then:
 
 1. Put the new key in the home volume's `matrix-recovery-key` (0600, owner 10000).
 2. Run `scripts/logos-agent up <agent> --no-model-load`.
-3. The people verify the agent again in Element X.
+3. The people verify the agent again. Logos has no way to verify another account; it takes a Matrix
+   app such as Element X.
 
 ### Outside secrets
 
@@ -226,7 +227,7 @@ The Matrix database in it holds every account's sessions. Rotate:
 
 - every agent's Matrix token (`logos-rotate <agent> matrix`),
 - the advisor's Matrix token,
-- the people's sessions: they sign out of other sessions in Element X,
+- the people's sessions: they sign out of their other devices in Logos › Settings › Chats & devices,
 - then delete old devices with the admin room.
 
 `auth.db` holds password hashes: ask people to change their dashboard passwords.
@@ -244,7 +245,7 @@ The Matrix database in it holds every account's sessions. Rotate:
 3. Recommended once, because the old values sat in readable files for weeks (and in VM backups):
    `scripts/logos-rotate <agent> all` for each agent, then `scripts/logos-rotate alert-key`.
 4. On production, after the house, mail and advisor were checked: switch them on in
-   `agents/<agent>.local.yaml` with `credential_placeholders: {changes: true, house: true, mail: true, advisor: true, speaker_say: true}`,
+   `agents/<agent>.local.yaml` with `credential_placeholders: {changes: true, house: true, mail: true, advisor: true, speaker_say: true, homelab_alerts: true}`,
    then run `up` again. Check that the lists copy, the morning briefing, the daily changes and the
    speaker still work. These are the scripts that read those tokens from `.env`.
 5. To undo: `credential_placeholders: false` in `agents/all.local.yaml`, then `up` each agent. The

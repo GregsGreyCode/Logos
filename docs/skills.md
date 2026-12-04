@@ -17,8 +17,8 @@ Everything stays in the house. There is no outside skill hub or marketplace (the
 A row in Settings' Agents group, with how many skills are shared. The page lists:
 
 - **Shared with the household**: each shared skill, who shared it, from which agent, when, its version and how
-  many agents took a copy. Tap one to read it; who shared it, a person whose agent it came from, or whoever
-  manages Logos can **Unshare** it.
+  many agents took a copy. Tap one to read it; who shared it, a person whose agent it came from, whoever
+  manages Logos, or an admin of the agent's household (`skills_unshare_any`) can **Unshare** it.
 - **One group per agent**: each skill it made (not the ones hermes ships, nor any from a hub, nor archived ones),
   its one line, and how many times it was loaded and when last ("loaded 3×, last Tuesday"). *Shared* and *From
   the library* tags say where it went or came from. A skill's own page has three rows of facts (3 Dec: facts,
@@ -33,7 +33,7 @@ Who sees what:
 | | Your own agents (and the household agent) | Another person's agent |
 | --- | --- | --- |
 | A person | names, lines, dates, the full text, Share | nothing |
-| Whoever manages Logos | the same | names, lines and dates only: never the text unless it was shared |
+| Whoever manages Logos, or a household admin with `agents_all` for that household | the same | names, lines and dates only: never the text unless it was shared |
 
 ### How it is read
 
@@ -119,6 +119,6 @@ one that belongs to nobody, has neither the tools, the token, the rule nor the s
 Code: `gateway/skills_library.py`, `gateway/ui/skills.js`, `infra/agent-plugins/logos-skills-library/`; tests:
 `tests/unit/test_skills_library.py`, `tests/ui/checks/skills_library.mjs`.
 
-**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn an agent's use of the
+**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos, or a household admin for their household, can turn an agent's use of the
 household's library off there (Skills, "Household skills library"; docs/permissions.md). The library refuses
 its searches and takes at each call; its own skills are untouched.

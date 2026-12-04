@@ -1,8 +1,11 @@
 # Phone notifications (F37, 22 Nov 2026)
 
 Logos's web app on an Android phone (opened from its home-screen icon in Chrome) shows a notification
-for each new message that Matrix says should notify you: your agents' replies and briefings, and the
-people and agents in your groups. Element X is no longer needed for this. iPhone is not supported
+for each new message that Matrix says should notify you (your agents' replies and briefings, and the
+people and agents in your groups), and for the other kinds of notification set to **Alert** in Settings ›
+Notifications: requests (renames, homelab approvals), sites an agent wants to reach, a speaker safety alert
+or voice print, permission and agent changes, event alerts and reminders, timers, calendar suggestions,
+birthdays, agent problems and homelab widget problems (`push.send_to`). iPhone is not supported
 for now (22 Nov).
 
 A notification says **who** wrote (and the group's name). For an **agent's** reply it also says
@@ -14,9 +17,10 @@ in Logos removes it.
 
 ## Turning it on
 
-Settings › Phone alerts › **Turn on**, on each phone. The phone asks for permission once. **Send a test**
-checks that it works. **Turn off** removes the phone. The browser must be connected to Matrix first
-(Settings › Matrix device).
+Settings › Notifications › **Phone notifications**: switch it on, on each phone. The phone asks for
+permission once. **Send a test** checks that it works. Switching it off removes the phone. The browser
+must be connected to the chat first (Settings › Chats & devices). Each kind of notification is Alert,
+Quiet or Off further down the same page.
 
 ## How it works
 
