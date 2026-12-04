@@ -418,6 +418,40 @@ sign-in and the same service worker, so every other screen is a tap away and not
   an address, that is the reason, and nothing in Logos can change it; the address would have to be reachable from
   the internet (for its manifest and icons at least) at the moment of installing.
 - **Notifications** are as before: a tapped one comes forward in whichever Logos window is open, else opens Logos.
+
+### On an address of its own (optional)
+
+On a phone that already has Logos installed, Chrome on Android may not offer to install `/calendar` at all: the
+address is inside the installed Logos app's scope (`/`), so Chrome's menu says "Open Logos" where "Install" would be.
+The way round it is to give the Calendar app a host name of its own, because apps on different hosts never overlap.
+Nothing is copied: the name leads to the same dashboard.
+
+For whoever runs the machine (the names are examples):
+
+1. **DNS:** a name beside the one Logos has, e.g. `calendar.example.org` next to `logos.example.org`, pointing at the
+   same reverse proxy, with a valid certificate (the wildcard or a new one).
+2. **Reverse proxy:** send that name to the same dashboard port as Logos, passing the `Host` header through
+   unchanged (Caddy and Traefik do; nginx needs `proxy_set_header Host $host;`). Logos reads the host from `Host`
+   alone, never from `X-Forwarded-Host`.
+3. **Logos:** add `LOGOS_CALENDAR_HOST=calendar.example.org` to `~/.logos/.env` and restart the dashboard
+   (`systemctl --user restart logos-gateway`). Unset, nothing changes anywhere.
+4. **Phone:** in Chrome open `https://calendar.example.org`, sign in, and install it from the offer on the Calendar
+   screen or Chrome's menu.
+
+What that host serves (`gateway/calendar_app.py`):
+
+- `/` is the Calendar app: the one dashboard page, opening on the Calendar, with
+  `/static/calendar-host.webmanifest` (the same name and icons; `id`, `start_url` and `scope` are `/`). `/login` and
+  `/calendar` there link the same manifest. Every other screen and every `/api` path is the same, on that host.
+- **Its own sign-in.** The sign-in cookies name no domain and are `SameSite=Strict`, so the browser keeps them per
+  host: one more sign-in per device, once. (Sharing one sign-in across both names would mean widening the cookies to
+  the parent domain; Logos has no setting for that.)
+- **Chat is not connected there until you connect it.** The chat's keys are kept by the browser per address, so in
+  that app Chat asks for the chat password and recovery key like a new device would. The Calendar, Lists, Home and
+  Settings need none of that. Leaving chat unconnected there is fine: use Logos itself for chat.
+- **Phone alerts** are also per address and are only ever turned on by the person, so the Calendar app sends none
+  unless they are turned on in it too (then both apps would alert: leave it off there).
+- The main address is untouched: Logos at `/`, and `/calendar` there still works as above.
 - The main app's manifest also has a **Calendar shortcut** (long-press the Logos icon).
 
 ## Moving events in from Google (story C2)

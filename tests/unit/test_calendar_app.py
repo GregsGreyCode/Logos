@@ -103,3 +103,101 @@ def test_who_needs_to_sign_in(monkeypatch):
 def test_service_worker_keeps_the_calendar_page_too():
     sw = (REPO / "gateway/ui/sw.js").read_text()
     assert "const PAGES = ['/', '/calendar'];" in sw and "PAGES.includes(url.pathname) ? url.pathname : req" in sw
+
+
+# ── The Calendar app on a host of its own (LOGOS_CALENDAR_HOST) ─────────────────────────────────────────────────
+HOST = {"LOGOS_CALENDAR_HOST": "calendar.example.org"}
+
+
+def test_host_manifest_is_that_hosts_own_app():
+    own, cal = manifest("calendar-host.webmanifest"), manifest("calendar.webmanifest")
+    assert own["id"] == "/" and own["start_url"] == "/" and own["scope"] == "/"
+    assert own["display"] == "standalone" and own["name"] == "Logos Calendar" and own["short_name"] == "Calendar"
+    assert own["icons"] == cal["icons"]                                         # the calendar's icon, not Logos's
+    assert {k: v for k, v in own.items() if k not in ("id", "start_url", "scope")} == \
+           {k: v for k, v in cal.items() if k not in ("id", "start_url", "scope")}
+
+
+def test_no_calendar_host_unless_the_machine_names_one():
+    assert C.calendar_host({}) == "" and C.calendar_host({"LOGOS_CALENDAR_HOST": "  "}) == ""
+    for host in ("calendar.example.org", "logos.example.org", "", "127.0.0.1:8091"):
+        assert not C.on_calendar_host(host, {})
+    assert not C.on_calendar_host("", {"LOGOS_CALENDAR_HOST": ""})               # an empty Host never matches an empty setting
+
+
+def test_which_requests_are_for_the_calendar_host():
+    for said in ("calendar.example.org", "Calendar.Example.org", "https://calendar.example.org/", "calendar.example.org:443", "calendar.example.org."):
+        assert C.calendar_host({"LOGOS_CALENDAR_HOST": said}) == "calendar.example.org", said
+    for host in ("calendar.example.org", "CALENDAR.example.org", "calendar.example.org:8443", "calendar.example.org."):
+        assert C.on_calendar_host(host, HOST), host
+    for host in ("logos.example.org", "example.org", "xcalendar.example.org", "calendar.example.org.evil.test", "", "calendar.example.org/x@evil.test",
+                 "127.0.0.1:8091", "[::1]:8091"):
+        assert not C.on_calendar_host(host, HOST), host
+    assert C.calendar_host({"LOGOS_CALENDAR_HOST": "not a host!"}) == ""         # nonsense is no host at all
+
+
+def test_pages_on_the_calendar_host():
+    page = (REPO / "gateway/html/app.html").read_text()
+    out = C.calendar_host_entry_html(page)
+    assert out.count('rel="manifest"') == 1 and C.HOST_MANIFEST in out and "/static/calendar.webmanifest" not in out
+    assert "/static/manifest.webmanifest" not in out and "LOGOS_ENTRY = 'calendar'" in out and "LOGOS_ENTRY_ROOT = true" in out
+    assert "LOGOS_ENTRY_ROOT" not in C.calendar_entry_html(page) and "LOGOS_ENTRY_ROOT" not in page
+    login = C.calendar_host_login_html((REPO / "gateway/html/login.html").read_text())
+    assert login.count(C.HOST_MANIFEST) == 1 and "/static/calendar.webmanifest" not in login
+    assert "calendarApp() && !window.LOGOS_ENTRY_ROOT ? '/calendar/login' : '/login'" in (REPO / "gateway/ui/util.js").read_text()
+
+
+def _served(monkeypatch, env):
+    """What the real handlers answer for each host, with and without the setting."""
+    from gateway import http_api as A
+    from gateway.auth import db
+    for k in ("LOGOS_CALENDAR_HOST",):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(db, "is_setup_completed", lambda: True)
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/", A._handle_app)
+        app.router.add_get("/login", A._handle_login_page)
+        app.router.add_get("/calendar", A._handle_calendar_app)
+        app.router.add_get("/calendar/login", A._handle_calendar_login)
+        out = {}
+        async with TestClient(TestServer(app)) as c:
+            for host in ("logos.example.org", "calendar.example.org"):
+                for path in ("/", "/login", "/calendar", "/calendar/login"):
+                    r = await c.get(path, headers={"Host": host})
+                    assert r.status == 200, (host, path)
+                    out[host, path] = await r.text()
+        return out
+    return asyncio.run(go())
+
+
+def test_unset_every_address_answers_as_before(monkeypatch):
+    out = _served(monkeypatch, {})
+    for path in ("/", "/login", "/calendar", "/calendar/login"):
+        assert out["logos.example.org", path] == out["calendar.example.org", path], path     # the host changes nothing
+        assert "calendar-host" not in out["logos.example.org", path] and "LOGOS_ENTRY_ROOT" not in out["logos.example.org", path]
+    assert out["logos.example.org", "/"] == A_page() and "/static/calendar.webmanifest" in out["logos.example.org", "/calendar"]
+
+
+def A_page():
+    from gateway import http_api as A
+    return A._read_html("app.html")
+
+
+def test_set_the_calendar_host_is_the_calendar_app_and_the_main_host_is_untouched(monkeypatch):
+    before, out = _served(monkeypatch, {}), _served(monkeypatch, HOST)
+    for path in ("/", "/login", "/calendar", "/calendar/login"):
+        assert out["logos.example.org", path] == before["logos.example.org", path], path     # Logos and its /calendar as they were
+        assert out["calendar.example.org", path].count(C.HOST_MANIFEST) == 1, path
+        assert "/static/calendar.webmanifest" not in out["calendar.example.org", path] and "/static/manifest.webmanifest" not in out["calendar.example.org", path]
+    assert "LOGOS_ENTRY_ROOT = true" in out["calendar.example.org", "/"] and "<title>Logos Calendar</title>" in out["calendar.example.org", "/"]
+
+
+def test_sign_in_cookies_stay_with_their_host():
+    from gateway.auth import tokens as T
+    for http_only in (True, False):
+        c = T._cookie("access_token", "x", "/", 60, http_only=http_only)
+        assert "Domain" not in c and "SameSite=Strict" in c                     # the calendar host has its own sign-in

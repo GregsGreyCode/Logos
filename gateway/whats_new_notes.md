@@ -11,6 +11,7 @@ written here is shown in these words instead of the commit titles. How to add on
 
 - Calendar: an event or reminder can repeat every so many days, weeks, months or years (Repeat › Custom, e.g. every 3 months)
 - Calendar can be its own app on your phone: open your Logos address with /calendar on the end in Chrome and choose Install
+- The Calendar app can be given an address of its own, for phones that will not offer to install it beside Logos (docs/calendar.md) [admin]
 - Email: send a reply your agent drafted from Settings › Email › Drafts to send. Only you can send; there is an Undo for a few seconds
 - Switches and plugs: tick the ones Logos may turn on and off in Settings › Switches and plugs, then just ask
 - A robot vacuum can be set up for Logos on the machine (docs/house.md, The robot vacuum); after that, ask your agent to hoover or mop a room [admin]

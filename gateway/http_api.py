@@ -177,11 +177,17 @@ async def _handle_app(request: web.Request) -> web.Response:
     from gateway.auth.db import is_setup_completed
     if not is_setup_completed():
         raise web.HTTPFound("/login")
-    return web.Response(text=_read_html("app.html"), content_type="text/html",
-                        headers={"Cache-Control": "no-store"})
+    html = _read_html("app.html")
+    if on_calendar_host(request.headers.get("Host", "")):    # the Calendar app's own host: "/" is that app
+        html = calendar_host_entry_html(html)
+    return web.Response(text=html, content_type="text/html",
+                        headers={"Cache-Control": "no-store", "Vary": "Host"})
 
 
-from gateway.calendar_app import CALENDAR_ENTRY, calendar_entry_html, calendar_login_html  # noqa: E402
+from gateway.calendar_app import (  # noqa: E402
+    CALENDAR_ENTRY, calendar_entry_html, calendar_host_entry_html, calendar_host_login_html, calendar_login_html,
+    on_calendar_host,
+)
 
 
 async def _handle_calendar_app(request: web.Request) -> web.Response:
@@ -189,13 +195,15 @@ async def _handle_calendar_app(request: web.Request) -> web.Response:
     from gateway.auth.db import is_setup_completed
     if not is_setup_completed():
         raise web.HTTPFound("/login")
-    return web.Response(text=calendar_entry_html(_read_html("app.html")), content_type="text/html",
+    own = on_calendar_host(request.headers.get("Host", ""))   # there, /calendar is inside that host's one app
+    return web.Response(text=(calendar_host_entry_html if own else calendar_entry_html)(_read_html("app.html")), content_type="text/html",
                         headers={"Cache-Control": "no-store"})
 
 
 async def _handle_calendar_login(request: web.Request) -> web.Response:
     """GET /calendar/login — the sign-in page for the Calendar app; it returns to /calendar."""
-    html = calendar_login_html(_read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL))
+    make = calendar_host_login_html if on_calendar_host(request.headers.get("Host", "")) else calendar_login_html
+    html = make(_read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL))
     return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
 
@@ -205,6 +213,8 @@ async def _handle_calendar_slash(request: web.Request) -> web.Response:
 
 async def _handle_login_page(request: web.Request) -> web.Response:
     html = _read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL)
+    if on_calendar_host(request.headers.get("Host", "")):    # the Calendar app's own host: its sign-in, its manifest
+        html = calendar_host_login_html(html)
     return web.Response(text=html, content_type="text/html",
                         headers={"Cache-Control": "no-store"})
 

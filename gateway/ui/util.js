@@ -457,7 +457,8 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
 // The page says so itself (http_api.py sets LOGOS_ENTRY); its sign-in page is inside its own address, so signing in
 // again stays in that app.
 export const calendarApp = () => window.LOGOS_ENTRY === 'calendar';
-export const loginPath = () => (calendarApp() ? '/calendar/login' : '/login');
+// On a host of its own (LOGOS_CALENDAR_HOST, calendar_app.py) the app is that host's root: the plain /login is inside it.
+export const loginPath = () => (calendarApp() && !window.LOGOS_ENTRY_ROOT ? '/calendar/login' : '/login');
 // Opened from the home screen or app drawer as an installed app (not in a browser tab).
 export function installed() {
   try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true; }

@@ -723,6 +723,9 @@ def vault_post(path):
     return 200, {'ok': True, 'file': _vf.row_of(new, False, _NOW)}
 
 
+# The Calendar app on a host of its own (calendar_app.py): the fake server always has one, a made-up name.
+CAL_HOST_ENV = {'LOGOS_CALENDAR_HOST': 'calendar.example.org'}
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, code, body, ctype):
@@ -733,10 +736,11 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         if p in ('/', '/calendar'):
             html = open(os.path.join(REPO, 'gateway/html/app.html')).read()
-            if p == '/calendar':                    # the Calendar app's entry, made as the real server makes it
-                sys.path.insert(0, REPO) if REPO not in sys.path else None
-                from gateway.calendar_app import calendar_entry_html
-                html = calendar_entry_html(html)
+            sys.path.insert(0, REPO) if REPO not in sys.path else None
+            from gateway.calendar_app import calendar_entry_html, calendar_host_entry_html, on_calendar_host
+            # The Calendar app's own host (checks/calendar_host.mjs asks for calendar.example.org): "/" is that app.
+            if on_calendar_host(self.headers.get('Host', ''), CAL_HOST_ENV): html = calendar_host_entry_html(html)
+            elif p == '/calendar': html = calendar_entry_html(html)        # the Calendar app's entry, as the real server makes it
             html = html.replace('<head>', '<head><script type="importmap">{"imports": {"/ui/mx.js": "/ui/__fake-mx.js", "@matrix-org/matrix-sdk-crypto-wasm": "/ui/vendor/matrix/crypto/index.mjs"}}</script>', 1)
             return self.send(200, html.encode(), 'text/html')
         if p == '/sw.js': return self.send(200, open(os.path.join(UI, 'sw.js'), 'rb').read(), 'text/javascript')
@@ -749,7 +753,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
         if p == '/reset': return self.send(200, open(os.path.join(REPO, 'gateway/html/reset.html'), 'rb').read(), 'text/html')
-        if p in ('/login', '/setup'): return self.send(200, open(os.path.join(REPO, f'gateway/html{p}.html'), 'rb').read(), 'text/html')
+        if p == '/login':
+            sys.path.insert(0, REPO) if REPO not in sys.path else None
+            from gateway.calendar_app import calendar_host_login_html, on_calendar_host
+            html = open(os.path.join(REPO, 'gateway/html/login.html')).read()
+            return self.send(200, (calendar_host_login_html(html) if on_calendar_host(self.headers.get('Host', ''), CAL_HOST_ENV) else html).encode(), 'text/html')
+        if p == '/setup': return self.send(200, open(os.path.join(REPO, 'gateway/html/setup.html'), 'rb').read(), 'text/html')
         if p == '/calendar/login': return self.send(200, open(os.path.join(REPO, 'gateway/html/login.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
