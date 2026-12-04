@@ -20,6 +20,8 @@ const CONTROLS = 'button, a, input, select, textarea, label, summary, form, .lis
 
 export async function listsView(root, rest, state) {
   let alive = true, data = null, shown = false;
+  let goTo = null;
+  try { goTo = rest && rest[0] ? decodeURIComponent(rest[0]) : null; } catch (e) { /* a mangled address: just the Lists page */ }
   const wide = matchMedia('(min-width: 820px)');                     // the board, from an unfolded foldable up
   const msg = h('p', { class: 'when lists-msg', role: 'status' });
   const newBtn = h('button', { type: 'button', class: 'btn quiet small lists-new', onclick: () => newList() }, icon(ICONS.plus), 'New list');
@@ -369,7 +371,14 @@ export async function listsView(root, rest, state) {
     body.replaceChildren(yours, shared,
       h('p', { id: 'lists-move-hint', class: 'visually-hidden' }, 'Arrow keys move the list earlier or later.'),
       h('p', { id: 'lists-item-hint', class: 'visually-hidden' }, 'Up and down arrow keys move the item.'));
-    requestAnimationFrame(pack);
+    requestAnimationFrame(() => {
+      pack();
+      // Opened from a list on Home (#/lists/<its name>; Greg, 4 Dec): that list is the one in view, once.
+      if (!goTo) return;
+      const el = [...body.querySelectorAll('.list-card')].find((c) => c.getAttribute('aria-label') === goTo);
+      goTo = null;
+      if (el) { el.scrollIntoView({ block: 'start' }); el.classList.add('list-arrived'); setTimeout(() => el.classList.remove('list-arrived'), 1600); }
+    });
     if (!shown) { shown = true; reveal(body); }
   }
 

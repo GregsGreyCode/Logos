@@ -104,12 +104,9 @@ export async function homeView(root, rest, state) {
 
   // The household's shared lists (21 Nov), from the copy the household agent keeps in its brain
   // (lists.md, refreshed every 15 minutes): each list, how many things are on it, and the first few.
-  // The Home Assistant app's To-do screen (its homeassistant://navigate links), through Android's intent so
-  // Chrome opens the app; without the app it falls back to the copy in Logos.
-  // Each card opens its own list (?entity_id=todo.…, from the copy's hidden note), else the To-do screen.
-  const haTodo = (id) => `intent://navigate/todo${id ? `?entity_id=${encodeURIComponent(id)}` : ''}#Intent;scheme=homeassistant;`
-    + 'package=io.homeassistant.companion.android;'
-    + `S.browser_fallback_url=${encodeURIComponent(`${location.origin}/#/brain/household/lists.md`)};end`;
+  // A list on Home opens the Lists page on that list, on a phone and a desktop alike (Greg, 4 Dec: before, the phone went
+  // to the Home Assistant app and the desktop to the copy in the Brain).
+  const listHref = (l) => `#/lists/${encodeURIComponent(l.name)}`;
   const listsNote = h('p', { class: 'when home-lists-note', role: 'status' });
   const listsBox = h('div', { class: 'home-lists-row' }, loading('tiles', 2));
   // A phone, Full, more than one list (4 Dec: three lists one under another took most of Home): one list at a time,
@@ -207,17 +204,15 @@ export async function homeView(root, rest, state) {
     listsData = lists;
     const shown = lists.filter((l) => l.items.length);
     listsSec.hidden = !lists.length;
-    // On a phone a list opens in the Home Assistant app, where the lists live (21 Nov); a desktop has
-    // no app, so there it opens the copy in Logos.
     const phone = window.matchMedia('(max-width: 599px)').matches;
     const full = sizeOf('lists') === 'full';
     listsBox.classList.toggle('full', full);
-    const href = (l) => (phone ? haTodo(l.id) : '#/brain/household/lists.md');
+    const href = listHref;
     // Full (23 Nov: "wants to see more"): every list as a card with its things one under another and when each
     // is due, up to 12 each, then how many more. Live, each has a box to tick it off.
     const MORE = 12;
     const fullCard = (l) => h('section', { class: 'home-list-card full', 'aria-label': l.name },
-      h('a', { class: 'home-list-head', href: href(l), title: phone ? `Open ${l.name} in Home Assistant` : 'Open the lists' },
+      h('a', { class: 'home-list-head', href: href(l), title: `Open ${l.name} in Lists` },
         h('strong', {}, l.name), h('span', { class: 'home-list-count' }, String(l.items.length))),
       h('ul', { class: 'home-list-all' }, ...l.items.slice(0, MORE).map((i) => {
         const box = listsLive ? h('button', { type: 'button', class: 'home-list-box tick', role: 'checkbox', 'aria-checked': 'false', 'aria-label': `Tick off ${i.text}` })
@@ -227,7 +222,7 @@ export async function homeView(root, rest, state) {
         return row;
       })),
       l.items.length > MORE ? h('a', { class: 'home-list-more', href: href(l) }, `+${l.items.length - MORE} more`) : null);
-    const tile = (l) => h('a', { class: 'home-list-card', href: href(l), title: phone ? `Open ${l.name} in Home Assistant` : 'Open the lists' },
+    const tile = (l) => h('a', { class: 'home-list-card', href: href(l), title: `Open ${l.name} in Lists` },
       h('span', { class: 'home-list-head' }, h('strong', {}, l.name), h('span', { class: 'home-list-count' }, String(l.items.length))),
       h('span', { class: 'home-list-items' }, l.items.slice(0, 3).map((i) => i.text).join(' · ') + (l.items.length > 3 ? ` · +${l.items.length - 3}` : '')));
     const paged = phone && full && shown.length > 1;
