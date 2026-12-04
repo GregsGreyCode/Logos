@@ -594,7 +594,9 @@ def _lists_start():
     I = lambda text, done=False, **kw: {'text': text, 'done': done, 'due': kw.get('due', ''), 'details': kw.get('details', '')}
     return {'personal': True, 'lists': [
         {'name': 'Video games', 'kind': 'personal', 'items': [I('Hollow Knight'), I('Celeste', details='the farewell chapter'), I('Tetris', True)]},
-        {'name': 'Shopping list', 'kind': 'shared', 'id': 'todo.example_list', 'items': [I('Oat milk'), I('Lemons', due='2026-12-01'), I('Bread', True)]},
+        # Home Assistant's built-in shopping list: it can't leave Home Assistant, so no "Make mine" (4 Dec)
+        {'name': 'Shopping list', 'kind': 'shared', 'id': 'todo.example_list', 'items': [I('Oat milk'), I('Lemons', due='2026-12-01'), I('Bread', True)],
+         'movable': False, 'not_movable': "it's Home Assistant's built-in shopping list, which Logos can't remove"},
         {'name': 'To do', 'kind': 'shared', 'id': 'todo.example_todo', 'items': [I('Fix the shelf')]}]}
 LISTS = _lists_start()
 def lists_change(action, b):
@@ -631,12 +633,17 @@ def lists_change(action, b):
         l['items'].insert(at, it)
         return 200, {'list': l['name'], 'moved': it['text']}
     if action == 'delete': LISTS['lists'].remove(l); return 200, {'deleted': l['name'], 'kind': l['kind']}
-    if action == 'move':
+    if action == 'move':                    # all or nothing, as the house service (4 Dec); copy: the shared one stays
+        if b['to'] == 'personal' and b.get('copy') is True:
+            LISTS['lists'].append({'name': l['name'], 'kind': 'personal', 'items': [dict(i) for i in l['items']]})
+            return 200, {'list': l['name'], 'kind': 'personal', 'copied_items': len(l['items']), 'shared_list_kept': True}
+        if b['to'] == 'personal' and l.get('movable') is False:
+            return 409, {'error': 'refused', 'message': f"“{l['name']}” can't be made yours: {l['not_movable']}. Nothing was changed. You can copy its items to a list of your own instead."}
         l['kind'] = b['to']
         if b['to'] == 'shared': l['items'] = [i for i in l['items'] if not i['done']]; l['id'] = 'todo.example_moved'
         else: l.pop('id', None)
         out = {'list': l['name'], 'kind': b['to']}
-        if b['to'] == 'personal': out['note'] = 'The shared list is still in Home Assistant too: it can be removed in the Home Assistant app.'
+        if b['to'] == 'personal': out['shared_list_removed'] = True
         return 200, out
     return 400, {'error': 'refused', 'message': 'Unknown change.'}
 # F47 phase 3, Files (30 Nov): made-up files in the household agent's vault, shown through gateway/vault_files.row_of (stdlib

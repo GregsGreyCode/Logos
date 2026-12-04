@@ -43,12 +43,17 @@ AGENTS = {
 }
 
 
-def make(tmp_path, lists=None, entries=None, admin=True, ha_status=200):
+def make(tmp_path, lists=None, entries=None, admin=True, ha_status=200, platforms=None):
+    """``platforms``: {entity id: its integration} as Home Assistant's entity registry has it (over the websocket);
+    left out, the registry cannot be read."""
     fake = FakeEntriesHA(lists if lists is not None else {
         "todo.shopping_list": ("Shopping list", [{"summary": "Peas", "status": "needs_action"}])}, entries)
     fake.status = ha_status
     clock = [1_795_000_000.0]
-    svc = hs.Service(hs.HomeAssistant("http://ha.example:8123", "ha-token", http=fake), json.loads(json.dumps(AGENTS)),
+    ws = None
+    if platforms is not None:
+        ws = lambda url, token, commands: [[], [{"entity_id": e, "platform": p} for e, p in platforms.items()], []]
+    svc = hs.Service(hs.HomeAssistant("http://ha.example:8123", "ha-token", http=fake, ws=ws), json.loads(json.dumps(AGENTS)),
                      log=lambda m: None, sleep=lambda s: None, clock=lambda: clock[0],
                      lists_admin=hs.ListMaker("http://ha.example:8123", ADMIN, http=fake) if admin else None,
                      personal=hs.PersonalLists(str(tmp_path / "lists"), clock=lambda: clock[0]))
@@ -284,7 +289,7 @@ def test_a_shared_list_is_deleted_only_from_the_lists_screen(tmp_path):
 def test_a_shared_list_that_cannot_be_deleted_stays_and_says_why(tmp_path):
     svc, fake = make(tmp_path, entries=[{"entry_id": "e2", "domain": "local_todo", "title": "Other"}])
     said = rpc(svc, "household", "delete_list", {"name": "shopping"}, person=True)
-    assert "not a Local To-do list" in said and "Home Assistant app" in said and fake.deleted == []
+    assert "isn't a Local To-do list" in said and "Home Assistant app" in said and fake.deleted == []
     svc, fake = make(tmp_path / "b", admin=False)
     assert "admin access" in rpc(svc, "household", "delete_list", {"name": "shopping"}, person=True)
     assert "todo.shopping_list" in fake.lists
@@ -323,12 +328,14 @@ def test_moving_to_shared_without_the_admin_login_changes_nothing(tmp_path):
 
 
 def test_move_a_shared_list_to_personal(tmp_path):
+    # Only from the Lists screen (4 Dec): its person pressed "Make mine" and said yes.
     lists = {"todo.shopping_list": ("Shopping list", []),
              "todo.video_games": ("Video games", [{"summary": "Zelda", "status": "needs_action", "description": "TOTK"},
                                                   {"summary": "Doom", "status": "completed"}])}
     svc, fake = make(tmp_path, lists, entries=[{"entry_id": "e9", "domain": "local_todo", "title": "Video games"},
-                                               {"entry_id": "e2", "domain": "local_todo", "title": "Other"}])
-    got = svc.move_list("bere", "video games", "personal")
+                                               {"entry_id": "e2", "domain": "local_todo", "title": "Other"}],
+                     platforms={"todo.shopping_list": "shopping_list", "todo.video_games": "local_todo"})
+    got = rpc(svc, "bere", "move_list", {"name": "video games", "to": "personal"}, person=True)
     assert got == {"list": "Video games", "kind": "personal", "moved_items": 2, "shared_list_removed": True}
     assert fake.deleted == ["e9"]
     items = saved(tmp_path, "bere")["lists"][0]["items"]
@@ -336,21 +343,119 @@ def test_move_a_shared_list_to_personal(tmp_path):
     assert [l["list"] for l in svc.list_items("greg")["lists"]] == ["Shopping list"]   # Greg no longer sees it
 
 
-def test_a_shared_list_that_cannot_be_removed_stays_and_says_so(tmp_path):
-    # The Shopping List integration is not a Local To-do entry; nothing is removed.
-    svc, fake = make(tmp_path, entries=[{"entry_id": "e2", "domain": "local_todo", "title": "Other"}])
-    got = svc.move_list("bere", "shopping", "personal")
-    assert got["shared_list_removed"] is False and "still in Home Assistant" in got["note"]
+def test_an_agent_never_makes_a_household_list_personal(tmp_path):
+    # 4 Dec: household lists are the household's. A person's own agent may add, tick and change their items, and
+    # copy them; never take the list (nor delete it: test_a_shared_list_is_deleted_only_from_the_lists_screen).
+    lists = {"todo.video_games": ("Video games", [{"summary": "Zelda", "status": "needs_action"}])}
+    svc, fake = make(tmp_path, lists, entries=[{"entry_id": "e9", "domain": "local_todo", "title": "Video games"}])
+    for said in (rpc(svc, "bere", "move_list", {"name": "video games", "to": "personal"}),
+                 rpc(svc, "bere", "move_list", {"name": "video games", "to": "personal", "copy": False})):
+        assert "household list" in said and "Lists screen" in said
+    with pytest.raises(hs.Refused, match="an agent can't make it personal"):
+        svc.move_list("bere", "video games", "personal")
+    assert fake.deleted == [] and "todo.video_games" in fake.lists
+    assert not (tmp_path / "lists" / "bere.json").exists()
+    # A copy is fine: the household list stays as it is.
+    assert rpc(svc, "bere", "move_list", {"name": "video games", "to": "personal", "copy": True}) == {
+        "list": "Video games", "kind": "personal", "copied_items": 1, "shared_list_kept": True}
+    assert fake.deleted == [] and [i["summary"] for i in fake.lists["todo.video_games"]] == ["Zelda"]
+    assert [i["text"] for i in saved(tmp_path, "bere")["lists"][0]["items"]] == ["Zelda"]
+    svc.add_items("bere", "video games", ["Doom"], shared=True)            # its items: as before
+    # Its person's own lists go on as before.
+    svc.create_list("bere", "Books")
+    assert svc.move_list("bere", "books", "shared")["kind"] == "shared"
+
+
+def nothing_changed(tmp_path, fake, before=None):
     assert fake.deleted == [] and "todo.shopping_list" in fake.lists
-    assert [i["text"] for i in saved(tmp_path, "bere")["lists"][0]["items"]] == ["Peas"]
-    # Without the admin login: copied, and the shared list stays.
+    path = tmp_path / "lists" / "bere.json"
+    assert (json.loads(path.read_text()) if path.exists() else None) == before
+
+
+def test_a_shared_list_that_cannot_leave_home_assistant_is_refused_before_anything_is_copied(tmp_path):
+    # The household admin's "Make mine" on the Shopping List integration's list made a copy and the list stayed (4 Dec).
+    svc, fake = make(tmp_path, platforms={"todo.shopping_list": "shopping_list"},
+                     entries=[{"entry_id": "e1", "domain": "local_todo", "title": "Shopping list"}])   # same name: not it
+    said = rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal"}, person=True)
+    assert said == ("Not done: “Shopping list” can't be made yours: it's Home Assistant's built-in shopping list, which "
+                    "Logos can't remove. Nothing was changed. You can copy its items to a list of your own instead.")
+    nothing_changed(tmp_path, fake)
+    # Without the admin login.
     svc, fake = make(tmp_path / "b", admin=False)
-    got = svc.move_list("bere", "shopping", "personal")
-    assert got["shared_list_removed"] is False and "admin login" in got["note"]
+    said = rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal"}, person=True)
+    assert "can't be made yours" in said and "admin login" in said
+    nothing_changed(tmp_path / "b", fake)
+    # Renamed in Home Assistant: its entry has the name it was made under.
+    svc, fake = make(tmp_path / "c", platforms={"todo.shopping_list": "local_todo"},
+                     entries=[{"entry_id": "e1", "domain": "local_todo", "title": "Groceries"}])
+    assert "renamed in Home Assistant" in rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal"}, person=True)
+    nothing_changed(tmp_path / "c", fake)
+    # Another integration; and, with no registry to read, no entry of that name.
+    svc, fake = make(tmp_path / "d", platforms={"todo.shopping_list": "google_tasks"})
+    assert "google tasks integration" in rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal"}, person=True)
+    svc, fake = make(tmp_path / "e", entries=[{"entry_id": "e2", "domain": "local_todo", "title": "Other"}])
+    assert "isn't a Local To-do list" in rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal"}, person=True)
+    nothing_changed(tmp_path / "e", fake)
     # Two entries with the same name: never guess.
-    svc, fake = make(tmp_path / "c", {"todo.x": ("X", [])}, entries=[
+    svc, fake = make(tmp_path / "f", {"todo.x": ("X", [])}, entries=[
         {"entry_id": "e1", "domain": "local_todo", "title": "X"}, {"entry_id": "e2", "domain": "local_todo", "title": "x"}])
-    assert svc.move_list("bere", "x", "personal")["shared_list_removed"] is False and fake.deleted == []
+    assert "can't be made yours" in rpc(svc, "bere", "move_list", {"name": "x", "to": "personal"}, person=True)
+    assert fake.deleted == [] and not (tmp_path / "f" / "lists" / "bere.json").exists()
+    # The screen's "Copy to mine" instead: copied, the list stays.
+    svc, fake = make(tmp_path / "g", platforms={"todo.shopping_list": "shopping_list"})
+    assert rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal", "copy": True}, person=True)[
+        "shared_list_kept"] is True
+    assert fake.deleted == [] and [i["text"] for i in saved(tmp_path / "g", "bere")["lists"][0]["items"]] == ["Peas"]
+
+
+def test_a_move_that_home_assistant_does_not_finish_takes_the_copy_back(tmp_path, monkeypatch):
+    entries = [{"entry_id": "e1", "domain": "local_todo", "title": "Shopping list"}]
+    # A new personal list: gone again.
+    svc, fake = make(tmp_path, entries=entries)
+    svc.create_list("bere", "Books")
+    before = saved(tmp_path, "bere")
+    monkeypatch.setattr(hs.ListMaker, "remove", lambda self, name: False)    # gone from under the check
+    said = rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal"}, person=True)
+    assert "Home Assistant did not remove it" in said and "no copy was kept" in said
+    nothing_changed(tmp_path, fake, before)
+    # A personal list of that name already: its items exactly as they were.
+    svc, fake = make(tmp_path / "b", entries=entries)
+    svc.create_list("bere", "Shopping list")
+    svc.add_items("bere", "shopping list", ["Eggs"], shared=False)
+    svc.tick_items("bere", "shopping list", ["eggs"], shared=False)
+    before = saved(tmp_path / "b", "bere")
+
+    def refused(self, name):
+        raise hs.Refused("Home Assistant refused the admin login used for creating lists.")
+    monkeypatch.setattr(hs.ListMaker, "remove", refused)
+    said = rpc(svc, "bere", "move_list", {"name": "shopping", "to": "personal"}, person=True)
+    assert "did not remove it (Home Assistant refused the admin login" in said
+    nothing_changed(tmp_path / "b", fake, before)
+
+
+def test_the_lists_screen_is_told_which_household_lists_cannot_be_made_personal(tmp_path):
+    lists = {"todo.shopping_list": ("Shopping list", []), "todo.garden": ("Garden", [])}
+    svc, fake = make(tmp_path, lists, platforms={"todo.shopping_list": "shopping_list", "todo.garden": "local_todo"},
+                     entries=[{"entry_id": "e7", "domain": "local_todo", "title": "Garden"}])
+    svc.create_list("bere", "Books")
+    got = {l["list"]: l for l in rpc(svc, "bere", "list_items", {}, person=True)["lists"]}
+    assert got["Shopping list"]["movable"] is False and "built-in shopping list" in got["Shopping list"]["not_movable"]
+    assert "movable" not in got["Garden"] and "movable" not in got["Books"]
+    one = rpc(svc, "bere", "list_items", {"list": "shopping list"}, person=True)["lists"][0]
+    assert one["movable"] is False
+    # An agent is never offered the move, so it is not told (and no admin read is made for it).
+    reads = len([c for c in fake.calls if c[1].startswith("/api/config/config_entries/entry")])
+    assert all("movable" not in l for l in rpc(svc, "bere", "list_items", {})["lists"])
+    assert len([c for c in fake.calls if c[1].startswith("/api/config/config_entries/entry")]) == reads
+    # Without the admin login, none can.
+    svc, _ = make(tmp_path / "b", lists, admin=False)
+    assert all(l["movable"] is False and "admin login" in l["not_movable"]
+               for l in rpc(svc, "bere", "list_items", {}, person=True)["lists"])
+    # The screen deletes no same-named Local To-do list in place of Home Assistant's own shopping list.
+    svc, fake = make(tmp_path / "c", platforms={"todo.shopping_list": "shopping_list"},
+                     entries=[{"entry_id": "e1", "domain": "local_todo", "title": "Shopping list"}])
+    assert "built-in shopping list" in rpc(svc, "household", "delete_list", {"name": "shopping"}, person=True)
+    assert fake.deleted == []
 
 
 def test_move_list_checks_its_arguments(tmp_path):

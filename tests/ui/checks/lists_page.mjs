@@ -102,8 +102,9 @@ for (const phone of [true, false]) {
   await tap(card('To do').locator('.list-move')); await page.waitForTimeout(400);
   ok(await page.locator('.ask-panel button.danger[type="submit"]').count() === 1, `${n}: making a shared list yours asks first, in red`);
   await confirm();
-  ok(await whose('To do') === MINE && /still in Home Assistant/.test(await page.locator('.lists-msg').textContent()),
-    `${n}: To do is yours, and it says the shared copy is still in Home Assistant`);
+  ok(await whose('To do') === MINE && /“To do” is yours now/.test(await page.locator('.lists-msg').textContent())
+    && await page.locator('.list-card[aria-label="To do"]').count() === 1,
+    `${n}: To do is yours, and only yours: no copy is left behind`);
   // Cancel keeps it; Delete asks, then deletes
   await tap(card('Video games').locator('.list-delete')); await page.waitForTimeout(400);
   await page.locator('.ask-panel button.quiet').click(); await page.waitForTimeout(400);

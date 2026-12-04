@@ -201,3 +201,35 @@ def test_delete_endpoint_audits_and_passes_refusals_on(monkeypatch):
     assert s_no == 409 and "Local To-do" in no["message"]
     assert s_mine == 400 and "own agent" in mine["message"] and len(done) == 2
     assert [a[1] for a in audit] == ["list_delete"]
+
+
+def test_a_move_and_the_lists_go_with_the_dashboards_own_token_and_say_what_cannot_be_moved(monkeypatch):
+    # 4 Dec: only the Lists screen makes a household list personal (never an agent), and it is told which ones can't.
+    from gateway import house_host
+
+    class Host:
+        def __init__(self, rt): pass
+        def token_for(self, name): return "agent-tok"
+        def screen_token(self, name): return "agent-tok"
+        def list_screen_token(self, name): return "screen-tok"
+        def url(self): return "http://house/mcp"
+    monkeypatch.setattr(house_host, "HouseHost", Host)
+    calls = []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        calls.append((token, req["params"]["name"], req["params"]["arguments"]))
+        if req["params"]["name"] == "list_items":
+            return tool({"lists": [
+                {"list": "Shopping list", "kind": "shared", "id": "todo.shopping_list", "open": [], "done": [],
+                 "movable": False, "not_movable": "it's Home Assistant's built-in shopping list, which Logos can't remove"},
+                {"list": "Garden", "kind": "shared", "id": "todo.garden", "open": [], "done": []}]})
+        return tool({"list": "Shopping list", "kind": "personal", "copied_items": 0, "shared_list_kept": True})
+    got = home.all_lists(object(), "greg", post=post)["lists"]
+    assert got[0]["movable"] is False and "built-in shopping list" in got[0]["not_movable"]
+    assert "movable" not in got[1]
+    args = home.list_args("move", {"name": "Shopping list", "kind": "shared", "to": "personal", "copy": True}, True)
+    assert args == {"name": "Shopping list", "to": "personal", "copy": True}
+    assert "copy" not in home.list_args("move", {"name": "Games", "to": "shared", "copy": True}, True)
+    home.list_change(object(), "greg", "move", args, post=post)
+    assert [c[0] for c in calls] == ["screen-tok", "screen-tok"]

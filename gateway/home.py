@@ -725,6 +725,8 @@ def list_args(action: str, body: Mapping[str, Any], personal: bool) -> Dict[str,
                 raise ValueError("Move it to shared or personal.")
             args.pop("shared", None)
             args["to"] = body["to"]
+            if body.get("copy") is True and body["to"] == "personal":
+                args["copy"] = True             # a household list's items copied; the list itself stays (4 Dec)
         if action == "create" and not personal:
             args["shared"] = True
         return args
@@ -768,7 +770,9 @@ def all_lists(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
     """``{"lists": [{"name", "kind", "id"?, "items": [{"text", "done", "due", "details"}]}], "note"?}`` or ``{"error"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = _screen_token(host, agent)
+    # The Lists screen's own token (4 Dec), as for a move: the house service then says which household lists can't be
+    # made personal ("movable": false).
+    token = host.list_screen_token(agent) if hasattr(host, "list_screen_token") else _screen_token(host, agent)
     if not token:
         return {"error": "no_house"}
     try:
@@ -780,7 +784,11 @@ def all_lists(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
         items = [{**_item_of(i), "done": False} for i in l.get("open") or []]
         items += [{"text": str(t), "due": "", "details": "", "done": True} for t in l.get("done") or []]
         lists.append({"name": str(l.get("list") or ""), "kind": "personal" if l.get("kind") == "personal" else "shared",
-                      **({"id": str(l["id"])} if l.get("id") else {}), "items": items})
+                      **({"id": str(l["id"])} if l.get("id") else {}),
+                      # 4 Dec: a household list Home Assistant will not let go is not offered "Make mine" (and why)
+                      **({"movable": False, "not_movable": str(l.get("not_movable") or "")[:300]}
+                         if l.get("movable") is False else {}),
+                      "items": items})
     return {"lists": lists, **({"note": str(out["note"])[:300]} if out.get("note") else {})}
 
 
@@ -788,8 +796,10 @@ def list_change(runtime: Any, agent: str, action: str, args: Mapping[str, Any], 
     """One change with the agent's house key: what the service answered, or ``{"error", "message"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    # Deleting a list goes with the dashboard's own token (4 Dec): the one a shared list may be deleted with.
-    token = getattr(host, "list_screen_token", host.token_for)(agent) if action == "delete" else _screen_token(host, agent)
+    # Deleting or moving a list goes with the dashboard's own token (4 Dec): the one a shared list may be deleted or made
+    # personal with (never the agent's own).
+    token = (getattr(host, "list_screen_token", host.token_for)(agent) if action in ("delete", "move")
+             else _screen_token(host, agent))
     if not token:
         return {"error": "no_house", "message": "Lists are not set up."}
     try:

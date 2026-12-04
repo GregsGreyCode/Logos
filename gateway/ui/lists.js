@@ -253,7 +253,7 @@ export async function listsView(root, rest, state) {
     const toShared = kindOf(l) === 'personal';
     const yes = await ask(toShared
       ? { title: `Share “${l.name}”?`, text: `${cap(them())} will see it too, here and in Home Assistant. Its open items go with it; ticked ones are left out.`, yes: 'Share it' }
-      : { title: `Make “${l.name}” just yours?`, text: 'Only you will see it. The others in the household no longer will, and it leaves Home Assistant if it can.', yes: 'Make it mine', danger: true });
+      : { title: `Make “${l.name}” just yours?`, text: 'Only you will see it. The others in the household no longer will: it leaves Home Assistant.', yes: 'Make it mine', danger: true });
     if (!yes) return;
     const wasOpen = isOpen(l);
     const out = await change('move', { name: l.name, kind: kindOf(l), to: toShared ? 'shared' : 'personal' },
@@ -265,6 +265,16 @@ export async function listsView(root, rest, state) {
       msg.textContent = said;
     }
     if (out) forget(HOME_LISTS);
+  }
+
+  // A household list Home Assistant won't let go (4 Dec: its built-in shopping list, one renamed there, or no admin
+  // login): no "Make mine", which would leave a copy beside it, but its items copied to a list of your own; it stays.
+  async function copyMine(l) {
+    const yes = await ask({ title: `Copy “${l.name}” to your lists?`,
+      text: `${l.not_movable ? `It can't be made yours: ${l.not_movable}. ` : ''}Its items are copied to a list only you see; “${l.name}” stays as it is for ${us()}.`,
+      yes: 'Copy it' });
+    if (!yes) return;
+    await change('move', { name: l.name, kind: 'shared', to: 'personal', copy: true }, `“${l.name}” is copied to your lists.`);
   }
 
   // Delete a list (4 Dec: the household's too, Home Assistant's or Logos's own): it asks first, then Undo puts it back
@@ -502,7 +512,11 @@ export async function listsView(root, rest, state) {
     // the handle outermost on the right, where a thumb holds a phone (4 Dec; one hook can put it on the left for a
     // left-handed setting later: html.handles-left, app.css). Share / Make mine and Delete are at the foot of the open card.
     const foot = h('div', { class: 'list-foot' }, pinWords,
-      data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
+      !data.personal ? null
+        : !personal && l.movable === false
+          ? h('button', { type: 'button', class: 'btn small quiet list-copy', title: `Can't be made yours: ${l.not_movable || 'Home Assistant keeps it'}`,
+            onclick: () => copyMine(l) }, 'Copy to mine')
+          : h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine'),
       // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
       // Every list has one (4 Dec): yours, and the household's wherever they are kept; it asks first, and Undo follows.
       h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',

@@ -39,10 +39,13 @@ from the config, never from anything the agent sends, so no agent can reach anot
 lists. Every list in an answer says which kind it is: "personal" or "shared".
 
 ``move_list`` turns one kind into the other. To shared: a new Home Assistant list (as
-create_list), the open items copied, then the personal list removed. To personal: every item
+create_list), the open items copied, then the personal list removed. To personal (4 Dec: only a
+person on Logos's Lists screen, never an agent: household lists are the household's): every item
 copied, then the Home Assistant list removed with the admin login, but only a Local To-do list
-whose config entry has exactly that name; anything else (the Shopping List integration, a list
-renamed in Home Assistant) stays where it is and the answer says so.
+whose config entry has exactly that name. All or nothing: anything else (the Shopping List
+integration, a list renamed in Home Assistant, no admin login) is refused before anything is
+copied, and a removal that fails all the same takes the copy back. ``copy: true`` copies the items
+to a personal list and leaves the shared one (agents may).
 
 Rooms are Home Assistant's AREAS (29 Nov: rely on Hue as little as possible), so a room holds
 every light in it whatever its make. A light whose state lists member lights (a Hue room or zone, or
@@ -350,16 +353,32 @@ class ListMaker:
             why = done.get("reason") or ", ".join(str(v) for v in (done.get("errors") or {}).values())
             raise Refused(f"Home Assistant did not make the list ({why or done.get('type') or 'no answer'}).")
 
+    @staticmethod
+    def _norm(name: str) -> str:
+        return re.sub(r"\s+", " ", str(name or "")).strip().lower()
+
+    def removable(self) -> Dict[str, str]:
+        """{name (case and spacing ignored): config entry id} of every Local To-do list that :meth:`remove` can
+        remove: a name held by exactly one entry. One admin read; raises Refused when Home Assistant says no."""
+        entries = self._call("GET", "/api/config/config_entries/entry?domain=local_todo") or []
+        seen: Dict[str, List[str]] = {}
+        for e in entries:
+            if isinstance(e, dict) and e.get("domain") == "local_todo":
+                seen.setdefault(self._norm(e.get("title")), []).append(str(e.get("entry_id") or ""))
+        return {k: v[0] for k, v in seen.items()
+                if k and len(v) == 1 and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v[0])}
+
+    def can_remove(self, name: str) -> bool:
+        """Whether :meth:`remove` would remove a list called ``name``: the same rules, nothing changed (4 Dec: a move
+        to personal checks this before it copies anything)."""
+        return self._norm(name) in self.removable()
+
     def remove(self, name: str) -> bool:
         """Remove the Local To-do list whose config entry is called ``name`` (case and spacing
         ignored; exactly one such entry). False, with nothing removed, when there is none: another
         kind of list (the Shopping List integration) or one renamed in Home Assistant."""
-        entries = self._call("GET", "/api/config/config_entries/entry?domain=local_todo") or []
-        want = re.sub(r"\s+", " ", name).strip().lower()
-        hits = [e for e in entries if isinstance(e, dict) and e.get("domain") == "local_todo"
-                and re.sub(r"\s+", " ", str(e.get("title") or "")).strip().lower() == want]
-        entry_id = str(hits[0].get("entry_id") or "") if len(hits) == 1 else ""
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", entry_id):
+        entry_id = self.removable().get(self._norm(name), "")
+        if not entry_id:
             return False
         self._call("DELETE", f"/api/config/config_entries/entry/{entry_id}")
         return True
@@ -1263,7 +1282,10 @@ class Service:
             if list_name:
                 kind, where, which = self._find(agent, list_name, shared)
                 self.log(f"{agent} list_items {kind}")
-                return {"lists": [self._view(kind, where, which, done)]}
+                view = self._view(kind, where, which, done)
+                if kind == "shared":
+                    self._mark_movable(where, [view])
+                return {"lists": [view]}
             lists, out = [], {}
             if shared is True and shared_off:
                 raise Refused(SHARED_OFF)
@@ -1271,6 +1293,7 @@ class Service:
                 try:
                     h = self.house(agent)
                     lists += [self._view("shared", h, eid, done) for eid in sorted(h.lists)]
+                    self._mark_movable(h, lists)
                 except Refused as e:
                     out["note"] = f"The shared lists could not be read just now: {e}"
             if shared is not True:
@@ -1612,10 +1635,58 @@ class Service:
             self.log(f"{agent} remove_items {eid}: {len(names)}")
             return {"list": h.name(h.lists[eid]), "removed": names}
 
-    def move_list(self, agent: str, name: Any, to: Any) -> Dict[str, Any]:
+    def _why_kept(self, h: House, eid: str, removable: Optional[Dict[str, str]] = None) -> str:
+        """'' when the shared list ``eid`` can be taken out of Home Assistant from here (:meth:`ListMaker.remove`);
+        else why not, in plain words that follow "can't be made yours: ". Nothing is changed. ``removable``:
+        :meth:`ListMaker.removable`, when it has been read already. (4 Dec: a move to personal asks this before it
+        copies anything, so it never leaves a copy beside a shared list that stayed.)"""
+        if self.lists_admin is None:
+            return ("taking a list out of Home Assistant needs the admin login, which is not set up (the Household "
+                    "Admin can turn it on: docs/house.md, 'Creating lists')")
+        platform = str((h.where.get(eid) or {}).get("platform") or "")
+        if platform == "shopping_list":
+            return "it's Home Assistant's built-in shopping list, which Logos can't remove"
+        if platform and platform != "local_todo":
+            return f"it comes from Home Assistant's {platform.replace('_', ' ')} integration, which Logos can't remove"
+        if removable is None:
+            try:
+                removable = self.lists_admin.removable()
+            except Refused as e:
+                return f"Logos could not check that with Home Assistant ({str(e).rstrip('.')})"
+        if ListMaker._norm(h.name(h.lists[eid])) in removable:
+            return ""
+        if platform == "local_todo":
+            return ("it was renamed in Home Assistant after it was made, so Logos can't tell which list to remove "
+                    "(it can be removed in the Home Assistant app)")
+        return "it isn't a Local To-do list made under this name, so Logos can't remove it"
+
+    def _mark_movable(self, h: House, views: List[Dict[str, Any]]) -> None:
+        """On the Lists screen only (a person; agents never make a household list theirs): ``"movable": false`` and
+        ``"not_movable"`` (why) on each shared list that cannot be made personal, so the screen does not offer it.
+        One admin read for them all; when that read fails nothing is marked (a move still checks)."""
+        if not getattr(self._screen, "on", False):
+            return
+        shared = [v for v in views if v.get("kind") == "shared" and v.get("id") in h.lists]
+        if not shared:
+            return
+        try:
+            removable = self.lists_admin.removable() if self.lists_admin is not None else {}
+        except Exception:
+            return
+        for v in shared:
+            why = self._why_kept(h, v["id"], removable)
+            if why:
+                v.update(movable=False, not_movable=why)
+
+    def move_list(self, agent: str, name: Any, to: Any, copy: Any = False) -> Dict[str, Any]:
         """A personal list becomes shared (a new Home Assistant list with its open items), or a
-        shared one becomes personal (every item copied, then the Home Assistant list removed when
-        that is possible: see :meth:`ListMaker.remove`)."""
+        shared one becomes personal: every item copied, then the Home Assistant list removed.
+
+        4 Dec: household lists belong to the household, so only a person on Logos's own Lists screen (the dashboard
+        token, as for deleting one) may make one theirs, never an agent. And it is all or nothing: a shared list that
+        cannot leave Home Assistant (:meth:`_why_kept`) is refused before anything is copied, and if removing it fails
+        all the same, the copy is taken back. ``copy`` (to personal): copy its items to a personal list and leave the
+        shared list as it is; an agent may do that, as it changes nothing of the household's."""
         self._need_lists(agent, change=True)
         person = self._person(agent)
         if not person:
@@ -1652,8 +1723,19 @@ class Service:
                 return out
             _, h, eid = self._find(agent, str(name or ""), shared=True)
             title = h.name(h.lists[eid])
+            copy = copy is True
+            if not copy and not getattr(self._screen, "on", False):
+                raise Refused(f"“{title}” is a household list: an agent can't make it personal. Your person can, on "
+                              "the Lists screen; or copy its items to a personal list instead (copy: true), which "
+                              "leaves the household list as it is.")
+            why = "" if copy else self._why_kept(h, eid)
+            if why:
+                self.log(f"house: {agent} move of shared {eid} to personal refused, nothing changed")
+                raise Refused(f"“{title}” can't be made yours: {why}. Nothing was changed. You can copy its items "
+                              "to a list of your own instead.")
             items = self._items(eid)
             mine = self.personal.load(person)
+            before = self.personal.load(person)          # what goes back if the shared list will not go after all
             l = next((x for x in mine if self._same_name(title, x["name"])), None)
             if l is None:
                 if len(mine) >= PERSONAL_LISTS_MAX:
@@ -1667,23 +1749,21 @@ class Service:
             entries = [{"item": clean_item(i["item"][:200]), "details": i["details"][:1000], "due": i["due"]}
                        for i in items if i["item"].strip()]
             self._add_personal(agent, mine, l, entries, done=[i["done"] for i in items if i["item"].strip()])
-            removed, note = False, ""
-            if self.lists_admin is None:
-                note = ("The shared list is still in Home Assistant too: removing it needs the admin login "
-                        "(docs/house.md). Say so; it can be removed in the Home Assistant app.")
-            else:
-                try:
-                    removed = self.lists_admin.remove(title)
-                except Refused as e:
-                    note = f"The shared list is still in Home Assistant too ({e})"
-                if not removed and not note:
-                    note = ("The shared list is still in Home Assistant too: it is not a Local To-do list made "
-                            "under this name, so it cannot be removed from here. Say so; it can be removed in "
-                            "the Home Assistant app.")
-            self.log(f"house: {agent} moved shared {eid} to {person}'s personal lists"
-                     f"{'' if removed else ' (the shared list stays)'}")
-            out = {"list": l["name"], "kind": "personal", "moved_items": len(entries), "shared_list_removed": removed}
-            return {**out, "note": note} if note else out
+            if copy:
+                self.log(f"house: {agent} copied shared {eid} to {person}'s personal lists")
+                return {"list": l["name"], "kind": "personal", "copied_items": len(entries), "shared_list_kept": True}
+            try:
+                removed, why = bool(self.lists_admin.remove(title)), ""
+            except Exception as e:                     # whatever it was, the copy goes back
+                removed, why = False, str(e).rstrip(".")
+            if not removed:
+                self.personal.save(person, before)
+                self.log(f"house: {agent} move of shared {eid} to personal undone: Home Assistant kept the list")
+                raise Refused(f"“{title}” can't be made yours: Home Assistant did not remove it"
+                              f"{f' ({why})' if why else ''}. Nothing was changed: it is still shared, and no copy "
+                              "was kept.")
+            self.log(f"house: {agent} moved shared {eid} to {person}'s personal lists")
+            return {"list": l["name"], "kind": "personal", "moved_items": len(entries), "shared_list_removed": True}
 
     def delete_list(self, agent: str, name: Any, shared: Optional[bool] = None) -> Dict[str, Any]:
         """Delete a list, with everything on it: one of the person's own, or (4 Dec) a shared one, but only from
@@ -1709,6 +1789,9 @@ class Service:
                     raise Refused("Deleting a shared list needs Home Assistant admin access: the Household Admin can "
                                   "turn it on (docs/house.md, 'Creating lists'). Until then it can be deleted in the "
                                   "Home Assistant app.")
+                why = self._why_kept(where, which)        # never a same-named Local To-do list in place of this one
+                if why:
+                    raise Refused(f"“{title}” can't be deleted here: {why}. It can be deleted in the Home Assistant app.")
                 count = len(self._items(which))
                 if not self.lists_admin.remove(title):
                     raise Refused(f"'{title}' is not a Local To-do list made under this name, so it cannot be deleted "
@@ -1853,12 +1936,16 @@ CREATE_FLAG = {"shared": {"type": "boolean", "description": (
     "true: a shared list everyone in the household sees. Leave it out for a personal list, only for your person.")}}
 PERSONAL_TOOLS = [
     {"name": "move_list",
-     "description": ("Make a personal list shared (everyone in the household sees it; its open items go to a new Home Assistant list) "
-                     "or a shared list personal (only your person sees it; the others in the household no longer will). "
+     "description": ("Make one of your person's personal lists shared (everyone in the household sees it; its open items go to "
+                     "a new Home Assistant list). Household (shared) lists belong to the household: you can't make one "
+                     "personal or delete it (your person can, on the Lists screen), but to: 'personal' with copy: true "
+                     "copies its items to a personal list and leaves the household list as it is. "
                      "Only when your person asks, after saying what changes."),
      "inputSchema": {"type": "object", "properties": {
          "name": {"type": "string", "description": "The list, e.g. 'Video games'."},
-         "to": {"type": "string", "enum": ["shared", "personal"]}},
+         "to": {"type": "string", "enum": ["shared", "personal"]},
+         "copy": {"type": "boolean", "description": (
+             "With to: 'personal' only: copy a household list's items to a personal list; the household list stays.")}},
          "required": ["name", "to"]}},
     {"name": "delete_list",
      "description": ("Delete one of your person's personal lists with everything on it. Only when they ask, "
@@ -1949,7 +2036,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
                                                args.get("after"), args.get("before"), shared),
             "tick_items": lambda: svc.tick_items(agent, args.get("list") or "", args.get("items"), shared),
             "remove_items": lambda: svc.remove_items(agent, args.get("list") or "", args.get("items"), shared),
-            "move_list": lambda: svc.move_list(agent, args.get("name") or args.get("list"), args.get("to")),
+            "move_list": lambda: svc.move_list(agent, args.get("name") or args.get("list"), args.get("to"),
+                                               args.get("copy")),
             "delete_list": lambda: svc.delete_list(agent, args.get("name") or args.get("list"), shared),
         }
         # What its domains give it: a tool Settings › Permissions took away still answers, with why (the methods refuse).

@@ -408,23 +408,33 @@ shared. The person comes only from that config, never from anything the agent se
 | `list_items(list?, done?, shared?)` | No name: every shared list and every personal one, each marked `kind: "shared"` or `"personal"`. With a name, that list, found across both kinds. |
 | `add_items`, `tick_items`, `remove_items`, `change_item`, `move_item` | Find the list by name across both kinds. When a shared and a personal list have the same name the tool asks which: `shared: true` or `false`, or "my ..." for the personal one. |
 | `create_list(name, shared?)` | Personal by default for a person's agent; `shared: true` makes a Home Assistant list as before. The household agent makes shared lists only. |
-| `move_list(name, to)` | `to: "shared"`: a new Home Assistant list (as `create_list`, so it needs the admin login), the open items copied, then the personal list removed; ticked items are left out. `to: "personal"`: every item copied into a personal list, then the Home Assistant list removed (below). |
+| `move_list(name, to, copy?)` | `to: "shared"`: a new Home Assistant list (as `create_list`, so it needs the admin login), the open items copied, then the personal list removed; ticked items are left out. `to: "personal"`: only from the Lists screen, never an agent (household lists are the household's, 4 Dec): every item copied into a personal list, then the Home Assistant list removed, all or nothing (below). `copy: true` with `to: "personal"`: the items copied to a personal list and the shared list left as it is; an agent may do that. |
 | `delete_list(name, shared?)` | Deletes a personal list with everything on it. An agent never deletes a shared list; only the Lists screen does (below). |
 
-`move_list` and `delete_list` are offered only to a person's own agent. The agents' rules
+`move_list` and `delete_list` are offered only to a person's own agent, and even it never takes
+or deletes a household list (4 Dec): it adds, ticks and changes their items as its Permissions
+level allows, and can copy one with `copy: true`; making one personal or deleting it is its
+person's doing, on the Lists screen. The agents' rules
 (`souls/_shared/lists.md`): "my list" or things only about their person go on a personal list;
 shopping, house jobs and anything for both on a shared one; when unsure, ask "Just for you, or
 shared?"; never anything private on a shared list; moving and deleting only when asked, after a
 yes.
 
-**Removing a Home Assistant list** (`move_list` to personal) uses the admin login (see
-[Creating lists](#creating-lists)) for its second and last kind of call: it lists the Local
-To-do entries (`GET /api/config/config_entries/entry?domain=local_todo`) and deletes the one
-whose title is exactly the list's name (`DELETE /api/config/config_entries/entry/<id>`), only
-after the items are saved as a personal list. Anything else stays: the Shopping List integration
-(not a Local To-do entry), a list renamed in Home Assistant, two entries with the same name, or
-no admin login. Then the items are copied but the shared list is still in Home Assistant, and
-the tool says so; it can be removed in the Home Assistant app.
+**Removing a Home Assistant list** (`move_list` to personal, from the Lists screen's "Make mine")
+uses the admin login (see [Creating lists](#creating-lists)) for its second and last kind of
+call: it lists the Local To-do entries (`GET /api/config/config_entries/entry?domain=local_todo`)
+and deletes the one whose title is exactly the list's name (`DELETE
+/api/config/config_entries/entry/<id>`). A move is all or nothing (4 Dec: a "Make mine" on the
+built-in Shopping list once left a personal copy beside the shared list). Before anything is
+copied the service checks the list can go; it can't when it is the Shopping List integration's
+(or any other integration's, by its entity's platform in Home Assistant's entity registry), was
+renamed in Home Assistant, has two entries with its name, or there is no admin login. Then the
+move is refused in plain words ("“Shopping list” can't be made yours: it's Home Assistant's
+built-in shopping list, which Logos can't remove. Nothing was changed. …") and nothing changes.
+If Home Assistant still does not remove it after the copy, the personal lists are put back as
+they were and the move is refused the same way. `list_items` from the Lists screen marks each
+shared list that can't go `"movable": false` with `"not_movable"` (why); the screen then shows
+"Copy to mine" (`copy: true`: the items copied, the shared list kept) instead of "Make mine".
 
 **Deleting a shared list** (4 Dec) is done by a person on the Lists screen, never by an agent: the
 screen calls `delete_list` with the agent's dashboard token (`list_screen_token` in

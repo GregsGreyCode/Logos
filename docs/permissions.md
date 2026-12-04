@@ -647,7 +647,8 @@ takes a few seconds, and no agent is restarted.
   personal lists (fixed: nothing to lower), and an agent without the lists has nothing here.
 - **Each kind on its own.** Neither cell needs the other: an agent may keep its person's own lists and only
   look at the shared ones, or the other way round. Nothing in Lights & scenes moves with them. The one
-  tool that touches both kinds, `move_list` (personal to shared and back), needs both at Act and tell.
+  tool that touches both kinds, `move_list` (personal to shared and back), needs both at Act and tell;
+  back to personal is the Lists screen's alone (4 Dec: an agent only copies a household list's items).
 - **Never a shared list instead of a personal one.** With Personal lists at Read, a new list the agent makes
   without saying which kind is refused, not quietly made shared (a private item would land where everyone
   sees it). At No access the agent works as one that has the shared lists only, like the household agent:

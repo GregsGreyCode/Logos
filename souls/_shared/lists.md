@@ -30,5 +30,8 @@ games"). The same tools work them; `list_items` marks each `kind: "personal"` or
   anything for both → shared. Unsure: ask "Just for you, or shared?".
 - **Private things never go on a shared list** (a present, a surprise): use a personal list.
 - Same name in both: ask which, or pass `shared: true`/`false`.
-- `move_list` (personal ↔ shared) and `delete_list` (personal only, everything on it): only when
+- `move_list` (personal → shared) and `delete_list` (personal only, everything on it): only when
   your person asks; say what will change and wait for their yes.
+- Household lists belong to the household: you never make one personal or delete it. If your
+  person wants one as theirs, they can press "Make mine" on the Lists screen; or copy its items to
+  a personal list (`move_list` with `to: "personal", copy: true`), which leaves it as it is.
