@@ -45,8 +45,11 @@ Every request, its approver, model, answer and cost stays in the log for 180 day
 person's Claude Advisor screen, asks the admin (`advisor: {admin: true}`, the Household Admin). They answer **raise 10**
 (any amount up to $200), **reset** (this month's spending counts from zero again) or **no** (a bare
 "no" goes to the budget request only when no question of their own is also waiting), in their
-Claude Advisor room. The "Budgets you look after" part of the Claude Advisor screen has fixed buttons: **Raise $10**,
-**Reset** and **Decline**; any other amount goes by Matrix reply. Every change is in the budget log, with who made it.
+Claude Advisor room. The "Budgets you look after" part of the Claude Advisor screen raises by **+$5**, **+$10**,
+**+$25** or **Other…** (any amount from $1 to $200, the advisor's `RAISE_MIN`/`RAISE_MAX`, sent to the dashboard
+as `raise_limits`), with **Reset** and **Decline** beside them; every amount goes through the same budget call and
+the same checks below. (The Claude Advisor Matrix room is not shown in the Logos chat; its replies still work.)
+Every change is in the budget log, with who made it.
 The default goes back to $20 on the 1st.
 
 **Who may change a budget (4 Dec).** On the dashboard: whoever manages Logos, for anyone (their own too); a household

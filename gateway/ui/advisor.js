@@ -33,6 +33,33 @@ async function post(path, body) {
   return { ok: r.ok, body: await r.json().catch(() => ({})) };
 }
 
+// Raise by $5, $10, $25 or another amount (4 Dec: any other amount took a Matrix reply). The advisor checks the
+// amount and who may raise it, as before; the box only stops an amount it would refuse anyway.
+export const RAISE_STEPS = [5, 10, 25];
+export function raiseAmount(text, lim = { min: 1, max: 200 }) {
+  const n = Number(String(text ?? '').trim().replace(/^\$/, ''));
+  return String(text ?? '').trim() && Number.isFinite(n) && n >= lim.min && n <= lim.max ? Math.round(n * 100) / 100 : null;
+}
+function raisePicker(name, lim, act, msg) {
+  const other = h('input', { type: 'number', min: lim.min, max: lim.max, step: 1, inputmode: 'decimal',
+    placeholder: `$${lim.min} to ${lim.max}`, 'aria-label': `Raise ${name}'s budget by (dollars)`, class: 'raise-other' });
+  const form = h('form', { class: 'raise-form', hidden: true, novalidate: true, onsubmit: (ev) => {
+    ev.preventDefault();
+    const n = raiseAmount(other.value, lim);
+    if (n === null) { msg.textContent = `Raise by $${lim.min} to $${lim.max}.`; other.focus(); return; }
+    act('raise', n)(ev);
+  } }, other, h('button', { type: 'submit', class: 'btn ghost' }, 'Raise'));
+  const otherBtn = h('button', { type: 'button', class: 'btn ghost', 'aria-expanded': 'false', onclick: () => {
+    form.hidden = !form.hidden; otherBtn.setAttribute('aria-expanded', String(!form.hidden));
+    if (!form.hidden) other.focus();
+  } }, 'Other…');
+  return h('div', { class: 'raise-pick', role: 'group', 'aria-label': `Raise ${name}'s budget` },
+    h('span', { class: 'when' }, 'Raise'),
+    ...RAISE_STEPS.filter((n) => n >= lim.min && n <= lim.max).map((n) =>
+      h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Raise ${name}'s budget by $${n}`, onclick: act('raise', n) }, `+$${n}`)),
+    otherBtn, form);
+}
+
 // A3: ask the admin for more; the admin sees everyone's budget and answers.
 function budgetBox(d, refresh) {
   const out = [];
@@ -49,6 +76,7 @@ function budgetBox(d, refresh) {
     } }, reason, h('button', { type: 'submit', class: 'btn ghost' }, 'Ask the Household Admin for more'), msg));
   }
   if (d.everyone) {
+    const lim = d.raise_limits || { min: 1, max: 200 };
     out.push(h('h2', { class: 'label' }, 'Budgets you look after'));   // 4 Dec: a household admin sees their household's
     for (const [person, info] of Object.entries(d.everyone)) {
       const name = NAMES[person] || person;               // their name, not their login (21 Nov)
@@ -62,7 +90,7 @@ function budgetBox(d, refresh) {
         h('div', { class: 'budget-who' }, h('strong', {}, name), h('span', { class: 'when' }, `${usd(b.spent_usd)} of ${usd(b.limit_usd)} used`),
           ...(info.requests || []).map((q) => h('span', { class: 'when' }, `Asks for more: "${q.reason}"`))),
         h('div', { class: 'actions' },
-          h('button', { type: 'button', class: 'btn ghost', onclick: act('raise', 10) }, 'Raise $10'),
+          raisePicker(name, lim, act, msg),
           h('button', { type: 'button', class: 'btn ghost', onclick: act('reset', 0) }, 'Reset'),
           (info.requests || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: act('no', 0) }, 'Decline') : null)));
     }

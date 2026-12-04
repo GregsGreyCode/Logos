@@ -20,8 +20,8 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
   if (!mob) {
     ok(Math.abs(send.h - decline.h) <= 1 && Math.abs(send.c - decline.c) <= 1, `${n}: Send and Decline share a height and centre (${send.h}/${decline.h}, ${send.c}/${decline.c})`);
     ok(Math.abs(pick.h - send.h) <= 1 && Math.abs(pick.c - send.c) <= 1, `${n}: the model picker matches them (${pick.h}, ${pick.c})`);
-    const budget = await page.locator('.budget-row', { hasText: 'Holiday' }).locator('.btn').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.height, r.top + r.height / 2]; }));
-    ok(budget.length === 3 && budget.every(([hh, c]) => Math.abs(hh - budget[0][0]) <= 1 && Math.abs(c - budget[0][1]) <= 1), `${n}: Raise, Reset and Decline share a height and centre`);
+    const budget = await page.locator('.budget-row', { hasText: 'Holiday' }).locator('.btn').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.height, r.top + r.height / 2]; }).filter(([hh]) => hh > 0));
+    ok(budget.length === 6 && budget.every(([hh, c]) => Math.abs(hh - budget[0][0]) <= 1 && Math.abs(c - budget[0][1]) <= 1), `${n}: +$5, +$10, +$25, Other…, Reset and Decline share a height and centre`);
   } else {
     ok(Math.abs(send.h - decline.h) <= 1, `${n}: Send and Decline share a height`);
   }

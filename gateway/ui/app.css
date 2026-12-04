@@ -2587,6 +2587,13 @@ html.dialog-open { overflow: hidden; }
    when it stands alone; in these rows the picker and buttons share the control height and the row centres them. */
 .advisor-actions > select, .advisor-actions > .btn { height: var(--ctl); min-height: var(--ctl); margin: 0; box-sizing: border-box; }
 .budget-row .btn { margin-top: 0; box-sizing: border-box; }
+/* Raise by $5, $10, $25 or another amount (4 Dec). */
+.budget-row .actions { flex-wrap: wrap; align-items: center; }
+.raise-pick, .raise-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.raise-pick > .when { margin-right: 2px; }
+.raise-form[hidden] { display: none; }
+.raise-other { width: 6.5em; min-height: 36px; padding: 0 10px; border-radius: var(--r-small); border: 1px solid var(--line);
+  background: var(--raised); color: var(--ink); font: inherit; box-sizing: border-box; }
 .advisor-log > details.card { margin: 0; }
 @media (max-width: 599px) {
   .card.budget-row { grid-template-columns: minmax(0, 1fr); }

@@ -61,6 +61,7 @@ KEEP_DAYS = 180
 DEFAULT_BUDGET = 20.0
 # Who the dashboard checked before it passed a budget change on (Service.change_budget), as the log says it.
 CHECKED = {"logos": "whoever manages Logos", "household": "their household admin"}
+RAISE_MIN, RAISE_MAX = 1, 200            # one raise, in dollars (the dashboard offers $5, $10, $25 or any amount in between)
 MODELS = {                         # $ per million tokens (in, out); web search only on Sonnet and Opus
     "haiku": {"id": "claude-haiku-5-5", "in": 0.10, "out": 0.50, "search": False},
     "sonnet": {"id": "claude-sonnet-5-5", "in": 2.0, "out": 10.0, "search": True},
@@ -427,8 +428,8 @@ class Service:
                 n = float(dollars)
             except (TypeError, ValueError):
                 raise Refused("raise by a number of dollars.")
-            if not 0 < n <= 200:
-                raise Refused("raise by 1 to 200 dollars.")
+            if not RAISE_MIN <= n <= RAISE_MAX:
+                raise Refused(f"raise by {RAISE_MIN} to {RAISE_MAX} dollars.")
             new, change = b["limit_usd"] + n, f"raised by ${n:g} to ${b['limit_usd'] + n:g}"
         elif action == "reset":
             new, change = b["spent_usd"] + DEFAULT_BUDGET, f"reset: ${DEFAULT_BUDGET:g} available again"
@@ -751,6 +752,7 @@ def make_handler(svc: Service):
                                         "budget_requests": svc.budget_requests(person),
                                         "budget_log": svc.budget_log(person),
                                         "admin": svc.admin,
+                                        "raise_limits": {"min": RAISE_MIN, "max": RAISE_MAX},
                                         "everyone": ({p: {"budget": svc.budget(p), "requests": svc.budget_requests(p)}
                                                       for p in people} if wanted else None)})
             self._send(404, {"error": "not found"})

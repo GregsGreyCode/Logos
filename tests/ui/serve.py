@@ -568,6 +568,7 @@ def _updates_now(d):
             if lo * 1000 <= v <= hi * 1000: return v + int(age.total_seconds() * 1000)
         return v
     return move(d)
+ADVISOR_POSTS = []         # Claude Advisor: what the budget buttons sent ([path, body]), at /__advisor_posts
 UPDATES_POSTS = []         # what the screen asked for: {} for Update now, {"to": ...} for Go back
 EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.path.join(HERE, 'extra.json')) else {}
 EXTRA.pop('/api/v2/updates', None)      # UPDATES above
@@ -715,6 +716,9 @@ class H(http.server.BaseHTTPRequestHandler):
             global LISTS
             if 'reset=1' in self.path: LISTS = _lists_start()
             return self.send(200, json.dumps(LISTS).encode(), 'application/json')
+        if p == '/__advisor_posts':
+            if 'reset=1' in self.path: ADVISOR_POSTS.clear()
+            return self.send(200, json.dumps(ADVISOR_POSTS).encode(), 'application/json')
         if p == '/__updates_posts': return self.send(200, json.dumps(UPDATES_POSTS).encode(), 'application/json')
         if p.startswith('/__updates/'): UPDATES_STATE[0] = p.rsplit('/', 1)[1]; UPDATES_POSTS.clear(); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/updates/back':
@@ -763,6 +767,9 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = types_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
         got = vault_post(p)
         if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
+        if p.startswith('/api/v2/advisor-budget/'):
+            ADVISOR_POSTS.append([p, body])
+            return self.send(200, json.dumps({'change': f"raised by ${body.get('dollars')}"}).encode(), 'application/json')
         if p == '/api/v2/updates':
             UPDATES_POSTS.append(body)
             if body.get('to') and body['to'] not in BACK_PLANS:

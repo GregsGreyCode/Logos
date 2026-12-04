@@ -306,3 +306,32 @@ def test_the_dashboard_asks_for_everyones_figures(svc):
         assert out["budget"]["limit_usd"] == 23.0
     finally:
         server.shutdown()
+
+
+def test_a_raise_is_any_amount_within_the_limits_by_dashboard_or_matrix(mx):
+    """4 Dec: the dashboard offers $5, $10, $25 or another amount; each goes through change_budget, as raise N does."""
+    for n in (5, 25, 12.5):
+        mx.change_budget("greg", "bere", "raise", n)
+    assert mx.budget("bere")["limit_usd"] == 62.5
+    for bad in (0, 0.5, 201, -5, "lots", float("nan"), float("inf")):
+        with pytest.raises(adv.Refused, match="raise by"):
+            mx.change_budget("greg", "bere", "raise", bad)
+    assert mx.change_budget("greg", "bere", "raise", adv.RAISE_MAX)["budget"]["limit_usd"] == 262.5
+    assert mx.on_message("greg", "@greg:home", "raise 25 for bere") == "bere's advisor budget: raised by $25 to $287.5."
+    assert mx.on_message("greg", "@greg:home", "raise 500 for bere") == "Not done: raise by 1 to 200 dollars."
+    with pytest.raises(adv.Refused, match="can change a budget"):
+        mx.change_budget("bere", "bere", "raise", 25)                         # not checked by the dashboard, not the admin
+
+
+def test_the_dashboard_is_told_the_raise_limits(mx):
+    from http.server import ThreadingHTTPServer
+    import urllib.request
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), adv.make_handler(mx))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/approvals/greg",
+                                     headers={"Authorization": "Bearer dash"})
+        body = json.loads(urllib.request.urlopen(req, timeout=5).read())
+    finally:
+        srv.shutdown()
+    assert body["raise_limits"] == {"min": adv.RAISE_MIN, "max": adv.RAISE_MAX} == {"min": 1, "max": 200}
