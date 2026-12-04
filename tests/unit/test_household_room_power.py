@@ -77,10 +77,13 @@ class Server:
     def available(self, local):
         return local not in self.taken
 
+    maker = AGENT
+
+    def create_event(self, token, room):
+        return {"sender": self.maker, "content": {"room_version": self.version}}
+
     def room_state(self, token, room, kind, key=""):
-        assert token == "tok"
-        if kind == "m.room.create":
-            return {"room_version": self.version}
+        assert token == "tok" and kind == "m.room.power_levels"
         return copy.deepcopy(self.levels[room])
 
     def set_room_state(self, token, room, kind, content, key=""):
@@ -153,6 +156,18 @@ def test_someone_who_cannot_sign_in_gets_no_level(home):
     assert SAM not in s.levels["!group:home.test"]["users"]
 
 
+def test_a_version_12_room_made_by_the_agent_works_and_one_made_by_a_person_is_left_alone(home):
+    unlisted = {k: v for k, v in PRESET.items() if k != "users"}
+    s = Server(levels=unlisted, version="12")
+    [r] = home["run"](s, managers=["alex"])
+    assert r["state"] == "changed" and s.levels["!group:home.test"]["users"] == {ALEX: 50}
+    assert r["agent_level"] == "creator"
+    s = Server(levels=unlisted, version="12")
+    s.maker = "@alex:home.test"                    # a person made it: the agent has the default level, 0
+    [r] = home["run"](s, managers=["alex", "sam"])
+    assert r["state"] == "agent has no power here" and s.writes == [] and r["agent_level"] == 0
+
+
 def test_without_a_group_chat_or_a_login_nothing_is_written(home):
     s = Server()
     [r] = hrp.reconcile(home["rt"], home["env"], matrix=s, who=(["alex"], ["alex"]), login=lambda n: ("", ""))
@@ -187,10 +202,11 @@ def test_a_new_household_group_gets_its_admins_levels_as_it_is_made(api, monkeyp
     class Mx(FakeMatrix):
         levels = None
 
+        def create_event(self, token, room):
+            return {"sender": self.user_id("household-rivers-agent"), "content": {"room_version": "10"}}
+
         def room_state(self, token, room, kind, key=""):
             assert token == "tok-household-rivers" and room == "!rivers:home.test"
-            if kind == "m.room.create":
-                return {"room_version": "10"}
             return copy.deepcopy(self.levels or {**PRESET, "users": {self.user_id("household-rivers-agent"): 100}})
 
         def set_room_state(self, token, room, kind, content, key=""):

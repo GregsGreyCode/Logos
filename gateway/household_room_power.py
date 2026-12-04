@@ -127,10 +127,16 @@ def apply_room(matrix: Any, token: str, agent_id: str, room: str, people: Mappin
     content = matrix.room_state(token, room, TYPE)
     if not isinstance(content, dict) or content.get("errcode"):
         raise RuntimeError(f"could not read the room's power levels ({(content or {}).get('errcode') or 'no answer'})")
-    create = matrix.room_state(token, room, "m.room.create") or {}
-    # Where creators are not listed, the agent that made the room (its home room) is not in ``users``.
+    event = matrix.create_event(token, room) or {}
+    create = event.get("content") or {}
+    # Where creators are not listed (room version 12), whoever made the room, and its additional creators, outrank
+    # everyone. The household agent may not be that: a group made by a person has the agent at the default level.
     creator = str(create.get("room_version") or "1") in CREATORS_UNLISTED and (
-        agent_id in (create.get("additional_creators") or []) or agent_id not in (content.get("users") or {}))
+        event.get("sender") == agent_id or agent_id in (create.get("additional_creators") or []))
+    users_now = content.get("users") or {}
+    if not creator and _num(users_now.get(agent_id), _num(content.get("users_default"), 0)) <= ADMIN_LEVEL:
+        return {"set": [], "unset": [], "rules": {}, "changed": False, "state": "agent has no power here",
+                "agent_level": users_now.get(agent_id, _num(content.get("users_default"), 0)), "levels": {}}
     new, added, removed, rules = plan(content, agent_id, people.values(), agent_is_creator=bool(creator))
     by_id = {**(names or {}), **{v: k for k, v in people.items()}}
     name = lambda u: by_id.get(u) or u.lstrip("@").split(":", 1)[0]          # noqa: E731
@@ -194,7 +200,7 @@ def reconcile(runtime: Any, env: Optional[Mapping[str, str]] = None, matrix: Any
                 raise RuntimeError("the household agent has no chat login")
             people = {u: cid for u in entry["admins"] if (cid := chat_id(matrix, ids, u))}
             res = apply_room(matrix, token, agent_id, str(room), people, {v: k for k, v in ids.items()})
-            entry.update(res, state="changed" if res["changed"] else "ok",
+            entry.update(res, state=res.get("state") or ("changed" if res["changed"] else "ok"),
                          missing=[u for u in entry["admins"] if u not in people])
             if audit and res["changed"]:
                 for u in res["set"]:

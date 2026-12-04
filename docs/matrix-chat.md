@@ -119,7 +119,10 @@ already exist.
   restores someone, and as a new household's group is made. Each change is in the audit log by username
   (`household_room_admin_level_set` / `_unset`, `household_room_rules_set`). `scripts/logos-matrix household-levels`
   prints each group's levels by name (reading only `m.room.power_levels`); `--apply` brings them up to date first.
-  Other groups (made with "+ New group") are as their maker set them.
+  Other groups (made with "+ New group") are as their maker set them. A household group made by a person instead
+  (as a first household's may have been, by hand) has that person as its maker: in room version 12 the maker outranks
+  everyone and the agent has only the default level, so the agent can change nothing there and nothing is tried
+  (state "agent has no power here"); its maker can remove anyone already.
 
 ## The house speaker in the chat (V1.3, 27 Nov 2026)
 

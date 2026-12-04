@@ -380,6 +380,13 @@ class MatrixHost:
         """One state event's content in a room (never its messages), as this login sees it."""
         return self._call(self._state_path(room, event_type, state_key), token=token)
 
+    def create_event(self, token: str, room: str) -> dict:
+        """The room's m.room.create state event whole (its ``sender`` made the room; ``content`` its version)."""
+        out = self._call(self._state_path(room, "m.room.create", "") + "?format=event", token=token)
+        if out.get("errcode"):
+            return {}
+        return out if "content" in out else {"content": out}       # a server without format=event: content only
+
     def set_room_state(self, token: str, room: str, event_type: str, content: dict, state_key: str = "") -> dict:
         return self._call(self._state_path(room, event_type, state_key), content, token=token, method="PUT")
 
