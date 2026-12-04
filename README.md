@@ -33,7 +33,7 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
    [hermes-agent](https://github.com/NousResearch/hermes-agent), with no patches, run in its own
    [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) sandbox.
 2. **The brain is plain markdown.** Containers are disposable; the brain is a git repository on
-   a Docker volume that you can open in Obsidian.
+   a Docker volume that you read and edit on the Brain screen.
 3. **Local models.** Agents are set up to use a model on your own hardware.
 4. **One install, one household.** A few people, a private agent each and the Household agent.
 5. **The person decides.** When an agent wants something outside its usual reach (another
@@ -48,9 +48,9 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
   <img src="docs/images/readme/agents-phone.png" alt="The Agents tab on a phone: two agents with microphone buttons, and a list of chats including a group invitation" width="30%">
 </p>
 
-- **Chat on your own Matrix server** ([Continuwuity](https://continuwuity.org)). The web chat is
-  a Matrix client, so it is the same conversation you see in [Element X](https://element.io)
-  on your phone.
+- **Chat in Logos**, end-to-end encrypted, on your own Matrix server
+  ([Continuwuity](https://continuwuity.org)) underneath. Logos is the chat app, on a phone or a
+  desktop; nothing goes through anyone else's server.
 - **Groups** for people and agents. In a group, an agent answers when mentioned.
 - **Voice notes, photos and files.** Speech to text runs locally
   ([Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) on sherpa-onnx, English and French).
@@ -59,15 +59,17 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
 ### Home, calendar and lists
 
 <p align="center">
-  <img src="docs/images/readme/calendar-desktop.png" alt="The Calendar week view, with your events, household events and another person's events in different colours" width="72%">
+  <img src="docs/images/readme/calendar-desktop.png" alt="The Calendar month view, with your events, household events and another person's events in different colours" width="72%">
 </p>
 
 - **Home.** Weather, what's next, today and tomorrow, lists, lights and messages, with an Ask
   box for your agent. Widgets can be moved and resized, and the phone can have its own layout.
 - **Calendar.** A CalDAV server ([Radicale](https://radicale.org)) with a calendar per person
-  and a shared household one: a month (a day opens in a card over it) or a list. Ask your agent to change it, or sync it
-  to your phone with DAVx5.
-- **Lists.** Your own lists, and shared ones that also appear in the Home Assistant app.
+  and a shared household one: a month (a day opens in a card over it) or a list. Add, change, move
+  and cancel events on the Calendar screen, ask your agent, or sync it to your phone with DAVx5.
+  Birthdays, reminders and alerts, your own extra calendars, and dates found in email as suggestions.
+- **Lists.** Your own lists, and shared ones for the household, kept in Home Assistant (or by Logos
+  for a household without it).
 - **Morning briefing and routines.** A short message each morning, and routines you can switch
   on or off or ask an agent for.
 
@@ -76,7 +78,8 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
 - **Brain.** Each agent writes what it learns into a markdown vault, which you can browse and
   edit from the Brain screen. Each night the agent tidies it, and a weekly digest sums up what
   changed.
-- **Obsidian.** [Syncthing](https://syncthing.net) shares each brain with its owner's devices.
+- **Obsidian** (being retired). [Syncthing](https://syncthing.net) shares each brain with its owner's
+  devices; the Brain screen is replacing it.
 - **Vault.** Photos and documents sent to an agent are kept, with a note about each in the brain.
 
 ### The household
@@ -186,17 +189,17 @@ rebuilt the rest for one household, phone first.
   photos ([docs/llama-swap.md](docs/llama-swap.md)).
 - HTTPS for the dashboard and Matrix, for example with [Tailscale](https://tailscale.com).
   Phone alerts and adding it to your home screen need it.
-- Optional: Home Assistant, Element X, DAVx5, Obsidian with Syncthing, a mail account, an
+- Optional: Home Assistant, DAVx5, Obsidian with Syncthing (being retired), a mail account, an
   Anthropic API key (Advisor only), and the homelab services the widgets read.
 
 ## Install
 
 There is no one-step installer yet. These are the steps the reference install uses:
 
-1. Clone the repository (the `main` branch holds the releases):
+1. Clone the `v2` branch (v2 is developed and installed from `v2`; `main` still holds v1):
 
    ```shell
-   git clone https://github.com/GregsGreyCode/Logos.git && cd Logos
+   git clone -b v2 https://github.com/GregsGreyCode/Logos.git && cd Logos
    ```
 
 2. Install OpenShell 0.1.8: [infra/openshell/README.md](infra/openshell/README.md).
@@ -234,7 +237,7 @@ There is no one-step installer yet. These are the steps the reference install us
     policies, secrets, services, deploy, disk and backup. It only reads, so it is safe at any time.
 
 To update, run `scripts/logos-deploy` or use the **Updates** screen: it moves to the newest
-commit on `main`, restarts only what changed and can roll back. For backups, see
+commit of the branch the checkout follows, restarts only what changed and can roll back. For backups, see
 [docs/backups.md](docs/backups.md).
 
 ## Status and limits
@@ -245,10 +248,17 @@ suits your setup and your network.
 Not done yet:
 
 - A one-step installer for a new household.
-- Sending email (the agent drafts, you send).
-- Reading scanned PDFs (the vault is searched by words and by meaning since 30 Nov).
-- Phone alerts on iPhone.
+- Sending, deleting or moving email (the agent drafts, you send from your own mail app).
+- Reading scanned PDFs (they are kept, not read).
+- Phone alerts on iPhone (Android with Chrome only).
+- Home Assistant and the house speaker for a second household on the same install.
+- A page to change someone's role or reset their password, and "forgot my password".
+- Retraining the speaker from its kept recordings, and repeating alarms.
 - Paid model providers are switched off and untested.
+
+Off until someone switches it on: the energy budget, reply drafts in your mailbox, phone
+notifications, the homelab gate, Prometheus and OTLP metrics, and self sign-up (nothing in the app
+turns that on).
 
 ## Documentation
 
@@ -275,7 +285,8 @@ tests/ui/run.sh        # screen checks at phone, foldable and desktop sizes
 ```
 
 CI runs both on pushes and pull requests to `main` and `v2`
-([.github/workflows/tests.yml](.github/workflows/tests.yml)). See
+([.github/workflows/tests.yml](.github/workflows/tests.yml)); the screen checks currently run past
+CI's time limit, so run them locally. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for how to work on the repo.
 
 ## License
@@ -290,8 +301,7 @@ Logos stands on other people's open-source work:
 - **[NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell)**: the sandboxes.
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** and **[llama-swap](https://github.com/mostlygeek/llama-swap)**: local models.
 - **[Bifrost](https://github.com/maximhq/bifrost)**: the model gateway.
-- **[Continuwuity](https://continuwuity.org)**, **[matrix-js-sdk](https://github.com/matrix-org/matrix-js-sdk)**
-  and **[Element X](https://element.io)**: chat.
+- **[Continuwuity](https://continuwuity.org)** and **[matrix-js-sdk](https://github.com/matrix-org/matrix-js-sdk)**: chat.
 - **[Radicale](https://radicale.org)**: the calendar server.
 - **[SearXNG](https://github.com/searxng/searxng)**: web search.
 - **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)**, **[Piper](https://github.com/rhasspy/piper)**,
