@@ -76,7 +76,8 @@ def calendar_today(runtime: Any, agent: str, definition: Mapping[str, Any], user
     except Exception as e:                       # the calendar service is down or refused: say so
         return {"error": "calendar_unavailable", "message": str(e)[:200]}
     return {"date": day.isoformat(), "events": out.get("events") or [], "busy": out.get("busy") or [],
-            "calendars": {c["name"]: c.get("shows") or c["name"] for c in cals.get("calendars") or []}}
+            "calendars": {c["name"]: c.get("shows") or c["name"] for c in cals.get("calendars") or []},
+            "listed": listed_calendars(cals)}       # with each one's colour (Mira, 4 Dec: an event type's dot was grey on Home)
 
 
 def calendar_coming(runtime: Any, agent: str, definition: Mapping[str, Any], username: str = "",
@@ -98,7 +99,8 @@ def calendar_coming(runtime: Any, agent: str, definition: Mapping[str, Any], use
     except Exception as e:
         return {"error": "calendar_unavailable", "message": str(e)[:200]}
     return {"date": day.isoformat(), "events": out.get("events") or [],
-            "calendars": {c["name"]: c.get("shows") or c["name"] for c in cals.get("calendars") or []}}
+            "calendars": {c["name"]: c.get("shows") or c["name"] for c in cals.get("calendars") or []},
+            "listed": listed_calendars(cals)}       # with each one's colour (Mira, 4 Dec: an event type's dot was grey on Home)
 
 
 # ── The Calendar screen (Béré, 27 Nov): a month or a week at a glance, read the same way as Home ──
@@ -120,6 +122,23 @@ def parse_range(start: str, end: str) -> Optional[tuple]:
 def calendar_order(key: str) -> tuple:
     """Your own first, then Household, Other, Birthdays and Anniversaries, then everyone else's by name."""
     return ({"personal": 0, "household": 1, "other": 2, "birthdays": 3, "anniversaries": 4}.get(key, 5), key)
+
+
+def listed_calendars(cals: Mapping[str, Any]) -> list:
+    """The calendars someone can see, as the screens draw them: key, name, and for a further calendar of a person's
+    own (an event type) its colour. In the Calendar screen's order, so a spare colour is the same on Home as there."""
+    listed = []
+    for c in cals.get("calendars") or []:
+        key = str(c.get("name") or "")
+        if key:
+            listed.append({"key": key, "name": re.sub(r"\s*\(.*\)\s*$", "", str(c.get("shows") or key)),
+                           "busy_only": str(c.get("access") or "").startswith("busy")})
+            if c.get("extra"):                  # a person's further calendar of their own: shown by its name, in its colour
+                listed[-1].update(extra=True, colour=str(c.get("colour") or ""))
+                if c.get("mine"):
+                    listed[-1]["mine"] = True
+    listed.sort(key=lambda c: calendar_order(c["key"]))
+    return listed
 
 
 def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], username: str, start: str, end: str,
@@ -146,17 +165,7 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
         cals = rpc_result(post(host.service_url(), _call("list_calendars", {}), token))
     except Exception as e:
         return {"error": "calendar_unavailable", "message": str(e)[:200]}
-    listed = []
-    for c in cals.get("calendars") or []:
-        key = str(c.get("name") or "")
-        if key:
-            listed.append({"key": key, "name": re.sub(r"\s*\(.*\)\s*$", "", str(c.get("shows") or key)),
-                           "busy_only": str(c.get("access") or "").startswith("busy")})
-            if c.get("extra"):                  # a person's further calendar of their own: shown by its name, in its colour
-                listed[-1].update(extra=True, colour=str(c.get("colour") or ""))
-                if c.get("mine"):
-                    listed[-1]["mine"] = True
-    listed.sort(key=lambda c: calendar_order(c["key"]))
+    listed = listed_calendars(cals)
     return {"start": span[0].isoformat(), "end": span[1].isoformat(),
             "today": today_in(str(definition.get("timezone") or "UTC")).isoformat(),
             "events": out.get("events") or [], "busy": out.get("busy") or [], "calendars": listed}

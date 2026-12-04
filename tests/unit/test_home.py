@@ -59,7 +59,9 @@ def test_calendar_today_asks_for_today_and_tomorrow_with_the_agents_token(monkey
 
     out = home.calendar_today(object(), "greg", {"timezone": "Europe/London"}, "greg", post=post)
     assert out == {"date": "2026-11-19", "events": [{"title": "Dentist", "calendar": "bere"}], "busy": [],
-                   "calendars": {"personal": "Your own calendar", "bere": "Béré"}}
+                   "calendars": {"personal": "Your own calendar", "bere": "Béré"},
+                   "listed": [{"key": "personal", "name": "Your own calendar", "busy_only": False},
+                              {"key": "bere", "name": "Béré", "busy_only": False}]}
     assert seen[0] == ("tok-reader", "list_events", {"start": "2026-11-19", "end": "2026-11-20"})   # the person's key
     seen.clear()
     home.calendar_today(object(), "dev", {"timezone": "UTC"}, "review", post=post)
@@ -93,6 +95,30 @@ def test_coming_up_asks_from_the_day_after_tomorrow_for_two_weeks(monkeypatch):
         return tool({"events": [{"title": "Sam's birthday"}]} if req["params"]["name"] == "list_events" else {"calendars": []})
     out = home.calendar_coming(object(), "greg", {}, "greg", post=post)
     assert seen[0] == {"start": "2026-11-24", "end": "2026-12-06"} and out["events"][0]["title"] == "Sam's birthday"
+
+
+def test_home_is_told_each_calendars_colour_so_an_event_type_is_not_grey(monkeypatch):
+    """Mira, 4 Dec: an event type (a further calendar, here in red) had a grey dot in Coming up. Home's answers now
+    list the calendars as the Calendar screen gets them, with an event type's colour, whatever types are added later."""
+    from gateway import calendar_host
+
+    class Host:
+        def __init__(self, rt): pass
+        def token_for(self, name): return "tok-agent"
+        def reader_token(self, name, kind=""): return "" if kind else "tok-reader"
+        def service_url(self): return "http://svc/mcp"
+    monkeypatch.setattr(calendar_host, "CalendarHost", Host)
+    monkeypatch.setattr(calendar_host, "uses_calendar", lambda d: True)
+    cals = {"calendars": [{"name": "x-sport-1", "shows": "Sport", "extra": True, "colour": "#ff0000", "mine": True},
+                          {"name": "household", "shows": "Household (shared by everyone)"},
+                          {"name": "personal", "shows": "Your own calendar"}]}
+    post = lambda url, body, token: tool({"events": []} if json.loads(body)["params"]["name"] == "list_events" else cals)
+    want = [{"key": "personal", "name": "Your own calendar", "busy_only": False},
+            {"key": "household", "name": "Household", "busy_only": False},
+            {"key": "x-sport-1", "name": "Sport", "busy_only": False, "extra": True, "colour": "#ff0000", "mine": True}]
+    assert home.calendar_coming(object(), "greg", {}, "greg", post=post)["listed"] == want
+    assert home.calendar_today(object(), "greg", {}, "greg", post=post)["listed"] == want
+    assert home.calendar_range(object(), "greg", {}, "greg", "2026-12-01", "2026-12-31", post=post)["calendars"] == want
 
 
 def test_lights_go_through_the_shared_agent_and_list_rooms_only(monkeypatch):

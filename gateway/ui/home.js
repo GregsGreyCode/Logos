@@ -11,7 +11,7 @@ import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList,
 import { requestCard, typing } from './noticeboard.js';
 import { warmAgents } from './chat.js';
 import { unreadFromAgents } from './notify.js';
-import { monthWidget, ownerOf } from './calendar.js';
+import { monthWidget, ownerOf, dotFor } from './calendar.js';
 import { keepDraft } from './drafts.js';
 
 const DAY = { weekday: 'long', day: 'numeric', month: 'long' };
@@ -78,7 +78,7 @@ export async function homeView(root, rest, state) {
       .sort((a, b) => a.at - b.at)[0];
     const compact = compactOf('next');
     nextUp.classList.toggle('compact', compact);
-    const dot = (e) => h('span', { class: `dot ${e.calendar === 'personal' ? (data && data.me) || '' : e.calendar || ''}`, 'aria-hidden': 'true' });
+    const dot = (e) => dotFor(today && today.listed, (data && data.me) || '', e);
     if (!next) {
       const tomorrow = compact && today && !today.error ? events.filter((e) => !String(e.start).startsWith(today.date) && at(e) > now)
         .sort((a, b) => String(a.start).localeCompare(String(b.start)))[0] : null;
@@ -245,7 +245,7 @@ export async function homeView(root, rest, state) {
     const over = (e) => !e.all_day && String(e.start).startsWith(day) && new Date(String(e.end || e.start).replace(' ', 'T')) < now;
     const row = (e) => h('div', { class: `home-row home-line${over(e) ? ' over' : ''}`, role: 'link', tabindex: '0', 'data-href': calHref(e) },
       h('span', { class: 'home-time' }, timeOf(e)),
-      h('span', { class: `dot ${e.calendar === 'personal' ? data.me : e.calendar}`, 'aria-hidden': 'true' }),
+      dotFor(today.listed, data.me, e),
       h('span', { class: 'home-title' }, e.title),
       h('span', { class: 'home-meta' }, whose(e), place(e.location)));
     // One list, Today then Tomorrow (Greg, 22 Nov: no longer side by side, which left half the width
@@ -509,7 +509,7 @@ export async function homeView(root, rest, state) {
     const whose = (e) => ownerOf(e.calendar, (d.calendars || {})[e.calendar]);
     comingBox.replaceChildren(...(events.length ? events.map((e) => h('div', { class: 'home-row home-line', role: 'link', tabindex: '0', 'data-href': calHref(e) },
       h('span', { class: 'home-time' }, day(e)),
-      h('span', { class: `dot ${e.calendar === 'personal' ? data.me : e.calendar}`, 'aria-hidden': 'true' }),
+      dotFor(d.listed, data.me, e),
       h('span', { class: 'home-title' }, `${e.all_day ? '' : `${String(e.start).slice(11, 16)} `}${e.title}`),
       compact ? null : h('span', { class: 'home-meta' }, whose(e)))) : [none('Nothing in the next two weeks.')]));
   }

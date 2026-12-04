@@ -124,6 +124,15 @@ function paletteFor(d, me) {
   });
   return out;
 }
+// Home's dots (Mira, 4 Dec: an event type showed grey in Coming up): the same colours as this screen, from
+// the same list, so a colour you picked, an event type's own colour and any type added later are right there too.
+// `listed` is what Home's calendar answers carry; without it (an older answer kept on the device) the calendar's class.
+export function dotFor(listed, me, e, tag = 'span') {
+  const key = e.calendar || '';
+  const p = Array.isArray(listed) ? paletteFor({ calendars: listed }, me)[key] : null;
+  const cls = String(key === 'personal' ? me || '' : key).replace(/[^a-z0-9_-]/gi, '');
+  return h(tag, { class: `dot ${p ? p.cls : cls}`, style: p ? `background:${p.colour}` : null, 'aria-hidden': 'true' });
+}
 const palOf = (pal, e) => pal[e.calendar] || { cls: '', colour: 'var(--muted)', name: e.who || e.calendar, owner: ownerOf(e.calendar, e.who || e.calendar) };
 // Desktop (a mouse, a window wide enough for names in the month): a click on a day opens it; on a phone a tap picks it.
 const desktop = () => window.matchMedia('(pointer: fine) and (min-width: 600px)').matches;
