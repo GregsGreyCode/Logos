@@ -137,7 +137,7 @@ def test_plus_names_are_private_and_shared():
 def test_shared_names_get_a_household_people_page_once(tmp_path, monkeypatch):
     from gateway import brain_reader
     made = []
-    monkeypatch.setattr(brain_reader, "list_pages", lambda rt, n: {"pages": [{"folder": "people", "title": "juniper"}]})
+    monkeypatch.setattr(brain_reader, "list_index", lambda rt, n: {"pages": [{"folder": "people", "title": "juniper"}]})
     monkeypatch.setattr(brain_reader, "create_page", lambda rt, n, folder, title: made.append((n, folder, title)))
     host = wh.WebHost.__new__(wh.WebHost)
     path = tmp_path / "home-names.txt"

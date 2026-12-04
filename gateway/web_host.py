@@ -441,10 +441,10 @@ class WebHost:
             if a.get("role") != "household" or not shared:
                 continue
             try:
-                listing = brain_reader.list_pages(self.rt, name)
+                listing = brain_reader.list_index(self.rt, name)
             except Exception:
                 continue
-            have = {str(p.get("title", "")).casefold() for p in listing.get("pages") or [] if p.get("folder") == "people"}
+            have = {str(p.get("title", "")).casefold() for p in listing.get("pages") or [] if str(p.get("folder", "")).split("/")[0] == "people"}
             for person in shared:
                 if person.casefold() in have:
                     continue
@@ -463,10 +463,10 @@ class WebHost:
         names += own_names(agents)
         for name in agents:                       # who each brain knows: its people/ pages
             try:
-                listing = brain_reader.list_pages(self.rt, name)
+                listing = brain_reader.list_index(self.rt, name)
             except Exception:
                 continue
-            names += [p["title"] for p in listing.get("pages") or [] if p.get("folder") == "people"]
+            names += [p["title"] for p in listing.get("pages") or [] if str(p.get("folder", "")).split("/")[0] == "people"]
         more, more_exact = household_names(self.rt)
         return names + more, exact + more_exact
 

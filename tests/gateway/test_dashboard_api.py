@@ -147,7 +147,7 @@ def test_me_and_agents_are_per_user(run):
     assert run("u-greg", "/api/v2/me")[1]["username"] == "greg"
     status, body = run("u-greg", "/api/v2/agents")
     assert status == 200
-    assert body["agents"][0]["obsidian_vault"] == "brain-greg"
+    assert "obsidian_vault" not in body["agents"][0]                 # Obsidian is retired (Brain phase 1, 4 Dec)
     assert [(a["name"], a["running"], a["shared"]) for a in body["agents"]] == [
         ("greg", True, False), ("household", False, True)]
     assert [a["name"] for a in run("u-bere", "/api/v2/agents")[1]["agents"]] == ["household"]
@@ -432,27 +432,15 @@ def test_brain_paths_cannot_escape_the_vault():
             b.new_page_path(folder, title)
 
 
-def test_brain_listing_is_parsed():
-    from gateway import brain_reader as b
-    out = ("P\tprojects/Trip.md\t200\tTrip to Lisbon\nP\tREADME.md\t100\tBrain\nP\tdaily/2026-11-15.md\t150\t\n"
-           "P\tdaily/2026-11-16.md\t190\t\nC\t190\ndaily/2026-11-16.md\nprojects/Trip.md\nC\t150\nprojects/Trip.md\ngone.md\n")
-    d = b.parse_listing(out)
-    assert [(p["folder"], p["title"]) for p in d["pages"]] == [
-        ("", "Brain"), ("daily", "2026-11-16"), ("daily", "2026-11-15"), ("projects", "Trip to Lisbon")]
-    assert d["changes"] == [{"path": "daily/2026-11-16.md", "when": 190, "title": "2026-11-16", "summary": "", "added": 0, "removed": 0},
-                            {"path": "projects/Trip.md", "when": 190, "title": "Trip to Lisbon", "summary": "", "added": 0, "removed": 0}]
-    assert d["conflicts"] == []
-
-
 def test_brain_changes_say_what_was_added_in_plain_words():
     from gateway import brain_reader as b
-    out = ("P\tpeople/Vittorio.md\t200\tVittorio\nC\t200\npeople/Vittorio.md\n"
+    out = ("C\t200\npeople/Vittorio.md\n"
            "D\tpeople/Vittorio.md\t3\t1\n"
            "A\tpeople/Vittorio.md\t---\nA\tpeople/Vittorio.md\ttags: friend\n"
            "A\tpeople/Vittorio.md\t## Birthday\n"
            "A\tpeople/Vittorio.md\t- [ ] Birthday is **3 Dec**, see [[Gift ideas|gifts]]\n"
            "A\tpeople/Vittorio.md\t- Likes [espresso](https://example.com)\n")
-    (c,) = b.parse_listing(out)["changes"]
+    (c,) = b.parse_changes(out, {"people/Vittorio.md": "Vittorio"})
     assert c["summary"] == "Birthday is 3 Dec, see gifts · Likes espresso"
     assert (c["added"], c["removed"]) == (3, 1)
     assert b.summary_of(["## Gift ideas"]) == "New section: Gift ideas"
@@ -461,13 +449,13 @@ def test_brain_changes_say_what_was_added_in_plain_words():
 
 def test_sync_conflict_copies_are_listed_apart():
     from gateway import brain_reader as b
-    out = ("P\tprojects/Trip.md\t200\tTrip to Lisbon\n"
-           "P\tprojects/Trip.sync-conflict-20261119-101500-7RIKTYS.md\t210\tTrip to Lisbon\n")
-    d = b.parse_listing(out)
+    out = ("M\t./projects/Trip.md\t200\t10\nM\t./projects/Trip.sync-conflict-20261119-101500-7RIKTYS.md\t210\t10\n"
+           "./projects/Trip.md:# Trip to Lisbon\n./projects/Trip.sync-conflict-20261119-101500-7RIKTYS.md:# Trip to Lisbon\n")
+    d = b.parse_index(out)
     assert [p["path"] for p in d["pages"]] == ["projects/Trip.md"]
     assert d["conflicts"] == [{"path": "projects/Trip.sync-conflict-20261119-101500-7RIKTYS.md",
                                "of": "projects/Trip.md", "modified": 210, "title": "Trip to Lisbon"}]
-    assert "-not -path './.*/*'" in b._LIST                      # .trash, .stversions, .obsidian, .git
+    assert "-name '.*' -prune" in b._INDEX                      # .trash, .stversions, .obsidian, .git, at any depth
 
 
 class BrainRunner:
@@ -492,7 +480,8 @@ class BrainRuntime:
 def test_brain_write_is_guarded():
     from gateway import brain_reader as b
     rt = BrainRuntime()
-    assert b.write_page(rt, "greg", "projects/Trip.md", "# Trip", 100) == {"path": "projects/Trip.md", "modified": 123}
+    assert b.write_page(rt, "greg", "projects/Trip.md", "# Trip", 100) == {"path": "projects/Trip.md", "modified": 123,
+                                                                       "version": b.version_of("# Trip\n")}
     argv, sent = rt.runner.calls[-1]
     assert "logos-brain-greg:/v" in argv and "--network" in argv and "P=projects/Trip.md" in argv and "EXPECT=100" in argv
     assert sent == "# Trip\n"                                   # the path is never part of the shell text

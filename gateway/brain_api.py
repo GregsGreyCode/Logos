@@ -1,0 +1,215 @@
+"""The Brain screen's reading endpoints (Brain phase 1, 4 Dec): the page listing with an ETag, this week's
+changes apart from it, a page, search, backlinks, and each person's Pinned and Recent pages.
+
+Who may see a brain is decided by ``dashboard_api._agent_or_404`` for every endpoint here, as for the
+rest of the brain: the agent's owners only (its own person; the household agent's household), with no
+exception for the person who manages Logos. A brain someone may not see answers 404.
+
+Pinned and Recent are kept with the person's login (``user_settings.ui_prefs``: ``brain_pins`` and
+``brain_recent``, ``{agent: [paths]}``), so they follow them from one device to another.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from typing import Any, Dict, List
+
+from aiohttp import web
+
+from gateway import agent_chat, brain_reader
+from gateway.auth.middleware import require_csrf
+
+logger = logging.getLogger(__name__)
+
+MAX_PINS = 50
+MAX_RECENT = 12
+INDEX_REFRESH_DELAY = 4.0          # seconds after the last change made here before the agent's page index is rebuilt
+_AGENT_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+
+
+def _api():
+    from gateway import dashboard_api
+    return dashboard_api
+
+
+def shelf_ok(value: Any) -> bool:
+    """A valid ``brain_pins`` / ``brain_recent`` pref: ``{agent: [path, ...]}``, each path once."""
+    def path_ok(p: Any) -> bool:
+        if not isinstance(p, str):
+            return False
+        try:
+            (brain_reader.safe_folder if p.endswith("/") else brain_reader.safe_path)(p)
+        except brain_reader.BrainError:
+            return False
+        return True
+    return (isinstance(value, dict) and len(value) <= 40
+            and all(isinstance(k, str) and _AGENT_KEY.match(k) and isinstance(v, list) and len(v) <= MAX_PINS
+                    and len(set(map(str, v))) == len(v) and all(path_ok(p) for p in v) for k, v in value.items()))
+
+
+def _shelf(user_id: str, agent: str) -> Dict[str, List[str]]:
+    raw = _api()._raw_ui(user_id)
+    out = {}
+    for key, name in (("brain_pins", "pins"), ("brain_recent", "recent")):
+        v = raw.get(key)
+        out[name] = [str(p) for p in (v.get(agent) or [])] if isinstance(v, dict) and isinstance(v.get(agent), list) else []
+    return out
+
+
+def _save_shelf(user_id: str, agent: str, key: str, paths: List[str]) -> None:
+    api = _api()
+    raw = api._raw_ui(user_id)
+    cur = raw.get(key) if isinstance(raw.get(key), dict) else {}
+    cur = {k: v for k, v in cur.items() if isinstance(v, list)}
+    if paths:
+        cur[agent] = paths
+    else:
+        cur.pop(agent, None)
+    raw[key] = cur
+    api.auth_db.update_user_settings(user_id, ui_prefs=json.dumps(raw, sort_keys=True))
+
+
+def remember_opened(user_id: str, agent: str, path: str) -> None:
+    """Recent: the pages this person opened in this brain, newest first."""
+    if not user_id:
+        return
+    have = _shelf(user_id, agent)["recent"]
+    if have[:1] == [path]:
+        return
+    _save_shelf(user_id, agent, "brain_recent", ([path] + [p for p in have if p != path])[:MAX_RECENT])
+
+
+async def _call(request: web.Request, fn, *args):
+    api = _api()
+    name, _info, user = await api._agent_or_404(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return name, user, web.json_response({"error": "brain_unavailable", "message": "The brain could not be read."}, status=503)
+    try:
+        return name, user, await asyncio.to_thread(fn, runtime, name, *args)
+    except brain_reader.PageMissing as e:
+        return name, user, web.json_response({"error": "no_page", "message": str(e)}, status=404)
+    except brain_reader.BrainError as e:
+        return name, user, web.json_response({"error": "brain_unavailable", "message": str(e)}, status=404)
+
+
+async def handle_index(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain — every page with its full folder path, every folder, the conflict
+    copies and a ``version``. Sent with an ETag: asked again with If-None-Match, an unchanged brain is a 304."""
+    _name, _user, out = await _call(request, brain_reader.list_index)
+    if isinstance(out, web.Response):
+        return out
+    tag = f'"{out["version"]}"'
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
+    asked = [t.strip() for t in request.headers.get("If-None-Match", "").split(",")]
+    if tag in asked or f"W/{tag}" in asked:
+        return web.Response(status=304, headers=headers)
+    return web.json_response(out, headers=headers)
+
+
+async def handle_changes(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain/changes — this week's changes (git) and the conflict copies."""
+    _name, _user, out = await _call(request, brain_reader.list_changes)
+    return out if isinstance(out, web.Response) else web.json_response(out)
+
+
+async def handle_page(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain/page?path=projects/Trip.md — its text, title, folder, ``modified``
+    (for the editor's check) and ``version`` (sha256 of the text). Opening it puts it first in Recent."""
+    name, user, out = await _call(request, brain_reader.read_page, request.query.get("path", ""))
+    if isinstance(out, web.Response):
+        return out
+    try:
+        await asyncio.to_thread(remember_opened, user["id"], name, out["path"])
+    except Exception:                                    # Recent is a nicety: never fail the page for it
+        logger.warning("brain: could not remember a recent page", exc_info=True)
+    return web.json_response(out)
+
+
+async def handle_search(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain/search?q=boiler — pages whose words hold it (the first 40)."""
+    def _search(runtime, name, q):
+        return {"hits": brain_reader.search(runtime, name, q)}
+    _name, _user, out = await _call(request, _search, request.query.get("q", ""))
+    return out if isinstance(out, web.Response) else web.json_response(out)
+
+
+async def handle_backlinks(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain/backlinks?path=… — the pages linking to it, each with its line."""
+    _name, _user, out = await _call(request, brain_reader.backlinks, request.query.get("path", ""))
+    return out if isinstance(out, web.Response) else web.json_response(out)
+
+
+async def handle_shelf(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain/shelf — this person's Pinned and Recent pages in this brain."""
+    name, _info, user = await _api()._agent_or_404(request)
+    return web.json_response(await asyncio.to_thread(_shelf, user["id"], name))
+
+
+async def handle_pin(request: web.Request) -> web.Response:
+    """PUT /api/v2/agents/{name}/brain/pins {"path": "projects/Trip.md" or "projects/House/", "pinned": true}"""
+    name, _info, user = await _api()._agent_or_404(request)
+    try:
+        body = await request.json()
+        path, pinned = str(body["path"]), bool(body["pinned"])
+        path = brain_reader.safe_folder(path) if path.endswith("/") else brain_reader.safe_path(path)
+        if not path:
+            raise brain_reader.BrainError("")
+    except Exception:
+        return web.json_response({"error": "invalid_request", "message": "That is not a page or folder of this brain."}, status=400)
+    have = (await asyncio.to_thread(_shelf, user["id"], name))["pins"]
+    pins = [p for p in have if p != path] + ([path] if pinned else [])
+    if len(pins) > MAX_PINS:
+        return web.json_response({"error": "too_many", "message": f"Up to {MAX_PINS} pins: unpin one first."}, status=400)
+    await asyncio.to_thread(_save_shelf, user["id"], name, "brain_pins", pins)
+    return web.json_response({"pins": pins})
+
+
+# ── the agent's page index, rebuilt soon after a change made here ──────────────
+
+INDEX_SCRIPT = ("[ -f /opt/data/scripts/brain_index.py ] || exit 0; export HERMES_HOME=/opt/data "
+                "LOGOS_MEMORY_CHAR_LIMIT={limit}; python /opt/data/scripts/brain_index.py")
+
+
+def refresh_agent_index(runtime: Any, name: str) -> None:
+    """Run the agent's brain-index job now (it is hourly), so a page made or changed here is in the
+    BRAIN INDEX its next conversation starts with. Blocks."""
+    from gateway.agent_runtime import MEMORY_CHAR_LIMIT
+    runtime.sbx(name, INDEX_SCRIPT.format(limit=MEMORY_CHAR_LIMIT))
+
+
+def schedule_index(app: Any, name: str, definition: Dict[str, Any]) -> None:
+    """After a page was saved or made through Logos: rebuild the agent's index a few seconds later (several
+    saves in a row make one run). Quietly nothing when the agent has no index job or no sandbox."""
+    if definition.get("brain_index") is False:
+        return
+    runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
+    if runtime is None or not hasattr(runtime, "sbx"):
+        return
+    tasks = app.setdefault("brain_index_tasks", {})
+    old = tasks.get(name)
+    if old and not old.done():
+        old.cancel()
+
+    async def later():
+        try:
+            await asyncio.sleep(INDEX_REFRESH_DELAY)
+            await asyncio.to_thread(refresh_agent_index, runtime, name)
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            logger.warning("brain: could not rebuild %s's page index", name, exc_info=True)
+    tasks[name] = asyncio.get_running_loop().create_task(later())
+
+
+def register(app: web.Application) -> None:
+    app.router.add_get("/api/v2/agents/{name}/brain", handle_index)
+    app.router.add_get("/api/v2/agents/{name}/brain/changes", handle_changes)
+    app.router.add_get("/api/v2/agents/{name}/brain/page", handle_page)
+    app.router.add_get("/api/v2/agents/{name}/brain/search", handle_search)
+    app.router.add_get("/api/v2/agents/{name}/brain/backlinks", handle_backlinks)
+    app.router.add_get("/api/v2/agents/{name}/brain/shelf", handle_shelf)
+    app.router.add_put("/api/v2/agents/{name}/brain/pins", require_csrf(handle_pin))

@@ -852,7 +852,7 @@ def _post(url: str, body: bytes, token: str) -> Dict[str, Any]:
 
 
 def recent_brain_changes(listing: Mapping[str, Any], now: Optional[float] = None) -> List[Dict[str, Any]]:
-    """Pages changed in the last day, newest first, from :func:`gateway.brain_reader.list_pages`."""
+    """Pages changed in the last day, newest first, from :func:`gateway.brain_reader.list_changes`."""
     now = now or time.time()
     return sorted((c for c in listing.get("changes") or [] if now - float(c.get("when") or 0) <= RECENT_SECONDS),
                   key=lambda c: -float(c.get("when") or 0))

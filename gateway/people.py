@@ -630,6 +630,8 @@ class People:
             meta["files"]["definition.yaml"] = self.graveyard.write(username, "definition.yaml", path.read_bytes())
             self._write_meta(username, meta)            # the backup is safe before anything is deleted
             path.unlink()
+            # The Brain screen's reader holds the brain's volume while it runs (brain_reader, 4 Dec): gone first.
+            self.rt.runner.run(["docker", "rm", "-f", f"logos-brainfs-{username}"])
             for vol in volumes(username):
                 if self.rt.runner.run(["docker", "volume", "inspect", vol]).returncode == 0:
                     self.rt.run(["docker", "volume", "rm", vol])

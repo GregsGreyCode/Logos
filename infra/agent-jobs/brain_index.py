@@ -46,8 +46,10 @@ def describe(path: Path) -> str:
 def build_index(brain: Path, budget: int, now: float) -> str:
     pages = []
     for folder in FOLDERS:
-        for p in sorted((brain / folder).glob("*.md")) if (brain / folder).is_dir() else []:
-            if not SKIP.search(p.name):
+        # Nested pages too (projects/House/Kitchen refit/Quotes.md, 4 Dec); never hidden folders (.trash and the like)
+        for p in sorted((brain / folder).rglob("*.md")) if (brain / folder).is_dir() else []:
+            rel = p.relative_to(brain / folder)
+            if not any(SKIP.search(part) for part in rel.parts):
                 pages.append(p)
     pages.sort(key=lambda p: p.stat().st_mtime, reverse=True)       # most recently changed first
     inbox = sorted(p.name[:-3] for p in (brain / "inbox").glob("*.md")) if (brain / "inbox").is_dir() else []
@@ -56,7 +58,7 @@ def build_index(brain: Path, budget: int, now: float) -> str:
             f"Read a page before answering from it; search the folder for anything not listed.")
     lines, used, shown = [head], len(head), 0
     for p in pages:
-        line = f"{p.parent.name}/{p.name} — {describe(p)}"
+        line = f"{p.relative_to(brain).as_posix()} — {describe(p)}"
         if used + len(line) + 1 > budget - 80:
             break
         lines.append(line)

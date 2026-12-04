@@ -90,3 +90,15 @@ def test_main_writes_memory_and_is_idempotent(bi):
     assert bi.main() == 0
     assert bi.MEMORY.read_text().splitlines()[1:] == first.splitlines()[1:]
     assert bi.MEMORY.read_text().count("BRAIN INDEX") == 1 and stamp.startswith("BRAIN INDEX")
+
+
+def test_nested_pages_are_listed_with_their_folder_path_and_hidden_ones_are_not(bi):
+    (bi.BRAIN / "projects/House/Kitchen refit").mkdir(parents=True)
+    (bi.BRAIN / "projects/.trash").mkdir(parents=True)
+    page(bi, "projects/House/Kitchen refit/Quotes.md", "# Quotes\nThree quotes.\n", 300)
+    page(bi, "projects/.trash/Old.md", "# Old\n", 400)
+    page(bi, "projects/boiler.md", "# Boiler\n", 200)
+    text = bi.build_index(bi.BRAIN, 6000, 1_800_000_000)
+    assert "projects/House/Kitchen refit/Quotes.md — Quotes: Three quotes." in text
+    assert "projects/boiler.md — Boiler" in text
+    assert ".trash" not in text

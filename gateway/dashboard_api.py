@@ -317,6 +317,10 @@ def _pref_ok(key: str, value: Any) -> bool:
         # The version last shown in What's new, and the days it was shown and looked for (gateway/whats_new.py)
         from gateway.whats_new import valid_state
         return valid_state(value)
+    if key in ("brain_pins", "brain_recent"):
+        # The Brain's Pinned and Recent pages (4 Dec), per agent: {agent: [path or "folder/"]}; set on the Brain screen
+        from gateway.brain_api import shelf_ok
+        return shelf_ok(value)
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
     from gateway import notify_prefs                # muting by kind (30 Nov)
@@ -631,9 +635,6 @@ async def handle_agents(request: web.Request) -> web.Response:
             "household": definition.get("role") == "household",
             "model": str((definition.get("model") or {}).get("default") or ""),
             "voice": bool(definition.get("voice")),
-            # The vault's name in Obsidian on the phones, for "Open in Obsidian" links. Syncthing
-            # shares the brain as the folder brain-<agent>; a different name goes in the definition.
-            "obsidian_vault": str(definition.get("obsidian_vault") or f"brain-{name}"),
             "model_up": await model_server_up(request, definition),
             "model_loaded": await model_loaded(request, definition),
             "has_backup": await asyncio.to_thread(agent_chat.has_backup, definition),
@@ -847,7 +848,6 @@ async def handle_home(request: web.Request) -> web.Response:
     definition = agents[name]["definition"]
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     out: Dict[str, Any] = {"me": user["username"], "agent": {"name": name, "display_name": str(definition.get("display_name") or name),
-                                     "obsidian_vault": str(definition.get("obsidian_vault") or f"brain-{name}"),
                                      "matrix": bool((definition.get("matrix") or {}).get("enabled")),
                                      "voice": bool(definition.get("voice"))},
                            "model_up": await model_server_up(request, definition)}
@@ -863,7 +863,7 @@ async def handle_home(request: web.Request) -> web.Response:
     else:
         today, listing = await asyncio.gather(
             asyncio.to_thread(home.calendar_today, runtime, name, definition, user["username"]),
-            asyncio.to_thread(brain_reader.list_pages, runtime, name), return_exceptions=True)
+            asyncio.to_thread(brain_reader.list_changes, runtime, name), return_exceptions=True)
         if isinstance(today, dict) and isinstance(listing, dict):
             cache[key] = (now, (today, listing))
     out["today"] = today if isinstance(today, dict) else {"error": "calendar_unavailable"}
@@ -1296,34 +1296,12 @@ async def handle_job_cancel(request: web.Request) -> web.Response:
 
 # ── brain ────────────────────────────────────────────────────────────────────
 
-async def _brain(request: web.Request, fn, *args):
-    from gateway import brain_reader
-    name, _info, _user_ = await _agent_or_404(request)
-    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
-    try:
-        return web.json_response(await asyncio.to_thread(fn, runtime, name, *args))
-    except brain_reader.BrainError as e:
-        return web.json_response({"error": "brain_unavailable", "message": str(e)}, status=404)
-
-
-async def handle_brain(request: web.Request) -> web.Response:
-    """GET /api/v2/agents/{name}/brain — its pages and what changed this week."""
-    from gateway import brain_reader
-    return await _brain(request, brain_reader.list_pages)
-
-
-async def handle_brain_page(request: web.Request) -> web.Response:
-    """GET /api/v2/agents/{name}/brain/page?path=projects/Trip.md"""
-    from gateway import brain_reader
-    return await _brain(request, brain_reader.read_page, request.query.get("path", ""))
-
-
 async def handle_brain_page_save(request: web.Request) -> web.Response:
     """PUT /api/v2/agents/{name}/brain/page  {"path", "text", "modified"}
 
     Saves the person's edit of one existing page. ``modified`` is the value the page was
-    loaded with; if the page changed since (the agent wrote to it, or an Obsidian edit
-    synced in), the save is refused with 409 so nothing is overwritten unseen.
+    loaded with; if the page changed since (the agent wrote to it, or an edit on another
+    device), the save is refused with 409 so nothing is overwritten unseen.
     """
     from gateway import brain_reader
     name, _info, user = await _agent_or_404(request)
@@ -1341,6 +1319,8 @@ async def handle_brain_page_save(request: web.Request) -> web.Response:
         return web.json_response({"error": "not_saved", "message": str(e)}, status=400)
     auth_db.write_audit_log(user["id"], "brain_page_edit", target_type="brain_page",
                             target_id=f"{name}:{saved['path']}", ip_address=request.remote)
+    from gateway import brain_api
+    brain_api.schedule_index(request.app, name, _info["definition"])
     return web.json_response({"ok": True, **saved})
 
 
@@ -1360,6 +1340,8 @@ async def handle_brain_page_create(request: web.Request) -> web.Response:
         return web.json_response({"error": "not_created", "message": str(e)}, status=400)
     auth_db.write_audit_log(user["id"], "brain_page_create", target_type="brain_page",
                             target_id=f"{name}:{made['path']}", ip_address=request.remote)
+    from gateway import brain_api
+    brain_api.schedule_index(request.app, name, _info["definition"])
     return web.json_response({"ok": True, **made})
 
 
@@ -1426,15 +1408,6 @@ async def handle_brain_reformat(request: web.Request) -> web.Response:
                                   "The model changed more than the formatting, so its result was thrown away."},
                                  status=422)
     return web.json_response({"text": out + ("\n" if text.endswith("\n") else "")})
-
-
-async def handle_brain_search(request: web.Request) -> web.Response:
-    """GET /api/v2/agents/{name}/brain/search?q=boiler"""
-    from gateway import brain_reader
-
-    def _search(runtime, name, q):
-        return {"hits": brain_reader.search(runtime, name, q)}
-    return await _brain(request, _search, request.query.get("q", ""))
 
 
 # ── noticeboard ──────────────────────────────────────────────────────────────
@@ -1844,7 +1817,7 @@ HOUSE_SERVICES = (
     ("logos-calendar", "Calendar server", "the calendars the phones sync", "http://127.0.0.1:5232/"),
     ("logos-calendar-service", "Calendar service", "how agents use the calendars", "http://{bind}:8095/health"),
     ("logos-house", "House service", "how the household agent works the lights", "http://{bind}:8098/health"),
-    ("logos-sync", "Syncthing", "brains to the phones for Obsidian", "http://127.0.0.1:8384/rest/noauth/health"),
+    ("logos-sync", "Syncthing", "brains to the phones (being retired)", "http://127.0.0.1:8384/rest/noauth/health"),
     ("logos-mail", "Mail service", "how agents read their person's email", "http://{bind}:8099/health"),
     ("logos-advisor", "Claude Advisor", "questions to Claude, approved first", "http://{bind}:8100/health"),
     ("logos-alerts", "Homelab alerts", "what the household agent knows of the homelab's alerts", "http://{bind}:8102/health"),
@@ -2334,7 +2307,7 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is not None and not for_alerts:
         names = sorted(agents)
-        listings = await asyncio.gather(*(asyncio.to_thread(brain_reader.list_pages, runtime, n) for n in names),
+        listings = await asyncio.gather(*(asyncio.to_thread(brain_reader.list_changes, runtime, n) for n in names),
                                         return_exceptions=True)
         for name, listing in zip(names, listings):
             if not isinstance(listing, dict):
@@ -3039,9 +3012,8 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/advisor-budget/{action}", require_csrf(handle_advisor_budget))
     app.router.add_post("/api/v2/advisor-budget/{person}/{action}", require_csrf(handle_advisor_budget))
     app.router.add_post("/api/v2/models/local/{action}", require_csrf(handle_local_model_action))
-    app.router.add_get("/api/v2/agents/{name}/brain", handle_brain)
-    app.router.add_get("/api/v2/agents/{name}/brain/page", handle_brain_page)
-    app.router.add_get("/api/v2/agents/{name}/brain/search", handle_brain_search)
+    from gateway import brain_api               # listing (ETag), changes, page, search, backlinks, pins (4 Dec)
+    brain_api.register(app)
     app.router.add_put("/api/v2/agents/{name}/brain/page", require_csrf(handle_brain_page_save))
     app.router.add_post("/api/v2/agents/{name}/brain/page", require_csrf(handle_brain_page_create))
     app.router.add_post("/api/v2/agents/{name}/brain/reformat", require_csrf(handle_brain_reformat))
