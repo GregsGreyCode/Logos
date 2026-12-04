@@ -13,6 +13,7 @@ written here is shown in these words instead of the commit titles. How to add on
 - Calendar can be its own app on your phone: open your Logos address with /calendar on the end in Chrome and choose Install
 - Email: send a reply your agent drafted from Settings › Email › Drafts to send. Only you can send; there is an Undo for a few seconds
 - Switches and plugs: tick the ones Logos may turn on and off in Settings › Switches and plugs, then just ask
+- A robot vacuum can be set up for Logos on the machine (docs/house.md, The robot vacuum); after that, ask your agent to hoover or mop a room [admin]
 - Settings › Permissions: whoever manages Logos can choose who may see and change each calendar, and turn down what each agent may do
 - An agent that isn't allowed to answer at the house speaker now says so, instead of staying quiet
 - Voice messages are written out faster and more accurately, quiet speech is picked up, and long ones are split at natural pauses

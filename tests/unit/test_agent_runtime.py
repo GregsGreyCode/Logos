@@ -927,6 +927,20 @@ network_policies:
             "list_items", "add_items", "change_item", "move_item", "tick_items", "remove_items", "create_list"]
         assert "LOGOS_HOUSE_URL=http://172.17.0.1:8098/mcp" in r.env_file(lists, "logos-home-alpha")
         assert art.uses_lists(lists) and not art.uses_lists(house)
+        # The robot vacuum (4 Dec): `vacuum` in a definition is nothing until this machine has a robot set up.
+        (repo / "souls/_shared/vacuum.md").write_text("## The hoover\n")
+        robot = {**house, "house": {"enabled": True, "domains": ["light", "scene", "vacuum"]}}
+        ep = yaml.safe_load(noted.policy_path("alpha", robot).read_text())["network_policies"]["house"]["endpoints"][0]
+        assert ep["rules"][-1]["allow"]["tool"] == {"any": ["list_lights", "set_lights", "list_scenes", "activate_scene"]}
+        assert "The hoover" not in noted.soul_text(robot)
+        (cfgdir / "house-vacuum.json").write_text(json.dumps({"entity": "vacuum.example_robot", "presets": {
+            "After dinner": {"rooms": ["Kitchen"], "mode": "hoover"}}}))
+        (cfgdir / "house-vacuum.json").chmod(0o600)
+        ep = yaml.safe_load(noted.policy_path("alpha", robot).read_text())["network_policies"]["house"]["endpoints"][0]
+        assert ep["rules"][-1]["allow"]["tool"]["any"][-3:] == ["vacuum_status", "clean_rooms", "vacuum_control"]
+        soul = noted.soul_text(robot)
+        assert "## The hoover" in soul and "**After dinner**: Kitchen; hoover" in soul
+        assert "The hoover" not in noted.soul_text(house) and "After dinner" not in noted.soul_text(house)   # not given `vacuum`
 
     def test_changes_token_url_and_policy_only_when_asked(self, repo):
         path = repo / "infra/agent-image/policy.yaml"

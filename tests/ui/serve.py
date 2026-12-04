@@ -55,10 +55,10 @@ except ImportError:                 # this server runs on the standard library: 
 _PERM_AGENTS = {
   'greg': {'display_name': "Greg's agent", 'owners': ['greg'], 'noticeboard': True, 'speaker_name': 'Finn', 'speaker_voice': 'en_GB-alan-medium',
            'calendar': {'enabled': True, 'person': 'greg'}, 'mail': {'enabled': True, 'person': 'greg', 'calendar': True},
-           'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch']}, 'web': {'enabled': True},
+           'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch', 'vacuum']}, 'web': {'enabled': True},
            'advisor': {'enabled': True, 'person': 'greg'}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
   'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['greg', 'bere'], 'noticeboard': True, 'speaker_name': 'Home',
-                'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch']},
+                'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch', 'vacuum']},
                 'homelab_alerts': {'enabled': True}, 'homelab': {'enabled': True, 'changes': True}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
   'bere': {'display_name': "Béré's agent", 'owners': ['bere'], 'noticeboard': True, 'web': {'enabled': True},
            'house': {'enabled': True, 'domains': ['light', 'scene']}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
@@ -71,7 +71,13 @@ import tempfile as _tempfile
 from gateway import permission_table as _pt
 _PERM_AGENTS['sam'] = {'display_name': "Sam's agent", 'owners': ['sam'], 'calendar': {'enabled': True, 'person': 'sam'},
                        'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b'}}
-_PERM_ENV = {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _NOWHERE, 'LOGOS_HOME': _tempfile.mkdtemp(prefix='logos-perm-')}
+# The robot vacuum (4 Dec): this made-up machine has one set up (its own file, as docs/house.md), so its cell is real.
+_PERM_CONFIG = _tempfile.mkdtemp(prefix='logos-perm-config-')
+os.makedirs(os.path.join(_PERM_CONFIG, 'logos'))
+with open(os.open(os.path.join(_PERM_CONFIG, 'logos', 'house-vacuum.json'), os.O_WRONLY | os.O_CREAT, 0o600), 'w') as _f:
+    json.dump({'entity': 'vacuum.example_robot', 'room_names': {'3': 'Study'}, 'hide_rooms': [4],
+               'presets': {'After dinner': {'rooms': ['Kitchen', 'Hall'], 'mode': 'hoover'}}}, _f)
+_PERM_ENV = {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _PERM_CONFIG, 'LOGOS_HOME': _tempfile.mkdtemp(prefix='logos-perm-')}
 _PERM_SHOWN = {'household': ['greg', 'household', 'bere'], 'rivers': ['sam']}
 def perm_grid(hid='household'):
     hid = hid if hid in _PERM_SHOWN else 'household'

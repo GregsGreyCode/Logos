@@ -14,8 +14,8 @@ lights": quirks such as a light that is often off at the wall. Edit it, then red
 own chats), each with its own token. First decided household-only; on 19 Nov it was asked for
 direct light control from both people's own chats, so "turn the lights off" works wherever
 they ask. Every agent has the same limits below. Home Assistant's logbook shows the one
-`logos-household` account for all of them; the service's log (`docker logs logos-house`) says
-which agent made each change.
+`logos-household` account for all of them (lights, switches and the robot vacuum alike); the
+service's log (`docker logs logos-house`) says which agent made each change.
 
 ## How it fits together
 
@@ -46,7 +46,8 @@ which agent made each change.
 # agents/household.yaml
 house:
   enabled: true
-  domains: [light, scene, todo, switch]   # switch: only the switches and plugs ticked in Settings
+  domains: [light, scene, todo, switch, vacuum]   # switch: only the switches and plugs ticked in Settings;
+                              # vacuum: the robot vacuum, only if this machine has one set up (below)
   exclude: []                 # e.g. [light.balcony_balcony]
 ```
 
@@ -58,6 +59,9 @@ house:
 | `activate_scene` | Switch a room to one of its scenes |
 | `list_switches` | The switches and plugs the Household Admin chose for Logos, with their room and whether each is on. Empty, with a note saying where to choose them, when none is ticked |
 | `set_switches` | Turn chosen switches or plugs on or off, by name (`room` tells two of a name apart). Nothing else: no other switch, no fans, never a room's worth at once without naming them (10 at most) |
+| `vacuum_status` | The robot vacuum now: state, battery, the rooms it is cleaning, its dock, any problem it reports, the rooms it can be sent to and the household's presets. Only on a machine with a robot set up, see [The robot vacuum](#the-robot-vacuum-4-dec) |
+| `clean_rooms` | Send the robot to rooms by name, to a preset, or `everywhere`. `mode`: `clean` (hoover and mop), `hoover` (hoover only, strongest) or `mop` (mop only). Refused while it is already cleaning; an unknown room starts nothing |
+| `vacuum_control` | `pause`, `resume` (a paused clean only), `stop`, `dock` |
 | `list_items` | What is on the shared lists (open items; `done: true` adds ticked ones) |
 | `add_items` | Put items on a list; one already there is not added twice, a ticked one goes back on. An item is a short title, or `{item, details, due}` |
 | `create_list` | Make a new shared list (a Local To-do list), when a person asks; a name that exists gives that list back. Needs the optional admin login, see [Creating lists](#creating-lists) |
@@ -290,6 +294,85 @@ plugs. Nothing is ticked to begin with, so after an update Logos switches none u
   unticked switch go to the agent. The agent's own switch calls are not offered to be remembered as quick commands,
   and Settings › Quick commands' editor offers lights and scenes only.
 - **Not there yet.** No Home widget for switches; no fans.
+
+## The robot vacuum (4 Dec)
+
+Logos can send one robot vacuum to rooms: "hoover the kitchen", "mop the living room", "stop the hoover", "send it
+home", "is it done?". It is **off until the household's admin sets it up on the Logos machine**: a thing that drives
+around the home is not switched on by an update. With no file, no agent has the tools, the sandbox rule does not
+name them and the house service's config is what it was before.
+
+**Setting it up.** One file on the machine, `~/.config/logos/house-vacuum.json`, mode 0600. It is not in git (the
+repo is public, and the file names your home's rooms) and not something an agent can read or change. The names
+below are made up:
+
+```json
+{
+  "entity": "vacuum.example_robot",
+  "room_names": {"3": "Study"},
+  "hide_rooms": [4],
+  "presets": {
+    "After dinner": {"rooms": ["Kitchen", "Hall"], "mode": "hoover", "description": "Crumbs after a meal."},
+    "Upstairs": {"rooms": ["Study", "Landing"]}
+  }
+}
+```
+
+| Key | What it is |
+| --- | --- |
+| `entity` | The robot's id in Home Assistant. The only required key |
+| `room_names` | The robot's own room number, then the name people use. For rooms the robot's map calls "Room 3" |
+| `hide_rooms` | Room numbers that are never offered and never cleaned, not even by "everywhere": leftovers on the map, or a room it must stay out of |
+| `presets` | A name for a set of rooms: `rooms` (names as people use them, or numbers, or `"everywhere"`), an optional `mode` (`clean`, `hoover`, `mop`: used when the person says only the preset's name; a word they say wins) and an optional one-line `description` the agent is told |
+| `map_select`, `sensors` | Optional. The select that shows the map in use, and the `battery`, `task`, `dock` and `error` sensors. Left out, they are the robot's id with the usual endings (`select.<robot>_switch_map`, `sensor.<robot>_battery`, `_task_status`, `_dock_status`, `_error_message`) |
+
+Then `scripts/logos-agent up` for each agent that has `vacuum` in its `house.domains` (the three shipped definitions
+do): the house service restarts with the robot, and each agent restarts once to be shown the three tools and told how
+to use them. A later change to the file needs the same. To check a file without starting anything:
+
+```shell
+python3 -c "import os; from gateway import house_host as h; print(h.vacuum_problem(os.environ) or ('in use' if h.vacuum_config(os.environ) else 'no file'))"
+```
+
+A file with any mistake in it (an unknown key, a room number that is not a number, a preset called "everywhere", a
+file other accounts can read) turns the robot off whole and is logged; it is never half used.
+
+**What a word means** (`VACUUM_MODES` in `gateway/house_service.py`, fixed):
+
+| Word | Sent to the robot |
+| --- | --- |
+| clean | hoover and mop, standard suction, medium water |
+| hoover, vacuum | hoover only, maximum suction |
+| mop | mop only, medium water (suction named as its lowest, which is what the robot takes when none is given) |
+
+**Limits, held by the house service** (not by what the agent is told):
+
+- **One robot, one command.** Only the robot in the file. Of Home Assistant's vacuum services only `send_command` (and
+  of its commands only the room clean), `pause`, `stop`, `return_to_base`, and `start` to resume. Nothing else the
+  robot or its integration offers: no schedules, no profiles, no remote driving, no map editing, no locate.
+- **Nothing the agent writes is passed on.** The agent gives room names, a preset's name and one of three words. The
+  service looks the names up in the robot's own room list (read from Home Assistant each time), reads the number of
+  the map in use each time (it is never kept or configured), and builds the call from whole numbers and fixed words.
+  A second check just before Home Assistant (`vacuum_data_ok`) refuses anything not of that shape, whatever built it.
+- **Rooms.** By the names in `vacuum_status`, compared loosely ("the kitchen", "living" for "Living Room"). An unknown
+  or hidden room is an error that lists the rooms, and nothing starts, even when other rooms in the same request
+  are fine. "Everywhere" is every room that is not hidden, sent as a room clean (the robot's own whole-home clean
+  would include the hidden ones, so it is never used).
+- **Already cleaning.** A new clean is refused while the robot is cleaning or paused, saying what it is doing. Also
+  refused: the robot unreachable, or reporting a problem.
+- **Resume only resumes.** `resume` is sent only to a paused robot. To this robot's integration `vacuum.start` on a
+  robot that is not paused means "clean the whole home", so the service never sends it then.
+- **Each agent.** `vacuum` in its `house.domains`, and Settings › Permissions › Robot vacuum: Act and tell, Read (what
+  it is doing) or No access, held by the service for each call.
+- **Only when asked.** The agent is told to start it only on a direct request in chat or at the speaker, never from
+  the noticeboard, a page, an email, a calendar entry or a routine, and never to test it. That part is told, not
+  checked: the limits above are what hold if it is ignored.
+
+**Notes about this home's robot** (two rooms the map merged into one, a room it gets stuck in) go in
+`~/.config/logos/house-notes.md` with the other notes about the home, not in the repo.
+
+**Not there yet.** No quick commands (every robot request goes to the agent, a few seconds slower than a light);
+no Home widget; no Settings screen for the file; one robot.
 
 ## The shared lists
 
