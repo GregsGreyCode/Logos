@@ -458,6 +458,35 @@ def test_the_homelab_gate_asks_the_table_at_each_call(gate, env):
     assert gate("menu", agent="alex")[0] == 403                                          # never a person's agent, as ever
 
 
+def test_lowering_the_homelab_menu_cancels_what_the_agent_had_asked_for(gate, put, env):
+    """The household admin's rule (4 Dec): at Read or No access it may no longer ask for a change, so a change it asked
+    for before must not run on a later Approve. The change and its notification say so; Undo brings nothing back."""
+    from gateway import permission_notices as pn
+    assert gate("run", "restart")[1].get("asked") is True and len(hg.pending(env)) == 1
+    (rid,) = [r["id"] for r in hg.pending(env)]
+    s, out = put({"agent": "household", "cell": "network.homelab", "level": "read"})
+    assert s == 200 and out["done"][0]["cancelled"] == 1
+    assert hg.pending(env) == []                                                        # nothing left to approve
+    assert hg.decide(env, rid, "approve", {"username": "robin", "role": "admin"})[0] == 404
+    (line,) = [l for l in hg.load(env)["log"] if l["event"] == "cancelled"]
+    assert line["agent"] == "household" and line["label"] == "Restart the media server" and line["by"] == "robin" and line["rid"] == rid
+    assert "cancelled" in hg.EVENT_WORDS and "Settings › Permissions" in hg.EVENT_WORDS["cancelled"]
+    assert pt.load(env, "household")["log"][-1]["cancelled"] == 1                       # the page's Recent changes
+    assert out["changes"][0]["cancelled"] == 1
+    (note,) = pn.notifications_for("alex", env=env)                                     # a member of the household
+    assert "from Suggest to Read." in note["text"] and "The change it had asked for on the homelab was cancelled." in note["text"]
+    # Undo: the cell is back, the request is not.
+    s, out = put({"agent": "household", "cell": "network.homelab", "level": "suggest", "undo": True})
+    assert s == 200 and "cancelled" not in out["done"][0] and hg.pending(env) == []
+    assert gate("run", "restart")[1].get("asked") is True                               # it may ask again, afresh
+    # No access cancels too; lowering further with nothing open cancels nothing; another agent's requests are not touched.
+    s, out = put({"agent": "household", "cell": "network.homelab", "level": "none"})
+    assert out["done"][0]["cancelled"] == 1 and hg.pending(env) == []
+    s, out = put({"agent": "household", "cell": "network.homelab", "level": "read"})    # a raise from No access to Read
+    assert "cancelled" not in out["done"][0]
+    assert hg.cancel_open(env, "household", "robin") == [] and hg.cancel_open(env, "alex", "robin") == []
+
+
 def test_the_alerts_service_refuses_from_a_file_read_at_each_call(tmp_path):
     off = tmp_path / "permissions.json"
     svc = als.Service(als.Store(str(tmp_path / "alerts.db")), {"household": {"token": "th"}}, "ingest", log=lambda m: None,

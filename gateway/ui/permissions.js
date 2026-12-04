@@ -381,7 +381,7 @@ function changesBlock(d) {
   const abName = Object.fromEntries(d.areas.flatMap((ar) => ar.abilities.map((ab) => [ab.id, ab.name])));
   return block('perm-changes st-content', h('h2', { class: 'st-h' }, 'Recent changes'),
     h('ul', { class: 'perm-change-list' }, ...d.changes.slice(0, 6).map((e) => h('li', {},
-      h('span', {}, `${names[e.agent] || e.agent}, ${abName[e.cell] || e.cell}: ${levelById(d, e.from)} → ${levelById(d, e.to)}`),
+      h('span', {}, `${names[e.agent] || e.agent}, ${abName[e.cell] || e.cell}: ${levelById(d, e.from)} → ${levelById(d, e.to)}${e.cancelled ? ` · ${e.cancelled === 1 ? '1 open homelab request' : `${e.cancelled} open homelab requests`} cancelled` : ''}`),
       h('span', { class: 'when block' }, `${when(e.at)} · ${e.by}`)))));
 }
 
@@ -566,6 +566,10 @@ export function permissionsPage(body) {
       text += waits.every((k) => k === 'level') ? ` Not in force yet: it waits for ${who} to restart.`
         : ` In force now; its tools and routines follow when ${who} restarts.`;
     }
+    // The homelab menu lowered: the changes it had asked for are cancelled with it, and Undo does not bring them back.
+    const gone = done.reduce((n, e) => n + (e.cancelled || 0), 0);
+    if (gone) text += gone === 1 ? ' The change it had asked for on the homelab was cancelled; Undo does not bring it back.'
+      : ` The ${gone} changes it had asked for on the homelab were cancelled; Undo does not bring them back.`;
     say(done.length > 1 && offerUndo ? `${text} (with ${done.length - 1} more that go with it)` : text,
       offerUndo && done.length ? done.map((e) => ({ agent: e.agent, cell: e.cell, level: e.from })) : null);
     return true;

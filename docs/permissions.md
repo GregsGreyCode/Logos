@@ -474,9 +474,15 @@ Only the household agent has anything here; a person's agent never has the homel
 - **Why a file and not the config, for the alerts.** The alerts service also takes in what the homelab
   posts. Restarting it to change a permission could miss an alert, so its config is never touched: the
   file is read at each call and nothing restarts. No table means no file is written at all.
-- **What stays.** The admins still get every alert and notice on their phones. A change the agent asked
-  for before it was lowered still waits for an admin's Approve or Deny (their own action). The Home
-  screen's widgets are the people's own and were never the agent's.
+- **What stays.** The admins still get every alert and notice on their phones. The Home screen's widgets
+  are the people's own and were never the agent's.
+- **What it had asked for is cancelled** (the household admin's rule, 4 Dec). Lowering the Homelab menu to
+  Read or No access drops every change that agent asked for that still waits for an answer: it may no longer
+  ask, so an Approve later must not run something asked before. Nothing is called on the homelab; each one
+  gets a line in the gate's log ("Cancelled: its homelab menu was lowered in Settings › Permissions") and
+  leaves the approvers' Notifications. The toast, the page's Recent changes and the notification to the
+  household say how many were cancelled. Undo puts the cell back and brings none of them back: the agent
+  asks again if it still wants it. `homelab_gate.cancel_open`, called by `permissions.cancel_homelab`.
 - **Applies** at once, nothing restarts.
 
 #### Model (done 4 Dec)

@@ -142,6 +142,10 @@ def words(by_name: str, entries: List[Mapping[str, Any]], cells: Mapping[str, st
         # that was then discarded reads "back to".
         later = " once it restarts" if e.get("waits") == "level" and not undo else ""
         lines.append(f"{what}, back to {now}." if undo else f"{what}, from {was} to {now}{later}.")
+        if e.get("cancelled"):                  # the homelab menu lowered: what it had asked for is cancelled with it
+            n = int(e["cancelled"])
+            lines.append(("The change it had asked for on the homelab was" if n == 1
+                          else f"The {n} changes it had asked for on the homelab were") + " cancelled.")
     more = len(entries) - SHOWN
     if more > 0:
         lines.append(f"And {more} more.")

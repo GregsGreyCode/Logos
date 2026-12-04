@@ -745,8 +745,9 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
                                           "that service only (a few seconds). The agent is not restarted: until it "
                                           "is, its email-to-calendar job keeps running and finds nothing.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
-                   "network.homelab": "Applies at once: Logos's homelab gate checks it at each call; nothing restarts. A "
-                                      "change it already asked for still waits for an admin's Approve or Deny.",
+                   "network.homelab": "Applies at once: Logos's homelab gate checks it at each call; nothing restarts. "
+                                      "Lowering it to Read or No access also cancels the changes it already asked "
+                                      "for that still wait for an answer; Undo does not bring those back.",
                    "network.alerts": "Applies at once: Logos writes a small file the alerts service reads at each "
                                      "call; nothing restarts, so no alert from the homelab is missed.",
                    "model.advisor": "Applies at once: Logos writes a small file the advisor reads at each call; nothing "
@@ -1942,6 +1943,9 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
     except Exception as e:
         pt.save(runtime.env, hid, before)
         raise RuntimeError(f"the service could not take it: {type(e).__name__}") from e
+    cancel_homelab(runtime.env, done, user["username"])
+    if any(e.get("cancelled") for e in done):
+        pt.save(runtime.env, hid, data)         # the log's line says so too (the entries of ``done`` are its own)
     out = view(runtime, listed, user, hid)
     still = {(w["agent"], c["cell"]): c["kind"] for w in out.get("waiting") or [] for c in w["changes"]}
     for e in done:                              # "level": not in force until it restarts; "follows": its sandbox follows
@@ -1950,6 +1954,23 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
     out["done"] = done
     out["applied"] = "waiting" if done and all(e.get("waits") == "level" for e in done) else applied
     return out
+
+
+def cancel_homelab(env: Mapping[str, str], done: List[dict], by: str) -> None:
+    """The household admin's rule (4 Dec): an agent whose "Homelab menu" was just lowered to Read or No access may no
+    longer ask for a change, so the changes it already asked for that still wait for an answer are cancelled with it.
+    Each such entry of ``done`` gets ``cancelled``: how many (the toast, the log and the notification say so). Putting
+    the cell back (Undo) cancels nothing and brings nothing back. Never raises: the change itself is saved."""
+    from gateway import homelab_gate
+    for e in done:
+        if e["cell"] == "network.homelab" and e["to"] in ("none", "read") and RANK[e["to"]] < RANK.get(e["from"], 0):
+            try:
+                n = len(homelab_gate.cancel_open(env, e["agent"], by))
+            except Exception as err:
+                logging.getLogger(__name__).warning("permissions: open homelab requests not cancelled: %s", type(err).__name__)
+                continue
+            if n:
+                e["cancelled"] = n
 
 
 # ── the endpoint ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -303,6 +303,24 @@ def _tidy(data: Dict[str, Any], now: float) -> None:
     data["log"] = [l for l in data["log"] if now - float(l.get("ts") or 0) < LOG_KEEP_S]
 
 
+def cancel_open(env: Mapping[str, str], agent: str, by: str = "", now: Optional[float] = None) -> List[Dict[str, Any]]:
+    """Drop every change this agent asked for that still waits for an answer, each with a line in the log
+    (``cancelled``). Settings › Permissions calls it when the agent's "Homelab menu" is lowered to Read or No access:
+    it may no longer ask for a change, so one it asked for before must not run on a later Approve. Nothing is called
+    on the homelab. Returns the log lines (none: nothing was open). Blocking."""
+    now = time.time() if now is None else now
+    with _LOCK:
+        data = load(env)
+        _tidy(data, now)
+        lines = [_log(data, now, agent, "cancelled", data["requests"].pop(rid), by=by, rid=rid)
+                 for rid, r in list(data["requests"].items()) if r.get("agent") == agent]
+        if lines:
+            save(env, data)
+    for line in lines:
+        logger.info("homelab: %s's request %s was cancelled (its menu was lowered by %s)", agent, line.get("label"), by)
+    return lines
+
+
 def pending(env: Mapping[str, str], now: Optional[float] = None) -> List[Dict[str, Any]]:
     now = time.time() if now is None else now
     with _LOCK:
@@ -517,6 +535,7 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
 # ── what the approvers see ───────────────────────────────────────────────────────────────────
 
 EVENT_WORDS = {"done": "Done", "failed": "Did not work", "denied": "Denied", "expired": "Not answered in a day",
+               "cancelled": "Cancelled: its homelab menu was lowered in Settings › Permissions",
                "approved_practice": "Approved (practice: nothing was called)",
                "refused_read_only": "Refused: the agent may only read",
                "refused_limit": "Refused: too many tries", "refused_unknown": "Refused: not on the menu",
