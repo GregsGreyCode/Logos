@@ -46,7 +46,7 @@ which agent made each change.
 # agents/household.yaml
 house:
   enabled: true
-  domains: [light, scene, todo]
+  domains: [light, scene, todo, switch]   # switch: only the switches and plugs ticked in Settings
   exclude: []                 # e.g. [light.balcony_balcony]
 ```
 
@@ -56,6 +56,8 @@ house:
 | `set_lights` | On, off, brightness, white temperature (kelvin) or a colour name, for rooms, zones, single lights or `everything` |
 | `list_scenes` | The Hue scenes, by room |
 | `activate_scene` | Switch a room to one of its scenes |
+| `list_switches` | The switches and plugs the Household Admin chose for Logos, with their room and whether each is on. Empty, with a note saying where to choose them, when none is ticked |
+| `set_switches` | Turn chosen switches or plugs on or off, by name (`room` tells two of a name apart). Nothing else: no other switch, no fans, never a room's worth at once without naming them (10 at most) |
 | `list_items` | What is on the shared lists (open items; `done: true` adds ticked ones) |
 | `add_items` | Put items on a list; one already there is not added twice, a ticked one goes back on. An item is a short title, or `{item, details, due}` |
 | `create_list` | Make a new shared list (a Local To-do list), when a person asks; a name that exists gives that list back. Needs the optional admin login, see [Creating lists](#creating-lists) |
@@ -256,6 +258,38 @@ model; at the speaker and in the chat (`op: try`, after timers). Only the whole 
   milk” to add milk to the shopping list?"). The command keeps the list and those very items: it is for fixed phrases,
   not templates; "add X to the list" needs no command, as it works for any item already, so it is never offered. Not a
   personal list, nor items with details or a due date. In Settings it shows what it does in words; delete it to change it.
+
+## Switches and plugs (4 Dec)
+
+Logos turns on and off **only the switches and plugs the household's admin ticked** in Settings › Switches and
+plugs. Nothing is ticked to begin with, so after an update Logos switches none until someone chooses.
+
+- **The pick-list.** Settings › Switches and plugs (the household's admin, capability `house_switches`) shows every
+  `switch` Home Assistant has, by room, with its name and whether it is on. A device's own settings (Home Assistant's
+  "config" and "diagnostic" entities, such as a child lock) and switches hidden there are not offered. Ticks are saved
+  together with Save.
+- **Where the list is kept.** `~/.config/logos/house-switches.json` on the machine (mode 0600), with who changed what
+  for the last 20 changes. Never in the repository, and never in an agent's home. `logos-agent up` and a Save put it in
+  the house service's config (`switches`), and a Save restarts that service alone (a few seconds).
+- **Where it is enforced.** Inside the house service (`House` in `gateway/house_service.py`): a `switch` that is not on
+  the list is dropped before anything is resolved, so it does not exist for any agent, quick command or routine. Asked
+  for by its entity id, an unticked switch is refused with where to change it. A missing or unreadable file is an
+  empty list. Fans, and every domain in `NEVER`, are as before: not supported at all.
+- **Reading the list for the page.** Logos asks the service with a token of its own (`settings_token`, made from
+  Logos's own key, which never enters a sandbox). That token answers one question, `all_switches`, and can switch
+  nothing. No agent's token reaches it.
+- **Each agent.** An agent needs `switch` in its `house.domains` (the three shipped definitions have it). What it may
+  do with the chosen switches is Settings › Permissions › Switches and plugs: Act and tell, Read (which are on) or No
+  access, held by the same service for each call. The two tools are always in a switch-enabled agent's tool list, even
+  with nothing ticked (`list_switches` is then empty and says where to choose), so ticking a first switch needs no
+  agent restart.
+- **Quick commands.** "Turn the heater plug off", "heater plug on", "éteins la <name>", "toggle the <name>" are done at
+  once, at the speaker and in chat, with Undo, for a chosen switch named by its own name (or its name without "plug",
+  "switch", "socket" or "outlet"). A plug and lights can be in one request. A room, "everything" or "all the lights"
+  never includes a plug. Brightness or colour for a plug, a question ("is the heater plug on?") and anything about an
+  unticked switch go to the agent. The agent's own switch calls are not offered to be remembered as quick commands,
+  and Settings › Quick commands' editor offers lights and scenes only.
+- **Not there yet.** No Home widget for switches; no fans.
 
 ## The shared lists
 

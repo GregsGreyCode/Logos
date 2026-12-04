@@ -9,6 +9,7 @@ written here is shown in these words instead of the commit titles. How to add on
 
 ## 2026-12-04
 
+- Switches and plugs: tick the ones Logos may turn on and off in Settings › Switches and plugs, then just ask
 - Settings › Permissions: whoever manages Logos can choose who may see and change each calendar, and turn down what each agent may do
 - An agent that isn't allowed to answer at the house speaker now says so, instead of staying quiet
 - Voice messages are written out faster and more accurately, quiet speech is picked up, and long ones are split at natural pauses
