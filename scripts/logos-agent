@@ -2,10 +2,13 @@
 """Create, inspect and remove Logos v2 agents (OpenShell 0.1 sandboxes running hermes).
 
 Usage:
-  scripts/logos-agent up <name> [--no-model-load]
+  scripts/logos-agent up <name> [--no-model-load] [--permissions-waiting]
                                       create or recreate the sandbox from agents/<name>.yaml (and
                                       the dashboard's settings for it, docs/agent-settings.md);
                                       --no-model-load leaves LM Studio alone
+                                      (--permissions-waiting: also takes the changes of Settings ›
+                                      Permissions that wait for a restart; the page's Restart now
+                                      passes it, docs/permissions.md)
   scripts/logos-agent down <name>     delete the sandbox (volumes are kept)
   scripts/logos-agent stop <name>     stop the sandbox and keep it; it stays stopped (boot, deploys)
                                       until started again
@@ -49,9 +52,11 @@ def main(argv):
     try:
         if cmd == "up" and name:
             extra = argv[3:]
-            if any(a != "--no-model-load" for a in extra):
+            if any(a not in ("--no-model-load", "--permissions-waiting") for a in extra):
                 print(__doc__); return 2
-            return rt.up(name, load_model="--no-model-load" not in extra)
+            # --permissions-waiting: only Restart now on Settings › Permissions passes it (docs/permissions.md).
+            return rt.up(name, load_model="--no-model-load" not in extra,
+                         take_waiting="--permissions-waiting" in extra)
         if cmd == "down" and name:
             rt.down(name); print(f"{name}: deleted (volumes kept)"); return 0
         if cmd == "stop" and name:

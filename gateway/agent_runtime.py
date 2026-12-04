@@ -767,10 +767,14 @@ class AgentRuntime:
     def config_text(self, name: str, agent: Mapping[str, Any], noticeboard_token: str = "",
                     voice_token: str = "", calendar_token: str = "", web_token: str = "",
                     changes_token: str = "", house_token: str = "", mail_token: str = "",
-                    advisor_token: str = "", alerts_token: str = "") -> str:
+                    advisor_token: str = "", alerts_token: str = "",
+                    shape: Optional[Mapping[str, Any]] = None) -> str:
         """The hermes ``config.yaml`` written into the agent's home. ``noticeboard_token`` and
         ``voice_token`` are the agent's own tokens for those services (the file lives in its
-        private home volume, next to ``.env``)."""
+        private home volume, next to ``.env``). ``shape``: what the household's permissions table takes out of the
+        sandbox (gateway/permission_table.shape: tools no longer shown, plugins left out); None or
+        empty, the file is exactly as without a table."""
+        shape = shape or {}
         m = agent["model"]
         model = {"default": m["default"], "provider": m["provider"], "base_url": m["base_url"],
                  "context_length": int(m["context_length"])}
@@ -842,7 +846,8 @@ class AgentRuntime:
                 "busy_ack_enabled": False}
         if agent.get("brain_index", True):
             cfg["memory"] = {"memory_char_limit": MEMORY_CHAR_LIMIT}
-        cfg.setdefault("plugins", {"enabled": []})["enabled"].extend(LOGOS_PLUGINS)
+        cfg.setdefault("plugins", {"enabled": []})["enabled"].extend(
+            p for p in LOGOS_PLUGINS if p not in (shape.get("plugins") or ()))
         reset = agent.get("session_reset")
         if reset and str(reset.get("mode", "none")) != "none":
             # hermes no longer resets conversations on a timer; this catalog plugin (baked into the
@@ -913,6 +918,15 @@ class AgentRuntime:
             # Without the service a voice note cannot be understood; never fall back to
             # downloading a model inside the sandbox.
             cfg["stt"] = {"enabled": False}
+        # Settings › Permissions (the restart flow): a server whose every tool a lowered cell takes away is left out,
+        # and the others hide the tools that would only be refused (hermes: mcp_servers.<name>.tools.exclude).
+        for server in shape.get("servers") or ():
+            (cfg.get("mcp_servers") or {}).pop(server, None)
+        for server, names in (shape.get("tools") or {}).items():
+            if server in (cfg.get("mcp_servers") or {}) and names:
+                cfg["mcp_servers"][server]["tools"] = {"exclude": list(names)}
+        if "mcp_servers" in cfg and not cfg["mcp_servers"]:
+            del cfg["mcp_servers"]
         return ("# Written by scripts/logos-agent; edit agents/%s.yaml instead.\n%s"
                 % (name, yaml.safe_dump(cfg, sort_keys=False)))
 
@@ -1314,8 +1328,10 @@ class AgentRuntime:
         self.install_changes(name, agent, tz)
         return sorted(j for j in self.job_ids(name) if j in ROUTINE_JOBS)
 
-    def ensure_jobs(self, name: str, agent: Mapping[str, Any], home: str) -> None:
-        """Install the brain jobs: an hourly git commit (no model) and the nightly consolidation."""
+    def ensure_jobs(self, name: str, agent: Mapping[str, Any], home: str, paused: Sequence[str] = ()) -> None:
+        """Install the brain jobs: an hourly git commit (no model) and the nightly consolidation.
+        ``paused``: the managed jobs the household's permissions table leaves out (gateway/permission_table.shape,
+        its ``jobs``: a job whose subject the agent may no longer touch); they come back when the cell is raised."""
         for script in ("brain_commit.sh", "brain_inbox_state.sh", "brain_index.py", "noticeboard_state.py",
                        "noticeboard_urgent.py", "briefing_today.py", "briefing_check.py",
                        "carry_monitor_state.py", "rerun_after_outage.py", "model_watch.py",
@@ -1369,14 +1385,14 @@ class AgentRuntime:
                            f'--script noticeboard_urgent.py --timezone {tz} --deliver {deliver} '
                            f'--failure-deliver local "{nbh.URGENT_SCHEDULE}"')
         self.install_briefing(name, agent, tz)
-        if mail_calendar(agent):
+        if mail_calendar(agent) and "mail-calendar" not in paused:
             # C6 (issue #93): every quarter of an hour a script asks the mail service whether new emails wait to be
             # looked at for dates; the model runs only when they do, proposes draft events, and tells the person.
             self.sbx(name, f'{HERMES} cron create --name mail-calendar '
                            f'--monitor-script mail_calendar_state.py --timezone {tz} '
                            f'--deliver {delivery(agent)} --failure-deliver local "*/15 * * * *" "$(cat)"',
                      input=logos_job(self.jobs_dir / "mail_calendar.md"))
-        if plan_kinds(agent):
+        if plan_kinds(agent) and "plan-kinds" not in paused:
             # Greg, 2 Dec: an event saved without saying what kind of plan it is gets one from its title and
             # location. A script looks every quarter of an hour; the model runs only when a new one appears.
             self.sbx(name, f'{HERMES} cron create --name plan-kinds '
@@ -1391,7 +1407,7 @@ class AgentRuntime:
                 # The group chat hears when LM Studio is offline (over two minutes) and when it is back.
                 self.sbx(name, f'{HERMES} cron create --name model-watch --no-agent --script model_watch.py '
                                f'--timezone {tz} --deliver {delivery(agent)} --failure-deliver local "* * * * *"')
-        if agent.get("role") == "household" and uses_lists(agent):
+        if agent.get("role") == "household" and uses_lists(agent) and "lists-mirror" not in paused:
             # The shared lists live in Home Assistant; a copy goes in the household brain for Obsidian.
             self.sbx(name, f'{HERMES} cron create --name lists-mirror --no-agent --script lists_mirror.py '
                            f'--timezone {tz} --deliver local "*/15 * * * *"')
@@ -1402,6 +1418,8 @@ class AgentRuntime:
         self.sbx(name, f"{HERMES_PY} origin")
         have = self.job_ids(name)
         print("jobs: " + ", ".join(sorted(have)) if have else "warning: no cron jobs registered")
+        if paused:
+            print("jobs paused in Settings › Permissions: " + ", ".join(sorted(paused)))
 
     # ── sandbox lifecycle ────────────────────────────────────────────────
 
@@ -1937,10 +1955,13 @@ class AgentRuntime:
                     break
                 self.runner.sleep(1)
 
-    def up(self, name: str, load_model: bool = True) -> int:
+    def up(self, name: str, load_model: bool = True, take_waiting: bool = False) -> int:
         """Create or recreate the sandbox from its definition. 0 when it reaches Ready.
         ``load_model=False`` (``--no-model-load``) leaves LM Studio alone: the model guard loads the
-        model at its window when the agent next asks for it."""
+        model at its window when the agent next asks for it.
+        ``take_waiting`` (``--permissions-waiting``, only from Restart now on the Permissions page): the sandbox is
+        built with the changes of Settings › Permissions that wait for a restart, and they are noted as built once
+        it is Ready. Without it the sandbox is built as it last was, so no other restart applies them."""
         if self.is_stopped(name):
             # F12: deploys, model switches, settings and secret changes never restart a stopped agent.
             raise AgentRuntimeError(f"{name} was stopped on purpose; start it first "
@@ -1983,10 +2004,17 @@ class AgentRuntime:
         ah = _sibling("advisor_host")
         alh = _sibling("alerts_host")
         agent["model"]["context_length"] = self.context_for(name, agent, ask=load_model)
+        pt = _sibling("permission_table")
+        shape = pt.shape(pt.sandbox_levels(self.env, name, take_waiting),
+                         "household" if agent.get("role") == "household" else "person")
+        if any(shape.values()):
+            print("permissions: built without " + "; ".join(
+                f"{k} {', '.join(v) if isinstance(v, list) else ', '.join(f'{s} ({len(t)})' for s, t in v.items())}"
+                for k, v in shape.items() if v))
         self.put(home, "config.yaml", self.config_text(
             name, agent, tok(nb.TOKEN_ENV), tok(vh.TOKEN_ENV), tok(ch.TOKEN_ENV), tok(wh.TOKEN_ENV),
             tok(wh.CHANGES_TOKEN_ENV), tok(hh.TOKEN_ENV), tok(mh.TOKEN_ENV), tok(ah.TOKEN_ENV),
-            tok(alh.TOKEN_ENV)), mode="0600")
+            tok(alh.TOKEN_ENV), shape=shape), mode="0600")
         for plugin in LOGOS_PLUGINS:
             for path in sorted((self.repo / "infra" / "agent-plugins" / plugin).iterdir()):
                 if path.is_file():
@@ -2104,8 +2132,11 @@ class AgentRuntime:
             self.runner.sleep(2)
         print(f"{name}: {ph}")
         if ph == "Ready":
-            self.ensure_jobs(name, agent, home)
+            self.ensure_jobs(name, agent, home, shape["jobs"])
             _sibling("agent_settings").note_applied(self.env, name)     # E6: "saved, not in use yet" ends
+            if take_waiting:
+                moved = pt.note_built(self.env, name)
+                print(f"permissions: {len(moved)} waiting change(s) are now in the sandbox")
         return 0 if ph == "Ready" else 1
 
 
