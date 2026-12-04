@@ -22,7 +22,8 @@ Pure and deterministic: standard library only, no model, no network. The parts:
 Lights, and (4 Dec) the switches and plugs the household's admin ticked in Settings, which the house service
 gives in ``fast_index`` as ``switches``: those on and off only, by their own name, never as part of a room or of
 "everything". Scenes too (:func:`match_scene`); quick commands may also be remembered list commands
-(gateway/fast_home_api.py). Never locks, alarms, covers, garage doors or heating, which always go to the agent.
+(gateway/fast_home_api.py), and (4 Dec) plain requests of the robot vacuum where this machine has one
+(gateway/quick_vacuum.py). Never locks, alarms, covers, garage doors or heating, which always go to the agent.
 """
 from __future__ import annotations
 

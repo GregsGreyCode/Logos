@@ -371,8 +371,32 @@ file other accounts can read) turns the robot off whole and is logged; it is nev
 **Notes about this home's robot** (two rooms the map merged into one, a room it gets stuck in) go in
 `~/.config/logos/house-notes.md` with the other notes about the home, not in the repo.
 
-**Not there yet.** No quick commands (every robot request goes to the agent, a few seconds slower than a light);
-no Home widget; no Settings screen for the file; one robot.
+**Quick commands (4 Dec).** A plain request is done by Logos itself, without the model, at the speaker and in the
+chat (`gateway/quick_vacuum.py`, run from `gateway/fast_home_api.py`; tests `tests/unit/test_quick_vacuum.py`). It
+was added the day the robot was: asked at the speaker, the model answered "Hoovering the hallway now." and called
+nothing.
+
+- **What it takes.** "Hoover / vacuum / mop / clean (up) the <room>", several rooms with "and", a preset by its
+  name, "hoover everywhere"; "stop / pause / resume the hoover", "send the hoover home"; "is the hoover done?",
+  "where is the hoover?". In French: "passe l'aspirateur dans…", "aspire…", "nettoie…", "lave…", "arrête
+  l'aspirateur", "où est l'aspirateur ?". "Over the <room>" and "hover the <room>", which is how a speaker may
+  write "hoover", count only when a room or preset of this home follows.
+- **Nothing is guessed.** Every place must be a room the robot may clean or a preset, as `vacuum_status` gives them
+  at that moment (so a hidden room is not one). Anything else ("hoover the garage", "over the weekend", two rooms
+  it could be, a preset together with other rooms, more than a command) goes to the agent as before.
+- **The same door.** Logos calls `vacuum_status`, then `clean_rooms` or `vacuum_control`, as the agent the words
+  were said to, with its token: the service's own checks, limits and refusals. The answer is the service's:
+  "Hoovering the hall." or why nothing started ("The robot vacuum is already cleaning (Kitchen)…").
+- **Permissions.** With Robot vacuum lowered for that agent the request is refused in plain words ("…turned off
+  for me in Settings › Permissions, so nothing was started."), not handed to the model. With Quick commands off
+  (the switch in Settings › Quick commands, or the cell in Settings › Permissions) the words go to the agent.
+- **No undo.** A clean is not put back like a light: "stop the hoover" and "send the hoover home" are the way
+  back. It is posted in the agent's chat like any quick command, and the agent is told it happened.
+- **No robot, no change.** An agent without `vacuum`, or a machine with no robot file, is exactly as before: the
+  house is asked nothing more and the words go where they went.
+
+**Not there yet.** No Home widget; no Settings screen for the file; one robot; robot commands are not listed or
+made by hand in Settings › Quick commands.
 
 ## The shared lists
 

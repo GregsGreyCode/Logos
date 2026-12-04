@@ -291,6 +291,9 @@ class Result:
 
 NOTE = ("[Logos: this was a quick command, done by Logos without you a moment ago. {who}asked “{heard}”; "
         "the answer was “{reply}”. If they say it was wrong, use undo_quick_command; do not guess.]")
+VACUUM_NOTE = ("[Logos: this was a quick command about the robot vacuum, answered by Logos without you a moment ago. "
+               "{who}asked “{heard}”; the answer was “{reply}”. Nothing is left for you to do. If they ask how it is "
+               "going, use vacuum_status; to stop it, vacuum_control.]")
 REMEMBERED = ("[Logos: they said yes, so “{phrase}” is now a quick command: Logos will do it at once next time. "
               "Their “{said}” was answered by Logos.]")
 DECLINED = "[Logos: they said no to remembering “{phrase}” as a quick command; their “{said}” was answered by Logos.]"
@@ -565,6 +568,10 @@ class FastHome:
                 return self._list_command(agent, hid, context, who, text, hit[0], hit[1], lang, lib)
             if off:
                 return Result()
+            if hit is None:
+                robot = self._vacuum(agent, hid, context, who, text, lang, definition, t0)
+                if robot is not None:
+                    return robot
             if hit is None and not fh.homeish(text) and not self._sceneish(agent, text):
                 self._mark_stale(hid, context)
                 return Result()
@@ -610,6 +617,72 @@ class FastHome:
                 lib.used(m.key)
             reply = fh.sentence(m, cat, lang, level)
             return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha)
+
+    # the robot vacuum (4 Dec; gateway/quick_vacuum.py)
+
+    def _vacuum(self, agent: str, hid: str, context: str, who: str, text: str, lang: str,
+                definition: Mapping[str, Any], t0: float) -> Optional[Result]:
+        """"Hoover the hallway", "stop the hoover", "is the hoover done?": done through the agent's own house
+        service call (its token, its level in Settings › Permissions, the service's own checks and refusals), and
+        answered with what the service said. None when it is not the robot's: no robot on this machine, the agent
+        has none, a place that is not a room or preset of this home, or the service not there (the agent answers).
+        No undo is kept for it: "stop the hoover" is the way back, and a clean is not put back like a light."""
+        from gateway import quick_vacuum as qv
+        words = fh.normalise(text)
+        if not qv.ish(words):
+            return None
+        house = (definition or {}).get("house") or {}
+        if "vacuum" not in [str(d) for d in (house.get("domains") or [])]:
+            return None
+        ask = qv.parse(words)
+        if ask is None:
+            return None
+        said_lang = "fr" if ask.lang == "fr" or str(lang or "").lower().startswith("fr") else "en"
+
+        def refusal(e: HouseRefused, sure: bool) -> Optional[Result]:
+            """A refusal as the answer: the robot lowered in Settings › Permissions in plain words, the service's
+            own reason otherwise (already cleaning, a problem, not reachable). None: for the agent."""
+            from gateway import house_service as hs
+            why = re.sub(r"^Not done:\s*", "", str(e))        # how the service's door words a refusal
+            if hs.VACUUM_OFF in why or hs.VACUUM_LOOK_ONLY in why:
+                if not sure:
+                    return None
+                reply = qv.not_allowed(hs.VACUUM_LOOK_ONLY in why, said_lang)
+            elif hs.VACUUM_NOT_SET_UP in why or not why.startswith(("The robot vacuum", "Home Assistant")):
+                return None                 # no robot here, not this agent's, or the service did not answer
+            else:
+                reply = why
+            self._mark_stale(hid, context)
+            return Result(True, reply, "vacuum-refused", self._vacuum_note(who, text, reply))
+
+        try:
+            now = self.call(agent, "vacuum_status", {})
+        except HouseRefused as e:
+            return refusal(e, ask.sure)
+        if ask.kind == "status":
+            reply = qv.status(now, said_lang)
+            return Result(True, reply, "vacuum-status", self._vacuum_note(who, text, reply))
+        try:
+            if ask.kind == "control":
+                out = self.call(agent, "vacuum_control", {"action": ask.action})
+                reply = qv.controlled(out, said_lang)
+            else:
+                places = qv.resolve(ask, now.get("rooms") or [], now.get("presets") or [])
+                if places is None:
+                    return None             # not a room or a preset of this home: nothing is guessed
+                out = self.call(agent, "clean_rooms", {"rooms": places, "mode": ask.mode})
+                reply = qv.started(out, said_lang, everywhere=places == ["everywhere"])
+        except HouseRefused as e:
+            answered = refusal(e, True)
+            if answered is None:
+                logger.info("fast-home: %s: the robot vacuum was not reached (%s); the agent will answer", agent, str(e)[:80])
+            return answered
+        self._mark_stale(hid, context)
+        return Result(True, reply, f"vacuum-{ask.kind}", self._vacuum_note(who, text, reply),
+                      to_ha_s=time.monotonic() - t0)
+
+    def _vacuum_note(self, who: str, heard: str, reply: str) -> str:
+        return VACUUM_NOTE.format(who=f"{who} " if who else "They ", heard=" ".join(heard.split())[:200], reply=reply)
 
     # scenes (3 Dec)
 
