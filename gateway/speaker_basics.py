@@ -10,21 +10,26 @@ answered without the model; this is the rest, so they do not start taking the mo
   "Il est 19 h 42.", "On est le mercredi 3 décembre.";
 - **the speaker's volume**: "volume up", "louder", "quieter", "set the volume to 40", "mute", "unmute", "monte le son",
   "volume à 40". On the speaker that heard it: its ``media_player`` in Home Assistant (below);
-- **"stop", "never mind", "cancel"** with nothing ringing (a ringing timer is stopped before this) and nothing playing
-  on that speaker: the turn ends without a word, the microphone closed.
+- **what the speaker is playing** (4 Dec): "pause", "pause the music", "resume", "next", "skip this song", "previous
+  track", "stop the music", "mets en pause", "chanson suivante", "arrête la musique". On the speaker that heard it,
+  and only what its media player says it can do: a speaker that cannot skip says so. Done without a word (the music
+  is the answer); said only when there is nothing to do it to ("Nothing is playing.");
+- **"stop", "never mind", "cancel"** with nothing ringing (a ringing timer is stopped before this): with something
+  playing on that speaker it stops that; with nothing playing the turn ends without a word, the microphone closed.
 
 Only the whole request: the words must be one of these and nothing more (politeness and the agent's name aside).
 "What time is my dentist appointment", "what day is the bin collection", "turn the TV volume up", "stop the music in
-the kitchen" go to the agent as before.
+the kitchen", "play some jazz", "next week" go to the agent as before.
 
 Which media player: ``SPEAKER_PLAYERS=<device id>:media_player.x, …`` in ~/.config/logos/speaker when set, else the
 speaker's ``assist_satellite`` entity (``TIMER_SPEAKERS``, else ``ANNOUNCE_ENTITY``, as a timer rings) with its
 Voice PE twin's name: ``assist_satellite.<name>_assist_satellite`` -> ``media_player.<name>_media_player``. Home
 Assistant is reached with Logos's own non-admin account (~/.config/logos/home-assistant), for fixed calls on that one
-entity only: reading its state, ``media_player.volume_set`` and ``media_player.volume_mute``. No agent is involved,
-and none names a service or an entity.
+entity only: reading its state, ``media_player.volume_set``, ``media_player.volume_mute`` and, for what it plays,
+``media_pause``, ``media_play``, ``media_stop``, ``media_next_track`` and ``media_previous_track``. No agent is
+involved, and none names a service or an entity.
 
-Never logged: the words. Only the kind ("time", "date", "volume_up", "stop", ...).
+Never logged: the words. Only the kind ("time", "date", "volume_up", "music_next", "stop", ...).
 """
 from __future__ import annotations
 
@@ -48,7 +53,8 @@ _SATELLITE = re.compile(r"assist_satellite\.([a-z0-9_]+?)(?:_assist_satellite)?"
 
 @dataclass
 class Ask:
-    kind: str                  # time, date, tomorrow, volume_up, volume_down, volume_set, mute, unmute, stop
+    kind: str                  # time, date, tomorrow, volume_up, volume_down, volume_set, mute, unmute, stop,
+                               # music_pause, music_resume, music_next, music_previous, music_stop
     level: Optional[int] = None    # volume_set: 0-100
 
 
@@ -109,6 +115,32 @@ _STOP_WORDS = {"stop", "cancel", "nevermind", "never mind", "forget it", "forget
                "laisse tomber", "annule", "annuler", "arrete", "arrete toi", "oublie", "oublie ca", "rien",
                "c est rien", "non rien", "ce n est rien", "stop stop", "never mind then", "no never mind"}
 
+# What the speaker plays. "the music" and its like are optional; a room, a title or anything else is the agent's.
+_WHAT = r"(?:the |this |that |my )?(?:music|song|track|tune|radio|playlist|podcast|album|playback|one)"
+_QUOI = r"(?:la |le |cette |ce |ma )?(?:musique|chanson|morceau|titre|piste|radio|playlist|lecture)"
+_MUSIC = [
+    ("music_pause", re.compile(
+        r"^(?:pause|pause it|pause (?:" + _WHAT + r")|(?:mets|met|mettre) (?:(?:" + _QUOI + r") )?(?:en|sur) pause|"
+        r"pause (?:" + _QUOI + r")|mets pause)$")),
+    ("music_resume", re.compile(
+        r"^(?:resume|resume it|resume (?:" + _WHAT + r")|unpause|unpause it|unpause (?:" + _WHAT + r")|"
+        r"continue (?:" + _WHAT + r")|carry on playing|keep playing|play it again|"
+        r"reprends|reprend|reprends (?:" + _QUOI + r")|reprend (?:" + _QUOI + r")|remets (?:" + _QUOI + r")|"
+        r"relance (?:" + _QUOI + r")|continue (?:" + _QUOI + r")|enleve la pause)$")),
+    ("music_next", re.compile(
+        r"^(?:next|skip|skip it|next one|(?:play |skip to )?(?:the )?next (?:song|track|tune|one)|"
+        r"skip (?:" + _WHAT + r")|suivant|suivante|(?:la |le |au |a la )?(?:chanson|piste|morceau|titre) suivant(?:e)?|"
+        r"passe (?:a |au |a la )?(?:la |le )?(?:chanson |piste |morceau |titre )?suivant(?:e)?|"
+        r"(?:passe|saute|zappe) (?:" + _QUOI + r"))$")),
+    ("music_previous", re.compile(
+        r"^(?:previous|(?:play |go back to |back to )?(?:the )?(?:previous|last) (?:song|track|tune|one)|"
+        r"precedent|precedente|(?:la |le |au |a la )?(?:chanson|piste|morceau|titre) precedent(?:e)?|"
+        r"(?:reviens|retourne|remets) (?:a |au |a la )?(?:la |le )?(?:chanson |piste |morceau |titre )?precedent(?:e)?)$")),
+    ("music_stop", re.compile(
+        r"^(?:stop (?:" + _WHAT + r")|stop playing|(?:turn|switch) (?:" + _WHAT + r") off|(?:turn|switch) off (?:" + _WHAT + r")|"
+        r"(?:arrete|stoppe|coupe|eteins) (?:" + _QUOI + r"))$")),
+]
+
 
 def _level(words: str) -> Optional[int]:
     from gateway import timers as tm
@@ -149,6 +181,9 @@ def match(text: Any, names: Sequence[str] = ()) -> Optional[Ask]:
         n = _level(m["n"])
         if n is not None:
             return Ask("volume_set", n)
+    for kind, pattern in _MUSIC:
+        if pattern.match(s):
+            return Ask(kind)
     named = {w for n in names for w in _norm(n).split()}
     bare = " ".join(w for w in s.split() if w not in named and w not in ("ok", "okay", "oh", "ah", "please", "merci"))
     if bare in _STOP_WORDS:
@@ -208,6 +243,13 @@ def said_volume(kind: str, level: Optional[int], lang: str = "en") -> str:
     return f"Volume à {level} %." if fr else f"Volume {level}%."
 
 
+NOTHING_PLAYING = {"en": "Nothing is playing.", "fr": "Rien n'est en lecture."}
+NOTHING_PAUSED = {"en": "Nothing is paused.", "fr": "Rien n'est en pause."}
+CANNOT = {"en": "This speaker can't do that.", "fr": "Cette enceinte ne sait pas faire ça."}
+CANNOT_SKIP = {"en": "This speaker can't skip tracks.", "fr": "Cette enceinte ne sait pas changer de morceau."}
+NO_PLAYER = {"en": "I can't reach this speaker's music.", "fr": "Je n'ai pas accès à la musique de cette enceinte."}
+MUSIC_FAILED = {"en": "Sorry, that didn't work.", "fr": "Désolé, ça n'a pas marché."}
+
 NO_SPEAKER = {"en": "I can't change this speaker's volume.", "fr": "Je ne peux pas régler le volume de cette enceinte."}
 FAILED = {"en": "Sorry, the volume didn't change.", "fr": "Désolé, le volume n'a pas changé."}
 
@@ -252,9 +294,11 @@ def state(entity: str, env: Mapping[str, str]) -> Dict[str, Any]:
     got = _call(_ha(env), "GET", f"/api/states/{entity}") or {}
     attrs = got.get("attributes") or {}
     vol = attrs.get("volume_level")
+    can = attrs.get("supported_features")
     return {"state": str(got.get("state") or ""),
             "volume": round(float(vol) * 100) if isinstance(vol, (int, float)) else None,
-            "muted": bool(attrs.get("is_volume_muted"))}
+            "muted": bool(attrs.get("is_volume_muted")),
+            "can": can if isinstance(can, int) and not isinstance(can, bool) else 0}
 
 
 def set_volume(entity: str, ask: Ask, env: Mapping[str, str]) -> Optional[int]:
@@ -287,6 +331,37 @@ def playing(entity: str, env: Mapping[str, str]) -> bool:
         return False
 
 
+# What a media player says it can do (Home Assistant's MediaPlayerEntityFeature bits) and the fixed service for each.
+_CAN = {"music_pause": 1, "music_previous": 16, "music_next": 32, "music_stop": 4096, "music_resume": 16384}
+_SERVICE = {"music_pause": "media_pause", "music_resume": "media_play", "music_stop": "media_stop",
+            "music_next": "media_next_track", "music_previous": "media_previous_track"}
+_GOING = ("playing", "buffering")
+
+
+def music(entity: str, kind: str, env: Mapping[str, str], lang: str = "en") -> Tuple[str, str]:
+    """Do it to what that speaker plays. (the reply, the intent): the reply is "" when it was done (the music is the
+    answer) and words when there was nothing to do it to, or the speaker cannot. Raises when Home Assistant fails."""
+    got = state(entity, env)
+    going, paused, can = got["state"] in _GOING, got["state"] == "paused", got["can"]
+    if kind == "music_resume":
+        if going:
+            return "", "basic_music_resume"              # already playing: nothing to say or do
+        if not paused:
+            return NOTHING_PAUSED[lang], "basic_music_nothing"
+    elif kind == "music_pause" and paused:
+        return "", "basic_music_pause"
+    elif not going and not (paused and kind in ("music_next", "music_previous", "music_stop")):
+        return NOTHING_PLAYING[lang], "basic_music_nothing"
+    if kind == "music_stop" and not can & _CAN["music_stop"] and can & _CAN["music_pause"]:
+        kind = "music_pause"                             # a speaker with no stop of its own: pausing is the stop
+    elif kind == "music_pause" and not can & _CAN["music_pause"] and can & _CAN["music_stop"]:
+        kind = "music_stop"
+    if not can & _CAN[kind]:
+        return (CANNOT_SKIP if kind in ("music_next", "music_previous") else CANNOT)[lang], "basic_music_cannot"
+    _call(_ha(env), "POST", f"/api/services/media_player/{_SERVICE[kind]}", {"entity_id": entity})
+    return "", f"basic_{kind}"
+
+
 # ── answering ────────────────────────────────────────────────────────────────────────────────
 
 def now_for(definition: Mapping[str, Any]) -> datetime:
@@ -304,10 +379,25 @@ def answer(ask: Ask, definition: Mapping[str, Any], device: str, lang: str = "en
     if ask.kind in ("date", "tomorrow"):
         return True, said_date(now or now_for(definition), lang, ask.kind == "tomorrow"), f"basic_{ask.kind}"
     if ask.kind == "stop":
-        if playing(player_for(device, env), env):
-            return False, "", ""
-        return True, "", "basic_stop"
+        entity = player_for(device, env)
+        if not playing(entity, env):
+            return True, "", "basic_stop"
+        try:                                              # something plays there: "stop" is for it
+            said, intent = music(entity, "music_stop", env, lang)
+        except Exception as e:
+            logger.warning("speaker basics: what plays did not stop (%s)", type(e).__name__)
+            return False, "", ""                          # the agent answers, as before
+        return (True, "", intent) if not said else (False, "", "")
     entity = player_for(device, env)
+    if ask.kind.startswith("music_"):
+        if not entity:
+            return True, NO_PLAYER[lang], "basic_music_unknown"
+        try:
+            said, intent = music(entity, ask.kind, env, lang)
+        except Exception as e:
+            logger.warning("speaker basics: what plays did not change (%s)", type(e).__name__)
+            return True, MUSIC_FAILED[lang], "basic_music_failed"
+        return True, said, intent
     if not entity:
         return True, NO_SPEAKER[lang], "basic_volume_unknown"
     try:

@@ -83,14 +83,33 @@ def test_a_stop_is_understood(text):
     assert kind(text) == "stop"
 
 
+@pytest.mark.parametrize("text,want", [
+    ("pause", "music_pause"), ("Pause the music, please", "music_pause"), ("pause it", "music_pause"),
+    ("Mets en pause", "music_pause"), ("mets la musique en pause", "music_pause"),
+    ("resume", "music_resume"), ("resume the music", "music_resume"), ("continue the music", "music_resume"),
+    ("unpause", "music_resume"), ("Reprends la musique", "music_resume"),
+    ("next", "music_next"), ("skip", "music_next"), ("next song", "music_next"), ("skip this song", "music_next"),
+    ("play the next track", "music_next"), ("Suivant", "music_next"), ("chanson suivante", "music_next"),
+    ("passe à la suivante", "music_next"), ("passe à la chanson suivante", "music_next"),
+    ("previous", "music_previous"), ("previous track", "music_previous"), ("go back to the last song", "music_previous"),
+    ("chanson précédente", "music_previous"), ("reviens à la précédente", "music_previous"),
+    ("stop the music", "music_stop"), ("stop playing", "music_stop"), ("turn the music off", "music_stop"),
+    ("Hey, stop the radio", "music_stop"), ("Arrête la musique", "music_stop"), ("coupe la musique", "music_stop"),
+])
+def test_what_the_speaker_plays_is_understood(text, want):
+    assert kind(text) == want
+
+
 @pytest.mark.parametrize("text", [
     "what time is my dentist appointment", "what time is it in Tokyo", "what time does the shop close",
     "what is the time difference with New York", "what day is the bin collection", "what's the date of the party",
     "what day is christmas", "what's the weather tomorrow", "set the volume of the tv to 40", "turn the tv volume up",
-    "mute the tv", "turn it up", "volume", "set the volume to 140", "set the volume to loud", "stop the music",
-    "stop the music in the kitchen", "cancel my appointment", "cancel the timer", "never mind the lights, set a timer",
+    "mute the tv", "turn it up", "volume", "set the volume to 140", "set the volume to loud",
+    "stop the music in the kitchen", "play some jazz", "play", "next week", "skip the meeting", "pause the tv",
+    "what's next", "continue", "go back", "previous message", "resume my book", "pause for five minutes",
+    "turn the music off in the bedroom", "arrête la musique dans la cuisine", "la semaine suivante", "cancel my appointment", "cancel the timer", "never mind the lights, set a timer",
     "quelle heure est le rendez-vous", "on est quel jour pour le dentiste", "à quelle heure ferme la boulangerie",
-    "baisse le son de la télé", "arrête la musique", "annule mon rendez-vous", "quel jour est la fête des mères",
+    "baisse le son de la télé", "annule mon rendez-vous", "quel jour est la fête des mères",
     "kitchen lights off", "set a timer for 10 minutes",
 ])
 def test_anything_more_goes_to_the_agent(text):
@@ -133,8 +152,8 @@ def test_the_time_comes_from_the_agents_time_zone():
 # ── the volume, on the speaker that heard it ─────────────────────────────────────────────────
 
 class FakeHA:
-    def __init__(self, level=0.5, state="idle", fail=False):
-        self.level, self.st, self.fail = level, state, fail
+    def __init__(self, level=0.5, state="idle", fail=False, can=1 | 16 | 32 | 4096 | 16384):
+        self.level, self.st, self.fail, self.can = level, state, fail, can
         self.calls = []
 
     def __call__(self, ha, method, path, data=None):
@@ -142,7 +161,8 @@ class FakeHA:
             raise OSError("unreachable")
         self.calls.append((method, path, data))
         if method == "GET":
-            return {"state": self.st, "attributes": {"volume_level": self.level, "is_volume_muted": False}}
+            return {"state": self.st, "attributes": {"volume_level": self.level, "is_volume_muted": False,
+                                                     "supported_features": self.can}}
         if path.endswith("volume_set"):
             self.level = data["volume_level"]
         return []
@@ -203,10 +223,66 @@ def test_no_speaker_or_home_assistant_out_of_reach_is_said(home, monkeypatch):
     assert sb.answer(sb.Ask("volume_up"), {}, "dev-x", "fr") == (True, sb.FAILED["fr"], "basic_volume_failed")
 
 
-def test_stop_with_nothing_playing_ends_quietly_and_with_music_goes_on(ha):
+def test_stop_with_nothing_playing_ends_quietly_and_with_music_stops_it(ha):
     assert sb.answer(sb.Ask("stop"), {}, "dev-hall") == (True, "", "basic_stop")
+    assert [c for c in ha.calls if c[0] == "POST"] == []
     ha.st = "playing"
-    assert sb.answer(sb.Ask("stop"), {}, "dev-hall")[0] is False
+    assert sb.answer(sb.Ask("stop"), {}, "dev-hall") == (True, "", "basic_music_stop")
+    assert ha.calls[-1] == ("POST", "/api/services/media_player/media_stop",
+                            {"entity_id": "media_player.voice_aaaaaa_media_player"})
+    ha.can = 0                                                         # a player that can neither stop nor pause:
+    assert sb.answer(sb.Ask("stop"), {}, "dev-hall")[0] is False       # the agent answers, as before
+
+
+# ── what the speaker plays ───────────────────────────────────────────────────────────────────
+
+def _posts(ha):
+    return [(path.rsplit("/", 1)[1], data) for method, path, data in ha.calls if method == "POST"]
+
+
+def test_pause_resume_next_and_previous_are_done_without_a_word(ha):
+    player = {"entity_id": "media_player.voice_bbbbbb_media_player"}
+    ha.st = "playing"
+    assert sb.answer(sb.Ask("music_pause"), {}, "dev-kitchen") == (True, "", "basic_music_pause")
+    assert sb.answer(sb.Ask("music_next"), {}, "dev-kitchen", "fr") == (True, "", "basic_music_next")
+    assert sb.answer(sb.Ask("music_previous"), {}, "dev-kitchen") == (True, "", "basic_music_previous")
+    assert sb.answer(sb.Ask("music_stop"), {}, "dev-kitchen") == (True, "", "basic_music_stop")
+    ha.st = "paused"
+    assert sb.answer(sb.Ask("music_resume"), {}, "dev-kitchen") == (True, "", "basic_music_resume")
+    assert _posts(ha) == [("media_pause", player), ("media_next_track", player), ("media_previous_track", player),
+                          ("media_stop", player), ("media_play", player)]
+
+
+def test_nothing_playing_is_said_and_nothing_is_called(ha):
+    for k in ("music_pause", "music_next", "music_previous", "music_stop"):
+        assert sb.answer(sb.Ask(k), {}, "dev-hall") == (True, "Nothing is playing.", "basic_music_nothing")
+    assert sb.answer(sb.Ask("music_resume"), {}, "dev-hall", "fr") == (True, "Rien n'est en pause.", "basic_music_nothing")
+    ha.st = "playing"                                                  # already what was asked: no call, no words
+    assert sb.answer(sb.Ask("music_resume"), {}, "dev-hall") == (True, "", "basic_music_resume")
+    ha.st = "paused"
+    assert sb.answer(sb.Ask("music_pause"), {}, "dev-hall") == (True, "", "basic_music_pause")
+    assert _posts(ha) == []
+
+
+def test_only_what_the_speaker_says_it_can_do(ha):
+    ha.st, ha.can = "playing", 1 | 16384                               # pause and play only, as a plain voice speaker
+    assert sb.answer(sb.Ask("music_next"), {}, "dev-hall") == (True, "This speaker can't skip tracks.", "basic_music_cannot")
+    assert sb.answer(sb.Ask("music_previous"), {}, "dev-hall", "fr")[1] == sb.CANNOT_SKIP["fr"]
+    assert _posts(ha) == []
+    assert sb.answer(sb.Ask("music_stop"), {}, "dev-hall") == (True, "", "basic_music_pause")   # no stop: pausing is it
+    assert _posts(ha)[-1][0] == "media_pause"
+    ha.can = 4096                                                      # stop only: "pause" stops
+    assert sb.answer(sb.Ask("music_pause"), {}, "dev-hall")[2] == "basic_music_stop"
+    ha.can = 0
+    assert sb.answer(sb.Ask("music_pause"), {}, "dev-hall") == (True, "This speaker can't do that.", "basic_music_cannot")
+
+
+def test_music_with_no_speaker_or_home_assistant_out_of_reach_is_said(home, monkeypatch):
+    assert sb.answer(sb.Ask("music_pause"), {}, "dev-x") == (True, sb.NO_PLAYER["en"], "basic_music_unknown")
+    (home / "logos" / "speaker").write_text("ANNOUNCE_ENTITY=assist_satellite.voice_aaaaaa_assist_satellite\n")
+    monkeypatch.setattr(sb, "_ha", lambda env: {"url": "http://ha.invalid", "token": "t"})
+    monkeypatch.setattr(sb, "_call", FakeHA(fail=True))
+    assert sb.answer(sb.Ask("music_next"), {}, "dev-x", "fr") == (True, sb.MUSIC_FAILED["fr"], "basic_music_failed")
 
 
 # ── at the speaker ───────────────────────────────────────────────────────────────────────────
@@ -266,6 +342,21 @@ def test_never_mind_at_the_speaker_ends_the_turn_in_silence(home):
     out, app = _say("never mind", client)
     assert client.started == [] and out["speech"] == "" and out["continue"] is False
     assert app["voice_stats"].basics == {"basic_stop": 1}
+
+
+def test_next_at_the_speaker_skips_the_song_and_never_reaches_the_model(ha, caplog):
+    caplog.set_level("INFO")
+    ha.st = "playing"
+    client = Client()
+    out, app = _say("Skip this song", client)
+    assert client.started == [] and out["speech"] == "" and out["continue"] is False
+    assert app["voice_stats"].basics == {"basic_music_next": 1}
+    assert "logos_voice_basics_total{kind=\"music_next\"} 1" in app["voice_stats"].render()
+    assert _posts(ha)[-1][0] == "media_next_track" and "Skip" not in caplog.text
+    for text in ("pause", "next", "previous", "resume", "stop the music"):     # none is taken for a timer or a light
+        client = Client()
+        _say(text, client)
+        assert client.started == [], text
 
 
 def test_more_than_the_time_still_goes_to_the_agent(home, monkeypatch):

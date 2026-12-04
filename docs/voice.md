@@ -892,11 +892,14 @@ few milliseconds instead of the model's seven seconds:
 | Louder, quieter | "volume up", "louder", "turn the volume down", "quieter", "monte le son", "moins fort" | "Volume 60%." (10 points a step) |
 | A volume | "set the volume to 40 (percent)", "volume 60", "mets le volume à 30", "volume à cinquante" | "Volume 40%." |
 | Mute | "mute", "unmute", "coupe le son", "remets le son" | "Muted." / "Sound back on." |
+| Pause, carry on | "pause", "pause the music", "resume", "continue the music", "mets en pause", "reprends la musique" | nothing: the music is the answer |
+| Another song | "next", "skip", "skip this song", "previous track", "suivant", "chanson précédente" | nothing; "This speaker can't skip tracks." when its player cannot |
+| Stop the music | "stop the music", "stop playing", "turn the music off", "arrête la musique"; a bare "stop" while it plays | nothing |
 | Nothing after all | "stop", "never mind", "cancel", "forget it", "laisse tomber", "annule" | nothing: the turn ends, the mic closes |
 
 - **Only the whole request.** The words must be one of these and nothing more (politeness and the agent's name
   aside). "What time is my dentist appointment", "what time is it in Tokyo", "what day is the bin collection", "turn
-  the TV volume up", "stop the music in the kitchen", "annule mon rendez-vous" go to the agent as before.
+  the TV volume up", "stop the music in the kitchen", "play some jazz", "next week", "annule mon rendez-vous" go to the agent as before.
 - **The time and date** are the agent's time zone (its definition's `timezone`), in the language it answers in.
 - **The volume** is the speaker that heard it: its `media_player` in Home Assistant. Logos takes it from
   `SPEAKER_PLAYERS=<device id>:media_player.x, …` in `~/.config/logos/speaker` when set, else from the speaker's
@@ -905,12 +908,18 @@ few milliseconds instead of the model's seven seconds:
   Assistant account, for fixed calls on that one entity: its state, `media_player.volume_set` and
   `media_player.volume_mute`. No speaker known: "I can't change this speaker's volume."; Home Assistant out of reach:
   "Sorry, the volume didn't change."
+- **What the speaker plays** (4 Dec) is the same `media_player`: `media_pause`, `media_play`, `media_stop`,
+  `media_next_track` and `media_previous_track`, and only those its `supported_features` list. Where the
+  speaker's own player has no next or previous (the queue is often another player's, for example the one a music
+  server makes for that speaker), point `SPEAKER_PLAYERS` at the player that has it and "next" works. Nothing playing: "Nothing is
+  playing."; a player with no stop is paused instead. Starting music ("play some jazz") is still the agent's.
 - **"Stop" with nothing to stop.** A ringing timer is stopped first, as before; a "never mind" to "Want me to
-  remember …?" is the quick commands' no. With something playing on that speaker (music, a radio) "stop" goes to the
-  agent as before; otherwise the turn ends without a word.
+  remember …?" is the quick commands' no. With something playing on that speaker (music, a radio) "stop" stops it;
+  otherwise the turn ends without a word.
 - **Counted, never the words**: the log has the kind ("voice: basic_time (3 since start)"), and `/metrics` has
   `logos_voice_basics_total{kind="time"}` (time, date, tomorrow, volume_up, volume_down, volume_set, mute, unmute,
-  stop, volume_unknown, volume_failed).
+  stop, volume_unknown, volume_failed, music_pause, music_resume, music_next, music_previous, music_stop,
+  music_nothing, music_cannot, music_unknown, music_failed).
 - Nothing is posted in the agent's chat for these.
 
 ### Scenes and lists at once (3 Dec)
