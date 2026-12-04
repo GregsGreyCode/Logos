@@ -672,6 +672,9 @@ EDITABLE = {
     "speaker.answers": ("none", "tell"),
     "speaker.private": ("none", "tell"),
     "speaker.say": ("none", "tell"),
+    # The rest (4 Dec), one at a time. Websites: on or off, the web reader refuses a lowered agent's searches and page
+    # reads (its other tools there stay: the weather, the homelab's notes, feature requests).
+    "web.search": ("none", "read"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -688,6 +691,13 @@ NOT_YET = {
     "speaker.guests": "Turning guests away would mean answering only voices Logos recognises, and a voice print is "
                       "not learnt for everyone yet: until then it would turn the household away too. To stop it "
                       "answering anyone, lower Answers at the speaker.",
+}
+# Cells that are not editable here and will not be: why, in plain words (shown as "Not changeable here: ...").
+NOT_HERE = {
+    "web.always": "Each of these sites is a rule of its sandbox, chosen by its people: taking one away here would "
+                  "change the sandbox's network rules. Its people remove a site in Settings › Sites.",
+    "web.ask": "Its people answer each request themselves (once, always or deny), and a yes becomes a rule of its "
+               "sandbox: that stays with them, in Settings › Sites and Notifications, not here.",
 }
 APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
            "seconds); the agents keep running.")
@@ -708,7 +718,9 @@ APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's 
                    "lights": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                              "only (a few seconds); the agents keep running.",
                    "lists": "Applies at once: Logos rewrites the house service's settings and restarts that service "
-                            "only (a few seconds); the agents keep running, and the Lists screen stays the person's."}
+                            "only (a few seconds); the agents keep running, and the Lists screen stays the person's.",
+                   "web": "Applies at once: Logos rewrites the web reader's settings and restarts that service only (a "
+                          "few seconds); the agents keep running."}
 
 
 # ── Lights & scenes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -1136,6 +1148,13 @@ def _web_search(g: Agent, f: Facts) -> dict:
     if not web_host.uses_web(g.a):
         return cell("none", "Cannot search the web or read web pages.", where, src,
                     parts=[setting_off(g, "The web is not switched on for it.", "web.enabled")])
+    if f.levels_of(g.name).get("web.search") == "none":
+        return cell("none", "Cannot search the web or read web pages: the web reader refuses both. The weather, the "
+                    "homelab's notes and feature requests still work. Turned off in Settings › Permissions.",
+                    "web reader (gateway/web_service.py: `web: none` for it in the reader's config)", src + "; " + TABLE,
+                    note="turned off here",
+                    parts=[part("The web reader refuses its searches and its page reads.", "checked",
+                                "web reader (gateway/web_service.py `web_off`, the permissions table)")])
     return cell("read", "Searches the web and reads pages through Logos's web reader; its words are screened for "
                 "private details before they leave.", where, src,
                 parts=[part("Only through Logos's web reader.", "locked", "sandbox rule `web`"),
@@ -1379,6 +1398,8 @@ def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict
         return {}                               # a person's agent: fixed (locked), or not on the speaker at all
     if cell_id in NOT_YET:
         return {"reason": NOT_YET[cell_id]}
+    if cell_id in NOT_HERE:
+        return {"reason": NOT_HERE[cell_id]}
     if cell_id not in EDITABLE:
         return {}
     if cell_id == "lists.household" and base == "read":
@@ -1413,7 +1434,7 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
             for g in rows:
                 try:
                     cells[g.name] = ab["fn"](g, facts)
-                    if ab["id"] in EDITABLE or ab["id"] in NOT_YET:
+                    if ab["id"] in EDITABLE or ab["id"] in NOT_YET or ab["id"] in NOT_HERE:
                         base = ab["fn"](g, base_facts)["level"] if base_facts is not facts else cells[g.name]["level"]
                         over = ab["id"] in (facts.levels.get(g.name) or {})
                         cells[g.name]["edit"] = _edit(ab["id"], base, g, base_facts, over)
@@ -1426,9 +1447,9 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
-AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email")
+AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:
@@ -1631,11 +1652,41 @@ def apply_speaker(runtime: Any) -> str:
         return "the wake words were not written again: it is checked at each turn at the speaker"
 
 
-def apply_services(runtime: Any) -> str:
-    """Blocking: every service that enforces the tables (calendar, mail, house); each restarts only if its config
-    changed. The speaker's wake words are written again too (nothing restarts)."""
-    done = [apply_calendar(runtime), apply_mail(runtime), apply_house(runtime)]
-    apply_speaker(runtime)
+def apply_web(runtime: Any) -> str:
+    """Blocking: the web reader's config written again (``web: none`` for the agents whose search is turned off), that
+    service alone restarted when it changed (gateway/web_host.WebHost.up). The agents are not touched."""
+    from gateway.web_host import WebHost
+    reader = WebHost(runtime)
+    if not reader.running():
+        return "no web reader here: it applies when it starts"
+    reader.up()
+    return "applied"
+
+
+def service_of(cell_id: str) -> str:
+    """Which service holds a cell: ``calendar``, ``mail``, ``house``, ``speaker``, ``web``; "" for one Logos itself asks
+    the table about at each call (quick commands: nothing to write again)."""
+    area_id = cell_id.split(".")[0]
+    if cell_id in ("calendar.from_email",) or area_id == "email":
+        return "mail"
+    if cell_id == "lights.quick":
+        return ""
+    return {"calendar": "calendar", "lights": "house", "lists": "house", "speaker": "speaker", "web": "web"}.get(area_id, "")
+
+
+APPLY = {"calendar": apply_calendar, "mail": apply_mail, "house": apply_house, "web": apply_web}
+
+
+def apply_services(runtime: Any, cells: Optional[Any] = None) -> str:
+    """Blocking: the services that enforce the tables (calendar, mail, house, web reader); each restarts only if its
+    config changed. The speaker's wake words are written again too (nothing restarts). ``cells``: the cells that just
+    changed; only the services that hold one of them are looked at (every one with None)."""
+    wanted = None if cells is None else {service_of(c) for c in cells}
+    done = [fn(runtime) for name, fn in APPLY.items() if wanted is None or name in wanted]
+    if wanted is None or "speaker" in wanted:
+        apply_speaker(runtime)
+    if not done:
+        return "applied"                        # asked at each call: it holds from the next one
     return "applied" if "applied" in done else done[0]
 
 
@@ -1660,7 +1711,7 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
         return {**grid, "done": [], "applied": "nothing changed"}
     pt.save(runtime.env, hid, data)
     try:
-        applied = apply(runtime)
+        applied = apply_services(runtime, {e["cell"] for e in done}) if apply is apply_services else apply(runtime)
     except Exception as e:
         pt.save(runtime.env, hid, before)
         raise RuntimeError(f"the service could not take it: {type(e).__name__}") from e

@@ -3,7 +3,7 @@
 // strongly it holds (Locked, Checked, Setting, Told: which rules are real and which are only words to the AI), with a
 // mark that is an icon and words, never colour alone; a filter narrows the page to the cells told to the AI, or held
 // only by a setting.
-// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first, then lights and scenes, lists, the speaker). An editable cell opens a
+// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first, then lights and scenes, lists, the speaker, email, and the rest one cell at a time). An editable cell opens a
 // form sheet (util.js formSheet: Save always in view, "Discard changes?" when closed unsaved) with the levels it may
 // take, none above its definition's; a toast says what changed, with Undo. Everyone else sees it read only.
 // The areas are headers that open and close (all closed at first; remembered per area on this device), each closed one
@@ -106,6 +106,12 @@ function levelWords(d, ab, id) {
         : 'Adds, ticks, changes and removes items on the shared lists when asked, and makes a new list.' };
     return L[id] || '';
   }
+  // The rest (4 Dec), one cell each.
+  const REST = {
+    'web.search': { none: 'It cannot search the web or read web pages. The weather and the sites its people chose for it are untouched.',
+      read: 'Searches the web and reads the pages it finds, when asked.' },
+  };
+  if (REST[ab.id]) return REST[ab.id][id] || '';
   if (ab.id.startsWith('speaker.')) {
     const S = ab.id === 'speaker.answers'
       ? { none: 'Its name no longer wakes the speaker, and it answers nothing there. Timers, the time and the volume still work for everyone.',
@@ -351,10 +357,10 @@ const scaleMore = (d) => [
   'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
-  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars, its lights and scenes, its lists, what it does at the speaker and its email (reading it, drafts, dates from it) here: the calendar, house or mail service, or Logos itself at the speaker, then enforces it. Lowering an agent’s lights or lists never takes them from its person, who still has them on Home and the Lists screen. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
+  h('p', {}, 'Whoever manages Logos can lower the cells marked “can change” here, in every area that has some: a service of Logos (the calendar, house or mail service, the web reader) or Logos itself then enforces it, each time the agent asks. Lowering an agent never takes anything from its person, who still has their own screens. Nothing here gives an agent more than its definition does. A cell that cannot be changed here says why in its details.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions, lights and scenes, lists, the speaker, and email; the other areas are read only for now.'
-  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions, lights and scenes, lists, the speaker, and email.');
+const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed, and each says why.'
+  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the cells marked “can change”.');
 
 // The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.
 function scrollerOf(el) {

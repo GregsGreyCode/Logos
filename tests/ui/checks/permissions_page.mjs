@@ -105,7 +105,7 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok(await panel.count() === 1, `${w}: a cell opens its details in the side panel`);
   const text = (await panel.innerText().catch(() => '')).replace(/\s+/g, ' ');
   ok(/Why it is fixed: .*household agent never/i.test(text), `${w}: with the lock's reason`);
-  ok(/Enforced by .*web reader/.test(text) && /Set by/.test(text) && /Not changeable here yet/.test(text), `${w}: where it is enforced, where it comes from, not changeable yet`);
+  ok(/Enforced by .*web reader/.test(text) && /Set by/.test(text) && /Not changeable here/.test(text), `${w}: where it is enforced, where it comes from, not changeable here`);
   ok(/How strongly it holds/.test(text) && /Locked/.test(text), `${w}: and how strongly it holds`);
   ok(/Household agent: Websites · Search and read the web/.test(await page.locator('.st-panel .st-panel-title').innerText()), `${w}: the panel names the agent and the ability`);
   ok(await cell('household', 'web.search').evaluate((e) => e.classList.contains('perm-current')), `${w}: the cell shown is marked`);
@@ -192,7 +192,7 @@ await page.waitForTimeout(500);
 const sheet = page.locator('.pick-panel .perm-details');
 ok(await sheet.count() === 1, 'phone: a row opens its details in a sheet');
 const st = (await sheet.innerText().catch(() => '')).replace(/\s+/g, ' ');
-ok(/Why it is fixed/.test(st) && /Enforced by/.test(st) && /Not changeable here yet/.test(st), 'phone: the sheet has the reason, where it is enforced and that it is not changeable yet');
+ok(/Why it is fixed/.test(st) && /Enforced by/.test(st) && /Not changeable here/.test(st), 'phone: the sheet has the reason, where it is enforced and that it is not changeable here');
 ok(/How strongly it holds/.test(st), 'phone: and how strongly it holds');
 await page.screenshot({ path: `${OUT}/permissions-phone-sheet.png` });
 const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

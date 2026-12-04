@@ -43,16 +43,16 @@ await reset();
 {
   const { ctx, page, errs } = await open(false);
   await goto(page);
-  ok(/You can lower the calendar permissions, lights and scenes, lists, the speaker, and email;/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
-  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="web"] .perm-can-tag').count() === 0,
+  ok(/You can lower the cells marked “can change”; the others are fixed/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="model"] .perm-can-tag').count() === 0,
     'desktop: the Calendar header says "can change", the others do not');
   await openArea(page, 'calendar');
-  await openArea(page, 'web');
+  await openArea(page, 'model');
   const cell = (a, ab) => page.locator(`.perm-cell[data-agent="${a}"][data-ability="${ab}"]`);
   ok(await cell('greg', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-can')) && await cell('greg', 'calendar.own_write').locator('.perm-can-mark').count() === 1,
     'desktop: an editable cell is marked');
   ok(/can be changed/.test(await cell('greg', 'calendar.own_write').getAttribute('aria-label')), 'desktop: and says so to a screen reader');
-  ok(!(await cell('greg', 'web.search').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('greg', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
+  ok(!(await cell('greg', 'model.paid').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('greg', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
     'desktop: cells of other areas, and the fixed ones, are not');
   await cell('greg', 'calendar.people_write').click();
   await page.waitForTimeout(250);
@@ -254,6 +254,48 @@ await reset();
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
   ok((await cell('greg', 'calendar.from_email').innerText()).startsWith('Suggest'), 'desktop: Undo puts the dates from email back');
+  // The rest (4 Dec), one cell at a time: open its sheet, see its levels and what applies it, turn it off, Undo.
+  const lower = async (area, ability, agent, levels, applies, offWords, { to = 'none', back, also = [] } = {}) => {
+    await openArea(page, area);
+    ok(await cell(agent, ability).evaluate((e) => e.classList.contains('perm-can')), `desktop: ${ability} is marked for ${agent}`);
+    await cell(agent, ability).click();
+    await page.waitForTimeout(250);
+    await page.locator('.st-panel .perm-change').click();
+    await page.waitForTimeout(300);
+    const got = await page.locator('.perm-edit-sheet .st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+    ok(JSON.stringify(got) === JSON.stringify(levels), `desktop: ${ability} offers ${levels} (${got})`);
+    ok(applies.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()), `desktop: ${ability} says what applies it`);
+    ok(offWords.test(await page.locator(`.perm-edit-sheet .st-option[data-level="${to}"]`).innerText()), `desktop: ${ability} says what "${to}" means`);
+    await page.locator(`.perm-edit-sheet .st-option[data-level="${to}"]`).click();
+    await page.screenshot({ path: `${OUT}/desk/permissions-edit-${ability.replace('.', '-')}.png` });
+    await page.locator('.perm-edit-sheet .fs-save').click();
+    await page.waitForTimeout(600);
+    const label = { none: 'No access', read: 'Read', suggest: 'Suggest', tell: 'Act and tell', act: 'Act' };
+    ok((await cell(agent, ability).innerText()).startsWith(label[to]), `desktop: ${ability} is lowered for ${agent}`);
+    for (const [other, lv] of also) ok((await cell(agent, other).innerText()).startsWith(label[lv]), `desktop: ${other} goes with it (${lv})`);
+    await cell(agent, ability).click();
+    await page.waitForTimeout(250);
+    ok(/Settings › Permissions|turned off here|lowered here/i.test(await page.locator('.st-panel .perm-details').innerText()), `desktop: ${ability} lowered says where it was set`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    await page.locator('.perm-toast .perm-undo').click();
+    await page.waitForTimeout(600);
+    ok((await cell(agent, ability).innerText()).startsWith(label[back]), `desktop: Undo puts ${ability} back`);
+  };
+  const fixed = async (area, ability, agent, why) => {
+    await openArea(page, area);
+    ok(!(await cell(agent, ability).evaluate((e) => e.classList.contains('perm-can'))), `desktop: ${ability} is not marked for ${agent}`);
+    await cell(agent, ability).click();
+    await page.waitForTimeout(250);
+    ok(await page.locator('.st-panel .perm-change').count() === 0 && why.test(await page.locator('.st-panel .perm-details').innerText()), `desktop: ${ability} cannot be changed for ${agent}, and says why`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+  };
+  // Websites: search and pages on or off (the web reader); the sites its people chose and asking them stay theirs.
+  await lower('web', 'web.search', 'greg', ['none', 'read'], /web reader/, /cannot search the web or read web pages/, { back: 'read' });
+  await fixed('web', 'web.search', 'household', /./);
+  await fixed('web', 'web.always', 'greg', /Not changeable here: .*Settings › Sites/s);
+  await fixed('web', 'web.ask', 'greg', /Not changeable here: .*sandbox/s);
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

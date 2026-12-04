@@ -234,13 +234,42 @@ def page_reader(agents: Mapping[str, Mapping[str, Any]], bind: str) -> dict:
     return {"model": "", "model_url": "", "never": never}
 
 
+def table_web_off(env: Optional[Mapping[str, str]]) -> List[str]:
+    """The agents whose "Search and read the web" the household admin turned off (Settings › Permissions; [] with
+    none, or when the tables cannot be read). This file is also loaded by path, so gateway/permission_table.py is
+    found beside it when ``gateway`` is not importable."""
+    if env is None:
+        return []
+    try:
+        try:
+            from gateway import permission_table as pt
+        except ImportError:
+            import importlib.util
+            import sys
+            pt = sys.modules.get("logos_permission_table")
+            if pt is None:
+                spec = importlib.util.spec_from_file_location("logos_permission_table",
+                                                              Path(__file__).with_name("permission_table.py"))
+                pt = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = pt
+                spec.loader.exec_module(pt)
+        return pt.web_off(env)
+    except Exception:
+        return []
+
+
 def reader_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
                   names: List[str], exact: List[str], place: Optional[dict] = None,
                   changes_tokens: Optional[Mapping[str, str]] = None, docmost: Optional[Mapping[str, str]] = None,
-                  country: str = "", pages: Optional[dict] = None) -> dict:
+                  country: str = "", pages: Optional[dict] = None, web_off: Optional[List[str]] = None) -> dict:
+    """``web_off``: agents whose search and pages the household admin turned off (the permissions table): their entry
+    says ``"web": "none"`` and the reader refuses those two tools. With none, the config is exactly what it was."""
     config = {"searxng": f"http://{SEARXNG}:8080",
               "agents": {n: {"token": tokens[n]} for n in sorted(agents) if uses_web(agents[n]) and tokens.get(n)},
               "names": sorted(set(names)), "capital_only": sorted(set(exact))}
+    for n in web_off or []:
+        if n in config["agents"]:
+            config["agents"][n]["web"] = "none"
     if pages is not None and config["agents"]:
         config["pages"] = pages
     if place:
@@ -383,6 +412,9 @@ class WebHost:
             names += [p["title"] for p in listing.get("pages") or [] if p.get("folder") == "people"]
         return names, exact
 
+    def running(self) -> bool:
+        return self._running(READER)
+
     def up(self) -> bool:
         """Start or update both containers. True when either was (re)started."""
         agents = {n: self.rt.load(n) for n in self.rt.defined()}
@@ -399,7 +431,8 @@ class WebHost:
         names, exact = self.private_names(agents)
         docmost = self.docmost()
         config = json.dumps(reader_config(agents, tokens, names, exact, self.place(), changes_tokens, docmost,
-                                          self.country(), page_reader(agents, self.bind_address())),
+                                          self.country(), page_reader(agents, self.bind_address()),
+                                          table_web_off(getattr(self.rt, "env", None))),
                             indent=1, sort_keys=True, ensure_ascii=False)
         login = "".join(f"{k}={docmost[k]}\n" for k in ("DOCMOST_EMAIL", "DOCMOST_PASSWORD") if docmost.get(k))
         github = self.github_token() if changes_agents else ""

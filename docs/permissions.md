@@ -2,9 +2,9 @@
 
 **Settings › Permissions** shows, for every agent you may see, what it may read and do in each area of Logos.
 It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 Dec, below) whoever manages
-Logos can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker and its email
-(reading, drafts, dates from email) on the page, and the calendar, house or mail service (or Logos itself, for
-the speaker) enforces them. The other areas are still read only.
+Logos can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker, its email
+(reading, drafts, dates from email) and its web search on the page, and the calendar, house or mail service,
+the web reader (or Logos itself, for the speaker) enforces them. The other cells are read only, and each says why.
 
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard. This is the same `owners` rule the rest of the dashboard uses
@@ -198,7 +198,8 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 3. **Lists** (done 4 Dec).
 4. **Speaker** (done 4 Dec).
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
-6. The rest (websites, skills, agent-to-agent, timers, home network, model).
+6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers, agent-to-agent, skills, home
+   network, model.
 
 What every area shares:
 
@@ -225,6 +226,29 @@ What every area shares:
 - **The page.** An editable cell has a dashed border and a pencil ("can change" on its area's header). It
   opens a form sheet (`formSheet` in util.js) with the levels it may take, Save in view (across the top on
   a phone), and "Discard changes?" when closed unsaved. Saving shows a toast with Undo.
+
+### The rest (area 6, 4 Dec)
+
+The six areas left have few cells a service can check at each call. Each sub-area below lists what became
+editable and what did not, with the reason. A cell that stays fixed says the same reason on the page
+("Not changeable here: …").
+
+#### Websites (done 4 Dec)
+
+| Cell | Levels offered | Enforced by the web reader as |
+|---|---|---|
+| Search and read the web | No access, Read | No access: `"web": "none"` in that agent's entry of the web reader's config (`web_host.reader_config`, from `permission_table.web_off`). The reader no longer offers it `search_web` or `read_page`, and refuses a call to either before anything leaves the house, with words that name Settings › Permissions (`web_service.WEB_OFF`) |
+| Sites it may always reach | not editable | Each site is a rule of the agent's sandbox, chosen by its people. Taking one away here would change the sandbox's network rules. Its people remove a site in Settings › Sites |
+| Ask to reach a new site | not editable | Its people answer each request themselves (once, always, deny), and a yes becomes a sandbox rule. That stays with them |
+
+- **What stays.** The reader's other tools do not go out onto the web and are untouched: the weather, the
+  homelab's notes and recent changes, feature requests, the private-names list.
+- **The household agent** never searches or reads web pages, whatever is set: nothing to lower there.
+- **Applies** at once: Logos writes the reader's config again and restarts the web reader only when the
+  config changed (`WebHost.up`, a few seconds). The agents keep running. With no table the config is
+  byte for byte what it was (`tests/unit/test_permission_rest.py`).
+- **Only the services concerned.** Since this change a save looks only at the services that hold one of
+  the cells that changed (`permissions.service_of`), not at all of them.
 
 ### Email (done 4 Dec)
 

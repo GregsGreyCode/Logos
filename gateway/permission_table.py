@@ -16,7 +16,8 @@ Standard library only: gateway/calendar_host.py reads it (:func:`calendar_levels
 service's config, and that file is also loaded by path. gateway/house_host.py reads :func:`house_levels` the same way
 for the house service's config (the lights, the scenes and the lists), and quick commands ask :func:`quick_off`.
 The speaker asks :func:`speaker_off` at each turn and each time an agent wants to speak up, and gateway/wake_host.py
-reads :func:`speaker_levels` when it writes the wake words.
+reads :func:`speaker_levels` when it writes the wake words. The web reader's config takes :func:`web_off`
+(gateway/web_host.py).
 """
 from __future__ import annotations
 
@@ -149,6 +150,12 @@ def lists_off(env: Mapping[str, str], agent: str) -> bool:
     itself; this only keeps Logos from offering to remember words for something it would refuse."""
     cells = overrides(env).get(agent) or {}
     return cells.get("lists.household") in ("none", "read")
+
+
+def web_off(env: Mapping[str, str]) -> List[str]:
+    """The agents whose "Search and read the web" is at No access (gateway/web_host.reader_config: the web reader
+    then refuses their ``search_web`` and ``read_page``; the weather and the homelab's notes stay)."""
+    return sorted(name for name, cells in overrides(env).items() if cells.get("web.search") == "none")
 
 
 #: The Speaker cells the household admin may turn off, and what each is called where it is checked.

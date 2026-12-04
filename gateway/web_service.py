@@ -323,6 +323,13 @@ RECENT_CHANGES = {
 }
 
 
+# What an agent is told when the household admin turned the web off for it (Settings › Permissions, Websites): its
+# entry in the config says ``"web": "none"``. The weather, the homelab's notes and feature requests stay.
+WEB_OFF = ("searching the web and reading web pages are turned off for you in Settings › Permissions (Websites). "
+           "Whoever manages Logos can turn them back on there. Say so if asked, and do not try again.")
+WEB_TOOLS = ("search_web", "read_page")
+
+
 class Refused(Exception):
     """The query was not sent. ``str()`` says why, for the agent."""
 
@@ -418,6 +425,8 @@ class Service:
         self._changelog_lock = threading.Lock()
         self.pages: Optional[Pages] = None                  # set from the config's "pages" (story W2)
         self.never_pages: set = set()                       # agents that never read pages: the household agent
+        # Agents the household admin turned the web off for (the permissions table, written into the config).
+        self.web_off: set = {n for n, a in agents.items() if isinstance(a, dict) and a.get("web") == "none"}
         # Names the agents added: one per line, "name<TAB>agent<TAB>when", kept in the reader's own volume.
         self.added_file = added_file
         self.added = 0
@@ -560,7 +569,10 @@ class Service:
             return agent, True
         return self.agent_for_token(token, self.changes_agents), False
 
-    def tools_for(self, search: bool) -> List[Dict[str, Any]]:
+    def tools_for(self, search: bool, agent: Optional[str] = None) -> List[Dict[str, Any]]:
+        """``agent``: one whose web is turned off (Settings › Permissions) is not offered search or pages."""
+        if agent is not None and agent in self.web_off:
+            return [t for t in self.tools_for(search) if t["name"] not in WEB_TOOLS]
         return ((TOOLS if search else []) + ([READ_PAGE] if search and self.pages else []) + [WEATHER] + ([RECENT_CHANGES] if self.changes else [])
                 + ([FILE_REQUEST] if self.requests else [])
                 + ([SEARCH_DOCS, READ_DOC, LIST_DOCS] if self.docs else []))
@@ -616,11 +628,15 @@ class Service:
         passes the privacy filter first, like a search."""
         if self.pages is None or agent in self.never_pages or agent not in self.agents:
             raise Refused("reading web pages is not open to this agent.")
+        if agent in self.web_off:
+            raise Refused(WEB_OFF)
         address = str(url or "").strip()
         self.filter.check(urllib.parse.unquote(address))
         return self.pages.read(agent, address, question)
 
     def search_web(self, agent: str, query: str, kind: str = "general") -> Dict[str, Any]:
+        if agent in self.web_off:
+            raise Refused(WEB_OFF)
         query = " ".join(str(query or "").split())
         if not query:
             raise Refused("give something to search for.")
@@ -1855,12 +1871,16 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], search: bool = Tru
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": svc.tools_for(search)}
+        result = {"tools": svc.tools_for(search, agent)}
     elif method == "tools/call":
         params = req.get("params") or {}
         args = params.get("arguments") or {}
         tool = params.get("name")
-        if tool not in [t["name"] for t in svc.tools_for(search)]:
+        if search and tool in WEB_TOOLS and agent in svc.web_off:      # turned off: say where, not "unknown tool"
+            svc.log(f"{agent} {tool} refused: turned off in Permissions")
+            return {"jsonrpc": "2.0", "id": rid,
+                    "result": {"content": [{"type": "text", "text": f"Not done: {WEB_OFF}"}], "isError": True}}
+        if tool not in [t["name"] for t in svc.tools_for(search, agent)]:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {tool}"}}
         try:
             if tool == "search_web":
