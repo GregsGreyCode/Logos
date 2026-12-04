@@ -28,7 +28,9 @@ const WIDTHS = Array.from({ length: 49 }, (_, i) => 160 + i * 10);
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const table = {};
 for (const size of ['compact', 'full']) {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  // In en-US, as on the CI runner, wherever it runs: times are "4:59 PM" there, "16:59" in en-GB, so a camera's label or
+  // a message's time measured 50 px apart between a machine here and CI (4 Dec).
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await routeAll(page, { prefs: { widget_sizes: Object.fromEntries(ALL.map((id) => [id, size])) } });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(1500);

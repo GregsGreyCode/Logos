@@ -18,10 +18,13 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const marks = page.locator('.void-field .agent-mark[data-href]');
   ok(await marks.count() >= 1 && await page.locator('.void-field .agent-mark .mark-mic').count() === await marks.count(), `${n}: each of your agents' marks has a microphone`);
   const first = marks.first(), name = await first.getAttribute('data-agent');
-  const box = await first.boundingBox(), mic = await first.locator('.mark-mic').boundingBox();
-  ok(mic.width >= 36 && mic.x >= box.x - 12 && mic.x + mic.width <= box.x + box.width + 12, `${n}: a thumb-sized button on the mark (${Math.round(mic.width)}px)`);
+  // On the logo itself, measured together: the mark's own box stays put while its logo drifts up to 26 px, and is only as
+  // wide as the name under it (with the self-hosted fonts since 4 Dec, "Household agent" is 27 px wider than the logo, not
+  // 48), so the microphone on the logo's corner hung over that box by the drift.
+  const box = await first.boundingBox();
+  const [mic, glyph] = await first.evaluate((e) => ['.mark-mic', '.mark-glyph'].map((s) => { const r = e.querySelector(s).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }));
+  ok(mic.width >= 36 && mic.x < glyph.x + glyph.width && mic.x + mic.width > glyph.x && mic.y < glyph.y + glyph.height && mic.y + mic.height > glyph.y, `${n}: a thumb-sized button on the mark's logo (${Math.round(mic.width)}px)`);
 
-  const glyph = await first.locator('.mark-glyph').boundingBox();      // the microphone sits on the logo, not on the (wider) name beneath it
   ok(Math.abs((mic.x + mic.width / 2) - (glyph.x + glyph.width)) <= 14 && mic.y + mic.height / 2 <= glyph.y + glyph.height / 2, `${n}: the microphone is fixed to the logo's corner (${Math.round(mic.x + mic.width / 2 - glyph.x - glyph.width)}px off)`);
   if (!mob) { const hb = await page.locator('.void-band > h1').boundingBox(), pb = await page.locator('.void-band').boundingBox(); ok(Math.abs(hb.x - pb.x - 40) <= 3, `${n}: "Agents" is on the left at the top, like every screen's title, right of the chats column (${Math.round(hb.x - pb.x)}px into its band)`); await page.screenshot({ path: `${OUT}/agents-top-desktop.png` }); }
 
