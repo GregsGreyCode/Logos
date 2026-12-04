@@ -68,7 +68,8 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok((await cell('greg', 'email.read').innerText()).startsWith('Read') && (await cell('household', 'email.read').innerText()).startsWith('No access'),
     `${w}: mail read by the person's own agent, not by the household's`);
   ok(/in chat only/.test(await cell('greg', 'email.draft').innerText()), `${w}: drafts say "in chat only"`);
-  ok(await cell('greg', 'email.send').locator('.perm-str-locked').count() === 1 && await cell('household', 'web.search').locator('.perm-str-locked').count() === 1,
+  ok((await cell('greg', 'email.send').innerText()).startsWith('Suggest'), `${w}: Send is Suggest (E3 step 2: the agent prepares, its person presses Send)`);
+  ok(await cell('greg', 'email.delete').locator('.perm-str-locked').count() === 1 && await cell('household', 'web.search').locator('.perm-str-locked').count() === 1,
     `${w}: what the sandbox makes impossible shows a lock`);
   // How strongly it holds: a mark in every cell, named in its label and tooltip; a key.
   const allCells = await page.locator('.perm-cell').count();
@@ -168,7 +169,7 @@ ok(/Greg's agent/.test(await page.locator('.perm-seg [aria-selected="true"]').in
 const row = (ability) => page.locator(`.perm-value[data-ability="${ability}"]`);
 ok(/Read/.test(await row('email.read').innerText()), 'phone: its abilities as rows with their level');
 ok(await row('email.read').count() === 1, 'phone: one agent at a time (one row per ability)');
-ok(await row('email.send').locator('.perm-str-locked').count() === 1, 'phone: what is impossible shows a lock');
+ok(await row('email.delete').locator('.perm-str-locked').count() === 1, 'phone: what is impossible shows a lock');
 const pRows = await page.locator('.perm-value').count(), pMarks = await page.locator('.perm-value .perm-str').count();
 ok(pRows > 20 && pRows === pMarks, `phone: every row has a strength mark (${pMarks} of ${pRows})`);
 await page.screenshot({ path: `${OUT}/permissions-phone.png`, fullPage: true });
