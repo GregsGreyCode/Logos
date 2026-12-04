@@ -1,7 +1,7 @@
 // Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below:
 // Look, Your account, Notifications, Chats & devices, Permissions, Updates and the rest; some only for whoever
 // manages Logos). Each section is its own address (#/settings/devices…), so it can be linked to.
-import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can } from './util.js';
+import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
@@ -1423,7 +1423,7 @@ function index(state, id, extra = {}) {
     h('a', { href: '#/settings/account', class: 'set-profile', 'aria-current': id === 'account' ? 'page' : null },
       h('span', { class: 'set-avatar', 'aria-hidden': 'true' }, (shownName || '?').trim().charAt(0).toUpperCase()),
       h('span', { class: 'set-who' }, h('strong', {}, shownName),
-        h('span', { class: 'when' }, `${state.me.username} · ${admin ? 'Manages Logos' : 'Member'}`)),
+        h('span', { class: 'when' }, `${state.me.username} · ${roleWord()}`)),
       h('span', { class: 'set-chevron' }, icon(ICONS.chevron))),
     group('You', shown('You').map(sectionRow)),
     extra.agents || '',

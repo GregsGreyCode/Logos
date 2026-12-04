@@ -579,6 +579,8 @@ export const can = (capability, household = null) => viewer.all || viewer.can.ha
     : Object.values(viewer.households).some((s) => s.has(capability)));
 // The households this person is a household admin of (not whoever manages Logos, who manages every one).
 export const householdAdminOf = () => Object.keys(viewer.households);
+// What this person is, in a word, wherever their name card shows it (account panel, Settings): one place (4 Dec).
+export const roleWord = () => (viewer.admin ? 'Manages Logos' : householdAdminOf().length ? 'Household admin' : 'Member');
 // The name to ask, for someone who cannot change it themselves: the first person who manages Logos.
 export const adminName = () => viewer.admins[0] || 'whoever manages Logos';
 

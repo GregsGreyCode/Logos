@@ -566,6 +566,8 @@ for (const phone of [false, true]) {
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1200);
   ok(await page.locator('a.set-row[href="#/settings/households"]').count() === 0 && await page.locator('a.set-row[href="#/settings/updates"]').count() === 0,
     `household admin ${n}: no Households or Updates row (whoever manages Logos only)`);
+  const card = (await page.locator('.set-profile .when').textContent()).trim();
+  ok(card === 'sam · Household admin', `household admin ${n}: his card in Settings says household admin, as the account panel does (${card})`);
   ok(errs.length === 0, `household admin ${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
