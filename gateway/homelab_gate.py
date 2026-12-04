@@ -483,8 +483,8 @@ def act(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], action
 def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, Any], now: Optional[float] = None,
            runner: Runner = run_action, where: Any = None) -> Tuple[int, Dict[str, Any], Optional[Dict[str, Any]]]:
     """``approve`` runs the change (live) or writes it down (practice); ``deny`` does not. Only an
-    approver who has homelab_approve for the asking agent's household (``where``: gateway.households.Where, for a
-    household admin). (status, body, log line). Blocking."""
+    approver who has homelab_approve: whoever manages Logos (4 Dec: a Logos capability, as the approvers are Logos
+    admins; ``where`` is no longer used). (status, body, log line). Blocking."""
     now = time.time() if now is None else now
     if decision not in ("approve", "deny"):
         return 404, {"error": "not_found"}, None
@@ -496,11 +496,10 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
         if req is None:
             save(env, data)
             return 404, {"error": "not_found", "message": "That has already been answered, or it ran out of time."}, None
-        home = where.agent(req["agent"]) if where is not None else None
-        if not rbac.is_admin(user, "homelab_approve", household=home) or me not in (req.get("approvers") or []):
+        if not rbac.is_admin(user, "homelab_approve") or me not in (req.get("approvers") or []):
             line = _log(data, now, req["agent"], "refused_not_approver", req, by=me, rid=rid)
             save(env, data)
-            return 403, {"error": "forbidden", "message": "Only the Household Admin can answer this."}, line
+            return 403, {"error": "forbidden", "message": "Only whoever manages Logos can answer this."}, line
         menu = load_menu(env)
         action = menu["actions"].get(req["action"])
         data["requests"].pop(rid)
@@ -545,14 +544,13 @@ EVENT_WORDS = {"done": "Done", "failed": "Did not work", "denied": "Denied", "ex
 def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible: Mapping[str, str], now: float,
                        since: float, where: Any = None) -> List[Dict[str, Any]]:
     """For GET /api/v2/notifications: the questions (approvers only) and the week's answers and
-    refusals (homelab_approve for the agent's household: whoever manages Logos, or a household admin of it, with
-    ``where``). Never a reply's text."""
+    refusals (homelab_approve: whoever manages Logos; ``where`` is no longer used). Never a reply's text."""
     me = str(user.get("username") or "").lower()
-    if not rbac.is_admin_anywhere(user, "homelab_approve"):
+    if not rbac.is_admin(user, "homelab_approve"):
         return []
 
     def mine(agent: Any) -> bool:
-        return rbac.is_admin(user, "homelab_approve", household=where.agent(agent) if where is not None else None)
+        return True
     items: List[Dict[str, Any]] = []
     for r in pending(env, now):
         if me not in (r.get("approvers") or []) or not mine(r["agent"]):

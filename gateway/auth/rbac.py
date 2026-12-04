@@ -113,6 +113,10 @@ _CAPS = (
     Capability("whats_new_details", LOGOS, "See the technical changes in What's new, not only the household ones."),
     Capability("voice_timings", LOGOS, "See how long each step of a voice command took.",
                ("GET /api/v2/voice/timings",)),
+    # 4 Dec: whoever manages Logos only, as the approvers are (homelab_gate.approvers_of: Logos admins); a household
+    # admin never answers a homelab request.
+    Capability("homelab_approve", LOGOS, "Answer the household agents' homelab requests (as one of their approvers) "
+               "and see the week's answers."),
     Capability("permissions_edit", HOUSEHOLD, "Change what each agent of the household may do in Settings › Permissions.",
                ("PUT /api/v2/permissions", "POST /api/v2/permissions/restart", "POST /api/v2/permissions/discard")),
     Capability("speaker_button", HOUSEHOLD, "Change what the household speaker's button does.",
@@ -130,8 +134,7 @@ _CAPS = (
     Capability("people_view", HOUSEHOLD, "Open the People screen for the household: its people, the agents they use, "
                "and each one's page.",
                ("GET /api/v2/people", "GET /api/v2/people/{username}")),
-    Capability("homelab_approve", HOUSEHOLD, "Answer the household agent's homelab requests (as one of their approvers) "
-               "and see the week's answers."),
+
 )
 
 ADMIN: dict[str, Capability] = {c.name: c for c in _CAPS}

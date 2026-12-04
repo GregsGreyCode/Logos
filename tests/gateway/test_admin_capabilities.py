@@ -577,22 +577,27 @@ def test_people_screen_its_households_admin_only(two, monkeypatch):
     assert s == 200 and {p["username"] for p in out["people"]} == {"sam", "tom"}
 
 
-def test_homelab_answers_for_their_households_agent_only(two):
+def test_homelab_answers_are_whoever_manages_logoss_only(two):
+    """homelab_approve is a Logos capability (4 Dec), as the approvers are Logos admins: a household admin who is somehow
+    listed as an approver is still refused, and sees nothing of it."""
     import time
     from gateway import homelab_gate as hg, households_api as ha
+    assert rbac.ADMIN["homelab_approve"].scope == rbac.LOGOS
     now = time.time()
     hg.save(two.env, {"requests": {
-        "r1": {"id": "r1", "agent": "household", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann", "bob", "sam"]},
-        "r2": {"id": "r2", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann", "sam"]},
+        "r1": {"id": "r1", "agent": "household", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann", "greg"]},
+        "r2": {"id": "r2", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["sam", "greg"]},
         "r3": {"id": "r3", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann"]}},
         "log": []})
     decide = lambda user, rid: hg.decide(two.env, rid, "deny", user, where=ha.where_sync(two.runtime, user))[0]  # noqa: E731
     seen = lambda user: {i["rid"] for i in hg.notification_items(two.env, user, {}, now, now - 60,     # noqa: E731
                                                                  where=ha.where_sync(two.runtime, user)) if i.get("rid")}
-    assert seen(ANN) == {"r1"} and seen(SAM) == {"r2"} and seen(BOB) == set()
-    assert decide(ANN, "r2") == 403 and decide(ANN, "r3") == 403          # the Rivers' agent: not hers
-    assert decide(BOB, "r1") == 403                                       # an approver, but a member
-    assert decide(ANN, "r1") == 200 and decide(SAM, "r2") == 200
+    assert seen(ANN) == set() and seen(SAM) == set() and seen(BOB) == set()
+    assert seen(GREG) == {"r1", "r2"}                                     # the ones he is an approver of
+    assert decide(ANN, "r1") == 403 and decide(SAM, "r2") == 403          # household admins: never
+    assert decide(BOB, "r1") == 403
+    assert decide(GREG, "r3") == 403                                      # not one of its approvers
+    assert decide(GREG, "r1") == 200 and decide(GREG, "r2") == 200
 
 
 def test_every_household_route_is_tested_with_its_household(app):

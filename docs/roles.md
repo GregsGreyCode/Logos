@@ -72,7 +72,6 @@ Each capability is tagged with where it applies:
 | `sites_all` | `network_api.py` | The agent's household, as above. |
 | `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is. (The advisor service itself still lets only its configured admin change a budget.) |
 | `people_view` | `people_api.py` | The list: the people of the households the person manages, and those households' agents (in the handler). A person's page: that person's household (`_person_household`). |
-| `homelab_approve` | `homelab_gate.py` | The household of the agent that asked. (The approvers asked are still whoever manages Logos.) |
 
 `gateway/households.py` (`agent_household`, `Where`) works these out; `households_api.where_for(app, user)` loads
 them only for a household admin (whoever manages Logos needs no household, and a member is refused whatever it is).
@@ -98,6 +97,7 @@ member of a household can be made its admin; moving them out of the household (o
 | `widgets_admin` | logos | Set up Home widgets, and see the servers, Proxmox, backups, network and camera widgets and their problems. | `POST /api/v2/widgets/{kind}/test`<br>`PUT /api/v2/widgets/{kind}`<br>`DELETE /api/v2/widgets/{kind}`<br>`GET /api/v2/widgets/cameras/snapshot/{camera}` | `dashboard_api.py`, `widgets.py` |
 | `whats_new_details` | logos | See the technical changes in What's new, not only the household ones. | – | `whats_new.py` |
 | `voice_timings` | logos | See how long each step of a voice command took. | `GET /api/v2/voice/timings` | `voice_timing.py` |
+| `homelab_approve` | logos | Answer the household agents' homelab requests (as one of their approvers) and see the week's answers. Whoever manages Logos only (4 Dec), as the approvers asked are Logos admins: a household admin never answers one. | – | `homelab_gate.py` |
 | `permissions_edit` | household | Change what each agent of the household may do in Settings › Permissions. | `PUT /api/v2/permissions`, `POST /api/v2/permissions/restart`, `POST /api/v2/permissions/discard` | `permissions.py` |
 | `speaker_button` | household | Change what the household speaker's button does. | `PUT /api/v2/speaker/button` | `speaker_button.py` |
 | `house_switches` | household | Choose which switches and plugs Logos may turn on and off. | `GET /api/v2/house/switches`<br>`PUT /api/v2/house/switches` | `house_switches_api.py` |
@@ -107,7 +107,6 @@ member of a household can be made its admin; moving them out of the household (o
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
 | `advisor_budgets` | household | See a household member's Claude Advisor spending (figures only, never questions or answers) and raise or reset their budget. | – | `dashboard_api.py` |
 | `people_view` | household | Open the People screen for the household: its people, the agents they use, and each one's page. | `GET /api/v2/people`<br>`GET /api/v2/people/{username}` | `people_api.py` |
-| `homelab_approve` | household | Answer the household agent's homelab requests (as one of their approvers) and see the week's answers. | – | `homelab_gate.py` |
 
 ## Keeping it watertight
 
