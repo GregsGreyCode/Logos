@@ -5,6 +5,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const OUT = process.argv[2] || '.';
@@ -30,13 +31,17 @@ async function withPrefs(ctx, saved) {
 }
 const cards = (page) => page.$$eval('.cal-agenda > .cal-col', (els) => els.map((e) => { const r = e.getBoundingClientRect();
   return { day: e.dataset.day, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }));
-
+// Drawn: the list is there (with days, when it should have them) and nothing is loading (4 Dec: a fixed 1.3 s found no days on a
+// busy machine).
+const drawn = async (page, days = false) => { await page.locator(days ? '.cal-agenda > .cal-col' : '.cal-agenda').first().waitFor({ state: days ? 'visible' : 'attached', timeout: 15000 });
+  await until(async () => !(await page.locator('.cal-body .loading').count()), 15000); };
+const hashIs = (page, want) => until(async () => (await page.evaluate(() => location.hash)) === want);
 for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [1280, 800, 1]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt } });
   const saved = {}; await withPrefs(ctx, saved);
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${BASE}/#/calendar/list/${today}`); await page.waitForTimeout(1300);
+  await page.goto(`${BASE}/#/calendar/list/${today}`); await drawn(page, true);
   const c = await cards(page);
   const row0 = c.filter((k) => Math.abs(k.y - c[0].y) < 2);
   const sorted = c.every((k, i) => i === 0 || k.day > c[i - 1].day);
@@ -53,12 +58,12 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
     const aside = await page.locator('.cal-aside-month').boundingBox();
     ok(aside && aside.x > Math.max(...c.map((k) => k.x + k.w)), `${w}: the month beside them stays on the right`);
     // Its day heading still opens that day's card over the month.
-    await page.locator('.cal-agenda > .cal-col').nth(1).locator('.cal-col-head').click(); await page.waitForTimeout(800);
-    ok((await page.evaluate(() => location.hash)).startsWith(`#/calendar/month/${c[1].day}`) && await page.locator('.cal-day-popup').isVisible(), `${w}: a day's heading opens its card over the month`);
+    await page.locator('.cal-agenda > .cal-col').nth(1).locator('.cal-col-head').click();
+    ok(await until(async () => (await page.evaluate(() => location.hash)).startsWith(`#/calendar/month/${c[1].day}`) && await page.locator('.cal-day-popup').isVisible()), `${w}: a day's heading opens its card over the month`);
     await page.keyboard.press('Escape');
   }
   if (w === 1920) {
-    await page.goto(`${BASE}/#/calendar/list/${today}`); await page.waitForTimeout(900);
+    await page.goto(`${BASE}/#/calendar/list/${today}`); await drawn(page, true);
     const span = page.locator('.cal-span');
     ok(await span.isVisible() && (await span.locator('[aria-checked="true"]').innerText()).trim() === '4 weeks', `${w}: the span is there, 4 weeks unless chosen`);
     // (Greg, 3 Dec: one design at every width) first over the days, under the calendars, at their left edge
@@ -66,7 +71,8 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
     ok(sb.y >= kb.y + kb.height - 1 && sb.y + sb.height <= ab.y + 1 && Math.abs(sb.x - ab.x) < 2, `${w}: first over the days, under the calendars`);
     const t4 = await page.locator('.cal-title').textContent(), n4 = await page.locator('.cal-agenda > .cal-col').last().getAttribute('data-day');
     const asked = []; page.on('request', (r) => { if (r.url().includes('/api/v2/calendar?')) asked.push(new URL(r.url()).search); });
-    await span.locator('[data-span="3m"]').click(); await page.waitForTimeout(800);
+    await span.locator('[data-span="3m"]').click();
+    await until(async () => (await page.locator('.cal-title').textContent()).trim() !== t4.trim()); await drawn(page);
     ok(asked.length === new Set(asked).size, `${w}: 3 months asks no month twice (${asked.length} asked: ${asked.join(' ')})`);
     const t3 = (await page.locator('.cal-title').textContent()).trim();
     const end3 = plusDays(plusMonths(today, 3), -1);
@@ -76,19 +82,20 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
     ok(saved.calendar_list === '3m', `${w}: the choice is saved with your login (${JSON.stringify(saved)})`);
     ok((await page.locator('.cal-agenda > .cal-col').last().getAttribute('data-day')) >= n4 && !(await page.locator('.cal-body .loading').count()), `${w}: it lists past the 4 weeks, drawn from what is kept`);
     await page.screenshot({ path: `${OUT}/desk/calendar-list-${w}-3m.png` });
-    await page.locator('.cal-step[aria-label="Next 3 months"]').click(); await page.waitForTimeout(600);
-    ok((await page.evaluate(() => location.hash)) === `#/calendar/list/${plusMonths(today, 3)}`, `${w}: › steps 3 months (${await page.evaluate(() => location.hash)})`);
-    await page.locator('.cal-step[aria-label="Previous 3 months"]').click(); await page.waitForTimeout(400);
-    await span.locator('[data-span="2w"]').click(); await page.waitForTimeout(600);
+    await page.locator('.cal-step[aria-label="Next 3 months"]').click();
+    ok(await hashIs(page, `#/calendar/list/${plusMonths(today, 3)}`), `${w}: › steps 3 months (${await page.evaluate(() => location.hash)})`);
+    await page.locator('.cal-step[aria-label="Previous 3 months"]').click(); await hashIs(page, `#/calendar/list/${today}`); await drawn(page);
+    await span.locator('[data-span="2w"]').click();
+    await page.locator('.cal-step[aria-label="Next 2 weeks"]').waitFor({ timeout: 8000 }).catch(() => {}); await drawn(page);
     const t2 = (await page.locator('.cal-title').textContent()).trim();
     ok(t2.includes(words(plusDays(today, 13), { day: 'numeric' })) && await page.locator('.cal-step[aria-label="Next 2 weeks"]').count() === 1, `${w}: 2 weeks (${t2})`);
-    await page.locator('.cal-step[aria-label="Next 2 weeks"]').click(); await page.waitForTimeout(500);
-    ok((await page.evaluate(() => location.hash)) === `#/calendar/list/${plusDays(today, 14)}`, `${w}: › steps 2 weeks`);
+    await page.locator('.cal-step[aria-label="Next 2 weeks"]').click();
+    ok(await hashIs(page, `#/calendar/list/${plusDays(today, 14)}`), `${w}: › steps 2 weeks`);
     // A reload: the choice comes back from the login.
-    await page.reload(); await page.waitForTimeout(1500);
+    await page.reload(); await drawn(page);
     ok((await page.locator('.cal-span [aria-checked="true"]').innerText()).trim() === '2 weeks' && await page.locator('.cal-step[aria-label="Next 2 weeks"]').count() === 1, `${w}: the choice survives a reload`);
-    await page.locator('.cal-views button', { hasText: 'Month' }).click(); await page.waitForTimeout(400);
-    ok(await page.locator('.cal-span').isHidden(), `${w}: no span in Month`);
+    await page.locator('.cal-views button', { hasText: 'Month' }).click();
+    ok(await until(() => page.locator('.cal-span').isHidden()), `${w}: no span in Month`);
   }
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${w}: nothing sideways`);
   ok(!errs.length, `${w}: no page errors (${errs.join('; ')})`);
@@ -101,7 +108,7 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
   const saved = {}; await withPrefs(ctx, saved);
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${BASE}/#/calendar/list/${today}`); await page.waitForTimeout(1300);
+  await page.goto(`${BASE}/#/calendar/list/${today}`); await drawn(page, true);
   const c = await cards(page);
   ok(c.length >= 3 && new Set(c.map((k) => k.x)).size === 1, `phone: one column (${c.length} days)`);
   const fit = await page.evaluate(() => { const s = document.querySelector('.cal-span'), v = document.querySelector('.cal-views');
@@ -109,8 +116,8 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
     const k = document.querySelector('.cal-keyrow').getBoundingClientRect(), a = document.querySelector('.cal-agenda').getBoundingClientRect();
     return { inside: r.left >= 0 && r.right <= innerWidth, below: r.top >= t.bottom - 1 && r.top >= k.bottom - 1 && r.bottom <= a.top + 1, buttons: [...s.children].every((b) => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().height >= 30) }; });
   ok(fit.inside && fit.below && fit.buttons, `phone: the span fits, over the days, no word cut (${JSON.stringify(fit)})`);
-  await page.locator('.cal-span [data-span="3m"]').tap(); await page.waitForTimeout(700);
-  ok(/–/.test(await page.locator('.cal-title').textContent()) && saved.calendar_list === '3m', `phone: 3 months chosen (${await page.locator('.cal-title').textContent()})`);
+  await page.locator('.cal-span [data-span="3m"]').tap();
+  ok(await until(async () => /–/.test(await page.locator('.cal-title').textContent()) && saved.calendar_list === '3m'), `phone: 3 months chosen (${await page.locator('.cal-title').textContent()})`);
   ok(await page.$eval('.cal-title-text', (t) => t.scrollWidth <= t.clientWidth + 1), `phone: the 3 months' range is not cut short`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'phone: nothing sideways');
   await page.screenshot({ path: `${OUT}/calendar-list-phone.png` });

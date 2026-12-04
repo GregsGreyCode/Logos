@@ -7,6 +7,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -161,8 +162,8 @@ for (const phone of [false, true]) {
   const last = await page.evaluate(() => { const rs = [...document.querySelectorAll('.qc-one .st-row')]; return rs.at(-1).classList.contains('qc-delete'); });
   ok(last && /st-danger/.test(await page.locator('.qc-delete button').getAttribute('class')), `${n}: Delete command is red, and last`);
   await tap(page.locator('.qc-delete button'));
-  await tap(page.getByRole('dialog').getByRole('button', { name: 'Delete' })); await page.waitForTimeout(800);
-  ok(calls.at(-1)[1] === `/commands/${made_id}/delete` && page.url().endsWith('#/settings/quick'), `${n}: Delete removes it and goes back to the list`);
+  await tap(page.getByRole('dialog').getByRole('button', { name: 'Delete' }));
+  ok(await until(() => calls.at(-1)[1] === `/commands/${made_id}/delete` && page.url().endsWith('#/settings/quick')), `${n}: Delete removes it and goes back to the list`);
   ok(await page.locator(`.qc-command[data-id="${made_id}"]`).count() === 0, `${n}: it is gone from the list`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();

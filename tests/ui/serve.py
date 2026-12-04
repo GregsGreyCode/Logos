@@ -27,7 +27,7 @@ def _fresh():
     d, t = today.isoformat(), tom.isoformat()
     FAKE['/api/v2/home']['today'] = _home_today()
     for _job in (EXTRA.get('/api/v2/agents/greg/status') or {}).get('jobs', []):
-        if _job.get('name') == 'daily-question': _job['next_run'] = f'{tom.isoformat()}T10:00:00+00:00'
+        if _job.get('name') == 'daily-question': _job['next_run'] = datetime.datetime.combine(tom, datetime.time(10)).astimezone().isoformat()
 AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household'}
 FAKE = {
   '/api/v2/me': {'username': 'greg', 'display_name': 'Greg', 'role': 'admin', 'admins': ['Greg'], 'matrix_id': '@greg:test', 'look': 'default', 'prefs': {'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'agents', 'chat', 'notifications', 'routines']}, 'agent_colours': {'greg': '#6d74ff', 'household': '#5fd49a', 'bere': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
@@ -498,16 +498,34 @@ BACK_PLANS = {
                   'steps': ['Restart the dashboard (a few seconds)'], 'running': ['household']},
 }
 UPDATES_STATE = ['current']
+
+
+def _updates_now(d):
+    """The Updates answers as if made now, not when this server started (4 Dec: after a two-hour run "finished 2 minutes
+    ago" read "2 hours ago" and updates_screen failed): every time in them moved on by the server's age."""
+    age = datetime.datetime.now(datetime.timezone.utc) - _now
+    lo, hi = _now.timestamp() - 30 * 86400, _now.timestamp() + 86400
+    def move(v):
+        if isinstance(v, dict): return {k: move(x) for k, x in v.items()}
+        if isinstance(v, list): return [move(x) for x in v]
+        if isinstance(v, str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', v):
+            t = datetime.datetime.strptime(v, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc) + age
+            return t.strftime('%Y-%m-%dT%H:%M:%SZ')
+        if isinstance(v, int) and not isinstance(v, bool):
+            if lo <= v <= hi: return v + int(age.total_seconds())
+            if lo * 1000 <= v <= hi * 1000: return v + int(age.total_seconds() * 1000)
+        return v
+    return move(d)
 UPDATES_POSTS = []         # what the screen asked for: {} for Update now, {"to": ...} for Go back
 EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.path.join(HERE, 'extra.json')) else {}
 EXTRA.pop('/api/v2/updates', None)      # UPDATES above
-# The daily question's next run is always tomorrow at 10:00, whatever day the checks run (a fixed date
-# turned into "next Monday" once it had passed, and the routines check failed).
+# The daily question's next run is always tomorrow at 10:00 on this machine's clock (as the browser shows it), whatever day
+# and zone the checks run in (a fixed date turned into "next Monday" once it had passed; 10:00 UTC read 20:00 at UTC+10).
 for _job in (EXTRA.get('/api/v2/agents/greg/status') or {}).get('jobs', []):
     if _job.get('name') == 'daily-question':
         import datetime as _dt
-        _t = _dt.datetime.now(_dt.timezone.utc).date() + _dt.timedelta(days=1)
-        _job['next_run'] = f'{_t.isoformat()}T10:00:00+00:00'
+        _t = _dt.date.today() + _dt.timedelta(days=1)
+        _job['next_run'] = _dt.datetime.combine(_t, _dt.time(10)).astimezone().isoformat()
 # The Lists screen (28 Nov): your personal lists and the shared ones, made up. It keeps changes until
 # GET /api/v2/lists?reset=1 (each check starts with that). A list called "Fails" refuses every change.
 def _lists_start():
@@ -643,7 +661,7 @@ class H(http.server.BaseHTTPRequestHandler):
             out = BACK_PLANS.get(to) or {'refused': (_BACK.get(to) or {}).get('reason') or 'That is not an earlier version of what is running.'}
             return self.send(200, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/updates':
-            d = dict(UPDATES[UPDATES_STATE[0]])
+            d = _updates_now(UPDATES[UPDATES_STATE[0]])
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
             return self.send(200, json.dumps(d).encode(), 'application/json')
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')

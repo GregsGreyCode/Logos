@@ -8,6 +8,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const SHOTS = process.env.SHOTS || process.argv[2];
@@ -130,19 +131,18 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await page.screenshot({ path: `${process.argv[2]}/agent_settings_${label}.png`, fullPage: true });
 
   // Restart now: asks, starts the restart, shows its progress, then that it is back; then the banner goes.
-  await banner.locator('.apply-restart').click(); await page.waitForTimeout(300);
-  ok(await page.locator('.ask-panel').isVisible() && (await page.locator('.ask-panel').innerText()).includes('about a minute'), `${label}: Restart now asks first, saying how long`);
-  await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(300);
-  ok(reqs.some((r) => r.startsWith('POST /api/v2/agents/greg/settings/apply')), `${label}: then restarts the agent`);
-  ok((await banner.innerText()).includes('Recreating') && await banner.locator('.apply-bar').isVisible(), `${label}: the banner shows the progress (${await banner.innerText()})`);
+  await banner.locator('.apply-restart').click();
+  ok(await until(async () => await page.locator('.ask-panel').isVisible() && (await page.locator('.ask-panel').innerText()).includes('about a minute')), `${label}: Restart now asks first, saying how long`);
+  await page.locator('.ask-panel button[type=submit]').click();
+  ok(await until(() => reqs.some((r) => r.startsWith('POST /api/v2/agents/greg/settings/apply'))), `${label}: then restarts the agent`);
+  ok(await until(async () => (await banner.innerText()).includes('Recreating') && await banner.locator('.apply-bar').isVisible()), `${label}: the banner shows the progress (${await banner.innerText()})`);
   ok(await page.locator('.soul-row .soul-edit').isDisabled() && await page.locator('#chat-echo').isDisabled(), `${label}: nothing can be changed meanwhile`);
-  await page.waitForTimeout(2600);
-  ok((await banner.innerText()).includes('is back') && !(await banner.locator('.apply-restart').isVisible()), `${label}: and when it is back (${await banner.innerText()})`);
+  // back after its next look (4 Dec: a fixed 2.6 s was too short on a busy machine)
+  ok(await until(async () => (await banner.innerText()).includes('is back') && !(await banner.locator('.apply-restart').isVisible()), 15000), `${label}: and when it is back (${await banner.innerText()})`);
   ok(await banner.locator('details summary', { hasText: 'What it did' }).isVisible(), `${label}: with what it did`);
   ok(!(await page.locator('.soul-row .soul-edit').isDisabled()), `${label}: the page works again`);
   await page.screenshot({ path: `${process.argv[2]}/agent_settings_${label}_done.png` });
-  await page.waitForTimeout(6300);
-  ok(!(await banner.isVisible()), `${label}: then the banner goes`);
+  ok(await until(async () => !(await banner.isVisible()), 15000), `${label}: then the banner goes`);
   ok(errs.length === 0, `${label}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }

@@ -65,11 +65,19 @@ async function open(mob) {
   return { ctx, page, errs };
 }
 
-// Wait for a page's answers: no loading placeholders left, the network quiet, then a moment for the last drawing.
+// Wait for a page's answers: no loading placeholders left, the network quiet, then the last drawing done: the page
+// unchanged for half a second (4 Dec: a fixed 700 ms was too short on a busy machine, and a half-drawn page failed).
 async function settle(page) {
   await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-  await page.waitForFunction(() => !document.querySelector('.settings-body .loading, .agent-settings .loading, .page > .loading, .set-index .loading'), null, { timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(700);
+  await page.waitForFunction(() => !document.querySelector('.settings-body .loading, .agent-settings .loading, .page > .loading, .set-index .loading, .upd-spin'), null, { timeout: 15000 }).catch(() => {});
+  await page.evaluate(() => new Promise((done) => {
+    let last = performance.now();
+    const seen = new MutationObserver(() => { last = performance.now(); });
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    const end = performance.now() + 10000;
+    const look = () => { const t = performance.now(); if (t - last >= 500 || t >= end) { seen.disconnect(); done(); } else setTimeout(look, 100); };
+    setTimeout(look, 100);
+  }));
 }
 
 // The pages: the Settings list's own rows (not the screens that have their own place, People, Models, Advisor, nor
@@ -250,6 +258,8 @@ for (const [W, H] of [[1920, 1080], [2560, 1440]]) {
     const { ctx, page, errs } = await open(false);
     await page.setViewportSize({ width: W, height: H });
     await page.goto(`${BASE}/${href}`);
+    // every page here has its blocks (checked below): wait for them, a busy machine draws late (4 Dec)
+    await page.waitForSelector('.agent-settings .settings-cards .st-blocks, .settings-body .st-blocks', { state: 'attached', timeout: 15000 }).catch(() => {});
     await settle(page);
     const name = `${W} ${href.replace(/^#\//, '')}`;
     const a = await page.evaluate(wideAudit);

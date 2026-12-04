@@ -4,6 +4,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -16,10 +17,10 @@ async function open(state, [tag, viewport, mobile], look = null, theme = null) {
   const page = await browser.newPage({ viewport, isMobile: mobile, hasTouch: mobile });
   page.errs = []; page.on('pageerror', (e) => page.errs.push(e.message));
   await page.goto(`${BASE}/#/settings/updates`);
-  await page.waitForSelector('.upd-status strong'); await page.waitForTimeout(1200);
+  // drawn first as "Checking for updates…", then with the server's answer (a fixed pause missed it on a busy machine)
+  await until(async () => !/^Checking/.test(await page.locator('.upd-status strong').innerText()), 15000);
   if (look) {
     await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = t; }, [look, theme]);
-    await page.waitForTimeout(250);
   }
   return page;
 }
@@ -45,8 +46,8 @@ for (const size of SIZES) {
   await shot(page, 'current', tag);
   // the log: closed, then a styled box that scrolls on its own and can be copied
   ok(await page.locator('.upd-log').isHidden(), `${tag}: the log starts closed`);
-  await page.locator('.upd-log-toggle').click(); await page.waitForTimeout(200);
-  ok(await page.locator('.upd-log').isVisible() && await page.locator('.upd-log-toggle').getAttribute('aria-expanded') === 'true', `${tag}: "Show the log" opens it`);
+  await page.locator('.upd-log-toggle').click();
+  ok(await until(async () => await page.locator('.upd-log').isVisible() && await page.locator('.upd-log-toggle').getAttribute('aria-expanded') === 'true'), `${tag}: "Show the log" opens it`);
   await page.close();
 
   // Changes waiting
@@ -64,7 +65,7 @@ for (const size of SIZES) {
   ok(await noScrollX(page), `${tag}: no sideways scroll`);
   await shot(page, 'waiting', tag);
   // the log box scrolls inside itself
-  await page.locator('.upd-log-toggle').click(); await page.waitForTimeout(200);
+  await page.locator('.upd-log-toggle').click(); await page.locator('.upd-log-text').waitFor();
   const log = await page.locator('.upd-log-text').evaluate((el) => { el.scrollTop = 200; return { sh: el.scrollHeight, ch: el.clientHeight, top: el.scrollTop, ws: getComputedStyle(el).whiteSpace, ff: getComputedStyle(el).fontFamily, sw: el.scrollWidth, cw: el.clientWidth }; });
   ok(log.sh > log.ch && log.ch <= 330 && log.top > 0, `${tag}: the log box scrolls on its own (${log.ch} of ${log.sh} px)`);
   ok(log.ws === 'pre-wrap' && log.sw <= log.cw + 1, `${tag}: long lines wrap`);
@@ -72,8 +73,8 @@ for (const size of SIZES) {
   ok(await page.locator('.upd-copy').isVisible(), `${tag}: a Copy button`);
   await shot(page, 'log', tag);
   // Update now: the screen goes to the steps
-  await page.locator('.upd-status .btn').click(); await page.waitForTimeout(1500);
-  ok(/^Updating…/.test(await status(page)), `${tag}: Update now starts it (${await status(page)})`);
+  await page.locator('.upd-status .btn').click();
+  ok(await until(async () => /^Updating…/.test(await status(page))), `${tag}: Update now starts it (${await status(page)})`);
   await page.close();
 
   // Updating: the steps as a checklist, the current one marked, the page still while it polls
@@ -115,7 +116,7 @@ for (const size of SIZES) {
 for (const look of ['glass', 'hud', 'warm', 'paper', 'pop']) {
   for (const theme of look === 'hud' ? ['dark'] : ['light', 'dark']) {
     const page = await open('waiting', SIZES[0], look, theme);
-    await page.locator('.upd-log-toggle').click(); await page.waitForTimeout(150);
+    await page.locator('.upd-log-toggle').click(); await page.locator('.upd-log-text').waitFor();
     const b = await page.locator('.upd-status .btn').boundingBox();
     const row = await page.locator('.upd-status').boundingBox();
     ok(await noScrollX(page) && b.x + b.width <= row.x + row.width + 4, `${look} ${theme}: fits a phone, the button inside its row`);

@@ -251,18 +251,24 @@ const lengthOf = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h${s % 3600 >= 60 
   : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`);
 function timers(d, expand, compact) {
   const root = h('div', { class: `w-timers${compact ? ' compact' : ''}` });
-  let data = d, skew = typeof d.now === 'number' ? d.now - Date.now() / 1000 : 0, custom = false, busy = false;
+  let data = d, skew = typeof d.now === 'number' ? d.now - Date.now() / 1000 : 0, custom = false;
   const leftOf = (t) => (t.state === 'running' ? t.end - (Date.now() / 1000 + skew) : t.left);
-  const send = async (path, body) => {
-    if (busy) return;
-    busy = true;
-    try {
-      const r = await api(path, { method: 'POST', body: body || {} });
-      const got = await r.json().catch(() => null);
-      if (got && Array.isArray(got.timers)) take(got);
-      forget(`/api/v2/widgets/timers`);
-    } catch (e) { /* the next look puts it right */ }
-    busy = false;
+  // Taps go to the server one after another, none dropped (4 Dec: a second tap while the first was on its way was lost).
+  // `changed` counts the changes made here: a look that set off before one of them answers with the old list, and is
+  // not drawn (it put a cancelled timer back for a few seconds).
+  let queue = Promise.resolve(), changed = 0;
+  const send = (path, body) => {
+    changed += 1;
+    queue = queue.then(async () => {
+      try {
+        const r = await api(path, { method: 'POST', body: body || {} });
+        const got = await r.json().catch(() => null);
+        if (got && Array.isArray(got.timers)) take(got);
+        forget(`/api/v2/widgets/timers`);
+      } catch (e) { /* the next look puts it right */ }
+      changed += 1;
+    });
+    return queue;
   };
   const take = (got) => { data = got; if (typeof got.now === 'number') skew = got.now - Date.now() / 1000; draw(); };
   const row = (t) => {
@@ -297,8 +303,10 @@ function timers(d, expand, compact) {
       const words = len.value.trim();
       if (!words) { len.focus(); return; }
       const body = /^\d+(\.\d+)?$/.test(words) ? { seconds: Math.round(parseFloat(words) * 60) } : { duration: words };
+      changed += 1;
       const r = await api(TIMERS_URL, { method: 'POST', body: { ...body, label: lab.value.trim() } }).catch(() => null);
       const got = r ? await r.json().catch(() => null) : null;
+      changed += 1;
       if (!r || !r.ok) { msg.textContent = (got && got.message) || 'That length was not understood: try "7 min".'; return; }
       custom = false; take(got);
     } }, len, lab, h('button', { type: 'submit', class: 'btn small' }, 'Start'), msg);
@@ -322,7 +330,8 @@ function timers(d, expand, compact) {
   let last = Date.now();
   const look = async () => {
     last = Date.now();
-    try { const got = await getJSON(TIMERS_URL); if (got && Array.isArray(got.timers) && !root.querySelector('.w-timer-custom')) take(got); } catch (e) { /* next time */ }
+    const was = changed;
+    try { const got = await getJSON(TIMERS_URL); if (got && Array.isArray(got.timers) && was === changed && !root.querySelector('.w-timer-custom')) take(got); } catch (e) { /* next time */ }
   };
   const every = setInterval(() => {
     if (!root.isConnected) { clearInterval(every); return; }
