@@ -14,6 +14,7 @@ import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
 import { quickCommandsPage, quickCommandsSummary, quickTitle } from './quick-commands.js';
+import { switchesPage, switchesSummary } from './switches.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
@@ -44,6 +45,7 @@ const SECTIONS = [
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'This device' },
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
   { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: 'households' },   // F50: who is in which household
+  { id: 'switches', name: 'Switches and plugs', icon: 'plug', group: 'Logos', admin: 'house_switches' },   // which ones Logos may switch (4 Dec)
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
   { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
   { id: 'account', name: 'Your account', icon: 'user', group: null },
@@ -1293,6 +1295,7 @@ function statusOf(id, state) {
   if (id === 'voice') return getJSON('/api/v2/voiceprint').then((d) => v(!d.enrolled ? 'Not set up' : (d.summary || {}).state === 'active' ? 'Recognising' : 'Learning'));
   if (id === 'words') return householdWordsSummary().then((t) => v(t));
   if (id === 'quick') return quickCommandsSummary().then((t) => v(t));
+  if (id === 'switches') return switchesSummary().then((t) => v(t));
   if (id === 'calendar') return energySummary().then((t) => v(t ? `Energy budget ${t}` : ''));
   if (id === 'households') return householdsSummary().then((t) => v(t));
   if (id === 'updates') return getJSON('/api/v2/updates?check=1').then((d) => {
@@ -1534,6 +1537,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
   else if (id === 'quick') done = quickCommandsPage(body, sub || '', wide);
+  else if (id === 'switches') done = switchesPage(body);
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);

@@ -54,10 +54,10 @@ except ImportError:                 # this server runs on the standard library: 
 _PERM_AGENTS = {
   'greg': {'display_name': "Greg's agent", 'owners': ['greg'], 'noticeboard': True, 'speaker_name': 'Finn', 'speaker_voice': 'en_GB-alan-medium',
            'calendar': {'enabled': True, 'person': 'greg'}, 'mail': {'enabled': True, 'person': 'greg', 'calendar': True},
-           'house': {'enabled': True, 'domains': ['light', 'scene', 'todo']}, 'web': {'enabled': True},
+           'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch']}, 'web': {'enabled': True},
            'advisor': {'enabled': True, 'person': 'greg'}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
   'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['greg', 'bere'], 'noticeboard': True, 'speaker_name': 'Home',
-                'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo']},
+                'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch']},
                 'homelab_alerts': {'enabled': True}, 'homelab': {'enabled': True, 'changes': True}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
   'bere': {'display_name': "Béré's agent", 'owners': ['bere'], 'noticeboard': True, 'web': {'enabled': True},
            'house': {'enabled': True, 'domains': ['light', 'scene']}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
@@ -228,6 +228,25 @@ FAKE['/api/v2/speaker'] = {'on': True, 'problem': '', 'voices': [{'id': i, 'name
   'more': [{'code': 'de', 'name': 'German'}, {'code': 'es', 'name': 'Spanish'}, {'code': 'it', 'name': 'Italian'}]}
 for _a in FAKE['/api/v2/speaker']['agents']: _a.update(languages=['en', 'fr'], last_used=None)
 FAKE['/api/v2/speaker']['agents'][0]['last_used'] = int(datetime.datetime.now().timestamp()) - 600
+# Settings › Switches and plugs (4 Dec): what gateway/house_switches_api.py gives the admin. Made-up names.
+_SWITCHES = [{'id': 'switch.example_plug', 'name': 'Example plug', 'room': 'Living room', 'state': 'off'},
+             {'id': 'switch.example_lamp_plug', 'name': 'Lamp plug', 'room': 'Living room', 'state': 'on'},
+             {'id': 'switch.example_fan_plug', 'name': 'Desk fan plug', 'room': 'Office', 'state': 'off'},
+             {'id': 'switch.example_spare', 'name': 'Spare socket', 'room': '', 'state': 'unavailable'}]
+_SWITCHES_TICKED = set()
+def switches_state():
+    known = {x['id'] for x in _SWITCHES}
+    return {'switches': [{**x, 'on': x['state'] == 'on', 'ticked': x['id'] in _SWITCHES_TICKED} for x in _SWITCHES],
+            'gone': sorted(_SWITCHES_TICKED - known), 'ticked': len(_SWITCHES_TICKED), 'max': 100, 'ready': True}
+def switches_put(body):
+    ids = body.get('switches')
+    if body.get('reset'):
+        _SWITCHES_TICKED.clear(); _SWITCHES_TICKED.update(body.get('ticked') or []); return 200, switches_state()
+    known = {x['id'] for x in _SWITCHES} | _SWITCHES_TICKED
+    if not isinstance(ids, list) or any(i not in known for i in ids):
+        return 400, {'error': 'bad_choice', 'message': 'Only switches and plugs from the list can be chosen.'}
+    _SWITCHES_TICKED.clear(); _SWITCHES_TICKED.update(ids)
+    return 200, {**switches_state(), 'applied': 'applied'}
 # Settings › Speaker › The speaker's button (3 Dec): the household's choices, as gateway/speaker_button.py gives them.
 FAKE['/api/v2/speaker/button'] = {'household': 'household', 'press': 'Stops what is playing', 'hold': 'household', 'double': 'nothing',
   'can_change': True, 'options': {
@@ -672,6 +691,7 @@ class H(http.server.BaseHTTPRequestHandler):
         # ...or only the calendar, as slow as the real one was on 28 Nov (1.6 s a range): a file named slow-calendar.
         if p == '/api/v2/calendar' and any(os.path.exists(os.path.join(d, 'slow-calendar')) for d in (HERE, os.environ.get('OUT', HERE))): import time as _t; _t.sleep(1.6)
         if p == '/api/v2/speaker/sample': return self.send(200, SAMPLE, 'audio/wav')
+        if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
         if p in ('/login', '/setup'): return self.send(200, open(os.path.join(REPO, f'gateway/html{p}.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
@@ -753,6 +773,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_PUT(self):
         if self.path == '/api/v2/permissions':
             code, out = perm_put(json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
+            return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.path == '/api/v2/house/switches':
+            code, out = switches_put(json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
             return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path == '/api/v2/speaker/button':
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')

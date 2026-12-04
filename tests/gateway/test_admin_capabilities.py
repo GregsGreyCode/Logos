@@ -606,6 +606,7 @@ def test_every_household_route_is_tested_with_its_household(app):
             h = getattr(h, "__wrapped__", None)
         how[key] = getattr(h, "admin_household", None)
     assert how == {"PUT /api/v2/permissions": "handler", "PUT /api/v2/speaker/button": "route",
+                   "GET /api/v2/house/switches": "route", "PUT /api/v2/house/switches": "route",
                    "POST /api/v2/voice-learn/wake/reset": "route", "POST /api/v2/permissions/restart": "handler",
                    "POST /api/v2/permissions/discard": "handler", "GET /api/v2/people": "handler",
                    "GET /api/v2/people/{username}": "route"}
