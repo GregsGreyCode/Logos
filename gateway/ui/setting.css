@@ -344,3 +344,11 @@
   .wsw-grid-wrap { display: block; }
   .wsw-phone { display: none; }
 }
+
+/* Settings › Health (4 Dec, health.js): a mark per check, its colour and its word for screen readers. */
+.health-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-weight: 700; font-size: 15px; line-height: 1; border: 1.5px solid currentColor; }
+.health-ok { color: var(--ok); }
+.health-warn { color: var(--warn-ink); background: var(--warn-bg); }
+.health-fail { color: var(--bad); }
+.health-skip { color: var(--muted, inherit); opacity: .6; }
+.health-row-fail .st-title { color: var(--bad); }

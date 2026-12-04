@@ -20,6 +20,39 @@ under a WARN or FAIL. The exit status is 1 only when something FAILs; warnings e
 
 Code: `logos_cli/doctor.py` (the host checks and the report), `logos_cli/doctor_checks.py` (the rest).
 
+## In the app: Settings › Health
+
+Whoever manages Logos (the `health` capability, [roles.md](roles.md)) sees the same checks in Settings › Health,
+in plain words, a row per area, each ok, needs a look, failing or not used here:
+
+| Row | From the doctor's lines | Says, for example |
+| --- | --- | --- |
+| Backups | Backup export | "Last one 3 h ago" |
+| Model server | Model guard | "Answering", "The AI computer is off" |
+| Disk | Disk / , LOGOS_HOME, docker | "62% used" (the fullest), "91% used: getting full" |
+| Agents | Sandbox *, openshell-prover | "3 running, each within its limits", "household: not running or not within its limits" |
+| Daily fresh start | Fresh start * | "Each chat starts fresh every morning" |
+| Keys and passwords | Secrets *, Host secret files, Network approvals | "Kept where they should be", "Something to tidy for household" |
+| Last update | Last deploy | "Finished", "Failed" |
+| File search | Embedder | "Answering" |
+| Speaker services | Speaker voices, Speech to text, Wake words | "Answering", "Not used on this machine" |
+| The server | Python, Docker, OpenShell CLI, LOGOS_HOME, Auth DB | "Docker, OpenShell and Logos's files are fine" |
+
+- **The same checks.** The dashboard runs `python -m logos_cli.main doctor --json` as a child process (the
+  Logos user, as by hand; 4 minutes at most). Nothing needs root, so every check runs from the dashboard; a check
+  that cannot run there says so in its row, as on the server.
+- **No secrets, addresses or content.** The page never shows the doctor's text: each row's words are made in
+  `gateway/health.py` from the statuses and the numbers in them (hours, a percentage, agent names that are plain
+  short names). A row that needs a look says "For the details, run logos doctor on the server."
+- **When.** Every 6 hours (the first 5 minutes after the dashboard starts; `LOGOS_HEALTH_SCHEDULE=0` turns the
+  schedule off) and on **Check now**: at most once a minute, never two at once (409 while one runs, 429 within the
+  minute). The last result is kept in `~/.logos/health.json` (the rows and when, owner-only).
+- **An alert when a row turns red**, off to begin with: "Tell me when something fails" on the page (the
+  Notifications kind "Logos health", Quiet until switched to Alert). Once per row, when it was not failing the
+  time before; the alert says which row ("Backups: failing"), nothing more.
+
+`GET /api/v2/health` (the rows), `POST /api/v2/health/run` (Check now), both for the `health` capability only.
+
 ## What it checks
 
 | Section | Check | FAIL when | WARN when |

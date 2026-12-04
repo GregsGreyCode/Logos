@@ -449,6 +449,18 @@ FAKE['/api/v2/agents/household/settings'] = {**FAKE['/api/v2/agents/greg/setting
            'voice_echo': {'value': False, 'default': False, 'locked': None},
            'speaker_think': {'value': 'asked', 'default': 'asked', 'locked': None}}}
 # How fast the house speaker answered, the last 7 days (gateway/voice_timing.py summary), for Settings › Metrics.
+# Settings › Health (4 Dec): logos doctor's checks as gateway/health.py words them, from made-up doctor lines.
+from gateway import health as _health
+_HEALTH_ROWS = _health.rows_of([
+    {'status': 'PASS', 'label': 'Backup export', 'detail': 'last success x (3 h ago)'},
+    {'status': 'PASS', 'label': 'Model guard', 'detail': ''},
+    {'status': 'WARN', 'label': 'Disk /', 'detail': '9.0 GB free of 100 GB (9%)'},
+    {'status': 'PASS', 'label': 'Sandbox alex', 'detail': ''}, {'status': 'FAIL', 'label': 'Sandbox household', 'detail': ''},
+    {'status': 'PASS', 'label': 'Secrets alex', 'detail': ''}, {'status': 'PASS', 'label': 'Last deploy', 'detail': ''},
+    {'status': 'SKIP', 'label': 'Speaker voices (logos-tts)', 'detail': ''}, {'status': 'PASS', 'label': 'Python', 'detail': ''}])
+HEALTH = {'ran_at': _NOW - 3600, 'by': 'schedule', 'rows': _HEALTH_ROWS, 'counts': _health.counts(_HEALTH_ROWS),
+          'running': False, 'wait_s': 0, 'every_h': 6}
+HEALTH_RUNS = []
 FAKE['/api/v2/voice/timings'] = {'days': 7, 'turns': 46, 'paths': {
     'model': {'turns': 30, 'fillers': 9, 'answer_s': {'p50': 5.1, 'p90': 10.4, 'n': 30}, 'first_s': {'p50': 1.8, 'p90': 2.4, 'n': 30},
               'wake_s': {'p50': 4.2, 'p90': 6.0, 'n': 24}},
@@ -749,6 +761,10 @@ class H(http.server.BaseHTTPRequestHandler):
             d = _updates_now(UPDATES[UPDATES_STATE[0]])
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
             return self.send(200, json.dumps(d).encode(), 'application/json')
+        if p == '/api/v2/health':
+            if 'reset=1' in self.path: HEALTH.update(running=False, wait_s=0, ran_at=_NOW - 3600, by='schedule'); HEALTH_RUNS.clear()
+            elif HEALTH['running']: HEALTH.update(running=False, wait_s=55, ran_at=_NOW, by='app')   # the run ends at the next ask
+            return self.send(200, json.dumps({**HEALTH, 'runs': len(HEALTH_RUNS)}).encode(), 'application/json')
         if p in EXTRA: return self.send(200, json.dumps(EXTRA[p]).encode(), 'application/json')
         if p == '/api/v2/permissions/restart':
             name = (re.search(r'[?&]agent=([\w-]+)', self.path) or [None, ''])[1]
@@ -795,6 +811,10 @@ class H(http.server.BaseHTTPRequestHandler):
             if body.get('to') and body['to'] not in BACK_PLANS:
                 return self.send(409, json.dumps({'error': "Can't go back past a bigger change: a database change"}).encode(), 'application/json')
             UPDATES_STATE[0] = 'running'; return self.send(200, b'{"started": true}', 'application/json')
+        if p == '/api/v2/health/run':
+            if HEALTH['running'] or HEALTH['wait_s']: return self.send(429, json.dumps({'error': 'too_soon', 'message': 'Checked a moment ago.'}).encode(), 'application/json')
+            HEALTH_RUNS.append(1); HEALTH['running'] = True
+            return self.send(202, b'{"started": true, "running": true}', 'application/json')
         if p in PEOPLE_POST: code, out = PEOPLE_POST[p]; return self.send(code, json.dumps(out).encode(), 'application/json')
         if p in ('/api/v2/permissions/restart', '/api/v2/permissions/discard'):
             code, out = (perm_restart if p.endswith('/restart') else perm_discard)(body)

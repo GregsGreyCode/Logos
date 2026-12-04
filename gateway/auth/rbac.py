@@ -129,6 +129,9 @@ _CAPS = (
     # admin never answers a homelab request.
     Capability("homelab_approve", LOGOS, "Answer the household agents' homelab requests (as one of their approvers) "
                "and see the week's answers."),
+    Capability("health", LOGOS, "See Logos's health checks (backups, model server, disk, agents) in Settings › Health "
+               "and run them again.",
+               ("GET /api/v2/health", "POST /api/v2/health/run")),
     Capability("permissions_edit", HOUSEHOLD, "Change what each agent of the household may do in Settings › Permissions.",
                ("PUT /api/v2/permissions", "POST /api/v2/permissions/restart", "POST /api/v2/permissions/discard")),
     Capability("speaker_button", HOUSEHOLD, "Change what the house speaker's button does (the speaker's own household).",

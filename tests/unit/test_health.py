@@ -1,0 +1,171 @@
+"""Settings › Health (gateway/health.py): logos doctor's checks as plain-word rows, with nothing of the doctor's own text."""
+import asyncio
+import json
+
+import pytest
+
+from gateway import health
+
+DOCTOR = [
+    {"section": "Host", "status": "PASS", "label": "Python", "detail": "3.12.3", "fix": ""},
+    {"section": "Host", "status": "PASS", "label": "Docker", "detail": "daemon reachable (server 27.1)", "fix": ""},
+    {"section": "Host", "status": "PASS", "label": "LOGOS_HOME", "detail": "/home/someone/.logos is writable", "fix": ""},
+    {"section": "OpenShell (F17)", "status": "PASS", "label": "openshell-prover", "detail": "/usr/local/bin/openshell-prover", "fix": ""},
+    {"section": "OpenShell (F17)", "status": "PASS", "label": "Sandbox alex", "detail": "Ready; live policy proven", "fix": ""},
+    {"section": "OpenShell (F17)", "status": "FAIL", "label": "Sandbox household", "detail": "sandbox is Provisioning",
+     "fix": "scripts/logos-agent up household --no-model-load"},
+    {"section": "Secrets (S7.3)", "status": "WARN", "label": "Secrets alex",
+     "detail": "still real (switched off): MATRIX_ACCESS_TOKEN=syt_secretvalue", "fix": "rotate"},
+    {"section": "Secrets (S7.3)", "status": "PASS", "label": "Host secret files", "detail": "3 file(s), all owner-only", "fix": ""},
+    {"section": "Fresh start (F16)", "status": "PASS", "label": "Fresh start alex", "detail": "ok", "fix": ""},
+    {"section": "Services", "status": "PASS", "label": "Model guard", "detail": "up; model server answering at 192.0.2.7:8080", "fix": ""},
+    {"section": "Services", "status": "PASS", "label": "Embedder (logos-embed)", "detail": "up", "fix": ""},
+    {"section": "Services", "status": "SKIP", "label": "Speaker voices (logos-tts)", "detail": "voice is off on this machine", "fix": ""},
+    {"section": "Deploy and backups", "status": "PASS", "label": "Last deploy", "detail": "done 2026-12-04 at abc12345", "fix": ""},
+    {"section": "Deploy and backups", "status": "PASS", "label": "Disk /", "detail": "38.0 GB free of 100 GB (38%)", "fix": ""},
+    {"section": "Deploy and backups", "status": "WARN", "label": "Disk docker", "detail": "9.0 GB free of 100 GB (9%)", "fix": ""},
+    {"section": "Deploy and backups", "status": "PASS", "label": "Backup export",
+     "detail": "last success 2026-12-04 09:00 (3 h ago) in /mnt/nas.example.org/backup", "fix": ""},
+]
+
+
+def by_id(rows):
+    return {r["id"]: r for r in rows}
+
+
+def test_plain_rows_from_the_doctor():
+    rows = by_id(health.rows_of(DOCTOR))
+    assert rows["backups"] == {"id": "backups", "title": "Backups", "status": "ok", "text": "Last one 3 h ago"}
+    assert rows["model"]["text"] == "Answering" and rows["model"]["status"] == "ok"
+    assert rows["disk"]["status"] == "warn" and rows["disk"]["text"] == "91% used: getting full"
+    assert rows["agents"]["status"] == "fail" and rows["agents"]["text"] == "household: not running or not within its limits"
+    assert rows["secrets"]["status"] == "warn" and rows["secrets"]["text"] == "Something to tidy for alex"
+    assert rows["speaker"]["status"] == "skip" and rows["speaker"]["text"] == "Not used on this machine"
+    assert rows["deploy"]["text"] == "Finished" and rows["host"]["status"] == "ok"
+    assert rows["agents"]["hint"] == health.HINT and "hint" not in rows["backups"]
+    # The page's order
+    assert [r["id"] for r in health.rows_of(DOCTOR)][:4] == ["backups", "model", "disk", "agents"]
+
+
+def test_nothing_of_the_doctors_own_text_reaches_the_page():
+    text = json.dumps(health.rows_of(DOCTOR))
+    for secret in ("192.0.2.7", "8080", "nas.example.org", "/mnt", "/home", "syt_", "MATRIX", "abc12345", "logos-agent up",
+                   "Provisioning", "/usr/local"):
+        assert secret not in text, secret
+
+
+def test_an_unknown_line_and_a_name_that_is_not_a_plain_name():
+    rows = by_id(health.rows_of([{"status": "FAIL", "label": "Something new at 10.0.0.1", "detail": "x"},
+                                 {"status": "FAIL", "label": "Sandbox ../etc/passwd", "detail": ""}]))
+    assert rows["other"] == {"id": "other", "title": "Other checks", "status": "fail", "text": "Something to fix",
+                             "hint": health.HINT}
+    assert "passwd" not in json.dumps(rows) and "10.0.0.1" not in json.dumps(rows)
+
+
+def test_backups_that_never_ran_or_are_late():
+    late = health.rows_of([{"status": "WARN", "label": "Backup export", "detail": "last success x (30 h ago)"}])[0]
+    assert late["text"] == "Last one 30 h ago: later than it should be" and late["status"] == "warn"
+    never = health.rows_of([{"status": "WARN", "label": "Backup export", "detail": "never succeeded here (no x in /y)"}])[0]
+    assert never["text"] == "No backup has finished on this machine yet"
+    old = health.rows_of([{"status": "FAIL", "label": "Backup export", "detail": "last success x (100 h ago)"}])[0]
+    assert old["text"] == "Last one 4 days ago: later than it should be"
+
+
+def test_the_model_server_off_and_unreachable():
+    assert health.rows_of([{"status": "WARN", "label": "Model guard", "detail": ""}])[0]["text"] == "The AI computer is off"
+    assert health.rows_of([{"status": "FAIL", "label": "Model guard", "detail": ""}])[0]["text"] == "Logos cannot reach it"
+
+
+def test_a_doctor_that_cannot_run(monkeypatch):
+    import subprocess
+
+    def boom(*a, **k):
+        raise subprocess.TimeoutExpired("x", 1)
+    monkeypatch.setattr(health.subprocess, "run", boom)
+    assert health.run_doctor()[0]["text"] == "Could not run (it took too long)"
+
+    class P:
+        stdout = "Traceback: secret at /home/x"
+    monkeypatch.setattr(health.subprocess, "run", lambda *a, **k: P())
+    rows = health.run_doctor()
+    assert rows[0]["status"] == "fail" and "/home" not in json.dumps(rows)
+
+
+def test_newly_failing_only_once():
+    before = [{"id": "backups", "status": "fail"}, {"id": "disk", "status": "ok"}]
+    after = [{"id": "backups", "status": "fail"}, {"id": "disk", "status": "fail", "title": "Disk"}]
+    assert [r["id"] for r in health.newly_failing(before, after)] == ["disk"]
+    assert health.newly_failing(after, after) == []
+    assert "Disk: failing" in health.alert_text(health.newly_failing(before, after))["body"]
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_check_now_is_rate_limited_and_kept(tmp_path):
+    clock = Clock()
+    calls = []
+
+    def runner():
+        calls.append(1)
+        return health.rows_of(DOCTOR)
+    h = health.Health(tmp_path / "health.json", runner=runner, clock=clock)
+    assert h.view()["rows"] == [] and h.may_ask() == (True, 0)
+    data = asyncio.run(h.run("app"))
+    assert data["by"] == "app" and len(calls) == 1
+    assert json.loads((tmp_path / "health.json").read_text())["rows"] == data["rows"]
+    assert (tmp_path / "health.json").stat().st_mode & 0o777 == 0o600
+    ok, wait = h.may_ask()
+    assert not ok and wait == health.MIN_GAP_S
+    clock.t += health.MIN_GAP_S
+    assert h.may_ask()[0]
+    v = h.view()
+    assert v["ran_at"] == 1000.0 and v["counts"]["fail"] == 1 and not v["running"]
+
+
+def test_one_run_at_a_time(tmp_path):
+    import threading
+    gate = threading.Event()
+
+    def slow():
+        gate.wait(5)
+        return []
+    h = health.Health(tmp_path / "health.json", runner=slow)
+
+    async def both():
+        first = asyncio.ensure_future(h.run("app"))
+        await asyncio.sleep(0.05)
+        assert h.running and h.may_ask() == (False, 0)
+        second = await h.run("schedule")
+        gate.set()
+        return await first, second
+    first, second = asyncio.run(both())
+    assert first is not None and second is None
+
+
+def test_a_red_row_alerts_the_admins(tmp_path, monkeypatch):
+    sent = []
+
+    async def send_to(app, username, group, message):
+        sent.append((username, group, message["body"]))
+        return 1
+    from gateway import push
+    monkeypatch.setattr(push, "send_to", send_to)
+    monkeypatch.setattr(health, "admin_usernames", lambda: ["admin1"])
+    h = health.Health(tmp_path / "health.json", runner=lambda: health.rows_of(DOCTOR))
+    asyncio.run(h.run("schedule", app=object()))
+    assert sent == [("admin1", "health", "Agents: failing. Open Settings › Health.")]
+    asyncio.run(h.run("schedule", app=object()))          # still red: no second alert
+    assert len(sent) == 1
+
+
+def test_the_health_kind_is_quiet_until_switched_on():
+    from gateway import notify_prefs as np
+    assert np.level({}, "health") == "quiet" and not np.should_push({}, "health")
+    assert np.should_push({"notify_levels": {"health": "alert"}}, "health")
+    assert np.GROUP["health"].get("admin")

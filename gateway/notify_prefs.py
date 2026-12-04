@@ -127,6 +127,13 @@ GROUPS: List[Dict[str, Any]] = [
      "text": "A Home widget needs a look: a service down, a disk full.", "levels": PUSHED, "default": QUIET},
     {"id": "brain", "name": "Brain changes",
      "text": "Pages your agents changed, and pages with two copies to tidy up.", "levels": SHOWN},
+    # 4 Dec: a check of Settings › Health turned red (gateway/health.py). Quiet (no phone alert: there is nothing in
+    # Notifications for it) until whoever manages Logos switches it on there or here.
+    {"id": "health", "name": "Logos health",
+     "short": "A check in Settings › Health starts failing.",
+     "text": "A check in Settings › Health (backups, the model server, the disk, the agents) starts failing: a phone "
+             "alert, once per check, when it turns red. Quiet: no alert (the page still shows it).",
+     "levels": (ALERT, QUIET), "default": QUIET, "admin": True},
     {"id": "updates", "name": "Logos updates",
      "text": "A new version of Logos is ready to install.", "levels": SHOWN, "admin": True},
 ]

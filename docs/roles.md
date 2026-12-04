@@ -115,6 +115,7 @@ member of a household can be made its admin; moving them out of the household (o
 | `voice_timings` | logos | See how long each step of a voice command took. | `GET /api/v2/voice/timings` | `voice_timing.py` |
 | `household_admins` | household | Make a person of the household its household admin, or no longer, from their page in People. | `PUT /api/v2/people/{username}/household-admin` | `people_api.py` |
 | `homelab_approve` | logos | Answer the household agents' homelab requests (as one of their approvers) and see the week's answers. Whoever manages Logos only (4 Dec), as the approvers asked are Logos admins: a household admin never answers one. | – | `homelab_gate.py` |
+| `health` | logos | See Logos's health checks (backups, model server, disk, agents) in Settings › Health and run them again. | `GET /api/v2/health`<br>`POST /api/v2/health/run` | `health.py` |
 | `permissions_edit` | household | Change what each agent of the household may do in Settings › Permissions. | `PUT /api/v2/permissions`, `POST /api/v2/permissions/restart`, `POST /api/v2/permissions/discard` | `permissions.py` |
 | `speaker_button` | household | Change what the house speaker's button does (the speaker's own household). | `PUT /api/v2/speaker/button` | `speaker_button.py` |
 | `house_switches` | household | Choose which switches and plugs Logos may turn on and off. | `GET /api/v2/house/switches`<br>`PUT /api/v2/house/switches` | `house_switches_api.py` |

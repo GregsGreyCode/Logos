@@ -15,6 +15,7 @@ import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
 import { quickCommandsPage, quickCommandsSummary, quickTitle } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
+import { healthPage, healthSummary } from './health.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
@@ -52,6 +53,7 @@ const SECTIONS = [
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
   { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: 'households' },   // F50: who is in which household
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
+  { id: 'health', name: 'Health', icon: 'pulse', group: 'Logos', admin: 'health' },     // logos doctor's checks, in plain words (4 Dec)
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
@@ -677,7 +679,7 @@ const KIND_GROUPS = [
   ['Waiting on you', ['requests', 'network', 'speaker']],
   ['Calendar and time', ['calendar_alerts', 'timers', 'calendar_suggestions', 'birthdays']],
   ['Email', ['mail_drafts', 'mail_not_sent']],
-  ['Logos and home', ['agent_problems', 'homelab', 'brain', 'updates', 'voice', 'permissions', 'account']],
+  ['Logos and home', ['agent_problems', 'homelab', 'brain', 'updates', 'health', 'voice', 'permissions', 'account']],
 ];
 function kindSections(settingsP, focus) {
   const kinds = slot(group('Kinds of notification', { cls: 'notify-kinds-group', list: h('div', { class: 'notify-kinds' }, loading('rows', 4)) }));
@@ -1386,6 +1388,7 @@ function statusOf(id, state) {
     return v(failed.length ? 'Not refreshing' : value, failed.length ? `Email: ${failed[0].address || 'a mailbox'} is not refreshing` : null);
   });
   if (id === 'metrics') return getJSON('/api/v2/metrics').then((d) => v(d.enabled ? 'On' : 'Off'));
+  if (id === 'health') return healthSummary();
   if (id === 'speaker') return getJSON('/api/v2/speaker').then((d) => {
     const a = (d.agents || []).find((x) => x.speaks) || (d.agents || [])[0];
     const name = a ? ((d.voices || []).find((x) => x.id === a.voice) || {}).name || '' : '';
@@ -1638,6 +1641,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'words') done = householdWordsPage(body);
   else if (id === 'quick') done = quickCommandsPage(body, sub || '', wide);
   else if (id === 'switches') done = switchesPage(body);
+  else if (id === 'health') done = healthPage(body);
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);

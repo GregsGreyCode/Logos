@@ -362,7 +362,7 @@ NOT_ABOUT_YOU = {
     "models": "the model server; spend per agent, not what was said", "outlook_app": "one app for everyone's Outlook",
     "widgets_admin": "the household's servers and cameras", "whats_new_details": "release notes",
     "voice_timings": "how long each step took, no words", "speaker_button": "the shared speaker",
-    "house_switches": "the home's switches and plugs",
+    "house_switches": "the home's switches and plugs", "health": "the server's checks, nobody's things",
     "skills_unshare_any": "the shared library", "homelab_approve": "the household agent's homelab requests",
 }
 
