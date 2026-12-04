@@ -1467,7 +1467,7 @@ class Service:
                     raise Refused("This list cannot hold details.")
                 if len(str(details)) > 1000:
                     raise Refused("Details are at most 1000 characters.")
-                data["description"] = str(details).strip()
+                data["description"] = str(details).strip() or None      # "" clears them, as due does
             if due is not None:
                 if not features & SET_DUE_DATE:
                     raise Refused("This list cannot hold due dates.")
@@ -1685,19 +1685,36 @@ class Service:
             out = {"list": l["name"], "kind": "personal", "moved_items": len(entries), "shared_list_removed": removed}
             return {**out, "note": note} if note else out
 
-    def delete_list(self, agent: str, name: Any) -> Dict[str, Any]:
-        """Delete one of the person's own lists, with everything on it. Shared lists are not deleted here."""
+    def delete_list(self, agent: str, name: Any, shared: Optional[bool] = None) -> Dict[str, Any]:
+        """Delete a list, with everything on it: one of the person's own, or (4 Dec) a shared one, but only from
+        Logos's own Lists screen (its person pressing Delete and saying yes: the dashboard token), never on an agent's
+        say-so. A shared list goes from Home Assistant through the admin login, as a move to personal does; only a
+        Local To-do list made under its name can go (:meth:`ListMaker.remove`)."""
         self._need_lists(agent, change=True)
         person = self._person(agent)
-        if not person:
+        screen = bool(getattr(self._screen, "on", False))
+        if not person and not screen:
             raise Refused(PERSONAL_OFF if self._owner(agent) else NOT_PERSONAL)
         if not str(name or "").strip():
             raise Refused("Say which list to delete.")
         with self._lists_lock:
-            kind, where, which = self._find(agent, str(name or ""))
+            kind, where, which = self._find(agent, str(name or ""), shared)
             if kind == "shared":
-                raise Refused(f"'{where.name(where.lists[which])}' is a shared list. Shared lists are removed in "
-                              "the Home Assistant app, not here.")
+                title = where.name(where.lists[which])
+                if not screen:
+                    raise Refused(f"'{title}' is a shared list. Shared lists are deleted by a person, on the Lists "
+                                  "screen or in the Home Assistant app, not here.")
+                self._may_change(agent, "shared")
+                if self.lists_admin is None:
+                    raise Refused("Deleting a shared list needs Home Assistant admin access: the Household Admin can "
+                                  "turn it on (docs/house.md, 'Creating lists'). Until then it can be deleted in the "
+                                  "Home Assistant app.")
+                count = len(self._items(which))
+                if not self.lists_admin.remove(title):
+                    raise Refused(f"'{title}' is not a Local To-do list made under this name, so it cannot be deleted "
+                                  "from here. It can be deleted in the Home Assistant app.")
+                self.log(f"house: {agent} deleted shared list {which} (Lists screen)")
+                return {"deleted": title, "kind": "shared", "items": count}
             self._may_change(agent, "personal")
             where.remove(which)
             self.personal.save(person, where)
@@ -1821,7 +1838,7 @@ PERSONAL_DESCRIPTIONS = {
     "add_items": ("Put items on a list, shared or personal, found by its name. Items already on it are not "
                   "added twice; a ticked-off item goes back on."),
     "create_list": ("Make a new list when your person asks for one. It is PERSONAL (only they see it) unless "
-                    "you pass shared: true, which makes a shared list in Home Assistant that both see. If a "
+                    "you pass shared: true, which makes a shared list in Home Assistant that everyone in the household sees. If a "
                     "list with that name exists, you get that one back instead. Then add the items with add_items."),
     "change_item": "Rename an item on a list, or set its details or due date ('' clears them).",
     "move_item": ("Put an item somewhere else in a list's order, shared or personal: to the top or the bottom, "
@@ -1833,11 +1850,11 @@ SHARED_FLAG = {"shared": {"type": "boolean", "description": (
     "Only when a shared list and a personal list have the same name: true for the shared one, false for "
     "the personal one. Leave it out otherwise.")}}
 CREATE_FLAG = {"shared": {"type": "boolean", "description": (
-    "true: a shared list both of them see. Leave it out for a personal list, only for your person.")}}
+    "true: a shared list everyone in the household sees. Leave it out for a personal list, only for your person.")}}
 PERSONAL_TOOLS = [
     {"name": "move_list",
-     "description": ("Make a personal list shared (both see it; its open items go to a new Home Assistant list) "
-                     "or a shared list personal (only your person sees it; the other person no longer will). "
+     "description": ("Make a personal list shared (everyone in the household sees it; its open items go to a new Home Assistant list) "
+                     "or a shared list personal (only your person sees it; the others in the household no longer will). "
                      "Only when your person asks, after saying what changes."),
      "inputSchema": {"type": "object", "properties": {
          "name": {"type": "string", "description": "The list, e.g. 'Video games'."},
@@ -1933,12 +1950,14 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
             "tick_items": lambda: svc.tick_items(agent, args.get("list") or "", args.get("items"), shared),
             "remove_items": lambda: svc.remove_items(agent, args.get("list") or "", args.get("items"), shared),
             "move_list": lambda: svc.move_list(agent, args.get("name") or args.get("list"), args.get("to")),
-            "delete_list": lambda: svc.delete_list(agent, args.get("name") or args.get("list")),
+            "delete_list": lambda: svc.delete_list(agent, args.get("name") or args.get("list"), shared),
         }
         # What its domains give it: a tool Settings › Permissions took away still answers, with why (the methods refuse).
         offered = {t["name"] for t in tools_for(svc, agent, lowered=False)}
         if "set_lights" in offered:
-            offered.add("fast_index")            # Logos's quick commands only: not listed, same permissions
+            offered.add("fast_index")
+        if person and "todo" in (svc.agents[agent].get("domains") or []):
+            offered.add("delete_list")           # the Lists screen deletes a shared list (4 Dec); never offered to a model            # Logos's quick commands only: not listed, same permissions
         if name not in calls or name not in offered:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
         svc._screen.on = person                  # Logos's own screens: the lists too are its person's, not lowered

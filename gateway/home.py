@@ -725,8 +725,6 @@ def list_args(action: str, body: Mapping[str, Any], personal: bool) -> Dict[str,
                 raise ValueError("Move it to shared or personal.")
             args.pop("shared", None)
             args["to"] = body["to"]
-        if action == "delete":
-            args.pop("shared", None)
         if action == "create" and not personal:
             args["shared"] = True
         return args
@@ -754,8 +752,15 @@ def list_args(action: str, body: Mapping[str, Any], personal: bool) -> Dict[str,
                 args[k] = text(k, n)
         if not any(k in args for k in ("new_title", "details", "due")):
             raise ValueError("Say what to change.")
+    elif action == "add" and (text("due", 10) or text("details", 1000)):
+        # An item with its due date and notes (4 Dec: an item moved to another list, or a list deleted and undone).
+        args["items"] = [{"item": item, "due": text("due", 10), "details": text("details", 1000)}]
     else:
         args["items"] = [item]
+    if args.get("due") or (args.get("items") and isinstance(args["items"][0], dict) and args["items"][0]["due"]):
+        due = args.get("due") or args["items"][0]["due"]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
+            raise ValueError("A due date is a day: YYYY-MM-DD.")
     return args
 
 
@@ -783,7 +788,8 @@ def list_change(runtime: Any, agent: str, action: str, args: Mapping[str, Any], 
     """One change with the agent's house key: what the service answered, or ``{"error", "message"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = _screen_token(host, agent)
+    # Deleting a list goes with the dashboard's own token (4 Dec): the one a shared list may be deleted with.
+    token = getattr(host, "list_screen_token", host.token_for)(agent) if action == "delete" else _screen_token(host, agent)
     if not token:
         return {"error": "no_house", "message": "Lists are not set up."}
     try:

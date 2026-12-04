@@ -92,14 +92,18 @@ def change(lists: List[Dict[str, Any]], action: str, args: Mapping[str, Any]) ->
     l = _find(lists, args["list"])
     items = l.setdefault("items", [])
     if action in ("add", "untick"):
-        for text in args["items"]:
+        for raw in args["items"]:
+            # A plain item, or (4 Dec: moved from another list, or a deleted list put back) one with its due date and notes
+            text = str(raw.get("item") if isinstance(raw, dict) else raw)
+            extra = {k: str(raw.get(k) or "") for k in ("due", "details") if isinstance(raw, dict) and raw.get(k)}
             hit = [i for i in items if i["text"].casefold() == text.casefold()]
             if hit:
                 hit[0]["done"] = False                          # added again: back on the list
+                hit[0].update(extra)
             elif len(items) >= MAX_ITEMS:
                 raise ValueError(f"{MAX_ITEMS} items at most on a list.")
             else:
-                items.append({"text": text, "done": False})
+                items.append({"text": text, "done": False, **extra})
         return ""
     if action == "tick":
         for text in args["items"]:

@@ -327,7 +327,7 @@ then put the items on it. The tool is `create_list`; the agent says the new list
 integration entry, and only an admin can add integrations. The `logos-household` user is not an
 admin and stays that way. So there is a second, optional login, of an admin user, and the house
 service uses it for exactly one thing (and, since 28 Nov, for removing a list moved to
-[personal](#personal-lists)):
+[personal](#personal-lists); since 4 Dec also for a shared list deleted on the Lists screen):
 
 - In code (`ListMaker` in `gateway/house_service.py`) the admin login can only start the
   `local_todo` config flow and give it the list's name (`POST /api/config/config_entries/flow`
@@ -409,7 +409,7 @@ shared. The person comes only from that config, never from anything the agent se
 | `add_items`, `tick_items`, `remove_items`, `change_item`, `move_item` | Find the list by name across both kinds. When a shared and a personal list have the same name the tool asks which: `shared: true` or `false`, or "my ..." for the personal one. |
 | `create_list(name, shared?)` | Personal by default for a person's agent; `shared: true` makes a Home Assistant list as before. The household agent makes shared lists only. |
 | `move_list(name, to)` | `to: "shared"`: a new Home Assistant list (as `create_list`, so it needs the admin login), the open items copied, then the personal list removed; ticked items are left out. `to: "personal"`: every item copied into a personal list, then the Home Assistant list removed (below). |
-| `delete_list(name)` | Deletes a personal list with everything on it. Shared lists are never deleted here. |
+| `delete_list(name, shared?)` | Deletes a personal list with everything on it. An agent never deletes a shared list; only the Lists screen does (below). |
 
 `move_list` and `delete_list` are offered only to a person's own agent. The agents' rules
 (`souls/_shared/lists.md`): "my list" or things only about their person go on a personal list;
@@ -426,10 +426,22 @@ after the items are saved as a personal list. Anything else stays: the Shopping 
 no admin login. Then the items are copied but the shared list is still in Home Assistant, and
 the tool says so; it can be removed in the Home Assistant app.
 
+**Deleting a shared list** (4 Dec) is done by a person on the Lists screen, never by an agent: the
+screen calls `delete_list` with the agent's dashboard token (`list_screen_token` in
+`gateway/house_host.py`, made from Logos's own key; the service's config holds one for every
+agent that works the lists), and the service deletes a shared list only for a call with that
+token. Whoever may change the household's lists may delete one (the same rule as for its items);
+it removes the Local To-do entry as above, so the same lists stay (no admin login, the Shopping
+List integration, a renamed list), and the screen says why. The screen asks first and offers
+Undo, which makes the list again and puts its items back (with due dates and notes, ticked ones
+ticked); Home Assistant gives the new list a new entity id. Deleting is written to the audit log.
+
 **The Lists screen.** Logos has a Lists screen (`#/lists`; in the menu on a desktop, in the
-tab bar on a phone, and Home's Lists label opens it) with two parts: **Yours** (personal)
-and **Shared**. Add, tick, put back, edit and remove items; make a list (yours or shared); share
-one of yours or make a shared one yours, and delete one of yours, each asked first. It goes
+tab bar on a phone, and Home's Lists label opens it): one board of cards, each marked with
+your initial (only you see it) or a house (the household's). Add, tick, put back and remove
+items; edit an item's words, due date and notes, or move it to another list (added there, then
+taken off this one); make a list (yours or shared); share one of yours or make a shared one
+yours; delete any list you can change (yours, or the household's), each asked first, with Undo. It goes
 through `/api/v2/lists` with your own agent's house token, so the service decides exactly as it
 does for the agent (`lists_agent` in `gateway/home.py`). Someone whose own agent does not work
 the lists sees the shared lists only, through the household agent. Items and list cards can be dragged

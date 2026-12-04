@@ -101,7 +101,8 @@ switches for them are shown but cannot be turned on.
 default) gets lists kept by Logos in `~/.logos/people/lists/<id>.json` (0600). The Lists screen and Home's Lists card work
 on them as on Home Assistant's (shared lists only; no personal lists, which need one's own agent working Home Assistant),
 and a copy is written to the household agent's brain as `lists.md`, so it knows them (it cannot change them yet: ask it
-to tell a person). Moving them into Home Assistant later is by hand.
+to tell a person). Anyone in the household can make, change and delete them on the Lists screen (deleting asks
+first, with Undo); nobody outside it sees them. Moving them into Home Assistant later is by hand.
 
 ## Phases
 

@@ -521,6 +521,33 @@ def test_prepared_lists_are_kept_by_logos(api):
     assert households_api.person_addon(rt, "kim", "widgets") is False and households_api.person_addon(rt, "greg", "widgets")
 
 
+def test_prepared_lists_are_deleted_and_edited_in_their_own_household_only(api):
+    # 4 Dec: anyone in a household deletes its Logos-kept lists and edits an item's due date and notes; another
+    # household's people never reach them, whatever name they send.
+    from gateway import prepared_lists as pl
+    from gateway.dashboard_api import housemates
+    rt = api["rt"]
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    api["call"]("POST", "/api/v2/households", {"name": "The Hills"})
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+    api["call"]("PUT", "/api/v2/households/people/bere", {"household": "hills"})
+    assert pl.apply(rt, "kim", "create", {"name": "Garden", "shared": True})["ok"]
+    assert pl.apply(rt, "kim", "add", {"list": "Garden", "items": [{"item": "Seeds", "due": "2027-03-01", "details": "peas"}]})["ok"]
+    assert pl.get(rt, "kim")["lists"][0]["items"] == [{"text": "Seeds", "due": "2027-03-01", "details": "peas", "done": False}]
+    assert pl.apply(rt, "kim", "change", {"list": "Garden", "item": "Seeds", "due": "", "details": "beans"})["ok"]
+    assert pl.get(rt, "kim")["lists"][0]["items"][0] == {"text": "Seeds", "due": "", "details": "beans", "done": False}
+    # The Hills: none of the Rivers' lists, and nothing of theirs deleted or changed.
+    assert pl.get(rt, "bere")["lists"] == []
+    for action, args in (("delete", {"name": "Garden"}), ("change", {"list": "Garden", "item": "Seeds", "due": ""})):
+        assert pl.apply(rt, "bere", action, args)["error"] == "refused"
+    assert [l["name"] for l in pl.get(rt, "kim")["lists"]] == ["Garden"]
+    # Who else sees a household list, by name, for the screen's words: nobody yet, then one more.
+    assert housemates(rt, "kim") == []
+    api["call"]("PUT", "/api/v2/households/people/bere", {"household": "rivers"})
+    assert housemates(rt, "kim") == ["Sam"] and housemates(rt, "bere") == ["Kim"]
+    assert pl.apply(rt, "bere", "delete", {"name": "garden"})["ok"] and pl.get(rt, "kim")["lists"] == []
+
+
 def test_household_usernames_are_kept_for_household_agents(api):
     import gateway.auth.db as auth_db
     from gateway import people as pp

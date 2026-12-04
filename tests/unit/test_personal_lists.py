@@ -250,6 +250,54 @@ def test_delete_list(tmp_path):
     assert saved(tmp_path, "bere")["lists"] == []
 
 
+def rpc(svc, agent, name, args, person=False):
+    """A tool call as the service gets it: from an agent, or (``person``) from Logos's own screen's token."""
+    out = hs.handle_rpc(svc, agent, {"id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}},
+                        person=person)
+    if "error" in out:
+        return out["error"]["message"]
+    text = out["result"]["content"][0]["text"]
+    return text if out["result"]["isError"] else json.loads(text)
+
+
+def test_a_shared_list_is_deleted_only_from_the_lists_screen(tmp_path):
+    # 4 Dec: the Lists screen deletes a shared list (its person pressed Delete and said yes); an agent never does.
+    lists = {"todo.shopping_list": ("Shopping list", []),
+             "todo.garden": ("Garden", [{"summary": "Seeds", "status": "needs_action"},
+                                        {"summary": "Rake", "status": "completed"}])}
+    svc, fake = make(tmp_path, lists, entries=[{"entry_id": "e7", "domain": "local_todo", "title": "Garden"}])
+    # An agent: refused, whichever agent, and the household agent is not even offered the tool.
+    assert "is a shared list" in rpc(svc, "bere", "delete_list", {"name": "garden"})
+    assert rpc(svc, "household", "delete_list", {"name": "garden"}) == "unknown tool: delete_list"
+    assert fake.deleted == [] and "todo.garden" in fake.lists
+    # The screen, through the household agent (someone whose own agent has no lists) or a person's own agent.
+    assert rpc(svc, "household", "delete_list", {"name": "garden"}, person=True) == {
+        "deleted": "Garden", "kind": "shared", "items": 2}
+    assert fake.deleted == ["e7"] and "todo.garden" not in fake.lists
+    # The same name on both kinds: shared says which; a person's own list is theirs alone, even from the screen.
+    svc.create_list("bere", "Shopping list")
+    assert "Not done" in rpc(svc, "greg", "delete_list", {"name": "shopping list", "shared": False}, person=True)
+    assert rpc(svc, "bere", "delete_list", {"name": "shopping list", "shared": False}, person=True)["kind"] == "personal"
+    assert [l["kind"] for l in svc.list_items("bere")["lists"]] == ["shared"]
+
+
+def test_a_shared_list_that_cannot_be_deleted_stays_and_says_why(tmp_path):
+    svc, fake = make(tmp_path, entries=[{"entry_id": "e2", "domain": "local_todo", "title": "Other"}])
+    said = rpc(svc, "household", "delete_list", {"name": "shopping"}, person=True)
+    assert "not a Local To-do list" in said and "Home Assistant app" in said and fake.deleted == []
+    svc, fake = make(tmp_path / "b", admin=False)
+    assert "admin access" in rpc(svc, "household", "delete_list", {"name": "shopping"}, person=True)
+    assert "todo.shopping_list" in fake.lists
+
+
+def test_clearing_an_items_notes_and_due_date(tmp_path):
+    lists = {"todo.jobs": ("Jobs", [{"summary": "Paint", "status": "needs_action", "description": "hall", "due": "2026-12-24"}])}
+    svc, fake = make(tmp_path, lists)
+    svc.change_item("household", "jobs", "paint", details="", due="")
+    item = fake.lists["todo.jobs"][0]
+    assert item["description"] is None and item["due"] is None          # Home Assistant clears them with null
+
+
 # ── moving a list ────────────────────────────────────────────────────────────
 
 def test_move_a_personal_list_to_shared(tmp_path):
@@ -337,3 +385,16 @@ def test_up_gives_the_service_a_private_lists_volume_and_each_agent_its_person(t
     (start,) = [c for c in rt.calls if c[:3] == ["docker", "run", "-d"]]
     assert "logos-lists:/lists" in start and "HOUSE_LISTS=/lists" in start and "--read-only" in start
     assert any("chmod 0700 /l" in " ".join(c) for c in rt.calls)
+
+
+def test_every_agent_that_works_the_lists_gets_the_screens_own_token_in_the_config():
+    # 4 Dec: the Lists screen deletes a shared list with the agent's dashboard token, lowered or not; an agent with no
+    # lists gets none, and without the tokens the config is as before.
+    agents = {"household": {"house": {"enabled": True, "domains": ["light", "todo"]}},
+              "lamp": {"house": {"enabled": True, "domains": ["light"]}}}
+    tokens = {"household": "t-h", "lamp": "t-l"}
+    ha = {"url": "http://192.0.2.10", "token": "x"}
+    cfg = hh.service_config(agents, tokens, ha, list_screens={"household": "d-h", "lamp": "d-l", "gone": "d-g"})
+    assert cfg["agents"]["household"][hh.DASHBOARD_TOKEN] == "d-h"
+    assert hh.DASHBOARD_TOKEN not in cfg["agents"]["lamp"] and "gone" not in cfg["agents"]
+    assert hh.DASHBOARD_TOKEN not in json.dumps(hh.service_config(agents, tokens, ha))

@@ -200,7 +200,8 @@ def settings_token(env: Mapping[str, str]) -> str:
         return ""
 
 
-DASHBOARD_TOKEN = "dashboard_token"     # in an agent's entry of the service's config, only while it is lowered
+DASHBOARD_TOKEN = "dashboard_token"     # in an agent's entry of the service's config: while it is lowered, and (4 Dec)
+                                        # for every agent that works the lists (the Lists screen deletes a shared list with it)
 
 
 def table_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
@@ -235,11 +236,14 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
                    ha: Mapping[str, str], admin: Mapping[str, str] = None,
                    levels: Optional[Mapping[str, Mapping[str, str]]] = None,
                    dashboard: Optional[Mapping[str, str]] = None,
-                   switches: Optional[List[str]] = None, settings: str = "") -> dict:
+                   switches: Optional[List[str]] = None, settings: str = "",
+                   list_screens: Optional[Mapping[str, str]] = None) -> dict:
     """``levels``: :func:`table_levels`; an agent in it gets ``levels`` (what the service refuses it) and, when
     ``dashboard`` has one for it, the ``dashboard_token`` of Logos's own screens. With none, the config is exactly
     what it was before there was a table. ``switches``: :func:`ticked_switches` (left out when none is ticked);
-    ``settings``: :func:`settings_token` (left out when there is none)."""
+    ``settings``: :func:`settings_token` (left out when there is none). ``list_screens``: the dashboard token of each
+    agent that works the lists, whether lowered or not: only a call with it (Logos's own Lists screen, its person
+    pressing Delete) may delete a shared list (4 Dec), never the agent itself."""
     out = {"ha_url": ha["url"], "ha_token": ha["token"],
            "agents": {n: {"token": tokens[n], **agent_settings(a), **({"person": list_owner(a)} if list_owner(a) else {})}
                       for n, a in sorted(agents.items())}}
@@ -250,6 +254,9 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
                 out["agents"][n]["levels"] = kept
                 if (dashboard or {}).get(n):
                     out["agents"][n][DASHBOARD_TOKEN] = dashboard[n]
+    for n, tok in sorted((list_screens or {}).items()):
+        if n in out["agents"] and tok and "todo" in out["agents"][n]["domains"]:
+            out["agents"][n][DASHBOARD_TOKEN] = tok
     if switches:
         out["switches"] = sorted(switches)
     if settings:
@@ -298,6 +305,12 @@ class HouseHost:
             lowered = bool(lv)
         return (dashboard_token(self.rt.env, name) if lowered else "") or self.token_for(name)
 
+    def list_screen_token(self, name: str) -> str:
+        """The token the Lists screen deletes a list with (4 Dec): always the dashboard's own for this agent, the one
+        token that may delete a shared list (its person pressed Delete and said yes); the screen's usual one when
+        there is no key to make it from."""
+        return dashboard_token(self.rt.env, name) or self.screen_token(name)
+
     def _label(self) -> str:
         return self.rt.run(["docker", "inspect", CONTAINER, "-f", '{{index .Config.Labels "logos.house.stamp"}}'],
                            check=False).strip()
@@ -321,8 +334,9 @@ class HouseHost:
             admin = {}
         levels = {n: lv for n, lv in table_levels(self.rt.env).items() if n in agents}
         dashboard = {n: dashboard_token(self.rt.env, n) for n in levels}
+        screens = {n: dashboard_token(self.rt.env, n) for n, a in agents.items() if "todo" in agent_settings(a)["domains"]}
         config = json.dumps(service_config(agents, tokens, ha, admin, levels, dashboard,
-                                           ticked_switches(self.rt.env), settings_token(self.rt.env)),
+                                           ticked_switches(self.rt.env), settings_token(self.rt.env), screens),
                             indent=1, sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:

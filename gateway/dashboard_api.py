@@ -2866,12 +2866,38 @@ async def handle_lists(request: web.Request) -> web.Response:
     agents = await _visible_agents(request, user["username"])
     name, personal = home.lists_agent(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    others = await asyncio.to_thread(housemates, runtime, user["username"])
     if not name or runtime is None:
         prepared = await asyncio.to_thread(_prepared_lists().get, runtime, user["username"])      # F50
-        return web.json_response({**prepared, "personal": False} if prepared else
+        return web.json_response({**prepared, "personal": False, "others": others} if prepared else
                                  {"error": "no_lists", "personal": False, "lists": []})
     out = await asyncio.to_thread(home.all_lists, runtime, name)
-    return web.json_response({**out, "personal": personal})
+    return web.json_response({**out, "personal": personal, "others": others})
+
+
+def housemates(runtime: Any, username: str) -> List[str]:
+    """Blocking: the first names of the others in this person's household, for the Lists screen's words ("Sam and
+    you see it", 4 Dec: not "you both", whatever the number). Only their own household's; [] when unknown."""
+    try:
+        from gateway import households as hh
+        from gateway.households_api import agents_of
+        from gateway.permission_notices import members_of
+        agents = agents_of(runtime)
+        homes = hh.homes(runtime.env, agents)
+        hid = (homes or {}).get(username)
+        if homes is not None and not hid:
+            return []
+        out = []
+        for who in members_of(runtime.env, agents, hid):
+            if who == username:
+                continue
+            row = auth_db.get_user_by_username(who)
+            if not row or row.get("status", "active") != "active":
+                continue
+            out.append((str(row.get("display_name") or "").strip() or who).split()[0])
+        return sorted(out, key=str.casefold)[:12]
+    except Exception:
+        return []
 
 
 async def handle_lists_change(request: web.Request) -> web.Response:
@@ -2895,6 +2921,9 @@ async def handle_lists_change(request: web.Request) -> web.Response:
         out = await asyncio.to_thread(_prepared_lists().apply, runtime, user["username"], action, args)    # F50
         if out is None:
             return web.json_response({"error": "no_lists", "message": "Lists are not set up."}, status=503)
+        if out.get("ok") and action == "delete":
+            auth_db.write_audit_log(user["id"], "list_delete", target_type="list", target_id=args["name"][:40],
+                                    ip_address=request.remote)
         return web.json_response(out, status=200 if out.get("ok") else 409)
     out = await asyncio.to_thread(home.list_change, runtime, name, action, args)
     if not out.get("error") and action in ("move", "delete"):

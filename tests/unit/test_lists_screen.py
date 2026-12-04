@@ -45,7 +45,7 @@ def test_list_changes_are_checked_before_anything_is_sent():
     assert home.list_args("create", {"name": "Garden", "kind": "shared"}, True) == {"name": "Garden", "shared": True}
     assert home.list_args("create", {"name": "Garden"}, False) == {"name": "Garden", "shared": True}
     assert home.list_args("move", {"name": "Games", "to": "shared", "kind": "personal"}, True) == {"name": "Games", "to": "shared"}
-    assert home.list_args("delete", {"name": "Games", "kind": "personal"}, True) == {"name": "Games"}
+    assert home.list_args("delete", {"name": "Games", "kind": "personal"}, True) == {"name": "Games", "shared": False}
     for action, body, personal in (("explode", {}, True), ("add", {"list": "Games"}, True), ("add", {"item": "x"}, True),
                                    ("move", {"name": "Games", "to": "elsewhere"}, True), ("change", {"list": "a", "item": "b"}, True),
                                    ("add", {"list": "Games", "item": "x", "kind": "personal"}, False),
@@ -116,7 +116,88 @@ def test_lists_endpoints(monkeypatch):
             none = await c.get("/api/v2/lists")
             return got, bad.status, good.status, await none.json()
     got, s_bad, s_good, none = asyncio.run(run())
-    assert got == {"lists": [{"name": "Games", "kind": "personal", "items": []}], "personal": True}
+    assert got == {"lists": [{"name": "Games", "kind": "personal", "items": []}], "personal": True, "others": []}
     assert (s_bad, s_good) == (400, 200)
     assert done == [("greg", "move", {"name": "Games", "to": "shared"})] and audit[0][0][1] == "list_move"
     assert none["error"] == "no_lists"
+
+
+# ── 4 Dec: delete any list you may change, edit an item's other fields, words for any number of people ─────────────
+
+def test_delete_says_which_kind_and_add_and_change_carry_due_dates_and_notes():
+    # The same name on both kinds: the screen says which, so the other one is never deleted instead.
+    assert home.list_args("delete", {"name": "Games", "kind": "shared"}, True) == {"name": "Games", "shared": True}
+    # Someone with no list agent of their own (shared lists only): no kind is sent on.
+    assert home.list_args("delete", {"name": "Shopping", "kind": "shared"}, False) == {"name": "Shopping"}
+    # An item moved to another list, or a deleted list put back: its due date and notes go with it.
+    assert home.list_args("add", {"list": "Jobs", "item": "Paint", "due": "2026-12-24", "details": "the hall"}, False) == {
+        "list": "Jobs", "items": [{"item": "Paint", "due": "2026-12-24", "details": "the hall"}]}
+    assert home.list_args("add", {"list": "Jobs", "item": "Paint", "due": "", "details": ""}, False) == {
+        "list": "Jobs", "items": ["Paint"]}
+    # Edit: each field alone, and "" clears it.
+    assert home.list_args("change", {"list": "Jobs", "item": "Paint", "due": ""}, False) == {"list": "Jobs", "item": "Paint", "due": ""}
+    assert home.list_args("change", {"list": "Jobs", "item": "Paint", "details": "both coats", "due": "2027-01-02"}, False) == {
+        "list": "Jobs", "item": "Paint", "details": "both coats", "due": "2027-01-02"}
+    for action, body in (("change", {"list": "Jobs", "item": "Paint", "due": "tomorrow"}),
+                         ("add", {"list": "Jobs", "item": "Paint", "due": "24/12/2026"})):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            home.list_args(action, body, False)
+
+
+def test_a_list_is_deleted_with_the_dashboards_own_token(monkeypatch):
+    from gateway import house_host
+
+    class Host:
+        def __init__(self, rt): pass
+        def token_for(self, name): return "agent-tok"
+        def screen_token(self, name): return "agent-tok"
+        def list_screen_token(self, name): return "screen-tok"
+        def url(self): return "http://house/mcp"
+    monkeypatch.setattr(house_host, "HouseHost", Host)
+    calls = []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        calls.append((token, req["params"]["name"], req["params"]["arguments"]))
+        return tool({"deleted": "Shopping", "kind": "shared", "items": 2})
+    assert home.list_change(object(), "household", "delete", {"name": "Shopping"}, post=post)["deleted"] == "Shopping"
+    home.list_change(object(), "household", "change", {"list": "Shopping", "item": "Milk", "due": ""}, post=post)
+    assert calls == [("screen-tok", "delete_list", {"name": "Shopping"}),
+                     ("agent-tok", "change_item", {"list": "Shopping", "item": "Milk", "due": ""})]
+
+
+def test_delete_endpoint_audits_and_passes_refusals_on(monkeypatch):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from gateway import dashboard_api as d
+    monkeypatch.setattr(d, "_user", lambda r: {"id": "u2", "username": "bere", "display_name": "Sam", "role": "user"})
+
+    async def visible(request, username):
+        return AGENTS
+    monkeypatch.setattr(d, "_visible_agents", visible)
+    monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: object())
+    done, audit = [], []
+
+    def change(rt, agent, action, args):
+        done.append((agent, action, args))
+        if args["name"] == "Garden":
+            return {"error": "refused", "message": "'Garden' is not a Local To-do list made under this name."}
+        return {"deleted": args["name"], "kind": "shared", "items": 0}
+    monkeypatch.setattr(home, "list_change", change)
+    monkeypatch.setattr(d.auth_db, "write_audit_log", lambda *a, **k: audit.append(a))
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/api/v2/lists/{action}", d.handle_lists_change)
+        async with TestClient(TestServer(app)) as c:
+            ok = await c.post("/api/v2/lists/delete", json={"name": "Shopping", "kind": "shared"})
+            no = await c.post("/api/v2/lists/delete", json={"name": "Garden", "kind": "shared"})
+            mine = await c.post("/api/v2/lists/delete", json={"name": "Games", "kind": "personal"})
+            return ok.status, (no.status, await no.json()), mine.status, await mine.json()
+    s_ok, (s_no, no), s_mine, mine = asyncio.run(run())
+    # This person's own agent has no lists: the household agent deletes the shared list; a personal one is refused
+    # before anything is sent.
+    assert s_ok == 200 and done[0] == ("household", "delete", {"name": "Shopping"})
+    assert s_no == 409 and "Local To-do" in no["message"]
+    assert s_mine == 400 and "own agent" in mine["message"] and len(done) == 2
+    assert [a[1] for a in audit] == ["list_delete"]
