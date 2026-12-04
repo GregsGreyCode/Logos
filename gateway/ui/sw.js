@@ -11,15 +11,17 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 
+// The page has two addresses: / and /calendar (the Calendar app's entry, 4 Dec), each kept as its own copy.
+const PAGES = ['/', '/calendar'];
 const isShell = (url) => url.origin === self.location.origin
-  && (url.pathname === '/' || url.pathname.startsWith('/ui/') || url.pathname.startsWith('/static/'));
+  && (PAGES.includes(url.pathname) || url.pathname.startsWith('/ui/') || url.pathname.startsWith('/static/'));
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (!isShell(url)) return;
-  const key = url.pathname === '/' ? '/' : req;          // the page is one copy, whatever its #
+  const key = PAGES.includes(url.pathname) ? url.pathname : req;   // each page is one copy, whatever its #
   e.respondWith((async () => {
     const net = fetch(req).then(async (r) => {
       if (r.ok && !r.redirected && r.type === 'basic') {

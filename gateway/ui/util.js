@@ -282,7 +282,7 @@ export async function api(path, opts = {}, retried = false) {
   if (r.status === 401) {
     // A refresh that finished just before this 401 arrived also counts: try once more either way.
     if (!retried) { await refreshSession(); return api(path, opts, true); }
-    location.href = '/login';
+    location.href = loginPath();
     throw new Error('signed out');
   }
   return r;
@@ -452,6 +452,17 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
 // Asking before something that cannot be undone, or for a password, in Logos's own sheet (22 Nov:
 // not the browser's grey boxes, whose password prompt showed what was typed). Resolves to true (or the
 // password typed) when confirmed, null when cancelled.
+// The Calendar app (4 Dec): the same dashboard entered at /calendar, installable on its own (assets/calendar.webmanifest).
+// The page says so itself (http_api.py sets LOGOS_ENTRY); its sign-in page is inside its own address, so signing in
+// again stays in that app.
+export const calendarApp = () => window.LOGOS_ENTRY === 'calendar';
+export const loginPath = () => (calendarApp() ? '/calendar/login' : '/login');
+// Opened from the home screen or app drawer as an installed app (not in a browser tab).
+export function installed() {
+  try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true; }
+  catch (e) { return false; }
+}
+
 // ``check``: a tick box under the text (off unless ``checked``); the answer is then { checked } instead of true.
 export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = false, password = '', cls = '', check = '', checked = false }) {
   return new Promise((done) => {

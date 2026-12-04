@@ -19,7 +19,7 @@ import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
-import { h, api, getJSON, ask, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, can, roleWord, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
+import { h, api, getJSON, ask, loginPath, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, can, roleWord, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -291,7 +291,7 @@ for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('cl
   try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); } catch (e) { /* fine */ }
   if (dropChat) await mx.forget().catch(() => {}); else mx.rest();
   await api('/auth/logout', { method: 'POST' }).catch(() => {});
-  location.href = '/login';
+  location.href = loginPath();
 });
 
 // F37: a tapped notification opens its chat; with notifications on, keep the service worker current.

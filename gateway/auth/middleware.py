@@ -21,6 +21,7 @@ _PUBLIC_PATHS = frozenset({
     "/health/ready",
     "/api/hue",
     "/login",
+    "/calendar/login",  # the same sign-in page inside the Calendar app's address (4 Dec), so it opens in that app
     "/auth/login",
     "/auth/register",  # LOG-25.7: self-service registration, gated by
                        # platform_settings.allow_registration at handler
@@ -102,6 +103,12 @@ def get_user_from_request(request: web.Request) -> Optional[dict]:
     return result
 
 
+def _login_for(path: str) -> str:
+    """Where a page that needs signing in is sent: the Calendar app (/calendar) to its own sign-in address, which
+    is inside that app's scope, so it stays in the app; everything else to /login as always."""
+    return "/calendar/login" if path == "/calendar" else "/login"
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     """Global middleware: public paths pass through; everything else requires a valid session."""
@@ -126,7 +133,7 @@ async def auth_middleware(request: web.Request, handler):
         # Token present but expired — client should refresh, not re-authenticate
         accept = request.headers.get("Accept", "")
         if "text/html" in accept:
-            raise web.HTTPFound("/login")
+            raise web.HTTPFound(_login_for(path))
         raise web.HTTPUnauthorized(
             text='{"error":"token_expired"}',
             content_type="application/json",
@@ -135,7 +142,7 @@ async def auth_middleware(request: web.Request, handler):
         # Browser (HTML) request → redirect to login page
         accept = request.headers.get("Accept", "")
         if "text/html" in accept:
-            raise web.HTTPFound("/login")
+            raise web.HTTPFound(_login_for(path))
         raise web.HTTPUnauthorized(
             text='{"error":"unauthenticated"}',
             content_type="application/json",
@@ -145,7 +152,7 @@ async def auth_middleware(request: web.Request, handler):
         # F38: someone removed (suspended) or not yet set up cannot go on using a session they had.
         accept = request.headers.get("Accept", "")
         if "text/html" in accept:
-            raise web.HTTPFound("/login")
+            raise web.HTTPFound(_login_for(path))
         raise web.HTTPUnauthorized(text='{"error":"unauthenticated"}', content_type="application/json")
     request["current_user"] = user
     return await handler(request)

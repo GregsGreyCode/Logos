@@ -270,6 +270,28 @@ async def _handle_app(request: web.Request) -> web.Response:
                         headers={"Cache-Control": "no-store"})
 
 
+from gateway.calendar_app import CALENDAR_ENTRY, calendar_entry_html, calendar_login_html  # noqa: E402
+
+
+async def _handle_calendar_app(request: web.Request) -> web.Response:
+    """GET /calendar — the dashboard, installable as the Calendar app (same session, same screens)."""
+    from gateway.auth.db import is_setup_completed
+    if not is_setup_completed():
+        raise web.HTTPFound("/login")
+    return web.Response(text=calendar_entry_html(_read_html("app.html")), content_type="text/html",
+                        headers={"Cache-Control": "no-store"})
+
+
+async def _handle_calendar_login(request: web.Request) -> web.Response:
+    """GET /calendar/login — the sign-in page for the Calendar app; it returns to /calendar."""
+    html = calendar_login_html(_read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL))
+    return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+async def _handle_calendar_slash(request: web.Request) -> web.Response:
+    raise web.HTTPFound(CALENDAR_ENTRY)
+
+
 async def _handle_login_page(request: web.Request) -> web.Response:
     html = _read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL)
     return web.Response(text=html, content_type="text/html",
@@ -558,6 +580,9 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
 
     # ── The dashboard (gateway/html/app.html + gateway/ui/) ────────────────
     app.router.add_get("/",              _handle_app)
+    app.router.add_get(CALENDAR_ENTRY,   _handle_calendar_app)        # the Calendar app's entry (4 Dec)
+    app.router.add_get(CALENDAR_ENTRY + "/", _handle_calendar_slash)
+    app.router.add_get(CALENDAR_ENTRY + "/login", _handle_calendar_login)
     from gateway import dashboard_api as _dashboard_api
     _dashboard_api.register(app)
     from gateway import network_api as _network_api     # E6: sites an agent's sandbox refused, for its person to allow

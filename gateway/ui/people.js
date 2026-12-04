@@ -2,7 +2,7 @@
 // as the server gives them: people_view); a plain member is refused here and by the server. Who can sign in, who can use which agent, and your own account. An admin also adds
 // people by invitation (F38), opens each person's page (what was set up, who can see what), removes
 // and restores them, and sees the list of admin actions. The server checks every one of these again.
-import { h, api, getJSON, loading, icon, ICONS, subpage, can, emptyState } from './util.js';
+import { h, api, getJSON, loading, icon, ICONS, subpage, can, emptyState, loginPath } from './util.js';
 import { sitesSummary } from './settings.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -190,7 +190,7 @@ export async function peopleView(root, [who], state) {
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn danger', onclick: async (e) => {
         if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'Press again to remove all accounts'; return; }
         const r = await api('/api/setup/wipe', { method: 'POST', body: { confirm: 'WIPE' } });
-        if (r.ok) location.href = '/login'; else note.textContent = 'Could not do that.';
+        if (r.ok) location.href = loginPath(); else note.textContent = 'Could not do that.';
       } }, 'Start again')), note);
   }
 
