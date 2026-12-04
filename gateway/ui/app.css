@@ -3596,7 +3596,19 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-actions { display: flex; gap: 6px; margin-left: auto; flex: none; }
 .list-actions { align-items: center; }
 .list-actions .btn.small { margin-left: 0; padding: 0 12px; }
-/* The list Home opens on (4 Dec): a small house on each shared list, lit on the chosen one */
+/* Folded to its head or open (4 Dec): the name is the button, its chevron turned down when open. Folded, the head keeps
+   the name, how many are left, the house and the handle; Share and Delete are inside with the rest. */
+.list-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.list-body[hidden] { display: none; }
+.list-toggle { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 36px; margin: 0; padding: 0 4px 0 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.list-toggle .icon { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform .15s; }
+.list-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.list-toggle .list-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.list-card.folded :is(.list-move, .list-delete) { display: none; }
+@media (prefers-reduced-motion: reduce) { .list-toggle .icon { transition: none; } }
+/* The little house (4 Dec): lit when the list is in your Home's Lists widget */
 .list-home { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
 .list-home .icon { width: 18px; height: 18px; }
 .list-home[aria-pressed="true"] { color: var(--accent); }

@@ -9,12 +9,20 @@
 // The items (1 Dec: "drag or otherwise change the order of items in any list"): each item still to do has a grip
 // at its left, dragged up or down with a finger or a mouse, or moved a place with the arrow keys; the new place is kept
 // in the list itself (the house service's move_item, so the Home Assistant app and the agents see the same order).
+// Folding (4 Dec: "stop us from having to scroll up and down across giant blocks"): each list folds to its head (name,
+// how many are left, the house, the handle); which are open is yours, kept with your login ("lists_open"), so the screen
+// opens as you left it. A list never opened is folded; one just made opens ready for its first item; one opened from
+// Home is open for that visit. The little house on each list, yours or shared, puts it in your Home's Lists widget or
+// takes it out ("lists_home"; nobody chose: every shared list, no personal one), and the order here is the order there.
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, none, reveal, focusIfKeyboard, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
+import { forget } from './cache.js';
 
 const PATH = '/api/v2/lists';
 const ORDER = 'lists_order';
-const HOME_FIRST = 'home_list_first';          // the shared list Home's widget opens on (a phone: one list at a time)
+const OPEN = 'lists_open';                     // the lists open here (their keys); any other is folded
+const ON_HOME = 'lists_home';                  // { key: true | false }: in your Home's Lists widget or not, where you chose
+const HOME_LISTS = '/api/v2/home/lists';       // Home's kept copy, asked again after the house is pressed
 const ROW = 4, GAP = 20;                                  // the board's rows (px) and the gap under each card, as on Home
 const CONTROLS = 'button, a, input, select, textarea, label, summary, form, .list-items, .list-done';
 
@@ -60,6 +68,28 @@ export async function listsView(root, rest, state) {
     return lists.map((l, i) => ({ l, i })).sort((a, b) => (at.get(keyOf(a.l)) ?? 1e6 + a.i) - (at.get(keyOf(b.l)) ?? 1e6 + b.i)).map((x) => x.l);
   }
   const orderNow = () => [...body.querySelectorAll('.list-card')].map((c) => c.dataset.key);
+
+  // ── Folded or open, and on Home or not: yours, kept with your login. Lists that no longer exist are dropped as they are saved. ──
+  const peeked = new Set();                      // open for this visit only (opened from Home on that list)
+  const there = () => (data && !data.error && Array.isArray(data.lists) ? new Set(data.lists.map(keyOf)) : null);
+  const openKeys = () => { const v = getPref(OPEN, []); return new Set(Array.isArray(v) ? v : []); };
+  const isOpen = (l) => openKeys().has(keyOf(l)) || peeked.has(keyOf(l));
+  async function keepOpen(key, on) {
+    const set = openKeys(), now = there();
+    if (on) set.add(key); else { set.delete(key); peeked.delete(key); }
+    const next = [...set].filter((k) => k === key || !now || now.has(k));
+    if (!(await setPref(OPEN, next))) msg.textContent = 'That could not be saved just now: this list opens as it was next time.';
+  }
+  const homeChoices = () => { const v = getPref(ON_HOME, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  const onHome = (l) => { const v = homeChoices()[keyOf(l)]; return typeof v === 'boolean' ? v : kindOf(l) === 'shared'; };
+  async function keepOnHome(l, on) {
+    const now = there(), key = keyOf(l);
+    const next = Object.fromEntries(Object.entries(homeChoices()).filter(([k]) => k !== key && (!now || now.has(k))));
+    next[key] = on;
+    const ok = await setPref(ON_HOME, next);
+    forget(HOME_LISTS);                          // Home asks again: a personal list comes only once it is chosen
+    return ok;
+  }
   async function keepOrder() {
     if (!(await setPref(ORDER, orderNow()))) msg.textContent = 'The new order could not be saved just now: try moving it again in a moment.';
   }
@@ -166,7 +196,20 @@ export async function listsView(root, rest, state) {
       note.textContent = 'Making it…';
       const out = await change('create', { name: n, kind: shared ? 'shared' : 'personal' },
         shared ? `“${n}” is shared now: you both see it.` : `“${n}” is yours: only you see it.`);
-      if (out) d.close(); else note.textContent = msg.textContent;
+      if (!out) { note.textContent = msg.textContent; return; }
+      d.close();
+      // It opens ready for its first item (4 Dec), and stays open until you fold it.
+      const key = `${shared ? 'shared' : 'personal'}/${out.list || n}`;
+      const said = msg.textContent;
+      await keepOpen(key, true);
+      draw();
+      msg.textContent = msg.textContent || said;
+      setTimeout(() => {
+        const el = body.querySelector(`.list-card[data-key="${CSS.escape(key)}"]`);
+        if (!el) return;
+        el.scrollIntoView({ block: 'nearest' });
+        el.querySelector('.list-add input')?.focus({ preventScroll: true });
+      }, 60);
     } },
     h('h2', {}, 'New list'),
     h('label', { for: 'list-new-name', class: 'field-label' }, 'Name'), name,
@@ -184,8 +227,11 @@ export async function listsView(root, rest, state) {
       ? { title: `Share “${l.name}”?`, text: 'Everyone in the household will see it, here and in Home Assistant where the lists are kept there. Its open items go with it; ticked ones are left out.', yes: 'Share it' }
       : { title: `Make “${l.name}” just yours?`, text: 'Only you will see it. The others in the household no longer will, and it leaves Home Assistant if it can.', yes: 'Make it mine', danger: true });
     if (!yes) return;
-    await change('move', { name: l.name, kind: kindOf(l), to: toShared ? 'shared' : 'personal' },
+    const wasOpen = isOpen(l);
+    const out = await change('move', { name: l.name, kind: kindOf(l), to: toShared ? 'shared' : 'personal' },
       toShared ? `“${l.name}” is shared now.` : `“${l.name}” is yours now.`);
+    if (out && wasOpen) { await keepOpen(`${toShared ? 'shared' : 'personal'}/${l.name}`, true); draw(); }   // it stays open where it went
+    if (out) forget(HOME_LISTS);
   }
 
   async function remove(l) {
@@ -295,6 +341,7 @@ export async function listsView(root, rest, state) {
     return row;
   }
 
+  let cardNo = 0;
   function card(l) {
     const open = l.items.filter((i) => !i.done), ticked = l.items.filter((i) => i.done);
     const input = h('input', { type: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Add an item', 'aria-label': `Add to ${l.name}` });
@@ -310,28 +357,51 @@ export async function listsView(root, rest, state) {
     const personal = kindOf(l) === 'personal';
     const handle = h('button', { type: 'button', class: 'list-handle', 'aria-label': `Move ${l.name}`,
       title: 'Drag to move · or the arrow keys', 'aria-describedby': 'lists-move-hint' }, '⠿');
-    const el = h('section', { class: 'card list-card', 'data-key': keyOf(l), 'aria-label': l.name },
-      h('div', { class: 'list-head' }, handle,
-        h('h3', {}, l.name), h('span', { class: 'list-count' }, String(open.length)),
-        h('span', { class: 'list-actions' },
-          // The list Home's widget opens on (4 Dec: on a phone it shows one list at a time): yours to choose, a
-          // shared list only, as those are the ones on Home. Pressed again, Home opens on the first list as before.
-          personal ? null : h('button', { type: 'button', class: 'icon-btn list-home', 'aria-pressed': String(getPref(HOME_FIRST, '') === l.name),
-            'aria-label': `Open Home's Lists on ${l.name}`, title: 'On a phone, Home’s Lists opens on this list',
-            onclick: async () => {
-              const on = getPref(HOME_FIRST, '') === l.name;
-              if (!(await setPref(HOME_FIRST, on ? '' : l.name))) { msg.textContent = 'That could not be saved just now: try again in a moment.'; return; }
-              draw();
-              msg.textContent = on ? 'On a phone, Home’s Lists opens on the first list again.' : `On a phone, Home’s Lists now opens on “${l.name}”.`;
-            } }, icon(ICONS.home)),
-          data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
-          // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
-          personal ? h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',
-            onclick: () => remove(l) }, icon(ICONS.trash)) : null)),
+    const key = keyOf(l), shownNow = isOpen(l);
+    const bodyId = `list-body-${(cardNo += 1)}`;
+    // Folded to its head or open: the name is the button (a thumb-sized target), with a chevron that turns.
+    const inside = h('div', { class: 'list-body', id: bodyId, hidden: shownNow ? null : '' },
       open.length ? h('ul', { class: 'list-items' }, ...open.map((i) => itemRow(l, i, open.length > 1))) : none('Nothing on it.'),
       add,
       ticked.length ? h('details', { class: 'list-done' }, h('summary', {}, `Ticked (${ticked.length})`),
         h('ul', { class: 'list-items' }, ...ticked.map((i) => itemRow(l, i)))) : null);
+    const fold = h('button', { type: 'button', class: 'list-toggle', 'aria-expanded': String(shownNow), 'aria-controls': bodyId,
+      title: shownNow ? 'Fold this list' : 'Open this list',
+      onclick: () => {
+        const on = inside.hidden;                          // folded now: open it
+        inside.hidden = !on;
+        el.classList.toggle('folded', !on);
+        fold.setAttribute('aria-expanded', String(on));
+        fold.title = on ? 'Fold this list' : 'Open this list';
+        msg.textContent = '';
+        requestAnimationFrame(pack);
+        keepOpen(key, on);
+      } }, icon(ICONS.chevron), h('span', { class: 'list-name' }, l.name));
+    // The little house (4 Dec): this list in your Home's Lists widget, or not. Yours alone: a shared list you take off
+    // your Home stays on everyone else's; a personal list you put on is on your Home only.
+    const says = (on) => (on ? 'On Home' : 'Not on Home');
+    const house = h('button', { type: 'button', class: 'icon-btn list-home', 'aria-pressed': String(onHome(l)),
+      'aria-label': `${l.name} on Home`, title: `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`,
+      onclick: async () => {
+        const on = !onHome(l);
+        house.disabled = true;
+        const ok = await keepOnHome(l, on);
+        house.disabled = false;
+        house.setAttribute('aria-pressed', String(onHome(l)));
+        house.title = `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`;
+        msg.textContent = !ok ? 'That could not be saved just now: try again in a moment.'
+          : on ? `“${l.name}” is on your Home now, in the Lists widget.` : `“${l.name}” is off your Home now. It stays here.`;
+      } }, icon(ICONS.home));
+    const el = h('section', { class: `card list-card${shownNow ? '' : ' folded'}`, 'data-key': key, 'aria-label': l.name },
+      h('div', { class: 'list-head' }, handle,
+        h('h3', {}, fold), h('span', { class: 'list-count', title: `${open.length} to do` }, String(open.length),
+          h('span', { class: 'visually-hidden' }, ' to do')),
+        h('span', { class: 'list-actions' }, house,
+          data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
+          // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
+          personal ? h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',
+            onclick: () => remove(l) }, icon(ICONS.trash)) : null)),
+      inside);
     handle.addEventListener('keydown', (e) => {
       const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
       if (!by) return;
@@ -353,6 +423,8 @@ export async function listsView(root, rest, state) {
       return;
     }
     sizes.disconnect();                                   // the cards drawn now are watched again as they are made
+    // Opened from a list on Home: that list is open for this visit, whatever was saved (and nothing saved changes).
+    if (goTo) for (const l of lists) if (l.name === goTo) peeked.add(keyOf(l));
     const ordered = inOrder(lists);
     const mine = ordered.filter((l) => l.kind === 'personal'), ours = ordered.filter((l) => l.kind !== 'personal');
     const board = (kind, items) => [h('div', { class: 'lists-board', 'data-kind': kind }, ...items.map(card))];
