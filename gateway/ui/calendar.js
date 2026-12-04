@@ -13,6 +13,7 @@ import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, a
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
+import { installHint } from './calendar-app.js';
 import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, TAG_WORDS, TAGS } from './energy.js';
 
 const MIN = 60000;
@@ -511,7 +512,8 @@ export async function calendarView(root, rest, state) {
   // away here. Above the calendar, only when there is something.
   const draftsBox = h('section', { class: 'cal-drafts', id: 'cal-drafts', 'aria-label': 'Drafts to add', tabindex: '-1', hidden: true });
   const band = h('header', { class: 'page-band cal-band' }, h('h1', { class: 'visually-hidden' }, 'Calendar'));
-  const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, draftsBox, body);
+  // Entered as the Calendar app (/calendar) in a browser: the offer to install it (calendar-app.js); else nothing.
+  const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, installHint(), draftsBox, body);
   root.replaceChildren(page);
   // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (29 Nov), so Month · Week ·
   // Day · List and the month itself move up a row. Back in the page's own bar on a wider screen, and when you leave.

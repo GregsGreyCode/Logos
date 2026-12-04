@@ -436,3 +436,11 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .en-fix .btn.small { margin-left: 0; min-height: 44px; }
 /* Settings › Calendar: the energy budget. Its rows are setting.js rows (3 Dec), styled in setting.css. */
 .cal-rest-said { margin: 0 0 4px; }
+
+/* The offer to install the Calendar as its own app (calendar-app.js): only at /calendar, in a browser. */
+.cal-app-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: var(--card-border, 1px solid var(--line)); border-radius: 12px; background: var(--card-bg, var(--surface)); }
+.cal-app-words { display: flex; flex-direction: column; gap: 2px; flex: 1 1 220px; min-width: 0; font-size: 14px; }
+.cal-app-how { color: var(--muted); font-size: 13px; }
+.cal-app-acts { display: flex; gap: 8px; }
+.cal-app-acts .btn { min-height: 36px; }
+@media (pointer: coarse) { .cal-app-acts .btn { min-height: 44px; } }
