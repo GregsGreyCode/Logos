@@ -102,8 +102,9 @@ come back, the agent is started and each household agent they were one of (and t
 every hour: the archives, their calendar, their dashboard account, and it closes their chat account and their agent's.
 
 Until then their chat account stays open: they can still read rooms they are in (the household room) but no agent answers
-them. Logos cannot take them out of a group chat (a group's panel can invite and leave, not remove); if that
-matters, someone with the right in that room removes them from another Matrix app.
+them. Logos does not take them out of group chats by itself; if that matters, someone with the power in that room
+removes them with Remove in the group's panel (≡). In the household's group that is any of its household admins
+(level 50 there, docs/matrix-chat.md); a removed person loses their own level there at once.
 
 ## Who can see what
 

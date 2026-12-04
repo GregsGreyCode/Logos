@@ -40,6 +40,9 @@ it with them). It names people, so it is never in the repo.
 - **agent**: the household agent's name, or null ("No household agent yet").
 - **admins** (optional): the household's own household admins (docs/roles.md), only people in it; leaving the
   household ends it. Missing (every file from before) is none: whoever manages Logos is every household's admin.
+  In the household's group chat they (and whoever manages Logos, when in the household) have power level 50, enough
+  to remove its people but not its agent nor to change the room; kept in sync by `gateway/household_room_power.py`
+  (docs/matrix-chat.md, "Household admins in the household's group").
 - **addons**: see below. A key that is missing means the default (everything on for the first household; for a new one
   Lists, email, drafts and widgets on, Home Assistant and the speaker off).
 
@@ -127,6 +130,7 @@ its steps on the household's card (`gateway/household_agents.py`):
    changes post.
 2. **The household's group chat**: the agent's chat account (`household-<id>-agent`) and an encrypted room named after
    the household, its people invited (they accept in the Logos chat, under Conversations). It is the agent's home room.
+   Its household admins get power level 50 there at once (they may remove people from it; the agent keeps 100).
 3. **The household agent** is started (`up`, without loading the model). Starting gives it its keys for the
    noticeboard, the voice service and the calendar service, as for any agent.
 4. **Its calendars**: the calendar server and service are brought up to date.

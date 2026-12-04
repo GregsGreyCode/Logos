@@ -2,13 +2,19 @@
 """Matrix housekeeping for the household's own server (docs/matrix.md).
 
   scripts/logos-matrix reset-password <name>     give <name> a new Matrix password (forgotten)
+  scripts/logos-matrix household-levels [--apply]  each household group's power levels, by name
 
 reset-password: done as @logos-admin with the server's own admin command; the command and the
 server's answer are redacted from the admin room straight after. The person's other sign-ins (the Logos
 chat on their phone) stay signed in and their encryption is untouched (the recovery key is separate). The
 new password is printed here only, once: hand it over in person or by a private message, and they can
 keep it in their password manager.
+
+household-levels: reads only each household group's m.room.power_levels (never a message), with its household
+agent's login, and prints who has which level by name. --apply first brings them up to date as the gateway does
+at start (household admins at 50, gateway/household_room_power.py), in the audit log of ~/.logos (LOGOS_HOME).
 """
+import os
 import sys
 from pathlib import Path
 
@@ -16,7 +22,45 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 
+def household_levels(apply: bool) -> int:
+    from gateway import household_room_power as hrp
+    from gateway import households as hh, matrix_host as mh
+    from gateway.agent_runtime import AgentRuntime
+    rt = AgentRuntime(REPO)
+    if apply:
+        import gateway.auth.db as auth_db
+        auth_db.init_db(Path(os.environ.get("LOGOS_HOME") or Path.home() / ".logos"))
+        report = hrp.reconcile(rt, audit=hrp.audit_log)
+    else:
+        mx = mh.MatrixHost(rt)
+        agents = {n: rt.load(n) for n in rt.defined()}
+        report = []
+        for hid, name in sorted(hh.household_agents(agents).items()):
+            room = (agents[name].get("matrix") or {}).get("home_room")
+            if not room:
+                report.append({"household": hid, "state": "no group chat"})
+                continue
+            agent_id, token = mh.agent_matrix_login(rt, name)
+            content = mx.room_state(token, str(room), hrp.TYPE) if token else {"errcode": "no login"}
+            if content.get("errcode"):
+                report.append({"household": hid, "state": f"not read ({content['errcode']})"})
+                continue
+            users = content.get("users") or {}
+            report.append({"household": hid, "state": "read", "agent_level": users.get(agent_id, "creator (unlisted)"),
+                           "levels": {u.lstrip("@").split(":", 1)[0]: v for u, v in sorted(users.items()) if u != agent_id},
+                           **{k: content.get(k, hrp.DEFAULTS[k]) for k in ("kick", "invite", "ban", "redact", "state_default")}})
+    for r in report:
+        print(f"{r['household']}: {r['state']}")
+        for k in ("admins", "set", "unset", "missing", "agent_level", "levels", "kick", "invite", "ban", "redact",
+                  "state_default", "rules", "detail"):
+            if r.get(k) not in (None, [], {}):
+                print(f"  {k}: {r[k]}")
+    return 0
+
+
 def main(argv) -> int:
+    if argv[:1] == ["household-levels"] and set(argv[1:]) <= {"--apply"}:
+        return household_levels("--apply" in argv)
     if len(argv) != 2 or argv[0] != "reset-password":
         print(__doc__.strip())
         return 2

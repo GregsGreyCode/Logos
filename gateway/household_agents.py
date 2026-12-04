@@ -12,9 +12,12 @@ the homelab's alerts and the daily changes post (those are the first household's
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Mapping, Optional
 
 from gateway import households as hh
+
+logger = logging.getLogger(__name__)
 
 HEADER = ("# Written by Logos (Settings › Households) for the household {name}. It names people, so it lives\n"
           "# here, outside the repo. Change it here; `scripts/logos-agent up {agent}` applies it.\n")
@@ -153,6 +156,15 @@ def set_up(runtime: Any, env: Mapping[str, str], hid: str, db: Any, matrix: Opti
         except Exception as e:
             _step(steps, "room", "failed", _plain(e))
     save(steps)
+    # Its household admins may remove people from it (gateway/household_room_power.py); also at every gateway start.
+    if (agent.get("matrix") or {}).get("home_room"):
+        from gateway import household_room_power as hrp
+        try:
+            login = mgr.agent_login(name)
+            hrp.reconcile(runtime, env, matrix=mgr.matrix(), only=hid, audit=hrp.audit_log,
+                          login=lambda _n: (login.get("LOGOS_MATRIX_USER_ID", ""), login.get("LOGOS_MATRIX_ACCESS_TOKEN", "")))
+        except Exception as e:
+            logger.warning("households: the group's levels for %s were not set: %s", hid, _plain(e))
 
     # 3. start it (the noticeboard, voice and calendar service learn its key as it starts)
     _step(steps, "agent", "running", "Starting (a minute or two)")

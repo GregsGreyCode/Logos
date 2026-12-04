@@ -73,6 +73,21 @@ for (const [tag, opts, menuSel] of [
     await ctx.close();
   }
 
+  // 4. The household's group as Logos keeps it (gateway/household_room_power.py): you a household admin at 50, the
+  //    household agent at 100, ban/redact/settings kept for the agent. Remove for the household's people, never for the
+  //    agent; another household admin (also 50) cannot be removed either.
+  {
+    const kept = { users_default: 0, kick: 50, invite: 0, ban: 100, redact: 100, state_default: 100 };
+    let { ctx, side, errs } = await open({ ...kept, users: { [HH]: 100, [G]: 50 } });
+    ok(JSON.stringify(await removable(side)) === JSON.stringify(['Béré']), `${tag}: a household admin may remove a member, not the household agent (${await removable(side)})`);
+    ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
+    await ctx.close();
+    ({ ctx, side, errs } = await open({ ...kept, users: { [HH]: 100, [G]: 50, [B]: 50 } }));
+    ok((await side.locator('.group-member').count()) === 3 && (await side.locator('.group-remove').count()) === 0, `${tag}: nor another household admin`);
+    ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
+    await ctx.close();
+  }
+
   // 3. Below the kick level: no Remove at all.
   {
     const { ctx, side, errs } = await open({ users: { [HH]: 100 }, kick: 50 });

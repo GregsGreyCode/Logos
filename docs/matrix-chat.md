@@ -103,10 +103,23 @@ already exist.
   (`mayRemove` in `chat-mx.js`; the library's own member levels, room creators included). It asks first; an invited
   person's invitation is cancelled the same way. An agent the room is set up for (its `matrix.home_room`, now in
   `/api/v2/agents`, or the agent that made the room, as the household agent made the household's group) is taken out
-  only with "Yes, take … out of this group" ticked as well; otherwise it stays and the panel says so. Limits: whoever
-  made a group has power 100 and everyone else 0 (`private_chat` preset), so in the household's group, made by its
-  household agent, nobody but that agent can remove anyone; there is no Logos button to change power levels. The server
-  checks the power again; a refusal is said plainly.
+  only with "Yes, take … out of this group" ticked as well; otherwise it stays and the panel says so. Whoever
+  made a group has power 100 and everyone else 0 (`private_chat` preset). The server checks the power again; a
+  refusal is said plainly.
+- **Household admins in the household's group** (4 Dec, `gateway/household_room_power.py`): the household's group is
+  made by its household agent (100). The agent gives the household's admins (those listed with the household, and
+  whoever manages Logos when they are in it; only people who can sign in) level **50**, and keeps the room's rules so
+  that 50 is enough to remove (`kick` 50 at most) and invite (`invite` 50 at most) but nothing else that was the
+  agent's alone: `ban`, `redact`, `state_default` and each `events` entry between 1 and 50 go up to the agent's level
+  (room name, avatar, topic). So a household admin sees Remove beside the household's people, never beside the agent
+  (above them) or another household admin (the same level), and cannot change the room. The agent's own level is never
+  changed; someone at exactly 50 who is no longer a household admin goes back to the room's default; other levels are
+  left alone. Kept in sync: at each gateway start (30 s in, idempotent), after Settings › Households changes who is a
+  household admin or who is in which household, after People changes someone's role or household admin, removes or
+  restores someone, and as a new household's group is made. Each change is in the audit log by username
+  (`household_room_admin_level_set` / `_unset`, `household_room_rules_set`). `scripts/logos-matrix household-levels`
+  prints each group's levels by name (reading only `m.room.power_levels`); `--apply` brings them up to date first.
+  Other groups (made with "+ New group") are as their maker set them.
 
 ## The house speaker in the chat (V1.3, 27 Nov 2026)
 

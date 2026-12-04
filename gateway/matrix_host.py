@@ -372,6 +372,17 @@ class MatrixHost:
             raise MatrixError(f"could not make the chat: {room.get('error') or room}")
         return str(rid)
 
+    def _state_path(self, room: str, event_type: str, state_key: str) -> str:
+        q = lambda s: urllib.parse.quote(s, safe="")             # noqa: E731
+        return f"/_matrix/client/v3/rooms/{q(room)}/state/{q(event_type)}/{q(state_key)}"
+
+    def room_state(self, token: str, room: str, event_type: str, state_key: str = "") -> dict:
+        """One state event's content in a room (never its messages), as this login sees it."""
+        return self._call(self._state_path(room, event_type, state_key), token=token)
+
+    def set_room_state(self, token: str, room: str, event_type: str, content: dict, state_key: str = "") -> dict:
+        return self._call(self._state_path(room, event_type, state_key), content, token=token, method="PUT")
+
     def deactivate(self, localpart: str, sleep=time.sleep) -> str:
         """Close an account for good (the 30 days after someone was removed are over). Returns the answer."""
         if not re.fullmatch(r"[a-z0-9._=-]{1,64}", localpart or "") or localpart == ADMIN:

@@ -161,6 +161,13 @@ def _audit(request: web.Request, action: str, **meta: Any) -> None:
         pass
 
 
+def _room_levels(request: web.Request, hid: Optional[str] = None) -> None:
+    """Household admins can remove people from their household's group: its levels follow, in the background
+    (gateway/household_room_power.py)."""
+    from gateway import household_room_power as hrp
+    hrp.schedule(request.app, only=hid, by=(request.get("current_user") or {}).get("sub"))
+
+
 def _lock(app: web.Application) -> asyncio.Lock:
     from gateway import people_api
     return people_api._lock(app)              # one at a time with the People jobs: they share the services
@@ -300,6 +307,7 @@ async def handle_move(request: web.Request) -> web.Response:
         return bad
     _audit(request, "household_member_moved", household=hid or None, username=username)
     _after_change(request.app)
+    _room_levels(request)
     return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
 
 
@@ -320,6 +328,7 @@ async def handle_admin(request: web.Request) -> web.Response:
     if bad:
         return bad
     _audit(request, "household_admin_set" if b["on"] else "household_admin_unset", household=hid, username=username)
+    _room_levels(request, hid)
     return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
 
 
@@ -373,3 +382,5 @@ def register(app: web.Application) -> None:
     app.router.add_post(PATH + "/{hid}/agent", admin(handle_agent))
     app.router.add_patch(PATH + "/{hid}", admin(handle_patch))
     app.router.add_delete(PATH + "/{hid}", admin(handle_delete))
+    from gateway import household_room_power as hrp
+    app.on_startup.append(hrp.on_startup)      # each household's group: its household admins' levels

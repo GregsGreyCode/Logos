@@ -552,7 +552,7 @@ async def handle_remove(request: web.Request) -> web.Response:
         return _refuse("Something is already being done for them.", 409)
     _audit(request, "person_removed", user, username=user["username"])
     by = me["id"]
-    _start(request.app, user["username"], "remove", lambda: mgr.remove(user["username"], by))
+    _start(request.app, user["username"], "remove", lambda: _then_levels(mgr, mgr.remove(user["username"], by), by))
     return web.json_response({"ok": True}, status=202)
 
 
@@ -565,8 +565,16 @@ async def handle_restore(request: web.Request) -> web.Response:
     if _busy(request.app, user["username"]):
         return _refuse("Something is already being done for them.", 409)
     _audit(request, "person_restored", user, username=user["username"])
-    _start(request.app, user["username"], "restore", lambda: mgr.restore(user["username"]))
+    by = (request.get("current_user") or {}).get("sub")
+    _start(request.app, user["username"], "restore", lambda: _then_levels(mgr, mgr.restore(user["username"]), by))
     return web.json_response({"ok": True}, status=202)
+
+
+def _then_levels(mgr: Any, result: Any, by: Optional[str]) -> Any:
+    """After someone is removed or restored: their household's group levels follow (gateway/household_room_power.py)."""
+    from gateway import household_room_power as hrp
+    logger.info("people: household room levels: %s", hrp.reconcile_quietly(getattr(mgr, "rt", None), by=by))
+    return result
 
 
 # ── their role and their password (4 Dec) ───────────────────────────────────────────────────────────────────────
@@ -605,6 +613,8 @@ async def handle_role(request: web.Request) -> web.Response:
         auth_db.update_user(user["id"], role=to)
     auth_db.renew_sessions(user["id"])
     _audit(request, "person_role_set", user, username=user["username"], role=to, was=was)
+    from gateway import households_api as ha
+    ha._room_levels(request)              # whoever manages Logos is a household admin of their household's group
     await account_notices.tell(request.app, user["username"], me, "role_" + to,
                                env=_env_of(request))
     return web.json_response({"ok": True, "username": user["username"], "role": to, "changed": True})
@@ -635,6 +645,7 @@ async def handle_household_admin(request: web.Request) -> web.Response:
     if bad:
         return bad
     ha._audit(request, "household_admin_set" if b["on"] else "household_admin_unset", household=hid, username=username)
+    ha._room_levels(request, hid)
     info = await asyncio.to_thread(_household_info, _runtime(request), hid)
     await account_notices.tell(request.app, username, me, "household_admin_on" if b["on"] else "household_admin_off",
                                info["name"], env=_env_of(request))
