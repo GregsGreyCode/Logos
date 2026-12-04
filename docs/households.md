@@ -65,7 +65,7 @@ anything.
 | Noticeboard | A person's agent may send a shared change only to its own household's agent; agents of different households do not exchange messages. | 3 |
 | Brain | The household brain is the household agent's own brain volume, so each household has its own. Lists mirror into that household's brain. | 2, 3 |
 | Lists | Each household's lists are its own: through Home Assistant when the household has it, else kept by Logos ("prepared"). | 3, 4 |
-| Voice | The house speaker belongs to the first household (it wakes to its agent's name). Another household gets a speaker only with the Voice add-on and its own hardware. | 3, 4 |
+| Voice | The house speaker belongs to one household (the first by default; see "The speaker's household" below): its button page, wake-word tuning and words are that household's, and only its people, its household admins and whoever manages Logos see them. Another household gets a speaker only with the Voice add-on and its own hardware. | 3, 4 |
 | Home, widgets, notifications, activity | A person sees the household agent and lists of their own household only; widgets are the household's add-on. | 3, 4 |
 | People admin | People › Add a person asks which household; "join the household agent" means that household's agent. | 3 |
 
@@ -153,6 +153,23 @@ goes into the household chosen, and that household's agent takes them.
   no longer sees the first household's agent, its lists, lights, chats, scheduled jobs or alerts.
 - **Brain.** The household brain is its household agent's own brain volume: one per household, nothing shared.
 - **Voice.** The house speaker is the first household's (it talks to Home Assistant, which is the first household's).
+
+### The speaker's household
+
+The house speaker belongs to exactly one household, worked out on the server (`speaker_button.speaker_household`):
+`LOGOS_SPEAKER_HOUSEHOLD=<id>` in the gateway's environment, else `"speaker": "<id>"` at the top of the households file,
+else the household of the agent that answers the speaker (`LOGOS_VOICE_AGENT`, the first household's agent): so every
+install from before is unchanged. A value that names no household is ignored. That household's:
+
+- **button** (Settings › Speaker › The speaker's button): its people see it, its household admins (and whoever manages
+  Logos) change it; another household's people get nothing (403), whatever household they are in;
+- **wake word tuning** (Settings › Your voice › Wake words): its household admins and whoever manages Logos, with the
+  household's name;
+- **household words** go to the speaker's speech-to-text (gateway/household_words_api.py).
+
+Voice prints are per person: Settings › Your voice › Household lists the people of one's own household (and of the
+households one is a household admin of, with how far along each is); whoever manages Logos sees everyone, each with
+their household's name.
   Another household's agent has no speaker name or wake word (see Add-ons).
 - **People admin.** With more than one household, People › Add a person asks which household (or none) instead of
   "Join the household agent"; joining another household restarts that household's agent if it runs here.

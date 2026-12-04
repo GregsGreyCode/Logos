@@ -287,7 +287,8 @@ export function yourVoice(body) {
     const others = all.filter((p) => !p.you);
     const state = (p) => (p.state === 'active' ? 'Recognising' : 'Learning');
     peopleBox.list.replaceChildren(...(others.length ? others.map((p) => setRow({ title: p.display_name, cls: 'voiceprint-person',
-      short: admin && p.labelled != null ? `${state(p)} · ${p.labelled} from the speaker · ${p.window ? `${p.hits} of the last ${p.window}` : 'not tested yet'}` : state(p) }))
+      short: (admin && p.labelled != null ? `${state(p)} · ${p.labelled} from the speaker · ${p.window ? `${p.hits} of the last ${p.window}` : 'not tested yet'}` : state(p))
+        + (p.household ? ` · ${p.household}` : '') }))
       : [setRow({ title: d ? 'No one else yet' : 'People\'s voices', short: d ? 'Nobody else here has a voice print.' : 'It could not be loaded just now.', cls: 'voiceprint-person-none' })]));
   }
 

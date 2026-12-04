@@ -33,8 +33,10 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 #: agent called ``household``; its id never changes, so the paths stay as they are.
 FIRST = "household"
 FIRST_NAME = "Household"
-#: The household the house speaker (and its wake words) belongs to: the first, the only one with the voice add-on.
+#: The household the house speaker (and its wake words) belongs to unless configured otherwise (:func:`speaker_config`):
+#: the first, the only one with the voice add-on for now.
 SPEAKER_HOUSEHOLD = FIRST
+SPEAKER_ENV = "LOGOS_SPEAKER_HOUSEHOLD"
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,20}$")
 MAX_NAME = 40
 MAX_HOUSEHOLDS = 20
@@ -470,3 +472,29 @@ def shared_dir(hid: Optional[str]) -> str:
     """Where a household's shared calendars live in the calendar server: ``household`` for the first
     (where they always were), ``household-<id>`` for the others."""
     return FIRST if not hid or hid == FIRST else f"household-{hid}"
+
+
+# ── the house speaker's household ────────────────────────────────────────────────────────────
+
+def speaker_config(env: Mapping[str, str]) -> Optional[str]:
+    """The household the house speaker was explicitly given to: ``LOGOS_SPEAKER_HOUSEHOLD`` in the environment, else
+    ``"speaker": "<id>"`` in the households file. Only a household that exists (or, with no file, the first). None:
+    not configured, so the speaker goes with the agent that answers it (gateway/speaker_button.speaker_household),
+    which is the first household on every install from before."""
+    data = read(env)
+    ids = {h.get("id") for h in (data or {}).get("households") or [] if isinstance(h, dict)} if data else {FIRST}
+    for raw in (env.get(SPEAKER_ENV), (data or {}).get("speaker")):
+        hid = str(raw or "").strip()
+        if hid and ID_RE.match(hid) and hid in ids:
+            return hid
+    return None
+
+
+def household_name(data: Optional[Mapping[str, Any]], hid: Optional[str]) -> str:
+    """A household's name as people see it ("" for none)."""
+    if not hid:
+        return ""
+    for h in (data or {}).get("households") or []:
+        if isinstance(h, dict) and h.get("id") == hid:
+            return str(h.get("name") or hid)
+    return FIRST_NAME if hid == FIRST else hid

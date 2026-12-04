@@ -49,7 +49,6 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from gateway import voiceprint as vp
 from gateway.auth import rbac
-from gateway.households import SPEAKER_HOUSEHOLD
 
 logger = logging.getLogger(__name__)
 
@@ -672,7 +671,7 @@ async def handle_get(request: Any) -> Any:
         "clips": await asyncio.to_thread(clips, me), "doing": await asyncio.to_thread(doing, None, me),
         "proposals": [{k: p.get(k) for k in ("key", "word", "heard_as", "count")}
                       for p in await asyncio.to_thread(proposals) if p.get("added") and not p.get("removed")],
-        "admin": rbac.is_admin(user, "voice_tuning", household=SPEAKER_HOUSEHOLD),
+        "admin": rbac.is_admin(user, "voice_tuning", household=await _speaker_household(request.app)),
         "rules": {"days": RETAIN_DAYS, "max_clips": MAX_CLIPS, "max_mb": MAX_BYTES // (1024 * 1024)}})
 
 
@@ -784,21 +783,37 @@ def _wake_phrases(app: Any) -> List[dict]:
     return wake_host.all_phrases(wake_host.definitions_of(runtime))
 
 
+async def _speaker_household(app: Any) -> Optional[str]:
+    """The household the house speaker (and so its wake words and their tuning) belongs to (speaker_button)."""
+    from gateway import speaker_button
+    try:
+        return await asyncio.to_thread(speaker_button.speaker_household, app)
+    except Exception:
+        return None
+
+
 async def handle_wake(request: Any) -> Any:
     """The wake words each agent answers to (Settings › Your voice › Wake words): for everyone, the phrase and its
-    agent only; an admin also gets each phrase's threshold and boost now, its bounds, and its recent misses
-    (levels only)."""
+    agent only. The tuning (each phrase's threshold and boost now, its bounds, and its recent misses, levels only) is
+    the speaker's household's: its household admins and whoever manages Logos get it, with the household's name."""
     from aiohttp import web
-    from gateway import wake_tune
+    from gateway import households as hh, households_api, wake_tune
     user = _me(request)
     phrases = await asyncio.to_thread(_wake_phrases, request.app)
-    if not rbac.is_admin(user, "voice_tuning", household=SPEAKER_HOUSEHOLD):
+    hid = await _speaker_household(request.app)
+    if not rbac.is_admin(user, "voice_tuning", household=hid):
         return web.json_response({"admin": False, "phrases": [{"phrase": p["phrase"], "agent": p["agent"]} for p in phrases]})
-    return web.json_response({"admin": True, "phrases": await asyncio.to_thread(wake_tune.status, phrases)})
+    name = hh.household_name(hh.read(households_api._env(request.app)), hid)
+    return web.json_response({"admin": True, "household": hid, "household_name": name,
+                              "phrases": await asyncio.to_thread(wake_tune.status, phrases)})
+
+
+async def _wake_household(request: Any) -> Optional[str]:
+    return await _speaker_household(request.app)
 
 
 @rbac.require_admin("voice_tuning", body={"error": "admin_only", "message": "Only your household's admin can do this."},
-                    who=lambda r: _me(r), household=lambda r: SPEAKER_HOUSEHOLD)
+                    who=lambda r: _me(r), household=_wake_household)
 async def handle_wake_reset(request: Any) -> Any:
     from aiohttp import web
     from gateway import wake_tune

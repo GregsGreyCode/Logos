@@ -119,11 +119,12 @@ _CAPS = (
                "and see the week's answers."),
     Capability("permissions_edit", HOUSEHOLD, "Change what each agent of the household may do in Settings › Permissions.",
                ("PUT /api/v2/permissions", "POST /api/v2/permissions/restart", "POST /api/v2/permissions/discard")),
-    Capability("speaker_button", HOUSEHOLD, "Change what the household speaker's button does.",
+    Capability("speaker_button", HOUSEHOLD, "Change what the house speaker's button does (the speaker's own household).",
                ("PUT /api/v2/speaker/button",)),
     Capability("house_switches", HOUSEHOLD, "Choose which switches and plugs Logos may turn on and off.",
                ("GET /api/v2/house/switches", "PUT /api/v2/house/switches")),
-    Capability("voice_tuning", HOUSEHOLD, "See the household's voice-print progress and tune or reset the speaker's wake words.",
+    Capability("voice_tuning", HOUSEHOLD, "See the household's people's voice-print progress; tune or reset the speaker's "
+               "wake words (the speaker's own household).",
                ("POST /api/v2/voice-learn/wake/reset",)),
     Capability("skills_unshare_any", HOUSEHOLD, "Take any skill an agent of the household shared out of the skills library."),
     Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent of the household, read their "

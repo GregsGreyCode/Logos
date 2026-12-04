@@ -161,4 +161,20 @@ for (const size of ['phone', 'desktop']) {
   await page.screenshot({ path: `${OUT}/voice-page-wide.png`, fullPage: true });
   await ctx.close();
 }
+
+// Several households (4 Dec): whoever manages Logos sees each person's household, and whose speaker the tuning is.
+{
+  const { ctx, page, errs } = await open('wide', 'learning');
+  await page.route('**/api/v2/voiceprint/people', (r) => r.fulfill({ json: { admin: true, people: [
+    { username: 'alex', display_name: 'Alex', state: 'active', speaker: 55, labelled: 55, days: 4, window: 50, hits: 50, held: 0, you: false, household: 'Household' },
+    { username: 'sam', display_name: 'Sam', state: 'learning', speaker: 3, labelled: 3, days: 1, window: 0, hits: 0, held: 0, you: false, household: 'The Rivers' }] } }));
+  await page.route('**/api/v2/voice-learn/wake', (r) => r.fulfill({ json: { admin: true, household: 'household', household_name: 'Household',
+    phrases: [{ phrase: 'Hey Home', agent: 'household', id: 'p0', base: 0.1, threshold: 0.1, boost: 1, lowest: 0.07, highest: 0.25, wakes: 3, misses: 0, false: 0, maybes: 0, why: null, recent: [] }] } }));
+  await page.reload(); await page.waitForTimeout(2000);
+  const ppl = await page.locator('section[aria-label="People\'s voices"]').textContent();
+  ok(/Alex.*Household/.test(ppl) && /Sam.*The Rivers/.test(ppl), `several households: each person's household named (${ppl.slice(0, 160)})`);
+  ok(/The speaker belongs to Household\./.test(await page.locator('section[aria-label="Wake word sensitivity"]').textContent()), 'several households: whose speaker the tuning is');
+  ok(errs.length === 0, `several households: no page errors ${errs.join('|')}`);
+  await ctx.close();
+}
 await browser.close();

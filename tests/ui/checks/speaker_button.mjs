@@ -56,5 +56,22 @@ for (const phone of [true, false]) {
   await page.evaluate(() => fetch('/api/v2/speaker/button', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ double: 'nothing' }) }));
   await page.close();
 }
+// Several households (4 Dec): the speaker belongs to one, and the group says which; another household's people get
+// nothing (403), so the group stays hidden.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on('pageerror', (e) => errs.push(e.message));
+  const base = await (await fetch(`http://127.0.0.1:${process.env.PORT || 8779}/api/v2/speaker/button`)).json();
+  await page.route('**/api/v2/speaker/button', (r) => r.fulfill({ json: { ...base, several: true, household_name: 'The Rivers', can_change: false } }));
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/speaker`); await page.waitForTimeout(2500);
+  const sec = page.locator('section[aria-label="The speaker’s button"]');
+  ok(/It belongs to The Rivers\./.test(await sec.locator('.st-hnote').textContent()), 'several households: whose speaker it is');
+  ok(/Only your household’s admin changes it/.test(await sec.locator('.speaker-button-hold').textContent()), 'several households: not its admin: no control');
+  await page.unroute('**/api/v2/speaker/button');
+  await page.route('**/api/v2/speaker/button', (r) => r.fulfill({ status: 403, json: { error: 'not_your_speaker', message: 'The house speaker belongs to another household.' } }));
+  await page.reload(); await page.waitForTimeout(2500);
+  ok(await page.locator('section[aria-label="The speaker’s button"]').isHidden(), 'another household: the group is not shown');
+  await page.close();
+}
 ok(errs.length === 0, `no page errors (${errs.slice(0, 2).join(' | ')})`);
 await browser.close();

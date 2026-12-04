@@ -163,7 +163,7 @@ export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
     if (!admin || !d || d.admin === false || !(d.phrases || []).length || d.phrases[0].threshold == null) return;
     wakeBox.hidden = false;
     const fmt = (x) => Number(x).toFixed(2);
-    wakeBox.replaceChildren(group('Sensitivity', { label: 'Wake word tuning', note: 'Each name’s strictness: lower wakes more readily.' },
+    wakeBox.replaceChildren(group('Sensitivity', { label: 'Wake word tuning', note: `Each name’s strictness: lower wakes more readily.${d.household_name ? ` The speaker belongs to ${d.household_name}.` : ''}` },
       ...d.phrases.map((p) => setRow({ title: p.phrase, cls: 'vl-phrase',
         short: `${fmt(p.threshold)}${p.threshold !== p.base ? ` (set ${fmt(p.base)})` : ''} · ${p.wakes} wakes, ${p.misses} missed`,
         more: [`Strictness ${fmt(p.threshold)}${p.threshold !== p.base ? ` (set ${fmt(p.base)})` : ''} · boost ${Number(p.boost).toFixed(2)} · limits ${fmt(p.lowest)}–${fmt(p.highest)}.`,

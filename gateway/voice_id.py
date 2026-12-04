@@ -54,7 +54,6 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from gateway import stt_host
 from gateway.auth import rbac
-from gateway.households import SPEAKER_HOUSEHOLD
 from gateway import voiceprint as vp
 
 logger = logging.getLogger(__name__)
@@ -575,7 +574,9 @@ async def handle_get(request: Any) -> Any:
     return web.json_response({"on": await asyncio.to_thread(_on), "enrolled": mine is not None,
                               "summary": await asyncio.to_thread(_summary, prints, user["username"]) if mine else None,
                               "prompt": PROMPT, "seconds": 25, "need": vp.MIN_ENROL_S,
-                              "admin": rbac.is_admin(user, "voice_tuning", household=SPEAKER_HOUSEHOLD),
+                              # a household admin of any household: the People list then shows how far along each
+                              # of their households' people is (handle_people decides who, person by person)
+                              "admin": rbac.is_admin_anywhere(user, "voice_tuning"),
                               "rules": {"samples": vp.ON_SAMPLES, "days": vp.ON_DAYS, "window": vp.ON_WINDOW,
                                         "rate": vp.ON_RATE, "off": vp.OFF_RATE}})
 
@@ -829,25 +830,36 @@ async def handle_people(request: Any) -> Any:
     """Each person's state (Settings › Your voice › Household), for the people of the viewer's own household (and of
     the households they are a household admin of); whoever manages Logos: everyone. Whoever manages Logos also sees how
     far along each one is, a household admin how far along each of their household's people is; anyone else sees only
-    names and states. No voices, no scores of single commands."""
+    names and states. No voices, no scores of single commands. With several households, each row says whose
+    household the person is in (``household``: its name) to whoever sees more than one."""
     from aiohttp import web
-    from gateway import dashboard_api as d, households_api
+    from gateway import dashboard_api as d, households as hh, households_api
     user = d._user(request)
     rt = households_api._runtime(request.app)
-    where = None if rt is None or rbac.is_logos_admin(user) else await asyncio.to_thread(households_api.where, rt)
-    admin = rbac.is_admin(user, "voice_tuning", household=SPEAKER_HOUSEHOLD)
+    where = None if rt is None else await asyncio.to_thread(households_api.where, rt)
+    admin = rbac.is_admin_anywhere(user, "voice_tuning")
     seen = _people_seen(where, user)                  # no agents here (no households known): everyone, as before
     prints = await asyncio.to_thread(load_prints)
+    data = hh.read(households_api._env(request.app)) if where is not None and where.homes is not None else None
     out = []
     for u in sorted(prints):
         if seen is not None and u not in seen:
             continue
+        hid = households_api.person_household(where, u)
         row = {"username": u, "display_name": display_name(u), "state": prints[u].state, "you": u == user.get("username")}
-        if rbac.is_admin(user, "voice_tuning", household=households_api.person_household(where, u)):
+        if data is not None:
+            row["household_id"] = hid or ""
+            row["household"] = hh.household_name(data, hid)
+        if rbac.is_admin(user, "voice_tuning", household=hid):
             pr = prints[u].progress(false_accepts(prints, u))
             row.update({"speaker": len(prints[u].speaker_samples), "labelled": pr["labelled"], "days": pr["days"],
                         "window": pr["window"], "hits": pr["hits"], "held": pr["held"]})
         out.append(row)
+    if len({r.get("household_id") for r in out if "household_id" in r}) <= 1:
+        for r in out:                                   # one household on show: no need to say which
+            r.pop("household", None)
+    for r in out:
+        r.pop("household_id", None)
     return web.json_response({"admin": admin, "people": out})
 
 

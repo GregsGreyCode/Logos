@@ -395,29 +395,50 @@ def test_permissions_a_household_admin_sees_and_changes_only_their_household(two
 
 
 def test_the_speaker_button_its_households_admin_only(two, monkeypatch):
+    """The page and its changes are the speaker's household's (configured; by default its agent's, the first
+    household), never the viewer's own: another household's admin is refused."""
     from gateway import speaker_button as sb
     saved = []
     opts = {"hold": [{"value": "household"}, {"value": "other"}], "double": [{"value": "nothing"}]}
     monkeypatch.setattr(sb, "state", lambda app, hid: {"household": hid, "hold": "household", "double": "nothing", "options": opts})
     monkeypatch.setattr(sb, "save", lambda env, hid, values: saved.append(hid))
+    monkeypatch.delenv(hh.SPEAKER_ENV, raising=False)
     routes = [("GET", "/api/v2/speaker/button", sb.handle_get), ("PUT", "/api/v2/speaker/button", sb.handle_put)]
     assert sb.handle_put.admin_household == "route"
-    for user, hid in ((ANN, "household"), (SAM, "rivers"), (GREG, None)):
+    # By default the speaker is its agent's household: the first.
+    for user in (ANN, GREG):
         s, out = hit(routes, user, "PUT", "/api/v2/speaker/button", {"hold": "other"})
-        if hid is None:                                  # Greg is in no household: nothing to change, as before
-            assert s == 403 and out["error"] == "no_household"
-            continue
-        assert s == 200 and saved[-1] == hid, user
-        assert hit(routes, user, "GET", "/api/v2/speaker/button")[1]["can_change"]
+        assert s == 200 and saved[-1] == "household", user
+        s, out = hit(routes, user, "GET", "/api/v2/speaker/button")
+        assert out["can_change"] and out["household"] == "household" and out["household_name"] == "Household" and out["several"]
     n = len(saved)
-    for user in (BOB, TOM):
+    s, out = hit(routes, BOB, "PUT", "/api/v2/speaker/button", {"hold": "other"})
+    assert s == 403 and "your household's admin" in out["message"]
+    s, out = hit(routes, BOB, "GET", "/api/v2/speaker/button")
+    assert s == 200 and not out["can_change"] and out["household"] == "household"             # its people see it
+    for user in (SAM, TOM):                                     # another household: not theirs to see or change
         s, out = hit(routes, user, "PUT", "/api/v2/speaker/button", {"hold": "other"})
-        assert s == 403 and "your household's admin" in out["message"]
-        assert not hit(routes, user, "GET", "/api/v2/speaker/button")[1]["can_change"]
-    # A household admin of the Rivers who lives in the first household: refused on the first household's button.
+        assert s == 403, user
+        s, out = hit(routes, user, "GET", "/api/v2/speaker/button")
+        assert s == 403 and out["error"] == "not_your_speaker", user
+    assert len(saved) == n
+    # Configured to the Rivers (the households file says so): now theirs, and the first household's admin is refused.
+    data = hh.read(two.env)
+    hh.write(two.env, {**data, "speaker": "rivers"})
+    assert hit(routes, SAM, "PUT", "/api/v2/speaker/button", {"hold": "other"})[0] == 200 and saved[-1] == "rivers"
+    assert hit(routes, TOM, "GET", "/api/v2/speaker/button")[1]["household_name"] == "The Rivers"
+    assert hit(routes, ANN, "PUT", "/api/v2/speaker/button", {"hold": "other"})[0] == 403
+    assert hit(routes, ANN, "GET", "/api/v2/speaker/button")[0] == 403
+    assert hit(routes, GREG, "PUT", "/api/v2/speaker/button", {"hold": "other"})[0] == 200 and saved[-1] == "rivers"
+    # The environment wins over the file; a household that does not exist is ignored.
+    monkeypatch.setenv(hh.SPEAKER_ENV, "household")
+    assert hh.speaker_config(two.env | {hh.SPEAKER_ENV: "household"}) == "household"
+    assert hh.speaker_config(two.env | {hh.SPEAKER_ENV: "nowhere"}) == "rivers"
+    # A household admin of the Rivers who lives in the first household: refused on the first household's speaker.
+    monkeypatch.delenv(hh.SPEAKER_ENV)
     _households_file(two.env, {"household": [], "rivers": ["sam", "bob"]})
     s, _ = hit(routes, BOB, "PUT", "/api/v2/speaker/button", {"hold": "other"})
-    assert s == 403 and len(saved) == n
+    assert s == 403
 
 
 def test_voice_tuning_is_the_speakers_household(two, monkeypatch):
@@ -428,13 +449,26 @@ def test_voice_tuning_is_the_speakers_household(two, monkeypatch):
     async def names(app):
         return None
     monkeypatch.setattr(vl, "_write_names", names)
-    routes = [("POST", "/api/v2/voice-learn/wake/reset", vl.handle_wake_reset)]
+    monkeypatch.delenv(hh.SPEAKER_ENV, raising=False)
+    monkeypatch.setattr(vl, "_wake_phrases", lambda app: [{"phrase": "hey home", "agent": "household"}])
+    monkeypatch.setattr(wake_tune, "status", lambda phrases: [{**p, "threshold": 0.5} for p in phrases])
+    routes = [("POST", "/api/v2/voice-learn/wake/reset", vl.handle_wake_reset),
+              ("GET", "/api/v2/voice-learn/wake", vl.handle_wake)]
     assert hh.SPEAKER_HOUSEHOLD == hh.FIRST
     assert hit(routes, ANN, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
     assert hit(routes, GREG, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
     for user in (SAM, BOB, TOM):
         assert hit(routes, user, "POST", "/api/v2/voice-learn/wake/reset")[0] == 403, user
     assert len(resets) == 2
+    tuning = lambda user: hit(routes, user, "GET", "/api/v2/voice-learn/wake")[1]  # noqa: E731
+    assert tuning(ANN)["admin"] and tuning(ANN)["household_name"] == "Household" and tuning(GREG)["admin"]
+    assert not tuning(SAM)["admin"] and "threshold" not in tuning(SAM)["phrases"][0]
+    # The speaker configured to the Rivers: its tuning is now the Rivers' admin's.
+    hh.write(two.env, {**hh.read(two.env), "speaker": "rivers"})
+    assert tuning(SAM)["admin"] and tuning(SAM)["household_name"] == "The Rivers" and not tuning(ANN)["admin"]
+    assert hit(routes, ANN, "POST", "/api/v2/voice-learn/wake/reset")[0] == 403
+    assert hit(routes, SAM, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
+    _households_file(two.env)
 
     class Print:
         state, speaker_samples = "learning", [1, 2]
@@ -452,9 +486,16 @@ def test_voice_tuning_is_the_speakers_household(two, monkeypatch):
     assert shown(BOB) == {"ann": False, "bob": False}
     assert shown(TOM) == {"sam": False}
     assert shown(GREG) == {"ann": True, "bob": True, "sam": True}
+    people = lambda user: hit(routes, user, "GET", "/api/v2/voiceprint/people")[1]  # noqa: E731
+    # Whoever manages Logos sees which household each one is in; someone who sees one household is not told.
+    assert {r["username"]: r.get("household") for r in people(GREG)["people"]} == {"ann": "Household", "bob": "Household", "sam": "The Rivers"}
+    assert all("household" not in r for r in people(ANN)["people"]) and people(ANN)["admin"] and people(SAM)["admin"]
+    assert not people(BOB)["admin"] and not people(TOM)["admin"]
     # A household admin of the Rivers who lives in the first household: both households listed, numbers for the Rivers.
     _households_file(two.env, {"household": [], "rivers": ["sam", "bob"]})
     assert shown(BOB) == {"ann": False, "bob": False, "sam": True}
+    assert {r["username"]: r.get("household") for r in people(BOB)["people"]} == {"ann": "Household", "bob": "Household", "sam": "The Rivers"}
+    assert people(BOB)["admin"]
 
 
 def test_every_agent_of_their_household_and_no_other(two, monkeypatch):

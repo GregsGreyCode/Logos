@@ -64,9 +64,9 @@ Each capability is tagged with where it applies:
 | Capability | Where | The household checked |
 |---|---|---|
 | `permissions_edit` | `permissions.py` view, change | The household shown (`?household=` / the body's `household`), only if it is one the person is in or manages; each changed agent must be one of that household's (worked out from its definition and the households file). |
-| `speaker_button` | `speaker_button.py` | The signed-in person's own household. |
+| `speaker_button` | `speaker_button.py` | The household the speaker belongs to (`speaker_button.speaker_household`: `LOGOS_SPEAKER_HOUSEHOLD` or `"speaker"` in the households file, else its agent's: the first). Another household's people and admins are refused. |
 | `house_switches` | `house_switches_api.py` | The signed-in person's own household, which must have Home Assistant (whoever manages Logos and is in none: the first). The list itself is one for the machine's Home Assistant. |
-| `voice_tuning` | `voice_learn.py`, `voice_id.py` | The speaker's household (`households.SPEAKER_HOUSEHOLD`, the first); each person's progress: that person's household. |
+| `voice_tuning` | `voice_learn.py`, `voice_id.py` | Wake word tuning and its reset: the household the speaker belongs to (as `speaker_button`). Each person's voice-print progress: that person's household (whoever manages Logos sees everyone, with each one's household named). |
 | `skills_unshare_any` | `skills_library.py` | The household of the agent the skill was shared from. |
 | `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
 | `sites_all` | `network_api.py` | The agent's household, as above. |
@@ -99,9 +99,9 @@ member of a household can be made its admin; moving them out of the household (o
 | `voice_timings` | logos | See how long each step of a voice command took. | `GET /api/v2/voice/timings` | `voice_timing.py` |
 | `homelab_approve` | logos | Answer the household agents' homelab requests (as one of their approvers) and see the week's answers. Whoever manages Logos only (4 Dec), as the approvers asked are Logos admins: a household admin never answers one. | – | `homelab_gate.py` |
 | `permissions_edit` | household | Change what each agent of the household may do in Settings › Permissions. | `PUT /api/v2/permissions`, `POST /api/v2/permissions/restart`, `POST /api/v2/permissions/discard` | `permissions.py` |
-| `speaker_button` | household | Change what the household speaker's button does. | `PUT /api/v2/speaker/button` | `speaker_button.py` |
+| `speaker_button` | household | Change what the house speaker's button does (the speaker's own household). | `PUT /api/v2/speaker/button` | `speaker_button.py` |
 | `house_switches` | household | Choose which switches and plugs Logos may turn on and off. | `GET /api/v2/house/switches`<br>`PUT /api/v2/house/switches` | `house_switches_api.py` |
-| `voice_tuning` | household | See the household's voice-print progress and tune or reset the speaker's wake words. | `POST /api/v2/voice-learn/wake/reset` | `voice_id.py`, `voice_learn.py` |
+| `voice_tuning` | household | See the household's people's voice-print progress; tune or reset the speaker's wake words (the speaker's own household). | `POST /api/v2/voice-learn/wake/reset` | `voice_id.py`, `voice_learn.py` |
 | `skills_unshare_any` | household | Take any skill an agent of the household shared out of the skills library. | – | `skills_library.py` |
 | `agents_all` | household | Open, change, stop and start every agent of the household, read their timelines and skills, and chat with its private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |

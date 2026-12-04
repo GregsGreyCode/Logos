@@ -26,8 +26,12 @@ What each press does, Settings › Speaker › The speaker's button (the househo
 
 Kept in ``<LOGOS_HOME>/speaker-button/<household id>.json`` (0600). Logged: the event and what was done, never words.
 
-    GET /api/v2/speaker/button          the signed-in person's household: the settings and the choices
-    PUT /api/v2/speaker/button {hold?, double?}     an admin only
+    GET /api/v2/speaker/button          the speaker's household's settings and choices (its people, its household admins,
+                                        whoever manages Logos; anyone else 403)
+    PUT /api/v2/speaker/button {hold?, double?}     that household's admin (or whoever manages Logos) only
+
+The speaker belongs to one household (households.speaker_config: ``LOGOS_SPEAKER_HOUSEHOLD``, or ``"speaker": "<id>"``
+in the households file; by default that of the agent that answers it, the first household).
 """
 from __future__ import annotations
 
@@ -187,8 +191,13 @@ def state(app: Any, hid: str) -> Dict[str, Any]:
 
 
 def speaker_household(app: Any) -> Optional[str]:
-    """Blocking: the household of the speaker (that of the agent that answers it by default)."""
-    from gateway import fast_home_api
+    """Blocking: the household the house speaker belongs to: the one configured (``LOGOS_SPEAKER_HOUSEHOLD``, or
+    ``"speaker"`` in the households file: households.speaker_config), else that of the agent that answers it by default
+    (the first household's agent on every install from before)."""
+    from gateway import fast_home_api, households as hh
+    configured = hh.speaker_config(_env(app))
+    if configured:
+        return configured
     rt = _runtime(app)
     if rt is None:
         return None
@@ -308,6 +317,9 @@ async def handle_event(request: Any) -> Any:
 
 
 async def _mine(request: Any):
+    """The speaker's household and who is asking. The page is the speaker's own household's: whoever is in it (or is
+    its household admin, or manages Logos) sees it; anyone else is refused (another household's people have no say in
+    it, whatever household they are in)."""
     from aiohttp import web
     from gateway import fast_home_api
     from gateway.dashboard_api import _user
@@ -315,32 +327,42 @@ async def _mine(request: Any):
     if not user["id"]:
         raise web.HTTPUnauthorized()
     rt = _runtime(request.app)
-    hid, _ = await asyncio.to_thread(fast_home_api.person_household, rt, _env(request.app), user["username"]) \
-        if rt is not None else (None, False)
+    hid = await asyncio.to_thread(speaker_household, request.app)
     if not hid:
-        raise web.HTTPForbidden(text='{"error":"no_household","message":"You are not in a household."}',
+        raise web.HTTPForbidden(text='{"error":"no_speaker","message":"The speaker is in no household."}',
+                                content_type="application/json")
+    mine, _ = await asyncio.to_thread(fast_home_api.person_household, rt, _env(request.app), user["username"]) \
+        if rt is not None else (None, False)
+    if mine != hid and not rbac.is_admin(user, "speaker_button", household=hid):
+        raise web.HTTPForbidden(text=json.dumps({"error": "not_your_speaker" if mine else "no_household",
+                                                 "message": "The house speaker belongs to another household." if mine
+                                                 else "You are not in a household."}),
                                 content_type="application/json")
     return hid, user
+
+
+def _named(app: Any, hid: str) -> Dict[str, Any]:
+    """The household's name, and whether there are several households (the page then says whose speaker it is)."""
+    from gateway import households as hh
+    data = hh.read(_env(app))
+    return {"household_name": hh.household_name(data, hid), "several": len((data or {}).get("households") or []) > 1}
 
 
 async def handle_get(request: Any) -> Any:
     from aiohttp import web
     hid, user = await _mine(request)
     out = await asyncio.to_thread(state, request.app, hid)
-    return web.json_response({**out, "can_change": rbac.is_admin(user, "speaker_button", household=hid)})
+    return web.json_response({**out, **_named(request.app, hid),
+                              "can_change": rbac.is_admin(user, "speaker_button", household=hid)})
 
 
 _NOT_ADMIN = {"error": "admin_only", "message": "Only your household's admin can change the button."}
 
 
 async def _my_household(request: Any) -> Optional[str]:
-    """The household the button is changed for: the signed-in person's own (never one the browser names)."""
-    from aiohttp import web
-    try:
-        hid, _ = await _mine(request)
-    except web.HTTPException:
-        return None
-    return hid
+    """The household the button is changed for: the speaker's own (configured on the server, never one the browser
+    names). A household admin of another household is refused."""
+    return await asyncio.to_thread(speaker_household, request.app)
 
 
 @rbac.require_admin("speaker_button", body=_NOT_ADMIN, household=_my_household)
@@ -368,7 +390,7 @@ async def handle_put(request: Any) -> Any:
         pass
     logger.info("speaker: the button's settings changed for a household")
     out = await asyncio.to_thread(state, request.app, hid)
-    return web.json_response({**out, "can_change": True})
+    return web.json_response({**out, **_named(request.app, hid), "can_change": True})
 
 
 def register(app: Any) -> None:

@@ -35,6 +35,9 @@ export function speakerButtonGroup() {
     return row;
   };
   function draw() {
+    // Several households: say whose speaker it is (it belongs to one; only that household's admin changes it).
+    const whose = sec.querySelector('.st-hnote');
+    if (whose && data.several && data.household_name) whose.textContent = `The button in the middle of the house speaker. It belongs to ${data.household_name}.`;
     sec.list.replaceChildren(
       setRow({ title: 'Press', short: data.press || 'Stops what is playing', cls: 'speaker-button-press',
         more: 'One press stops what the speaker is doing: an answer, music, an announcement, or a timer ringing. It is the speaker’s own, so it cannot be changed here.' }),
