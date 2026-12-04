@@ -979,6 +979,9 @@ class AgentRuntime:
         hh = _sibling("house_host")
         if hh.uses_house(agent):
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/house.md").read_text()
+            if "switch" in ((agent.get("house") or {}).get("domains") or []) \
+                    and (self.repo / "souls/_shared/switches.md").exists():
+                text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/switches.md").read_text()
             if uses_lists(agent) and (self.repo / "souls/_shared/lists.md").exists():
                 text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/lists.md").read_text()
             notes = hh.config_dir(self.env) / hh.NOTES_FILE      # facts about this home, never in git
@@ -1709,6 +1712,7 @@ class AgentRuntime:
             domains = hh.agent_settings(agent)["domains"]
             tools = ([t for t in ("list_lights", "set_lights") if "light" in domains]
                      + [t for t in ("list_scenes", "activate_scene") if "scene" in domains]
+                     + [t for t in ("list_switches", "set_switches") if "switch" in domains]
                      + [t for t in ("list_items", "add_items", "change_item", "move_item", "tick_items", "remove_items", "create_list") if "todo" in domains]
                      # a person's own agent also moves and deletes their personal lists (28 Nov)
                      + [t for t in ("move_list", "delete_list") if "todo" in domains and hh.list_owner(agent)])

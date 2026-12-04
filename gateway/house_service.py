@@ -7,11 +7,15 @@ be limited to some devices):
 
   * Only the domains in the agent's definition (``light`` and ``scene`` to start with), minus
     anything in its ``exclude`` list.
+  * Switches and plugs (``switch``, 4 Dec), on and off only, and only the ones the household's admin
+    ticked in Settings › Switches and plugs (``switches`` in the config; none to start with: a switch
+    can be a boiler or a freezer). The list is held here: a switch that is not ticked does not exist
+    for any agent, by name or by entity id, whatever its definition gives it.
   * Only these Home Assistant services can ever be called to change something (``SERVICES``):
-    ``light.turn_on``, ``light.turn_off``, ``scene.turn_on``, and for the shared lists
-    ``todo.add_item``, ``todo.update_item`` and ``todo.remove_item``; ``todo.get_items`` (a read) is
-    called by the service itself to show a list. Nothing the agent sends is passed through as a
-    service name or as raw service data.
+    ``light.turn_on``, ``light.turn_off``, ``scene.turn_on``, ``switch.turn_on``, ``switch.turn_off``,
+    and for the shared lists ``todo.add_item``, ``todo.update_item`` and ``todo.remove_item``;
+    ``todo.get_items`` (a read) is called by the service itself to show a list. Nothing the agent
+    sends is passed through as a service name or as raw service data.
   * Locks, alarms, heating, covers, cameras, sirens, valves and water heaters (``NEVER``) are
     refused whatever the definition says: they need a confirmation step this service does not have yet.
 
@@ -72,8 +76,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 PROTOCOL_VERSION = "2025-06-18"
 #: Domains an agent may be given. Anything else is refused even if a definition names it.
-SUPPORTED_DOMAINS = ("light", "scene", "todo")
+SUPPORTED_DOMAINS = ("light", "scene", "todo", "switch")
 SERVICES = {("light", "turn_on"), ("light", "turn_off"), ("scene", "turn_on"),
+            ("switch", "turn_on"), ("switch", "turn_off"),
             ("todo", "add_item"), ("todo", "update_item"), ("todo", "remove_item")}
 MAX_ITEMS = 30                  # items in one call
 TITLE_MAX = 60                  # the Home Assistant app cuts longer titles in the list; the rest goes in details
@@ -81,6 +86,12 @@ MOVE_ITEM, SET_DUE_DATE, SET_DESCRIPTION = 8, 16, 64   # Home Assistant TodoList
 #: Never, whatever the definition says: these need a confirmation step first.
 NEVER = ("lock", "alarm_control_panel", "climate", "cover", "camera", "siren", "valve", "water_heater")
 MAX_TARGETS = 40
+MAX_SWITCHES = 10               # switches in one call
+SWITCHES_MAX = 100              # switches the admin may tick
+SWITCH_ID_RE = re.compile(r"switch\.[a-z0-9_]{1,200}")
+SWITCHES_PLACE = "Settings › Switches and plugs"
+NONE_TICKED = (f"No switch or plug is chosen for Logos yet. The Household Admin ticks the ones Logos may switch in "
+               f"{SWITCHES_PLACE}.")
 AREAS_FOR = 60.0                # seconds the areas are kept before being read again
 SETTLE_SECONDS = 1.5            # Hue reports the new state about a second after the command
 EVERYWHERE = {"all", "everything", "everywhere", "whole house", "house", "home", "all lights"}
@@ -105,6 +116,10 @@ LIGHTS_LOOK_ONLY = ("You may look at the lights but not switch them: that is set
                     "manages Logos can change it there.")
 SCENES_OFF = ("Scenes are turned off for you in Settings › Permissions. Whoever manages Logos can change that there.")
 _THERE = "Whoever manages Logos can change that there."
+SWITCHES_OFF = (f"Switches and plugs are turned off for you in Settings › Permissions: you can neither see nor switch "
+                f"them. {_THERE}")
+SWITCHES_LOOK_ONLY = (f"You may look at the switches and plugs but not switch them: that is set in Settings › "
+                      f"Permissions. {_THERE}")
 LISTS_OFF = f"The lists are turned off for you in Settings › Permissions: you can neither see nor change them. {_THERE}"
 LISTS_LOOK_ONLY = f"You may look at the lists but not change them: that is set in Settings › Permissions. {_THERE}"
 SHARED_OFF = (f"The shared lists are turned off for you in Settings › Permissions: you can neither see nor change "
@@ -208,13 +223,15 @@ def ws_commands(url: str, token: str, types: List[Any], timeout: float = 10.0) -
 
 def entity_areas(areas: List[Dict[str, Any]], entities: List[Dict[str, Any]],
                  devices: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """From the three registries: {entity id: {"area": name or "", "platform", "hidden"}}. An entity's
-    own area wins over its device's."""
+    """From the three registries: {entity id: {"area": name or "", "platform", "hidden", "category"}}. An entity's
+    own area wins over its device's. ``category`` is Home Assistant's entity category ("config" or "diagnostic" for
+    a device's own settings, such as a speaker's mute switch; "" for the thing itself)."""
     names = {a.get("area_id"): str(a.get("name") or "") for a in areas}
     of_device = {d.get("id"): d.get("area_id") for d in devices}
     return {str(e.get("entity_id")): {"area": names.get(e.get("area_id") or of_device.get(e.get("device_id")), ""),
                                       "platform": str(e.get("platform") or ""),
-                                      "hidden": bool(e.get("hidden_by"))} for e in entities}
+                                      "hidden": bool(e.get("hidden_by")),
+                                      "category": str(e.get("entity_category") or "")} for e in entities}
 
 
 class HomeAssistant:
@@ -417,10 +434,14 @@ class House:
     """The allowed part of Home Assistant's states, with rooms worked out."""
 
     def __init__(self, states: List[Dict[str, Any]], domains: List[str], exclude: List[str],
-                 registry: Optional[Dict[str, Dict[str, Any]]] = None):
+                 registry: Optional[Dict[str, Dict[str, Any]]] = None, switches: Any = ()):
+        """``switches``: the entity ids the household's admin ticked (Settings › Switches and plugs). A switch not
+        among them is not in this house at all, for any agent."""
         allowed = {d for d in domains if d in SUPPORTED_DOMAINS}
         skip = set(exclude or [])
         where = registry or {}
+        ticked = {str(e) for e in switches or ()}
+        self.where = where
         # Never a room light: one hidden in Home Assistant, and a voice speaker's own LED ring.
         for eid, r in where.items():
             if eid.startswith("light.") and (r.get("hidden") or (r.get("platform") == "esphome"
@@ -430,6 +451,8 @@ class House:
         for s in states:
             eid = str(s.get("entity_id") or "")
             domain = eid.split(".", 1)[0]
+            if domain == "switch" and eid not in ticked:
+                continue
             if domain in allowed and domain not in NEVER and eid not in skip:
                 self.by_id[eid] = s
         self.groups: Dict[str, Dict[str, Any]] = {}      # light group entity id -> state
@@ -488,6 +511,45 @@ class House:
                 self.rooms[rid] = {"entity_id": rid, "attributes": {"friendly_name": area, "hue_type": "room",
                                                                    "entity_id": members}}
         self.lists = {eid: s for eid, s in self.by_id.items() if eid.startswith("todo.")}
+        self.switches = {eid: s for eid, s in self.by_id.items() if eid.startswith("switch.")}
+
+    def area_of(self, eid: str) -> str:
+        """The room Home Assistant has it in (its area), or ''."""
+        return str((self.where.get(eid) or {}).get("area") or "")
+
+    def resolve_switches(self, targets: List[str], room: str = "") -> List[str]:
+        """Names (or entity ids) -> the ticked switches they name. ``room`` tells two of the same name apart."""
+        if not self.switches:
+            raise Refused(NONE_TICKED)
+        names = ", ".join(sorted(self.name(s) for s in self.switches.values()))
+        out: List[str] = []
+        for raw in targets:
+            said = str(raw or "").strip()
+            want = switch_norm(said)
+            if not want:
+                continue
+            if SWITCH_ID_RE.fullmatch(said.lower()) and said.lower() not in self.switches:
+                raise Refused(f"'{said}' is not among the switches and plugs Logos may switch. The Household Admin "
+                              f"chooses them in {SWITCHES_PLACE}. Yours: {names}.")
+            hits = [eid for eid, s in self.switches.items()
+                    if said.lower() == eid or want in (switch_norm(self.name(s)), switch_norm(eid.split(".", 1)[1].replace("_", " ")))]
+            if not hits:                              # "the heater" for "Heater plug"
+                hits = [eid for eid, s in self.switches.items() if want == switch_bare(self.name(s))]
+            if len(hits) > 1 and room:
+                hits = [h for h in hits if norm(self.area_of(h)) == norm(room)]
+            if len(hits) > 1:
+                rooms = ", ".join(sorted(self.area_of(h) or "no room" for h in hits))
+                raise Refused(f"'{said}' is the name of several switches ({rooms}). Say which room.")
+            if not hits:
+                raise Refused(f"There is no switch or plug called '{said}' that Logos may switch. Yours: {names}. "
+                              f"The Household Admin chooses them in {SWITCHES_PLACE}.")
+            out += hits
+        unique = list(dict.fromkeys(out))
+        if not unique:
+            raise Refused("Say which switch or plug, by its name.")
+        if len(unique) > MAX_SWITCHES:
+            raise Refused(f"That is more than {MAX_SWITCHES} switches at once.")
+        return unique
 
     @staticmethod
     def _leaves(eid: str, everything: Dict[str, Dict[str, Any]], seen: frozenset = frozenset()) -> set:
@@ -636,6 +698,24 @@ class House:
                       else f"There is no list called '{name}'. Lists: {names}.")
 
 
+def switch_norm(text: Any) -> str:
+    """'The Heater plug' -> 'heater plug'; how the names of switches are compared."""
+    s = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower())
+    return re.sub(r"\s+", " ", re.sub(r"\b(the|my|our)\b", " ", s)).strip()
+
+
+def switch_bare(text: Any) -> str:
+    """'Heater plug' -> 'heater': the name without the word for what it is."""
+    return re.sub(r"\s+", " ", re.sub(r"\b(plugs?|switch(?:es)?|sockets?|outlets?)\b", " ", switch_norm(text))).strip()
+
+
+def switch_view(s: Dict[str, Any], room: str = "") -> Dict[str, Any]:
+    out: Dict[str, Any] = {"name": House.name(s), "state": s.get("state")}
+    if room:
+        out["room"] = room
+    return out
+
+
 def list_norm(text: Any) -> str:
     """'The shopping list' -> 'shopping'; how list names are compared."""
     s = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower())
@@ -722,15 +802,21 @@ def light_view(s: Dict[str, Any]) -> Dict[str, Any]:
 class Service:
     """``agents``: name -> {"token", "domains": [...], "exclude": [entity ids]}, and for an agent lowered in
     Settings › Permissions also "levels" ({"light": "none" | "read", "scene": "none", "todo": "none" | "read",
-    "personal": "none" | "read"}: what it is refused; ``todo`` is the shared lists, ``personal`` its person's own) and
+    "personal": "none" | "read", "switch": "none" | "read"}: what it is refused; ``todo`` is the shared lists,
+    ``personal`` its person's own) and
     "dashboard_token" (Logos's own screens: its person switching the lights or working the lists themselves, whom the
     levels do not bind). ``person=True`` on a call means it came with that token; for the lists the same is kept for
     the length of the call in ``_screen`` (one thread a request), so every list tool need not carry it."""
 
     def __init__(self, ha: HomeAssistant, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
                  sleep: Callable[[float], None] = time.sleep, lists_admin: Optional[ListMaker] = None,
-                 clock: Callable[[], float] = time.time, personal: Optional[PersonalLists] = None):
+                 clock: Callable[[], float] = time.time, personal: Optional[PersonalLists] = None,
+                 switches: Any = (), settings_token: str = ""):
+        """``switches``: the entity ids ticked in Settings › Switches and plugs (the config's ``switches``).
+        ``settings_token``: Logos's own, for that screen's list of every switch (never an agent's)."""
         self.ha, self.agents, self.log, self.sleep = ha, agents, log, sleep
+        self.switches = sorted({str(e) for e in switches or () if SWITCH_ID_RE.fullmatch(str(e))})[:SWITCHES_MAX]
+        self.settings_token = str(settings_token or "")
         self.lists_admin, self.clock = lists_admin, clock
         self.personal = personal                       # None: no personal lists (no volume for them)
         self._lists_lock = personal.lock if personal is not None else threading.RLock()
@@ -786,7 +872,31 @@ class Service:
 
     def house(self, agent: str) -> House:
         a = self.agents[agent]
-        return House(self.ha.states(), list(a.get("domains") or []), list(a.get("exclude") or []), self.ha.registry())
+        return House(self.ha.states(), list(a.get("domains") or []), list(a.get("exclude") or []), self.ha.registry(),
+                     self.switches)
+
+    def is_settings(self, token: str) -> bool:
+        return bool(token and self.settings_token
+                    and hmac.compare_digest(token.encode(), self.settings_token.encode()))
+
+    def all_switches(self) -> Dict[str, Any]:
+        """Every switch and plug Home Assistant has, for the admin's pick-list (Settings › Switches and plugs): name,
+        room, state and whether it is ticked. Only ever answered to Logos's own settings token. A device's own
+        settings (a speaker's mute, a child lock: Home Assistant's "config" and "diagnostic" entities) and switches
+        hidden in Home Assistant are left out: they are not things in the home to switch."""
+        where = self.ha.registry() or {}
+        ticked = set(self.switches)
+        rows = []
+        for s in self.ha.states():
+            eid = str(s.get("entity_id") or "")
+            r = where.get(eid) or {}
+            if not SWITCH_ID_RE.fullmatch(eid) or r.get("hidden") or r.get("category"):
+                continue
+            rows.append({"id": eid, "name": House.name(s), "room": str(r.get("area") or ""),
+                         "state": str(s.get("state") or ""), "ticked": eid in ticked})
+        rows.sort(key=lambda x: (x["room"].lower() or "~", x["name"].lower(), x["id"]))
+        gone = sorted(ticked - {x["id"] for x in rows})
+        return {"switches": rows, "gone": gone}
 
     def _need(self, agent: str, domain: str, change: bool = False, person: bool = False) -> None:
         """``change``: switching, not only looking. A scene sets lights, so starting one needs the lights too."""
@@ -797,6 +907,8 @@ class Service:
         lv = self.level(agent, domain)
         if domain == "light" and (lv == "none" or (change and lv == "read")):
             raise Refused(LIGHTS_OFF if lv == "none" else LIGHTS_LOOK_ONLY)
+        if domain == "switch" and (lv == "none" or (change and lv == "read")):
+            raise Refused(SWITCHES_OFF if lv == "none" else SWITCHES_LOOK_ONLY)
         if domain == "scene":
             if lv != "tell":
                 raise Refused(SCENES_OFF)
@@ -912,6 +1024,12 @@ class Service:
         rooms = [{"id": rid, "name": h.name(h.rooms[rid]), "kind": h.room_kind(rid), "lights": h.members(rid)}
                  for rid in sorted(h.rooms)]
         out: Dict[str, Any] = {"lights": lights, "rooms": rooms}
+        # The ticked switches and plugs it may switch (4 Dec): on and off by name, never as part of a room.
+        if "switch" in (self.agents[agent].get("domains") or []) and self.level(agent, "switch", person) == "tell":
+            switches = [{"id": eid, "name": h.name(s), "room": h.area_of(eid), "state": str(s.get("state") or "")}
+                        for eid, s in sorted(h.switches.items())]
+            if switches:
+                out["switches"] = switches
         if "scene" in (self.agents[agent].get("domains") or []) and self.level(agent, "scene", person) == "tell":
             out["scenes"] = [h.scene_view(eid) for eid in sorted(h.scenes)]
         # The room of the house speaker that heard it (an assist_satellite's area), for "which room?" (3 Dec).
@@ -955,6 +1073,41 @@ class Service:
             out["before"] = before
         return out
 
+    # switches and plugs (4 Dec): on and off, and only the ones ticked in Settings
+
+    def list_switches(self, agent: str, room: str = "", person: bool = False) -> Dict[str, Any]:
+        self._need(agent, "switch", person=person)
+        h = self.house(agent)
+        rows = [switch_view(s, h.area_of(eid)) for eid, s in sorted(h.switches.items(), key=lambda kv: h.name(kv[1]).lower())
+                if not room or norm(h.area_of(eid)) == norm(room)]
+        out: Dict[str, Any] = {"switches": rows}
+        if not h.switches:
+            out["note"] = NONE_TICKED
+        self.log(f"{agent} list_switches: {len(rows)}")
+        return out
+
+    def set_switches(self, agent: str, targets: Any, on: Any, room: str = "", quick: bool = False,
+                     person: bool = False) -> Dict[str, Any]:
+        """On or off, nothing else. ``quick`` (Logos's quick commands; never in the agents' tool list): no wait for
+        the switches to report back; the answer says what each was before (for undo)."""
+        self._need(agent, "switch", change=True, person=person)
+        if not isinstance(on, bool):
+            raise Refused("Say on: true or on: false.")
+        h = self.house(agent)
+        ids = h.resolve_switches(targets if isinstance(targets, list) else [targets], str(room or ""))
+        before = [{"id": i, "state": str(h.switches[i].get("state") or "")} for i in ids]
+        self.ha.service("switch", "turn_on" if on else "turn_off", {"entity_id": ids})
+        self.log(f"{agent} set_switches {'on' if on else 'off'} {','.join(ids)}" + (" (quick)" if quick else ""))
+        if quick:
+            return {"done": "on" if on else "off", "ids": ids, "before": before}
+        self.sleep(SETTLE_SECONDS)
+        after = self.house(agent)
+        now = [switch_view(after.switches[i], after.area_of(i)) for i in ids if i in after.switches]
+        out: Dict[str, Any] = {"done": "on" if on else "off", "now": now}
+        unavailable = [v["name"] for v in now if v["state"] == "unavailable"]
+        if unavailable:
+            out["not_reachable"] = unavailable
+        return out
 
     # lists: the shared ones in Home Assistant, and each person's own (28 Nov)
 
@@ -1582,6 +1735,20 @@ TOOLS = [
          "scene": {"type": "string", "description": "e.g. 'Relax'."},
          "room": {"type": "string", "description": "e.g. 'Living Room'. Needed when several rooms have the scene."}},
          "required": ["scene"]}},
+    {"name": "list_switches",
+     "description": ("The switches and smart plugs you may switch, with whether each is on. Only the ones the "
+                     "Household Admin chose in Settings › Switches and plugs are here; no others exist for you."),
+     "inputSchema": {"type": "object", "properties": {
+         "room": {"type": "string", "description": "Only this room. Default: every room."}}}},
+    {"name": "set_switches",
+     "description": ("Turn switches or smart plugs on or off, by the names list_switches gives. On and off only. "
+                     "Only when asked: a plug may have something behind it that must not lose power."),
+     "inputSchema": {"type": "object", "properties": {
+         "targets": {"type": "array", "items": {"type": "string"},
+                     "description": "The names, e.g. ['Heater plug']."},
+         "on": {"type": "boolean", "description": "true to turn on, false to turn off."},
+         "room": {"type": "string", "description": "The room, when two switches have the same name."}},
+         "required": ["targets", "on"]}},
     {"name": "list_items",
      "description": ("What is on the shared lists in Home Assistant (shopping, to-do), the ones everyone in the household sees "
                      "in the Home Assistant app. Without a list name: every list."),
@@ -1699,6 +1866,9 @@ def tools_for(svc: Service, agent: str, lowered: bool = True) -> List[Dict[str, 
     light, scene = (svc.level(agent, "light"), svc.level(agent, "scene")) if lowered else ("tell", "tell")
     light_tools = {"list_lights", "set_lights"} if light == "tell" else {"list_lights"} if light == "read" else set()
     scene_tools = {"list_scenes", "activate_scene"} if scene == "tell" and light == "tell" else set()
+    switch = svc.level(agent, "switch") if lowered else "tell"
+    switch_tools = ({"list_switches", "set_switches"} if switch == "tell" else
+                    {"list_switches"} if switch == "read" else set())
     # The lists: looking needs one kind it may read; every other tool one kind it may change. Moving a list changes
     # both kinds; deleting one is a personal list's only.
     owner = svc._owner(agent)
@@ -1707,6 +1877,7 @@ def tools_for(svc: Service, agent: str, lowered: bool = True) -> List[Dict[str, 
                   {"list_items"} if "read" in (shared, personal) else set())
     out = [t for t in TOOLS if (t["name"] in light_tools and "light" in domains)
            or (t["name"] in scene_tools and "scene" in domains)
+           or (t["name"] in switch_tools and "switch" in domains)
            or (t["name"] in list_tools and "todo" in domains)]
     if "todo" in domains and owner and personal != "none":
         own = {"move_list"} if (shared, personal) == ("tell", "tell") else set()
@@ -1748,6 +1919,10 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
             "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or "", person=person),
             "activate_scene": lambda: svc.activate_scene(agent, args.get("scene") or "", args.get("room") or "",
                                                          quick=args.get("quick") is True, person=person),
+            "list_switches": lambda: svc.list_switches(agent, args.get("room") or "", person=person),
+            "set_switches": lambda: svc.set_switches(agent, args.get("targets") or [], args.get("on"),
+                                                     args.get("room") or "", quick=args.get("quick") is True,
+                                                     person=person),
             "list_items": lambda: svc.list_items(agent, args.get("list") or "", args.get("done"), shared),
             "add_items": lambda: svc.add_items(agent, args.get("list") or "", args.get("items"), shared),
             "create_list": lambda: svc.create_list(agent, args.get("name"), shared),
@@ -1781,6 +1956,26 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
             svc._screen.on = False
     else:
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"method not found: {method}"}}
+    return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+
+def handle_settings(svc: Service, req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Logos's own settings token (Settings › Switches and plugs): one read, ``all_switches``. Nothing else, and
+    never a change: the ticked list itself is the config Logos writes."""
+    rid = req.get("id")
+    if rid is None:
+        return None
+    params = req.get("params") or {}
+    if req.get("method") != "tools/call" or params.get("name") != "all_switches":
+        return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "only all_switches"}}
+    try:
+        result = {"content": [{"type": "text", "text": json.dumps(svc.all_switches(), ensure_ascii=False)}],
+                  "isError": False}
+    except Refused as e:
+        result = {"content": [{"type": "text", "text": f"Not done: {e}"}], "isError": True}
+    except Exception as e:                           # never leak a traceback
+        svc.log(f"settings all_switches FAILED: {type(e).__name__}: {e}")
+        result = {"content": [{"type": "text", "text": "Not done: the house service hit an error."}], "isError": True}
     return {"jsonrpc": "2.0", "id": rid, "result": result}
 
 
@@ -1822,12 +2017,16 @@ def make_handler(svc: Service):
                 person = agent is not None
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if 0 < length <= 1_000_000 else b""
-            if agent is None:
+            settings = agent is None and svc.is_settings(token)
+            if agent is None and not settings:
                 return self._send(401, {"error": "unknown or missing token"})
             try:
                 req = json.loads(raw)
             except ValueError:
                 return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+            if settings:                         # Logos's own settings screen: the one read it has
+                answer = handle_settings(svc, req) if isinstance(req, dict) else None
+                return self._send(200, answer) if answer else self._send(202)
             if isinstance(req, list):
                 answers = [x for x in (handle_rpc(svc, agent, r, person) for r in req if isinstance(r, dict)) if x]
                 return self._send(200, answers) if answers else self._send(202)
@@ -1844,11 +2043,12 @@ def main() -> None:
              if config.get("ha_admin_url") and config.get("ha_admin_token") else None)
     lists_dir = os.environ.get("HOUSE_LISTS", "")      # the logos-lists volume; without it, no personal lists
     svc = Service(ha, config["agents"], log=lambda m: print(m, flush=True), lists_admin=admin,
-                  personal=PersonalLists(lists_dir) if lists_dir else None)
+                  personal=PersonalLists(lists_dir) if lists_dir else None,
+                  switches=config.get("switches") or (), settings_token=config.get("settings_token") or "")
     port = int(os.environ.get("HOUSE_PORT", "8098"))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(svc))
     print(f"house service: {len(config['agents'])} agents, MCP on :{port}, "
-          f"creating lists {'on' if admin else 'off'}", flush=True)
+          f"creating lists {'on' if admin else 'off'}, {len(svc.switches)} switches ticked", flush=True)
     server.serve_forever()
 
 

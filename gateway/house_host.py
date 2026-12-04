@@ -27,6 +27,13 @@ A definition chooses what the agent may control::
       domains: [light, scene, todo]  # [light, scene] is the default; todo (the lists) is supported too
       exclude: [light.balcony_balcony]   # entity ids the agent must leave alone
 
+Switches and plugs (4 Dec): an agent with ``switch`` among its domains may turn switches on and off, but only
+the ones the household's admin ticked in Settings › Switches and plugs. The ticked entity ids are kept in
+``~/.config/logos/house-switches.json`` (mode 0600, this machine only, never in git), go into the service's
+config as ``switches``, and the service holds the list: a switch not ticked does not exist for any agent. None
+is ticked to start with. The screen's own list of every switch is read from the service with a token only
+Logos has (``settings_token``, made from Logos's own key).
+
 Personal lists (28 Nov): an agent with exactly one owner (``owners: [sam]``) and the
 ``todo`` domain also works on that person's own lists, which only they see. The service keeps
 them in its own ``logos-lists`` volume (``/lists``, one ``<person>.json`` each, mode 0600), the
@@ -56,7 +63,11 @@ TOKEN_ENV = "LOGOS_HOUSE_TOKEN"
 SETTINGS_FILE = "home-assistant"          # in ~/.config/logos
 ADMIN_SETTINGS_FILE = "home-assistant-admin"   # optional: an admin token, only for creating lists
 DEFAULT_DOMAINS = ["light", "scene"]
-SUPPORTED_DOMAINS = ["light", "scene", "todo"]     # todo: the shared lists (shopping, to-do)
+SUPPORTED_DOMAINS = ["light", "scene", "todo", "switch"]   # todo: the shared lists; switch: the ticked switches and plugs
+SWITCHES_FILE = "house-switches.json"     # in ~/.config/logos: the switches and plugs the admin ticked
+SWITCHES_MAX = 100
+SWITCH_ID = re.compile(r"switch\.[a-z0-9_]{1,200}")
+CHANGES_KEEP = 20
 
 
 class HouseError(Exception):
@@ -133,6 +144,62 @@ def list_owner(agent: Mapping[str, Any]) -> str:
     return person if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", person) else ""
 
 
+def ticked_switches(env: Mapping[str, str]) -> List[str]:
+    """The entity ids of the switches and plugs Logos may switch (Settings › Switches and plugs); [] with no file
+    or an unreadable one: nothing is allowed unless it is plainly ticked."""
+    try:
+        data = json.loads((config_dir(env) / SWITCHES_FILE).read_text())
+    except (OSError, ValueError):
+        return []
+    ids = data.get("switches") if isinstance(data, dict) else None
+    return sorted({str(e) for e in ids or [] if isinstance(e, str) and SWITCH_ID.fullmatch(e)})[:SWITCHES_MAX]
+
+
+def switch_changes(env: Mapping[str, str]) -> List[dict]:
+    """Who ticked or unticked what, newest first (the last ``CHANGES_KEEP``)."""
+    try:
+        data = json.loads((config_dir(env) / SWITCHES_FILE).read_text())
+    except (OSError, ValueError):
+        return []
+    rows = data.get("changes") if isinstance(data, dict) else None
+    return [r for r in rows or [] if isinstance(r, dict)][:CHANGES_KEEP]
+
+
+def save_switches(env: Mapping[str, str], ids: Any, by: str = "", now: Optional[float] = None) -> List[str]:
+    """Write the ticked list whole (atomically, mode 0600) and note who changed what. Raises HouseError for anything
+    that is not a switch's entity id, or for too many. Returns the list as kept."""
+    import time as _time
+    if not isinstance(ids, (list, tuple)) or any(not isinstance(e, str) or not SWITCH_ID.fullmatch(e) for e in ids):
+        raise HouseError("Only switches and plugs can be chosen here.")
+    new = sorted(set(ids))
+    if len(new) > SWITCHES_MAX:
+        raise HouseError(f"At most {SWITCHES_MAX} switches.")
+    old = ticked_switches(env)
+    changes = switch_changes(env)
+    if new != old:
+        changes.insert(0, {"by": str(by or ""), "at": float(_time.time() if now is None else now),
+                           "added": sorted(set(new) - set(old)), "removed": sorted(set(old) - set(new))})
+    folder = config_dir(env)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / SWITCHES_FILE
+    tmp = folder / (SWITCHES_FILE + ".tmp")
+    tmp.write_text(json.dumps({"switches": new, "changes": changes[:CHANGES_KEEP]}, indent=1, sort_keys=True))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    return new
+
+
+def settings_token(env: Mapping[str, str]) -> str:
+    """The token of Logos's own Settings › Switches and plugs screen: the one that may ask the house service for
+    every switch Home Assistant has (to tick from). Made from Logos's own key, which never enters a sandbox. ""
+    when there is no key (the screen then says the list cannot be read)."""
+    try:
+        from gateway import alert_text
+        return hmac.new(alert_text.key(env), b"house-settings", hashlib.sha256).hexdigest()
+    except (RuntimeError, OSError):
+        return ""
+
+
 DASHBOARD_TOKEN = "dashboard_token"     # in an agent's entry of the service's config, only while it is lowered
 
 
@@ -167,10 +234,12 @@ def kept_levels(agent: Mapping[str, Any], lv: Mapping[str, str]) -> Dict[str, st
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
                    ha: Mapping[str, str], admin: Mapping[str, str] = None,
                    levels: Optional[Mapping[str, Mapping[str, str]]] = None,
-                   dashboard: Optional[Mapping[str, str]] = None) -> dict:
+                   dashboard: Optional[Mapping[str, str]] = None,
+                   switches: Optional[List[str]] = None, settings: str = "") -> dict:
     """``levels``: :func:`table_levels`; an agent in it gets ``levels`` (what the service refuses it) and, when
     ``dashboard`` has one for it, the ``dashboard_token`` of Logos's own screens. With none, the config is exactly
-    what it was before there was a table."""
+    what it was before there was a table. ``switches``: :func:`ticked_switches` (left out when none is ticked);
+    ``settings``: :func:`settings_token` (left out when there is none)."""
     out = {"ha_url": ha["url"], "ha_token": ha["token"],
            "agents": {n: {"token": tokens[n], **agent_settings(a), **({"person": list_owner(a)} if list_owner(a) else {})}
                       for n, a in sorted(agents.items())}}
@@ -181,6 +250,10 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
                 out["agents"][n]["levels"] = kept
                 if (dashboard or {}).get(n):
                     out["agents"][n][DASHBOARD_TOKEN] = dashboard[n]
+    if switches:
+        out["switches"] = sorted(switches)
+    if settings:
+        out["settings_token"] = settings
     if admin:                       # only for create_list; see ADMIN_SETTINGS_FILE
         out.update(ha_admin_url=admin["url"], ha_admin_token=admin["token"])
     return out
@@ -248,8 +321,9 @@ class HouseHost:
             admin = {}
         levels = {n: lv for n, lv in table_levels(self.rt.env).items() if n in agents}
         dashboard = {n: dashboard_token(self.rt.env, n) for n in levels}
-        config = json.dumps(service_config(agents, tokens, ha, admin, levels, dashboard), indent=1, sort_keys=True,
-                            ensure_ascii=False)
+        config = json.dumps(service_config(agents, tokens, ha, admin, levels, dashboard,
+                                           ticked_switches(self.rt.env), settings_token(self.rt.env)),
+                            indent=1, sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
             return False

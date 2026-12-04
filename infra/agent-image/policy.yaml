@@ -156,7 +156,7 @@ network_policies:
           - allow:
               method: tools/call
               tool:
-                any: [list_lights, set_lights, list_scenes, activate_scene,
+                any: [list_lights, set_lights, list_scenes, activate_scene, list_switches, set_switches,
                       list_items, add_items, change_item, move_item, tick_items, remove_items, create_list,
                       move_list, delete_list]
     binaries:
