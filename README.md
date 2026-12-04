@@ -53,7 +53,7 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
   on your phone.
 - **Groups** for people and agents. In a group, an agent answers when mentioned.
 - **Voice notes, photos and files.** Speech to text runs locally
-  ([faster-whisper](https://github.com/SYSTRAN/faster-whisper), English and French).
+  ([Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) on sherpa-onnx, English and French).
 - **Phone alerts** (Android) and an in-app bell.
 
 ### Home, calendar and lists

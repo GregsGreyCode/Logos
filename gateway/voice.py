@@ -1,4 +1,4 @@
-"""Speech-to-text for every agent: one small HTTP server in front of one Whisper model (F31).
+"""Speech-to-text for every agent: one small HTTP server in front of one speech model (F31).
 
 An agent sends a voice note and gets its words back. The endpoint has the shape of
 OpenAI's ``POST /v1/audio/transcriptions``, which hermes already knows how to call
@@ -6,17 +6,22 @@ OpenAI's ``POST /v1/audio/transcriptions``, which hermes already knows how to ca
 
 - Each agent has its own token; a request without a known token is refused.
 - The audio is written to a temporary file, transcribed and deleted. Neither the audio
-  nor the text is kept or logged: the log line has the agent, the durations and the language.
+  nor the text is kept or logged: the log line has the agent, the durations, the language,
+  the engine and the gain the recording was lifted by.
+- The model (4 Dec): NVIDIA Parakeet TDT 0.6B v3, the house speaker's model, which heard phone voice
+  notes better than Whisper small. Quiet recordings are brought up to a speaking level first, and long
+  ones are cut at their pauses into pieces of 28 s at most (:class:`Transcriber`). Whisper small stays
+  as the fallback (``VOICE_ENGINE=whisper``, or when Parakeet will not load).
 - One recording at a time. The model is loaded on first use and dropped after a quiet
   spell, so an idle service costs almost no memory.
-- Settings › Household words (gateway/household_words.py): Whisper is given the words as
-  ``hotwords`` (so it spells them as written) and the transcript is put right with what it
-  mishears. The dashboard writes the list into this container's volume (``words.json``); it is
-  read again within a few seconds of a change, without a restart.
+- Settings › Household words (gateway/household_words.py): the transcript is put right with what
+  speech-to-text mishears (whole words); Whisper is also given the words as ``hotwords``. The dashboard
+  writes the list into this container's volume (``words.json``); it is read again within a few
+  seconds of a change, without a restart.
 
-Runs in the ``logos-voice`` container (infra/voice/Dockerfile). Stdlib only apart from
-``faster_whisper``, which is imported when the first recording arrives, so the HTTP side
-can be tested without it.
+Runs in the ``logos-voice`` container (infra/voice/Dockerfile). Stdlib only apart from numpy, PyAV,
+sherpa-onnx and faster-whisper, which are imported when the first recording arrives, so the HTTP side
+can be tested without them.
 """
 from __future__ import annotations
 
@@ -29,7 +34,7 @@ import time
 from email.parser import BytesParser
 from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 try:                                     # mounted beside this file in the container
     import household_words as hw         # type: ignore
@@ -84,14 +89,150 @@ def quiet_onnxruntime() -> None:
         pass
 
 
-class Whisper:
-    """The model, loaded when first needed and dropped after ``idle_s`` without use."""
+RATE = 16000                            # what both models listen at: 16 kHz mono
+MAX_SECONDS = 2 * 3600                  # a recording is read up to two hours (the web chat records 30 minutes)
+CHUNK_S = 28.0                          # Parakeet hears one piece at a time; pieces end in a pause, 28 s at most
+                                        # (it was trained on pieces up to about 30 s)
 
-    def __init__(self, model_path: str, idle_s: int = 600, threads: int = 0,
-                 words: Optional[Callable[[], List[Dict[str, Any]]]] = None):
-        self.model_path, self.idle_s, self.threads = model_path, idle_s, threads
+# Loudness (4 Dec: the household admin speaks softly and the phone recordings are quiet). The speech
+# is brought up to TARGET_DB (RMS of its loud part) before anything listens to it, by at most
+# MAX_GAIN_DB and never so far that its peaks clip. Already loud enough, or nothing but silence and
+# hiss: left as it is.
+TARGET_DB = -20.0
+MAX_GAIN_DB = 20.0
+MIN_GAIN_DB = 3.0                       # less than this is not worth changing the audio for
+SILENCE_DB = -60.0                      # quieter than this is not speech, however soft
+PEAK_DB = -1.0
+FRAME = RATE // 50                      # 20 ms
+
+
+def _db(x: float) -> float:
+    import math
+    return 20.0 * math.log10(max(float(x), 1e-10))
+
+
+def loudness_gain_db(audio) -> float:
+    """How many dB to lift ``audio`` (16 kHz mono floats, -1..1) by: 0.0 when it should be left alone.
+
+    The speech level is the RMS of the loudest tenth of its 20 ms frames (the pauses between words do
+    not pull it down), the peak is the 99.9th percentile of the samples (one click does not hold the
+    rest back)."""
+    import numpy as np
+    a = np.asarray(audio, dtype=np.float32)
+    n = len(a) // FRAME
+    if n == 0:
+        return 0.0
+    frames = a[:n * FRAME].reshape(n, FRAME)
+    rms = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1))
+    loud = np.sort(rms)[-max(1, n // 10):]
+    level = _db(float(np.sqrt(np.mean(loud ** 2))))
+    if level < SILENCE_DB:
+        return 0.0
+    peak = _db(float(np.percentile(np.abs(a), 99.9)))
+    gain = min(TARGET_DB - level, MAX_GAIN_DB, PEAK_DB - peak)
+    return round(gain, 1) if gain >= MIN_GAIN_DB else 0.0
+
+
+def normalise(audio) -> Tuple[Any, float]:
+    """``(audio, gain in dB)``: :func:`loudness_gain_db` applied (and the odd louder sample held at full scale)."""
+    import numpy as np
+    gain = loudness_gain_db(audio)
+    if not gain:
+        return audio, 0.0
+    return np.clip(np.asarray(audio, dtype=np.float32) * (10 ** (gain / 20.0)), -1.0, 1.0), gain
+
+
+def decode(path: str, max_s: float = MAX_SECONDS):
+    """Any recording a phone or browser makes (WebM/Opus, Ogg, MP4/M4A/AAC, WAV, FLAC, MP3) as 16 kHz
+    mono floats (PyAV, which carries ffmpeg's decoders)."""
+    import av
+    import numpy as np
+    out, total = [], 0
+    with av.open(path) as f:
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+        for frame in f.decode(audio=0):
+            for r in resampler.resample(frame):
+                a = r.to_ndarray().reshape(-1)
+                out.append(a)
+                total += len(a)
+            if total > max_s * RATE:
+                print(f"recording cut at {max_s / 3600:.0f} h", flush=True)
+                break
+        for r in resampler.resample(None):
+            out.append(r.to_ndarray().reshape(-1))
+    a = np.concatenate(out) if out else np.zeros(0, dtype=np.int16)
+    return a.astype(np.float32) / 32768.0
+
+
+def speech_spans(audio) -> List[Tuple[int, int]]:
+    """Where the speech is, as ``(start, end)`` sample offsets: the Silero VAD that comes with
+    faster-whisper, which also cuts any stretch longer than :data:`CHUNK_S` at its longest pause."""
+    quiet_onnxruntime()
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    found = get_speech_timestamps(audio, VadOptions(max_speech_duration_s=CHUNK_S - 1, min_silence_duration_ms=300,
+                                                    speech_pad_ms=200), sampling_rate=RATE)
+    return [(int(s["start"]), int(s["end"])) for s in found]
+
+
+def chunks(spans: Sequence[Tuple[int, int]], max_s: float = CHUNK_S, rate: int = RATE) -> List[Tuple[int, int]]:
+    """Speech spans gathered into pieces of at most ``max_s`` seconds, each ending where a span ends (in a
+    pause). The short pauses between spans in one piece stay in it. A span longer than that on its own
+    (the VAD should not give one) is cut into equal parts."""
+    limit = int(max_s * rate)
+    out: List[Tuple[int, int]] = []
+    for start, end in spans:
+        if end <= start:
+            continue
+        if out and end - out[-1][0] <= limit:
+            out[-1] = (out[-1][0], end)
+            continue
+        parts = max(1, -(-(end - start) // limit))
+        step = -(-(end - start) // parts)
+        out.extend((s, min(s + step, end)) for s in range(start, end, step))
+    return out
+
+
+_EN = set("the and to of is it that you i we my this for with on was are have be what can will "
+          "please would there they not but your me".split())
+_FR = set("le la les de des du et est je tu il elle nous vous que qui pas pour dans ce au sur avec "
+          "mais une un ça c j suis sont ai on ne".split())
+
+
+def guess_language(text: str) -> str:
+    """``en``, ``fr`` or ``auto`` (too few words to say) from the commonest little words: Parakeet hears
+    either language without being told and does not say which it heard."""
+    import re
+    words = re.findall(r"[^\W\d_]+", text.casefold())
+    en = sum(w in _EN for w in words)
+    fr = sum(w in _FR for w in words)
+    if en + fr < 2 or en == fr:
+        return "auto"
+    return "en" if en > fr else "fr"
+
+
+ENGINES = ("parakeet", "whisper")
+
+
+class Transcriber:
+    """One model at a time, loaded when first needed and dropped after ``idle_s`` without use.
+
+    ``engine`` ``parakeet`` (the default since 4 Dec): NVIDIA Parakeet TDT 0.6B v3 on sherpa-onnx, the
+    house speaker's model, English and French without being told which. A recording is read whole
+    (:func:`decode`), brought up to a speaking level (:func:`normalise`), cut at its pauses into pieces
+    Parakeet hears well (:func:`speech_spans`, :func:`chunks`) and the pieces' words joined. If Parakeet
+    will not load, Whisper does the recording instead and the log says so.
+
+    ``whisper``: faster-whisper with Whisper small (the engine until 4 Dec), told the household words
+    as ``hotwords``. Both put the words right afterwards (household_words.correct)."""
+
+    def __init__(self, model_path: str = "/models/whisper", idle_s: int = 600, threads: int = 0,
+                 words: Optional[Callable[[], List[Dict[str, Any]]]] = None,
+                 engine: str = "parakeet", parakeet_path: str = "/models/parakeet"):
+        self.model_path, self.parakeet_path, self.idle_s, self.threads = model_path, parakeet_path, idle_s, threads
+        self.engine = engine if engine in ENGINES else "parakeet"
         self.words = words or (lambda: [])          # Settings › Household words
         self._model = None
+        self._loaded = ""                           # which engine _model is
         self._lock = threading.Lock()
         self._last = 0.0
         if idle_s > 0:
@@ -102,29 +243,89 @@ class Whisper:
             time.sleep(30)
             with self._lock:
                 if self._model is not None and time.monotonic() - self._last > self.idle_s:
-                    self._model = None
+                    self._model, self._loaded = None, ""
                     print("model unloaded after a quiet spell", flush=True)
 
-    def transcribe(self, path: str, language: Optional[str] = None) -> dict:
-        with self._lock:                 # one recording at a time; others wait their turn
-            if self._model is None:
-                quiet_onnxruntime()
-                from faster_whisper import WhisperModel
+    # ── loading ──────────────────────────────────────────────────────────────────────────────
+
+    def _load_parakeet(self):
+        import numpy as np
+        import sherpa_onnx
+        d = self.parakeet_path
+        rec = sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=f"{d}/encoder.int8.onnx", decoder=f"{d}/decoder.int8.onnx", joiner=f"{d}/joiner.int8.onnx",
+            tokens=f"{d}/tokens.txt", num_threads=self.threads or min(4, os.cpu_count() or 1),
+            model_type="nemo_transducer")
+        st = rec.create_stream()                    # once, so the first recording is not slow
+        st.accept_waveform(RATE, np.zeros(1600, dtype=np.float32))
+        rec.decode_stream(st)
+        return rec
+
+    def _load_whisper(self):
+        quiet_onnxruntime()
+        from faster_whisper import WhisperModel
+        return WhisperModel(self.model_path, device="cpu", compute_type="int8", cpu_threads=self.threads)
+
+    def _ensure(self) -> str:
+        """The engine to use, loaded. Called with the lock held."""
+        want = self.engine
+        if self._model is not None and self._loaded == want:
+            return want
+        started = time.monotonic()
+        if want == "parakeet":
+            try:
+                self._model, self._loaded = self._load_parakeet(), "parakeet"
+                print(f"parakeet loaded in {time.monotonic() - started:.1f} s", flush=True)
+                return "parakeet"
+            except Exception as e:
+                print(f"parakeet would not load ({type(e).__name__}); using whisper instead", flush=True)
+                if self._loaded == "whisper" and self._model is not None:
+                    return "whisper"
                 started = time.monotonic()
-                self._model = WhisperModel(self.model_path, device="cpu", compute_type="int8",
-                                           cpu_threads=self.threads)
-                print(f"model loaded in {time.monotonic() - started:.1f} s", flush=True)
+        self._model, self._loaded = self._load_whisper(), "whisper"
+        print(f"whisper loaded in {time.monotonic() - started:.1f} s", flush=True)
+        return "whisper"
+
+    # ── hearing ──────────────────────────────────────────────────────────────────────────────
+
+    def _parakeet(self, audio) -> str:
+        import numpy as np
+        rec = self._model
+        quiet = np.zeros(RATE // 2, dtype=np.float32)
+        texts = []
+        for start, end in chunks(speech_spans(audio)):
+            st = rec.create_stream()
+            # Half a second of quiet either side: without it the first word was sometimes misheard
+            # (4 Dec, a French Piper voice: "Ce matin" came back as "The matin").
+            st.accept_waveform(RATE, np.concatenate([quiet, audio[start:end], quiet]))
+            rec.decode_stream(st)
+            texts.append(str(st.result.text or "").strip())
+        return " ".join(t for t in texts if t)
+
+    def _whisper(self, audio, language: Optional[str], words) -> Tuple[str, str]:
+        # hotwords: Whisper is told the names before it listens (28 Nov: it then spelled every
+        # test name right; docs/voice.md). What it still gets wrong is put right afterwards.
+        hot = hw.hotwords(words) if (hw and words) else ""
+        segments, info = self._model.transcribe(audio, language=language or None, vad_filter=True,
+                                                **({"hotwords": hot} if hot else {}))
+        return " ".join(s.text.strip() for s in segments).strip(), info.language
+
+    def transcribe(self, path: str, language: Optional[str] = None) -> dict:
+        """``{"text", "language", "duration", "engine", "gain_db"}``; the last two are for the log only."""
+        with self._lock:                 # one recording at a time; others wait their turn
+            engine = self._ensure()
+            audio, gain = normalise(decode(path))
             words = self.words() if hw else []
-            # hotwords: Whisper is told the names before it listens (28 Nov: it then spelled every
-            # test name right; docs/voice.md). What it still gets wrong is put right afterwards.
-            hot = hw.hotwords(words) if words else ""
-            segments, info = self._model.transcribe(path, language=language or None, vad_filter=True,
-                                                    **({"hotwords": hot} if hot else {}))
-            text = " ".join(s.text.strip() for s in segments).strip()
+            if engine == "parakeet":
+                text = self._parakeet(audio)
+                heard = language or guess_language(text)
+            else:
+                text, heard = self._whisper(audio, language, words)
             if words:
                 text = hw.correct(text, words)
             self._last = time.monotonic()
-            return {"text": text, "language": info.language, "duration": round(float(info.duration), 2)}
+            return {"text": text, "language": heard, "duration": round(len(audio) / RATE, 2),
+                    "engine": engine, "gain_db": gain}
 
 
 def make_handler(tokens: Mapping[str, str], transcribe: Callable[[str, Optional[str]], dict]):
@@ -180,8 +381,10 @@ def make_handler(tokens: Mapping[str, str], transcribe: Callable[[str, Optional[
                 except Exception as e:
                     print(f"{agent}: could not transcribe ({type(e).__name__})", flush=True)
                     return self._error(422, "could not read that recording")
+            engine, gain = result.pop("engine", ""), result.pop("gain_db", 0.0)
             print(f"{agent}: {result.get('duration', '?')} s of {result.get('language', '?')} "
-                  f"in {time.monotonic() - started:.1f} s", flush=True)
+                  f"in {time.monotonic() - started:.1f} s" + (f" ({engine}" + (f", +{gain:g} dB" if gain else "") + ")" if engine else ""),
+                  flush=True)
             if fields.get("response_format") == "text":
                 return self._send(200, result["text"] + "\n", "text/plain; charset=utf-8")
             self._send(200, result)
@@ -192,13 +395,15 @@ def make_handler(tokens: Mapping[str, str], transcribe: Callable[[str, Optional[
 def main() -> int:
     with open(os.environ.get("VOICE_CONFIG", "/data/config.json")) as f:
         tokens = json.load(f)["agents"]
-    whisper = Whisper(os.environ.get("VOICE_MODEL", "/models/whisper"),
-                      idle_s=int(os.environ.get("VOICE_IDLE_UNLOAD_S", "600")),
-                      threads=int(os.environ.get("VOICE_THREADS", "0")),
-                      words=hw.Watched(os.environ.get("VOICE_WORDS", "/data/words.json")).entries if hw else None)
+    model = Transcriber(os.environ.get("VOICE_MODEL", "/models/whisper"),
+                        idle_s=int(os.environ.get("VOICE_IDLE_UNLOAD_S", "600")),
+                        threads=int(os.environ.get("VOICE_THREADS", "0")),
+                        words=hw.Watched(os.environ.get("VOICE_WORDS", "/data/words.json")).entries if hw else None,
+                        engine=os.environ.get("VOICE_ENGINE", "parakeet").strip().lower(),
+                        parakeet_path=os.environ.get("VOICE_PARAKEET", "/models/parakeet"))
     port = int(os.environ.get("VOICE_PORT", "8093"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(tokens, whisper.transcribe))
-    print(f"voice: listening on {port} for {', '.join(sorted(tokens)) or 'no agents'}", flush=True)
+    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(tokens, model.transcribe))
+    print(f"voice: {model.engine}, listening on {port} for {', '.join(sorted(tokens)) or 'no agents'}", flush=True)
     server.serve_forever()
     return 0
 

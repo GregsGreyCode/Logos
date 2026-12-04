@@ -9,9 +9,10 @@ worked out on this server by one shared service; nothing goes to a cloud provide
 voice note -> Matrix -> agent (sandbox) -> voice service (logos-voice) -> text -> agent
 ```
 
-- **One service for every agent.** `logos-voice` holds one Whisper model ("small",
-  multilingual, so English and French both work). Putting the model in each agent would
-  cost the server its memory once per agent.
+- **One service for every agent.** `logos-voice` holds one speech model: NVIDIA Parakeet TDT
+  0.6B v3 (since 4 Dec; the house speaker's model, English and French without being told which),
+  with Whisper small kept as the fallback. Putting the model in each agent would cost the server
+  its memory once per agent.
 - **Each agent has its own token** (`LOGOS_VOICE_TOKEN` in its home volume). A request
   without a known token is refused.
 - **The sandbox may make exactly one request there:** `POST /v1/audio/transcriptions`.
@@ -19,12 +20,54 @@ voice note -> Matrix -> agent (sandbox) -> voice service (logos-voice) -> text -
 - **Nothing is kept.** The recording is written to a temporary file, transcribed and
   deleted. The service logs which agent asked, how long the recording was, the language and
   how long it took. It never logs the words.
-- **It costs memory only while in use.** The model loads on the first voice note (under a
-  second) and is dropped after ten quiet minutes. Loaded, it uses about 500 MB.
+- **It costs memory only while in use.** The model loads on the first voice note (about two
+  seconds) and is dropped after ten quiet minutes. Loaded, Parakeet uses about 1.2 GB.
 - **It cannot call out.** The container has no name resolver, and the telemetry in one of
   its libraries (onnxruntime) is switched off.
 
-On this server an 11-second recording takes about 2 seconds.
+### Parakeet, quiet recordings and long ones (4 Dec)
+
+Voice notes from the phone were not understood well with Whisper small, so they now go through
+the model the house speaker already uses. For each recording:
+
+1. **Read whole**, whatever the phone or browser sent (WebM/Opus, Ogg, M4A/AAC, WAV, FLAC, MP3;
+   PyAV), as 16 kHz mono, up to two hours.
+2. **Brought up to a speaking level.** Someone speaking softly makes a quiet recording. The speech's
+   level (the loudest tenth of its 20 ms frames, so the pauses do not count) is lifted to -20 dBFS,
+   by at most +20 dB and never so far that its peaks clip. A recording already near that level, or
+   one that is only silence or hiss (below -60 dBFS), is left alone. The log says how many dB it was
+   lifted by. Both engines get the lifted audio.
+3. **Cut at its pauses** (the Silero VAD that comes with faster-whisper) into pieces of 28 seconds
+   at most, the length Parakeet was trained on; each piece gets half a second of quiet either side
+   (without it a French first word was sometimes heard as English).
+4. **Heard piece by piece**, and the pieces' words joined.
+5. **Household words put right** (below). Parakeet has no reliable hotwords, so only the
+   correction applies; Whisper still gets them as hotwords.
+6. **The language** is the one the request names, or a guess from the commonest little words
+   (`en`, `fr`, or `auto` when there are too few to say); Parakeet does not report it.
+
+**The fallback.** `VOICE_ENGINE=whisper` in the container's environment uses Whisper small as
+before. If Parakeet will not load, Whisper does the recording instead and the log says
+`parakeet would not load (...); using whisper instead`.
+
+**The model files** are the speaker's own (same file, same SHA-256 pin): when `logos-stt:2` is on
+the machine, the build copies them from it instead of downloading 640 MB again; otherwise it
+fetches them and checks the pin.
+
+**Measured** (4 Dec, the dev machine, 8 cores; synthetic Piper voices only: an English reading of
+66 s, a French one of 25 s, a 3.7-minute mixed WebM; the same clips 25 dB and 40 dB quieter):
+
+| | Parakeet | Whisper small |
+| --- | --- | --- |
+| Seconds of work per minute of audio | 3.3 to 3.9 | 7.5 to 10.3 |
+| Word error, English / French / long mixed | 1 % / 1 % / 3 % | 1.5 % / 1 % / 16 % |
+| Memory at most (the 3.7-minute note) | 1.25 GB | 0.85 GB |
+
+The long mixed recording shows what the pieces give: Whisper decided on English for the whole
+note and lost the French part; Parakeet hears each piece in its own language. On these clean
+synthetic voices the loudness step changed little (one word either way at -25 and -40 dB; Parakeet
+and Whisper both cope with a quiet but clean signal); it is there for the soft voice on a real phone,
+where the pause finder could otherwise miss quiet speech.
 
 ## Turning it on
 
@@ -34,8 +77,8 @@ In `agents/<name>.yaml`:
 voice: true
 ```
 
-Then `scripts/logos-agent up <name>`. The first `up` builds the image `logos-voice:1` from
-`infra/voice/Dockerfile` (a few minutes, once) and starts the container. hermes is pointed at
+Then `scripts/logos-agent up <name>`. The first `up` builds the image `logos-voice:2` from
+`infra/voice/Dockerfile` (a few minutes, once; `:2` is the Parakeet image, 4 Dec) and starts the container. hermes is pointed at
 it as an OpenAI-style transcription endpoint (`stt.provider: openai` with a `base_url`), so
 the agent image is unchanged.
 
@@ -58,15 +101,18 @@ that file to go back to the yaml setting.
 | Part | Version | Why |
 | --- | --- | --- |
 | `python` base image | pinned by digest | runs the server |
-| `faster-whisper`, `av` | 1.2.1, 18.1.0 | the same pins hermes uses for its own speech-to-text |
+| `sherpa-onnx` | 2.0.1 | runs Parakeet (the speaker's pin) |
+| NVIDIA Parakeet TDT 0.6B v3, int8 | SHA-256 pin | the model (CC-BY-4.0), copied from `logos-stt:2` or fetched at build time |
+| `faster-whisper`, `av` | 1.2.1, 18.1.0 | the same pins hermes uses for its own speech-to-text; PyAV reads the recordings, faster-whisper's Silero VAD finds the pauses |
 | `ctranslate2`, `onnxruntime` | 4.9.0, 1.32.0 | what faster-whisper runs on |
-| `Systran/faster-whisper-small` | fixed revision | the model, fetched at build time only |
+| `Systran/faster-whisper-small` | fixed revision | the fallback model, fetched at build time only |
 
 ## Limits
 
 - One recording at a time; a second waits its turn.
-- 100 MB per recording. The web chat records up to 30 minutes (about 7 MB at 32 kbit/s); 30 minutes takes about 6 to turn into words.
-- Runs on the processor. A long recording takes roughly a fifth of its length.
+- 100 MB per recording, read up to two hours. The web chat records up to 30 minutes (about 7 MB at 32 kbit/s).
+- Runs on the processor. With Parakeet a recording takes about a sixteenth of its length on the dev
+  machine; Whisper took about a seventh.
 
 ## In web chat
 
@@ -113,13 +159,14 @@ name the speaker wakes to) are on the list by themselves; you add what it gets w
   as" replaced by its word: whole words only, any case, punctuation kept ("Zoey's" becomes "Zoé's",
   "Zoeylicious" stays). The word without its accents ("Zoe") is put right too. A real word you also
   mean ("rose") would be changed every time, so add only misspellings.
-- **Listened for (voice notes):** Whisper gets the words as `hotwords` before it starts. Tested on
+- **Listened for (Whisper only, now the voice notes' fallback):** Whisper gets the words as `hotwords` before it starts. Tested on
   28 Nov with Piper voices: it then spelled every test name as written (without them: "Bayray",
   "Very right", "Berra").
 - **Not for the speaker's model:** sherpa-onnx 2.0.1 does run Parakeet TDT with
   `modified_beam_search` and a hotwords file (tokens from `tokens.txt`), and at a score of 3 it
   fixed one name in a French voice. But a slightly higher score, or five words instead of two,
-  turned clean sentences into "..." or strings of digits. So the speaker uses only the correction.
+  turned clean sentences into "..." or strings of digits. So the speaker, and the voice notes since
+  they moved to Parakeet (4 Dec), use only the correction.
 - **The agents** get one line on each turn (plugin `logos-household-words`): "Names here: Zoé
   (speech-to-text may write Zoey), …", for older messages and spellings nobody has added yet.
 
@@ -1292,7 +1339,7 @@ Settings › Your voice shows one line: "This week: 42 things said to the speake
 Not built yet. What stage 1's data is for.
 
 **What runs today.** The speaker's speech-to-text is NVIDIA Parakeet TDT 0.6B v3 (int8 ONNX, run by
-sherpa-onnx on the CPU in `logos-stt`). Voice notes use faster-whisper (Whisper small, CPU, `logos-voice`).
+sherpa-onnx on the CPU in `logos-stt`). Voice notes use the same Parakeet model (CPU, `logos-voice`, since 4 Dec; Whisper small before).
 The machine has one GPU, used by the agents' model server (llama-swap on :8080).
 
 **Nightly, when the house is quiet:**

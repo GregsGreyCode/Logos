@@ -1,7 +1,8 @@
 """Run the voice container and keep its list of agents current (F31).
 
 The server is :mod:`gateway.voice`; its image (infra/voice/Dockerfile) carries
-faster-whisper and one Whisper model. It listens on the Docker bridge address:
+Parakeet TDT 0.6B v3 on sherpa-onnx (since 4 Dec) and faster-whisper with Whisper small as the
+fallback. It listens on the Docker bridge address:
 sandboxes can reach it, the LAN cannot. One container serves every agent, so the
 model is in memory once, and only while someone is using it.
 
@@ -18,12 +19,14 @@ from typing import Any, Dict, Mapping
 
 CONTAINER = "logos-voice"
 VOLUME = "logos-voice"
-IMAGE = "logos-voice:1"                 # built locally from infra/voice on first use
+IMAGE = "logos-voice:2"                 # built locally from infra/voice on first use; 2: Parakeet v3 (4 Dec)
+STT_IMAGE = "logos-stt:2"               # the speaker's image (gateway/stt_host.IMAGE): Parakeet's files come from it
 PORT = 8093
 HELPER = "alpine:3"
 RUN_AS = "10000:10000"
 TOKEN_ENV = "LOGOS_VOICE_TOKEN"         # the agent's own token, kept in its home volume .env
-MEMORY = "3g"                           # Whisper small needs well under 1 GB; a ceiling, not a reservation
+MEMORY = "3g"                           # Parakeet about 1.3 GB at most on a long note, Whisper small under 1 GB;
+                                        # a ceiling, not a reservation
 SERVER_FILE = Path(__file__).with_name("voice.py")
 WORDS_FILE = Path(__file__).with_name("household_words.py")     # Settings › Household words, mounted beside it
 BUILD_DIR = Path(__file__).resolve().parent.parent / "infra" / "voice"
@@ -78,10 +81,15 @@ class VoiceHost:
                             '{{index .Config.Labels "logos.voice.stamp"}}'], check=False).strip()
 
     def ensure_image(self) -> bool:
-        """Build the image when it is missing. True when it was built (a few minutes, once)."""
+        """Build the image when it is missing. True when it was built (a few minutes, once).
+
+        Parakeet's files (640 MB) are copied from the house speaker's image when it is on this machine
+        (the same files, same pin), so they are not downloaded twice."""
         if self.rt.runner.run(["docker", "image", "inspect", IMAGE]).returncode == 0:
             return False
-        self.rt.run(["docker", "build", "-q", "-t", IMAGE, str(BUILD_DIR)])
+        words = ([] if self.rt.runner.run(["docker", "image", "inspect", STT_IMAGE]).returncode
+                 else ["--build-arg", f"WORDS_FROM={STT_IMAGE}"])
+        self.rt.run(["docker", "build", "-q", "-t", IMAGE, *words, str(BUILD_DIR)])
         return True
 
     def up(self) -> bool:

@@ -193,7 +193,7 @@ def test_the_speaker_container_mounts_the_list_module():
     assert voice_host.WORDS_FILE.name == "household_words.py" and voice_host.WORDS_FILE.exists()
 
 
-# ── voice notes and dictation (gateway/voice.py, Whisper) ───────────────────────────────────
+# ── voice notes and dictation (gateway/voice.py, Whisper and Parakeet) ───────────────────────────────────
 
 def test_whisper_is_told_the_words_and_its_transcript_put_right(monkeypatch):
     calls = []
@@ -207,11 +207,33 @@ def test_whisper_is_told_the_words_and_its_transcript_put_right(monkeypatch):
             return [types.SimpleNamespace(text=" Did Joey call? ")], types.SimpleNamespace(language="en", duration=1.0)
 
     monkeypatch.setitem(__import__("sys").modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Model))
-    w = voice.Whisper("/none", idle_s=0, words=lambda: WORDS)
+    monkeypatch.setattr(voice, "decode", lambda path: [0.0] * 1600)
+    w = voice.Transcriber("/none", idle_s=0, words=lambda: WORDS, engine="whisper")
     assert w.transcribe("x.ogg")["text"] == "Did Zoé call?"
     assert calls[-1]["hotwords"] == "Zoé, Anaïs, Quill"
-    plain = voice.Whisper("/none", idle_s=0)
+    plain = voice.Transcriber("/none", idle_s=0, engine="whisper")
     assert plain.transcribe("x.ogg")["text"] == "Did Joey call?" and "hotwords" not in calls[-1]
+
+
+def test_parakeet_voice_notes_are_put_right_without_hotwords(monkeypatch):
+    class Stream:
+        def accept_waveform(self, rate, audio):
+            pass
+
+        result = types.SimpleNamespace(text=" Did Joey call? ")
+
+    class Rec:
+        def create_stream(self):
+            return Stream()
+
+        def decode_stream(self, st):
+            pass
+
+    monkeypatch.setattr(voice, "decode", lambda path: __import__("numpy").zeros(16000, "float32"))
+    monkeypatch.setattr(voice, "speech_spans", lambda audio: [(0, 16000)])
+    p = voice.Transcriber("/none", idle_s=0, words=lambda: WORDS, engine="parakeet")
+    monkeypatch.setattr(p, "_load_parakeet", lambda: Rec())
+    assert p.transcribe("x.ogg")["text"] == "Did Zoé call?"
 
 
 # ── getting it everywhere (gateway/household_words_api.py) ───────────────────────────────────
