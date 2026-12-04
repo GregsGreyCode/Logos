@@ -7,6 +7,7 @@
 // (agents ignore notices) and the first message inside the thread, so the agent answers there, as its own
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (21 Nov).
 // On a phone the conversations are chips above the chat (K2 chosen).
+import { chatDrafts } from './mail-outbox.js';
 import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends } from './util.js';
 import * as mx from './mx.js';
 import { clearRoom, viewingRoom } from './push.js';
@@ -175,6 +176,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const send = h('button', { type: 'submit', class: 'btn send-btn idle', 'aria-label': 'Send', title: 'Send', disabled: true },
     h('span', { class: 'btn-words' }, 'Send'), h('span', { class: 'send-ico' }, icon(ICONS.send)), h('span', { class: 'stop-ico' }, icon(ICONS.stop)));
   const note = h('p', { class: 'when mx-note', role: 'status' });
+  // E3 step 2 (4 Dec): a reply this agent saved in your Drafts, waiting for you: "Open draft" (mail-outbox.js).
+  const draftsLine = group ? null : chatDrafts(agent.name);
   const thinkingMore = h('span', { class: 'mx-thinking-more' });
   const thinkingRow = h('div', { class: 'mx-thinking', hidden: true },
     // One sentence that wraps as text (23 Nov: as three flex items it split into columns on a phone).
@@ -422,7 +425,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
         ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
           ...(sideBits.extraTools || []), threadPill])),
-      group ? null : chipsRow, log, thinkingRow, note, modelLine, replyBar, pending, form),
+      group ? null : chipsRow, log, thinkingRow, note, modelLine, draftsLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
   // Phone (21 Nov): in a conversation the chat's own header replaces the Logos bar, and you go

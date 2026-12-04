@@ -2411,6 +2411,9 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
     # Calendar suggestions waiting for Add or Discard, and birthdays today or tomorrow (30 Nov: notify_watch.py).
     from gateway import notify_watch
     items.extend(await notify_watch.calendar_items(request.app, runtime, agents, user, now))
+    # E3 step 2: a reply your agent saved in your Drafts, waiting for you to send it (gateway/mail_connect.py).
+    from gateway import mail_connect
+    items.extend(await mail_connect.drafts_notifications(request.app, runtime, user["username"], now))
     items.sort(key=lambda i: -i["ts"])
     # F42: a widget whose last check needs someone (a service down, a disk full) says so here too.
     w = request.app.get("widgets")

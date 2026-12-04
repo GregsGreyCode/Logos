@@ -714,8 +714,11 @@ function pauseSection(settingsP) {
 // (links straight to Google's pages); Outlook.com with Microsoft's sign-in code, through the one Logos app
 // that whoever manages Logos adds once (walked through below). Only your own mailboxes; read only, except reply drafts where a mailbox allows them (4 Dec).
 // F43 (27 Nov): several mailboxes, Gmail and Outlook mixed: one card each, and "Add another mailbox".
-function email(body) {
+function email(body, sub = '') {
   let alive = true, timer = null, adding = false;
+  // #/settings/email/draft-<key> (a notification's link): that draft's sheet opens once the page has drawn.
+  let wanted = /^draft-[\w-]{1,64}$/.test(sub) ? sub.slice(6) : '';
+  const takeDraft = () => { const k = wanted; wanted = ''; return k; };
   const box = slot(loading('rows', 2));
   // A walk-through (typed fields and steps): one block of the page.
   const walk = (...kids) => box.fill(block('st-form mail-walk', ...kids));
@@ -800,7 +803,7 @@ function email(body) {
     box.fill(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many, !!d.drafts_lowered)),
       actionRow({ title: 'Another mailbox', short: 'Gmail or Outlook, mixed.', label: 'Add', btnCls: 'mail-more', btnAttrs: { 'aria-label': 'Add another mailbox' },
         onClick: () => { adding = true; msg.textContent = ''; choose(d, true); } })),
-    outboxGroup(d, { reconnect: (m) => reconnect(d, m, true) }),      // E3 step 2: the drafts waiting for you to send
+    outboxGroup(d, { reconnect: (m) => reconnect(d, m, true), openKey: takeDraft() }),      // E3 step 2: the drafts waiting for you to send
     draftsGroup(d, boxes),
     d.calendar ? calendarGroup(d.calendar) : '');
     if (shown) {
@@ -1540,7 +1543,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'tips') body.replaceChildren(blocks(...tips()));
   else if (id === 'home') body.replaceChildren(blocks(...homePage(isAdmin())));
   else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
-  else if (id === 'email') done = email(body);
+  else if (id === 'email') done = email(body, sub || '');
   else if (id === 'speaker') done = speaker(body);
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);

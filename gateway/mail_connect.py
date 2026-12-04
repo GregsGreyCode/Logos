@@ -467,10 +467,62 @@ def _service_drafts(rt, env: Mapping[str, str], person: str, body: dict) -> tupl
         return 503, {"error": "refused", "message": "The mail service is not answering. Try again in a moment."}
 
 
+DRAFTS_CACHE_SECONDS = 60
+DRAFT_WAITS = ("saved", "failed")          # still yours to send; "waiting"/"sending" are on their way, "sent" is done
+
+
+def draft_items(drafts: Any, now: float) -> list:
+    """Notifications items for the drafts that wait for their person: one each, naming only who the reply is to (the
+    sender's name as their email showed it; never an address, the subject or a word of the text). Each opens that
+    draft's own sheet in Settings › Email, the one place it can be sent from."""
+    from datetime import datetime
+    items = []
+    for d in drafts if isinstance(drafts, list) else []:
+        if not isinstance(d, dict) or d.get("state") not in DRAFT_WAITS or not d.get("key"):
+            continue
+        try:
+            ts = datetime.fromisoformat(str(d.get("saved") or "").replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            ts = now
+        name = " ".join(str(d.get("reply_from") or "").split())[:80]
+        failed = d.get("state") == "failed"
+        items.append({"id": f"maildraft:{d['key']}", "kind": "mail_draft", "type": "needs", "ts": ts,
+                      "agent": str(d.get("agent") or ""),
+                      "title": (f"A reply to {name} is ready to send" if name else "A reply is ready to send"),
+                      "text": ("It was not sent. Open it to try again or discard it." if failed else
+                               "Read it, change it, then send it or discard it. Only you can send it."),
+                      "link": "#/settings/email/draft-" + urllib.parse.quote(str(d["key"]), safe="")})
+    return items
+
+
+async def drafts_notifications(app: Any, runtime: Any, username: str, now: float) -> list:
+    """For the Notifications feed (gateway/dashboard_api.py notification_items): this person's waiting drafts, asked
+    of the mail service as them, kept a minute. [] when there is no mail service or it does not answer."""
+    env = getattr(runtime, "env", None)
+    if runtime is None or env is None:
+        return []
+    cache = app.setdefault("mail_drafts_cache", {})
+    hit = cache.get(username)
+    if hit and now - hit[0] < DRAFTS_CACHE_SECONDS:
+        return [dict(i) for i in hit[1]]
+    try:
+        if not await asyncio.to_thread(boxes, env, username):       # no mailbox connected: nothing to ask
+            status, out = 200, {"drafts": []}
+        else:
+            status, out = await asyncio.to_thread(_service_drafts, runtime, env, username, {"op": "list"})
+    except Exception:
+        status, out = 503, {}
+    items = draft_items(out.get("drafts"), now) if status == 200 and isinstance(out, dict) else []
+    cache[username] = (now, items)             # an unanswered service is not asked again for a minute either
+    return [dict(i) for i in items]
+
+
 async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Response:
     """Always as the signed-in person themselves: there is no way to name anyone else."""
     person = _user(request)["username"]
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
+    if op != "view":                       # a list is fresh news too; a change makes the Notifications' copy stale
+        request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
     if op in ("send", "discard", "undo", "edit"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
     return web.json_response(out, status=status if status in (200, 400, 409, 503) else 502)

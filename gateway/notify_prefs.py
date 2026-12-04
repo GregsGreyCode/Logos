@@ -93,6 +93,13 @@ GROUPS: List[Dict[str, Any]] = [
      "short": "Your agent found an event; it waits for Add or Discard.",
      "text": "Your agent found an event (in an email, say) and waits for your Add or Discard on the Calendar.",
      "levels": PUSHED},
+    # 4 Dec (E3 step 2): a reply your agent wrote waits in your Drafts for you to read and send (gateway/mail_connect.py
+    # drafts_notifications). In Notifications only unless you choose Alert; it goes when the draft is sent or discarded.
+    {"id": "mail_drafts", "name": "Drafts to send",
+     "short": "A reply your agent wrote waits for you to send.",
+     "text": "A reply your agent wrote is in your Drafts, waiting for you to read it and send it yourself. "
+             "Shown in Notifications; your phone stays quiet, unless you choose Alert.",
+     "levels": PUSHED, "default": QUIET},
     {"id": "birthdays", "name": "Birthdays",
      "short": "Birthdays and anniversaries today or tomorrow.",
      "text": "A birthday or anniversary today or tomorrow, from the household's calendars you can see. "
@@ -125,6 +132,7 @@ FEED_KIND = {
     "agent_down": "agent_problems", "ai": "agent_problems", "sync": "agent_problems",
     "widget": "homelab",
     "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",
+    "mail_draft": "mail_drafts",
     "brain": "brain", "conflict": "brain",
     "logos-update": "updates",
 }

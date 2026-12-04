@@ -12,7 +12,7 @@ const STATE = { saved: '', waiting: 'Sending…', sending: 'Sending…', failed:
 
 // The group for the Email page. `d`: the page's own data (mailboxes, agent_name); `reconnect(m)`: start Microsoft's
 // sign-in for mailbox `m`, asking to send too. Returns a node that fills itself in (nothing while there is nothing).
-export function outboxGroup(d, { reconnect }) {
+export function outboxGroup(d, { reconnect, openKey = '' }) {
   const who = d.agent_name || 'your agent';
   const boxes = d.mailboxes || [];
   const holder = h('div', { class: 'mail-outbox-slot' });
@@ -34,7 +34,7 @@ export function outboxGroup(d, { reconnect }) {
       if (x.state === 'sent') return setRow({ title: x.subject || '(no subject)', short: [x.to ? `To ${x.to}` : '', `Sent ${saved(x.sent)}`.trim()].filter(Boolean).join(' · '), cls: 'mail-outbox-row done', attrs });
       return openRow({ title: x.subject || '(no subject)', short: x.state === 'failed' && x.why ? `Not sent: ${x.why}` : short,
         cls: `mail-outbox-row${x.state === 'failed' ? ' bad' : ''}`, attrs,
-        label: `Draft: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, onOpen: () => open(x.key) });
+        label: `Draft: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, onOpen: () => openDraft(x.key, { onClose: load, reconnect, boxes }) });
     });
     for (const m of need) {
       rows.push(actionRow({ title: 'Reconnect to allow sending', short: `${m.address || 'This Outlook mailbox'} can save drafts but not send from Logos yet. You can always send from your own mail app.`,
@@ -44,151 +44,192 @@ export function outboxGroup(d, { reconnect }) {
     holder.replaceChildren(group('Drafts to send', { cls: 'mail-outbox', note: `Replies ${who} wrote for you. Only you can send them; ${who} never can.` },
       ...(rows.length ? rows : [])));
     if (drafts.some((x) => x.state === 'waiting' || x.state === 'sending')) again(2500);
-  }
-
-  // One draft, in a sheet: as it is in your Drafts now.
-  function open(key) {
-    const body = h('div', { class: 'mail-draft st-form' }, h('p', { class: 'when' }, 'Opening your draft…'));
-    let closed = false, tick = null;
-    const close = sheet({ title: 'Draft reply', body, onClose: () => { closed = true; clearInterval(tick); load(); } });
-    const gone = (text) => body.replaceChildren(h('p', { class: 'none mail-draft-gone', role: 'status' }, text),
-      h('div', { class: 'mail-draft-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Close')));
-
-    async function show(note = '') {
-      const r = await call(`/${encodeURIComponent(key)}`);
-      if (closed) return;
-      if (!r || !r.ok) { const e = await errOf(r); return gone(e.text); }
-      draw(await r.json(), note);
+    if (openKey) {                       // from a notification: that draft's sheet, once; gone ones say so in the sheet
+      const key = openKey; openKey = '';
+      try { history.replaceState(null, '', '#/settings/email'); } catch (e) { /* fine */ }
+      openDraft(key, { onClose: load, reconnect, boxes });
     }
-
-    function draw(v, note) {
-      clearInterval(tick);
-      const msg = h('p', { class: 'when mail-draft-msg', role: 'status' }, note || (v.state === 'failed' && v.why ? `Not sent: ${v.why}` : ''));
-      const line = (name, value, cls = '') => (value ? h('p', { class: `mail-draft-line ${cls}` }, h('span', { class: 'when' }, name), ' ', h('span', { class: 'mail-draft-val' }, value)) : null);
-      const subject = h('input', { type: 'text', id: 'mail-draft-subject', value: v.subject || '', maxlength: '300', autocomplete: 'off' });
-      const text = h('textarea', { id: 'mail-draft-text', rows: '9', spellcheck: 'true' });
-      text.value = v.text || '';
-      const changed = () => subject.value.trim() !== (v.subject || '').trim() || text.value.trim() !== (v.text || '').trim();
-      const outside = (v.outside || []).length
-        ? h('p', { class: 'mail-draft-outside', role: 'note' }, `Not in the conversation: ${v.outside.join(', ')}. Logos asks once more before sending to them.`) : null;
-      const send = h('button', { type: 'button', class: 'btn mail-draft-send' }, 'Send');
-      const discard = h('button', { type: 'button', class: 'btn quiet st-danger mail-draft-discard' }, 'Discard');
-      const save = h('button', { type: 'button', class: 'btn quiet mail-draft-save', disabled: '' }, 'Save changes');
-      const undo = h('button', { type: 'button', class: 'btn mail-draft-undo' }, 'Undo');
-      const actions = h('div', { class: 'mail-draft-actions' }, discard, save, send);
-      const busy = (on) => { for (const b of [send, discard, save]) b.disabled = on; if (!on) save.disabled = !changed(); subject.disabled = text.disabled = on; };
-      for (const f of [subject, text]) f.addEventListener('input', () => { save.disabled = !changed(); });
-
-      const cannot = !v.can_send;
-      const m = boxes.find((x) => x.address === v.inbox);
-      const reconnectNote = cannot ? h('div', { class: 'mail-draft-cannot' },
-        h('p', { class: 'when' }, `${v.inbox || 'This mailbox'} was connected without permission to send, so Logos cannot send this for you yet. It is in your Drafts: you can send it from your own mail app.`),
-        m ? h('button', { type: 'button', class: 'btn quiet mail-send-reconnect', onclick: () => { close(); reconnect(m); } }, 'Reconnect to allow sending') : null) : null;
-      if (cannot) send.hidden = true;
-
-      // The draft changed since it was shown (in your mail app, or by your agent saving again): show it as it is now.
-      const refused = async (r) => {
-        const e = await errOf(r);
-        if (e.code === 'changed') return show('This draft changed since you opened it, so nothing was sent. Here it is now: read it again.');
-        if (e.code === 'gone') return gone(e.text);
-        busy(false); msg.textContent = e.text;
-        return e;
-      };
-      async function saveNow() {
-        if (!text.value.trim()) { msg.textContent = 'The draft has no text.'; return null; }
-        const r = await call(`/${encodeURIComponent(key)}`, 'PUT', { version: v.version, subject: subject.value, text: text.value });
-        if (closed) return null;
-        if (!r || !r.ok) { await refused(r); return null; }
-        return r.json();
-      }
-      save.addEventListener('click', async () => {
-        busy(true); msg.textContent = 'Saving…';
-        const now = await saveNow();
-        if (now) draw(now, 'Saved in your Drafts.');
-      });
-      discard.addEventListener('click', async () => {
-        if (!await ask({ title: 'Discard this draft?', text: 'It is deleted from your Drafts. Nothing is sent.', yes: 'Discard', danger: true })) return;
-        busy(true);
-        const r = await call(`/${encodeURIComponent(key)}`, 'DELETE');
-        if (!r || !r.ok) return refused(r);
-        close();
-      });
-      send.addEventListener('click', async () => {
-        busy(true); msg.textContent = '';
-        let now = v;
-        if (changed()) {                                  // what you typed is saved first: what is sent is what is shown
-          msg.textContent = 'Saving your changes…';
-          now = await saveNow();
-          if (!now) return;
-          v = now;
-        }
-        let r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version });
-        if (closed) return;
-        if (r && r.status === 409) {
-          const e = await errOf(r);
-          if (e.code === 'confirm_outside') {
-            const names = (e.more.outside || []).join(', ');
-            if (!await ask({ title: 'Send outside this conversation?', text: `${names} ${(e.more.outside || []).length > 1 ? 'are' : 'is'} not in the conversation this answers. Send it to them too?`, yes: 'Send', cls: 'mail-outside-ask' })) {
-              busy(false); msg.textContent = 'Not sent.'; return;
-            }
-            r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version, confirm_outside: true });
-            if (closed) return;
-          } else {
-            if (e.code === 'changed') return show('This draft changed since you opened it, so nothing was sent. Here it is now: read it again.');
-            if (e.code === 'gone') return gone(e.text);
-            busy(false); msg.textContent = e.text; return;
-          }
-        }
-        if (!r || !r.ok) return refused(r);
-        const out = await r.json().catch(() => ({}));
-        waiting(Number(out.undo_s) || 8);
-      });
-      undo.addEventListener('click', async () => {
-        undo.disabled = true;
-        const r = await call(`/${encodeURIComponent(key)}/undo`, 'POST');
-        if (closed) return;
-        clearInterval(tick);
-        if (!r || !r.ok) { const e = await errOf(r); msg.textContent = e.text; return settle(); }
-        show('Not sent: it is still in your Drafts.');
-      });
-
-      // The few seconds after Send: a countdown and Undo; then what became of it.
-      function waiting(left) {
-        busy(true);
-        actions.replaceChildren(undo);
-        const say = () => { msg.textContent = left > 0 ? `Sending in ${left} s…` : 'Sending…'; };
-        say();
-        tick = setInterval(() => { left -= 1; say(); if (left <= 0) { clearInterval(tick); undo.disabled = true; settle(); } }, 1000);
-      }
-      async function settle(tries = 0) {
-        const out = await getJSON('/api/v2/mail/outbox').catch(() => null);
-        if (closed) return;
-        const x = out && (out.drafts || []).find((y) => y.key === key);
-        if (x && x.state === 'sent') {
-          body.replaceChildren(h('p', { class: 'mail-draft-sent', role: 'status' }, `Sent from ${v.inbox || 'your mailbox'}. It is in your Sent folder.`),
-            h('div', { class: 'mail-draft-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Done')));
-          return;
-        }
-        if (x && (x.state === 'waiting' || x.state === 'sending') && tries < 20) return void setTimeout(() => settle(tries + 1), 1500);
-        if (x && x.state === 'failed') return show(`Not sent: ${x.why || 'the mailbox refused it.'} It is still in your Drafts.`);
-        show(x ? '' : 'Logos could not tell whether it was sent: look in your Sent folder.');
-      }
-
-      body.replaceChildren(...[
-        line('From', v.inbox, 'mail-draft-from'), line('To', (v.to || []).join(', ') || 'nobody yet', 'mail-draft-to'),
-        line('Cc', (v.cc || []).join(', '), 'mail-draft-cc'), line('Bcc', (v.bcc || []).join(', '), 'mail-draft-bcc'),
-        v.replying_to ? line('Replying to', `${v.replying_to.from || v.replying_to.address}: ${v.replying_to.subject || '(no subject)'}${saved(v.replying_to.date) ? `, ${saved(v.replying_to.date)}` : ''}`, 'mail-draft-re') : null,
-        outside,
-        h('label', { class: 'mail-draft-label', for: 'mail-draft-subject' }, 'Subject'), subject,
-        h('label', { class: 'mail-draft-label', for: 'mail-draft-text' }, 'Your reply'), text,
-        h('p', { class: 'when mail-draft-hint' }, 'To change who it goes to, open it in your mail app.'),
-        reconnectNote, msg, actions].filter(Boolean));
-      if (v.state === 'waiting') waiting(Number(v.undo_s) || 0);
-      else if (v.state === 'sending') { busy(true); msg.textContent = 'Sending…'; settle(); }
-    }
-    show();
   }
 
   load();
   return holder;
+}
+
+// One draft, in a sheet: as it is in your Drafts now. The one sheet, wherever it is opened from (Settings › Email, a
+// notification, the chat's "Open draft"): the same checks and the same Send. `onClose`: the caller draws itself again;
+// `reconnect(inbox)`: start the sign-in that lets an Outlook mailbox send (only the Email page can; elsewhere the note
+// points there).
+export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [] } = {}) {
+  const body = h('div', { class: 'mail-draft st-form' }, h('p', { class: 'when' }, 'Opening your draft…'));
+  let closed = false, tick = null;
+  const close = sheet({ title: 'Draft reply', body, onClose: () => { closed = true; clearInterval(tick); onClose(); } });
+  const gone = (text) => body.replaceChildren(h('p', { class: 'none mail-draft-gone', role: 'status' }, text),
+    h('div', { class: 'mail-draft-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Close')));
+
+  async function show(note = '') {
+    const r = await call(`/${encodeURIComponent(key)}`);
+    if (closed) return;
+    if (!r || !r.ok) { const e = await errOf(r); return gone(e.text); }
+    draw(await r.json(), note);
+  }
+
+  function draw(v, note) {
+    clearInterval(tick);
+    const msg = h('p', { class: 'when mail-draft-msg', role: 'status' }, note || (v.state === 'failed' && v.why ? `Not sent: ${v.why}` : ''));
+    const line = (name, value, cls = '') => (value ? h('p', { class: `mail-draft-line ${cls}` }, h('span', { class: 'when' }, name), ' ', h('span', { class: 'mail-draft-val' }, value)) : null);
+    const subject = h('input', { type: 'text', id: 'mail-draft-subject', value: v.subject || '', maxlength: '300', autocomplete: 'off' });
+    const text = h('textarea', { id: 'mail-draft-text', rows: '9', spellcheck: 'true' });
+    text.value = v.text || '';
+    const changed = () => subject.value.trim() !== (v.subject || '').trim() || text.value.trim() !== (v.text || '').trim();
+    const outside = (v.outside || []).length
+      ? h('p', { class: 'mail-draft-outside', role: 'note' }, `Not in the conversation: ${v.outside.join(', ')}. Logos asks once more before sending to them.`) : null;
+    const send = h('button', { type: 'button', class: 'btn mail-draft-send' }, 'Send');
+    const discard = h('button', { type: 'button', class: 'btn quiet st-danger mail-draft-discard' }, 'Discard');
+    const save = h('button', { type: 'button', class: 'btn quiet mail-draft-save', disabled: '' }, 'Save changes');
+    const undo = h('button', { type: 'button', class: 'btn mail-draft-undo' }, 'Undo');
+    const actions = h('div', { class: 'mail-draft-actions' }, discard, save, send);
+    const busy = (on) => { for (const b of [send, discard, save]) b.disabled = on; if (!on) save.disabled = !changed(); subject.disabled = text.disabled = on; };
+    for (const f of [subject, text]) f.addEventListener('input', () => { save.disabled = !changed(); });
+
+    const cannot = !v.can_send;
+    const m = boxes.find((x) => x.address === v.inbox);
+    const reconnectNote = cannot ? h('div', { class: 'mail-draft-cannot' },
+      h('p', { class: 'when' }, `${v.inbox || 'This mailbox'} was connected without permission to send, so Logos cannot send this for you yet. It is in your Drafts: you can send it from your own mail app.`),
+      m && reconnect ? h('button', { type: 'button', class: 'btn quiet mail-send-reconnect', onclick: () => { close(); reconnect(m); } }, 'Reconnect to allow sending')
+        : h('a', { class: 'btn quiet mail-send-reconnect-link', href: '#/settings/email', onclick: () => close() }, 'Open Settings › Email')) : null;
+    if (cannot) send.hidden = true;
+
+    // The draft changed since it was shown (in your mail app, or by your agent saving again): show it as it is now.
+    const refused = async (r) => {
+      const e = await errOf(r);
+      if (e.code === 'changed') return show('This draft changed since you opened it, so nothing was sent. Here it is now: read it again.');
+      if (e.code === 'gone') return gone(e.text);
+      busy(false); msg.textContent = e.text;
+      return e;
+    };
+    async function saveNow() {
+      if (!text.value.trim()) { msg.textContent = 'The draft has no text.'; return null; }
+      const r = await call(`/${encodeURIComponent(key)}`, 'PUT', { version: v.version, subject: subject.value, text: text.value });
+      if (closed) return null;
+      if (!r || !r.ok) { await refused(r); return null; }
+      return r.json();
+    }
+    save.addEventListener('click', async () => {
+      busy(true); msg.textContent = 'Saving…';
+      const now = await saveNow();
+      if (now) draw(now, 'Saved in your Drafts.');
+    });
+    discard.addEventListener('click', async () => {
+      if (!await ask({ title: 'Discard this draft?', text: 'It is deleted from your Drafts. Nothing is sent.', yes: 'Discard', danger: true })) return;
+      busy(true);
+      const r = await call(`/${encodeURIComponent(key)}`, 'DELETE');
+      if (!r || !r.ok) return refused(r);
+      close();
+    });
+    send.addEventListener('click', async () => {
+      busy(true); msg.textContent = '';
+      let now = v;
+      if (changed()) {                                  // what you typed is saved first: what is sent is what is shown
+        msg.textContent = 'Saving your changes…';
+        now = await saveNow();
+        if (!now) return;
+        v = now;
+      }
+      let r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version });
+      if (closed) return;
+      if (r && r.status === 409) {
+        const e = await errOf(r);
+        if (e.code === 'confirm_outside') {
+          const names = (e.more.outside || []).join(', ');
+          if (!await ask({ title: 'Send outside this conversation?', text: `${names} ${(e.more.outside || []).length > 1 ? 'are' : 'is'} not in the conversation this answers. Send it to them too?`, yes: 'Send', cls: 'mail-outside-ask' })) {
+            busy(false); msg.textContent = 'Not sent.'; return;
+          }
+          r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version, confirm_outside: true });
+          if (closed) return;
+        } else {
+          if (e.code === 'changed') return show('This draft changed since you opened it, so nothing was sent. Here it is now: read it again.');
+          if (e.code === 'gone') return gone(e.text);
+          busy(false); msg.textContent = e.text; return;
+        }
+      }
+      if (!r || !r.ok) return refused(r);
+      const out = await r.json().catch(() => ({}));
+      waiting(Number(out.undo_s) || 8);
+    });
+    undo.addEventListener('click', async () => {
+      undo.disabled = true;
+      const r = await call(`/${encodeURIComponent(key)}/undo`, 'POST');
+      if (closed) return;
+      clearInterval(tick);
+      if (!r || !r.ok) { const e = await errOf(r); msg.textContent = e.text; return settle(); }
+      show('Not sent: it is still in your Drafts.');
+    });
+
+    // The few seconds after Send: a countdown and Undo; then what became of it.
+    function waiting(left) {
+      busy(true);
+      actions.replaceChildren(undo);
+      const say = () => { msg.textContent = left > 0 ? `Sending in ${left} s…` : 'Sending…'; };
+      say();
+      tick = setInterval(() => { left -= 1; say(); if (left <= 0) { clearInterval(tick); undo.disabled = true; settle(); } }, 1000);
+    }
+    async function settle(tries = 0) {
+      const out = await getJSON('/api/v2/mail/outbox').catch(() => null);
+      if (closed) return;
+      const x = out && (out.drafts || []).find((y) => y.key === key);
+      if (x && x.state === 'sent') {
+        body.replaceChildren(h('p', { class: 'mail-draft-sent', role: 'status' }, `Sent from ${v.inbox || 'your mailbox'}. It is in your Sent folder.`),
+          h('div', { class: 'mail-draft-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Done')));
+        return;
+      }
+      if (x && (x.state === 'waiting' || x.state === 'sending') && tries < 20) return void setTimeout(() => settle(tries + 1), 1500);
+      if (x && x.state === 'failed') return show(`Not sent: ${x.why || 'the mailbox refused it.'} It is still in your Drafts.`);
+      show(x ? '' : 'Logos could not tell whether it was sent: look in your Sent folder.');
+    }
+
+    body.replaceChildren(...[
+      line('From', v.inbox, 'mail-draft-from'), line('To', (v.to || []).join(', ') || 'nobody yet', 'mail-draft-to'),
+      line('Cc', (v.cc || []).join(', '), 'mail-draft-cc'), line('Bcc', (v.bcc || []).join(', '), 'mail-draft-bcc'),
+      v.replying_to ? line('Replying to', `${v.replying_to.from || v.replying_to.address}: ${v.replying_to.subject || '(no subject)'}${saved(v.replying_to.date) ? `, ${saved(v.replying_to.date)}` : ''}`, 'mail-draft-re') : null,
+      outside,
+      h('label', { class: 'mail-draft-label', for: 'mail-draft-subject' }, 'Subject'), subject,
+      h('label', { class: 'mail-draft-label', for: 'mail-draft-text' }, 'Your reply'), text,
+      h('p', { class: 'when mail-draft-hint' }, 'To change who it goes to, open it in your mail app.'),
+      reconnectNote, msg, actions].filter(Boolean));
+    if (v.state === 'waiting') waiting(Number(v.undo_s) || 0);
+    else if (v.state === 'sending') { busy(true); msg.textContent = 'Sending…'; settle(); }
+  }
+  show();
+}
+
+// The chat's own line (4 Dec): while a reply this agent saved waits in your Drafts, the conversation with it says so
+// above the box you type in, with "Open draft": the same sheet as in Settings › Email. From what the mail service
+// noted when the agent saved it (which agent, who it answers), never from the agent's words in the chat. Returns a
+// node that keeps itself current while it is on the page; empty while nothing waits.
+export function chatDrafts(agent) {
+  const strip = h('div', { class: 'chat-drafts', hidden: '' });
+  let timer = null;
+  async function load() {
+    clearTimeout(timer);
+    if (strip.dataset.drawn && !strip.isConnected) return;
+    strip.dataset.drawn = '1';
+    const out = await getJSON('/api/v2/mail/outbox').catch(() => null);
+    const mine = ((out && out.drafts) || []).filter((x) => x.agent === agent && (x.state === 'saved' || x.state === 'failed'));
+    if (!mine.length) { strip.hidden = true; strip.replaceChildren(); }
+    else {
+      const one = (x) => h('button', { type: 'button', class: 'chat-draft-open', 'data-draft': x.key,
+        'aria-label': `Open the draft reply${x.reply_from ? ` to ${x.reply_from}` : ''}`,
+        onclick: () => openDraft(x.key, { onClose: load }) }, 'Open draft');
+      const words = (x) => (x.reply_from ? `A reply to ${x.reply_from} is ready to send` : 'A reply is ready to send');
+      strip.replaceChildren(...(mine.length <= 2
+        ? mine.map((x) => h('p', { class: 'chat-draft' }, h('span', { class: 'chat-draft-words' }, words(x)), one(x)))
+        : [h('p', { class: 'chat-draft' }, h('span', { class: 'chat-draft-words' }, `${mine.length} replies are ready to send`),
+            h('a', { class: 'chat-draft-open', href: '#/settings/email' }, 'Open drafts'))]));
+      strip.hidden = false;
+    }
+    timer = setTimeout(load, 60000);
+  }
+  strip.refresh = load;
+  load();
+  return strip;
 }

@@ -1636,9 +1636,13 @@ class Service:
         since = iso(now() - timedelta(days=1))
         rows = self.store.query("SELECT * FROM drafts WHERE person = ? AND (state IN ('saved','waiting','sending','failed') "
                                 "OR (state = 'sent' AND done_at >= ?)) ORDER BY at DESC, rowid DESC LIMIT 50", (person, since))
+        def sender(r) -> str:          # the name on the email it answers (for "A reply to Sam is ready"), never an address
+            orig = self.store.query("SELECT from_name FROM messages WHERE box = ? AND id = ?", (r["box"], r["reply_to"]))
+            return one_line(orig[0]["from_name"] or "", 80) if orig else ""
         return {"drafts": [{"key": r["key"], "inbox": self.address(r["box"]), "to": r["to_addrs"] or "",
                             "subject": r["subject"] or "", "saved": r["at"], "state": r["state"], "why": r["why"] or "",
-                            "undo_s": self._undo_left(r), "sent": r["done_at"] if r["state"] == "sent" else None}
+                            "undo_s": self._undo_left(r), "sent": r["done_at"] if r["state"] == "sent" else None,
+                            "agent": r["agent"] or "", "reply_from": sender(r)}
                            for r in rows if r["box"] in self.mailboxes and self.mailboxes[r["box"]]["person"] == person],
                 "undo_s": UNDO_S}
 

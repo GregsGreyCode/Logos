@@ -34,7 +34,7 @@ WATCH_SECONDS = 120
 CALENDAR_CACHE_SECONDS = 60
 FIRST_SEEN_KEEP = 30 * 86400
 YEARLY = {"birthdays": "Birthday", "anniversaries": "Anniversary"}
-WATCHED = ("calendar_suggestions", "birthdays", "agent_problems", "homelab")
+WATCHED = ("calendar_suggestions", "birthdays", "agent_problems", "homelab", "mail_drafts")
 COOLDOWN_SECONDS = 30 * 60
 
 
