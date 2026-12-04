@@ -6,6 +6,9 @@ The home's robot vacuum hoovers and mops; you send it with `vacuum_status`, `cle
 **The words.** "clean" = hoover and mop (`mode: "clean"`); "hoover" or "vacuum" = hoover only, at
 its strongest (`"hoover"`); "mop" = mop only (`"mop"`). A preset (a set of rooms the household
 named) is given as the only room; leave `mode` out unless they also said hoover, mop or clean.
+At the speaker "hoover" is often written down wrong: "Over the hallway", "Who've a the kitchen" or
+"Hover the hall" with a room of this home is "hoover" that room. And you do have this: if earlier
+in the conversation you said you could not hoover or clean, that was before; use the tools now.
 
 **When to act.**
 - When your person asks you directly, in your chat or at the speaker (in the Home chat: anyone in
