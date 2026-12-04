@@ -1,4 +1,4 @@
-"""The Files screen (F47 phase 3): what people have sent an agent, from its vault.
+"""The Vault screen (F47 phase 3; called Files until 4 Dec): what people have sent an agent, from its vault.
 
 The vault is in the agent's home volume (``logos-home-<agent>``, under ``vault/``; docs/vault.md). It is reached,
 as the brain is, through a short-lived helper container with no network. Listing, thumbnails, opening a file and
@@ -53,6 +53,21 @@ IMAGE_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic")
 # What a browser may show itself; everything else is downloaded. Never HTML or SVG (they could run script here).
 INLINE = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
           ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8"}
+# The Vault's overview by type (4 Dec): each file's kind from its extension (else its MIME type), in this order.
+TYPES = (
+    ("documents", "Documents", ("pdf", "doc", "docx", "odt", "txt", "md", "rtf", "pages", "epub")),
+    ("spreadsheets", "Spreadsheets", ("xls", "xlsx", "csv", "ods", "tsv", "numbers")),
+    ("presentations", "Presentations", ("ppt", "pptx", "odp", "key")),
+    ("images", "Images", ("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "svg", "bmp", "tif", "tiff")),
+    ("audio", "Audio", ("mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac")),
+    ("video", "Video", ("mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp")),
+    ("archives", "Archives", ("zip", "7z", "tar", "gz", "tgz", "bz2", "xz", "rar")),
+    ("code", "Code and data", ("json", "yaml", "yml", "xml", "html", "htm", "js", "py", "css", "sh", "toml", "ini", "sql")),
+    ("other", "Other", ()),
+)
+TYPE_OF_EXT = {ext: key for key, _label, exts in TYPES for ext in exts}
+TYPE_OF_MIME = (("image/", "images"), ("audio/", "audio"), ("video/", "video"), ("text/csv", "spreadsheets"),
+                ("application/pdf", "documents"), ("text/", "documents"))
 VAULT_INDEX = Path(__file__).resolve().parent.parent / "infra" / "agent-plugins" / "logos-vault" / "vault_index.py"
 
 
@@ -115,6 +130,30 @@ def kind_of(meta: dict) -> str:
     return "document"
 
 
+def type_of(ext: str, mime: str = "") -> str:
+    """The overview's group for a file: by its extension, else by its MIME type, else "other"."""
+    key = TYPE_OF_EXT.get((ext or "").lower().lstrip("."))
+    if key:
+        return key
+    mime = (mime or "").lower()
+    return next((k for prefix, k in TYPE_OF_MIME if mime.startswith(prefix)), "other")
+
+
+def type_counts(rows: List[dict]) -> List[dict]:
+    """Each group, in TYPES order, with how many files, their bytes and how many of each extension (``""`` for a file
+    with none), most first; a group with no files is left out. Count the rows you mean (the endpoint: the kept ones)."""
+    got: Dict[str, dict] = {}
+    for r in rows:
+        g = got.setdefault(r.get("type") or "other", {"count": 0, "bytes": 0, "exts": {}})
+        g["count"] += 1
+        g["bytes"] += int(r.get("size") or 0)
+        ext = r.get("ext") or ""
+        g["exts"][ext] = g["exts"].get(ext, 0) + 1
+    return [{"type": key, "label": label, "count": got[key]["count"], "bytes": got[key]["bytes"],
+             "exts": dict(sorted(got[key]["exts"].items(), key=lambda kv: (-kv[1], kv[0])))}
+            for key, label, _exts in TYPES if key in got]
+
+
 def _days_left(until: float, now: float) -> int:
     return max(0, math.ceil((until - now) / DAY))
 
@@ -129,8 +168,9 @@ def row_of(meta: dict, thumb: bool, now: float) -> Optional[dict]:
     senders = sorted({str(s.get("from") or "") for s in seen if s.get("from")} or ({str(meta["from"])} if meta.get("from") else set()))
     name = str(meta.get("name") or fid)[:120]
     note = str(meta.get("note") or "")
+    ext = (m.group(2) or "").lstrip(".").lower()
     out = {"id": fid, "name": name, "title": str(meta.get("title") or name)[:120], "kind": kind_of(meta),
-           "ext": (m.group(2) or "").lstrip(".").lower(), "size": int(meta.get("size") or 0),
+           "ext": ext, "type": type_of(ext, str(meta.get("mime") or "")), "size": int(meta.get("size") or 0),
            "caption": str(meta.get("caption") or "")[:300], "from": senders[:5], "times": max(1, len(seen)),
            "sent_at": last_sent(meta), "kept_at": int(meta.get("kept_at") or 0), "pinned": bool(meta.get("pinned")),
            "thumb": bool(thumb), "read": meta.get("state") in ("done", "failed"),
@@ -189,8 +229,21 @@ def forget(agent: str) -> None:
 
 
 def list_files(runtime: Any, agent: str) -> Dict[str, Any]:
-    rows = listing(runtime, agent, fresh=True)["rows"]
-    return {"files": rows, "keep_days": KEEP_DAYS, "grave_days": GRAVE_DAYS, "warn_days": WARN_DAYS}
+    return answer(listing(runtime, agent, fresh=True)["rows"])
+
+
+def answer(rows: List[dict]) -> Dict[str, Any]:
+    """The listing as the endpoint sends it: every file (each with its ``type``), the kept ones counted by type
+    (``types``), every group's name in order (``type_names``) and the retention numbers."""
+    return {"files": rows, "types": type_counts([r for r in rows if not r.get("deleted")]),
+            "type_names": [[key, label] for key, label, _exts in TYPES],
+            "keep_days": KEEP_DAYS, "grave_days": GRAVE_DAYS, "warn_days": WARN_DAYS}
+
+
+def etag(body: Dict[str, Any]) -> str:
+    """A weak ETag of the listing: the same files with the same details (expiry days too) give the same tag."""
+    import hashlib
+    return 'W/"' + hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:24] + '"'
 
 
 # ── thumbnails ───────────────────────────────────────────────────────────────────────────────
@@ -403,7 +456,7 @@ def _plain_match(row: dict, words: List[str]) -> bool:
 
 
 def search(runtime: Any, agent: str, query: str, embedder: Any = None) -> Dict[str, Any]:
-    """``{"results": [{"id", "snippet", "matched"}], "search": how}``: the index's best first, then any file whose
+    """``{"results": [{"id", "snippet", "matched", "why"}], "search": how, "words": [...]}``: the index's best first, then any file whose
     name, words or sender match (a file sent a minute ago, or one in the graveyard, which the index leaves out)."""
     query = " ".join((query or "").split())[:200]
     if len(query) < 2:
@@ -427,7 +480,39 @@ def search(runtime: Any, agent: str, query: str, embedder: Any = None) -> Dict[s
     have = {r["id"] for r in results}
     results += [{"id": r["id"], "snippet": "", "matched": "words"} for r in rows
                 if r["id"] not in have and words and _plain_match(r, words)]
-    return {"results": results[:50], "search": how}
+    by_id = {r["id"]: r for r in rows}
+    results = results[:50]
+    for res in results:
+        res["why"] = why_matched(by_id[res["id"]], res["snippet"], res["matched"], words)
+    return {"results": results, "search": how, "words": words[:12]}
+
+
+def _has(text: str, words: List[str]) -> bool:
+    text = (text or "").lower()
+    return any(w in text for w in words)
+
+
+def why_matched(row: dict, snippet: str, matched: str, words: List[str]) -> List[dict]:
+    """Why a search found a file, for the screen (4 Dec): ``[{"where", "text"}]`` from what it already shows
+    (its name or title, the words it was sent with, who sent it) and the index's snippet, never more of the file:
+    ``name``, ``sent_with`` (up to 120 characters), ``from``, ``note`` (the snippet, where the words were found in the
+    file's note) and ``meaning`` (found by meaning only: the snippet is the closest piece of its note)."""
+    out = []
+    if _has(row.get("title"), words) or _has(row.get("name"), words):
+        out.append({"where": "name", "text": row.get("title") or row.get("name") or ""})
+    caption = row.get("caption") or ""
+    if _has(caption, words):
+        out.append({"where": "sent_with", "text": caption if len(caption) <= 120 else caption[:120].rsplit(" ", 1)[0] + "…"})
+    senders = [f for f in row.get("from") or [] if _has(f, words)]
+    if senders:
+        out.append({"where": "from", "text": ", ".join(senders)})
+    if snippet and matched == "meaning":
+        out.append({"where": "meaning", "text": snippet})
+    elif snippet and (_has(snippet, words) or not out):
+        out.append({"where": "note", "text": snippet})
+    elif matched == "meaning" and not out:
+        out.append({"where": "meaning", "text": ""})
+    return out
 
 
 # ── the endpoints ────────────────────────────────────────────────────────────────────────────
@@ -448,13 +533,19 @@ def _error(e: VaultError, status: int = 404) -> Any:
 
 
 async def handle_list(request: Any) -> Any:
-    """GET /api/v2/agents/{name}/files"""
+    """GET /api/v2/agents/{name}/files: with an ETag; asked again with If-None-Match, an unchanged vault is a 304."""
     from aiohttp import web
     name, _info, _user = await _agent(request)
     try:
-        return web.json_response(await asyncio.to_thread(list_files, _runtime(request), name))
+        body = await asyncio.to_thread(list_files, _runtime(request), name)
     except VaultError as e:
         return _error(e)
+    tag = etag(body)
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
+    asked = [t.strip() for t in request.headers.get("If-None-Match", "").split(",")]
+    if tag in asked:
+        return web.Response(status=304, headers=headers)
+    return web.json_response(body, headers=headers)
 
 
 def _embedder(runtime: Any, definition: dict) -> Any:

@@ -27,7 +27,7 @@ const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a
 
 const MAIN = ['home', 'chat', 'chat/greg', 'calendar/month', 'calendar/list', 'lists', 'brain/greg', 'brain/greg/projects/House/',
   'brain/greg/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents',
-  'agents/greg', 'agents/greg/settings', 'agents/greg/activity', 'agents/household/files', 'people', 'settings'];
+  'agents/greg', 'agents/greg/settings', 'agents/greg/activity', 'agents/household/vault', 'people', 'settings'];
 const EXTRA_SETTINGS = ['settings/notifications/services', 'settings/quick/new', 'settings/permissions#open'];
 // Something to do on a screen before it is read: Permissions with an area opened.
 const PREP = { 'settings/permissions#open': async (page) => { await page.locator('.perm-fold').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); } };

@@ -44,7 +44,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
     ok(await page.locator('.agent-bar .agent-menu > summary').innerText().then((t) => t.startsWith('Settings')), 'phone: the agent bar says Settings');
     await page.locator('.agent-bar .agent-menu > summary').tap();
     const items = (await page.locator('.agent-bar .agent-menu-list a').allInnerTexts()).map((t) => t.replace(/[↗\s]+$/, ''));
-    ok(items.join('|') === 'Chat|Brain|Files|Routines|Activity|Settings', `phone: the menu has Settings (${items})`);
+    ok(items.join('|') === 'Chat|Brain|Vault|Routines|Activity|Settings', `phone: the menu has Settings (${items})`);
     await page.locator('.agent-bar .agent-menu > summary').tap();
   }
 

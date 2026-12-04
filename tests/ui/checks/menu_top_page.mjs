@@ -33,7 +33,7 @@ ok((await hash()) === '#/people/ann', `desktop: Back after People returns to the
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/brain/greg`); await page.waitForTimeout(1800);
 ok(await page.locator('.brain > .agent-bar .agent-menu > summary').isVisible(), 'Brain: the Chat | Brain | Routines pill on a desktop, in the title band');
 await page.locator('.brain > .agent-bar .agent-menu > summary').click();
-ok((await page.locator('.brain > .agent-bar .agent-menu-list a').allInnerTexts()).map((t) => t.replace(/[↗\s]+$/, '')).join('|') === 'Chat|Brain|Files|Routines|Activity|Settings', 'Brain: the pill offers Chat, Brain, Files, Routines, Activity, Settings');
+ok((await page.locator('.brain > .agent-bar .agent-menu-list a').allInnerTexts()).map((t) => t.replace(/[↗\s]+$/, '')).join('|') === 'Chat|Brain|Vault|Routines|Activity|Settings', 'Brain: the pill offers Chat, Brain, Vault, Routines, Activity, Settings');
 await page.locator('.brain > .agent-bar .agent-menu-list a', { hasText: 'Chat' }).click(); await page.waitForTimeout(900);
 ok((await hash()) === '#/chat/greg', `Brain › Chat opens the agent's chat (${await hash()})`);
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/greg`); await page.waitForTimeout(1800);

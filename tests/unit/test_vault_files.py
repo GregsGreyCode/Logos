@@ -321,7 +321,22 @@ def test_search_uses_the_agents_own_index_then_names_and_senders(home, vault, mo
     got = vf.search(rt, "robin", "tuesday")
     assert [r["id"] for r in got["results"]] == [m["id"], "bbbbbbbbbbbb"]
     assert "Tuesday" in got["results"][0]["snippet"] and got["search"].startswith("words")
+    # why each was found (4 Dec): the note's words for the first, the name for the one the index does not have yet
+    assert got["results"][0]["why"] == [{"where": "note", "text": got["results"][0]["snippet"]}]
+    assert got["results"][1]["why"] == [{"where": "name", "text": "Tuesday plan.txt"}] and got["words"] == ["tuesday"]
     assert vf.search(rt, "robin", "x")["results"] == []
+
+
+def test_why_a_file_was_found_says_where_and_never_more_than_the_screen_has():
+    row = {"title": "Boiler service receipt", "name": "Boiler.pdf", "caption": "warranty " + "x" * 300, "from": ["Sam", "Alex"]}
+    got = vf.why_matched(row, "…warranty expires 2027…", "words", ["warranty"])
+    assert [w["where"] for w in got] == ["sent_with", "note"]
+    assert len(got[0]["text"]) <= 121 and got[1]["text"] == "…warranty expires 2027…"
+    assert vf.why_matched(row, "", "words", ["sam"]) == [{"where": "from", "text": "Sam"}]
+    assert vf.why_matched(row, "", "words", ["boiler"]) == [{"where": "name", "text": "Boiler service receipt"}]
+    meaning = vf.why_matched(row, "The heating was checked", "meaning", ["radiator"])
+    assert meaning == [{"where": "meaning", "text": "The heating was checked"}]
+    assert vf.why_matched(row, "", "meaning", ["radiator"]) == [{"where": "meaning", "text": ""}]
 
 
 # ── the endpoints: only the agent's own person(s), as for the brain ──────────────────────────
@@ -352,7 +367,7 @@ def call(monkeypatch):
                                              else listing_text(M(name="page.html", path="files/2026/11/a1b2c3d4e5f6.html"))),
                                defined=lambda: sorted(DEFS), load=lambda n: DEFS[n])
 
-    def go(user_id, method, path, csrf=True):
+    def go(user_id, method, path, csrf=True, extra=None):
         @web.middleware
         async def as_user(request, handler):
             request["current_user"] = {"sub": user_id, "role": "admin" if user_id == "u-greg" else "user"}
@@ -364,8 +379,10 @@ def call(monkeypatch):
             vf.register(app)
             async with TestClient(TestServer(app)) as client:
                 headers = {"X-CSRF-Token": "t", "Cookie": "csrf_token=t"} if csrf else {}
+                headers.update(extra or {})
                 r = await client.request(method, path, headers=headers)
-                body = await r.json() if r.content_type == "application/json" else await r.read()
+                body = (None if r.status == 304 else await r.json() if r.content_type == "application/json"
+                        else await r.read())
                 return r.status, body, r.headers
         return asyncio.run(flow())
     go.db = db
@@ -399,3 +416,58 @@ def test_changes_need_the_csrf_token_and_are_in_the_audit_log(call):
     assert s == 200 and body["file"]["pinned"]
     assert call.db.audit[-1][0][1] == "vault_file_pin" and call.db.audit[-1][1]["target_id"] == "greg:a1b2c3d4e5f6"
     assert call("u-greg", "POST", "/api/v2/agents/greg/files/a1b2c3d4e5f6/chmod")[0] in (404, 405)
+
+
+# ── the Vault's overview by type (4 Dec) ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("ext,mime,want", [
+    ("pdf", "", "documents"), ("DOCX", "", "documents"), ("md", "", "documents"), ("txt", "", "documents"),
+    ("xlsx", "", "spreadsheets"), ("csv", "", "spreadsheets"), ("ods", "", "spreadsheets"),
+    ("pptx", "", "presentations"), ("key", "", "presentations"),
+    ("jpg", "", "images"), ("jpeg", "", "images"), ("heic", "", "images"), ("svg", "", "images"),
+    ("mp3", "", "audio"), ("m4a", "", "audio"), ("mp4", "", "video"), ("mov", "", "video"),
+    ("zip", "", "archives"), ("7z", "", "archives"), ("gz", "", "archives"),
+    ("json", "", "code"), ("yaml", "", "code"), ("xml", "", "code"), ("html", "", "code"),
+    ("", "image/png", "images"), ("", "audio/ogg", "audio"), ("", "text/plain", "documents"), ("", "text/csv", "spreadsheets"),
+    ("", "", "other"), ("bin", "application/octet-stream", "other"), ("weird", "", "other"),
+])
+def test_each_file_has_a_type_from_its_extension_else_its_mime(ext, mime, want):
+    assert vf.type_of(ext, mime) == want
+
+
+def test_every_extension_is_in_one_group_only_and_other_is_last():
+    seen = [e for _k, _l, exts in vf.TYPES for e in exts]
+    assert len(seen) == len(set(seen)) and vf.TYPES[-1][0] == "other" and not vf.TYPES[-1][2]
+
+
+def test_a_listed_file_carries_its_type():
+    rows = vf.parse_listing(listing_text(M(), M("bbbbbbbbbbbb", name="Budget.xlsx", path="files/2026/11/bbbbbbbbbbbb.xlsx",
+                                                mime="application/vnd.ms-excel"),
+                                         M("cccccccccccc", name="noext", path="files/2026/11/cccccccccccc", mime="image/jpeg")),
+                            now=NOW)["rows"]
+    assert {r["id"]: r["type"] for r in rows} == {"a1b2c3d4e5f6": "documents", "bbbbbbbbbbbb": "spreadsheets", "cccccccccccc": "images"}
+
+
+def test_the_overview_counts_kept_files_and_bytes_per_type_and_extension():
+    rows = [{"type": "documents", "ext": "pdf", "size": 100}, {"type": "documents", "ext": "pdf", "size": 50},
+            {"type": "documents", "ext": "docx", "size": 10}, {"type": "images", "ext": "jpg", "size": 1000},
+            {"type": "other", "ext": "", "size": 1}]
+    got = vf.type_counts(rows)
+    assert [g["type"] for g in got] == ["documents", "images", "other"]                  # TYPES order, empty ones left out
+    assert got[0] == {"type": "documents", "label": "Documents", "count": 3, "bytes": 160, "exts": {"pdf": 2, "docx": 1}}
+    assert list(got[0]["exts"]) == ["pdf", "docx"] and got[2]["exts"] == {"": 1}
+    body = vf.answer([*({**r, "deleted": False} for r in rows), {"type": "audio", "ext": "mp3", "size": 5, "deleted": True}])
+    assert sum(g["count"] for g in body["types"]) == 5 and "audio" not in [g["type"] for g in body["types"]]   # deleted not counted
+    assert body["type_names"][0] == ["documents", "Documents"] and body["type_names"][-1] == ["other", "Other"]
+    assert len(body["files"]) == 6 and body["keep_days"] == 90
+
+
+def test_the_listing_has_types_and_an_etag_and_answers_304_when_nothing_changed(call):
+    s, body, headers = call("u-greg", "GET", "/api/v2/agents/greg/files")
+    assert s == 200 and body["files"][0]["type"] == "code" and body["types"][0]["type"] == "code"     # page.html
+    tag = headers["ETag"]
+    assert tag.startswith('W/"') and headers["Cache-Control"] == "private, no-cache"
+    s, body, _ = call("u-greg", "GET", "/api/v2/agents/greg/files", extra={"If-None-Match": tag})
+    assert s == 304 and body is None
+    assert call("u-greg", "GET", "/api/v2/agents/greg/files", extra={"If-None-Match": 'W/"old"'})[0] == 200
+    assert call("u-bere", "GET", "/api/v2/agents/greg/files", extra={"If-None-Match": tag})[0] == 404   # the tag opens nothing

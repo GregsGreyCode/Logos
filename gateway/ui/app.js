@@ -26,13 +26,13 @@ import * as push from './push.js';
 import * as reach from './reach.js';
 
 const views = { home: homeView, chat: chatView, brain: brainView, calendar: calendarView, lists: listsView, noticeboard: noticeboardView, agents: agentsView,
-  models: modelsView, people: peopleView, updates: updatesView, advisor: advisorView, settings: settingsView };
+  models: modelsView, people: peopleView, updates: updatesView, advisor: advisorView, settings: settingsView, vault: vaultView };
 const root = document.getElementById('view');
 let slideNext = null;               // 'left' or 'right': the next screen slides in (swipeTabs, below)
 let cleanup = null;
 
 const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calendar', lists: 'Lists', noticeboard: 'Notifications', agents: 'Routines', models: 'Models',
-  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings' };
+  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault' };
 // Your initial, last in the phone's tab bar (29 Nov), lights up on the screens in the account panel that no tab
 // lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
 // tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.
@@ -71,6 +71,25 @@ function drawTabs(admin) {
   }
 }
 drawTabs(false);
+
+// Where an old Files link, or #/vault/<agent>, goes now (null: nowhere else). The hash's ?… goes along.
+function vaultLink(hash) {
+  const [path, q] = hash.split('?');
+  const tail = q !== undefined ? `?${q}` : '';
+  let m = path.match(/^#\/agents\/([^/]+)\/files\/?$/);
+  if (m) return `#/agents/${m[1]}/vault${tail}`;
+  m = path.match(/^#\/(?:files|vault)\/([^/]+)\/?$/);
+  if (m) return `#/agents/${m[1]}/vault${tail}`;
+  return /^#\/files\/?$/.test(path) ? `#/vault${tail}` : null;
+}
+// #/vault on its own: your first agent's Vault.
+async function vaultView(box) {
+  const d = await getJSON('/api/v2/agents').catch(() => ({ agents: [] }));
+  const a = (d.agents || [])[0];
+  if (a && location.hash.split('?')[0].replace(/\/$/, '') === '#/vault') { location.replace(`#/agents/${encodeURIComponent(a.name)}/vault`); return null; }
+  box.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Vault'), h('div', { class: 'notice' }, 'You have no agent with a vault yet.')));
+  return null;
+}
 
 function soon(name) {
   root.replaceChildren(h('div', { class: 'empty' },
@@ -204,6 +223,9 @@ async function route() {
   shownHash = location.hash;
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
+  // Files is called Vault (4 Dec); old links still work. #/vault/<agent> is that agent's Vault (#/vault alone: yours).
+  const vaultTo = vaultLink(location.hash);
+  if (vaultTo) history.replaceState(history.state, '', vaultTo);
   // A chat's ?beside=… (the second chat beside it on a wide screen, 28 Nov) is not part of the path.
   const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
   const mine = ++visit;
@@ -212,7 +234,7 @@ async function route() {
   leaveSubpage();                        // a sub-page's back arrow leaves the top bar with it
   if (cleanup) { cleanup(); cleanup = null; }
   // One agent's Activity or Settings is part of that agent, like its Chat: Agents is lit, not Routines (30 Nov).
-  lightTabs(name === 'agents' && ['activity', 'settings', 'files'].includes(rest[1]) ? 'chat' : name);
+  lightTabs(name === 'agents' && ['activity', 'settings', 'vault', 'files'].includes(rest[1]) ? 'chat' : name);
   // The top bar names the screen only when the tab bar does not: the tabs on the bar (each person's own choice
   // since F51; Notifications moved to the bell on 29 Nov) are already lit up at the bottom (21 Nov).
   const tabbed = ['home', 'chat', 'brain', 'agents', 'noticeboard', 'calendar'].includes(name);

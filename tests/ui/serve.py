@@ -685,7 +685,7 @@ def lists_change(action, b):
         return 200, out
     return 400, {'error': 'refused', 'message': 'Unknown change.'}
 # F47 phase 3, Files (30 Nov): made-up files in the household agent's vault, shown through gateway/vault_files.row_of (stdlib
-# only), so the screen gets what the real endpoint sends. Pin, Delete and Restore change them (checks/files_screen.mjs).
+# only), so the screen gets what the real endpoint sends. Pin, Delete and Restore change them (checks/vault_screen.mjs).
 from gateway import vault_files as _vf
 import base64 as _b64
 _THUMB = _b64.b64encode(open(os.path.join(ASSETS, 'badge-96.png'), 'rb').read()).decode()
@@ -701,6 +701,13 @@ def _vault_start():
         _vfile('a00000000003', 'Boiler service.pdf', 'application/pdf', 84, 96_000, 'Greg', 'receipt', 'Boiler service receipt'),
         _vfile('a00000000004', 'Lease.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 120, 48_000, 'Greg', '', 'Flat lease', pinned=True),
         _vfile('a00000000005', 'Screenshot.png', 'image/png', 100, 310_000, 'Béré', '', 'Parcel tracking', state='expired', expired_at=_NOW - 9 * 86400, state_before='done'),
+        # 4 Dec, the Vault's overview by type: one of each other kind, made up
+        _vfile('a00000000006', 'Budget 2027.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 5, 64_000, 'Greg', 'next year', 'Household budget 2027'),
+        _vfile('a00000000007', 'Meter readings.csv', 'text/csv', 9, 3_000, 'Béré', '', 'Meter readings'),
+        _vfile('a00000000008', 'Voice memo.m4a', 'audio/mp4', 12, 1_200_000, 'Béré', 'shopping list', 'Voice memo'),
+        _vfile('a00000000009', 'Holiday photos.zip', 'application/zip', 30, 8_400_000, 'Greg', '', 'Holiday photos'),
+        _vfile('a0000000000a', 'Router settings.json', 'application/json', 40, 2_000, 'Greg', '', 'Router settings'),
+        _vfile('a0000000000b', 'Warranty.txt', 'text/plain', 3, 1_000, 'Sam', 'kettle warranty', 'Kettle warranty'),
     ]}
 VAULT = _vault_start()
 def _vault_rows():
@@ -708,16 +715,26 @@ def _vault_rows():
     return sorted((_vf.row_of(m, m['id'] in thumbs, _NOW) for m in VAULT.values()), key=lambda r: -r['sent_at'])
 def vault_get(path, query):
     if path == '/api/v2/agents/household/files':
-        return {'files': _vault_rows(), 'keep_days': 90, 'grave_days': 30, 'warn_days': 14}
+        return _vf.answer(_vault_rows())
     if path == '/api/v2/agents/household/files/thumbs':
         return {'thumbs': {i: _THUMB for i in query.get('ids', '').split(',') if i in ('a00000000001', 'a00000000005')}}
     if path == '/api/v2/agents/household/files/search':
         q = query.get('q', '').lower()
         hits = [m for m in VAULT.values() if any(q in str(m.get(k, '')).lower() for k in ('name', 'title', 'caption'))]
-        if 'bins' in q:
+        meaning = 'bins' in q
+        if meaning:
             hits = [VAULT['a00000000001']]
-        return {'results': [{'id': m['id'], 'snippet': 'Flat 5 puts the bins out on Tuesday.' if m['id'] == 'a00000000001' else '', 'matched': 'words and meaning'} for m in hits],
-                'search': 'words and meaning'}
+        if 'warranty' in q:                     # the note's words too (4 Dec: why each was found)
+            hits = [VAULT['a0000000000b'], VAULT['a00000000003']]
+        notes = {'a00000000001': 'Flat 5 puts the bins out on Tuesday.', 'a00000000003': '…the boiler warranty expires 2027…'}
+        words = [w for w in re.findall(r'\w+', q) if len(w) > 1]
+        rows = {r['id']: r for r in _vault_rows()}
+        out = []
+        for m in hits:
+            matched = 'meaning' if meaning else 'words'
+            snip = notes.get(m['id'], '') if meaning or m['id'] == 'a00000000003' else ''
+            out.append({'id': m['id'], 'snippet': snip, 'matched': matched, 'why': _vf.why_matched(rows[m['id']], snip, matched, words)})
+        return {'results': out, 'search': 'words only (meaning search is not set up)' if 'meter' in q else 'words and meaning', 'words': words}
     return None
 def vault_post(path):
     m = re.match(r'^/api/v2/agents/household/files/([0-9a-f]{12})/(pin|unpin|delete|restore)$', path)

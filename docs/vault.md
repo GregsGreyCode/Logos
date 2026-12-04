@@ -1,4 +1,4 @@
-# The vault: what people send an agent is kept (F47: phase 1, 23 Nov 2026; phase 2, search, 30 Nov; phase 3, Files)
+# The vault: what people send an agent is kept (F47: phase 1, 23 Nov 2026; phase 2, search, 30 Nov; phase 3, the Vault screen)
 
 "I shouldn't have to reshare." The household agent had been sent the bin rota as images and
 could not answer "whose turn is it?" until it was sent again. hermes downloads every photo and document into a
@@ -91,23 +91,41 @@ agent: vault_search("whose turn for the bins?")
 - **Off or broken embedder:** the search is by words only and says so; nothing fails. `vault_search: words` in
   `agents/<name>.yaml` keeps an agent to words (no embedder rule in its policy); `vault: false` turns the vault off.
 
-## Phase 3: the Files screen, pinning, 90 days and a graveyard, backups
+## Phase 3: the Vault screen (called Files until 4 Dec), pinning, 90 days and a graveyard, backups
 
 ```
-agent's view pill: Chat · Brain · Files · Routines · Activity · Settings
+agent's view pill: Chat · Brain · Vault · Routines · Activity · Settings
                                    │
           gateway/vault_files.py ──┴─► helper container, the agent's home volume mounted read-only (list, open,
                                        thumbnails, search) or read-write for one meta (Pin, Delete, Restore)
 every 10 minutes, in the agent: vault_digest.py ──► notes, then tidy (retention), thumbnails, the search index
 ```
 
-- **The screen** (`#/agents/<agent>/files`, gateway/ui/files.js): each file with its picture (photos) or its kind,
+- **The screen** (`#/agents/<agent>/vault`, gateway/ui/files.js; the old `#/agents/<agent>/files` still opens it,
+  `#/vault/<agent>` too, and `#/vault` opens your first agent's): each file with its picture (photos) or its kind,
   what it is (the note's title, else its name), who sent it, when, its size and the words it came with. A row
   opens the original (pictures, PDFs and plain text in the browser; anything else, HTML and SVG included, is
   downloaded and never shown in Logos's own page); Download, **Pin** and **Delete** beside it. Kept, Pinned and
   Deleted are its three lists. **Search** is the agent's own vault search (words and meaning, the same code as
   `vault_search`, on a read-only copy of its index), then names, words and senders, so a file sent a minute ago
   and the graveyard are found too.
+- **Overview by type** (4 Dec): All types, then Documents (pdf doc docx odt txt md rtf pages epub), Spreadsheets
+  (xls xlsx csv ods tsv numbers), Presentations (ppt pptx odp key), Images (jpg jpeg png gif webp heic heif svg bmp
+  tif tiff), Audio, Video, Archives (zip 7z tar gz tgz bz2 xz rar), Code and data (json yaml xml html js py css sh
+  toml ini sql) and Other, each with how many files and their size, counted in the list you are on (Kept, Pinned,
+  Deleted) and within a search. A file's group comes from its extension, else its MIME type (`vault_files.TYPES`,
+  `type_of`). Picking a group shows only those, with a chip per extension (PDF 2 · DOCX 1); search works within it.
+  Sort: newest, oldest, name, largest (best match while searching). A phone: the chips scroll sideways above the
+  list; a wide screen: the groups are a list at the side and the files a table (name, type, size, sent).
+- **Why a result was found** (4 Dec): under each result, where the words were (Name, Sent with, From, In the note)
+  with them marked, or "Similar meaning" with the closest piece of the note, never more than the search's 160-
+  character snippet; above the results, how it searched (by words and meaning, or by words only and why). What a
+  file says is searched through its note, written within about ten minutes; until then only its name, the message
+  it came with and who sent it.
+- **The listing** (`GET /api/v2/agents/<agent>/files`) gives every file with its `type`, the kept ones counted by
+  type (`types`: count, bytes, extensions) and the groups' names in order (`type_names`), with an ETag: asked again
+  with `If-None-Match`, an unchanged vault is a 304. Search (`…/files/search`) gives each result's `why`
+  (`[{"where": "name"|"sent_with"|"from"|"note"|"meaning", "text"}]`) and the query's `words`.
 - **Who sees it:** the brain's rule exactly (`dashboard_api._agent_or_404`): an agent's own person; the household
   agent's household. Whoever manages Logos gets no exception: someone else's agent's files are a 404.
 - **Kept 90 days after it was last sent.** Sending a file again (or restoring it) starts its 90 days again. The

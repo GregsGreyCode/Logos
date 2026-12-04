@@ -52,7 +52,7 @@ export async function agentsView(root, [agentArg, sub]) {
     const { agentSettingsView } = await import('./agent-settings.js');
     return agentSettingsView(root, agentArg);
   }
-  if (agentArg && sub === 'files') {                // F47 phase 3: what people sent it, from its vault (files.js)
+  if (agentArg && (sub === 'vault' || sub === 'files')) {   // F47 phase 3: what people sent it, its Vault (files.js; "files" before 4 Dec)
     const { filesView } = await import('./files.js');
     return filesView(root, agentArg);
   }
