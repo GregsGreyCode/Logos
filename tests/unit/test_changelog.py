@@ -160,6 +160,9 @@ def test_docmost_replaces_a_day_keeps_newest_first_and_moves_old_days_to_month_p
 # ── keeping the day in the sandbox (changes_check.py) ────────────────────
 
 def job(name, status="ok", when="2026-11-26T16:01:00+00:00", err=None):
+    # The times are 16:01 on this machine's clock, the zone the check reads them in (an offset of +00:00 put the
+    # run on the next day in a zone east of UTC+8, and the tests failed there).
+    when = datetime.datetime.fromisoformat(when[:19]).astimezone().isoformat()
     return {"name": name, "id": name + "-id", "last_status": status, "last_run_at": when, "last_delivery_error": err}
 
 

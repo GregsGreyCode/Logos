@@ -370,9 +370,8 @@ def test_calendars_are_read_at_the_same_time(svc):
         return plain(path, start, end)
     svc.dav.items = slow
     svc.agents["greg"]["read"] = {"bere": {"path": "/bere/personal/", "label": "Béré"}}
-    t0 = time.perf_counter()
     svc.list_events("greg", "2026-11-21")
-    assert most[0] == 3 and time.perf_counter() - t0 < 0.5
+    assert most[0] == 3          # all three asked at once (a time limit, 0.5 s beside 0.2 s reads, was within the reach of a busy machine)
 
 
 def test_months_and_cache_bounds():

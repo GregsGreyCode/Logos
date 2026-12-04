@@ -144,15 +144,15 @@ def test_model_back_reads_the_guard(wl, monkeypatch):
 
 def test_jobs_that_failed_for_the_outage_run_again_in_time():
     ra = load(ROOT / "infra/agent-jobs/rerun_after_outage.py", "rerun_after_outage")
-    tz = datetime.timezone.utc
-    at = "2026-11-22T03:00:05+00:00"
+    # In this machine's zone, as the job reads them (4 Dec: UTC here put the failure on another day in a zone far from UTC)
+    at = datetime.datetime(2026, 11, 22, 3, 0, 5).astimezone().isoformat()
     failed = {"last_status": "error", "last_failure": {"at": at, "detail": "RuntimeError: ... model_server_off"}}
     jobs = [{"id": "c1", "name": "consolidate", **failed}, {"id": "d1", "name": "weekly-digest", **failed},
             {"id": "b1", "name": "morning-briefing", **failed},
             {"id": "c2", "name": "consolidate", "last_status": "error",
              "last_failure": {"at": at, "detail": "Context size has been exceeded"}},
             {"id": "c3", "name": "consolidate", "last_status": "ok", "last_failure": failed["last_failure"]}]
-    morning = datetime.datetime(2026, 11, 22, 7, 30, tzinfo=tz)
+    morning = datetime.datetime(2026, 11, 22, 7, 30).astimezone()
     jobs += [{"id": "q1", "name": "daily-question", **failed},                       # any routine is queued (30 Nov)
              {"id": "n1", "name": "noticeboard-check", **failed},                     # retries by itself
              {"id": "s1", "name": "brain-commit", "no_agent": True, **failed}]        # never needs the model

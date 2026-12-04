@@ -4,6 +4,7 @@ Greg, 30 Nov: times, kind and outcome only. These tests put words in every messa
 never come out, and check that none of them does."""
 import asyncio
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -17,6 +18,9 @@ from aiohttp.test_utils import TestClient, TestServer
 from gateway import dashboard_api, run_timeline
 from gateway.activity import Activity
 
+# The reader runs in a process of its own: in this test process's zone, as the times it is given are written in it
+# (4 Dec: without TZ it read them as UTC, and the test failed on a machine set to another zone).
+TZ_ENV = {"TZ": os.environ["TZ"]} if "TZ" in os.environ else {}
 SECRET = "PRIVATE-WORDS-7f3a"          # in every message, prompt, tool argument and error: never in any output
 NOW = time.mktime((2026, 11, 30, 15, 0, 0, 0, 0, -1))
 H = 3600
@@ -81,7 +85,7 @@ def _cron(home):
         ("x7", "job1", "missed", iso(NOW - 26 * H), None, None, None),
     ])
     e.commit()
-    at = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(NOW - 3 * H)) + "+00:00"
+    at = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(NOW - 3 * H)) + "+00:00"       # UTC, as its offset says
     (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "job1", "name": "consolidate", "prompt": SECRET, "last_status": "ok"},
         {"id": "watch", "name": "model-watch", "no_agent": True, "script": SECRET},
@@ -102,7 +106,7 @@ def home(tmp_path):
 def read(home):
     words = json.dumps([run_timeline.TOOL_WORDS, run_timeline.TOOL_PREFIXES, run_timeline.OTHER_TOOL])
     out = subprocess.run([sys.executable, "-c", run_timeline.READER, str(NOW - 86400 * 2), words], capture_output=True, text=True,
-                         env={"HERMES_HOME": str(home)}, check=True).stdout
+                         env={**TZ_ENV, "HERMES_HOME": str(home)}, check=True).stdout
     return run_timeline.parse(out), out
 
 
@@ -135,7 +139,7 @@ def test_the_reader_reads_what_is_still_in_the_write_ahead_log(home):
 
 def test_the_reader_copes_with_an_empty_home(tmp_path):
     out = subprocess.run([sys.executable, "-c", run_timeline.READER, "0"], capture_output=True, text=True,
-                         env={"HERMES_HOME": str(tmp_path)}, check=True).stdout
+                         env={**TZ_ENV, "HERMES_HOME": str(tmp_path)}, check=True).stdout
     assert run_timeline.parse(out) == {"sessions": {}, "messages": {}, "executions": [], "jobs": {}, "waiting": [], "rerun": []}
     assert run_timeline.parse("not json") is None
 

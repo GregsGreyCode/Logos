@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import threading
+import time
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -193,7 +194,7 @@ def test_a_photo_becomes_a_note_with_its_table_kept_and_is_asked_for_behind_the_
     m = kept(vault, home, "rota.png", b"\x89PNG fake", "image/png", caption="the bin rota")
     assert mod.run(conf) == [m["id"]]
     note = (home / json.loads((home / "vault" / "meta" / f"{m['id']}.json").read_text())["note"]).read_text()
-    assert note.startswith("# Bin rota") and "| 5-23 | 22 Nov |" in note and "Sent by Greg on 2026-11-23" in note
+    assert note.startswith("# Bin rota") and "| 5-23 | 22 Nov |" in note and f"Sent by Greg on {time.strftime('%Y-%m-%d', time.localtime(1_795_400_000))}" in note     # the day in this zone
     assert f"`{m['id']}`" in note and "Sent with the words: the bin rota" in note
     req = model.requests[0]
     assert req["model"] == "lm-studio/qwen/qwen3.6-35b-a3b" and "scheduled cron job" in req["messages"][0]["content"]

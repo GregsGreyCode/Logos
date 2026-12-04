@@ -15,6 +15,7 @@ from gateway import model_guard
 class Upstream(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     seen = []
+    hold = None          # a threading.Event: the rest of a stream waits for it (the test has the first piece)
 
     def log_message(self, *a):
         pass
@@ -43,6 +44,8 @@ class Upstream(BaseHTTPRequestHandler):
             data = f"data: {word}\n\n".encode()
             self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
             self.wfile.flush()
+            if word == "one" and Upstream.hold is not None:
+                Upstream.hold.wait(5)
             time.sleep(0.15)
         self.wfile.write(b"0\r\n\r\n")
 
@@ -71,17 +74,22 @@ def test_a_plain_request_passes_through(guard):
 
 def test_a_streamed_reply_arrives_piece_by_piece(guard):
     Upstream.seen.clear()
+    # The server sends the rest only once the first piece is here (4 Dec: "first within 0.14 s" of pieces 0.15 s apart
+    # was within the reach of a busy machine): held back until the end, the first read would wait for good (5 s, then fail).
+    Upstream.hold = threading.Event()
     conn = http.client.HTTPConnection("127.0.0.1", guard, timeout=5)
     body = json.dumps({"model": "qwen/q", "stream": True})
     conn.request("POST", "/v1/chat/completions", body=body,
                  headers={"Content-Type": "application/json", "Authorization": "Bearer local"})
-    r = conn.getresponse()
-    started = time.monotonic()
-    first = r.read1(100)
-    first_at = time.monotonic() - started
+    try:
+        r = conn.getresponse()
+        first = r.read1(100)
+    finally:
+        Upstream.hold.set()
+        Upstream.hold = None
     rest = r.read()
     assert r.status == 200 and r.getheader("Content-Type") == "text/event-stream"
-    assert first == b"data: one\n\n" and first_at < 0.14          # not held back until the end
+    assert first == b"data: one\n\n"          # not held back until the end (it would come with the rest)
     assert rest == b"data: two\n\ndata: three\n\n"
     assert Upstream.seen == [("/v1/chat/completions", "Bearer local",
                              {"model": "qwen/q", "stream": True, "presence_penalty": model_guard.PRESENCE_PENALTY})]

@@ -82,6 +82,8 @@ def test_facts_never_claim_an_empty_day_when_the_calendar_is_down(bt):
 
 
 def _job(name, status="ok", at="2026-11-19T07:00:40+00:00", err=None):
+    # 07:00 on this machine's clock, the zone the check reads it in (in UTC it was another day west of UTC-7)
+    at = datetime.datetime.fromisoformat(at[:19]).astimezone().isoformat()
     return {"name": name, "last_status": status, "last_run_at": at, "last_delivery_error": err}
 
 

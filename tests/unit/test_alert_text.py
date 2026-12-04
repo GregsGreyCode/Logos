@@ -71,7 +71,7 @@ def test_a_persons_message_never_waits_and_a_late_note_gives_up():
         late = await at.wait_words(k, "$q", "@greg-agent:x", timeout=0.1)
         return person, fast, late, k.waiting
     person, fast, late, waiting = asyncio.run(run())
-    assert person is None and fast < 0.05 and late is None and waiting == {}
+    assert person is None and fast < 1 and late is None and waiting == {}      # far from the 5 s it would wait (0.05 s is within the reach of a busy machine)
 
 
 def test_the_endpoint_takes_only_a_signed_note(home):

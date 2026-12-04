@@ -90,6 +90,9 @@ def test_nothing_changed_or_reader_down_skips_the_model(monkeypatch, capsys, tmp
 
 
 def job(name, status="ok", when="2026-11-19T16:01:00+00:00", err=None):
+    # The times are 16:01 on this machine's clock, the zone the check reads them in (an offset of +00:00 put the
+    # run on the next day in a zone east of UTC+8, and the test failed there).
+    when = datetime.datetime.fromisoformat(when[:19]).astimezone().isoformat()
     return {"name": name, "last_status": status, "last_run_at": when, "last_delivery_error": err}
 
 

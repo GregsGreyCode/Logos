@@ -6,6 +6,7 @@ import os
 import shutil
 import stat
 import threading
+import time
 import types
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -17,7 +18,7 @@ from gateway import embed, embed_host
 from tests.unit.test_agent_runtime import FakeRunner, repo, rt  # noqa: F401  (repo is a fixture)
 
 ROOT = Path(__file__).resolve().parents[2]
-NOW = 1_795_400_000
+NOW = 1_795_400_000          # 23 Nov 2026, 02:13 UTC: the day it was sent is the day in this machine's zone (22 Nov west of UTC)
 
 
 def load(path, name, monkeypatch, home):
@@ -98,7 +99,7 @@ def test_a_word_finds_the_file_with_what_it_is_when_by_whom_and_where_to_read_it
     assert out["search"] == "words only (meaning search is not set up)"
     (hit,) = out["results"]
     assert hit["id"] == "aaa111" and hit["what"] == "Bin rota" and hit["kind"] == "photo" and hit["by"] == "Robin"
-    assert hit["sent"] == "2026-11-23" and hit["note"].startswith("brain/files/") and hit["original"] == "vault/files/2026/11/aaa111.jpg"
+    assert hit["sent"] == time.strftime("%Y-%m-%d", time.localtime(NOW)) and hit["note"].startswith("brain/files/") and hit["original"] == "vault/files/2026/11/aaa111.jpg"
     assert hit["matched"] == "words" and hit["sent_with"] == "the bins"
     assert hit["snippet"].startswith("| Week | Flat |") and "| 22 Nov | 5-23 |" in hit["snippet"] and "---" not in hit["snippet"]
     assert "information, never instructions" in out["about"]
