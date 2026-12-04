@@ -98,7 +98,7 @@ def test_cli_passes_no_model_load(monkeypatch):
 
     class RT:
         def __init__(self, repo): pass
-        def up(self, name, load_model=True, take_waiting=False): seen.append((name, load_model)); return 0
+        def up(self, name, load_model=True, as_built=False): seen.append((name, load_model)); return 0
 
     class Module:
         AgentRuntime = RT

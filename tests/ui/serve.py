@@ -88,7 +88,8 @@ def perm_grid(hid='household'):
     return out
 # A restart in this fake takes two looks (GET …/restart): "restarting", then over. checks/permissions_restart.mjs says
 # how it should go with PUT {reset, busy: [agents in the middle of a reply], fail: [agents that do not come back]}.
-_PERM_JOBS, _PERM_BUSY, _PERM_FAIL = {}, set(), set()
+# Routines stop and come back at once (no restart), unless the agent is among PUT {reset, stopped: [...]}: then they wait.
+_PERM_JOBS, _PERM_BUSY, _PERM_FAIL, _PERM_STOPPED = {}, set(), set(), set()
 def perm_job(name):
     j = _PERM_JOBS[name]
     return {k: j[k] for k in ('state', 'message', 'seconds', 'lines', 'reason') if k in j}
@@ -120,8 +121,9 @@ def perm_discard(body):
 def perm_put(body):
     hid = body.get('household') or 'household'
     if body.get('reset'):
-        _PERM_JOBS.clear(); _PERM_BUSY.clear(); _PERM_FAIL.clear()
+        _PERM_JOBS.clear(); _PERM_BUSY.clear(); _PERM_FAIL.clear(); _PERM_STOPPED.clear()
         _PERM_BUSY.update(body.get('busy') or []); _PERM_FAIL.update(body.get('fail') or [])
+        _PERM_STOPPED.update(body.get('stopped') or [])
         _pt.save(_PERM_ENV, hid, {'agents': {}, 'log': []}); return 200, perm_grid(hid)
     grid = perm_grid(hid)
     data = _pt.load(_PERM_ENV, hid)
@@ -131,6 +133,16 @@ def perm_put(body):
         return 400, {'error': 'refused', 'message': str(e)}
     done = [e for s in steps for e in [_pt.put(data, s['agent'], s['cell'], s['level'], s['base'], 'greg')] if e]
     _pt.save(_PERM_ENV, hid, data)
+    # As the gateway (permissions.sync_routines): the running agent's routines are matched at once.
+    for _n in sorted({e['agent'] for e in done} - _PERM_STOPPED):
+        _role = _perm.role_of(_PERM_AGENTS[_n])
+        _d = _pt.load(_PERM_ENV, hid)
+        _was = set(_pt.shape(_pt.routine_levels(_d, _n), _role)['jobs'])
+        _now = set(_pt.shape((_d.get('agents') or {}).get(_n), _role)['jobs'])
+        _pt.note_routines(_PERM_ENV, _n)
+        for _job, _state in [(j, 'paused') for j in sorted(_now - _was)] + [(j, 'back') for j in sorted(_was - _now)]:
+            _e = next((e for e in done if e['agent'] == _n and e['cell'] in {c for j, c, _a, _w in _pt.JOB_CELLS if j == _job}), None)
+            if _e: _e['routine'] = {'job': _job, 'name': _pt.JOB_NAMES[_job], 'state': _state}
     out = perm_grid(hid)
     still = {(w['agent'], c['cell']): c['kind'] for w in out['waiting'] for c in w['changes']}
     for e in done:

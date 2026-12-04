@@ -9,15 +9,19 @@ the page says so in a banner for each agent, and whoever manages Logos presses R
     POST /api/v2/permissions/discard   {agent, household?}               undo what waits (each cell put back)
 
 It is the same restart as on an agent's own settings page (gateway/agent_settings_api.py: the same job list, so one
-agent at a time; the same idle check; the same ``scripts/logos-agent up``), with ``--permissions-waiting`` so that this
-restart, and no other, takes what waits. Nothing here restarts an agent by itself: only the admin's press does
+agent at a time; the same idle check; the same ``scripts/logos-agent up``). Any restart of the agent takes what waits
+(a deploy, a change of its settings: ``up`` builds the sandbox with what was chosen); this one is there so that
+nobody has to wait for one. Nothing here restarts an agent by itself: only the admin's press does
 (whoever manages Logos, or a household admin for an agent of a household they manage: checked here against the grid
 the server works out, never what the browser said alone).
 
 - Only when the agent is idle. In the middle of a reply the answer is 409 ``agent_busy``; the page then offers
   "Restart when idle" (``when_idle: true``), which waits for it, half an hour at most.
 - When it comes back, what waited is in force (``up`` notes it in the table), and the agent's people are told.
-- When it does not, Logos sets it up again as it was (a plain ``up``), the changes stay waiting, and the banner says why.
+- When it does not, Logos sets it up again as it was (``up --permissions-as-built``), the changes stay waiting, and
+  the banner says why.
+- A restart that was not from here took what waited too: ``up`` leaves a note in the table, and the dashboard tells
+  the agent's people within a minute (:func:`tell_took`, looked at every :data:`TOOK_S`).
 
 What waits is in the household's table file, so it is still there after the dashboard restarts; only the progress of
 a restart under way is kept in memory, as for the agent settings.
@@ -38,7 +42,9 @@ from gateway.auth import rbac
 logger = logging.getLogger(__name__)
 
 IDLE_WAIT_S = 1800.0         # how long "Restart when idle" waits for the agent to be idle
-TAKE = ("--permissions-waiting",)
+TAKE: tuple = ()                 # every `up` takes what waits
+AS_BUILT = ("--permissions-as-built",)
+TOOK_S = 60.0                # how often the dashboard looks for what a restart from elsewhere took
 ADMIN_ONLY = {"error": "forbidden",
               "message": "Only your household's admin or whoever manages Logos restarts an agent from here."}
 NOT_YOURS = "You do not manage that household."
@@ -111,18 +117,17 @@ async def run(app: Any, runtime: Any, name: str, waited: Mapping[str, Any], job:
         job.update(state="restarting", message=f"Restarting {shown} with the new permissions: about a minute without replies.")
         rc = await up(runtime, name, job, TAKE)
         if rc == 0:
-            await asyncio.to_thread(pt.note_built, runtime.env, name)        # `up` did already; again costs nothing
-            job.update(state="done", message=f"{shown} is back. " + ("1 change is" if n == 1 else f"{n} changes are")
-                                             + " now in force.")
-            if told is not None:
+            if told is not None:                # before it reads "done": the page then finds its people told
                 try:
                     await told()
                 except Exception as e:
                     logger.warning("permissions: the people were not told of the restart: %s", type(e).__name__)
+            job.update(state="done", message=f"{shown} is back. " + ("1 change is" if n == 1 else f"{n} changes are")
+                                             + " now in force.")
         else:
             why = _why(job)
             job.update(message=f"{shown} did not come back with the changes. Setting it up again as it was…")
-            back = await up(runtime, name, job, ())
+            back = await up(runtime, name, job, AS_BUILT)
             job.update(state="failed", reason="failed", message=(
                 f"{shown} did not come back with the changes, so Logos set it up again as it was. The changes are "
                 f"still waiting. Why: {why}" if back == 0 else
@@ -196,16 +201,71 @@ async def handle_restart(request: web.Request) -> web.Response:
     jobs[name] = job
 
     async def told() -> None:
-        from gateway import permission_notices as pn
-        agents = await asyncio.to_thread(P.load_agents, runtime)
-        members = pn.members_of(runtime.env, agents, grid.get("household"))
-        await pn.tell(request.app, pn.build_restart(grid, listed, members, user, waited), runtime.env)
+        await tell_took(request.app, runtime, {name: user})
 
     tasks = request.app.setdefault("agent_settings_tasks", set())
     task = asyncio.create_task(run(request.app, runtime, name, waited, job, user, when_idle, told, request.remote))
     tasks.add(task)
     task.add_done_callback(tasks.discard)
     return web.json_response(view_of(job), status=202)
+
+
+async def tell_took(app: Any, runtime: Any, by: Optional[Mapping[str, Mapping[str, str]]] = None) -> int:
+    """Tell the agents' people what a restart took (permission_table ``took``, noted by ``up``): once each. ``by``:
+    ``{agent: who pressed Restart now}``; an agent with a restart from this page still under way is left for that
+    restart to tell. Returns how many agents it told of. Never raises."""
+    from gateway import agent_chat, permission_notices as pn, permission_table as pt
+    by = dict(by or {})
+    try:
+        running = {n for n, j in jobs_of(app).items() if j.get("permissions") and j.get("state") in A.RUNNING
+                   and n not in by}
+        took = await asyncio.to_thread(pt.take_took, runtime.env, running)
+        if not took:
+            return 0
+        from gateway import dashboard_api as d
+        listed = await asyncio.to_thread(agent_chat.sync_definitions, runtime, d.auth_db)
+        agents = await asyncio.to_thread(P.load_agents, runtime)
+        many = len(await asyncio.to_thread(pt.households, runtime.env)) > 1
+        told = 0
+        for e in took:
+            name = str(e["agent"])
+            if name not in agents:
+                continue
+            grid = await asyncio.to_thread(P.gather, runtime, [name], agents, e["household"])
+            grid.update(household=e["household"], households=[{}, {}] if many else [])
+            names, _levels, shown = pn.labels_of(grid)
+            waited = {"agent": name, "display_name": shown.get(name, name),
+                      "changes": [{**c, "name": names.get(str(c.get("cell")), str(c.get("cell")))}
+                                  for c in e["changes"] if isinstance(c, Mapping)]}
+            members = pn.members_of(runtime.env, agents, e["household"])
+            await pn.tell(app, pn.build_restart(grid, listed, members, by.get(name), waited), runtime.env)
+            told += 1
+        return told
+    except Exception as err:
+        logger.warning("permissions: the people were not told of a restart: %s", type(err).__name__)
+        return 0
+
+
+async def start(app: Any) -> None:
+    """The dashboard's look, every minute, for what a restart from elsewhere took (a deploy, `logos-agent up`)."""
+    async def loop() -> None:
+        from gateway import agent_chat
+        await asyncio.sleep(20)
+        while True:
+            try:
+                runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
+                if runtime is not None:
+                    await tell_took(app, runtime)
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                logger.warning("permissions: looking for restarts failed: %s", type(err).__name__)
+            await asyncio.sleep(TOOK_S)
+    app["permission_took"] = asyncio.create_task(loop())
+
+    async def stop(_app: Any) -> None:
+        _app["permission_took"].cancel()
+    app.on_cleanup.append(stop)
 
 
 async def handle_restart_get(request: web.Request) -> web.Response:
@@ -277,3 +337,4 @@ def register(app: Any) -> None:
     app.router.add_post("/api/v2/permissions/restart", require_csrf(handle_restart))
     app.router.add_get("/api/v2/permissions/restart", handle_restart_get)
     app.router.add_post("/api/v2/permissions/discard", require_csrf(handle_discard))
+    app.on_startup.append(start)

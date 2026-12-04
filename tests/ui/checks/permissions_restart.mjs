@@ -1,11 +1,12 @@
 // Settings › Permissions, the restart flow (4 Dec; the household admin: "it should be very clear … a restart agents button with new
-// configurations"). A service refuses a lowered agent at once; what the agent itself is shown (its tools) and its
-// routines follow when it restarts. A cell whose sandbox has not caught up carries a mark, its form says "Applies at
+// configurations"). A service refuses a lowered agent at once and its routines stop at once (later on 4 Dec); what the
+// agent itself is shown (its tools) follows at its next restart, whatever that restart is for. A cell whose sandbox has not caught up carries a mark, its form says "Applies at
 // once" and names the restart, and a banner at the top says "N changes are waiting for <agent> to restart" with
 // Restart now and Discard. Restart now asks first, shows progress and ends "… now in force"; in the middle of a reply
 // it is not restarted and "Restart when idle" is offered; when it does not come back the changes stay waiting and the
-// banner says why. Discard puts the cells back. A change that is nothing to the sandbox brings no banner.
-// serve.py: a restart takes two looks; PUT {reset, busy: [...], fail: [...]} says how it should go.
+// banner says why. Discard puts the cells back. A change that is nothing to the sandbox brings no banner, and neither
+// does one that only a routine hangs on: the toast says the routine stopped at once (unless the agent is not running).
+// serve.py: a restart takes two looks; PUT {reset, busy: [...], fail: [...], stopped: [...]} says how it should go.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -64,8 +65,8 @@ for (const phone of [false, true]) {
   if (!phone) await page.locator('.perm-change').click();
   const applies = page.locator('.perm-edit-sheet .perm-applies');
   const said = await applies.innerText();
-  ok(/^Applies at once/.test(said) && /follow when it restarts/.test(said) && /Greg's agent/.test(said) && await applies.getAttribute('data-restart') === 'follows',
-    `${name}: the form says it applies at once and that Greg's agent must restart for its tools and routines ("${said.slice(0, 60)}…")`);
+  ok(/^Applies at once/.test(said) && /follow at its next restart, whatever it is for/.test(said) && /routine for dates from email stops at once/.test(said) && /Greg's agent/.test(said) && await applies.getAttribute('data-restart') === 'follows',
+    `${name}: the form says it applies at once and that Greg's agent must restart for its tools, its routine stopping at once ("${said.slice(0, 60)}…")`);
   await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(700);
@@ -75,9 +76,11 @@ for (const phone of [false, true]) {
   ok(await banner.isVisible() && await state(page) === 'waiting', `${name}: a banner for the agent appears`);
   const status = await banner.locator('.apply-status').innerText();
   ok(status === "3 changes are waiting for Greg's agent to restart", `${name}: it says "N changes are waiting for <agent> to restart" ("${status}")`);
-  ok(await banner.locator('.perm-wait-list li').count() === 3 && /Email › Read: No access is in force; its tools and routines follow/.test(await banner.locator('.perm-wait-list').innerText()),
+  ok(await banner.locator('.perm-wait-list li').count() === 3 && /Email › Read: No access is in force; its tools follow/.test(await banner.locator('.perm-wait-list').innerText()),
     `${name}: and lists each change, in the page's words`);
-  ok(/Nothing restarts until you press it/.test(await banner.locator('.apply-note').innerText()), `${name}: it says nothing restarts by itself, and what a restart costs`);
+  const note = await banner.locator('.apply-note').innerText();
+  ok(/Nothing restarts because of this page until you press it/.test(note) && /next restart for any other reason/.test(note), `${name}: it says nothing restarts by itself, what a restart costs, and that any restart takes them`);
+  ok(/Its routine for dates from email stopped at once\./.test(toast), `${name}: and the toast says its routine stopped at once`);
   ok(await banner.locator('.perm-restart-now').isVisible() && await banner.locator('.perm-restart-discard').isVisible() && await banner.locator('.perm-restart-idle').count() === 0,
     `${name}: Restart now and Discard are offered (not "when idle" yet)`);
   ok(await inView(page, `${BANNER} .perm-restart-now`) && await inView(page, `${BANNER} .perm-restart-discard`) && !(await sideways(page)), `${name}: both buttons are on screen, nothing sideways`);
@@ -156,6 +159,33 @@ for (const phone of [false, true]) {
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-restart-failed.png` });
   await goto(page);
   ok(await state(page) === 'failed', `${name}: opened again, the banner still says why it failed`);
+
+  // 7. A cell only a routine hangs on (the own calendar: "kinds of plan"): the routine stops at once, nothing waits.
+  await reset();
+  await goto(page);
+  await openArea(page, 'calendar');
+  await page.locator(cellSel('calendar.own_read')).click();
+  if (!phone) await page.locator('.perm-change').click();
+  const routineForm = page.locator('.perm-edit-sheet .perm-applies');
+  const rf = await routineForm.innerText();
+  ok(/^Applies at once/.test(rf) && /routine for kinds of plan stops at once/.test(rf) && !/Restart now/.test(rf) && await routineForm.getAttribute('data-restart') === 'no',
+    `${name}: a cell with only a routine says it stops at once and names no restart ("${rf.slice(-70)}")`);
+  await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
+  await page.locator('.perm-edit-sheet .fs-save').click();
+  await page.waitForTimeout(700);
+  const rt = await page.locator('.perm-toast').innerText();
+  ok(/Its routine for kinds of plan stopped at once\./.test(rt) && !/restarts/.test(rt), `${name}: the toast says the routine stopped at once, and nothing of a restart ("${rt.slice(0, 90)}…")`);
+  ok(await page.locator('.perm-restart-banner').count() === 0 && await page.locator('.perm-wait-mark, .perm-waiting-row').count() === 0, `${name}: no banner and no mark: nothing waits`);
+  ok(!(await sideways(page)), `${name}: nothing sideways with the longer toast`);
+  await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-routine-at-once.png` });
+  await lower('calendar.own_read', 'read');
+  await goto(page);
+  ok(await page.locator('.perm-restart-banner').count() === 0, `${name}: raised back: it runs again at once, still no banner`);
+  // The agent is not running: the routine waits for its next restart, and the banner says so.
+  await reset({ stopped: ['greg'] });
+  await lower('calendar.own_read', 'none');
+  await goto(page);
+  ok(await state(page) === 'waiting' && /its routine follows/.test(await banner.locator('.perm-wait-list').innerText()), `${name}: an agent that is not running keeps its routine waiting, and the banner says "its routine follows"`);
 
   ok(!errs.length, `${name}: no page errors (${errs.join('; ')})`);
   await ctx.close();

@@ -1510,9 +1510,10 @@ def _options(cell_id: str, base: str, g: Agent, f: Facts) -> List[str]:
 
 def restart_kind(cell_id: str) -> str:
     """How a change of this cell reaches the agent: "needs" (nothing changes until it restarts), "follows" (a service
-    refuses at once; the tools it is shown and its routines follow when it restarts) or "" (at once, all of it)."""
+    refuses at once; the tools it is shown follow at its next restart) or "" (at once, all of it: a routine that
+    hangs on it stops at once too)."""
     from gateway import permission_table as pt
-    return "needs" if cell_id in pt.SANDBOX_ONLY else "follows" if cell_id in pt.SANDBOX_CELLS else ""
+    return "needs" if cell_id in pt.SANDBOX_ONLY else "follows" if pt.cell_changes_tools(cell_id) else ""
 
 
 def applies_words(cell_id: str, shown: str) -> str:
@@ -1522,10 +1523,14 @@ def applies_words(cell_id: str, shown: str) -> str:
         return (f"Needs {shown} to restart: saved here as waiting, and nothing changes until you press Restart now at "
                 "the top of this page.")
     at_once = APPLIES_AT_CALL.get(cell_id) or APPLIES_BY_AREA.get(cell_id.split(".")[0], APPLIES)
+    from gateway import permission_table as pt
+    jobs = sorted({pt.JOB_NAMES[j] for j, c, _at, _whose in pt.JOB_CELLS if c == cell_id})
+    routine = (f" Its routine for {' and '.join(jobs)} stops at once when this leaves it nothing to do, and runs again "
+               "at once when it is raised back.") if jobs else ""
     if kind == "follows":
-        return (f"{at_once} What {shown} is shown of its tools, and its routines, follow when it restarts: the page "
-                "says so at the top, with Restart now.")
-    return at_once
+        return (f"{at_once}{routine} The tools {shown} is shown follow at its next restart, whatever it is for: the "
+                "page says so at the top, with Restart now.")
+    return at_once + routine
 
 
 def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict[str, Any]:
@@ -1944,6 +1949,7 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
         pt.save(runtime.env, hid, before)
         raise RuntimeError(f"the service could not take it: {type(e).__name__}") from e
     cancel_homelab(runtime.env, done, user["username"])
+    sync_routines(runtime, done)
     if any(e.get("cancelled") for e in done):
         pt.save(runtime.env, hid, data)         # the log's line says so too (the entries of ``done`` are its own)
     out = view(runtime, listed, user, hid)
@@ -1954,6 +1960,32 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
     out["done"] = done
     out["applied"] = "waiting" if done and all(e.get("waits") == "level" for e in done) else applied
     return out
+
+
+def sync_routines(runtime: Any, done: List[dict]) -> None:
+    """The household admin's rule (4 Dec): routines do not wait for a restart. For each agent with a changed cell that
+    a routine hangs on (permission_table.JOB_CELLS), the running agent's jobs are matched to the table now
+    (agent_runtime ``sync_permission_jobs``): a job left with nothing to do is removed, one whose cell was raised back
+    is created again. Each such entry of ``done`` gets ``routine``: ``{job, name, state}``, "paused" or "back" (the
+    toast and the notification say so). Never raises: when the agent is not running the change is saved all the
+    same, and the routine waits for its next restart (the banner says so)."""
+    from gateway import permission_table as pt
+    cells = {c for _j, c, _at, _whose in pt.JOB_CELLS}
+    sync = getattr(runtime, "sync_permission_jobs", None)
+    for agent in sorted({e["agent"] for e in done if e["cell"] in cells}):
+        if sync is None:
+            continue
+        try:
+            got = sync(agent)
+        except Exception as err:
+            logging.getLogger(__name__).warning("permissions: %s's routines not matched at once: %s", agent, type(err).__name__)
+            continue
+        for state in ("paused", "back"):
+            for job in got.get(state) or []:
+                e = next((e for e in done if e["agent"] == agent and e["cell"] in
+                          {c for j, c, _at, _whose in pt.JOB_CELLS if j == job}), None)
+                if e is not None:
+                    e["routine"] = {"job": job, "name": pt.JOB_NAMES.get(job, job), "state": state}
 
 
 def cancel_homelab(env: Mapping[str, str], done: List[dict], by: str) -> None:

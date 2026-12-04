@@ -2,9 +2,9 @@
 
 What a lowered cell takes out of the sandbox is said in one place (gateway/permission_table.py ``shape``): the tools the
 agent is no longer shown (hermes: ``mcp_servers.<name>.tools.exclude``, a whole server or a Logos plugin left out) and
-the routines that are not installed while their subject is lowered, back once it is raised. ``logos-agent up`` builds
-the sandbox as it last was; only ``--permissions-waiting`` (Restart now on the page) takes what waits, and notes it as
-built once the sandbox is Ready. No table, or a table nobody restarted from: the config and the jobs exactly as before.
+the routines that are not installed while their subject is lowered, back once it is raised. Any ``logos-agent up``
+builds the sandbox with what was chosen and notes it as built once the sandbox is Ready (the people are then told);
+the routines do not even wait for that (``sync_permission_jobs``). No table, or a table nobody restarted from: the config and the jobs exactly as before.
 Each service still refuses a lowered agent at every call: that is the guarantee, this only follows it."""
 import yaml
 
@@ -78,29 +78,39 @@ def _config_written(runner):
     return next(i for c, i in zip(runner.calls, runner.inputs) if c[:2] == ["docker", "run"] and "cat > /v/config.yaml" in c[-1])
 
 
-def test_up_builds_the_sandbox_as_it_was_and_only_the_flag_takes_what_waits(repo, capsys):
+def test_any_restart_takes_what_waits_and_leaves_a_note_for_the_people(repo, capsys):
     env = {"HOME": str(repo), "XDG_CONFIG_HOME": str(repo / ".test-config"), "LOGOS_HOME": str(repo / ".logos")}
     runner = FakeRunner()
     assert rt(repo, runner, env).up("alpha") == 0
     before = _config_written(runner)
-    jobs_before = _jobs(runner)
-    # A cell lowered on the page: any other restart (a deploy, the agent's own settings) changes nothing in the sandbox.
+    assert pt.take_took(env) == []                      # nothing waited: nobody is told of that restart
+    # A cell lowered on the page: the next restart, whatever it is for (a deploy, the agent's own settings), takes it.
     pt.save(env, "home", {"agents": {"alpha": {"network.homelab": "none", "skills.library": "none"}}, "log": []})
+    assert len(pt.waiting(pt.load(env, "home"), "alpha")) == 2
     runner = FakeRunner()
     assert rt(repo, runner, env).up("alpha") == 0
-    assert _config_written(runner) == before and _jobs(runner) == jobs_before
-    assert len(pt.waiting(pt.load(env, "home"), "alpha")) == 2 and "sandbox" not in pt.load(env, "home")
-    # Restart now: built with them, and noted as built.
-    runner = FakeRunner()
-    assert rt(repo, runner, env).up("alpha", take_waiting=True) == 0
     cfg = yaml.safe_load(_config_written(runner))
     assert "logos-homelab" not in cfg["plugins"]["enabled"] and "logos-skills-library" not in cfg["plugins"]["enabled"]
     assert pt.waiting(pt.load(env, "home"), "alpha") == []
     assert "2 waiting change(s) are now in the sandbox" in capsys.readouterr().out
-    # And it stays built that way at the next plain restart.
+    took = pt.take_took(env)
+    assert [(t["household"], t["agent"], [c["cell"] for c in t["changes"]]) for t in took] == [
+        ("home", "alpha", ["network.homelab", "skills.library"])]
+    assert pt.take_took(env) == []                      # told once
+    # And it stays built that way at the next restart, of which nobody is told again.
     runner = FakeRunner()
     assert rt(repo, runner, env).up("alpha") == 0
+    assert yaml.safe_load(_config_written(runner)) == cfg and pt.take_took(env) == []
+    assert "waiting change" not in capsys.readouterr().out
+    # Put back as it was (only after a restart from the page failed): the tools as last built, the change still waits.
+    pt.save(env, "home", {**pt.load(env, "home"), "agents": {}})
+    runner = FakeRunner()
+    assert rt(repo, runner, env).up("alpha", as_built=True) == 0
     assert yaml.safe_load(_config_written(runner)) == cfg
+    assert len(pt.waiting(pt.load(env, "home"), "alpha")) == 2 and pt.take_took(env) == []
+    runner = FakeRunner()
+    assert rt(repo, runner, env).up("alpha") == 0
+    assert _config_written(runner) == before and pt.waiting(pt.load(env, "home"), "alpha") == []
 
 
 def test_a_sandbox_that_does_not_come_up_keeps_the_changes_waiting(repo):
@@ -108,5 +118,79 @@ def test_a_sandbox_that_does_not_come_up_keeps_the_changes_waiting(repo):
     pt.save(env, "home", {"agents": {"alpha": {"network.homelab": "none"}}, "log": []})
     runner = FakeRunner()
     runner.after_create = "Error"
-    assert rt(repo, runner, env).up("alpha", take_waiting=True) == 1
+    assert rt(repo, runner, env).up("alpha") == 1
     assert len(pt.waiting(pt.load(env, "home"), "alpha")) == 1 and "sandbox" not in pt.load(env, "home")
+    assert pt.take_took(env) == []
+
+
+class Crons(FakeRunner):
+    """A sandbox whose `hermes cron` remembers what was created and removed."""
+
+    def __init__(self, jobs=(), **kw):
+        super().__init__(**kw)
+        self.jobs = {n: f"{i:08x}" for i, n in enumerate(jobs, 0xabc000)}
+
+    def run(self, argv, *, input=None, text=True):
+        from tests.unit.test_agent_runtime import Completed
+        argv = list(argv)
+        if argv[:3] == ["openshell", "sandbox", "exec"]:
+            script = argv[-1]
+            if "cron list" in script:
+                self.calls.append(argv); self.inputs.append(input)
+                return Completed(0, "".join(f"  {i} [active]\n    Name:      {n}\n" for n, i in self.jobs.items()), "")
+            if "cron remove " in script:
+                gone = script.split("cron remove ")[1].split()[0]
+                self.jobs = {n: i for n, i in self.jobs.items() if i != gone}
+            if "cron create --name " in script:
+                n = script.split("--name ")[1].split(" ")[0]
+                self.jobs[n] = f"{len(self.jobs) + 0xdef000:08x}"
+        return super().run(argv, input=input, text=text)
+
+
+def test_routines_stop_and_come_back_at_once_without_a_restart(repo, monkeypatch):
+    env = {"HOME": str(repo), "XDG_CONFIG_HOME": str(repo / ".test-config"), "LOGOS_HOME": str(repo / ".logos")}
+    runner = Crons(["brain-commit", "mail-calendar", "plan-kinds"], listing="alpha  openshell  now  Ready\n")
+    r = rt(repo, runner, env)
+    monkeypatch.setattr(r, "load", lambda name, settings=True, _l=r.load: {**_l(name), **MAILY})
+    # Nothing lowered: nothing is touched, nothing is written.
+    assert r.sync_permission_jobs("alpha") == {"paused": [], "back": []}
+    assert not any("cron remove" in c[-1] or "cron create" in c[-1] for c in runner.calls) and pt.households(env) == []
+    # Suggestions from email lowered: its routine is removed now; the tools still wait for a restart.
+    pt.save(env, "home", {"agents": {"alpha": {"calendar.from_email": "none", "calendar.own_read": "none"}}, "log": []})
+    assert {w["cell"]: w["kind"] for w in pt.waiting(pt.load(env, "home"), "alpha")} == {
+        "calendar.from_email": "follows", "calendar.own_read": "routine"}
+    assert r.sync_permission_jobs("alpha") == {"paused": ["mail-calendar", "plan-kinds"], "back": []}
+    assert sorted(runner.jobs) == ["brain-commit"]
+    assert not any(c[:3] == ["openshell", "sandbox", "create"] for c in runner.calls)      # no restart
+    assert {w["cell"]: w["kind"] for w in pt.waiting(pt.load(env, "home"), "alpha")} == {"calendar.from_email": "follows"}
+    assert r.sync_permission_jobs("alpha") == {"paused": [], "back": []}                   # again: nothing to do
+    # Raised back: created again, with what the monitor last saw and the chat it speaks in.
+    pt.save(env, "home", {**pt.load(env, "home"), "agents": {}})
+    assert {w["cell"]: w["kind"] for w in pt.waiting(pt.load(env, "home"), "alpha")} == {
+        "calendar.from_email": "routine", "calendar.own_read": "routine"}
+    n = len(runner.calls)
+    assert r.sync_permission_jobs("alpha") == {"paused": [], "back": ["mail-calendar", "plan-kinds"]}
+    assert sorted(runner.jobs) == ["brain-commit", "mail-calendar", "plan-kinds"]
+    said = " | ".join(c[-1] for c in runner.calls[n:])
+    assert "carry_monitor_state.py restore" in said and "carry_monitor_state.py origin" in said
+    assert pt.waiting(pt.load(env, "home"), "alpha") == [] and "routines" not in pt.load(env, "home")
+
+
+def test_an_agent_that_is_not_running_keeps_its_routine_waiting_for_the_next_restart(repo, monkeypatch):
+    import pytest
+    from gateway.agent_runtime import AgentRuntimeError
+    env = {"HOME": str(repo), "XDG_CONFIG_HOME": str(repo / ".test-config"), "LOGOS_HOME": str(repo / ".logos")}
+    pt.save(env, "home", {"agents": {"alpha": {"calendar.own_read": "none"}}, "log": []})
+    runner = Crons(["plan-kinds"])                     # no sandbox listed: it is down
+    r = rt(repo, runner, env)
+    with pytest.raises(AgentRuntimeError):
+        r.sync_permission_jobs("alpha")
+    assert runner.jobs == {"plan-kinds": "00abc000"}
+    assert [w["kind"] for w in pt.waiting(pt.load(env, "home"), "alpha")] == ["routine"]
+    # The next restart, whatever it is for, leaves the job out and nothing waits.
+    runner = FakeRunner()
+    r = rt(repo, runner, env)
+    r.ensure_jobs("alpha", {**r.load("alpha"), **MAILY}, "logos-home-alpha", pt.shape(pt.sandbox_levels(env, "alpha"))["jobs"])
+    assert "plan-kinds" not in _jobs(runner) and "mail-calendar" in _jobs(runner)
+    assert [c["kind"] for c in pt.note_built(env, "alpha")] == ["routine"]          # what `up` does once it is Ready
+    assert pt.waiting(pt.load(env, "home"), "alpha") == []

@@ -284,24 +284,28 @@ The household admin asked for it on 4 Dec: "there should be … a save button or
 configurations … it should be very clear". Only lowering, as everywhere on this page; raising a cell above
 the agent's definition is a later, separate piece.
 
-**Two things happen when a cell is lowered, at two moments.**
+**Three things happen when a cell is lowered, at two moments.**
 
 1. *At once:* the service that holds the cell refuses the agent, at every call. This is the hard rule and it
    never waits for anything. Nothing about it changed.
-2. *When the agent restarts:* what is inside the agent's own sandbox follows: the tools it is shown, and the
-   routines it runs. Until then the agent still sees a tool that will only be refused, and a routine still
-   fires and finds nothing.
+2. *At once too (the household admin, later on 4 Dec):* a routine the cell leaves with nothing to do stops.
+   Logos removes that job from the running agent, without setting it up again
+   (`agent_runtime.sync_permission_jobs`: `hermes cron remove`), and creates it again the moment the cell is
+   raised back. The toast and the notification say so: "Its routine for dates from email stopped at once."
+   Only when the agent is not running does a routine wait, like a tool, for its next restart.
+3. *When the agent restarts:* the tools it is shown follow. Until then the agent still sees a tool that will
+   only be refused.
 
-The second part is what "waits for a restart". Every editable cell's form says which kind it is, under its
-levels: "Applies at once: …" alone, or "Applies at once: … What <agent> is shown of its tools, and its
-routines, follow when it restarts". (A cell that nothing but the sandbox could hold would read "Needs <agent>
-to restart"; there is none today, see below.)
+The third part is what "waits for a restart". Every editable cell's form says which kind it is, under its
+levels: "Applies at once: …" alone, with "Its routine for … stops at once…" where it has one, and "The tools
+<agent> is shown follow at its next restart, whatever it is for" where it has tools. (A cell that nothing
+but the sandbox could hold would read "Needs <agent> to restart"; there is none today, see below.)
 
 **What follows a cell, in one place:** `gateway/permission_table.py`, `shape`. The same map builds the
-sandbox (`agent_runtime.py`: `config_text` for the tools, `ensure_jobs` for the routines) and tells the page
-what waits.
+sandbox (`agent_runtime.py`: `config_text` for the tools, `ensure_jobs` and `sync_permission_jobs` for the
+routines) and tells the page what waits.
 
-| Cell | At this level | Leaves the sandbox at its next restart |
+| Cell | At this level | Its tools leave the sandbox at its next restart; a routine stops at once |
 |---|---|---|
 | Email › Read | No access | every mail tool (the `mail` server is left out); the `mail-calendar` routine |
 | Email › Save drafts in the mailbox | Suggest or No access | `mail_save_draft` |
@@ -321,40 +325,48 @@ what waits.
 | Model & compute › Ask Claude | No access | `ask_advisor`, `request_more_budget` (an answer already agreed can still be read) |
 
 The list tools serve both kinds of list, so they only go when both kinds are lowered. A routine is left out
-while any cell it needs is at that level, and comes back with the restart after the cell is raised. Only
+while any cell it needs is at that level, and comes back at once when the cell is raised. Only
 routines that could do nothing but be refused are in the map: the morning briefing still has the weather
 without a calendar, the noticeboard check must go on answering what the agent was asked, and the brain's
 jobs have no cell. Cells that change nothing in the sandbox (the calendars at Suggest, timers, quick
 commands, agent-to-agent, the speaker's other cells) never wait.
 
-**What is kept.** The household's table file gains one key, only once an agent was restarted from the page:
+**What is kept.** The household's table file gains keys, only once an agent was restarted lowered:
 
     "sandbox": {"alex": {"email.read": "none"}}
+    "routines": {"alex": {"calendar.from_email": "none"}}     (only while it differs from "sandbox")
+    "took": [{"agent": "alex", "at": 1764849600, "changes": […]}]   (until its people were told)
 
 `agents` is what the admin chose (and what the services enforce); `sandbox` is what each agent's sandbox was
-last built with. Where the two differ in a way that changes the sandbox, the change waits
+last built with; `routines` is what its jobs were last matched to, kept only between an at-once change and
+the next restart. Where `agents` and `sandbox` differ in a way that changes the tools, the change waits
 (`permission_table.waiting`). It is in the file, so it is still there after the dashboard restarts. A raise
 waits in the same way: the service allows again at once, the tool comes back with the restart.
 
-**Nothing is applied silently.** `logos-agent up` builds the sandbox as it last was (`sandbox`), so a deploy,
-the agent's own settings page, a model switch or a boot never apply a waiting change. Only
-`up --permissions-waiting` takes what waits, and only the page's Restart now passes it. With no table, or a
-table nobody restarted from, an agent's `config.yaml` and its jobs are byte for byte what they were (unit
-tests pin this). After this ships, cells that were lowered before it show as waiting until the admin
-restarts those agents: their sandboxes were built with everything.
+**Any restart takes what waits (the household admin, later on 4 Dec).** `logos-agent up` builds the sandbox
+with what was chosen, so a deploy, the agent's own settings page, a model switch or a boot applies a waiting
+change exactly as Restart now does; Restart now is there so that nobody has to wait for one. `up` notes what
+it took (`took`), and the dashboard tells the agent's people within a minute, once: "<agent> restarted, so
+what was waiting is in force." (`permission_restart.tell_took`; a restart at which nothing waited tells
+nobody). Nothing restarts *because of* this page until the admin presses the button. With no table an
+agent's `config.yaml` and its jobs are byte for byte what they were (unit tests pin this). The one exception
+is `up --permissions-as-built`, which only the page uses, to put an agent back as it was after a restart
+with the changes failed.
 
 **The page.**
 
 - A cell whose sandbox has not caught up carries a mark in words, "restart to finish" (never colour alone),
-  and still shows the level in force. Its details say "In force now. The tools <agent> is shown and its
-  routines follow once it restarts."
-- The toast after such a save says "In force now; its tools and routines follow when <agent> restarts."
+  and still shows the level in force. Its details say "In force now. The tools <agent> is shown follow at
+  its next restart."
+- The toast after such a save says "In force now; its tools follow when <agent> next restarts.", and "Its
+  routine for … stopped at once." (or "runs again.") where a routine went with it.
 - A banner at the top, one for each agent: **"N changes are waiting for <agent> to restart"**, each change
-  listed, "A restart means about a minute without replies from <agent>. Nothing restarts until you press
-  it.", and two buttons, **Restart now** and **Discard**. It is the banner of an agent's own settings page
+  listed, "A restart means about a minute without replies from <agent>. Nothing restarts because of this
+  page until you press it; they also take effect at <agent>'s next restart for any other reason (an update
+  of Logos, a change of its settings).", and two buttons, **Restart now** and **Discard**. It is the banner of an agent's own settings page
   (`apply-banner`), and the same restart behind it.
-- **Restart now** asks first, then sets the agent up again (`logos-agent up <name> --no-model-load
-  --permissions-waiting`), showing "Restarting <agent> with the new permissions: about a minute without
+- **Restart now** asks first, then sets the agent up again (`logos-agent up <name> --no-model-load`),
+  showing "Restarting <agent> with the new permissions: about a minute without
   replies." with progress. Only when the agent is idle (the same check as the agent settings and the logo's
   "working"): in the middle of a reply it is not restarted, the banner says "<agent> is in the middle of a
   reply, so it was not restarted." and offers **Restart when idle**, which waits for it (half an hour at
@@ -362,7 +374,7 @@ restarts those agents: their sandboxes were built with everything.
 - *It worked:* "<agent> is back. N changes are now in force." The marks go, and each person the agent
   belongs to is told once: "<agent> restarted with its new permissions" (the same kind of notification as a
   change, never to whoever pressed it).
-- *It did not:* Logos sets the agent up again as it was (a plain `up`), the changes stay waiting, and the
+- *It did not:* Logos sets the agent up again as it was (`up --permissions-as-built`), the changes stay waiting, and the
   banner says why: "<agent> did not come back with the changes, so Logos set it up again as it was. The
   changes are still waiting. Why: …" with Try again.
 - **Discard** asks first, saying what goes back to what, then puts each waiting cell back to the level the

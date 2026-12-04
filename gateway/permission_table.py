@@ -19,11 +19,20 @@ again, so the file also keeps what each agent's sandbox was last built with::
     "sandbox": {"alex": {"email.read": "none"}}        (only there once something was built lowered)
 
 ``agents`` is what whoever manages Logos chose; ``sandbox`` is what the agent's sandbox has. Where the two differ in a
-way that changes the sandbox, the change *waits for a restart* (:func:`waiting`). A service still refuses from the
-moment of the change: that is the hard rule, the sandbox only follows. A cell nothing but the sandbox holds
-(:data:`SANDBOX_ONLY`) is in force only once built (:func:`in_force`). ``logos-agent up`` builds the sandbox as it was
-(:func:`sandbox_levels`); only Restart now on the Permissions page takes what waits (``up --permissions-waiting``, then
-:func:`note_built`).
+way that changes the tools it is shown, the change *waits for a restart* (:func:`waiting`). A service still refuses
+from the moment of the change: that is the hard rule, the sandbox only follows. A cell nothing but the sandbox holds
+(:data:`SANDBOX_ONLY`) is in force only once built (:func:`in_force`). Any restart takes what waits (4 Dec, later:
+``logos-agent up`` builds the sandbox with what was chosen, :func:`sandbox_levels`, then :func:`note_built`), whether
+it is Restart now on the Permissions page, a deploy or a change of the agent's settings; what it took is kept under
+``took`` until the dashboard has told the agent's people (:func:`take_took`).
+
+The routines do not wait (4 Dec, later): a managed job a lowered cell leaves with nothing to do is removed from the
+running agent at once and put back at once when the cell is raised (gateway/agent_runtime.py ``sync_permission_jobs``),
+and ``routines`` keeps the cells its jobs were last matched to, only while that differs from ``sandbox``::
+
+    "routines": {"alex": {"calendar.from_email": "none"}}
+
+When that could not be done (the agent was not running), the routine waits like a tool, for the next restart.
 
 Standard library only: gateway/calendar_host.py reads it (:func:`calendar_levels`) when it writes the calendar
 service's config, and that file is also loaded by path. gateway/house_host.py reads :func:`house_levels` the same way
@@ -67,6 +76,8 @@ def _clean(raw: Any) -> Dict[str, Any]:
     agents: Dict[str, Dict[str, str]] = {}
     built: Dict[str, Dict[str, str]] = {}
     log: List[dict] = []
+    routines: Dict[str, Dict[str, str]] = {}
+    took: List[dict] = []
     if isinstance(raw, dict):
         for name, cells in (raw.get("agents") or {}).items() if isinstance(raw.get("agents"), dict) else []:
             if _NAME.match(str(name)) and isinstance(cells, dict):
@@ -79,8 +90,16 @@ def _clean(raw: Any) -> Dict[str, Any]:
                 kept = {str(c): str(v) for c, v in _sandbox_part(cells).items() if v in LEVEL_IDS}
                 if kept:
                     built[str(name)] = kept
+        for name, cells in (raw.get("routines") or {}).items() if isinstance(raw.get("routines"), dict) else []:
+            if _NAME.match(str(name)) and isinstance(cells, dict):
+                kept = {str(c): str(v) for c, v in cells.items() if c in _JOB_CELL_IDS and v in LEVEL_IDS}
+                if kept != _job_part(built.get(str(name))):      # the same as its sandbox: nothing to keep
+                    routines[str(name)] = kept
+        took = [e for e in raw.get("took") or [] if isinstance(e, dict) and _NAME.match(str(e.get("agent") or ""))
+                and isinstance(e.get("changes"), list)][-LOG_KEEP:]
     # "sandbox" is only there once an agent was built lowered: a table nobody restarted from is as before.
-    return {"agents": agents, "log": log, **({"sandbox": built} if built else {})}
+    return {"agents": agents, "log": log, **({"sandbox": built} if built else {}),
+            **({"routines": routines} if routines else {}), **({"took": took} if took else {})}
 
 
 def load(env: Mapping[str, str], hid: str) -> Dict[str, Any]:
@@ -331,6 +350,15 @@ SANDBOX_CELLS = tuple(sorted({r[0] for r in TOOLS_OFF + PLUGINS_OFF} | {r[1] for
                              | {"lists.household", "lists.personal"}))
 
 
+_JOB_CELL_IDS = frozenset(r[1] for r in JOB_CELLS)
+#: What each such routine is called on the page and in a notification.
+JOB_NAMES = {"mail-calendar": "dates from email", "plan-kinds": "kinds of plan", "lists-mirror": "the lists' copy in its brain"}
+
+
+def _job_part(cells: Optional[Mapping[str, str]]) -> Dict[str, str]:
+    return {c: v for c, v in (cells or {}).items() if c in _JOB_CELL_IDS}
+
+
 def shape(levels: Optional[Mapping[str, str]], role: str = "person") -> Dict[str, Any]:
     """What an agent's sandbox is built with for these lowered cells (``{cell: level}``; a cell not there is as its
     definition gives it). ``role``: "household" for the household agent. ``{"servers": [MCP servers left out],
@@ -359,25 +387,53 @@ def _sandbox_part(cells: Optional[Mapping[str, str]]) -> Dict[str, str]:
     return {c: v for c, v in (cells or {}).items() if c in SANDBOX_CELLS or c in SANDBOX_ONLY}
 
 
+def _tools(levels: Optional[Mapping[str, str]], role: str) -> Dict[str, Any]:
+    return {k: v for k, v in shape(levels, role).items() if k != "jobs"}
+
+
+def _jobs(levels: Optional[Mapping[str, str]], role: str) -> List[str]:
+    return shape(levels, role)["jobs"]
+
+
+def cell_changes_tools(cell: str) -> bool:
+    """Whether lowering this cell can change the tools the agent is shown (so it can wait for a restart)."""
+    return cell in SANDBOX_ONLY or cell in {r[0] for r in TOOLS_OFF + PLUGINS_OFF} | {"lists.household", "lists.personal"}
+
+
+def routine_levels(data: Mapping[str, Any], agent: str) -> Dict[str, str]:
+    """The cells the running agent's routines were last matched to: ``routines`` when it says, else as its sandbox
+    was built."""
+    kept = data.get("routines") or {}
+    return dict(kept[agent]) if agent in kept else _job_part((data.get("sandbox") or {}).get(agent))
+
+
+def _one(base: Mapping[str, str], cell: str, level: str) -> Dict[str, str]:
+    return {**base, cell: level} if level else {c: v for c, v in base.items() if c != cell}
+
+
 def waiting(data: Mapping[str, Any], agent: str, role: str = "person") -> List[Dict[str, str]]:
     """The changes of one agent that wait for it to restart, ``[{"cell", "from", "to", "kind"}]``: the cells chosen
-    (``agents``) that differ from what its sandbox was built with (``sandbox``) in a way that changes the sandbox.
-    ``from`` and ``to`` are levels, "" for "as its definition gives it". ``kind``: "level" for a cell only the sandbox
-    holds (nothing is in force yet), "follows" where a service already refuses and the tools and jobs only follow."""
+    (``agents``) that differ from what its sandbox was built with (``sandbox``) in a way that changes the tools it is
+    shown, and the cells whose routine could not be matched at once (``routines``). ``from`` and ``to`` are levels, ""
+    for "as its definition gives it". ``kind``: "level" for a cell only the sandbox holds (nothing is in force yet),
+    "follows" where a service already refuses and the tools only follow, "routine" where only its routine is still
+    to be stopped or brought back."""
     want = _sandbox_part((data.get("agents") or {}).get(agent))
     have = _sandbox_part((data.get("sandbox") or {}).get(agent))
-    if shape(want, role) == shape(have, role) and all(want.get(c) == have.get(c) for c in SANDBOX_ONLY):
-        return []
+    ran = routine_levels(data, agent)
     out = []
-    for cell in sorted(set(want) | set(have)):
+    for cell in sorted(set(want) | set(have) | set(ran)):
         a, b = have.get(cell, ""), want.get(cell, "")
-        if a == b:
-            continue
         # This cell counts when taking it alone changes the sandbox, from either side.
-        one = {**have, cell: b} if b else {c: v for c, v in have.items() if c != cell}
-        other = {**want, cell: a} if a else {c: v for c, v in want.items() if c != cell}
-        if cell in SANDBOX_ONLY or shape(one, role) != shape(have, role) or shape(other, role) != shape(want, role):
+        if a != b and (cell in SANDBOX_ONLY or _tools(_one(have, cell, b), role) != _tools(have, role)
+                       or _tools(_one(want, cell, a), role) != _tools(want, role)):
             out.append({"cell": cell, "from": a, "to": b, "kind": "level" if cell in SANDBOX_ONLY else "follows"})
+            continue
+        if cell not in _JOB_CELL_IDS:
+            continue
+        a, wj = ran.get(cell, ""), _job_part(want)
+        if a != b and (_jobs(_one(ran, cell, b), role) != _jobs(ran, role) or _jobs(_one(wj, cell, a), role) != _jobs(wj, role)):
+            out.append({"cell": cell, "from": a, "to": b, "kind": "routine"})
     return out
 
 
@@ -394,37 +450,86 @@ def in_force(data: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
     return out
 
 
-def sandbox_levels(env: Mapping[str, str], agent: str, take_waiting: bool = False) -> Dict[str, str]:
-    """The lowered cells one agent's sandbox is built with (for :func:`shape`): what it was last built with, so
-    setting it up again changes nothing by itself; with ``take_waiting`` (Restart now on the Permissions page) what
-    was chosen. Never raises: a table that cannot be read builds the sandbox as its definition says."""
+def sandbox_levels(env: Mapping[str, str], agent: str, as_built: bool = False) -> Dict[str, str]:
+    """The lowered cells one agent's sandbox is built with (for :func:`shape`): what was chosen, so any restart takes
+    what waits; with ``as_built`` what it was last built with (only when a restart with the changes failed and the
+    agent is set up again as it was). Never raises: a table that cannot be read builds the sandbox as its definition
+    says."""
     try:
         out: Dict[str, str] = {}
         for hid in households(env):
             data = load(env, hid)
-            out.update(_sandbox_part((data.get("agents" if take_waiting else "sandbox") or {}).get(agent)))
+            out.update(_sandbox_part((data.get("sandbox" if as_built else "agents") or {}).get(agent)))
         return out
     except Exception:
         return {}
 
 
-def note_built(env: Mapping[str, str], agent: str) -> List[Dict[str, str]]:
-    """Called by ``up --permissions-waiting`` once the sandbox is Ready: it now has what was chosen, so nothing waits.
-    Returns what was waiting (``[{"cell", "from", "to"}]``, whatever the kind)."""
+def note_built(env: Mapping[str, str], agent: str, role: str = "person", as_built: bool = False,
+               now: Optional[float] = None) -> List[Dict[str, str]]:
+    """Called by ``logos-agent up`` once the sandbox is Ready: it now has what was chosen, so nothing waits. Returns
+    what was waiting (``[{"cell", "from", "to", "kind"}]``) and keeps it under ``took`` for the dashboard to tell the
+    agent's people (:func:`take_took`); nothing is kept when nothing waited. ``as_built``: the sandbox was set up as
+    it was last built; only its routines match what was chosen (they always do)."""
     moved: List[Dict[str, str]] = []
     for hid in households(env):
         data = load(env, hid)
         want = _sandbox_part((data.get("agents") or {}).get(agent))
         have = _sandbox_part((data.get("sandbox") or {}).get(agent))
-        if want == have:
+        if as_built:
+            _set_routines(data, agent, _job_part(want), have)
+            save(env, hid, data)
             continue
-        moved += [{"cell": c, "from": have.get(c, ""), "to": want.get(c, "")}
-                  for c in sorted(set(want) | set(have)) if want.get(c, "") != have.get(c, "")]
+        if want == have and agent not in (data.get("routines") or {}):
+            continue
+        was = waiting(data, agent, role)
+        moved += was
         built = dict(data.get("sandbox") or {})
         if want:
             built[agent] = want
         else:
             built.pop(agent, None)
-        save(env, hid, {**data, "sandbox": built})
+        kept = {n: c for n, c in (data.get("routines") or {}).items() if n != agent}
+        took = list(data.get("took") or [])
+        if was:
+            took.append({"agent": agent, "at": int(time.time() if now is None else now), "changes": was})
+        save(env, hid, {**data, "sandbox": built, "routines": kept, "took": took})
     return moved
 
+
+def _set_routines(data: Dict[str, Any], agent: str, cells: Mapping[str, str], have: Mapping[str, str]) -> None:
+    kept = {n: c for n, c in (data.get("routines") or {}).items() if n != agent}
+    if dict(cells) != _job_part(have):
+        kept[agent] = dict(cells)
+    data["routines"] = kept
+
+
+def note_routines(env: Mapping[str, str], agent: str) -> None:
+    """The running agent's routines were just matched to what was chosen (``sync_permission_jobs``): nothing of them
+    waits."""
+    for hid in households(env):
+        data = load(env, hid)
+        want = _job_part(_sandbox_part((data.get("agents") or {}).get(agent)))
+        if routine_levels(data, agent) == want:
+            continue
+        _set_routines(data, agent, want, _sandbox_part((data.get("sandbox") or {}).get(agent)))
+        save(env, hid, data)
+
+
+def take_took(env: Mapping[str, str], skip: Any = ()) -> List[Dict[str, Any]]:
+    """What restarts took since the last look, ``[{"household", "agent", "at", "changes"}]``, taken out of the tables
+    (the dashboard tells the agents' people once). ``skip``: agents left for later (a restart of theirs from the page
+    is still under way and tells by itself). Never raises."""
+    out: List[Dict[str, Any]] = []
+    try:
+        for hid in households(env):
+            data = load(env, hid)
+            took = data.get("took") or []
+            mine = [e for e in took if e.get("agent") not in skip]
+            if not mine:
+                continue
+            save(env, hid, {**data, "took": [e for e in took if e.get("agent") in skip]})
+            out += [{**e, "household": hid} for e in mine]
+    except Exception:
+        pass
+    return out

@@ -2,7 +2,7 @@
 
 Restart now is the admin's press, for one agent: only when it is idle (in the middle of a reply the answer is
 ``agent_busy`` and nothing restarts; ``when_idle`` waits for it), the same ``up`` as everywhere with
-``--permissions-waiting``, and then either what waited is in force and the agent's people are told, or the agent is set
+the changes that wait, and then either what waited is in force and the agent's people are told, or the agent is set
 up again as it was, the changes stay waiting and the answer says why. Discard puts each waiting cell back. What waits
 is in the table file: a dashboard that restarts still shows it."""
 import asyncio
@@ -43,7 +43,7 @@ class Site:
         self.ups.append((name, tuple(extra)))
         rc = self.rc.get(tuple(extra), 0)
         job["lines"].append(f"{name}: Ready" if rc == 0 else f"{name}: the sandbox did not get ready")
-        if rc == 0 and "--permissions-waiting" in extra and not self.rc.get("forget"):
+        if rc == 0 and "--permissions-as-built" not in extra:
             pt.note_built(self.env, name)                      # as the real `up` does once the sandbox is Ready
         return rc
 
@@ -97,7 +97,7 @@ def test_restart_now_takes_what_waits_and_tells_the_agents_people(site, env):
         _c, grid = await call("GET", "/api/v2/permissions")
         return job, grid
     job, grid = site.run(steps)
-    assert site.ups == [("alex", ("--permissions-waiting",))]
+    assert site.ups == [("alex", ())]
     assert job["state"] == "done" and job["message"] == "Alex's agent is back. 3 changes are now in force."
     assert grid["waiting"] == [] and grid["restart"]["alex"]["state"] == "done"
     hid = pt.households(env)[0]
@@ -105,7 +105,7 @@ def test_restart_now_takes_what_waits_and_tells_the_agents_people(site, env):
     told = [n for n in notices(env, "alex") if "restarted" in n["title"]]
     assert len(told) == 1 and told[0]["title"] == "Alex's agent restarted with its new permissions"
     assert told[0]["text"].startswith("Robin restarted Alex's agent, so what was waiting is in force.")
-    assert "Email › Read (No access): its tools and routines now match." in told[0]["text"]
+    assert "Email › Read (No access): its tools now match." in told[0]["text"]
     assert "cell=email.read" in told[0]["link"] or "cell=calendar.from_email" in told[0]["link"]
     assert not notices(env, "robin")                                # whoever pressed it is not told of their own press
 
@@ -124,7 +124,7 @@ def test_in_the_middle_of_a_reply_nothing_restarts_until_asked_to_wait(site, env
     assert body["message"].startswith("Alex's agent is in the middle of a reply, so it was not restarted.")
     assert ups_then == []                                           # nothing restarted, the changes still wait
     assert code2 == 202
-    assert done["state"] == "done" and site.ups == [("alex", ("--permissions-waiting",))]
+    assert done["state"] == "done" and site.ups == [("alex", ())]
 
 
 def test_it_became_busy_after_the_press_and_is_left_alone(site, env):
@@ -139,14 +139,14 @@ def test_it_became_busy_after_the_press_and_is_left_alone(site, env):
 
 
 def test_a_restart_that_fails_puts_the_agent_back_and_keeps_the_changes_waiting(site, env):
-    site.rc = {("--permissions-waiting",): 1}
+    site.rc = {(): 1}
 
     async def steps(call, over):
         await call("PUT", "/api/v2/permissions", LOWER)
         await call("POST", "/api/v2/permissions/restart", {"agent": "alex"})
         return await over(), (await call("GET", "/api/v2/permissions"))[1]
     job, grid = site.run(steps)
-    assert site.ups == [("alex", ("--permissions-waiting",)), ("alex", ())]       # again, as it was
+    assert site.ups == [("alex", ()), ("alex", ("--permissions-as-built",))]      # again, as it was
     assert job["state"] == "failed"
     assert job["message"] == ("Alex's agent did not come back with the changes, so Logos set it up again as it was. The "
                               "changes are still waiting. Why: alex: the sandbox did not get ready")
@@ -157,7 +157,7 @@ def test_a_restart_that_fails_puts_the_agent_back_and_keeps_the_changes_waiting(
 
 
 def test_it_could_not_be_put_back_either_says_so(site, env):
-    site.rc = {("--permissions-waiting",): 1, (): 1}
+    site.rc = {(): 1, ("--permissions-as-built",): 1}
 
     async def steps(call, over):
         await call("PUT", "/api/v2/permissions", LOWER)
@@ -233,6 +233,31 @@ def test_what_waits_is_still_there_after_the_dashboard_restarts(site, env, monke
     assert grid["waiting"] == first and len(first[0]["changes"]) == 3 and grid["restart"] == {}
 
 
+def test_a_restart_from_elsewhere_takes_what_waits_and_the_people_are_told_once(site, env):
+    """A deploy, a change of the agent's settings, `logos-agent up`: `up` notes what it took, the dashboard tells."""
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        pt.note_built(env, "alex")                                  # what any `up` does once the sandbox is Ready
+        first = await pr.tell_took(site.app, site.runtime)
+        return first, await pr.tell_took(site.app, site.runtime), (await call("GET", "/api/v2/permissions"))[1]
+    first, second, grid = site.run(steps)
+    assert (first, second) == (1, 0) and grid["waiting"] == []
+    told = [n for n in notices(env, "alex") if "restarted" in n["title"]]
+    assert len(told) == 1 and told[0]["text"].startswith("Alex's agent restarted, so what was waiting is in force.")
+    assert "Email › Read (No access): its tools now match." in told[0]["text"]
+
+
+def test_a_restart_from_the_page_under_way_is_left_to_tell_by_itself(site, env):
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        pt.note_built(env, "alex")
+        pr.jobs_of(site.app)["alex"] = {"state": "restarting", "permissions": True}
+        left = await pr.tell_took(site.app, site.runtime)
+        return left, await pr.tell_took(site.app, site.runtime, {"alex": ADMIN})
+    assert site.run(steps) == (0, 1)
+    assert not notices(env, "robin")
+
+
 def test_the_notification_names_at_most_three_changes(env):
     grid = {"scale": p.LEVELS, "agents": [{"name": "alex", "display_name": "Alex's agent", "kind": "person"}], "areas": [],
             "household": "home", "households": [{"id": "home"}]}
@@ -243,3 +268,8 @@ def test_the_notification_names_at_most_three_changes(env):
     assert set(out) == {"alex"} and "And 2 more." in out["alex"]["text"] and out["alex"]["text"].endswith(pn.WHERE)
     assert pn.build_restart(grid, {"alex": ["robin"]}, [], ADMIN, waited) == {}     # only whoever pressed it: no one to tell
     assert pr.view_of(None) == {"state": "idle"}
+    # Not from the page (no one pressed it): everyone of the agent's people is told, and it says what kind followed.
+    waited["changes"] = [{"cell": "calendar.own_read", "name": "Calendar › Own", "to": "none", "from": "", "kind": "routine"}]
+    out = pn.build_restart(grid, {"alex": ["robin"]}, [], None, waited)
+    assert out["robin"]["text"].startswith("Alex's agent restarted, so what was waiting is in force. Calendar › Own "
+                                           "(No access): its routine now matches.")

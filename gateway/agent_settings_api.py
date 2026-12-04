@@ -574,7 +574,7 @@ async def is_busy(app: web.Application, runtime: Any, name: str) -> bool:
 
 async def run_up(runtime: Any, name: str, job: dict, extra: tuple = ()) -> int:
     """``scripts/logos-agent up <name> --no-model-load``, its output into ``job["lines"]``. ``extra``: further
-    arguments (the Permissions page's restart passes ``--permissions-waiting``)."""
+    arguments (the Permissions page passes ``--permissions-as-built`` to put an agent back)."""
     script = Path(runtime.repo) / "scripts" / "logos-agent"
     env = None if runtime.env is os.environ else {**os.environ, **dict(runtime.env)}
     proc = await asyncio.create_subprocess_exec(

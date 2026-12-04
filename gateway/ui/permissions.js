@@ -11,8 +11,8 @@
 // have such cells and closes the rest; a search result or a link to a cell (?cell=calendar.own_write) opens its area.
 // Whoever manages Logos, or someone who sees more than one household (a household admin of another), picks one at the top
 // (?household=…); a household admin is shown only the households they are in or manage.
-// The restart flow (4 Dec): a service refuses a lowered agent at once, but the tools the agent is shown and its
-// routines only change when it restarts. Such a cell carries a mark ("restart": its level is the one in force, the
+// The restart flow (4 Dec): a service refuses a lowered agent at once and its routines stop at once, but the tools
+// the agent is shown only change when it restarts (any restart: this page's Restart now, a deploy, its settings). Such a cell carries a mark ("restart": its level is the one in force, the
 // mark says its sandbox has not caught up), its form says "Applies at once" or "Needs <agent> to restart", and a banner
 // at the top, one for each agent, says "N changes are waiting for <agent> to restart" with Restart now and Discard
 // (the same banner as on an agent's own settings page, gateway/ui/agent-settings.js). Nothing restarts by itself.
@@ -53,7 +53,8 @@ const canEdit = (d, cell) => !!(d.editable && cell.edit && (cell.edit.options ||
 // A change of this cell waits for the agent to restart: in words, for the cell's label and its details.
 const waitWords = (d, cell, agent) => (!cell.waiting ? ''
   : cell.waiting.kind === 'level' ? `Waiting for ${agent.display_name} to restart: ${levelById(d, cell.waiting.to)} once it does.`
-    : `In force now. The tools ${agent.display_name} is shown and its routines follow once it restarts.`);
+    : cell.waiting.kind === 'routine' ? `In force now. Its routine could not be changed just now (${agent.display_name} was not running): it follows at its next restart.`
+      : `In force now. The tools ${agent.display_name} is shown follow at its next restart.`);
 const waitMark = (cell) => (cell.waiting ? h('span', { class: 'perm-wait-mark', 'data-waiting': cell.waiting.kind },
   icon(ICONS.clock), h('span', {}, cell.waiting.kind === 'level' ? 'waits for restart' : 'restart to finish')) : '');
 
@@ -392,7 +393,8 @@ const RUNNING = ['waiting', 'restarting'];
 function waitLine(d, c) {
   const to = levelById(d, c.to);
   return c.kind === 'level' ? `${c.name}: ${levelById(d, c.from)} now, ${to} once it restarts`
-    : `${c.name}: ${to} is in force; its tools and routines follow`;
+    : c.kind === 'routine' ? `${c.name}: ${to} is in force; its routine follows`
+      : `${c.name}: ${to} is in force; its tools follow`;
 }
 function restartBanner(ctx, name) {
   const { d } = ctx;
@@ -421,7 +423,7 @@ function restartBanner(ctx, name) {
     role: 'region', 'aria-label': `Restart ${shown}`, 'data-agent': name, 'data-state': running ? job.state : job.state === 'failed' ? 'failed' : busy ? 'busy' : w ? 'waiting' : 'done' },
   h('div', { class: 'apply-banner-main' }, status, ...buttons),
   w && !running ? h('ul', { class: 'perm-wait-list' }, ...w.changes.map((c) => h('li', { 'data-cell': c.cell }, waitLine(d, c)))) : '',
-  w && !running ? h('p', { class: 'apply-note' }, `A restart means about a minute without replies from ${shown}. Nothing restarts until you press it.`) : '',
+  w && !running ? h('p', { class: 'apply-note' }, `A restart means about a minute without replies from ${shown}. Nothing restarts because of this page until you press it; they also take effect at ${shown}'s next restart for any other reason (an update of Logos, a change of its settings).`) : '',
   bar);
 }
 
@@ -432,7 +434,7 @@ const scaleMore = (d) => [
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
   h('p', {}, 'Your household’s admin (or whoever manages Logos) can lower the cells marked “can change” here, in every area that has some: a service of Logos (the calendar, house or mail service, the web reader) or Logos itself then enforces it, each time the agent asks. Lowering an agent never takes anything from its person, who still has their own screens. Nothing here gives an agent more than its definition does. A cell that cannot be changed here says why in its details.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed, and each says why. A service refuses a lowered agent at once; where the agent itself must restart to catch up, the page says so at the top and nothing restarts until you press Restart now.'
+const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed, and each says why. A service refuses a lowered agent at once; its routines stop at once too. Where the tools it is shown must catch up, the page says so at the top: that happens at its next restart, and Restart now is there so you need not wait for one.'
   : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower the cells marked “can change”.');
 
 // The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.
@@ -564,7 +566,13 @@ export function permissionsPage(body) {
     const who = agent ? agent.display_name : 'the agent';
     if (waits.length && offerUndo) {
       text += waits.every((k) => k === 'level') ? ` Not in force yet: it waits for ${who} to restart.`
-        : ` In force now; its tools and routines follow when ${who} restarts.`;
+        : waits.every((k) => k === 'routine') ? ` In force now; its routine follows when ${who} next restarts.`
+          : ` In force now; its tools follow when ${who} next restarts.`;
+    }
+    // Its routine for this stopped (or came back) with the change, without a restart.
+    const routines = done.filter((e) => e.routine).map((e) => e.routine);
+    if (routines.length && offerUndo) {
+      text += routines.map((r) => ` Its routine for ${r.name} ${r.state === 'paused' ? 'stopped at once' : 'runs again'}.`).join('');
     }
     // The homelab menu lowered: the changes it had asked for are cancelled with it, and Undo does not bring them back.
     const gone = done.reduce((n, e) => n + (e.cancelled || 0), 0);

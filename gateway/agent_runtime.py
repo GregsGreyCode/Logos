@@ -1328,6 +1328,74 @@ class AgentRuntime:
         self.install_changes(name, agent, tz)
         return sorted(j for j in self.job_ids(name) if j in ROUTINE_JOBS)
 
+    def has_permission_job(self, agent: Mapping[str, Any], job: str) -> bool:
+        """Whether this agent's definition gives it this routine at all (one of permission_table.JOB_CELLS' jobs)."""
+        if job == "mail-calendar":
+            return bool(mail_calendar(agent))
+        if job == "plan-kinds":
+            return bool(plan_kinds(agent))
+        if job == "lists-mirror":
+            return agent.get("role") == "household" and bool(uses_lists(agent))
+        return False
+
+    def install_permission_job(self, name: str, agent: Mapping[str, Any], job: str) -> bool:
+        """Create one of the routines a permission can pause, when the agent's definition gives it. True when created."""
+        if not self.has_permission_job(agent, job):
+            return False
+        tz = agent.get("timezone", "UTC")
+        if job == "mail-calendar":
+            # C6 (issue #93): every quarter of an hour a script asks the mail service whether new emails wait to be
+            # looked at for dates; the model runs only when they do, proposes draft events, and tells the person.
+            self.sbx(name, f'{HERMES} cron create --name mail-calendar '
+                           f'--monitor-script mail_calendar_state.py --timezone {tz} '
+                           f'--deliver {delivery(agent)} --failure-deliver local "*/15 * * * *" "$(cat)"',
+                     input=logos_job(self.jobs_dir / "mail_calendar.md"))
+        elif job == "plan-kinds":
+            # Greg, 2 Dec: an event saved without saying what kind of plan it is gets one from its title and
+            # location. A script looks every quarter of an hour; the model runs only when a new one appears.
+            self.sbx(name, f'{HERMES} cron create --name plan-kinds '
+                           f'--monitor-script plan_kinds_state.py --timezone {tz} '
+                           f'--deliver local --failure-deliver local "*/15 * * * *" "$(cat)"',
+                     input=logos_job(self.jobs_dir / "plan_kinds.md"))
+        else:
+            # The shared lists live in Home Assistant; a copy goes in the household brain for Obsidian.
+            self.sbx(name, f'{HERMES} cron create --name lists-mirror --no-agent --script lists_mirror.py '
+                           f'--timezone {tz} --deliver local "*/15 * * * *"')
+        return True
+
+    def sync_permission_jobs(self, name: str) -> dict:
+        """The running agent's routines matched to the household's permissions table, at once and without setting the
+        agent up again (4 Dec): a managed job a lowered cell leaves with nothing to do (permission_table.shape, its
+        ``jobs``) is removed, and one whose cell was raised back is created again. ``{"paused": [...], "back": [...]}``:
+        what this call changed. Raises AgentRuntimeError when the agent is not running (the routine then waits for its
+        next restart, like a tool)."""
+        agent = self.load(name)
+        if self.is_stopped(name) or self.phase(name) != "Ready":
+            raise AgentRuntimeError(f"{name} is not running")
+        pt = _sibling("permission_table")
+        off = set(pt.shape(pt.sandbox_levels(self.env, name),
+                           "household" if agent.get("role") == "household" else "person")["jobs"])
+        have = self.job_ids(name)
+        out: dict = {"paused": [], "back": []}
+        gone = [j for j in sorted(off) if j in have]
+        back = [j for j in sorted(set(pt.JOB_NAMES) - off) if j not in have and self.has_permission_job(agent, j)]
+        if gone or back:
+            self.sbx(name, f"{HERMES_PY} save")          # what the monitor jobs last saw, kept for when one returns
+        for job in gone:
+            self.sbx(name, f"{HERMES} cron remove {have[job]}")
+            out["paused"].append(job)
+        for job in back:
+            if self.install_permission_job(name, agent, job):
+                out["back"].append(job)
+        if back:
+            self.sbx(name, f"{HERMES_PY} restore")
+            self.sbx(name, f"{HERMES_PY} origin")
+        left = self.job_ids(name) if gone or back else have
+        if any(j in left for j in gone) or any(j not in left for j in out["back"]):
+            raise AgentRuntimeError(f"{name}: its routines could not be changed")
+        pt.note_routines(self.env, name)
+        return out
+
     def ensure_jobs(self, name: str, agent: Mapping[str, Any], home: str, paused: Sequence[str] = ()) -> None:
         """Install the brain jobs: an hourly git commit (no model) and the nightly consolidation.
         ``paused``: the managed jobs the household's permissions table leaves out (gateway/permission_table.shape,
@@ -1385,20 +1453,9 @@ class AgentRuntime:
                            f'--script noticeboard_urgent.py --timezone {tz} --deliver {deliver} '
                            f'--failure-deliver local "{nbh.URGENT_SCHEDULE}"')
         self.install_briefing(name, agent, tz)
-        if mail_calendar(agent) and "mail-calendar" not in paused:
-            # C6 (issue #93): every quarter of an hour a script asks the mail service whether new emails wait to be
-            # looked at for dates; the model runs only when they do, proposes draft events, and tells the person.
-            self.sbx(name, f'{HERMES} cron create --name mail-calendar '
-                           f'--monitor-script mail_calendar_state.py --timezone {tz} '
-                           f'--deliver {delivery(agent)} --failure-deliver local "*/15 * * * *" "$(cat)"',
-                     input=logos_job(self.jobs_dir / "mail_calendar.md"))
-        if plan_kinds(agent) and "plan-kinds" not in paused:
-            # Greg, 2 Dec: an event saved without saying what kind of plan it is gets one from its title and
-            # location. A script looks every quarter of an hour; the model runs only when a new one appears.
-            self.sbx(name, f'{HERMES} cron create --name plan-kinds '
-                           f'--monitor-script plan_kinds_state.py --timezone {tz} '
-                           f'--deliver local --failure-deliver local "*/15 * * * *" "$(cat)"',
-                     input=logos_job(self.jobs_dir / "plan_kinds.md"))
+        for job in ("mail-calendar", "plan-kinds"):
+            if job not in paused:
+                self.install_permission_job(name, agent, job)
         if _sibling("model_gateway").uses_gateway(agent):
             # Story D2: a digest or brain tidy that failed while LM Studio was off runs again when it is back.
             self.sbx(name, f'{HERMES} cron create --name rerun-after-outage --no-agent '
@@ -1407,10 +1464,8 @@ class AgentRuntime:
                 # The group chat hears when LM Studio is offline (over two minutes) and when it is back.
                 self.sbx(name, f'{HERMES} cron create --name model-watch --no-agent --script model_watch.py '
                                f'--timezone {tz} --deliver {delivery(agent)} --failure-deliver local "* * * * *"')
-        if agent.get("role") == "household" and uses_lists(agent) and "lists-mirror" not in paused:
-            # The shared lists live in Home Assistant; a copy goes in the household brain for Obsidian.
-            self.sbx(name, f'{HERMES} cron create --name lists-mirror --no-agent --script lists_mirror.py '
-                           f'--timezone {tz} --deliver local "*/15 * * * *"')
+        if "lists-mirror" not in paused:
+            self.install_permission_job(name, agent, "lists-mirror")
         self.install_changes(name, agent, tz)
         self.sbx(name, f"{HERMES_PY} restore")
         # A job that speaks in the person's own chat gets that chat as its origin, so hermes writes what it sent into
@@ -1955,13 +2010,14 @@ class AgentRuntime:
                     break
                 self.runner.sleep(1)
 
-    def up(self, name: str, load_model: bool = True, take_waiting: bool = False) -> int:
+    def up(self, name: str, load_model: bool = True, as_built: bool = False) -> int:
         """Create or recreate the sandbox from its definition. 0 when it reaches Ready.
         ``load_model=False`` (``--no-model-load``) leaves LM Studio alone: the model guard loads the
         model at its window when the agent next asks for it.
-        ``take_waiting`` (``--permissions-waiting``, only from Restart now on the Permissions page): the sandbox is
-        built with the changes of Settings › Permissions that wait for a restart, and they are noted as built once
-        it is Ready. Without it the sandbox is built as it last was, so no other restart applies them."""
+        The sandbox is built with what Settings › Permissions has chosen for the agent, so any restart takes the
+        changes that waited for one, and they are noted as built once it is Ready (the dashboard then tells the
+        agent's people). ``as_built`` (``--permissions-as-built``, only after a restart from the Permissions page
+        failed): the tools as the sandbox last had them, so the agent comes back as it was."""
         if self.is_stopped(name):
             # F12: deploys, model switches, settings and secret changes never restart a stopped agent.
             raise AgentRuntimeError(f"{name} was stopped on purpose; start it first "
@@ -2005,8 +2061,10 @@ class AgentRuntime:
         alh = _sibling("alerts_host")
         agent["model"]["context_length"] = self.context_for(name, agent, ask=load_model)
         pt = _sibling("permission_table")
-        shape = pt.shape(pt.sandbox_levels(self.env, name, take_waiting),
-                         "household" if agent.get("role") == "household" else "person")
+        role = "household" if agent.get("role") == "household" else "person"
+        shape = pt.shape(pt.sandbox_levels(self.env, name, as_built), role)
+        # The routines never wait: they are as chosen whatever the tools are built with.
+        shape["jobs"] = pt.shape(pt.sandbox_levels(self.env, name), role)["jobs"]
         if any(shape.values()):
             print("permissions: built without " + "; ".join(
                 f"{k} {', '.join(v) if isinstance(v, list) else ', '.join(f'{s} ({len(t)})' for s, t in v.items())}"
@@ -2134,8 +2192,8 @@ class AgentRuntime:
         if ph == "Ready":
             self.ensure_jobs(name, agent, home, shape["jobs"])
             _sibling("agent_settings").note_applied(self.env, name)     # E6: "saved, not in use yet" ends
-            if take_waiting:
-                moved = pt.note_built(self.env, name)
+            moved = pt.note_built(self.env, name, role, as_built)
+            if moved:
                 print(f"permissions: {len(moved)} waiting change(s) are now in the sandbox")
         return 0 if ph == "Ready" else 1
 

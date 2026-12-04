@@ -138,8 +138,11 @@ def test_the_table_round_trips_what_each_sandbox_was_built_with(env):
     pt.save(env, "home", {"agents": {"alex": {"email.read": "none"}}, "log": []})
     assert "sandbox" not in pt.load(env, "home")                                 # nobody restarted from it: as before
     assert "sandbox" not in json.loads((pt.folder(env) / "home.json").read_text())
-    assert pt.sandbox_levels(env, "alex") == {} and pt.sandbox_levels(env, "alex", True) == {"email.read": "none"}
-    assert pt.note_built(env, "alex") == [{"cell": "email.read", "from": "", "to": "none"}]
+    # A restart builds with what was chosen; "as built" is what the sandbox last had.
+    assert pt.sandbox_levels(env, "alex") == {"email.read": "none"} and pt.sandbox_levels(env, "alex", True) == {}
+    assert pt.note_built(env, "alex", now=100) == [{"cell": "email.read", "from": "", "to": "none", "kind": "follows"}]
+    assert pt.load(env, "home")["took"] == [{"agent": "alex", "at": 100, "changes": [
+        {"cell": "email.read", "from": "", "to": "none", "kind": "follows"}]}]
     assert pt.load(env, "home")["sandbox"] == {"alex": {"email.read": "none"}}
     assert pt.sandbox_levels(env, "alex") == {"email.read": "none"}
     assert pt.waiting(pt.load(env, "home"), "alex") == [] and pt.note_built(env, "alex") == []
@@ -152,10 +155,50 @@ def test_the_table_round_trips_what_each_sandbox_was_built_with(env):
     data = pt.load(env, "home")
     pt.put(data, "alex", "email.read", "read", "read", "robin")
     pt.save(env, "home", data)
-    assert pt.sandbox_levels(env, "alex") == {"email.read": "none"}              # still built without its mail tools
-    assert pt.note_built(env, "alex") == [{"cell": "email.read", "from": "none", "to": ""}]
+    assert pt.sandbox_levels(env, "alex", True) == {"email.read": "none"}        # still built without its mail tools
+    assert pt.sandbox_levels(env, "alex") == {}
+    assert pt.note_built(env, "alex") == [{"cell": "email.read", "from": "none", "to": "", "kind": "follows"}]
     assert "sandbox" not in pt.load(env, "home")
+    # What the restarts took is handed over once, for the people to be told; an agent can be left for later.
+    assert [t["agent"] for t in pt.take_took(env, skip={"alex"})] == []
+    took = pt.take_took(env)
+    assert [(t["household"], t["agent"], t["changes"][0]["to"]) for t in took] == [("home", "alex", "none"), ("home", "alex", "")]
+    assert pt.take_took(env) == [] and "took" not in pt.load(env, "home")
     assert pt.sandbox_levels({"LOGOS_HOME": "/nonexistent/nowhere"}, "alex") == {}
+
+
+def test_routines_do_not_wait_once_matched_and_wait_like_a_tool_when_they_could_not_be():
+    """4 Dec: a routine stops at once (agent_runtime.sync_permission_jobs, then note_routines); only when that could
+    not be done does it wait for the next restart."""
+    data = {"agents": {"alex": {"calendar.own_read": "none", "calendar.from_email": "none"}}}
+    assert {w["cell"]: w["kind"] for w in pt.waiting(data, "alex")} == {
+        "calendar.own_read": "routine", "calendar.from_email": "follows"}       # its tools wait whatever its routine does
+    data["routines"] = {"alex": {"calendar.own_read": "none", "calendar.from_email": "none"}}
+    assert [w["cell"] for w in pt.waiting(data, "alex")] == ["calendar.from_email"]
+    # Raised back, and the job could not be created again: it waits, "from" is what its routines run with.
+    data["agents"] = {}
+    assert pt.waiting(data, "alex") == [{"cell": "calendar.from_email", "from": "none", "to": "", "kind": "routine"},
+                                        {"cell": "calendar.own_read", "from": "none", "to": "", "kind": "routine"}]
+    # The household agent's own-calendar cell has no routine: nothing waits.
+    assert pt.waiting({"agents": {"household": {"calendar.own_read": "none"}}}, "household", "household") == []
+
+
+def test_note_routines_keeps_only_what_differs_from_the_sandbox(env):
+    pt.save(env, "home", {"agents": {"alex": {"calendar.own_read": "none"}}, "log": []})
+    pt.note_routines(env, "alex")
+    assert pt.load(env, "home")["routines"] == {"alex": {"calendar.own_read": "none"}}
+    assert pt.waiting(pt.load(env, "home"), "alex") == []
+    assert pt.note_built(env, "alex") == [] and pt.take_took(env) == []          # a restart: nothing waited, nobody told
+    assert "routines" not in pt.load(env, "home") and pt.load(env, "home")["sandbox"] == {"alex": {"calendar.own_read": "none"}}
+    # Raised back and matched at once: the sandbox still says lowered, its routines say not.
+    pt.save(env, "home", {**pt.load(env, "home"), "agents": {}})
+    assert [w["kind"] for w in pt.waiting(pt.load(env, "home"), "alex")] == ["routine"]
+    pt.note_routines(env, "alex")
+    assert pt.load(env, "home")["routines"] == {"alex": {}} and pt.waiting(pt.load(env, "home"), "alex") == []
+    # Set up again as it was built (a failed restart from the page): its routines still as chosen.
+    pt.save(env, "home", {"agents": {"alex": {"calendar.own_read": "none", "web.search": "none"}}, "log": []})
+    assert pt.note_built(env, "alex", as_built=True) == []
+    assert [w["cell"] for w in pt.waiting(pt.load(env, "home"), "alex")] == ["web.search"]
 
 
 # ── the grid and the PUT ──────────────────────────────────────────────────────────────────────────────────────────
@@ -169,8 +212,12 @@ def test_the_grid_marks_what_waits_and_each_form_says_which_kind_it_is(env):
     assert mail["waiting"] == {"kind": "follows", "to": "none", "from": "read"}
     assert "waiting" not in g["timers.timers"]["alex"] and "waiting" not in g["email.read"]["household"]
     assert mail["edit"]["restart"] == "follows"
-    assert mail["edit"]["applies"].startswith("Applies at once") and "when it restarts" in mail["edit"]["applies"]
+    assert mail["edit"]["applies"].startswith("Applies at once") and "at its next restart" in mail["edit"]["applies"]
     assert "Alex's agent" in mail["edit"]["applies"] and "Restart now" in mail["edit"]["applies"]
+    assert "routine for dates from email stops at once" in mail["edit"]["applies"]
+    # A cell that only a routine hangs on: at once, all of it, and no talk of a restart.
+    own = g["calendar.own_read"]["alex"]["edit"]["applies"]
+    assert "routine for kinds of plan stops at once" in own and "restart now" not in own.lower()
     timers = g["timers.timers"]["alex"]["edit"]
     assert timers["restart"] == "" and timers["applies"].startswith("Applies at once") and "restart now" not in timers["applies"].lower()
     assert p.applies_words("email.read", "Alex's agent") != p.applies_words("timers.timers", "Alex's agent")
@@ -225,6 +272,44 @@ def test_put_applies_at_once_and_says_what_waits_for_the_restart(put, env):
     code, out = put({"changes": back, "undo": True})
     assert code == 200 and out["waiting"] == []
     assert put(None, "get")[1]["waiting"] == []
+
+
+def test_put_stops_a_routine_at_once_and_says_so(put, env, monkeypatch):
+    synced = []
+
+    def sync(name):
+        synced.append(name)
+        if name == "household":
+            raise RuntimeError("household is not running")
+        pt.note_routines(env, name)
+        return {"paused": ["plan-kinds"], "back": []} if len(synced) == 1 else {"paused": [], "back": ["plan-kinds"]}
+    runtime = d.agent_chat.runtime_of(None)
+    runtime.sync_permission_jobs = sync
+    told = []
+    from gateway import permission_notices as pn
+
+    async def tell(app, notices, env_=None):
+        told.append(notices)
+        return len(notices)
+    monkeypatch.setattr(pn, "tell", tell)
+    code, out = put({"agent": "alex", "cell": "calendar.own_read", "level": "none"})
+    assert code == 200 and synced == ["alex"]
+    done = {e["cell"]: e for e in out["done"]}
+    assert done["calendar.own_read"]["routine"] == {"job": "plan-kinds", "name": "kinds of plan", "state": "paused"}
+    assert out["waiting"] == [] and "waits" not in done["calendar.own_read"]       # nothing waits for a restart
+    assert "Its routine for kinds of plan stopped at once." in told[-1]["alex"]["text"]
+    # Raised back: it runs again, at once.
+    back = [{"agent": e["agent"], "cell": e["cell"], "level": e["from"]} for e in out["done"]]
+    code, out = put({"changes": back})
+    assert any((e.get("routine") or {}).get("state") == "back" for e in out["done"]) and out["waiting"] == []
+    assert "runs again." in told[-1]["alex"]["text"]
+    # A cell with no routine asks nothing of the agent; an agent that is not running keeps its routine waiting.
+    put({"agent": "alex", "cell": "timers.timers", "level": "none"})
+    assert synced == ["alex", "alex"]
+    code, out = put({"agent": "household", "cell": "lists.household", "level": "none"})
+    assert code == 200 and synced[-1] == "household" and "routine" not in out["done"][0]
+    (w,) = out["waiting"]
+    assert w["agent"] == "household" and w["changes"][0]["cell"] == "lists.household"
 
 
 def test_only_the_admin_is_shown_what_waits(put, env, monkeypatch):
