@@ -151,7 +151,9 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # Where the page's own messages appear on a computer (2 Dec): top right, top left, bottom right, bottom left
          "notice_corner": ("tr", "tl", "br", "bl"),
          # "Logos has been updated" while you are on it: a bar that asks, or a reload by itself once nothing is being typed
-         "update_reload": ("ask", "auto")}
+         "update_reload": ("ask", "auto"),
+         # Signing out of Logos (4 Dec): ask about chat on this device, keep it connected, or disconnect it every time
+         "signout_chat": ("ask", "keep", "drop")}
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

@@ -516,9 +516,17 @@ async function wipe(s) {
   }
 }
 
-// Signing out of the dashboard signs this browser's Matrix device out too and forgets its keys, so
-// the next person to use this browser cannot read or send as you. Done straight with the token (no
+// Signing out of the dashboard with "Also disconnect chat on this device" ticked (4 Dec: it used to happen at every
+// sign out, and a person signing back in on their own phone needed their chat password and recovery key again)
+// signs this browser's Matrix device out too and forgets its keys, so the next person to use this browser cannot
+// read or send as you. Done straight with the token (no
 // sync first) and before the dashboard session ends, since the pass-through needs that session.
+export function rest() {
+  // Signing out of the dashboard but keeping chat connected on this device: stop syncing, keep the session and keys.
+  if (client) { try { client.stopClient(); } catch (e) { /* stopped */ } }
+  client = null; startP = null;
+}
+
 export async function forget() {
   const s = saved();
   if (!s) return;

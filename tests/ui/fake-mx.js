@@ -129,4 +129,5 @@ export const devices = async () => [
   { id: 'D', name: 'Logos (Chrome on Android)', verified: true, lastSeen: Date.now() - 1.7 * DAY },
   { id: 'E', name: 'Element Classic Android', verified: true, lastSeen: Date.now() - 4 * DAY },
   { id: 'F', name: 'Logos agent', verified: false, lastSeen: Date.now() - 5 * DAY }];
-export const signOut = async (id, pw) => { (window.__mx.signedOut ||= []).push([id, pw]); }; export const disconnect = async () => {}; export const forget = async () => {};
+export const signOut = async (id, pw) => { (window.__mx.signedOut ||= []).push([id, pw]); }; export const disconnect = async () => {}; export const forget = async () => { window.__mx.forgot = true; try { sessionStorage.setItem('mx-forgot', '1'); } catch (e) {} };
+export const rest = () => { window.__mx.rested = true; try { sessionStorage.setItem('mx-rested', '1'); } catch (e) {} };

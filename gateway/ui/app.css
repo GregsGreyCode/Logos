@@ -3846,3 +3846,4 @@ button.run-row { cursor: pointer; }
 .set-hit:hover, .set-hit:focus-visible { background: var(--chip); }
 .set-hit-title { font: 500 var(--t-md) var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-hit-path { color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }

@@ -449,18 +449,22 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
 // Asking before something that cannot be undone, or for a password, in Logos's own sheet (22 Nov:
 // not the browser's grey boxes, whose password prompt showed what was typed). Resolves to true (or the
 // password typed) when confirmed, null when cancelled.
-export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = false, password = '', cls = '' }) {
+// ``check``: a tick box under the text (off unless ``checked``); the answer is then { checked } instead of true.
+export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = false, password = '', cls = '', check = '', checked = false }) {
   return new Promise((done) => {
     const pw = password ? h('input', { type: 'password', id: 'ask-pw', autocomplete: 'current-password' }) : null;
     const msg = h('p', { class: 'when', role: 'status' });
+    const box = check ? h('input', { type: 'checkbox', id: 'ask-check' }) : null;
+    if (box) box.checked = !!checked;
     let answer = null;
     const d = dialog({ label: title, form: true, cls, onClose: () => done(answer), onsubmit: (e) => {
       e.preventDefault();
       if (pw && !pw.value) { msg.textContent = 'Enter the password to go on.'; return; }
-      answer = pw ? pw.value : true;
+      answer = pw ? pw.value : box ? { checked: box.checked } : true;
       d.close();
     } },
     h('h2', {}, title), text ? h('p', {}, text) : null,
+    box ? h('label', { class: 'ask-check', for: 'ask-check' }, box, ' ', check) : null,
     pw ? h('label', { for: 'ask-pw', class: 'field-label' }, password) : null, pw ? revealable(pw) : null, msg,
     h('div', { class: 'row' }, h('button', { type: 'submit', class: `btn${danger ? ' danger' : ''}` }, yes),
       h('button', { type: 'button', class: 'btn quiet ask-no', onclick: () => d.close() }, no)));

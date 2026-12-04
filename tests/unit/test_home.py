@@ -802,3 +802,9 @@ def test_event_types_are_added_changed_and_deleted_only_by_the_person_who_made_t
     out = home.calendar_type_delete(rt, "bere", {"key": "trips-ab12", "events": "move", "to": "household"}, post=post)
     assert seen[-1] == ("tok-edit-bere", "empty_calendar", {"calendar": "trips-ab12", "to": "household"})
     assert out["types"] == [] and _TypesHost.calls == [("remove", "bere", "trips-ab12")]
+
+
+def test_signout_chat_pref_values():
+    from gateway import dashboard_api as d
+    assert all(d._pref_ok("signout_chat", v) for v in ("ask", "keep", "drop"))
+    assert not any(d._pref_ok("signout_chat", v) for v in ("", "always", True, None))

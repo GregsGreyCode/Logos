@@ -52,7 +52,8 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   await page.route('**/auth/logout', (r) => { out = true; r.fulfill({ json: { ok: true } }); });
   await page.goto(`${base}/#/home`); await page.waitForTimeout(1500);
   await btn.click(); await page.waitForTimeout(200);
-  await page.locator('#acct-sheet .logout-btn').click(); await page.waitForTimeout(800);
+  await page.locator('#acct-sheet .logout-btn').click(); await page.waitForTimeout(400);
+  await page.locator('.ask-layer button[type=submit], dialog[open] button[type=submit]').first().click(); await page.waitForTimeout(800);   // "Sign out of Logos?" (4 Dec)
   ok(out, `${w}: Sign out signs out`);
   ok(errs.length === 0, `${w}: no page errors ${errs.join(' | ')}`);
   await page.close();

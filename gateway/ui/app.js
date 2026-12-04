@@ -19,7 +19,7 @@ import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
-import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, householdAdminOf, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
+import { h, api, getJSON, ask, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, householdAdminOf, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -275,9 +275,21 @@ new MutationObserver(() => labelTables(root)).observe(root, { childList: true, s
 
 
 for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('click', async () => {
+  // Chat stays connected on this device unless asked (4 Dec): your own phone should not need the chat password and
+  // recovery key after every sign out. On a shared computer, tick the box (or Settings › Chat › Disconnect).
+  let dropChat = false;
+  const how = getPref('signout_chat', 'ask');       // Settings › Chat › When I sign out of Logos
+  if (how === 'drop') dropChat = true;
+  else if (how === 'ask' && mx.saved()) {
+    const a = await ask({ title: 'Sign out of Logos?', yes: 'Sign out',
+      text: 'Chat stays connected on this device, so signing back in will not need your chat password or recovery key. Settings › Chat can stop this question.',
+      check: 'Also disconnect chat on this device (do this on a shared computer)' });
+    if (!a) return;
+    dropChat = !!a.checked;
+  }
   clearCache();                                   // nothing of yours stays on a shared computer (23 Nov)
   try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); } catch (e) { /* fine */ }
-  await mx.forget().catch(() => {});
+  if (dropChat) await mx.forget().catch(() => {}); else mx.rest();
   await api('/auth/logout', { method: 'POST' }).catch(() => {});
   location.href = '/login';
 });

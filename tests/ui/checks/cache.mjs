@@ -26,7 +26,8 @@ ok(await page.locator('.feed-days .feed-item').count() > 0, 'Notifications: the 
 await page.screenshot({ path: process.argv[2] + '/cache-nb.png' });
 slow = false; await page.waitForTimeout(1800);
 ok(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('logos.cache.'))), 'copies are kept on the device');
-await page.evaluate(() => document.querySelector('.logout-btn').click()); await page.waitForTimeout(800);
+await page.evaluate(() => document.querySelector('.logout-btn').click()); await page.waitForTimeout(400);
+await page.locator('.ask-layer button[type=submit], dialog[open] button[type=submit]').first().click(); await page.waitForTimeout(800);   // "Sign out of Logos?" (4 Dec)
 const chk = await ctx.newPage(); await chk.goto(`http://127.0.0.1:${process.env.PORT || 8779}/static/logo.svg`);
 const left = await chk.evaluate(() => Object.keys(localStorage).filter((k) => (k.startsWith('logos.cache.') && k !== 'logos.cache.owner') || k === 'logos-home-last'));
 ok(left.length === 0, `Sign out clears them (${left})`);

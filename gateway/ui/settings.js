@@ -409,7 +409,17 @@ function matrix(state, redraw) {
         if (!await ask({ title: 'Disconnect this device?', text: 'It signs out of your chats here and forgets its keys. You can connect it again with your password and recovery key.', yes: 'Disconnect', danger: true })) return;
         await mx.disconnect(); show();
       } });
-    box.fill(group('This device', thisDevice), devGroup, group('', { cls: 'mx-end' }, disconnect));
+    // 4 Dec: signing out of Logos used to disconnect chat every time; now each person chooses.
+    const outNote = note();
+    const onSignOut = setRow({ title: 'When I sign out of Logos', short: 'Keep chat connected here, disconnect it, or ask each time.', cls: 'mx-on-signout',
+      more: optionWords({ 'ask me': 'Signing out asks; chat stays connected unless you tick the box.',
+        'keep chat connected': 'Signing back in needs no chat password or recovery key. Right for your own phone or computer.',
+        'disconnect chat': 'Chat is signed out here and its keys forgotten at every sign out. Right for a shared computer.' }),
+      control: choice({ name: 'signout_chat', label: 'When I sign out of Logos', value: getPref('signout_chat', 'ask'),
+        onPick: (v) => say(outNote, setPref('signout_chat', v)),
+        options: [{ value: 'ask', label: 'Ask me', short: 'Each time' }, { value: 'keep', label: 'Keep chat connected', short: 'My own device' },
+          { value: 'drop', label: 'Disconnect chat', short: 'A shared computer' }] }) });
+    box.fill(group('This device', thisDevice, onSignOut, outNote), devGroup, group('', { cls: 'mx-end' }, disconnect));
     const devs = (await mx.devices()).sort((a, b) => Number(b.here) - Number(a.here) || b.lastSeen - a.lastSeen);
     const plain = (n) => String(n || 'A device').replace(/^Logos \((.*)\)$/, 'Logos · $1');
     // Old: not used for three days, not verified (agents ignore it anyway), or an older copy of a device
