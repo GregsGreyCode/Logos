@@ -33,6 +33,8 @@ import asyncio
 import logging
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from gateway.auth import rbac
+
 logger = logging.getLogger(__name__)
 
 # The scale, weakest first. A cell is one of these.
@@ -1644,7 +1646,7 @@ def households_for(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any
 def view(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], household: Optional[str]) -> Dict[str, Any]:
     """Blocking: the page for this person (and household). Raises PermissionError for a household they may not see."""
     from gateway import agent_chat, permission_table as pt
-    admin = user["role"] == "admin"
+    admin = rbac.is_admin(user, "permissions_edit")
     agents = load_agents(runtime)
     hs = households_for(runtime.env, agents, user["username"], admin)
     ids = [h["id"] for h in hs["list"]]
@@ -1897,6 +1899,8 @@ async def handle(request: Any) -> Any:
     return web.json_response(out)
 
 
+@rbac.require_admin("permissions_edit", body={"error": "forbidden",
+                                              "message": "Only whoever manages Logos changes permissions."})
 async def handle_put(request: Any) -> Any:
     """PUT /api/v2/permissions: the household admin lowers (or raises back) a cell; only whoever manages Logos.
     ``undo: true`` (the toast's Undo) changes nothing in what is done, only the words the agent's people are told."""
@@ -1904,9 +1908,6 @@ async def handle_put(request: Any) -> Any:
     from gateway import agent_chat, people_api
     from gateway import dashboard_api as d
     user = d._user(request)
-    if user["role"] != "admin":
-        return web.json_response({"error": "forbidden", "message": "Only whoever manages Logos changes permissions."},
-                                 status=403)
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)

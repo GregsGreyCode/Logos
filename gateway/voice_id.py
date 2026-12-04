@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from gateway import stt_host
+from gateway.auth import rbac
 from gateway import voiceprint as vp
 
 logger = logging.getLogger(__name__)
@@ -572,7 +573,7 @@ async def handle_get(request: Any) -> Any:
     return web.json_response({"on": await asyncio.to_thread(_on), "enrolled": mine is not None,
                               "summary": await asyncio.to_thread(_summary, prints, user["username"]) if mine else None,
                               "prompt": PROMPT, "seconds": 25, "need": vp.MIN_ENROL_S,
-                              "admin": user.get("role") == "admin",
+                              "admin": rbac.is_admin(user, "voice_tuning"),
                               "rules": {"samples": vp.ON_SAMPLES, "days": vp.ON_DAYS, "window": vp.ON_WINDOW,
                                         "rate": vp.ON_RATE, "off": vp.OFF_RATE}})
 
@@ -817,7 +818,7 @@ async def handle_people(request: Any) -> Any:
     from aiohttp import web
     from gateway import dashboard_api as d
     user = d._user(request)
-    admin = user.get("role") == "admin"
+    admin = rbac.is_admin(user, "voice_tuning")
     prints = await asyncio.to_thread(load_prints)
     out = []
     for u in sorted(prints):

@@ -32,7 +32,8 @@ from gateway.auth.handlers import (
     handle_users_me_patch,
     handle_users_post,
 )
-from gateway.auth.middleware import auth_middleware, check_rate_limit, require_csrf, require_permission
+from gateway.auth import rbac
+from gateway.auth.middleware import auth_middleware, check_rate_limit, require_admin, require_csrf
 from gateway.auth.password import hash_password
 
 logger = logging.getLogger(__name__)
@@ -405,7 +406,7 @@ async def _handle_chat(request: web.Request) -> web.StreamResponse:
     # return 404 (not 403) so the endpoint doesn't leak agent existence
     # to users who shouldn't know about it.
     _auth_user = request.get("current_user") or {}
-    if _auth_user.get("role") not in ("admin", "operator"):
+    if not rbac.is_admin(_auth_user, "agents_all"):
         _is_shared = bool(_agent_config.get("shared"))
         _creator = _agent_config.get("creator_id") or ""
         _caller = _auth_user.get("id") or ""
@@ -508,6 +509,153 @@ async def _handle_chat(request: web.Request) -> web.StreamResponse:
             runs.pop(run_id, None)
     await resp.write_eof()
     return resp
+
+
+def add_routes(app: web.Application, hermes_home: Path) -> None:
+    """Every route of the dashboard's server. Kept apart from start_http_api so tests can list them
+    (tests/gateway/test_admin_routes.py checks each admin-only one refuses everyone else)."""
+    # ── Public routes ──────────────────────────────────────────────────────
+    app.router.add_get("/health",        _handle_health)
+    app.router.add_get("/healthz",       _handle_health)
+    app.router.add_get("/health/ready",  _handle_health_ready)
+    app.router.add_get("/favicon.ico",   _handle_favicon)      # public: browsers ask before signing in
+    app.router.add_get("/login",         _handle_login_page)
+
+    # ── Sign-in (no cookie required) ───────────────────────────────────────
+    app.router.add_post("/auth/login",   handle_login)
+    # Self-service sign-up, gated by platform_settings.allow_registration in the handler.
+    app.router.add_post("/auth/register", handle_register)
+    app.router.add_get("/auth/registration-status", handle_registration_status)
+    app.router.add_post("/auth/logout",  handle_logout)
+    app.router.add_post("/auth/refresh", handle_refresh)
+
+    # ── First-run setup ────────────────────────────────────────────────────
+    from gateway import setup_handlers as _sh
+    app.router.add_get("/setup",              _handle_setup_page)
+    app.router.add_get("/api/setup/status",   _handle_setup_status)
+    app.router.add_post("/api/setup/complete", _sh.handle_setup_complete)
+    app.router.add_post("/api/setup/wipe",
+        require_csrf(require_admin("setup_wipe")(_handle_setup_wipe)))
+
+    # ── The dashboard (gateway/html/app.html + gateway/ui/) ────────────────
+    app.router.add_get("/",              _handle_app)
+    from gateway import dashboard_api as _dashboard_api
+    _dashboard_api.register(app)
+    from gateway import network_api as _network_api     # E6: sites an agent's sandbox refused, for its person to allow
+    _network_api.register(app)
+    from gateway import people_api as _people_api          # F38: People › Add a person, invitations
+    _people_api.register(app)
+    from gateway import households_api as _households_api  # F50: Settings › Households (admin)
+    _households_api.register(app)
+    from gateway import vault_files as _vault_files        # F47 phase 3: an agent's Files (its vault), pin, delete, restore
+    _vault_files.register(app)
+    from gateway import push as _push                   # F37: phone notifications; its /_matrix/push route goes first
+    _push.register(app, hermes_home)
+    from gateway import activity as _activity           # what each agent did today (counts only)
+    app["activity"] = _activity.Activity(hermes_home)
+    from gateway import activity_history as _activity_history  # the Activity dashboard's 90 days (no content)
+    _activity_history.register(app, hermes_home)
+    from gateway import alert_text as _alert_text       # what an agent said, for its phone alert
+    _alert_text.register(app)
+    from gateway import models_catalogue as _models_catalogue  # the agents' copy of models.dev's catalogue (read only)
+    _models_catalogue.register(app)
+    from gateway import voice_converse as _voice_converse  # Voice V1: the house speaker, through Home Assistant
+    _voice_converse.register(app)
+    from gateway import voice_timing as _voice_timing    # how long each speaker turn took, end to end (numbers only)
+    _voice_timing.register(app, hermes_home / _voice_timing.FILE)
+    from gateway import speaker_voice as _speaker_voice  # Voice V1.2: each agent in its own voice on the speaker
+    _speaker_voice.register(app)
+    from gateway import speaker_say as _speaker_say      # Voice V3.1: agents speak up on the speaker
+    _speaker_say.register(app)
+    from gateway import fast_home_api as _fast_home      # quick commands: lights at once, with undo (1 Dec)
+    _fast_home.register(app)
+    from gateway import timers_api as _timers_api        # timers and alarms, without a model; they ring on the speaker
+    _timers_api.register(app)
+    from gateway import speaker_timers as _speaker_timers  # Logos's timers on the speakers' LED ring, ringing there (3 Dec)
+    _speaker_timers.register(app)
+    from gateway import voice_id as _voice_id           # Voice VO.2: who is speaking; Settings › Your voice
+    _voice_id.register(app)
+    from gateway import speaker_button as _speaker_button  # the speaker's button: hold to talk, double press (3 Dec)
+    _speaker_button.register(app)
+    from gateway import wake_host as _wake_host  # Voice VW.1: the speaker wakes to each agent's name
+    _wake_host.register(app)
+    from gateway import voice_learn as _voice_learn  # the speaker learns: opt-in clips, mistakes, wake tuning
+    _voice_learn.register(app)
+    from gateway import agent_settings_api as _agent_settings_api  # E6: an agent's personality, model, chat settings
+    _agent_settings_api.register(app)
+    from gateway import agent_rename as _agent_rename    # an agent asks for a new name; its person confirms
+    _agent_rename.register(app)
+    from gateway import homelab_gate as _homelab_gate    # F27: the homelab gate; changes approved by an admin
+    _homelab_gate.register(app)
+    from gateway import agent_prefs as _agent_prefs      # a person's own agent reads and sets their morning
+    _agent_prefs.register(app)
+    from gateway import skills_library as _skills_library  # Settings › Skills; the agents' shared skills library
+    _skills_library.register(app)
+    from gateway import permissions as _permissions      # Settings › Permissions: what each agent may do, read only
+    _permissions.register(app)
+    from gateway import household_words_api as _household_words  # Settings › Household words, for speech-to-text
+    _household_words.register(app)
+    from gateway import widgets as _widgets             # F42: homelab widgets on Home
+    _widgets.register(app)
+    from gateway import metrics as _metrics             # F42: Prometheus /metrics, off until switched on
+    _metrics.register(app)
+    from gateway import local_cost as _local_cost       # Models › Local vs cloud: the usage and energy ledger
+    _local_cost.register(app)
+    from gateway import matrix_proxy as _matrix_proxy   # M1: the browser's Matrix device reaches the server here
+    _matrix_proxy.register(app)
+    from gateway import updates as _updates
+    _updates.register(app)
+    from gateway import whats_new as _whats_new          # What's new after an update, per person (1 Dec)
+    _whats_new.register(app)
+    from gateway import mail_connect as _mail_connect   # F40: connect your own mailbox from Settings › Email
+    _mail_connect.register(app)
+    app.router.add_static("/ui", str(Path(__file__).parent / "ui"), show_index=False)
+
+    async def _handle_sw(request):
+        # F37: the service worker, at the site's root so it may handle the whole app.
+        return web.FileResponse(Path(__file__).parent / "ui" / "sw.js",
+                                headers={"Content-Type": "text/javascript", "Cache-Control": "no-cache"})
+    app.router.add_get("/sw.js", _handle_sw)
+    # Addresses of the old v1 dashboard (removed in S6.8): bookmarks lead to the dashboard.
+    for _tab_path in (
+        "/classic",
+        "/agents",
+        "/chats",
+        "/activity",
+        "/activity/events",
+        "/activity/approvals",
+        "/admin",
+        "/admin/users",
+        "/admin/audit",
+    ):
+        app.router.add_get(_tab_path, _handle_old_page)
+
+    # ── Accounts (the People screen) ───────────────────────────────────────
+    app.router.add_get("/auth/me",       handle_me)
+    app.router.add_get("/users/me",      handle_me)
+    app.router.add_patch("/users/me",    handle_users_me_patch)
+    app.router.add_post(
+        "/users",
+        require_admin("people")(require_csrf(handle_users_post)),
+    )
+
+    # ── Web chat with an agent ─────────────────────────────────────────────
+    app.router.add_post("/chat",               _handle_chat)
+    app.router.add_post("/chat/{task_id}/cancel", require_csrf(_handle_chat_cancel))
+    app.router.add_route("OPTIONS", "/chat",   _handle_options)
+
+    # Serve static assets (logo, icons, the web app manifest)
+    import pathlib as _pathlib
+    import sys as _sys
+    if getattr(_sys, "frozen", False):
+        # PyInstaller bundle: __file__ doesn't resolve relative to source tree
+        _static_dir = _pathlib.Path(_sys._MEIPASS) / "assets"
+    else:
+        _static_dir = _pathlib.Path(__file__).parent.parent / "assets"
+    if _static_dir.exists():
+        import mimetypes as _mimetypes
+        _mimetypes.add_type("application/manifest+json", ".webmanifest")   # Add to Home screen
+        app.router.add_static("/static", str(_static_dir), show_index=False)
 
 
 async def start_http_api(runner: Any, port: int = 8091) -> None:
@@ -722,148 +870,7 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
             logger.info("model metrics: sending to the collector every %s s", _metrics.INTERVAL_SECONDS)
         app.on_startup.append(_model_metrics)
 
-    # ── Public routes ──────────────────────────────────────────────────────
-    app.router.add_get("/health",        _handle_health)
-    app.router.add_get("/healthz",       _handle_health)
-    app.router.add_get("/health/ready",  _handle_health_ready)
-    app.router.add_get("/favicon.ico",   _handle_favicon)      # public: browsers ask before signing in
-    app.router.add_get("/login",         _handle_login_page)
-
-    # ── Sign-in (no cookie required) ───────────────────────────────────────
-    app.router.add_post("/auth/login",   handle_login)
-    # Self-service sign-up, gated by platform_settings.allow_registration in the handler.
-    app.router.add_post("/auth/register", handle_register)
-    app.router.add_get("/auth/registration-status", handle_registration_status)
-    app.router.add_post("/auth/logout",  handle_logout)
-    app.router.add_post("/auth/refresh", handle_refresh)
-
-    # ── First-run setup ────────────────────────────────────────────────────
-    from gateway import setup_handlers as _sh
-    app.router.add_get("/setup",              _handle_setup_page)
-    app.router.add_get("/api/setup/status",   _handle_setup_status)
-    app.router.add_post("/api/setup/complete", _sh.handle_setup_complete)
-    app.router.add_post("/api/setup/wipe",
-        require_csrf(require_permission("manage_platform")(_handle_setup_wipe)))
-
-    # ── The dashboard (gateway/html/app.html + gateway/ui/) ────────────────
-    app.router.add_get("/",              _handle_app)
-    from gateway import dashboard_api as _dashboard_api
-    _dashboard_api.register(app)
-    from gateway import network_api as _network_api     # E6: sites an agent's sandbox refused, for its person to allow
-    _network_api.register(app)
-    from gateway import people_api as _people_api          # F38: People › Add a person, invitations
-    _people_api.register(app)
-    from gateway import households_api as _households_api  # F50: Settings › Households (admin)
-    _households_api.register(app)
-    from gateway import vault_files as _vault_files        # F47 phase 3: an agent's Files (its vault), pin, delete, restore
-    _vault_files.register(app)
-    from gateway import push as _push                   # F37: phone notifications; its /_matrix/push route goes first
-    _push.register(app, _hermes_home)
-    from gateway import activity as _activity           # what each agent did today (counts only)
-    app["activity"] = _activity.Activity(_hermes_home)
-    from gateway import activity_history as _activity_history  # the Activity dashboard's 90 days (no content)
-    _activity_history.register(app, _hermes_home)
-    from gateway import alert_text as _alert_text       # what an agent said, for its phone alert
-    _alert_text.register(app)
-    from gateway import models_catalogue as _models_catalogue  # the agents' copy of models.dev's catalogue (read only)
-    _models_catalogue.register(app)
-    from gateway import voice_converse as _voice_converse  # Voice V1: the house speaker, through Home Assistant
-    _voice_converse.register(app)
-    from gateway import voice_timing as _voice_timing    # how long each speaker turn took, end to end (numbers only)
-    _voice_timing.register(app, _hermes_home / _voice_timing.FILE)
-    from gateway import speaker_voice as _speaker_voice  # Voice V1.2: each agent in its own voice on the speaker
-    _speaker_voice.register(app)
-    from gateway import speaker_say as _speaker_say      # Voice V3.1: agents speak up on the speaker
-    _speaker_say.register(app)
-    from gateway import fast_home_api as _fast_home      # quick commands: lights at once, with undo (1 Dec)
-    _fast_home.register(app)
-    from gateway import timers_api as _timers_api        # timers and alarms, without a model; they ring on the speaker
-    _timers_api.register(app)
-    from gateway import speaker_timers as _speaker_timers  # Logos's timers on the speakers' LED ring, ringing there (3 Dec)
-    _speaker_timers.register(app)
-    from gateway import voice_id as _voice_id           # Voice VO.2: who is speaking; Settings › Your voice
-    _voice_id.register(app)
-    from gateway import speaker_button as _speaker_button  # the speaker's button: hold to talk, double press (3 Dec)
-    _speaker_button.register(app)
-    from gateway import wake_host as _wake_host  # Voice VW.1: the speaker wakes to each agent's name
-    _wake_host.register(app)
-    from gateway import voice_learn as _voice_learn  # the speaker learns: opt-in clips, mistakes, wake tuning
-    _voice_learn.register(app)
-    from gateway import agent_settings_api as _agent_settings_api  # E6: an agent's personality, model, chat settings
-    _agent_settings_api.register(app)
-    from gateway import agent_rename as _agent_rename    # an agent asks for a new name; its person confirms
-    _agent_rename.register(app)
-    from gateway import homelab_gate as _homelab_gate    # F27: the homelab gate; changes approved by an admin
-    _homelab_gate.register(app)
-    from gateway import agent_prefs as _agent_prefs      # a person's own agent reads and sets their morning
-    _agent_prefs.register(app)
-    from gateway import skills_library as _skills_library  # Settings › Skills; the agents' shared skills library
-    _skills_library.register(app)
-    from gateway import permissions as _permissions      # Settings › Permissions: what each agent may do, read only
-    _permissions.register(app)
-    from gateway import household_words_api as _household_words  # Settings › Household words, for speech-to-text
-    _household_words.register(app)
-    from gateway import widgets as _widgets             # F42: homelab widgets on Home
-    _widgets.register(app)
-    from gateway import metrics as _metrics             # F42: Prometheus /metrics, off until switched on
-    _metrics.register(app)
-    from gateway import local_cost as _local_cost       # Models › Local vs cloud: the usage and energy ledger
-    _local_cost.register(app)
-    from gateway import matrix_proxy as _matrix_proxy   # M1: the browser's Matrix device reaches the server here
-    _matrix_proxy.register(app)
-    from gateway import updates as _updates
-    _updates.register(app)
-    from gateway import whats_new as _whats_new          # What's new after an update, per person (1 Dec)
-    _whats_new.register(app)
-    from gateway import mail_connect as _mail_connect   # F40: connect your own mailbox from Settings › Email
-    _mail_connect.register(app)
-    app.router.add_static("/ui", str(Path(__file__).parent / "ui"), show_index=False)
-
-    async def _handle_sw(request):
-        # F37: the service worker, at the site's root so it may handle the whole app.
-        return web.FileResponse(Path(__file__).parent / "ui" / "sw.js",
-                                headers={"Content-Type": "text/javascript", "Cache-Control": "no-cache"})
-    app.router.add_get("/sw.js", _handle_sw)
-    # Addresses of the old v1 dashboard (removed in S6.8): bookmarks lead to the dashboard.
-    for _tab_path in (
-        "/classic",
-        "/agents",
-        "/chats",
-        "/activity",
-        "/activity/events",
-        "/activity/approvals",
-        "/admin",
-        "/admin/users",
-        "/admin/audit",
-    ):
-        app.router.add_get(_tab_path, _handle_old_page)
-
-    # ── Accounts (the People screen) ───────────────────────────────────────
-    app.router.add_get("/auth/me",       handle_me)
-    app.router.add_get("/users/me",      handle_me)
-    app.router.add_patch("/users/me",    handle_users_me_patch)
-    app.router.add_post(
-        "/users",
-        require_permission("manage_users")(require_csrf(handle_users_post)),
-    )
-
-    # ── Web chat with an agent ─────────────────────────────────────────────
-    app.router.add_post("/chat",               _handle_chat)
-    app.router.add_post("/chat/{task_id}/cancel", require_csrf(_handle_chat_cancel))
-    app.router.add_route("OPTIONS", "/chat",   _handle_options)
-
-    # Serve static assets (logo, icons, the web app manifest)
-    import pathlib as _pathlib
-    import sys as _sys
-    if getattr(_sys, "frozen", False):
-        # PyInstaller bundle: __file__ doesn't resolve relative to source tree
-        _static_dir = _pathlib.Path(_sys._MEIPASS) / "assets"
-    else:
-        _static_dir = _pathlib.Path(__file__).parent.parent / "assets"
-    if _static_dir.exists():
-        import mimetypes as _mimetypes
-        _mimetypes.add_type("application/manifest+json", ".webmanifest")   # Add to Home screen
-        app.router.add_static("/static", str(_static_dir), show_index=False)
+    add_routes(app, _hermes_home)
 
     app_runner = web.AppRunner(app)
     await app_runner.setup()

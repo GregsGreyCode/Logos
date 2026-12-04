@@ -33,6 +33,7 @@ from aiohttp import web
 
 import gateway.auth.db as auth_db
 from gateway import agent_chat
+from gateway.auth import rbac
 from gateway import agent_settings as S
 from gateway.lib.redact import redact_sensitive_text
 
@@ -64,7 +65,7 @@ async def _agent(request: web.Request):
     if runtime is None:
         raise web.HTTPServiceUnavailable(text='{"error":"no_backend"}', content_type="application/json")
     shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
-    if name not in shown or not (agent_chat.may_use(shown[name], user["username"]) or user["role"] == "admin"):
+    if name not in shown or not (agent_chat.may_use(shown[name], user["username"]) or rbac.is_admin(user, "agents_all")):
         raise web.HTTPNotFound(text='{"error":"not_found"}', content_type="application/json")
     return name, shown[name], user, runtime
 
@@ -478,7 +479,7 @@ async def handle_settings(request: web.Request) -> web.Response:
     was_pending = await asyncio.to_thread(S.pending, runtime.env, name)
     try:
         done = await asyncio.to_thread(change, runtime, name, body, user["username"], models, people,
-                                       user.get("role") == "admin")
+                                       rbac.is_admin(user, "agents_all"))
     except S.Invalid as e:
         return _err(400, "invalid", str(e))
     if "confirm" in done:
@@ -608,7 +609,7 @@ async def handle_apply(request: web.Request) -> web.Response:
 def may_power(owners: Optional[List[str]], user: Mapping[str, str]) -> bool:
     """Who may stop or start an agent (Greg, 30 Nov): an admin, any agent; anyone else only their own
     (one whose owners name them, so never an agent shared with everyone, such as the household's)."""
-    return user.get("role") == "admin" or (
+    return rbac.is_admin(user, "agents_all") or (
         owners is not None and str(user.get("username") or "").strip().lower() in owners)
 
 

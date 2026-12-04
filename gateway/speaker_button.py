@@ -39,6 +39,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from gateway.auth import rbac
+
 logger = logging.getLogger(__name__)
 
 PATH = "/api/v2/speaker/button"
@@ -325,15 +327,14 @@ async def handle_get(request: Any) -> Any:
     from aiohttp import web
     hid, user = await _mine(request)
     out = await asyncio.to_thread(state, request.app, hid)
-    return web.json_response({**out, "can_change": user["role"] == "admin"})
+    return web.json_response({**out, "can_change": rbac.is_admin(user, "speaker_button")})
 
 
+@rbac.require_admin("speaker_button", body={"error": "admin_only",
+                                            "message": "Only the household's admin can change the button."})
 async def handle_put(request: Any) -> Any:
     from aiohttp import web
     hid, user = await _mine(request)
-    if user["role"] != "admin":
-        return web.json_response({"error": "admin_only", "message": "Only the household's admin can change the button."},
-                                 status=403)
     try:
         body = await request.json()
     except Exception:

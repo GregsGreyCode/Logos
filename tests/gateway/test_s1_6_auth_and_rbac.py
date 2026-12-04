@@ -100,6 +100,8 @@ def _referenced_permissions() -> set[str]:
         if py.name == "rbac.py":
             continue
         found.update(pat.findall(py.read_text(encoding="utf-8")))
+    # Admin capabilities checked as one of these (require_admin("people") is manage_users).
+    found.update(c.permission for c in rbac.ADMIN.values() if c.permission)
     return found
 
 

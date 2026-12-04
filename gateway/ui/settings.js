@@ -1,7 +1,7 @@
 // Settings (ST1): one screen for everything you set for yourself. Sections on the left (a row of
 // tabs on a phone): Appearance, Your account, Chat, Matrix device, and Updates for whoever
 // manages Logos. Each section is its own address (#/settings/devices…), so it can be linked to.
-import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin } from './util.js';
+import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
@@ -40,9 +40,9 @@ const SECTIONS = [
   { id: 'quick', name: 'Quick commands', icon: 'bulb', group: 'You' },     // lights at once, with undo (1 Dec)
   { id: 'tips', name: 'Tips', icon: 'bulb', group: 'You' },
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'This device' },
-  { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: true },
-  { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: true },   // F50: who is in which household
-  { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: true },
+  { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
+  { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: 'households' },   // F50: who is in which household
+  { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
   { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
@@ -1359,8 +1359,8 @@ function filterIndex(nav) {
 }
 
 function index(state, id, extra = {}) {
-  const isAdmin = state.me.role === 'admin';
-  const shown = (g) => SECTIONS.filter((s) => s.group === g && (!s.admin || isAdmin));
+  const admin = isAdmin();
+  const shown = (g) => SECTIONS.filter((s) => s.group === g && (!s.admin || can(s.admin)));
   const shownName = state.me.display_name || state.me.username;
   const group = (title, rows) => (rows.length ? h('section', { class: 'set-group', 'aria-label': title },
     h('h2', { class: 'set-group-title' }, title), ...rows) : '');
@@ -1380,19 +1380,19 @@ function index(state, id, extra = {}) {
     h('a', { href: '#/settings/account', class: 'set-profile', 'aria-current': id === 'account' ? 'page' : null },
       h('span', { class: 'set-avatar', 'aria-hidden': 'true' }, (shownName || '?').trim().charAt(0).toUpperCase()),
       h('span', { class: 'set-who' }, h('strong', {}, shownName),
-        h('span', { class: 'when' }, `${state.me.username} · ${isAdmin ? 'Manages Logos' : 'Member'}`)),
+        h('span', { class: 'when' }, `${state.me.username} · ${admin ? 'Manages Logos' : 'Member'}`)),
       h('span', { class: 'set-chevron' }, icon(ICONS.chevron))),
     group('You', shown('You').map(sectionRow)),
     extra.agents || '',
     group('This device', shown('This device').map(sectionRow)),
     group('Logos', [...shown('Logos').map(sectionRow),
-      ...(isAdmin ? ELSEWHERE.map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' })) : [])]),
+      ...(admin ? ELSEWHERE.map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' })) : [])]),
     h('p', { class: 'none set-nomatch', hidden: true }, 'No setting matches.'),
     h('section', { class: 'set-group set-end' },
       h('button', { type: 'button', class: 'set-row set-danger', onclick: () => { const b = document.querySelector('.logout-btn'); if (b) b.click(); } },
         h('span', { class: 'set-icon' }, icon(ICONS.logout)), h('span', { class: 'set-name' }, 'Sign out'))),
     versionLine(state));
-  nav.searchWith = { sections: SECTIONS.filter((s) => !s.admin || isAdmin), admin: isAdmin, wide: matchMedia(WIDE).matches };
+  nav.searchWith = { sections: SECTIONS.filter((s) => !s.admin || can(s.admin)), admin, wide: matchMedia(WIDE).matches };
   filterIndex(nav);
   return nav;
 }
@@ -1414,9 +1414,8 @@ function versionLine(state) {
 
 // Everything the list and its "Needs attention" card ask for, asked once.
 function gather(state) {
-  const isAdmin = state.me.role === 'admin';
   const status = {};
-  for (const s of SECTIONS) if (!s.admin || isAdmin) status[s.id] = Promise.resolve(statusOf(s.id, state)).catch(() => ({ value: '' }));
+  for (const s of SECTIONS) if (!s.admin || can(s.admin)) status[s.id] = Promise.resolve(statusOf(s.id, state)).catch(() => ({ value: '' }));
   const agentsP = getJSON('/api/v2/agents').catch(() => null);
   const sitesP = sitesSummary();
   const fromRow = (id, href) => status[id] && status[id].then((s) => (s && s.problem ? { key: id, text: s.problem, href } : null));
@@ -1427,7 +1426,7 @@ function gather(state) {
     agentsP.then((d) => {
       const all = (d && d.agents) || [];
       const out = [];
-      if (all.some((a) => a.model_up === false)) out.push({ key: 'model', text: 'The AI computer is off: the agents reply when it is back', href: isAdmin ? '#/models' : '#/chat' });
+      if (all.some((a) => a.model_up === false)) out.push({ key: 'model', text: 'The AI computer is off: the agents reply when it is back', href: can('models') ? '#/models' : '#/chat' });
       for (const a of all.filter((x) => x.running === false)) out.push({ key: `agent-${a.name}`, text: `${a.display_name} is not running`, href: `#/agents/${encodeURIComponent(a.name)}/settings` });
       return out;
     }),
@@ -1436,8 +1435,7 @@ function gather(state) {
 }
 
 export async function settingsView(root, [section, sub], state) {
-  const isAdmin = state.me.role === 'admin';
-  const known = SECTIONS.filter((s) => !s.admin || isAdmin);
+  const known = SECTIONS.filter((s) => !s.admin || can(s.admin));
   const wide = matchMedia(WIDE).matches;
   // A phone opens on the list; a wider screen opens on Look beside it. Old links still land
   // (#/settings/chat went under Look on 22 Nov).
@@ -1486,7 +1484,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'matrix') body.replaceChildren(blocks(...matrix(state)));
   else if (id === 'notifications') body.replaceChildren(blocks(...notifications(state, sub || '')));
   else if (id === 'tips') body.replaceChildren(blocks(...tips()));
-  else if (id === 'home') body.replaceChildren(blocks(...homePage(isAdmin)));
+  else if (id === 'home') body.replaceChildren(blocks(...homePage(isAdmin())));
   else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
   else if (id === 'email') done = email(body);
   else if (id === 'speaker') done = speaker(body);

@@ -19,7 +19,7 @@ import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
-import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
+import { h, api, getJSON, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -379,17 +379,17 @@ notices.setCorner();                   // your corner for the page's messages, n
 // What's new after an update (1 Dec): the first visit of the day after one, once (whats-new.js).
 import('./whats-new.js').then((w) => w.start()).catch(() => {});
 const shown = state.me.display_name || state.me.username;
-if (state.me.role === 'admin') for (const el of document.querySelectorAll('.admin-only')) el.hidden = false;
+if (isAdmin()) for (const el of document.querySelectorAll('.admin-only')) el.hidden = false;
 // F51: your own bottom bar, now that your choice (and whether you manage Logos) is known; again when Settings changes it.
-drawTabs(state.me.role === 'admin');
-rememberTabs(state.me.role === 'admin');
-window.addEventListener('logos:phone-tabs', () => { drawTabs(state.me.role === 'admin'); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
+drawTabs(isAdmin());
+rememberTabs(isAdmin());
+window.addEventListener('logos:phone-tabs', () => { drawTabs(isAdmin()); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
 // The side menu (3 Dec): your order, the rest under More; again when Settings changes it.
 drawSide();
 rememberSide();
 window.addEventListener('logos:side-nav', () => drawSide());
 for (const el of document.querySelectorAll('.sheet-who .who')) el.textContent = shown;
-for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = state.me.role === 'admin' ? 'Manages Logos' : 'Member';
+for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = isAdmin() ? 'Manages Logos' : 'Member';
 for (const el of document.querySelectorAll('.avatar')) el.textContent = (shown || '?').trim().charAt(0).toUpperCase();
 for (const b of [acctBtn, acctDesk]) { b.setAttribute('aria-label', `Your account (${shown})`); b.title = `Your account (${shown})`; }
 // Keep the "waiting on you" count in the menu current on every screen.

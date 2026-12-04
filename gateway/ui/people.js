@@ -1,7 +1,7 @@
 // People screen: who can sign in, who can use which agent, and your own account. An admin also adds
 // people by invitation (F38), opens each person's page (what was set up, who can see what), removes
 // and restores them, and sees the list of admin actions. The server checks every one of these again.
-import { h, api, getJSON, loading, icon, ICONS, subpage } from './util.js';
+import { h, api, getJSON, loading, icon, ICONS, subpage, can } from './util.js';
 import { sitesSummary } from './settings.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -202,7 +202,7 @@ async function personView(root, username, state) {
   const body = h('div', { class: 'stack' }, loading('card', 2));
   const title = h('h1', {}, '');
   const sub = h('p', { class: 'when lead' }, '');
-  const isAdmin = state.me && state.me.role === 'admin';
+  const isAdmin = can('people');
   const card = (label, ...children) => h('section', { class: 'card', 'aria-label': label }, h('h2', {}, label), ...children);
   const act = async (path, opts, note, after) => {
     note.textContent = 'Working…';

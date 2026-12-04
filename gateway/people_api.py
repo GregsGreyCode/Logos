@@ -20,7 +20,8 @@ from aiohttp import web
 import gateway.auth.db as auth_db
 from gateway import agent_chat
 from gateway import people as pp
-from gateway.auth.middleware import check_rate_limit, require_csrf, require_permission
+from gateway.auth import rbac
+from gateway.auth.middleware import check_rate_limit, require_admin, require_csrf
 from gateway.auth.password import hash_password
 from gateway.auth.tokens import REFRESH_TOKEN_TTL, issue_access_token, issue_refresh_token, set_auth_cookies
 
@@ -131,7 +132,7 @@ async def handle_people(request: web.Request) -> web.Response:
     """GET /api/v2/people — who can sign in, and which agents each person can use. An admin also sees
     the people invited and removed, and what this Logos can set up for a new person."""
     me = _me(request)
-    is_admin = me["role"] == "admin"
+    is_admin = rbac.is_admin(me, "people")
     runtime = _runtime(request)
     shown: Dict[str, Any] = {}
     names: Dict[str, str] = {}
@@ -162,7 +163,7 @@ async def handle_people(request: web.Request) -> web.Response:
             continue
         row = {
             "username": u["username"], "display_name": name,
-            "is_admin": u.get("role") == "admin", "is_you": u["id"] == me["id"],
+            "is_admin": rbac.is_admin(u), "is_you": u["id"] == me["id"],
             "signed_in_before": bool(u.get("last_login")),
             "agents": {n: agent_chat.may_use(owners, u["username"]) for n, owners in shown.items()},
         }
@@ -347,7 +348,7 @@ async def handle_person(request: web.Request) -> web.Response:
     up, and who can see what."""
     me = _me(request)
     username = request.match_info["username"]
-    if me["role"] != "admin" and me["username"] != username:
+    if not rbac.is_admin(me, "people") and me["username"] != username:
         raise web.HTTPNotFound(text='{"error":"not_found"}', content_type=JSON_ONLY)
     user = _target(username)
     runtime = _runtime(request)
@@ -364,12 +365,12 @@ async def handle_person(request: web.Request) -> web.Response:
     busy = _busy(request.app, username)
     out: Dict[str, Any] = {
         "username": username, "display_name": user.get("display_name") or username,
-        "is_admin": user.get("role") == "admin", "is_you": user["id"] == me["id"],
+        "is_admin": rbac.is_admin(user), "is_you": user["id"] == me["id"],
         "created_at": user.get("created_at"), "last_login": user.get("last_login"),
         "state": _state(user, invite, grave, steps, busy), "busy": busy,
         "visibility": pp.visibility(username, agents, names) if not grave else None,
     }
-    if me["role"] == "admin":
+    if rbac.is_admin(me, "people"):
         mgr = _people(request)
         out["steps"] = steps
         out["email"] = "" if user["email"].endswith(".logos.invalid") else user["email"]
@@ -383,7 +384,7 @@ async def handle_person(request: web.Request) -> web.Response:
             why = None
             if user["id"] == me["id"]:
                 why = "You cannot remove yourself."
-            elif user.get("role") == "admin":
+            elif rbac.is_admin(user):
                 why = "Make them an ordinary member first: admins are not removed from here."
             elif user.get("status") == "pending":
                 why = "Cancel the invitation instead."
@@ -423,7 +424,7 @@ async def handle_remove(request: web.Request) -> web.Response:
         return _refuse("Agents are not available on this Logos.", 409)
     if user["id"] == me["id"]:
         return _refuse("You cannot remove yourself.", 409)
-    if user.get("role") == "admin":
+    if rbac.is_admin(user):
         return _refuse("Make them an ordinary member first: admins are not removed from here.", 409)
     if user.get("status") == "pending":
         return _refuse("Cancel the invitation instead.", 409)
@@ -508,8 +509,8 @@ async def _startup(app: web.Application) -> None:
 
 
 def register(app: web.Application) -> None:
-    admin = lambda h: require_permission("manage_users")(require_csrf(h))        # noqa: E731
-    admin_get = require_permission("manage_users")
+    admin = lambda h: require_admin("people")(require_csrf(h))        # noqa: E731
+    admin_get = require_admin("people")
     app.router.add_get("/api/v2/people", handle_people)
     app.router.add_post("/api/v2/people", admin(handle_invite))
     app.router.add_get("/api/v2/people/audit", admin_get(handle_audit))

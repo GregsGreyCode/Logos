@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from gateway import cloud_prices
+from gateway.auth import rbac
 
 logger = logging.getLogger(__name__)
 
@@ -442,24 +443,17 @@ def step(ledger: Ledger, runtime: Any) -> None:
     ledger.maybe_save()
 
 
-def _admin(request: Any) -> bool:
-    from gateway.dashboard_api import _user
-    return _user(request)["role"] == "admin"
-
-
+@rbac.require_admin("models", body=None)
 async def handle_get(request: Any) -> Any:
     """GET /api/v2/models/local-cost — the card (whole-household figures: whoever manages Logos)."""
     from aiohttp import web
-    if not _admin(request):
-        raise web.HTTPForbidden()
     return web.json_response(await asyncio.to_thread(request.app["local_cost"].summary))
 
 
+@rbac.require_admin("models", body=None)
 async def handle_set(request: Any) -> Any:
     """PUT /api/v2/models/local-cost {price_per_kwh, currency, usd_rate, baseline_watts}."""
     from aiohttp import web
-    if not _admin(request):
-        raise web.HTTPForbidden()
     try:
         body = await request.json()
         if not isinstance(body, dict):

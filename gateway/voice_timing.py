@@ -33,6 +33,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from gateway.auth import rbac
+
 logger = logging.getLogger(__name__)
 
 FILE = "voice-timings.jsonl"
@@ -189,12 +191,10 @@ def log_line(rec: Mapping[str, Any]) -> str:
     return ", ".join(parts)
 
 
+@rbac.require_admin("voice_timings", body=None)
 async def handle_timings(request: Any) -> Any:
     """GET /api/v2/voice/timings?days=7 — the summary, for whoever manages Logos (numbers only)."""
     from aiohttp import web
-    from gateway.dashboard_api import _user
-    if _user(request)["role"] != "admin":
-        raise web.HTTPForbidden()
     try:
         days = max(1.0, min(7.0, float(request.query.get("days") or 7)))
     except ValueError:

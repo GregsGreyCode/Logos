@@ -309,9 +309,9 @@ async def handle_agent(request: web.Request) -> web.Response:
 
 
 def register(app: web.Application) -> None:
-    from gateway.auth.middleware import require_csrf, require_permission
-    admin = lambda h: require_permission("manage_users")(require_csrf(h))        # noqa: E731
-    app.router.add_get(PATH, require_permission("manage_users")(handle_list))
+    from gateway.auth.middleware import require_admin, require_csrf
+    admin = lambda h: require_admin("households")(require_csrf(h))        # noqa: E731
+    app.router.add_get(PATH, require_admin("households")(handle_list))
     app.router.add_post(PATH, admin(handle_create))
     app.router.add_put(PATH + "/people/{username}", admin(handle_move))
     app.router.add_post(PATH + "/{hid}/agent", admin(handle_agent))

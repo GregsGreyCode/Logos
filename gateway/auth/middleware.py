@@ -11,7 +11,7 @@ from typing import Optional
 from aiohttp import web
 
 from gateway.auth.tokens import decode_access_token, TOKEN_EXPIRED
-from gateway.auth.rbac import has_permission
+from gateway.auth.rbac import has_permission, require_admin  # noqa: F401  (require_admin: one import for routes)
 
 logger = logging.getLogger(__name__)
 

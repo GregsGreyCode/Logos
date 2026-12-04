@@ -84,7 +84,8 @@ def test_the_exposition_has_numbers_only():
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     role = {"role": "admin"}
-    monkeypatch.setattr(metrics, "_admin", lambda request: role["role"] == "admin")
+    from gateway import dashboard_api
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: {"id": "1", "username": "x", "role": role["role"]})
     monkeypatch.setattr("gateway.auth.middleware.require_csrf", lambda f: f)
 
     async def rows(app, names=None):

@@ -63,6 +63,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from gateway.auth import rbac
+
 logger = logging.getLogger(__name__)
 
 PATH = "/api/v2/homelab/gate"
@@ -475,7 +477,7 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
         if req is None:
             save(env, data)
             return 404, {"error": "not_found", "message": "That has already been answered, or it ran out of time."}, None
-        if user.get("role") != "admin" or me not in (req.get("approvers") or []):
+        if not rbac.is_admin(user, "homelab_approve") or me not in (req.get("approvers") or []):
             line = _log(data, now, req["agent"], "refused_not_approver", req, by=me, rid=rid)
             save(env, data)
             return 403, {"error": "forbidden", "message": "Only the Household Admin can answer this."}, line
@@ -524,7 +526,7 @@ def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible:
     """For GET /api/v2/notifications: the questions (approvers only) and the week's answers and
     refusals (admins only). Never a reply's text."""
     me = str(user.get("username") or "").lower()
-    if user.get("role") != "admin":
+    if not rbac.is_admin(user, "homelab_approve"):
         return []
     items: List[Dict[str, Any]] = []
     for r in pending(env, now):

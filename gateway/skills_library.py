@@ -42,6 +42,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from gateway.auth import rbac
+
 logger = logging.getLogger(__name__)
 
 AGENT_PATH = "/api/v2/skills-library"           # the agents' one path (POST {agent, token, action, ...})
@@ -582,7 +584,7 @@ async def _agents(request: Any, user: Mapping[str, str]) -> Dict[str, dict]:
     if runtime is None:
         return {}
     shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, d.auth_db)
-    admin = user["role"] == "admin"
+    admin = rbac.is_admin(user, "agents_all")
     out = {}
     for n, owners in sorted(shown.items()):
         yours = agent_chat.may_use(owners, user["username"])
@@ -647,7 +649,7 @@ async def handle_list(request: Any) -> Any:
     await asyncio.gather(*(one(n) for n in agents))
     names = {n: a["display_name"] for n, a in agents.items()}
     people = {u: _person_name(u) for u in {e["shared_by"] for e in entries}}
-    admin = user["role"] == "admin"
+    admin = rbac.is_admin(user, "skills_unshare_any")
     lib_rows = [{**e, "from_agent_name": names.get(e["from_agent"]) or e["from_agent"],
                  "shared_by_name": people.get(e["shared_by"]) or e["shared_by"],
                  "may_unshare": admin or e["shared_by"] == user["username"]
@@ -762,7 +764,7 @@ async def handle_unshare(request: Any) -> Any:
         return _no(404, "not_found")
     user = d._user(request)
     agents = await _agents(request, user)
-    if not (user["role"] == "admin" or got["shared_by"] == user["username"]
+    if not (rbac.is_admin(user, "skills_unshare_any") or got["shared_by"] == user["username"]
             or agents.get(got["from_agent"], {}).get("yours")):
         return _no(403, "forbidden", "Only who shared it, or whoever manages Logos, can take it out.")
     await asyncio.to_thread(lib.unshare, sid)

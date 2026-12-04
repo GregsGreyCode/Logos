@@ -33,6 +33,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tupl
 import aiohttp
 from aiohttp import web
 
+from gateway.auth import rbac
+
 CONFIG_FILE = "widgets.json"
 TIMEOUT = aiohttp.ClientTimeout(total=8)
 SLOW_MS = 1500
@@ -893,7 +895,7 @@ def _who(request: web.Request) -> Dict[str, str]:
 def _kind_for(request: web.Request, admin_only: bool = False) -> Kind:
     kind = KINDS.get(request.match_info["kind"])
     user = _who(request)
-    is_admin = user["role"] == "admin"
+    is_admin = rbac.is_admin(user, "widgets_admin")
     if kind is None or (kind.who == "admin" and not is_admin):
         raise web.HTTPNotFound()
     if admin_only and not is_admin:
@@ -913,7 +915,7 @@ async def _household_has_widgets(request: web.Request) -> bool:
 
 async def handle_list(request: web.Request) -> web.Response:
     """GET /api/v2/widgets — the widget kinds you may put on Home, and whether each is set up."""
-    is_admin = _who(request)["role"] == "admin"
+    is_admin = rbac.is_admin(_who(request), "widgets_admin")
     saved = load_all(request.app["widgets"].path)
     allowed = await _household_has_widgets(request)
     out = []
@@ -950,6 +952,7 @@ async def _fields(request: web.Request) -> Mapping[str, Any]:
         raise web.HTTPBadRequest()
 
 
+@rbac.require_admin("widgets_admin", body=None, who=lambda r: _who(r))
 async def handle_test(request: web.Request) -> web.Response:
     """POST /api/v2/widgets/{kind}/test {fields} — try these settings without saving them."""
     kind = _kind_for(request, admin_only=True)
@@ -962,6 +965,7 @@ async def handle_test(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "summary": data.get("summary", "")})
 
 
+@rbac.require_admin("widgets_admin", body=None, who=lambda r: _who(r))
 async def handle_put(request: web.Request) -> web.Response:
     """PUT /api/v2/widgets/{kind} {fields} — tried first, then saved (whoever manages Logos)."""
     kind = _kind_for(request, admin_only=True)
@@ -978,6 +982,7 @@ async def handle_put(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "summary": data.get("summary", "")})
 
 
+@rbac.require_admin("widgets_admin", body=None, who=lambda r: _who(r))
 async def handle_delete(request: web.Request) -> web.Response:
     """DELETE /api/v2/widgets/{kind} — forget its setup (and its key)."""
     kind = _kind_for(request, admin_only=True)
@@ -989,11 +994,10 @@ async def handle_delete(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+@rbac.require_admin("widgets_admin", status=404, body=None, who=lambda r: _who(r))
 async def handle_snapshot(request: web.Request) -> web.Response:
     """GET /api/v2/widgets/cameras/snapshot/{camera} — a small recent picture, through Logos (admin)."""
     kind = KINDS["cameras"]
-    if _who(request)["role"] != "admin":
-        raise web.HTTPNotFound()
     w = request.app["widgets"]
     conf = w.conf(kind.id)
     camera = request.match_info["camera"]

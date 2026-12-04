@@ -551,12 +551,19 @@ export function revealable(input) {
   return h('div', { class: 'reveal' }, input, btn);
 }
 
-// Who is looking (app.js sets it once /api/v2/me answers): whether they manage Logos, and who does.
-let viewer = { admin: false, admins: [] };
+// Who is looking (app.js sets it once /api/v2/me answers): what they may do as an admin, and who manages Logos.
+// /api/v2/me lists the person's admin capabilities (gateway/auth/rbac.py ADMIN; docs/roles.md): every one for whoever
+// manages Logos, none for anyone else. The role is only a fallback for a server that does not list them yet.
+let viewer = { admin: false, admins: [], can: new Set() };
 export function setViewer(me) {
-  viewer = { admin: (me || {}).role === 'admin', admins: (me || {}).admins || [] };
+  me = me || {};
+  const caps = Array.isArray(me.admin_capabilities) ? me.admin_capabilities : null;
+  const admin = caps ? caps.length > 0 : me.role === 'admin';
+  viewer = { admin, admins: me.admins || [], can: new Set(caps || []), all: !caps && admin };
 }
 export const isAdmin = () => viewer.admin;
+// One admin capability, by its name in gateway/auth/rbac.py ("updates", "people", ...).
+export const can = (capability) => viewer.all || viewer.can.has(capability);
 // The name to ask, for someone who cannot change it themselves: the first person who manages Logos.
 export const adminName = () => viewer.admins[0] || 'whoever manages Logos';
 

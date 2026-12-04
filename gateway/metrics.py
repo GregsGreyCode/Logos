@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from aiohttp import web
 
+from gateway.auth import rbac
+
 CONFIG_FILE = "metrics.json"
 PATH = "/metrics"
 
@@ -274,23 +276,16 @@ async def handle_metrics(request: web.Request) -> web.Response:
 
 # ── switching it on, in Settings (whoever manages Logos) ─────────────────────────────────────
 
-def _admin(request: web.Request) -> bool:
-    from gateway.dashboard_api import _user
-    return _user(request)["role"] == "admin"
-
-
+@rbac.require_admin("metrics", body=None)
 async def handle_status(request: web.Request) -> web.Response:
     """GET /api/v2/metrics — {enabled, since}; never the token."""
-    if not _admin(request):
-        raise web.HTTPForbidden()
     c = load(request.app["metrics_path"])
     return web.json_response({"enabled": bool(c.get("enabled") and c.get("hash")), "since": c.get("since")})
 
 
+@rbac.require_admin("metrics", body=None)
 async def handle_set(request: web.Request) -> web.Response:
     """PUT /api/v2/metrics {enabled, rotate?} — on (a token, shown once), off, or a new token."""
-    if not _admin(request):
-        raise web.HTTPForbidden()
     try:
         body = await request.json()
         enabled = bool(body["enabled"])

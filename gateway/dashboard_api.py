@@ -29,6 +29,7 @@ from aiohttp import web
 
 import gateway.auth.db as auth_db
 from gateway import agent_chat
+from gateway.auth import rbac
 from gateway.agent_links import AgentLinkError
 from gateway.hermes_client import HermesError
 from gateway.lib.redact import redact_sensitive_text
@@ -336,7 +337,7 @@ def offer_widgets(user: Mapping[str, Any], prefs: Dict[str, Any], ready: List[st
     if not new:
         return None
     out = {**prefs, "widgets_offered": (given + new)[-60:]}
-    if user.get("role") != "admin":
+    if not rbac.is_admin(user, "widgets_admin"):
         mine = list(prefs.get("widgets")) if isinstance(prefs.get("widgets"), list) else list(DEFAULT_HOME)
         out["widgets"] = mine + [w for w in new if w not in mine]
         phone = prefs.get("widget_phone")
@@ -372,7 +373,8 @@ async def handle_me(request: web.Request) -> web.Response:
     matrix = await asyncio.to_thread(matrix_id_of, request, user["username"])
     admins = await asyncio.to_thread(_admin_names)
     return web.json_response({**user, "look": look, "prefs": prefs, "agent_colours": colours, "matrix_id": matrix,
-                              "admins": admins, "version": version()})
+                              "admins": admins, "admin_capabilities": rbac.admin_capabilities(user),
+                              "version": version()})
 
 
 def _admin_names() -> List[str]:
@@ -909,7 +911,7 @@ async def handle_timeline(request: web.Request) -> web.Response:
     Finished days come from gateway/activity_history.py; one read of the agent's records per load at most."""
     from gateway import activity_history as ah, run_timeline
     user = _user(request)
-    admin = user["role"] == "admin"
+    admin = rbac.is_admin(user, "agents_all")
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
@@ -1850,11 +1852,12 @@ async def handle_models(request: web.Request) -> web.Response:
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
     data = dict(await models_overview(request.app, runtime))
-    if user["role"] != "admin":
+    everything = rbac.is_admin(user, "models")
+    if not everything:
         mine = set(await _visible_agents(request, user["username"]))
         data["agents"] = [a for a in data["agents"] if a["name"] in mine]
         data["providers"], data["daily"], data["total"] = [], [], None      # whole-household figures
-    data["all_agents"] = user["role"] == "admin"
+    data["all_agents"] = everything
     return web.json_response(data)
 
 
@@ -1911,7 +1914,7 @@ async def handle_local_model(request: web.Request) -> web.Response:
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
     view = await asyncio.to_thread(local_model_view, runtime)
-    view["can_change"] = _user(request)["role"] == "admin"
+    view["can_change"] = rbac.is_admin(_user(request), "models")
     return web.json_response(view)
 
 
@@ -1937,14 +1940,13 @@ async def handle_model_progress(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(model_progress, runtime))
 
 
+@rbac.require_admin("models", who=lambda r: _user(r))
 async def handle_local_model_action(request: web.Request) -> web.Response:
     """POST /api/v2/models/local/{action} with {"server": "host:port", ...}. Admin only.
     ``reload``: the agents' model on that server, with Logos's window. ``unload``: {"instance"} of a
     model no agent uses. ``hardware``: {"gpu", "vram_gb"} for that server (0 forgets it). Only servers
     an agent definition names can be acted on."""
     from gateway import model_server
-    if _user(request)["role"] != "admin":
-        return web.json_response({"error": "forbidden"}, status=403)
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
@@ -2012,7 +2014,7 @@ async def handle_advisor(request: web.Request) -> web.Response:
     Greg (admin) may also read Béré's log; approving is always the person's own."""
     user = _user(request)
     person = request.query.get("person") or user["username"]
-    if person != user["username"] and user["role"] != "admin":
+    if person != user["username"] and not rbac.is_admin(user, "advisor_budgets"):
         return web.json_response({"error": "forbidden"}, status=403)
     host, token = _advisor(request)
     if host is None:
@@ -2063,7 +2065,7 @@ async def handle_advisor_budget(request: web.Request) -> web.Response:
                                               f"/approvals/{user['username']}/budget/ask",
                                               {"reason": str(body.get("reason") or "")})
     elif action in ("raise", "reset", "no") and person:
-        if user["role"] != "admin":
+        if not rbac.is_admin(user, "advisor_budgets"):
             return web.json_response({"error": "forbidden"}, status=403)
         status, out = await asyncio.to_thread(_advisor_call, host, token, "POST", f"/approvals/{person}/budget/{action}",
                                               {"admin": user["username"], "dollars": body.get("dollars") or 0})
@@ -2319,10 +2321,10 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
     # F42: a widget whose last check needs someone (a service down, a disk full) says so here too.
     w = request.app.get("widgets")
     if w is not None:
-        items.extend(w.needs(user.get("role") == "admin"))
+        items.extend(w.needs(rbac.is_admin(user, "widgets_admin")))
         items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
     # Whoever manages Logos is reminded when an update is ready (Greg, 23 Nov); the others cannot install it.
-    if user.get("role") == "admin":
+    if rbac.is_admin(user, "updates"):
         from gateway import updates
         ready = updates.reminder(request.app)
         if ready:
@@ -2338,14 +2340,13 @@ async def handle_notification_settings(request: web.Request) -> web.Response:
     from gateway import notify_prefs
     user = _user(request)
     prefs = await asyncio.to_thread(prefs_of, user["id"])
-    admin = user.get("role") == "admin"
     w = request.app.get("widgets")
     if w is not None:
         from gateway.widgets import problem_widgets
-        shown = await asyncio.to_thread(problem_widgets, admin, w.path)
+        shown = await asyncio.to_thread(problem_widgets, rbac.is_admin(user, "widgets_admin"), w.path)
     else:
         shown = []
-    return web.json_response(notify_prefs.settings_for(prefs, admin, widgets=shown))
+    return web.json_response(notify_prefs.settings_for(prefs, rbac.is_admin(user, "updates"), widgets=shown))
 
 
 async def handle_notifications_seen(request: web.Request) -> web.Response:

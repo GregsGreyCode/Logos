@@ -23,6 +23,7 @@ from aiohttp import web
 
 import gateway.auth.db as auth_db
 from gateway import agent_chat
+from gateway.auth import rbac
 from gateway import network_approvals as na
 
 logger = logging.getLogger(__name__)
@@ -183,7 +184,7 @@ async def handle_list(request: web.Request) -> web.Response:
         return web.json_response({"requests": [], "agents": []})
     runtime = net.runtime
     names = await asyncio.to_thread(runtime.defined)
-    admin = user["role"] == "admin"
+    admin = rbac.is_admin(user, "sites_all")
     out_agents, out_requests = [], []
     allowed = await asyncio.to_thread(net.allowed)
     for name in names:
@@ -230,7 +231,7 @@ async def handle_remove(request: web.Request) -> web.Response:
     agent = await asyncio.to_thread(net._definition, name)
     if not agent:
         return web.json_response({"error": "not_found"}, status=404)
-    if user["username"].lower() not in na.approvers(agent) and user["role"] != "admin":
+    if user["username"].lower() not in na.approvers(agent) and not rbac.is_admin(user, "sites_all"):
         return web.json_response({"error": "forbidden"}, status=403)
     status, out = await asyncio.to_thread(net.revoke, name, host, port, user["username"], user["id"] or None)
     return web.json_response(out, status=status)

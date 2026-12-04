@@ -47,6 +47,8 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from gateway.auth import rbac
+
 logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -633,7 +635,7 @@ async def handle_get(request: web.Request) -> web.Response:
     if st["commit"] and running:
         try:
             groups = await asyncio.to_thread(build, request.app, runtime, household, st["commit"], running, tz,
-                                             user["role"] == "admin", now)
+                                             rbac.is_admin(user, "whats_new_details"), now)
         except Exception:
             logger.warning("whats-new: could not list the changes", exc_info=True)
             groups = []
@@ -732,7 +734,7 @@ async def handle_history(request: web.Request) -> web.Response:
     user = _user(request)
     running = await asyncio.to_thread(running_commit)
     tz, household, runtime = await _where(request, user["username"])
-    admin, now = user["role"] == "admin", time.time()
+    admin, now = rbac.is_admin(user, "whats_new_details"), time.time()
     try:
         groups = await asyncio.to_thread(history_build, request.app, runtime, household, running, tz, admin, now) if running else []
     except Exception:

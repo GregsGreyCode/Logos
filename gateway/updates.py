@@ -27,6 +27,8 @@ from typing import Any, Dict, List, Optional
 
 from aiohttp import web
 
+from gateway.auth import rbac
+
 logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -223,16 +225,10 @@ def start(to: Optional[str] = None) -> Optional[str]:
     return None
 
 
-def _admin(request: web.Request) -> bool:
-    from gateway.dashboard_api import _user
-    return _user(request)["role"] == "admin"
-
-
+@rbac.require_admin("updates")
 async def handle_get(request: web.Request) -> web.Response:
     """GET /api/v2/updates[?check=1] — progress of the last update, and with ``check`` the
     plan for the next one (cached for a minute; checking runs ``git fetch``)."""
-    if not _admin(request):
-        return web.json_response({"error": "forbidden"}, status=403)
     running = await asyncio.to_thread(unit_active)
     out: Dict[str, Any] = {"running": running, "status": await asyncio.to_thread(read_status),
                            "output": await asyncio.to_thread(read_output),
@@ -249,22 +245,20 @@ async def handle_get(request: web.Request) -> web.Response:
     return web.json_response(out)
 
 
+@rbac.require_admin("updates")
 async def handle_back(request: web.Request) -> web.Response:
     """GET /api/v2/updates/back?to=<commit> — what going back there would undo and restart (the confirm
     sheet), or why it cannot."""
-    if not _admin(request):
-        return web.json_response({"error": "forbidden"}, status=403)
     if await asyncio.to_thread(unit_active):
         return web.json_response({"refused": "An update is already running."})
     plan = await asyncio.to_thread(back_plan, request.query.get("to", ""))
     return web.json_response(with_titles(plan))
 
 
+@rbac.require_admin("updates")
 async def handle_start(request: web.Request) -> web.Response:
     """POST /api/v2/updates — start the update in the background; with ``{"to": "<commit>"}``, go back
     to that earlier version (refused past a bigger change)."""
-    if not _admin(request):
-        return web.json_response({"error": "forbidden"}, status=403)
     to = None
     if request.can_read_body:
         try:

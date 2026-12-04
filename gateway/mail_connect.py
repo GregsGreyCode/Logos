@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from aiohttp import web
 
 from gateway import mail_host
+from gateway.auth import rbac
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +252,7 @@ async def handle_get(request: web.Request) -> web.Response:
     flow = (request.app.get("mail_flows") or {}).get(person)
     health = await asyncio.to_thread(_health, rt) if have and rt is not None else {}
     out: Dict[str, Any] = {
-        "agent": agent, "outlook_ready": bool(outlook_app(env)), "is_admin": user.get("role") == "admin",
+        "agent": agent, "outlook_ready": bool(outlook_app(env)), "is_admin": rbac.is_admin(user, "outlook_app"),
         "agent_name": _agent_name(rt, agent),
         "mailboxes": [{"id": b["id"], "kind": b.get("kind"), "address": b.get("address"),
                        "exclude": b.get("exclude") or [], "health": health.get(b["id"]),
@@ -429,10 +430,9 @@ async def handle_drafts(request: web.Request) -> web.Response:
                               "needs_reconnect": bool(b["on"]) and not mail_host.may_write(box)})
 
 
+@rbac.require_admin("outlook_app", who=lambda r: _user(r))
 async def handle_outlook_app(request: web.Request) -> web.Response:
     """PUT /api/v2/mail/outlook-app {client_id}: the Logos app registration, once, by whoever manages Logos."""
-    if _user(request).get("role") != "admin":
-        return web.json_response({"error": "forbidden"}, status=403)
     b = await _body(request)
     client_id = str(b.get("client_id") or "").strip()
     try:

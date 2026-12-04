@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from gateway import voiceprint as vp
+from gateway.auth import rbac
 
 logger = logging.getLogger(__name__)
 
@@ -670,7 +671,7 @@ async def handle_get(request: Any) -> Any:
         "clips": await asyncio.to_thread(clips, me), "doing": await asyncio.to_thread(doing, None, me),
         "proposals": [{k: p.get(k) for k in ("key", "word", "heard_as", "count")}
                       for p in await asyncio.to_thread(proposals) if p.get("added") and not p.get("removed")],
-        "admin": user.get("role") == "admin",
+        "admin": rbac.is_admin(user, "voice_tuning"),
         "rules": {"days": RETAIN_DAYS, "max_clips": MAX_CLIPS, "max_mb": MAX_BYTES // (1024 * 1024)}})
 
 
@@ -790,17 +791,17 @@ async def handle_wake(request: Any) -> Any:
     from gateway import wake_tune
     user = _me(request)
     phrases = await asyncio.to_thread(_wake_phrases, request.app)
-    if user.get("role") != "admin":
+    if not rbac.is_admin(user, "voice_tuning"):
         return web.json_response({"admin": False, "phrases": [{"phrase": p["phrase"], "agent": p["agent"]} for p in phrases]})
     return web.json_response({"admin": True, "phrases": await asyncio.to_thread(wake_tune.status, phrases)})
 
 
+@rbac.require_admin("voice_tuning", body={"error": "admin_only", "message": "Only an admin can do this."},
+                    who=lambda r: _me(r))
 async def handle_wake_reset(request: Any) -> Any:
     from aiohttp import web
     from gateway import wake_tune
     user = _me(request)
-    if user.get("role") != "admin":
-        return _err(403, "admin_only", "Only an admin can do this.")
     await asyncio.to_thread(wake_tune.reset)
     await _write_names(request.app)
     _audit(user, "wake_tuning_reset")

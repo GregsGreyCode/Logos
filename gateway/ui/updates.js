@@ -3,7 +3,7 @@
 // while it restarts this dashboard; this screen keeps asking how it is going.
 // Laid out like the rest of Settings (F45; Greg, 30 Nov: "the update section looks awful"): one status line
 // with one button, then small lists — what is new, what will restart, the steps, the last update, recent ones.
-import { h, api, getJSON, icon, ICONS, dialog } from './util.js';
+import { h, api, getJSON, icon, ICONS, dialog, can } from './util.js';
 import { blocks } from './setting.js';
 
 // A time from the server, whatever its shape: epoch seconds, epoch milliseconds or ISO text (the test
@@ -72,7 +72,7 @@ function splitStep(s) {
 }
 
 export async function updatesView(root, _args, state, embedded = false) {
-  if (state.me.role !== 'admin') {
+  if (!can('updates')) {
     root.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'Updates'),
       h('p', {}, 'Only someone who manages Logos can update it.')));
     return null;
