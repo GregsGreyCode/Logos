@@ -35,6 +35,7 @@ one thing it may write; the household agent (several owners) gets none.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import ipaddress
 import json
 import logging
@@ -42,7 +43,7 @@ import os
 import re
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Optional
 
 CONTAINER = "logos-house"
 VOLUME = "logos-house"
@@ -132,11 +133,44 @@ def list_owner(agent: Mapping[str, Any]) -> str:
     return person if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", person) else ""
 
 
+DASHBOARD_TOKEN = "dashboard_token"     # in an agent's entry of the service's config, only while it is lowered
+
+
+def table_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
+    """The permissions tables' Lights & scenes levels (Settings › Permissions, stage 2): ``{agent: {"light": "none" |
+    "read", "scene": "none"}}``, only for agents with something lowered ({} with no table: exactly as before)."""
+    from gateway import permission_table
+    return permission_table.house_levels(env)
+
+
+def dashboard_token(env: Mapping[str, str], agent: str) -> str:
+    """The token Logos's own screens (Home's Lights, the Lights page) use for a lowered agent's lights: its person
+    switching their lights themselves is not the agent doing it, so the agent's lowered level does not apply to them.
+    Made from Logos's own key, which never enters a sandbox: the agent cannot work it out. "" when there is no key."""
+    try:
+        from gateway import alert_text
+        return hmac.new(alert_text.key(env), f"house-dashboard:{agent}".encode(), hashlib.sha256).hexdigest()
+    except (RuntimeError, OSError):
+        return ""
+
+
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
-                   ha: Mapping[str, str], admin: Mapping[str, str] = None) -> dict:
+                   ha: Mapping[str, str], admin: Mapping[str, str] = None,
+                   levels: Optional[Mapping[str, Mapping[str, str]]] = None,
+                   dashboard: Optional[Mapping[str, str]] = None) -> dict:
+    """``levels``: :func:`table_levels`; an agent in it gets ``levels`` (what the service refuses it) and, when
+    ``dashboard`` has one for it, the ``dashboard_token`` of Logos's own screens. With none, the config is exactly
+    what it was before there was a table."""
     out = {"ha_url": ha["url"], "ha_token": ha["token"],
            "agents": {n: {"token": tokens[n], **agent_settings(a), **({"person": list_owner(a)} if list_owner(a) else {})}
                       for n, a in sorted(agents.items())}}
+    for n, lv in sorted((levels or {}).items()):
+        if n in out["agents"] and lv:
+            kept = {d: v for d, v in sorted(lv.items()) if d in out["agents"][n]["domains"]}
+            if kept:
+                out["agents"][n]["levels"] = kept
+                if (dashboard or {}).get(n):
+                    out["agents"][n][DASHBOARD_TOKEN] = dashboard[n]
     if admin:                       # only for create_list; see ADMIN_SETTINGS_FILE
         out.update(ha_admin_url=admin["url"], ha_admin_token=admin["token"])
     return out
@@ -167,6 +201,15 @@ class HouseHost:
                 return line.split("=", 1)[1].strip()
         return ""
 
+    def screen_token(self, name: str) -> str:
+        """The token Logos's own screens use for this agent's lights: the dashboard's own while the agent is lowered in
+        Settings › Permissions (so the person still switches their lights themselves), else the agent's."""
+        try:
+            lowered = name in table_levels(self.rt.env)
+        except Exception:
+            lowered = False
+        return (dashboard_token(self.rt.env, name) if lowered else "") or self.token_for(name)
+
     def _label(self) -> str:
         return self.rt.run(["docker", "inspect", CONTAINER, "-f", '{{index .Config.Labels "logos.house.stamp"}}'],
                            check=False).strip()
@@ -188,7 +231,10 @@ class HouseHost:
         except HouseError as e:     # the lights and lists still work; only creating lists stays off
             logging.getLogger(__name__).warning("house: creating lists is off: %s", e)
             admin = {}
-        config = json.dumps(service_config(agents, tokens, ha, admin), indent=1, sort_keys=True, ensure_ascii=False)
+        levels = {n: lv for n, lv in table_levels(self.rt.env).items() if n in agents}
+        dashboard = {n: dashboard_token(self.rt.env, n) for n in levels}
+        config = json.dumps(service_config(agents, tokens, ha, admin, levels, dashboard), indent=1, sort_keys=True,
+                            ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
             return False

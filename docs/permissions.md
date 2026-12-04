@@ -2,8 +2,8 @@
 
 **Settings › Permissions** shows, for every agent you may see, what it may read and do in each area of Logos.
 It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 Dec, below) whoever manages
-Logos can lower an agent's calendar permissions on the page, and the calendar service enforces them. Every
-other area is still read only.
+Logos can lower an agent's calendar permissions, its lights and scenes, and its email drafts on the page, and
+the calendar, house or mail service enforces them. The other areas are still read only.
 
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard. This is the same `owners` rule the rest of the dashboard uses
@@ -102,8 +102,8 @@ household agent can differ; both are given where they do.
 | Calendar: People's own calendars | Checked (one household; busy times only for the household agent). |
 | Calendar: Change people's calendars | Told: the agent itself is refused (Checked), but the other agent changing it only on its person's yes is Told. With no noticeboard: Checked. |
 | Calendar: Suggestions from email | Told: drafts and trusted senders are Checked, but using drafts rather than adding directly is the job's instruction. |
-| Lights; Scenes | Told: the domains and `exclude` are Checked; "only when asked" and "says what it did" are Told. |
-| Quick commands | Checked (no model: Logos does it, lights only, with Undo). |
+| Lights; Scenes | Told: the domains and `exclude` are Checked; "only when asked" and "says what it did" are Told. Lowered in Settings › Permissions (Read, No access): Checked, the house service refuses. |
+| Quick commands | Checked (no model: Logos does it, lights only, with Undo). Turned off in Settings › Permissions: Checked, Logos asks before each one. |
 | Switches and fans; Locks, alarms, heating, covers, cameras | Checked (the house service's supported domains and never-list). |
 | Household lists | Told (lists only and five new a day are Checked; "when asked" and "says" are Told). The household agent's prepared copy: Locked. |
 | Personal lists | Told (its person's lists only is Checked). Household agent: Checked (refused). |
@@ -193,7 +193,7 @@ All but one were fixed the same day:
 The household admin approved stage 2 on 4 Dec. The grid becomes editable one area at a time, in this order:
 
 1. **Calendars** (done 4 Dec).
-2. Lights & scenes.
+2. **Lights & scenes** (done 4 Dec).
 3. Lists.
 4. Speaker.
 5. Email: "Save drafts in the mailbox" (done 4 Dec, with E3 step 1); the email-to-calendar job still to come.
@@ -233,6 +233,39 @@ What every area shares:
 
 Changing it rewrites the mail service's config and restarts that service only (`permissions.apply_mail`;
 the PUT applies calendar and mail, each restarting only when its config changed).
+
+### Lights & scenes (done 4 Dec)
+
+| Cell | Levels offered | Enforced as |
+|---|---|---|
+| Lights | No access, Read, Act and tell | By the house service, from the agent's `levels` in its config (`house_host.service_config`). Read: `list_lights` only; `set_lights` is refused (the quick path's too). No access: `list_lights` is refused as well |
+| Scenes | No access, Act and tell | By the house service: `list_scenes` and `activate_scene` are refused, and Logos's quick commands are given no scenes for it. A scene has nothing to look at, so there is no Read |
+| Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each one (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and nothing new is learnt as a quick command. Nothing restarts |
+| Switches and fans; Locks, alarms, heating, covers, cameras | not editable | fixed in the house service's code (`SUPPORTED_DOMAINS`, `NEVER`): there is nothing to lower |
+
+- **Ceilings per agent.** Up to Act and tell, for an agent whose definition gives it that kind of device
+  (`house.domains`). An agent without the lights has no Lights and no Quick commands to lower. One without the
+  house has nothing here at all. The household agent and a person's agent are treated alike.
+- **What needs what.** A scene sets lights, and a quick command switches them with the agent's own login. So
+  lowering Lights to Read or No access takes Scenes and Quick commands to No access in the same change (one
+  Undo for all three), and raising either of them brings Lights back to Act and tell. Scenes or Quick commands
+  can be turned off alone. The house service holds the same rule itself: with the lights lowered it refuses
+  every scene, whatever the Scenes cell says (`permission_table.house_levels`, `Service._need`).
+- **What the agent is told.** A lowered tool is not offered to it any more. If it calls one anyway, the answer
+  is a refusal that names Settings › Permissions, not "unknown tool".
+- **The person keeps their own lights.** Home's Lights widget and its colour picker work through the house
+  service too, and used the agent's token. Lowering an agent must not take the lights from its person, so
+  while an agent is lowered the service's config holds a second token for it, `dashboard_token`, made from
+  Logos's own key (`house_host.dashboard_token`), which never enters a sandbox. Logos's own screens use that
+  one (`HouseHost.screen_token`). It works the lights and scenes as the agent's definition gives them (the same
+  domains and `exclude`), and nothing else: not the lists. Without a table the config has no such token and is
+  byte for byte what it was (a unit test pins this).
+- **Applying.** Lights and Scenes: Logos writes the house service's config again and restarts that service
+  only, if its config changed (`permissions.apply_house`, `HouseHost.up`). It takes a few seconds; the lists
+  are served by the same service and are away for those seconds. The agents keep running. Quick commands
+  apply at the next command.
+- **Not yet.** Settings › Quick commands (the editor) reads the house through the agent's own login: with that
+  agent's Lights at No access it cannot list the lights to make a command from. The Lists cells come next.
 
 ### Calendars (done 4 Dec)
 

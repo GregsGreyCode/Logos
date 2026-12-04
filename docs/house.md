@@ -138,6 +138,13 @@ add-on is off (F50) has none: its agents' definitions have `house.enabled: false
 refuses someone else before any quick command (voice prints, as before). In the chat, only messages hermes
 already let in are looked at.
 
+**Lowered in Settings › Permissions (4 Dec).** Whoever manages Logos can lower an agent's Lights (to Read or No
+access), its Scenes and its Quick commands there (docs/permissions.md, "Lights & scenes"). The house service is
+given the lowered levels and refuses that agent, so the quick path, which calls as the agent, is refused with
+it; Logos also asks the table before each quick command and sends the words to the agent instead. Home's
+Lights widget is the person's own doing, not the agent's: for a lowered agent it uses a token of its own, so
+the person still switches their lights.
+
 **Learnt phrases (the library).** Per household, on the server only: `~/.logos/fast-home/<household>.json`
 (0600, folder 0700). The matcher's grammar is the seed; on top of it, when the agent does a home request itself
 with exactly one `set_lights` call that worked (and the words were short, one request, no time, not a reply like

@@ -551,7 +551,7 @@ def lights(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
     """Rooms with how many lights are on: ``{"rooms": [{"room", "on", "of"}]}`` or ``{"error"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = host.token_for(agent)
+    token = getattr(host, "screen_token", host.token_for)(agent)   # the person's own screen: not bound by what Permissions lowered for the agent
     if not token:
         return {"error": "no_house"}
     try:
@@ -596,7 +596,7 @@ def set_lights(runtime: Any, agent: str, targets: List[str], on: bool, post=None
     ``able_only``); the house service checks them again."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    token = host.token_for(agent)
+    token = getattr(host, "screen_token", host.token_for)(agent)
     if not token:
         return {"error": "no_house"}
     try:

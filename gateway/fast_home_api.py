@@ -307,6 +307,15 @@ class FastHome:
 
     # helpers
 
+    def off(self, agent: str) -> bool:
+        """Quick commands turned off for this agent in Settings › Permissions (the cell itself, or its lights lowered):
+        asked before each one, so a change there holds from the next command on. Then everything goes to the agent."""
+        from gateway import permission_table
+        try:
+            return permission_table.quick_off(self.env, agent)
+        except Exception:                           # a table that cannot be read lowers nothing (as the services)
+            return False
+
     def _household_words(self) -> List[Mapping[str, Any]]:
         from gateway import household_words as hw
         return hw.load(hw.path(self.env))
@@ -469,7 +478,7 @@ class FastHome:
             if said:
                 return self._settle(pending, said, text)
         definition = definition if definition is not None else self.definition(agent)
-        if not text or not uses_fast_home(definition):
+        if not text or not uses_fast_home(definition) or self.off(agent):
             return Result()
         hid = self.household(definition)
         if not hid:
@@ -759,6 +768,8 @@ class FastHome:
         phrase = " ".join(str(phrase or "").split())
         if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
             return None
+        if self.off(agent):                             # nothing is learnt for an agent with quick commands off
+            return None
         if len(fh.skeleton(phrase).split()) > 8 or fh.undo_kind(phrase)[0] or MORE.search(fh.normalise(phrase)):
             return None
         if fh.reply_like(phrase) or fh.answer_to_offer(phrase):
@@ -898,7 +909,7 @@ class FastHome:
         a household with quick commands off. The words are never logged."""
         definition = definition if definition is not None else self.definition(agent)
         words = " ".join(str(words or "").split())
-        if not words or not uses_fast_home(definition) or MORE.search(fh.normalise(words)):
+        if not words or not uses_fast_home(definition) or self.off(agent) or MORE.search(fh.normalise(words)):
             return False                                # "and remind me…": a request for the agent, not a command
         hid = self.household(definition)
         if not hid:

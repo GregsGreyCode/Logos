@@ -88,7 +88,7 @@ def test_ceilings_offer_only_levels_up_to_what_the_definition_gives(env):
     assert "Email" in ed("calendar.from_email", "alex")["reason"]
     # Act is never offered (not enforceable), nor any level above the definition's; other areas not editable.
     assert all("act" not in (ed(c, a).get("options") or []) for c in p.EDITABLE for a in AGENTS)
-    assert "edit" not in g["lights.lights"]["alex"] and "edit" not in g["email.read"]["alex"]
+    assert "edit" not in g["lists.household"]["alex"] and "edit" not in g["email.read"]["alex"]
 
 
 # ── the level -> the calendar service's config ─────────────────────────────────────────────────────────────────────

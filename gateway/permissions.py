@@ -624,10 +624,19 @@ EDITABLE = {
     # E3 step 1 (4 Dec): the mail service refuses a lowered agent's drafts in the mailbox; at No access the agent is
     # also told to write none in the chat (that part only told).
     "email.draft": ("none", "suggest", "tell"),
+    # Lights & scenes (4 Dec): the house service refuses a lowered agent. Read is looking only (which lights are on);
+    # a scene has nothing to look at, so it is on or off; quick commands are Logos's own doing, asked at each one.
+    "lights.lights": ("none", "read", "tell"),
+    "lights.scenes": ("none", "tell"),
+    "lights.quick": ("none", "tell"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
          "calendar.other_write": "calendar.other_read"}
+# What a cell needs of another, ``{cell: (the other, at least this level)}``: the pairs, and the lights (a scene sets
+# lights and a quick command switches them with the agent's own login, so both need the lights at Act and tell).
+NEEDS = {**{write: (read, "read") for write, read in PAIRS.items()},
+         "lights.scenes": ("lights.lights", "tell"), "lights.quick": ("lights.lights", "tell")}
 NOT_YET = {
     "calendar.people_write": "Asking another person's agent goes through the noticeboard, not the calendar service: it "
                              "comes with the Agent-to-agent area.",
@@ -637,9 +646,12 @@ NOT_YET = {
 }
 APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
            "seconds); the agents keep running.")
-APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts."}
+APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts.",
+                   "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts."}
 APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's settings and restarts that service only "
-                            "(a few seconds); the agents keep running."}
+                            "(a few seconds); the agents keep running.",
+                   "lights": "Applies at once: Logos rewrites the house service's settings and restarts that service "
+                             "only (a few seconds); the agents keep running."}
 
 
 # ── Lights & scenes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -662,7 +674,20 @@ def _domains(g: Agent) -> Optional[List[str]]:
 lights = area("lights", "Lights & scenes")
 
 
-def _house_domain(domain: str, allows: str, none: str):
+def _lowered(f: Facts, name: str, domain: str) -> str:
+    """What the household's permissions table leaves this agent of a kind of device, as the house service gets it
+    (permission_table.house_levels): ``none``, ``read`` (lights only) or ``tell`` (all its definition gives)."""
+    cells = f.levels.get(name) or {}
+    light = cells.get("lights.lights")
+    if domain == "light":
+        return light if light in ("none", "read") else "tell"
+    return "none" if light in ("none", "read") or cells.get("lights.scenes") == "none" else "tell"
+
+
+HOUSE_CHECKED = HOUSE_SERVICE + " (its own token, its `levels`)"
+
+
+def _house_domain(domain: str, allows: str, none: str, off: str):
     def fn(g: Agent, f: Facts) -> dict:
         d = _domains(g)
         src = g.src("house.enabled", "house.domains")
@@ -670,6 +695,18 @@ def _house_domain(domain: str, allows: str, none: str):
             return cell("none", none, HOUSE_SERVICE, src,
                         parts=[setting_off(g, f"`{domain}` is not among the house domains it is given.",
                                            "house.enabled", "house.domains")])
+        lowered = _lowered(f, g.name, domain)
+        if lowered == "none":
+            lights_too = domain == "scene" and (f.levels.get(g.name) or {}).get("lights.scenes") != "none"
+            return cell("none", off + (" It may not switch the lights, and a scene sets lights." if lights_too else "")
+                        + " Turned off in Settings › Permissions.", HOUSE_SERVICE + " (refused)", TABLE,
+                        note="turned off here",
+                        parts=[part("The house service refuses it, and says where that is set.", "checked", HOUSE_CHECKED)])
+        if lowered == "read":
+            return cell("read", "Sees the rooms and which lights are on, and can say so. It cannot switch, dim or colour "
+                        "any light, nor start a scene or do a quick command: set in Settings › Permissions.",
+                        HOUSE_SERVICE + " (`list_lights` only)", TABLE, note="look only",
+                        parts=[part("Looks only: the house service refuses every switch it tries.", "checked", HOUSE_CHECKED)])
         left = len((g.a.get("house") or {}).get("exclude") or [])
         parts = [part(f"Only this kind of device ({domain}), never anything else.", "checked",
                       HOUSE_SERVICE + " (its own token, its domains)")]
@@ -682,9 +719,10 @@ def _house_domain(domain: str, allows: str, none: str):
 
 
 lights("lights", "Lights")(_house_domain("light", "Turns lights on and off, dims them and changes their colour when asked, "
-                                         "and says what it did.", "Cannot see or change the lights."))
+                                         "and says what it did.", "Cannot see or change the lights.",
+                                         "Cannot see or change the lights."))
 lights("scenes", "Scenes")(_house_domain("scene", "Starts the home's scenes when asked, and says what it did.",
-                                         "Cannot start scenes."))
+                                         "Cannot start scenes.", "Cannot see or start scenes."))
 
 
 @lights("quick", "Quick commands")
@@ -695,6 +733,15 @@ def _quick(g: Agent, f: Facts) -> dict:
         return cell("none", "Has no quick commands.", "quick commands (gateway/fast_home_api.py), sandbox rule `fast_home`", src,
                     parts=[setting_off(g, "It is not given the lights, so it has no quick commands.",
                                        "house.enabled", "house.domains")])
+    cells = f.levels.get(g.name) or {}
+    if cells.get("lights.quick") == "none" or _lowered(f, g.name, "light") != "tell":
+        why = ("" if cells.get("lights.quick") == "none" and _lowered(f, g.name, "light") == "tell"
+               else " It may not switch the lights, and a quick command switches them with its own login.")
+        return cell("none", "No quick commands: everything said to it goes to the agent itself, and nothing new is "
+                    "learnt as one." + why + " Turned off in Settings › Permissions.",
+                    "quick commands (gateway/fast_home_api.py: asked before each one)", TABLE, note="turned off here",
+                    parts=[part("Logos does no quick command for it: it checks before each one.", "checked",
+                                "quick commands (gateway/fast_home_api.py, `off`)")])
     return cell("tell", "Short light commands (\"kitchen off\") done at once, without the model, with its own lights "
                 "login; the person sees it happen and can Undo for two minutes.",
                 "quick commands (gateway/fast_home_api.py, lights only), sandbox rule `fast_home`", src, note="with Undo",
@@ -1231,7 +1278,7 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email")
+EDITABLE_AREAS = ("calendar", "email", "lights")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
 AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email")
 
@@ -1350,7 +1397,8 @@ class Refusal(Exception):
 def plan(grid: Mapping[str, Any], changes: List[Mapping[str, Any]],
          levels: Mapping[str, Mapping[str, str]]) -> List[Dict[str, str]]:
     """Check the changes against the grid (every cell's ``edit``: the ceiling and the levels it may take) and add what
-    goes with them: a calendar that may not be read is not changed either, and one that may be changed is read.
+    goes with them (:data:`NEEDS`): a calendar that may not be read is not changed either, and one that may be changed is
+    read; lights that may not be switched take scenes and quick commands away, and either of those brings the lights back.
     Returns ``[{agent, cell, level, base}]`` in order. ``levels``: the table's overrides now."""
     cells = {(ag, ab["id"]): c for ar_ in grid["areas"] for ab in ar_["abilities"] for ag, c in ab["cells"].items()}
     names = {ag["name"]: ag["display_name"] for ag in grid["agents"]}
@@ -1378,12 +1426,13 @@ def plan(grid: Mapping[str, Any], changes: List[Mapping[str, Any]],
         return (levels.get(agent) or {}).get(cell_id) or (cells[(agent, cell_id)].get("edit") or {}).get("default", "none")
 
     for (agent, cell_id), level in list(want.items()):
-        for write, read in PAIRS.items():
-            if cell_id == read and level == "none" and (agent, write) in cells and now(agent, write) != "none" \
-                    and (cells[(agent, write)].get("edit") or {}).get("options"):
-                want.setdefault((agent, write), "none")
-            if cell_id == write and level != "none" and now(agent, read) == "none":
-                want.setdefault((agent, read), "read")
+        for dep, (need, least) in NEEDS.items():
+            if cell_id == need and RANK[level] < RANK[least] and (agent, dep) in cells and now(agent, dep) != "none" \
+                    and (cells[(agent, dep)].get("edit") or {}).get("options"):
+                want.setdefault((agent, dep), "none")
+            if cell_id == dep and level != "none" and (agent, need) in cells and RANK[now(agent, need)] < RANK[least] \
+                    and least in ((cells[(agent, need)].get("edit") or {}).get("options") or ()):
+                want.setdefault((agent, need), least)
     return [{"agent": a, "cell": c, "level": lv, "base": cells[(a, c)]["edit"]["default"]} for (a, c), lv in want.items()]
 
 
@@ -1409,9 +1458,21 @@ def apply_mail(runtime: Any) -> str:
     return "applied"
 
 
+def apply_house(runtime: Any) -> str:
+    """Blocking: the house service's config written again (the agents' ``levels`` from the tables), that service alone
+    restarted when it changed (gateway/house_host.HouseHost.up). The agents are not touched."""
+    from gateway.house_host import HouseHost
+    house = HouseHost(runtime)
+    if not house.running():
+        return "no house service here: it applies when it starts"
+    house.up()
+    return "applied"
+
+
 def apply_services(runtime: Any) -> str:
-    """Blocking: every service that enforces the tables (calendar, mail); each restarts only if its config changed."""
-    done = [apply_calendar(runtime), apply_mail(runtime)]
+    """Blocking: every service that enforces the tables (calendar, mail, house); each restarts only if its config
+    changed."""
+    done = [apply_calendar(runtime), apply_mail(runtime), apply_house(runtime)]
     return "applied" if "applied" in done else done[0]
 
 

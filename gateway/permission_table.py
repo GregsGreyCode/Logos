@@ -13,7 +13,8 @@ all: today's behaviour). A level is only ever lower than the definition's (gatew
 the table can take away, never add. ``log`` keeps the last changes (who, when, from, to), for Undo and for the page.
 
 Standard library only: gateway/calendar_host.py reads it (:func:`calendar_levels`) when it writes the calendar
-service's config, and that file is also loaded by path.
+service's config, and that file is also loaded by path. gateway/house_host.py reads :func:`house_levels` the same way
+for the house service's config, and quick commands ask :func:`quick_off`.
 """
 from __future__ import annotations
 
@@ -107,6 +108,31 @@ def calendar_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
         if cal:
             out[name] = cal
     return out
+
+
+def house_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
+    """What the house service's config is built with (gateway/house_host.service_config): for each agent with a
+    Lights & scenes cell lowered, ``{"light": "none" | "read", "scene": "none"}`` (a kind that is not there is as the
+    definition gives it). A scene sets lights, so lights that may not be switched take the scenes away too."""
+    out: Dict[str, Dict[str, str]] = {}
+    for name, cells in overrides(env).items():
+        lv: Dict[str, str] = {}
+        light = cells.get("lights.lights")
+        if light in ("none", "read"):
+            lv["light"] = light
+            lv["scene"] = "none"
+        if cells.get("lights.scenes") == "none":
+            lv["scene"] = "none"
+        if lv:
+            out[name] = lv
+    return out
+
+
+def quick_off(env: Mapping[str, str], agent: str) -> bool:
+    """Quick commands turned off for this agent (gateway/fast_home_api.py asks before each one): the cell itself at
+    No access, or its lights lowered (a quick command switches the lights with the agent's own login)."""
+    cells = overrides(env).get(agent) or {}
+    return cells.get("lights.quick") == "none" or cells.get("lights.lights") in ("none", "read")
 
 
 def put(data: Dict[str, Any], agent: str, cell: str, level: str, base: str, by: str,

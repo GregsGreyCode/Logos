@@ -43,7 +43,7 @@ await reset();
 {
   const { ctx, page, errs } = await open(false);
   await goto(page);
-  ok(/You can lower the calendar permissions and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(/You can lower the calendar permissions, lights and scenes, and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
   ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="web"] .perm-can-tag').count() === 0,
     'desktop: the Calendar header says "can change", the others do not');
   await openArea(page, 'calendar');
@@ -105,6 +105,34 @@ await reset();
   await page.waitForTimeout(600);
   ok((await cell('greg', 'calendar.household_write').innerText()).startsWith('Act and tell') && (await cell('greg', 'calendar.household_read').innerText()).startsWith('Read'),
     'desktop: one Undo puts both back');
+  // Lights & scenes (4 Dec): Lights takes No access, Read or Act and tell; lights that may not be switched take the
+  // scenes and the quick commands with them, and one Undo puts all three back.
+  ok(await page.locator('.perm-fold[data-fold="lights"] .perm-can-tag').count() === 1, 'desktop: the Lights & scenes header says "can change"');
+  await openArea(page, 'lights');
+  await openArea(page, 'devices');
+  ok(await cell('greg', 'lights.lights').evaluate((e) => e.classList.contains('perm-can'))
+    && !(await cell('greg', 'devices.switches').evaluate((e) => e.classList.contains('perm-can'))), 'desktop: Lights is marked; Switches and fans stays fixed');
+  await cell('greg', 'lights.lights').click();
+  await page.waitForTimeout(250);
+  await page.locator('.st-panel .perm-change').click();
+  await page.waitForTimeout(300);
+  const lightLevels = await page.locator('.perm-edit-sheet .st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  ok(JSON.stringify(lightLevels) === JSON.stringify(['none', 'read', 'tell']), `desktop: Lights may be No access, Read or Act and tell (${lightLevels})`);
+  ok(/house service/.test(await page.locator('.perm-edit-sheet .perm-applies').innerText()), 'desktop: it says the house service restarts, not the agents');
+  ok(/cannot switch any/.test(await page.locator('.perm-edit-sheet .st-option[data-level="read"]').innerText()), 'desktop: Read is said in plain words');
+  await page.locator('.perm-edit-sheet .st-option[data-level="read"]').click();
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-lights.png` });
+  await page.locator('.perm-edit-sheet .fs-save').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'lights.lights').innerText()).startsWith('Read') && (await cell('greg', 'lights.scenes').innerText()).startsWith('No access')
+    && (await cell('greg', 'lights.quick').innerText()).startsWith('No access') && /2 more/.test(await toast.innerText()),
+    'desktop: Lights at Read takes Scenes and Quick commands to No access too, and says so');
+  ok((await cell('household', 'lights.lights').innerText()).startsWith('Act and tell'), 'desktop: no other agent is touched');
+  await page.screenshot({ path: `${OUT}/desk/permissions-edit-lights-saved.png` });
+  await toast.locator('.perm-undo').click();
+  await page.waitForTimeout(600);
+  ok((await cell('greg', 'lights.lights').innerText()).startsWith('Act and tell') && (await cell('greg', 'lights.scenes').innerText()).startsWith('Act and tell')
+    && (await cell('greg', 'lights.quick').innerText()).startsWith('Act and tell'), 'desktop: one Undo puts all three back');
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
@@ -167,6 +195,26 @@ await reset();
   await toast.locator('.perm-undo').tap();
   await page.waitForTimeout(600);
   ok((await page.locator('.perm-value[data-ability="calendar.own_write"]').innerText()).includes('Act and tell'), 'phone: Undo puts it back');
+  // Lights & scenes on a phone: quick commands off, and back.
+  await openArea(page, 'lights');
+  const quick = page.locator('.perm-value[data-ability="lights.quick"]');
+  ok(await quick.evaluate((e) => e.classList.contains('perm-can')), 'phone: Quick commands is marked as changeable');
+  await quick.tap();
+  await page.waitForTimeout(400);
+  const qLevels = await sheet.locator('.st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
+  const qb = await sheet.locator('.fs-save').boundingBox();
+  ok(JSON.stringify(qLevels) === JSON.stringify(['none', 'tell']) && qb && qb.y >= 0 && qb.y + qb.height <= 915, `phone: Quick commands is on or off, Save in view (${qLevels})`);
+  ok(/nothing restarts/.test(await sheet.locator('.perm-applies').innerText()), 'phone: it says nothing restarts');
+  await sheet.locator('.st-option[data-level="none"]').tap();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${OUT}/permissions-edit-lights-phone.png` });
+  await sheet.locator('.fs-save').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="lights.quick"]').innerText()).includes('No access')
+    && (await page.locator('.perm-value[data-ability="lights.lights"]').innerText()).includes('Act and tell'), 'phone: Quick commands off leaves the lights');
+  await page.locator('.perm-toast .perm-undo').tap();
+  await page.waitForTimeout(600);
+  ok((await page.locator('.perm-value[data-ability="lights.quick"]').innerText()).includes('Act and tell'), 'phone: Undo puts Quick commands back');
   ok(errs.length === 0, `phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

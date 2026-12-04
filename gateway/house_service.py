@@ -98,6 +98,14 @@ NO_ADMIN = ("Creating lists needs Home Assistant admin access: the Household Adm
             "services > Add integration > Local To-do.")
 
 
+# Settings › Permissions, stage 2 (4 Dec): what a lowered agent is told, so it can say where to change it.
+LIGHTS_OFF = ("The lights are turned off for you in Settings › Permissions: you can neither see nor switch them. "
+              "Whoever manages Logos can change that there.")
+LIGHTS_LOOK_ONLY = ("You may look at the lights but not switch them: that is set in Settings › Permissions. Whoever "
+                    "manages Logos can change it there.")
+SCENES_OFF = ("Scenes are turned off for you in Settings › Permissions. Whoever manages Logos can change that there.")
+
+
 class Refused(Exception):
     """Something the service will not do. ``str()`` is written for the agent to read."""
 
@@ -701,7 +709,10 @@ def light_view(s: Dict[str, Any]) -> Dict[str, Any]:
 # ── the service ──────────────────────────────────────────────────────────────
 
 class Service:
-    """``agents``: name -> {"token", "domains": [...], "exclude": [entity ids]}."""
+    """``agents``: name -> {"token", "domains": [...], "exclude": [entity ids]}, and for an agent lowered in
+    Settings › Permissions also "levels" ({"light": "none" | "read", "scene": "none"}: what it is refused) and
+    "dashboard_token" (Logos's own screens: its person switching the lights themselves, whom the levels do not bind).
+    ``person=True`` on a call means it came with that token."""
 
     def __init__(self, ha: HomeAssistant, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
                  sleep: Callable[[float], None] = time.sleep, lists_admin: Optional[ListMaker] = None,
@@ -719,18 +730,44 @@ class Service:
                 return name
         return None
 
+    def person_for_token(self, token: str) -> Optional[str]:
+        """The agent whose lights Logos's own screens are using with this token (its ``dashboard_token``), or None."""
+        for name, a in self.agents.items():
+            mine = a.get("dashboard_token")
+            if token and mine and hmac.compare_digest(token.encode(), str(mine).encode()):
+                return name
+        return None
+
+    def level(self, agent: str, domain: str, person: bool = False) -> str:
+        """``none``, ``read`` or ``tell`` (everything its domains give): the level Settings › Permissions leaves it."""
+        if person:
+            return "tell"
+        lv = (self.agents[agent].get("levels") or {}).get(domain)
+        return lv if lv in ("none", "read") else "tell"
+
     def house(self, agent: str) -> House:
         a = self.agents[agent]
         return House(self.ha.states(), list(a.get("domains") or []), list(a.get("exclude") or []), self.ha.registry())
 
-    def _need(self, agent: str, domain: str) -> None:
+    def _need(self, agent: str, domain: str, change: bool = False, person: bool = False) -> None:
+        """``change``: switching, not only looking. A scene sets lights, so starting one needs the lights too."""
         if domain not in (self.agents[agent].get("domains") or []):
             raise Refused(f"You are not set up to control {domain}s.")
+        if person:
+            return
+        lv = self.level(agent, domain)
+        if domain == "light" and (lv == "none" or (change and lv == "read")):
+            raise Refused(LIGHTS_OFF if lv == "none" else LIGHTS_LOOK_ONLY)
+        if domain == "scene":
+            if lv != "tell":
+                raise Refused(SCENES_OFF)
+            if change and self.level(agent, "light") != "tell":
+                raise Refused(LIGHTS_OFF if self.level(agent, "light") == "none" else LIGHTS_LOOK_ONLY)
 
     # tools
 
-    def list_lights(self, agent: str, room: str = "") -> Dict[str, Any]:
-        self._need(agent, "light")
+    def list_lights(self, agent: str, room: str = "", person: bool = False) -> Dict[str, Any]:
+        self._need(agent, "light", person=person)
         h = self.house(agent)
         rooms = []
         placed = set()
@@ -755,13 +792,13 @@ class Service:
 
     def set_lights(self, agent: str, targets: List[str], on: Any, brightness: Any = None, kelvin: Any = None,
                    color: str = "", transition: Any = None, quick: bool = False, rgb: Any = None,
-                   able_only: bool = False) -> Dict[str, Any]:
+                   able_only: bool = False, person: bool = False) -> Dict[str, Any]:
         """``quick`` (Logos's quick commands, gateway/fast_home.py; never in the agents' tool list): the
         same checks and the same call, but no wait for the lights to report back; the answer says what
         each light was before (for undo) instead of what it is after.
         ``able_only`` (Home's Lights widget, 4 Dec): a colour or a white goes only to the lights that can take it
         (a colour: colour lights; a white: colour and white lights); the others in a room are left as they are."""
-        self._need(agent, "light")
+        self._need(agent, "light", change=True, person=person)
         if not isinstance(on, bool):
             raise Refused("Say on: true or on: false.")
         h = self.house(agent)
@@ -822,11 +859,11 @@ class Service:
             out["not_reachable"] = unavailable
         return out
 
-    def fast_index(self, agent: str, speaker: str = "") -> Dict[str, Any]:
+    def fast_index(self, agent: str, speaker: str = "", person: bool = False) -> Dict[str, Any]:
         """What Logos's quick commands match words against (gateway/fast_home.py): the lights and rooms
         this agent may control (the same filter as its own tools), with ids, rooms and states. Not in
         the agents' tool list; Logos calls it with the agent's own token, so it sees what the agent sees."""
-        self._need(agent, "light")
+        self._need(agent, "light", person=person)
         h = self.house(agent)
         lights = []
         for eid, s in sorted(h.lights.items()):
@@ -836,15 +873,15 @@ class Service:
         rooms = [{"id": rid, "name": h.name(h.rooms[rid]), "kind": h.room_kind(rid), "lights": h.members(rid)}
                  for rid in sorted(h.rooms)]
         out: Dict[str, Any] = {"lights": lights, "rooms": rooms}
-        if "scene" in (self.agents[agent].get("domains") or []):
+        if "scene" in (self.agents[agent].get("domains") or []) and self.level(agent, "scene", person) == "tell":
             out["scenes"] = [h.scene_view(eid) for eid in sorted(h.scenes)]
         # The room of the house speaker that heard it (an assist_satellite's area), for "which room?" (3 Dec).
         if speaker and re.fullmatch(r"assist_satellite\.[a-z0-9_]+", speaker):
             out["speaker_room"] = str(((self.ha.registry() or {}).get(speaker) or {}).get("area") or "")
         return out
 
-    def list_scenes(self, agent: str, room: str = "") -> Dict[str, Any]:
-        self._need(agent, "scene")
+    def list_scenes(self, agent: str, room: str = "", person: bool = False) -> Dict[str, Any]:
+        self._need(agent, "scene", person=person)
         h = self.house(agent)
         by_room: Dict[str, List[str]] = {}
         for s in h.scenes.values():
@@ -858,10 +895,11 @@ class Service:
         self.log(f"{agent} list_scenes{' ' + room if room else ''}")
         return {"scenes": [{"room": r, "scenes": sorted(n)} for r, n in sorted(by_room.items())]}
 
-    def activate_scene(self, agent: str, scene: str, room: str = "", quick: bool = False) -> Dict[str, Any]:
+    def activate_scene(self, agent: str, scene: str, room: str = "", quick: bool = False,
+                       person: bool = False) -> Dict[str, Any]:
         """``quick`` (Logos's quick commands; never in the agents' tool list): the answer also says what each
         light the scene sets was before (state, brightness, white or colour), so it can be put back."""
-        self._need(agent, "scene")
+        self._need(agent, "scene", change=True, person=person)
         h = self.house(agent)
         eid = h.resolve_scene(scene, room)
         before = []
@@ -1587,9 +1625,13 @@ def _personal_view(t: Dict[str, Any]) -> Dict[str, Any]:
     return {**t, "description": PERSONAL_DESCRIPTIONS.get(t["name"], t["description"]), "inputSchema": schema}
 
 
-def tools_for(svc: Service, agent: str) -> List[Dict[str, Any]]:
+def tools_for(svc: Service, agent: str, lowered: bool = True) -> List[Dict[str, Any]]:
+    """The tools this agent is offered. ``lowered=False``: as its domains alone give them, before Settings ›
+    Permissions took any away (a call to one of those is answered with why, not with "unknown tool")."""
     domains = svc.agents[agent].get("domains") or []
-    light_tools, scene_tools = {"list_lights", "set_lights"}, {"list_scenes", "activate_scene"}
+    light, scene = (svc.level(agent, "light"), svc.level(agent, "scene")) if lowered else ("tell", "tell")
+    light_tools = {"list_lights", "set_lights"} if light == "tell" else {"list_lights"} if light == "read" else set()
+    scene_tools = {"list_scenes", "activate_scene"} if scene == "tell" and light == "tell" else set()
     out = [t for t in TOOLS if (t["name"] in light_tools and "light" in domains)
            or (t["name"] in scene_tools and "scene" in domains)
            or (t["name"] in LIST_TOOLS and "todo" in domains)]
@@ -1598,7 +1640,9 @@ def tools_for(svc: Service, agent: str) -> List[Dict[str, Any]]:
     return out
 
 
-def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = False) -> Optional[Dict[str, Any]]:
+    """``person``: the call came with the agent's ``dashboard_token`` (Logos's own screens): the lights and scenes as
+    the agent's domains give them, whatever Settings › Permissions lowered for the agent itself; nothing else."""
     method, rid = req.get("method"), req.get("id")
     if rid is None:
         return None
@@ -1609,7 +1653,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": tools_for(svc, agent)}
+        result = {"tools": tools_for(svc, agent, lowered=not person)}
     elif method == "tools/call":
         params = req.get("params") or {}
         args = params.get("arguments") or {}
@@ -1618,16 +1662,16 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
         flag = str(args.get("shared")).strip().lower()
         shared = True if flag == "true" else False if flag == "false" else None
         calls = {
-            "list_lights": lambda: svc.list_lights(agent, args.get("room") or ""),
+            "list_lights": lambda: svc.list_lights(agent, args.get("room") or "", person=person),
             "set_lights": lambda: svc.set_lights(agent, args.get("targets") or [], args.get("on"),
                                                  args.get("brightness"), args.get("kelvin"),
                                                  args.get("color") or "", args.get("transition"),
                                                  quick=args.get("quick") is True, rgb=args.get("rgb"),
-                                                 able_only=args.get("able_only") is True),
-            "fast_index": lambda: svc.fast_index(agent, str(args.get("speaker") or "")),
-            "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or ""),
+                                                 able_only=args.get("able_only") is True, person=person),
+            "fast_index": lambda: svc.fast_index(agent, str(args.get("speaker") or ""), person=person),
+            "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or "", person=person),
             "activate_scene": lambda: svc.activate_scene(agent, args.get("scene") or "", args.get("room") or "",
-                                                         quick=args.get("quick") is True),
+                                                         quick=args.get("quick") is True, person=person),
             "list_items": lambda: svc.list_items(agent, args.get("list") or "", args.get("done"), shared),
             "add_items": lambda: svc.add_items(agent, args.get("list") or "", args.get("items"), shared),
             "create_list": lambda: svc.create_list(agent, args.get("name"), shared),
@@ -1640,9 +1684,12 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "move_list": lambda: svc.move_list(agent, args.get("name") or args.get("list"), args.get("to")),
             "delete_list": lambda: svc.delete_list(agent, args.get("name") or args.get("list")),
         }
-        offered = {t["name"] for t in tools_for(svc, agent)}
+        # What its domains give it: a tool Settings › Permissions took away still answers, with why (the methods refuse).
+        offered = {t["name"] for t in tools_for(svc, agent, lowered=False)}
         if "set_lights" in offered:
             offered.add("fast_index")            # Logos's quick commands only: not listed, same permissions
+        if person:                               # Logos's own screens: the lights and scenes, nothing else
+            offered &= {"list_lights", "set_lights", "fast_index", "list_scenes", "activate_scene"}
         if name not in calls or name not in offered:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
         try:
@@ -1690,7 +1737,12 @@ def make_handler(svc: Service):
             if self.path.rstrip("/") != "/mcp":
                 return self._send(404, {"error": "not found"})
             auth = self.headers.get("Authorization", "")
-            agent = svc.agent_for_token(auth[7:].strip() if auth.lower().startswith("bearer ") else "")
+            token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            agent = svc.agent_for_token(token)
+            person = False
+            if agent is None:                    # Logos's own screens, for an agent lowered in Settings › Permissions
+                agent = svc.person_for_token(token)
+                person = agent is not None
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if 0 < length <= 1_000_000 else b""
             if agent is None:
@@ -1700,9 +1752,9 @@ def make_handler(svc: Service):
             except ValueError:
                 return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
             if isinstance(req, list):
-                answers = [x for x in (handle_rpc(svc, agent, r) for r in req if isinstance(r, dict)) if x]
+                answers = [x for x in (handle_rpc(svc, agent, r, person) for r in req if isinstance(r, dict)) if x]
                 return self._send(200, answers) if answers else self._send(202)
-            answer = handle_rpc(svc, agent, req) if isinstance(req, dict) else None
+            answer = handle_rpc(svc, agent, req, person) if isinstance(req, dict) else None
             return self._send(200, answer) if answer else self._send(202)
 
     return Handler

@@ -3,7 +3,7 @@
 // strongly it holds (Locked, Checked, Setting, Told: which rules are real and which are only words to the AI), with a
 // mark that is an icon and words, never colour alone; a filter narrows the page to the cells told to the AI, or held
 // only by a setting.
-// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first). An editable cell opens a
+// Stage 2 (4 Dec): whoever manages Logos may lower a cell, area by area (calendars first, then lights and scenes). An editable cell opens a
 // form sheet (util.js formSheet: Save always in view, "Discard changes?" when closed unsaved) with the levels it may
 // take, none above its definition's; a toast says what changed, with Undo. Everyone else sees it read only.
 // The areas are headers that open and close (all closed at first; remembered per area on this device), each closed one
@@ -75,6 +75,16 @@ function levelWords(d, ab, id) {
     const E = { none: 'No drafts at all, not even in the chat.', suggest: 'Drafts in the chat only, for its person to copy.',
       tell: 'Saves drafts in its person’s Drafts where they allow it, then says so. Never sends.' };
     return E[id] || '';
+  }
+  if (ab.id.startsWith('lights.')) {
+    const L = ab.id === 'lights.lights'
+      ? { none: 'It cannot see or switch the lights. No scenes or quick commands either.',
+        read: 'Sees which lights are on and can say so; it cannot switch any. No scenes or quick commands either.',
+        tell: 'Switches, dims and colours the lights when asked, then says what it did.' }
+      : ab.id === 'lights.scenes'
+      ? { none: 'It cannot see or start scenes; the lights themselves stay as they are set here.', tell: 'Starts the home’s scenes when asked, then says what it did.' }
+      : { none: 'No quick commands: everything goes to the agent itself, which takes a little longer.', tell: 'Short commands (“kitchen off”) are done at once by Logos, with Undo.' };
+    return L[id] || '';
   }
   const change = /_write$/.test(ab.id);
   const W = ab.id === 'calendar.types'
@@ -306,10 +316,10 @@ const scaleMore = (d) => [
   'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
-  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars and its email drafts here: the calendar or mail service then enforces it. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
+  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars, its lights and scenes, and its email drafts here: the calendar, house or mail service then enforces it. Lowering an agent’s lights never takes them from its person, who still switches them on Home. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions and email drafts; the other areas are read only for now.'
-  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions and email drafts.');
+const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions, lights and scenes, and email drafts; the other areas are read only for now.'
+  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions, lights and scenes, and email drafts.');
 
 export function permissionsPage(body) {
   let alive = true;
