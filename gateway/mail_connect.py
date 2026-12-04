@@ -391,7 +391,7 @@ async def handle_disconnect(request: web.Request) -> web.Response:
 
 
 async def handle_exclude(request: web.Request) -> web.Response:
-    """POST /api/v2/mail/exclude {box, sender, remove?}: never copy mail from a domain or address into
+    """POST /api/v2/mail/exclude {box, sender, remove?}: never copy mail from (or sent to) a domain or address into
     that mailbox's copy (or again do). Each mailbox has its own list."""
     person = _user(request)["username"]
     env = _env(request)

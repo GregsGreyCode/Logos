@@ -771,7 +771,7 @@ function email(body) {
     };
     return h('div', { class: 'st-details mail-details', 'data-box': m.id },
       h('p', { class: 'when' }, `${m.kind === 'gmail' ? 'Gmail' : 'Outlook.com'} · ${state}`),
-      group('Private senders', { cls: 'mail-private', note: `Your agent never sees email from these${many ? ' in this mailbox' : ''}.` },
+      group('Private senders', { cls: 'mail-private', note: `Your agent never sees email from these, or what you send them${many ? ', in this mailbox' : ''}.` },
         ...m.exclude.map((s) => setRow({ title: s, cls: 'mail-chip', control: button('Remove', () => exclude(s, true), { attrs: { 'aria-label': `Let your agent read mail from ${s} again` } }) }))),
       h('form', { class: 'mail-add st-form', onsubmit: (e) => { e.preventDefault(); if (sender.value.trim()) exclude(sender.value.trim()); } },
         h('div', { class: 'row' }, sender, h('button', { type: 'submit', class: 'btn quiet small' }, 'Add'))),

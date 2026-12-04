@@ -13,7 +13,8 @@ each mailbox, refreshed every few minutes, and the tools read that copy:
 Nothing here sends, deletes or moves mail: there is no code that sends (no Graph send request, no
 SMTP; tests/unit/test_mail_drafts.py checks the source). Every email is someone else's text: tool results
 say so, and the agents' rules (souls/_shared/mail.md) forbid acting on anything an email asks.
-Senders and domains in a mailbox's ``exclude`` list are never stored.
+Senders and domains in a mailbox's ``exclude`` list ("Private senders") are never stored: neither mail from them
+nor mail the person sent to them (To, Cc or Bcc), see :func:`hidden`.
 
 E2 (drafting replies): the agent drafts in the chat and its person copies the draft into their own
 mail app. To judge what needs a reply, each email gets facts worked out here, not by the model
@@ -109,6 +110,19 @@ def excluded(address: str, exclude: Iterable[str]) -> bool:
     a = (address or "").lower()
     return any(x and (a == x.lower() or a.endswith("@" + x.lower().lstrip("@")) or a.endswith("." + x.lower()))
                for x in exclude)
+
+
+def hidden(row: Mapping[str, Any], exclude: Iterable[str]) -> bool:
+    """A private sender's email, never kept or shown to the agent: Inbox mail from them, and Sent mail to them
+    (any To, Cc or Bcc). ``bcc_addrs`` is there only while a fetched email is sorted; it is not stored."""
+    exclude = list(exclude or [])
+    if not exclude:
+        return False
+    if row.get("folder") == "sent":
+        to = (addresses(str(row.get("to_addrs") or "")) + addresses(str(row.get("cc_addrs") or ""))
+              + addresses(str(row.get("bcc_addrs") or "")))
+        return any(excluded(a, exclude) for a in to)
+    return excluded(str(row.get("from_addr") or ""), exclude)
 
 
 def plain(text: str) -> str:
@@ -221,12 +235,12 @@ class Store:
             self.db.commit()
 
     def forget_from(self, box: str, exclude: Iterable[str]) -> int:
-        """Delete stored mail from senders excluded since it was copied: excluded means never kept."""
+        """Delete stored mail from (and sent to) senders excluded since it was copied: excluded means never kept."""
         exclude = list(exclude or [])
         if not exclude:
             return 0
-        rows = self.query("SELECT id, from_addr FROM messages WHERE box = ? AND folder = 'inbox'", (box,))
-        gone = [(box, r["id"]) for r in rows if excluded(r["from_addr"], exclude)]
+        rows = self.query("SELECT id, folder, from_addr, to_addrs, cc_addrs FROM messages WHERE box = ?", (box,))
+        gone = [(box, r["id"]) for r in rows if hidden(r, exclude)]
         with self.lock:
             self.db.executemany("DELETE FROM messages WHERE box = ? AND id = ?", gone)
             self.db.commit()
@@ -388,7 +402,7 @@ class Outlook:
         where = f"{field} ge {iso(since)}" + (f" and {field} lt {iso(until)}" if until else "")
         q = urllib.parse.urlencode({
             "$top": "50", "$orderby": f"{field} desc", "$filter": where,
-            "$select": f"id,conversationId,{field},from,toRecipients,ccRecipients,subject,bodyPreview,body,isRead,"
+            "$select": f"id,conversationId,{field},from,toRecipients,ccRecipients,bccRecipients,subject,bodyPreview,body,isRead,"
                        "hasAttachments,inferenceClassification" + (",internetMessageHeaders" if self.headers else "")})
         url, out = f"{GRAPH}/me/mailFolders('{name}')/messages?{q}", []
         while url and len(out) < self.MAX:
@@ -407,6 +421,9 @@ class Outlook:
                                           for r in m.get("toRecipients") or []),
                     "cc_addrs": ", ".join(((r.get("emailAddress") or {}).get("address") or "")
                                           for r in m.get("ccRecipients") or []),
+                    # Only to keep Sent mail to a private sender out (hidden); never stored.
+                    "bcc_addrs": ", ".join(((r.get("emailAddress") or {}).get("address") or "")
+                                           for r in m.get("bccRecipients") or []),
                     "headers": flags,
                     "subject": m.get("subject") or "", "snippet": (m.get("bodyPreview") or "")[:240],
                     "body": plain(((m.get("body") or {}).get("content") or ""))[:BODY_MAX],
@@ -480,6 +497,7 @@ def parse_message(raw: bytes) -> dict:
     return {"from_name": name, "from_addr": addr.lower(), "date": date,
             "to_addrs": ", ".join(a for _, a in email.utils.getaddresses([_decode(msg.get("To"))])),
             "cc_addrs": ", ".join(a for _, a in email.utils.getaddresses([_decode(msg.get("Cc"))])),
+            "bcc_addrs": ", ".join(a for _, a in email.utils.getaddresses([_decode(msg.get("Bcc"))])),
             "headers": flags,
             "subject": _decode(msg.get("Subject")), "snippet": body[:240].replace("\n", " "),
             "body": body[:BODY_MAX], "automated": automated, "attachments": ", ".join(files)[:300]}
@@ -973,7 +991,7 @@ class Service:
     @staticmethod
     def _keep(person: str, bid: str, folder: str, got: List[dict], exclude: List[str], rows: List[dict]) -> None:
         for r in got:
-            if folder == "inbox" and excluded(r["from_addr"], exclude):
+            if hidden({**r, "folder": folder}, exclude):
                 continue
             r["person"], r["box"] = person, bid
             rows.append(r)

@@ -496,3 +496,45 @@ def test_the_calendar_tools_are_listed_and_let_through(svc):
     assert {"mail_for_calendar", "mail_calendar_done"} <= set(ms.TOOL_NAMES)
     from gateway import agent_runtime as art
     assert set(ms.TOOL_NAMES) == set(art.MAIL_TOOLS)
+
+
+def test_mail_sent_to_a_private_sender_is_never_stored(tmp_path):
+    """4 Dec: what the person wrote TO a private sender is as private as what they got from them."""
+    box = FakeBox(inbox=[row("o:1", thread="bank", frm="alerts@mybank.example", subject="Statement")],
+                  sent=[row("o:2", folder="sent", thread="bank", frm="greg@hotmail.example", subject="Re: Statement",
+                            to="alerts@mybank.example"),
+                        row("o:3", folder="sent", thread="gp", frm="greg@hotmail.example", subject="Appointment",
+                            to="someone@example.com", cc="desk@surgery.example"),
+                        {**row("o:4", folder="sent", thread="quiet", frm="greg@hotmail.example", subject="Bcc only",
+                               to="someone@example.com"), "bcc_addrs": "nurse@surgery.example"},
+                        row("o:5", folder="sent", thread="plumber", frm="greg@hotmail.example", subject="Re: Boiler",
+                            to="bob@plumbing.example")])
+    s = ms.Service(ms.Store(str(tmp_path / "m.db")), {"greg": {"token": "tg", "person": "greg"}},
+                   {G: {"client": box, "person": "greg", "kind": "outlook", "address": "greg@hotmail.example",
+                        "exclude": ["mybank.example", "surgery.example"]}}, log=lambda m: None)
+    s.sync(G)
+    kept = {r["id"] for r in s.store.query("SELECT id FROM messages", ())}
+    assert kept == {"o:5"}
+    assert subjects(s.mail_search("greg", "statement", folder="sent")) == []
+    assert subjects(s.mail_search("greg", "boiler", folder="sent")) == ["Re: Boiler"]
+    cols = [c[1] for c in s.store.db.execute("PRAGMA table_info(messages)").fetchall()]
+    assert "bcc_addrs" not in cols                              # Bcc is used to sort, never kept
+
+
+def test_excluding_later_also_deletes_sent_mail_to_them(svc):
+    assert svc.store.query("SELECT id FROM messages WHERE id = 'o:9'", ())     # Re: Boiler, sent to the plumber
+    svc.mailboxes[G]["exclude"] = ["mybank.example", "plumbing.example"]
+    svc.sync(G)
+    assert svc.store.query("SELECT id FROM messages WHERE to_addrs LIKE '%plumbing%' OR cc_addrs LIKE '%plumbing%'",
+                           ()) == []
+    assert ms.hidden({"folder": "sent", "to_addrs": "a@x.example, Bob@Plumbing.example"}, ["plumbing.example"])
+    assert not ms.hidden({"folder": "sent", "from_addr": "bob@plumbing.example", "to_addrs": "a@x.example"},
+                         ["plumbing.example"])
+    assert ms.hidden({"folder": "inbox", "from_addr": "bob@plumbing.example"}, ["plumbing.example"])
+
+
+def test_gmail_rows_carry_bcc_for_sorting_only():
+    raw = (b"From: Greg <greg@gmail.example>\r\nTo: a@example.com\r\nBcc: nurse@surgery.example\r\n"
+           b"Subject: x\r\nDate: Wed, 02 Dec 2026 10:00:00 +0000\r\n\r\nhello\r\n")
+    assert ms.parse_message(raw)["bcc_addrs"] == "nurse@surgery.example"
+    assert "bcc_addrs" not in ms.Store.COLS
