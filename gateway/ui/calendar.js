@@ -1264,7 +1264,9 @@ export async function calendarView(root, rest, state) {
         h('option', { value: 'yearly' }, 'Every year')),
       // An alert on the phone before it starts (2 Dec): off by default; 10 min, 30 min, 1 hour or your own.
       alert: h('input', { type: 'checkbox', id: 'cal-f-alert', role: 'switch', checked: e && e.alert != null ? true : null }),
-      alertNum: h('input', { type: 'number', id: 'cal-f-alert-n', min: '1', max: '999', value: '5', inputmode: 'numeric', 'aria-label': 'How many' }),
+      // min 0 (4 Dec): "At the start" is 0, what every reminder has; with min 1 the browser held the form back for a
+      // field out of sight, and Save did nothing at all (a reminder could not be changed)
+      alertNum: h('input', { type: 'number', id: 'cal-f-alert-n', min: '0', max: '999', value: '5', inputmode: 'numeric', 'aria-label': 'How many' }),
       alertUnit: h('select', { id: 'cal-f-alert-unit', 'aria-label': 'Minutes or hours' },
         h('option', { value: '1' }, 'minutes'), h('option', { value: '60' }, 'hours')),
     };

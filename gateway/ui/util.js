@@ -684,6 +684,12 @@ export function formSheet({ title, body, save = 'Save', cancel = 'Cancel', onSav
     } },
   h('div', { class: 'fs-head' }, h('h2', {}, title)), bodyEl, h('div', { class: 'fs-actions' }, cancelBtn, saveBtn));
   cancelBtn.addEventListener('click', () => d.attempt());
+  // A field the browser will not accept holds the form back; one out of sight gives no sign at all (4 Dec: Save "did
+  // nothing" on a reminder). Say so in the sheet, naming the field, so Save never fails silently.
+  d.panel.addEventListener('invalid', (e) => {
+    const el = e.target;
+    if (el && el.getClientRects && !el.getClientRects().length) msg.textContent = `This could not be saved: “${el.getAttribute('aria-label') || el.name || el.id || 'a field'}” is not right (${el.validationMessage || 'not valid'}).`;
+  }, true);
   d.panel.addEventListener('input', refresh);
   d.panel.addEventListener('change', refresh);
   first = snap();
