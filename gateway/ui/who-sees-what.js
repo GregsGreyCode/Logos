@@ -3,7 +3,7 @@
 // (gateway/visibility_facts.py COLUMNS × ROWS): each cell a short answer and the full sentence, and beside it there where
 // the code makes it true. Nothing in the table is written here: this file only puts names on the columns, your own facts
 // under a row's title (your calendars and with whom, your mailboxes, your voice print, Claude Advisor) and says when a
-// row does not apply to you. Below the table, What leaves this machine, each statement with
+// row does not apply to you. (4 Dec: the advice under the table, What leaves this machine and The Logos machine itself, is gone.) Each statement with
 // its evidence beside it in this file (file:line, under gateway/ unless another folder is named).
 // A desktop (the page 720 px or wider): a grid, rows your things, columns who could see them; a cell or a row's title
 // opens its full sentence(s) under the row. Narrower: a "Who" picker (Household · Agents · Home · Admin · Logos) over a
@@ -196,48 +196,6 @@ function table(d) {
     grid(d, ctx), picker(d, ctx));
 }
 
-// ── what leaves the machine ────────────────────────────────────────────────────────────────────────────────────────
-function leavesGroup(d) {
-  const rows = [];
-  // Local models only: BRAIN_STAYS_LOCAL (model_gateway.py:57-62), local_only_problems refuses fallbacks, paid providers
-  // and keys, and a model server at a public address (model_server_problem: loopback, LAN, link-local or tailnet
-  // 100.64/10 only, a name only if it resolves to those), checked at every start (agent_runtime.py up:
-  // require_local_only) and save (agent_settings_api.py: require_local_only).
-  rows.push(row('out-models', { title: 'Your agent’s thinking', short: 'On the AI computer the household set up; paid cloud AI is refused',
-    more: 'That computer must be this machine or on the home network or tailnet: a model server at an internet address is refused.' }));
-  // Claude Advisor: an agent opts in (advisor_host.py:51-53, never Home); only the question you approved word for word
-  // (advisor_service.py:337 hash), screened (228-252), with a fixed system prompt (66), goes to Anthropic (586-627);
-  // a "research" question lets Claude search the web on Anthropic's side (596).
-  const adv = d.advisor;
-  rows.push(row('out-advisor', { title: 'Claude Advisor', short: 'Only a question you approve, word for word, goes to Anthropic',
-    value: adv ? (adv.on ? 'On for you' : 'Off for you') : null,
-    more: 'Nothing else from your agent is attached. For a research question Claude may search the web itself. A question with a private name or a date of birth is refused, not sent.' }));
-  // Web searches: through the web reader (web_service.py:1-14) to search engines (web_host.py:95-100); a search with a
-  // private name, address, number or key is refused (web_service.py:342-394); names: home-names.txt, the agents' and
-  // people's names, brain people pages, and the private Household words (web_host.py private_names, household_names:
-  // saved words but common English/French ones; names known automatically from people, agents, birthdays and
-  // anniversaries, not calendar places; a name that is also a word only with its capital). Applied when the reader
-  // is (re)started (web_host.py up), and by the Advisor (advisor_host.py up) and skills (skills_library.py privacy_filter).
-  // Sites a person allowed their agent: a direct route, not through the reader (network_approvals.py:1-25).
-  rows.push(row('out-web', { title: 'Web searches', short: 'The words go to search engines; private names are refused',
-    more: 'Through the web reader: a search with a household name (Household words included), an email address, a phone or account number is not sent. Sites you allowed your agent are reached directly.' }));
-  // Email: read from Gmail (IMAP, read only: mail_service.py:494-566) or Outlook (Graph: 66-71); drafts there only
-  // where switched on (mail_connect.py, mail_service.py save_draft); no agent can send: only your own Send on a draft
-  // (E3 step 2: mail_service.py /drafts takes a person's own screens only).
-  rows.push(row('out-mail', { title: 'Email', short: 'Read from your provider; only you can send',
-    more: 'Drafts are saved in your mailbox only where you allowed it. Nothing is sent unless you press Send on a draft yourself; your agent never can.' }));
-  // Phone alerts: Web Push, encrypted (push.py:160-172) through the browser's push service. Private mode: a chat alert
-  // is "Logos · New message" (push.py:191-192, handle_notify); every other kind goes through push.send_to, which keeps
-  // only "Logos" and the kind's words (push.py:216-248 PRIVATE_WORDS, private_message), whatever the sender wrote
-  // (calendar_alerts.py, timers_api.py, notify_watch.py, permission_notices.py …; tests/unit/test_push.py).
-  const priv = d.alerts && d.alerts.private;
-  rows.push(row('out-alerts', { title: 'Phone alerts', short: 'Encrypted, through your browser’s push service',
-    value: d.alerts ? (priv ? 'Private' : 'Who wrote') : null,
-    keep: priv ? 'Private: your lock screen shows only “Logos” and the kind of alert (“New message”, “A reminder”, “A timer is done”), never a name, a group or a title.' : null,
-    more: 'The push service carries them sealed. What your lock screen shows is set in Settings › Notifications: who wrote and event, timer and notice titles, or, private, only what kind of alert it is.' }));
-  return group('What leaves this machine', { cls: 'wsw-leaves' }, ...rows);
-}
-
 export function whoSeesWhatPage(body) {
   let alive = true;
   const top = slot(intro({ title: 'Who can see what', short: 'What others can see about you, from how Logos works today.',
@@ -248,7 +206,7 @@ export function whoSeesWhatPage(body) {
   body.replaceChildren(blocks(...top.nodes, ...box.nodes));
   getJSON(PATH).then((d) => {
     if (!alive) return;
-    box.fill(table(d), leavesGroup(d));
+    box.fill(table(d));
   }).catch(() => {
     if (alive) box.fill(emptyState({ icon: 'lock', heading: 'This could not be loaded just now', text: 'Try again in a moment.' }));
   });

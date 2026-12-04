@@ -138,8 +138,7 @@ for (const mob of [true, false]) {
     await page.locator('.wsw-pick[aria-selected="true"]').focus(); await page.keyboard.press('ArrowLeft');
     ok(await page.locator('.wsw-pick[aria-selected="true"]').textContent() === 'Admin', `${size}: the arrow keys move along the picker`);
   }
-  const leaves = await text('.wsw-leaves');
-  ok(/On for you/.test(leaves) && /Private/.test(leaves) && /never a name, a group or a title/.test(leaves), `${size}: What leaves this machine: Advisor on, private alerts, and that they show no title`);
+  ok(!(await page.locator('.wsw-leaves').count()) && !/What leaves this machine/.test(await text('.settings-body')), `${size}: no "What leaves this machine" (4 Dec: the table only)`);
   ok(!(await page.locator('.wsw-machine').count()) && !/The Logos machine itself|Small things/.test(await text('.settings-body')), `${size}: no advice about the machine itself (4 Dec: the page says who sees what, nothing more)`);
   ok(!/Element/.test(await text('.settings-body')), `${size}: no Element X wording`);
   if (mob) await page.screenshot({ path: `${OUT}/who-phone-full.png`, fullPage: true });
