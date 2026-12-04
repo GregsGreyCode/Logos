@@ -76,7 +76,7 @@ def tool(answer):
     return {"result": {"content": [{"type": "text", "text": json.dumps(answer)}]}}
 
 
-def test_coming_up_asks_from_the_day_after_tomorrow_for_two_weeks(monkeypatch):
+def test_coming_up_asks_from_tomorrow_for_two_weeks(monkeypatch):
     from gateway import calendar_host
 
     class Host:
@@ -94,7 +94,8 @@ def test_coming_up_asks_from_the_day_after_tomorrow_for_two_weeks(monkeypatch):
         seen.append(req["params"]["arguments"])
         return tool({"events": [{"title": "Sam's birthday"}]} if req["params"]["name"] == "list_events" else {"calendars": []})
     out = home.calendar_coming(object(), "greg", {}, "greg", post=post)
-    assert seen[0] == {"start": "2026-11-24", "end": "2026-12-06"} and out["events"][0]["title"] == "Sam's birthday"
+    assert seen[0] == {"start": "2026-11-23", "end": "2026-12-06"} and out["events"][0]["title"] == "Sam's birthday"
+    assert out["from"] == "2026-11-23"           # tomorrow (Greg, 4 Dec): a day is shown whole or not at all
 
 
 def test_home_is_told_each_calendars_colour_so_an_event_type_is_not_grey(monkeypatch):

@@ -82,7 +82,10 @@ def calendar_today(runtime: Any, agent: str, definition: Mapping[str, Any], user
 
 def calendar_coming(runtime: Any, agent: str, definition: Mapping[str, Any], username: str = "",
                     days: int = 14, post=None) -> Dict[str, Any]:
-    """Home's "Coming up" (Greg, 22 Nov): events from the day after tomorrow to ``days`` ahead, or ``{"error"}``."""
+    """Home's "Coming up" (Greg, 22 Nov): events from tomorrow to ``days`` ahead, or ``{"error"}``.
+
+    From tomorrow (Greg, 4 Dec), not the day after: a two-day event starting tomorrow was listed, being still on the
+    day after, while tomorrow's other events were not. ``from`` is that first day, for an event already under way."""
     from gateway import calendar_host
     host = calendar_host.CalendarHost(runtime)
     token = host.reader_token(username) if username else ""
@@ -94,11 +97,11 @@ def calendar_coming(runtime: Any, agent: str, definition: Mapping[str, Any], use
     post = post or _post
     try:
         out = rpc_result(post(host.service_url(), _call("list_events", {
-            "start": (day + dt.timedelta(days=2)).isoformat(), "end": (day + dt.timedelta(days=days)).isoformat()}), token))
+            "start": (day + dt.timedelta(days=1)).isoformat(), "end": (day + dt.timedelta(days=days)).isoformat()}), token))
         cals = rpc_result(post(host.service_url(), _call("list_calendars", {}), token))
     except Exception as e:
         return {"error": "calendar_unavailable", "message": str(e)[:200]}
-    return {"date": day.isoformat(), "events": out.get("events") or [],
+    return {"date": day.isoformat(), "from": (day + dt.timedelta(days=1)).isoformat(), "events": out.get("events") or [],
             "calendars": {c["name"]: c.get("shows") or c["name"] for c in cals.get("calendars") or []},
             "listed": listed_calendars(cals)}       # with each one's colour (Mira, 4 Dec: an event type's dot was grey on Home)
 

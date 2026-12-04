@@ -492,7 +492,8 @@ export async function homeView(root, rest, state) {
   }
   const showLights = () => swr('/api/v2/home/lights', 0, (d) => { if (alive) drawLights(d); }, { error: 'x' });   // kept, but always asked again
 
-  // Coming up: the next two weeks after tomorrow, one line each (all-day ones, like birthdays, too).
+  // Coming up: the next two weeks from tomorrow, one line each (all-day ones, like birthdays, too). From tomorrow
+  // (Greg, 4 Dec), so a day is never half shown; an event already under way is listed on the first day shown.
   const comingBox = h('div', { class: 'home-list home-agenda' }, loading('rows', 3));
   const comingSec = h('section', { class: 'home-coming', 'aria-label': 'Coming up' },
     h('h2', { class: 'label' }, h('a', { class: 'label-link', href: '#/calendar/list' }, 'Coming up')), comingBox);
@@ -504,13 +505,16 @@ export async function homeView(root, rest, state) {
     comingData = d;
     if (d.error) { comingBox.replaceChildren(h('p', { class: 'when' }, d.error === 'no_calendar' ? 'No calendar yet.' : 'The calendar could not be read just now.')); return; }
     const compact = compactOf('coming');
-    const events = (d.events || []).slice().sort((a, b) => String(a.start).localeCompare(String(b.start))).slice(0, compact ? 3 : 8);
-    const day = (e) => new Date(`${String(e.start).slice(0, 10)}T12:00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric' });
+    const from = String(d.from || '');
+    const under = (e) => String(e.start).slice(0, 10) < from;                 // began before the first day shown
+    const at = (e) => (under(e) ? from : String(e.start));
+    const events = (d.events || []).slice().sort((a, b) => at(a).localeCompare(at(b))).slice(0, compact ? 3 : 8);
+    const day = (e) => new Date(`${at(e).slice(0, 10)}T12:00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric' });
     const whose = (e) => ownerOf(e.calendar, (d.calendars || {})[e.calendar]);
     comingBox.replaceChildren(...(events.length ? events.map((e) => h('div', { class: 'home-row home-line', role: 'link', tabindex: '0', 'data-href': calHref(e) },
       h('span', { class: 'home-time' }, day(e)),
       dotFor(d.listed, data.me, e),
-      h('span', { class: 'home-title' }, `${e.all_day ? '' : `${String(e.start).slice(11, 16)} `}${e.title}`),
+      h('span', { class: 'home-title' }, `${e.all_day || under(e) ? '' : `${String(e.start).slice(11, 16)} `}${e.title}`),
       compact ? null : h('span', { class: 'home-meta' }, whose(e)))) : [none('Nothing in the next two weeks.')]));
   }
 

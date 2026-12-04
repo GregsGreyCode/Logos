@@ -242,13 +242,17 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   // Mira, 4 Dec: an event type's dot was grey in Coming up. It is the type's own colour, and a colour you picked wins.
   await page.route('**/api/v2/home/coming', (route) => route.fulfill({ json: { date: today, calendars: { 'x-sport-1': 'Sport', household: 'Household' },
     listed: [{ key: 'household', name: 'Household' }, { key: 'x-sport-1', name: 'Sport', extra: true, colour: '#ff0000', mine: true }, { key: 'x-new-2', name: 'Made later', extra: true, colour: '#00aa00', mine: true }],
-    events: [{ start: `${tomorrow} 10:00`, title: 'Run', calendar: 'x-sport-1' }, { start: `${tomorrow} 11:00`, title: 'New kind', calendar: 'x-new-2' }, { start: `${tomorrow} 12:00`, title: 'Bins', calendar: 'household' }] } }));
+    from: tomorrow,
+    events: [{ start: `${today} 20:00`, end: `${tomorrow} 02:00`, title: 'Night shift', calendar: 'household' }, { start: `${tomorrow} 10:00`, title: 'Run', calendar: 'x-sport-1' }, { start: `${tomorrow} 11:00`, title: 'New kind', calendar: 'x-new-2' }, { start: `${tomorrow} 12:00`, title: 'Bins', calendar: 'household' }] } }));
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/home/coming')) localStorage.removeItem(k); });   // not the answer kept from before
   await page.goto(BASE + '#/home'); await page.reload(); await page.waitForTimeout(1800);
   const dotOf = (t) => page.locator('.home-coming .home-row', { hasText: t }).locator('.dot').evaluate((el) => getComputedStyle(el).backgroundColor).catch(() => '');
   const grey = await page.evaluate(() => { const el = document.body.appendChild(Object.assign(document.createElement('span'), { className: 'dot' })); const c = getComputedStyle(el).backgroundColor; el.remove(); return c; });
   ok(await dotOf('Run') === 'rgb(255, 0, 0)', `Coming up: an event type's dot is its own colour (${await dotOf('Run')})`);
   ok(await dotOf('New kind') === 'rgb(0, 170, 0)', `and so is one made later (${await dotOf('New kind')})`);
+  const firstLine = (await page.locator('.home-coming .home-row').first().innerText()).replace(/\s+/g, ' ');
+  const tmr = new Date(`${tomorrow}T12:00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric' });
+  ok(firstLine.includes('Night shift') && firstLine.startsWith(tmr) && !firstLine.includes('20:00'), `Coming up starts tomorrow; an event under way is on that day, without its start time ("${firstLine}")`);
   ok(![grey, ''].includes(await dotOf('Bins')), `Household keeps its colour (${await dotOf('Bins')})`);
   ok(errs.length === 0, `no page errors on Home ${errs.join(' | ')}`);
   await ctx.close();

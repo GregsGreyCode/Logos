@@ -2448,7 +2448,7 @@ WEATHER_CACHE_SECONDS = 20 * 60
 
 
 async def handle_home_coming(request: web.Request) -> web.Response:
-    """GET /api/v2/home/coming — your calendar from the day after tomorrow to two weeks ahead."""
+    """GET /api/v2/home/coming — your calendar from tomorrow to two weeks ahead."""
     from gateway import home
     user = _user(request)
     agents = await _visible_agents(request, user["username"])
