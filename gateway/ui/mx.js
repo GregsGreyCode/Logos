@@ -464,6 +464,60 @@ export async function unlock(recoveryKey) {
   }
 }
 
+// A new recovery key (4 Dec; before, only another Matrix app could make one). This browser must hold your
+// cross-signing keys (it does once unlocked here); the new key then locks them, and the key to your earlier messages'
+// backup, in your secret storage on the server in place of the old one, which stops working. Your identity and the
+// devices you verified stay as they are, so nothing is uploaded that the server would ask your password for (UIA is
+// only for new cross-signing keys, which this never makes: a reset would leave every agent ignoring your devices).
+// Two steps, so nothing changes until the person has saved the key: newRecoveryKey() makes it here, useRecoveryKey()
+// puts it in place.
+export class RecoveryKeyError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+// What this browser can do: { ok, code?, backup: 'none' | 'here' | 'missing' } ('missing': a backup is on the
+// server but its key is not in this browser, so the new key could not open earlier messages without a fresh backup).
+export async function recoveryCheck(crypto) {
+  const s = await crypto.getCrossSigningStatus();
+  const keys = s.privateKeysCachedLocally || {};
+  if (!s.publicKeysOnDevice) return { ok: false, code: 'no_identity', backup: 'none' };
+  if (!(keys.masterKey && keys.selfSigningKey && keys.userSigningKey)) return { ok: false, code: 'keys_missing', backup: 'none' };
+  const info = await crypto.getKeyBackupInfo().catch(() => null);
+  const here = info && info.version ? await crypto.getSessionBackupPrivateKey().catch(() => null) : null;
+  return { ok: true, backup: !(info && info.version) ? 'none' : here ? 'here' : 'missing' };
+}
+// The rotation itself, on a crypto API (testable with a fake one). ``hold(key)`` lends the new private key to the
+// client's getSecretStorageKey for the writes (null after). ``freshBackup``: start a new backup of messages (needed
+// when the old backup's key is missing here; it holds what this browser can read).
+export async function rotateRecoveryKey(crypto, key, { freshBackup = false, hold = () => {} } = {}) {
+  const check = await recoveryCheck(crypto);
+  if (!check.ok) throw new RecoveryKeyError(check.code, check.code === 'keys_missing'
+    ? 'This device does not hold your chat keys. Unlock it with your current recovery key first, or make the new key on a device that has it.'
+    : 'Your chat account has no encryption identity yet.');
+  if (check.backup === 'missing' && !freshBackup) throw new RecoveryKeyError('backup_key_missing',
+    'This device does not hold the key to your message backup, so a new recovery key could not open your earlier messages.');
+  hold(key.privateKey);
+  try {
+    await crypto.bootstrapSecretStorage({ createSecretStorageKey: async () => key, setupNewSecretStorage: true,
+      setupNewKeyBackup: freshBackup || check.backup === 'none' });
+  } finally { hold(null); }
+  const after = await crypto.getCrossSigningStatus();
+  if (!after.privateKeysInSecretStorage) throw new RecoveryKeyError('not_stored', 'The new key was made but your chat keys were not saved with it. Your old recovery key may still be the one that works.');
+  return { backup: freshBackup || check.backup === 'none' ? 'new' : 'kept' };
+}
+export async function recoveryKeyState() {
+  const c = await get();
+  return recoveryCheck(c.getCrypto());
+}
+export async function newRecoveryKey() {
+  const c = await get();
+  const k = await c.getCrypto().createRecoveryKeyFromPassphrase();
+  return { privateKey: k.privateKey, encoded: k.encodedPrivateKey };
+}
+export async function useRecoveryKey(key, opts = {}) {
+  const c = await get();
+  return rotateRecoveryKey(c.getCrypto(), key, { ...opts, hold: (k) => { secretKey = k; } });
+}
+
 // Verified: the server-confirmed status, or (sooner and just as sure) this browser holding your
 // cross-signing keys, which only the right recovery key gives it, and having signed itself with them.
 export async function isVerified() {

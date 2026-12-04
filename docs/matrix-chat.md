@@ -46,6 +46,19 @@ Element and Logos devices all carry their own cross-signing signature). Since th
   password alone is not enough to talk to an agent: a new device must be verified first, with the recovery key in Logos (or
   from another verified device). Tested on dev: a verified browser's messages were let through;
   an unverified device of the same account, same password, was ignored.
+- **A new recovery key** (4 Dec): Settings › Chats & devices › Recovery key › **New key**, on a connected, verified
+  device. Asked first; the key is made in the browser and shown once with Copy and Download
+  (`logos-recovery-key.txt`), and put in place only after "I have saved it somewhere safe" and **Use this key**
+  (Cancel changes nothing). It uses matrix-js-sdk's `bootstrapSecretStorage` with a new secret-storage key
+  (`mx.js` `rotateRecoveryKey`): your cross-signing keys and the key to your message backup are stored again under
+  the new key, which becomes the default; the old key no longer opens them. Your identity, verified devices and the
+  agents' trust in them do not change, so no password is asked (the server asks for one, UIA, only for new
+  cross-signing keys, which this never makes). Limits: the device must hold your cross-signing keys (one unlocked
+  with the recovery key in Logos does; otherwise it says to use such a device, or reconnect this one with the current
+  key). If it does not hold the backup's key while a backup exists, it offers a fresh message backup (ticked box), which
+  holds only what this device can read. If there was no backup, one is started. Logos never keeps the key; a copy
+  someone else kept of the old key stops working. Lost key and no device holding your keys: not fixable here (a reset
+  of your cross-signing identity would leave the agents ignoring every device of yours until each is verified again).
 - If a device stops getting answers, check it is verified: Logos › Settings › Chats & devices lists each
   device as verified or not. (Any other Matrix app connected to the account must be verified the same
   way; the household uses Logos only.)

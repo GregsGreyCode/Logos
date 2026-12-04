@@ -1,7 +1,7 @@
 // Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below:
 // Look, Your account, Notifications, Chats & devices, Permissions, Updates and the rest; some only for whoever
 // manages Logos). Each section is its own address (#/settings/devices…), so it can be linked to.
-import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord } from './util.js';
+import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
@@ -408,6 +408,79 @@ function matrix(state, redraw) {
     h('div', { class: 'row' }, go), msg)));
   }
 
+  // A new recovery key (4 Dec): checked first (this device must hold your chat keys), then made here and shown once
+  // with Copy and Download; it is put in place only after "I have saved it" and Use this key, so closing before
+  // that changes nothing. mx.js says why it can or cannot (recoveryCheck, rotateRecoveryKey).
+  async function makeRecoveryKey(btn, msg) {
+    btn.disabled = true; msg.textContent = '';
+    try {
+      let state;
+      try { state = await mx.recoveryKeyState(); } catch (err) { msg.textContent = `Could not check your chat keys: ${err.message}`; return; }
+      if (!state.ok) {
+        await ask({ title: 'This device cannot make a new key', no: 'Close', yes: 'OK',
+          text: state.code === 'keys_missing'
+            ? 'It does not hold your chat keys. Make the new key on a device that does (one you unlocked with your recovery key), or disconnect this one and connect it again with your current key first.'
+            : 'Your chat account has no encryption set up yet.' });
+        return;
+      }
+      let freshBackup = false;
+      if (state.backup === 'missing') {
+        const a = await ask({ title: 'Start a new message backup too?', yes: 'Go on', danger: true,
+          text: 'This device does not hold the key to your message backup. A new recovery key can only open a new backup: it will hold the messages this device can read. Messages only your other devices can read will not be in it.',
+          check: 'Start a new backup of my messages' });
+        if (!a || !a.checked) { if (a) msg.textContent = 'Nothing changed: tick the box to start a new backup, or make the key on another device.'; return; }
+        freshBackup = true;
+      } else if (!await ask({ title: 'Make a new recovery key?', yes: 'Make a new key',
+        text: 'Your old recovery key stops working once the new one is in use. Your devices stay connected and verified, and your agents keep answering them.' })) return;
+      let key;
+      try { key = await mx.newRecoveryKey(); } catch (err) { msg.textContent = `Could not make a key: ${err.message}`; return; }
+      await showRecoveryKey(key, freshBackup, msg);
+    } finally { btn.disabled = false; }
+  }
+  function showRecoveryKey(key, freshBackup, msg) {
+    return new Promise((done) => {
+      const status = h('p', { class: 'when', role: 'status' });
+      const saved = h('input', { type: 'checkbox', id: 'mx-key-saved' });
+      const use = h('button', { type: 'submit', class: 'btn', disabled: true }, 'Use this key');
+      saved.addEventListener('change', () => { use.disabled = !saved.checked; });
+      const copy = h('button', { type: 'button', class: 'btn quiet small mx-key-copy', onclick: async () => {
+        try { await navigator.clipboard.writeText(key.encoded); status.textContent = 'Copied.'; } catch (e) { status.textContent = 'Could not copy: select the key and copy it.'; }
+      } }, 'Copy');
+      const download = h('button', { type: 'button', class: 'btn quiet small mx-key-download', onclick: () => {
+        const url = URL.createObjectURL(new Blob([`Logos chat recovery key for ${me}\n\n${key.encoded}\n`], { type: 'text/plain' }));
+        const a = h('a', { href: url, download: 'logos-recovery-key.txt' }); document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000); status.textContent = 'Downloaded as logos-recovery-key.txt.';
+      } }, 'Download');
+      let used = false;
+      const d = dialog({ label: 'Your new recovery key', form: true, cls: 'mx-key-sheet', onClose: () => {
+        key.privateKey?.fill?.(0); key.encoded = '';
+        if (!used) msg.textContent = 'Nothing changed: your old recovery key still works.';
+        done(used);
+      }, onsubmit: async (e) => {
+        e.preventDefault();
+        if (!saved.checked) return;
+        use.disabled = true; saved.disabled = true; status.textContent = 'Putting the new key in place…';
+        try {
+          const out = await mx.useRecoveryKey(key, { freshBackup });
+          used = true;
+          msg.textContent = `Your new recovery key is in use; the old one no longer works.${out.backup === 'new' ? ' A new message backup was started.' : ''}`;
+          d.close();
+        } catch (err) {
+          status.textContent = err.code === 'backup_key_missing' || err.code === 'keys_missing' || err.code === 'not_stored'
+            ? err.message : `Could not put the new key in place: ${err.message}. Your old recovery key still works.`;
+          saved.disabled = false; use.disabled = !saved.checked;
+        }
+      } },
+      h('h2', {}, 'Your new recovery key'),
+      h('p', {}, 'Save it somewhere safe, away from this device: a password manager, or printed. It is shown only now; Logos does not keep it.'),
+      h('p', { class: 'mono mx-new-key', tabindex: '0' }, key.encoded),
+      h('div', { class: 'row' }, copy, download),
+      h('label', { class: 'ask-check', for: 'mx-key-saved' }, saved, ' ', 'I have saved it somewhere safe'),
+      status,
+      h('div', { class: 'row' }, use, h('button', { type: 'button', class: 'btn quiet ask-no', onclick: () => d.close() }, 'Cancel')));
+    });
+  }
+
   // Done (22 Nov: the person need not know the plumbing): one row saying all is well; the devices one line
   // each (3 Dec), tapping one opens its details and Sign out; the old ones signed out together; Disconnect last.
   async function stepDone() {
@@ -430,7 +503,11 @@ function matrix(state, redraw) {
         onPick: (v) => say(outNote, setPref('signout_chat', v)),
         options: [{ value: 'ask', label: 'Ask me', short: 'Each time' }, { value: 'keep', label: 'Keep chat connected', short: 'My own device' },
           { value: 'drop', label: 'Disconnect chat', short: 'A shared computer' }] }) });
-    box.fill(group('This device', thisDevice, onSignOut, outNote), devGroup, group('', { cls: 'mx-end' }, disconnect));
+    const keyNote = note();
+    const newKey = actionRow({ title: 'Make a new recovery key', short: 'If yours is lost or someone else has seen it. The old one stops working.',
+      label: 'New key', btnCls: 'mx-newkey', onClick: (e) => makeRecoveryKey(e.currentTarget, keyNote) });
+    box.fill(group('This device', thisDevice, onSignOut, outNote), group('Recovery key', { cls: 'mx-recovery', after: keyNote }, newKey),
+      devGroup, group('', { cls: 'mx-end' }, disconnect));
     const devs = (await mx.devices()).sort((a, b) => Number(b.here) - Number(a.here) || b.lastSeen - a.lastSeen);
     const plain = (n) => String(n || 'A device').replace(/^Logos \((.*)\)$/, 'Logos · $1');
     // Old: not used for three days, not verified (agents ignore it anyway), or an older copy of a device

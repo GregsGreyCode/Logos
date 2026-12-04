@@ -144,3 +144,13 @@ export const devices = async () => [
   { id: 'F', name: 'Logos agent', verified: false, lastSeen: Date.now() - 5 * DAY }];
 export const signOut = async (id, pw) => { (window.__mx.signedOut ||= []).push([id, pw]); }; export const disconnect = async () => {}; export const forget = async () => { window.__mx.forgot = true; try { sessionStorage.setItem('mx-forgot', '1'); } catch (e) {} };
 export const rest = () => { window.__mx.rested = true; try { sessionStorage.setItem('mx-rested', '1'); } catch (e) {} };
+// A new recovery key (4 Dec): window.__mx.recovery.state is what this browser can do (mx.recoveryCheck's answer),
+// .fail an error for useRecoveryKey to throw; .used what was put in place. The real logic is checked on its own
+// (checks/recovery_key.mjs runs mx.js's rotateRecoveryKey against a fake crypto API).
+window.__mx.recovery = { state: { ok: true, backup: 'here' }, fail: null, used: null, made: 0 };
+export class RecoveryKeyError extends Error { constructor(code, message) { super(message); this.code = code; } }
+export const recoveryKeyState = async () => window.__mx.recovery.state;
+export const newRecoveryKey = async () => { const r = window.__mx.recovery; r.made += 1;
+  return { privateKey: new Uint8Array(32).fill(r.made), encoded: `EsTc 7Q2b Wd9P kL3m ${String(r.made).padStart(4, '0')} xR8v Nq4s Hj6t Yb2c Fg5w Zp7k Mn1d` }; };
+export const useRecoveryKey = async (key, opts = {}) => { const r = window.__mx.recovery; if (r.fail) throw r.fail;
+  r.used = { encoded: key.encoded, freshBackup: !!opts.freshBackup }; return { backup: opts.freshBackup ? 'new' : 'kept' }; };

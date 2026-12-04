@@ -1787,6 +1787,11 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .group-actions > .group-invite { align-self: stretch; }
 .group-actions > p:empty { display: none; }
 .group-leave { margin-top: 12px !important; }
+/* Settings › Chats & devices: a new recovery key, shown once (4 Dec). */
+.mx-new-key { font-family: var(--font-mono); font-size: var(--t-md); letter-spacing: 0.04em; overflow-wrap: anywhere; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--r-small); background: var(--raised); user-select: all; -webkit-user-select: all; }
+.mx-key-sheet .row { flex-wrap: wrap; gap: 8px; }
+.mx-key-sheet .row .btn.small { margin-left: 0; }
 /* A member, and Remove when you may (4 Dec). */
 .group-member { align-items: center; }
 .group-member-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; flex: 1; min-width: 0; }
