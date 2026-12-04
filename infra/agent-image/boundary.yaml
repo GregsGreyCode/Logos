@@ -224,7 +224,7 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  house:                           # lights, scenes, lists and the ticked switches, through the Logos house service (each agent gets its domains' tools)
+  house:                           # lights, scenes, lists, the ticked switches and the robot vacuum, through the Logos house service (each agent gets its domains' tools)
     endpoints:
       - host: 192.0.2.1
         port: 8098
@@ -242,6 +242,7 @@ network_policies:
               method: tools/call
               tool:
                 any: [list_lights, set_lights, list_scenes, activate_scene, list_switches, set_switches,
+                      vacuum_status, clean_rooms, vacuum_control,
                       list_items, add_items, change_item, move_item, tick_items, remove_items, create_list,
                       move_list, delete_list]
     binaries:

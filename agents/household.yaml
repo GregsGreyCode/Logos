@@ -21,7 +21,8 @@ calendar:                       # Household calendar in full; each person's busy
   free_busy: {greg: Greg, bere: Béré}
 house:                          # the lights and their scenes, through the house service (docs/house.md)
   enabled: true
-  domains: [light, scene, todo, switch]   # todo: the shared lists; switch: only the switches and plugs ticked in Settings
+  domains: [light, scene, todo, switch, vacuum]   # todo: the shared lists; switch: only the switches and plugs ticked in
+                                # Settings; vacuum: the robot vacuum, only if this machine has one set up (docs/house.md)
   exclude: []                   # entity ids it must leave alone, e.g. light.balcony_balcony
 homelab_alerts:                 # the homelab's alerts and the patcher's notices, read only (docs/alerts.md)
   enabled: true

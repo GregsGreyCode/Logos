@@ -46,7 +46,8 @@ mail:                           # Béré's own email, read only (docs/mail.md); 
 
 house:                          # the lights and their scenes, through the house service (docs/house.md)
   enabled: true
-  domains: [light, scene, todo, switch]   # todo: the shared lists; switch: only the switches and plugs ticked in Settings
+  domains: [light, scene, todo, switch, vacuum]   # todo: the shared lists; switch: only the switches and plugs ticked in
+                                # Settings; vacuum: the robot vacuum, only if this machine has one set up (docs/house.md)
   exclude: []                   # entity ids it must leave alone, e.g. light.balcony_balcony
 
 web:                              # web search through the web reader (docs/web-reader.md)

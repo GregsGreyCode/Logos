@@ -11,8 +11,14 @@ be limited to some devices):
     ticked in Settings › Switches and plugs (``switches`` in the config; none to start with: a switch
     can be a boiler or a freezer). The list is held here: a switch that is not ticked does not exist
     for any agent, by name or by entity id, whatever its definition gives it.
+  * The robot vacuum (``vacuum``, 4 Dec): one robot, and only when this machine's private config names
+    it (``vacuum`` in the config; none to start with, so no agent has it until the household's admin
+    sets it up). Rooms by the names the config and the robot give, three fixed ways of cleaning, and
+    pause, resume, stop and back to its dock. See "The robot vacuum" below.
   * Only these Home Assistant services can ever be called to change something (``SERVICES``):
     ``light.turn_on``, ``light.turn_off``, ``scene.turn_on``, ``switch.turn_on``, ``switch.turn_off``,
+    for the robot ``vacuum.send_command`` (with the one command ``room_clean``), ``vacuum.pause``,
+    ``vacuum.stop``, ``vacuum.return_to_base`` and ``vacuum.start`` (only to resume a paused clean),
     and for the shared lists ``todo.add_item``, ``todo.update_item`` and ``todo.remove_item``;
     ``todo.get_items`` (a read) is called by the service itself to show a list. Nothing the agent
     sends is passed through as a service name or as raw service data.
@@ -54,6 +60,14 @@ every light of one is being switched the group is sent instead of its lights, so
 them in one go. Hue scenes carry their room's name. The areas come over Home Assistant's websocket
 API (the REST API gives them to admins only); when they cannot be read, the groups are the rooms.
 
+The robot vacuum (4 Dec). An agent names rooms, a preset or "everywhere", and one of three words (clean,
+hoover, mop). The service turns the names into the robot's own room numbers (read from the robot each
+time), reads the number of the map in use from Home Assistant each time, and builds the one call itself
+from fixed values (``VACUUM_MODES``): no text of the agent's is ever a command, a parameter name or a
+parameter value. Rooms the config hides are never offered and never cleaned, "everywhere" included.
+A clean is refused while the robot is cleaning or paused. ``vacuum.start`` is sent only to a paused
+robot: on any other it would start a clean of the whole home.
+
 It runs in a plain Python image with no DNS (``ha_url`` is an address, not a name).
 Run:  python house_service.py  (config from $HOUSE_CONFIG, personal lists in $HOUSE_LISTS)
 """
@@ -79,9 +93,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 PROTOCOL_VERSION = "2025-06-18"
 #: Domains an agent may be given. Anything else is refused even if a definition names it.
-SUPPORTED_DOMAINS = ("light", "scene", "todo", "switch")
+SUPPORTED_DOMAINS = ("light", "scene", "todo", "switch", "vacuum")
 SERVICES = {("light", "turn_on"), ("light", "turn_off"), ("scene", "turn_on"),
             ("switch", "turn_on"), ("switch", "turn_off"),
+            ("vacuum", "send_command"), ("vacuum", "pause"), ("vacuum", "stop"), ("vacuum", "return_to_base"),
+            ("vacuum", "start"),
             ("todo", "add_item"), ("todo", "update_item"), ("todo", "remove_item")}
 MAX_ITEMS = 30                  # items in one call
 TITLE_MAX = 60                  # the Home Assistant app cuts longer titles in the list; the rest goes in details
@@ -95,6 +111,29 @@ SWITCH_ID_RE = re.compile(r"switch\.[a-z0-9_]{1,200}")
 SWITCHES_PLACE = "Settings › Switches and plugs"
 NONE_TICKED = (f"No switch or plug is chosen for Logos yet. The Household Admin ticks the ones Logos may switch in "
                f"{SWITCHES_PLACE}.")
+# The robot vacuum (4 Dec). What a word means is fixed here; nothing else is ever sent as a way of cleaning.
+VACUUM_ID_RE = re.compile(r"vacuum\.[a-z0-9_]{1,200}")
+VACUUM_SELECT_RE = re.compile(r"select\.[a-z0-9_]{1,200}")
+VACUUM_SENSOR_RE = re.compile(r"sensor\.[a-z0-9_]{1,200}")
+VACUUM_COMMAND = "room_clean"   # the one command vacuum.send_command is ever given
+VACUUM_MODES = {"clean": {"clean_mode": "Vacuum and mop", "fan_speed": "Standard", "water_level": "Medium"},
+                "hoover": {"clean_mode": "Vacuum", "fan_speed": "Max"},
+                # Mop only: the fan is named as well ("Quiet", what the robot takes when none is given), because a
+                # call that names any of the three is not filled in from the robot's last settings.
+                "mop": {"clean_mode": "Mop", "fan_speed": "Quiet", "water_level": "Medium"}}
+VACUUM_MODE_WORDS = {"clean": "clean", "hoover": "hoover", "vacuum": "hoover", "mop": "mop"}
+VACUUM_CLEAN_MODES = ("Vacuum and mop", "Vacuum", "Mop")
+VACUUM_FAN_SPEEDS = ("Quiet", "Standard", "Turbo", "Max", "Boost_IQ")
+VACUUM_WATER_LEVELS = ("Low", "Medium", "High")
+VACUUM_ACTIONS = {"pause": "pause", "resume": "start", "stop": "stop", "dock": "return_to_base"}
+VACUUM_SENSORS = {"battery": "battery", "task": "task_status", "dock": "dock_status", "error": "error_message"}
+VACUUM_MAX_ROOMS = 30           # rooms in one clean, and room names in one call
+VACUUM_MAX_PRESETS = 20
+VACUUM_ROOM_ID_MAX = 9999
+VACUUM_EVERYWHERE = {"everywhere", "all", "everything", "whole house", "whole home", "house", "home", "all rooms",
+                     "every room"}
+VACUUM_NOT_SET_UP = ("No robot vacuum is set up for Logos on this machine. The Household Admin sets one up in the "
+                     "machine's own settings (docs/house.md, The robot vacuum).")
 AREAS_FOR = 60.0                # seconds the areas are kept before being read again
 SETTLE_SECONDS = 1.5            # Hue reports the new state about a second after the command
 EVERYWHERE = {"all", "everything", "everywhere", "whole house", "house", "home", "all lights"}
@@ -123,6 +162,10 @@ SWITCHES_OFF = (f"Switches and plugs are turned off for you in Settings › Perm
                 f"them. {_THERE}")
 SWITCHES_LOOK_ONLY = (f"You may look at the switches and plugs but not switch them: that is set in Settings › "
                       f"Permissions. {_THERE}")
+VACUUM_OFF = (f"The robot vacuum is turned off for you in Settings › Permissions: you can neither see nor start it. "
+              f"{_THERE}")
+VACUUM_LOOK_ONLY = (f"You may look at what the robot vacuum is doing but not start, stop or send it anywhere: that is "
+                    f"set in Settings › Permissions. {_THERE}")
 LISTS_OFF = f"The lists are turned off for you in Settings › Permissions: you can neither see nor change them. {_THERE}"
 LISTS_LOOK_ONLY = f"You may look at the lists but not change them: that is set in Settings › Permissions. {_THERE}"
 SHARED_OFF = (f"The shared lists are turned off for you in Settings › Permissions: you can neither see nor change "
@@ -292,6 +335,8 @@ class HomeAssistant:
     def service(self, domain: str, service: str, data: Dict[str, Any]) -> None:
         if (domain, service) not in SERVICES:
             raise Refused(f"{domain}.{service} is not something this service does.")
+        if domain == "vacuum" and not vacuum_data_ok(service, data):
+            raise Refused("That is not something this service asks of the robot vacuum.")
         self._call("POST", f"/api/services/{domain}/{service}", data)
 
     def todo_items(self, entity_id: str) -> List[Dict[str, Any]]:
@@ -471,6 +516,8 @@ class House:
             eid = str(s.get("entity_id") or "")
             domain = eid.split(".", 1)[0]
             if domain == "switch" and eid not in ticked:
+                continue
+            if domain == "vacuum":                # the robot is the Service's own business (its config), never a light
                 continue
             if domain in allowed and domain not in NEVER and eid not in skip:
                 self.by_id[eid] = s
@@ -717,6 +764,135 @@ class House:
                       else f"There is no list called '{name}'. Lists: {names}.")
 
 
+def vacuum_data_ok(service: str, data: Any) -> bool:
+    """Whether ``data`` is one of the few things this service ever sends to ``vacuum.<service>``: the last check
+    before Home Assistant, whatever built it. ``send_command`` only as ``room_clean`` with whole numbers for the
+    rooms and the map and a way of cleaning from the fixed lists; every other call with the robot's id alone."""
+    if not isinstance(data, dict) or not isinstance(data.get("entity_id"), str) \
+            or not VACUUM_ID_RE.fullmatch(data["entity_id"]):
+        return False
+    if service != "send_command":
+        return set(data) == {"entity_id"}
+    params = data.get("params")
+    if set(data) != {"entity_id", "command", "params"} or data["command"] != VACUUM_COMMAND \
+            or not isinstance(params, dict):
+        return False
+    if not {"room_ids", "map_id", "clean_mode", "fan_speed"} <= set(params) \
+            or not set(params) <= {"room_ids", "map_id", "clean_mode", "fan_speed", "water_level"}:
+        return False
+    ids = params["room_ids"]
+    whole = lambda n: type(n) is int and 0 <= n <= VACUUM_ROOM_ID_MAX
+    return (isinstance(ids, list) and 0 < len(ids) <= VACUUM_MAX_ROOMS and all(whole(i) for i in ids)
+            and whole(params["map_id"]) and params["clean_mode"] in VACUUM_CLEAN_MODES
+            and params["fan_speed"] in VACUUM_FAN_SPEEDS
+            and ("water_level" not in params or params["water_level"] in VACUUM_WATER_LEVELS))
+
+
+def vacuum_norm(text: Any) -> str:
+    """'The Living-Room' -> 'living room'; how the robot's room and preset names are compared."""
+    s = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower())
+    return re.sub(r"\s+", " ", re.sub(r"\b(the|my|our)\b", " ", s)).strip()
+
+
+def vacuum_bare(text: Any) -> str:
+    """'living room' -> 'living': the name without the word 'room', for "the living" said for "Living Room"."""
+    return re.sub(r"\s+", " ", re.sub(r"\brooms?\b", " ", vacuum_norm(text))).strip()
+
+
+def _vacuum_words(text: Any, most: int) -> str:
+    """A name or a description from the machine's config: one line of ordinary text, or ''."""
+    if not isinstance(text, str):
+        return ""
+    t = re.sub(r"\s+", " ", text).strip()
+    return t if 0 < len(t) <= most and t.isprintable() else ""
+
+
+def vacuum_settings(raw: Any) -> Optional[Dict[str, Any]]:
+    """The machine's robot vacuum config, checked whole: None when there is none; ValueError (saying what is wrong)
+    for one that cannot be used, so that a mistake turns the robot off instead of being half understood.
+
+    ``{"entity": "vacuum.example_robot", "room_names": {"3": "Study"}, "hide_rooms": [4], "presets": {"after
+    dinner": {"rooms": ["Kitchen", "Hall"], "mode": "hoover", "description": "..."}}}``; optional ``map_select``
+    and ``sensors`` ({"battery", "task", "dock", "error"}) when Home Assistant's ids for them are not the robot's
+    own id with the usual endings."""
+    if raw is None or raw == {}:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("the robot vacuum's config must be an object")
+    unknown = set(raw) - {"entity", "map_select", "sensors", "room_names", "hide_rooms", "presets"}
+    if unknown:
+        raise ValueError(f"unknown keys: {', '.join(sorted(map(str, unknown)))}")
+    entity = raw.get("entity")
+    if not isinstance(entity, str) or not VACUUM_ID_RE.fullmatch(entity):
+        raise ValueError("entity must be the robot's Home Assistant id, such as vacuum.example_robot")
+    obj = entity.split(".", 1)[1]
+    select = raw.get("map_select", f"select.{obj}_switch_map")
+    if not isinstance(select, str) or not VACUUM_SELECT_RE.fullmatch(select):
+        raise ValueError("map_select must be a select's id")
+    given = raw.get("sensors", {})
+    if not isinstance(given, dict) or set(given) - set(VACUUM_SENSORS):
+        raise ValueError(f"sensors may name only {', '.join(VACUUM_SENSORS)}")
+    sensors = {}
+    for key, ending in VACUUM_SENSORS.items():
+        sid = given.get(key, f"sensor.{obj}_{ending}")
+        if not isinstance(sid, str) or not VACUUM_SENSOR_RE.fullmatch(sid):
+            raise ValueError(f"sensors.{key} must be a sensor's id")
+        sensors[key] = sid
+
+    def room_id(v: Any) -> int:
+        n = int(v) if isinstance(v, str) and v.isdigit() else v
+        if type(n) is not int or not 0 <= n <= VACUUM_ROOM_ID_MAX:
+            raise ValueError(f"{v!r} is not a room number")
+        return n
+
+    names_raw = raw.get("room_names", {})
+    if not isinstance(names_raw, dict):
+        raise ValueError("room_names must be an object: the robot's room number, then the name to use")
+    names: Dict[str, str] = {}
+    for k, v in names_raw.items():
+        name = _vacuum_words(v, 60)
+        if not name:
+            raise ValueError(f"room_names[{k!r}] must be a short name")
+        names[str(room_id(k))] = name
+    hide_raw = raw.get("hide_rooms", [])
+    if not isinstance(hide_raw, list):
+        raise ValueError("hide_rooms must be a list of room numbers")
+    hide = sorted({room_id(v) for v in hide_raw})
+    presets_raw = raw.get("presets", {})
+    if not isinstance(presets_raw, dict) or len(presets_raw) > VACUUM_MAX_PRESETS:
+        raise ValueError(f"presets must be an object of at most {VACUUM_MAX_PRESETS}")
+    presets: Dict[str, Dict[str, Any]] = {}
+    seen = set()
+    for k, v in presets_raw.items():
+        name = _vacuum_words(k, 40)
+        key = vacuum_norm(name)
+        if not key or key in VACUUM_EVERYWHERE or key in VACUUM_MODE_WORDS or key in seen:
+            raise ValueError(f"preset {k!r} needs a short name of its own")
+        seen.add(key)
+        if not isinstance(v, dict) or set(v) - {"rooms", "mode", "description"}:
+            raise ValueError(f"preset {name!r} may have rooms, mode and description")
+        rooms = v.get("rooms")
+        if rooms != "everywhere":
+            if not isinstance(rooms, list) or not 0 < len(rooms) <= VACUUM_MAX_ROOMS:
+                raise ValueError(f"preset {name!r} needs rooms: a list of names or numbers, or \"everywhere\"")
+            rooms = [room_id(r) if type(r) is int else _vacuum_words(r, 60) for r in rooms]
+            if any(r == "" for r in rooms):
+                raise ValueError(f"preset {name!r}: a room is a name or a number")
+        one: Dict[str, Any] = {"rooms": rooms}
+        if "mode" in v:
+            if v["mode"] not in VACUUM_MODES:
+                raise ValueError(f"preset {name!r}: mode is one of {', '.join(VACUUM_MODES)}")
+            one["mode"] = v["mode"]
+        if "description" in v:
+            words = _vacuum_words(v["description"], 200)
+            if not words:
+                raise ValueError(f"preset {name!r}: description is one short line")
+            one["description"] = words
+        presets[name] = one
+    return {"entity": entity, "map_select": select, "sensors": sensors, "room_names": names, "hide_rooms": hide,
+            "presets": presets}
+
+
 def switch_norm(text: Any) -> str:
     """'The Heater plug' -> 'heater plug'; how the names of switches are compared."""
     s = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower())
@@ -830,10 +1006,17 @@ class Service:
     def __init__(self, ha: HomeAssistant, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
                  sleep: Callable[[float], None] = time.sleep, lists_admin: Optional[ListMaker] = None,
                  clock: Callable[[], float] = time.time, personal: Optional[PersonalLists] = None,
-                 switches: Any = (), settings_token: str = ""):
+                 switches: Any = (), settings_token: str = "", vacuum: Any = None):
         """``switches``: the entity ids ticked in Settings › Switches and plugs (the config's ``switches``).
-        ``settings_token``: Logos's own, for that screen's list of every switch (never an agent's)."""
+        ``settings_token``: Logos's own, for that screen's list of every switch (never an agent's).
+        ``vacuum``: the machine's robot vacuum config (the config's ``vacuum``); with none, or one that cannot be
+        used, there is no robot for any agent."""
         self.ha, self.agents, self.log, self.sleep = ha, agents, log, sleep
+        try:
+            self.vacuum = vacuum_settings(vacuum)
+        except ValueError as e:
+            log(f"the robot vacuum is off: its config cannot be used ({e})")
+            self.vacuum = None
         self.switches = sorted({str(e) for e in switches or () if SWITCH_ID_RE.fullmatch(str(e))})[:SWITCHES_MAX]
         self.settings_token = str(settings_token or "")
         self.lists_admin, self.clock = lists_admin, clock
@@ -928,6 +1111,8 @@ class Service:
             raise Refused(LIGHTS_OFF if lv == "none" else LIGHTS_LOOK_ONLY)
         if domain == "switch" and (lv == "none" or (change and lv == "read")):
             raise Refused(SWITCHES_OFF if lv == "none" else SWITCHES_LOOK_ONLY)
+        if domain == "vacuum" and (lv == "none" or (change and lv == "read")):
+            raise Refused(VACUUM_OFF if lv == "none" else VACUUM_LOOK_ONLY)
         if domain == "scene":
             if lv != "tell":
                 raise Refused(SCENES_OFF)
@@ -1127,6 +1312,184 @@ class Service:
         if unavailable:
             out["not_reachable"] = unavailable
         return out
+
+    # the robot vacuum (4 Dec): rooms by name, three ways of cleaning, pause, resume, stop, dock
+
+    def _vacuum_need(self, agent: str, change: bool = False, person: bool = False) -> Dict[str, Any]:
+        if self.vacuum is None:
+            raise Refused(VACUUM_NOT_SET_UP)
+        self._need(agent, "vacuum", change=change, person=person)
+        return self.vacuum
+
+    def _vacuum_now(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """One read of Home Assistant: the robot's own state, the rooms it may be sent to (renamed as the config
+        says, the hidden ones gone) and the sensors beside it."""
+        states = {str(s.get("entity_id") or ""): s for s in self.ha.states()}
+        robot = states.get(cfg["entity"])
+        if robot is None:
+            raise Refused("Home Assistant does not have the robot vacuum right now, so nothing was done.")
+        attrs = robot.get("attributes") or {}
+        hidden = set(cfg["hide_rooms"])
+        rooms: List[Tuple[int, str]] = []
+        every: Dict[int, str] = {}
+        for r in attrs.get("rooms") or []:
+            rid = r.get("id") if isinstance(r, dict) else None
+            if type(rid) is not int or not 0 <= rid <= VACUUM_ROOM_ID_MAX:
+                continue
+            name = cfg["room_names"].get(str(rid)) or _vacuum_words(r.get("name"), 60) or f"Room {rid}"
+            every[rid] = name
+            if rid not in hidden:
+                rooms.append((rid, name))
+
+        def reading(key: str) -> str:
+            v = str((states.get(cfg["sensors"][key]) or {}).get("state") or "").strip()
+            return "" if v.lower() in ("", "unknown", "unavailable", "none") else v
+
+        return {"state": str(robot.get("state") or ""), "attrs": attrs, "rooms": rooms, "every": every,
+                "reading": reading, "map": str((states.get(cfg["map_select"]) or {}).get("state") or "")}
+
+    @staticmethod
+    def _vacuum_presets(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+        return [{"name": name, "rooms": p["rooms"], **({"mode": p["mode"]} if "mode" in p else {}),
+                 **({"description": p["description"]} if "description" in p else {})}
+                for name, p in sorted(cfg["presets"].items())]
+
+    def vacuum_status(self, agent: str, person: bool = False) -> Dict[str, Any]:
+        cfg = self._vacuum_need(agent, person=person)
+        now = self._vacuum_now(cfg)
+        attrs = now["attrs"]
+        out: Dict[str, Any] = {"state": now["state"]}
+        battery = now["reading"]("battery") or str(attrs.get("battery_level") if attrs.get("battery_level") is not None else "")
+        if re.fullmatch(r"\d{1,3}(\.\d+)?", battery):
+            out["battery_percent"] = int(float(battery))
+        task = now["reading"]("task") or _vacuum_words(attrs.get("task_status"), 120)
+        if task:
+            out["task"] = task
+        active = [now["every"].get(i, f"Room {i}") for i in attrs.get("active_room_ids") or [] if type(i) is int]
+        if active:
+            out["cleaning_rooms"] = active
+        dock = now["reading"]("dock")
+        if dock:
+            out["dock"] = dock
+        error = now["reading"]("error") or _vacuum_words(attrs.get("error_message"), 200)
+        if error and error.lower() not in ("no error", "no_error", "ok", "0", "none"):
+            out["error"] = error
+        out["rooms"] = [name for _, name in now["rooms"]]
+        presets = self._vacuum_presets(cfg)
+        if presets:
+            out["presets"] = presets
+        self.log(f"{agent} vacuum_status: {now['state']}")
+        return out
+
+    def _vacuum_rooms(self, cfg: Dict[str, Any], now: Dict[str, Any], wanted: List[str]) -> Tuple[List[int], Optional[str]]:
+        """Names, a preset's name or "everywhere" -> the robot's room numbers, in the order said, and the way of
+        cleaning of the one preset named (None otherwise). Refuses a name that is not a room it may clean."""
+        rooms = now["rooms"]
+        if not rooms:
+            raise Refused("The robot vacuum has not said which rooms it knows, so nothing was started.")
+        valid = ", ".join(name for _, name in rooms)
+        presets = {vacuum_norm(n): (n, p) for n, p in cfg["presets"].items()}
+
+        def one_room(said: Any, by_preset: str = "") -> List[int]:
+            where = f" (in the preset '{by_preset}')" if by_preset else ""
+            if type(said) is int:                 # only ever from the machine's config, never from a caller
+                if said not in {rid for rid, _ in rooms}:
+                    raise Refused(f"Room {said}{where} is not a room the robot may clean. Rooms: {valid}.")
+                return [said]
+            want = vacuum_norm(said)
+            hits = [rid for rid, name in rooms if vacuum_norm(name) == want]
+            if not hits and vacuum_bare(said):
+                hits = [rid for rid, name in rooms if vacuum_bare(name) == vacuum_bare(said)]
+            if len(hits) > 1:
+                raise Refused(f"'{said}'{where} is the name of several rooms. Rooms: {valid}.")
+            if not hits:
+                raise Refused(f"There is no room called '{said}'{where} that the robot may clean, so nothing was "
+                              f"started. Rooms: {valid}." + (f" Presets: {', '.join(sorted(cfg['presets']))}."
+                                                             if cfg["presets"] else ""))
+            return hits
+
+        out: List[int] = []
+        modes: List[Optional[str]] = []
+        for raw in wanted:
+            want = vacuum_norm(raw)
+            if not want:
+                continue
+            if want in VACUUM_EVERYWHERE:
+                out += [rid for rid, _ in rooms]
+            elif want not in {vacuum_norm(name) for _, name in rooms} and want in presets:
+                name, preset = presets[want]
+                modes.append(preset.get("mode"))
+                if preset["rooms"] == "everywhere":
+                    out += [rid for rid, _ in rooms]
+                else:
+                    for r in preset["rooms"]:
+                        out += one_room(r, name)
+            else:
+                out += one_room(raw)
+        ids = list(dict.fromkeys(out))
+        if not ids:
+            raise Refused(f"Say which rooms. Rooms: {valid}.")
+        if len(ids) > VACUUM_MAX_ROOMS:
+            raise Refused(f"That is more than {VACUUM_MAX_ROOMS} rooms at once.")
+        return ids, (modes[0] if len(modes) == 1 else None)
+
+    def clean_rooms(self, agent: str, rooms: Any, mode: Any = None, person: bool = False) -> Dict[str, Any]:
+        """Start one clean. Everything sent to Home Assistant is built here from whole numbers the robot and Home
+        Assistant gave and from ``VACUUM_MODES``; of what the caller sent, nothing goes further than this method."""
+        cfg = self._vacuum_need(agent, change=True, person=person)
+        wanted = [rooms] if isinstance(rooms, str) else rooms
+        if not isinstance(wanted, list) or not wanted or len(wanted) > VACUUM_MAX_ROOMS \
+                or any(not isinstance(r, str) or len(r) > 80 for r in wanted):
+            raise Refused('Say which rooms, by name: rooms: ["Kitchen"], a preset\'s name, or "everywhere".')
+        said = None
+        if mode not in (None, ""):
+            said = VACUUM_MODE_WORDS.get(mode.strip().lower()) if isinstance(mode, str) else None
+            if said is None:
+                raise Refused("mode is one of: clean (hoover and mop), hoover (hoover only), mop (mop only).")
+        now = self._vacuum_now(cfg)
+        ids, preset_mode = self._vacuum_rooms(cfg, now, wanted)
+        how = said or preset_mode or "clean"
+        state = now["state"]
+        if state in ("unavailable", "unknown", ""):
+            raise Refused("The robot vacuum is not reachable right now, so nothing was started.")
+        if state in ("cleaning", "paused"):
+            doing = [now["every"].get(i, f"Room {i}") for i in now["attrs"].get("active_room_ids") or [] if type(i) is int]
+            what = "cleaning" if state == "cleaning" else "paused in the middle of a clean"
+            raise Refused(f"The robot vacuum is already {what}" + (f" ({', '.join(doing)})" if doing else "")
+                          + ", so nothing new was started. Stop it first, or wait until it is back on its dock.")
+        if state == "error":
+            error = now["reading"]("error") or _vacuum_words(now["attrs"].get("error_message"), 200)
+            raise Refused("The robot vacuum reports a problem" + (f" ({error})" if error else "")
+                          + ", so nothing was started. Someone has to look at it.")
+        found = re.search(r"ID:\s*(\d{1,4})\b", now["map"]) or re.fullmatch(r"\s*(\d{1,4})\s*", now["map"])
+        if not found:
+            raise Refused("Home Assistant does not say which map the robot vacuum is using, so nothing was started.")
+        params: Dict[str, Any] = {"room_ids": ids, "map_id": int(found.group(1)), **VACUUM_MODES[how]}
+        self.ha.service("vacuum", "send_command",
+                        {"entity_id": cfg["entity"], "command": VACUUM_COMMAND, "params": params})
+        names = [now["every"][i] for i in ids]
+        self.log(f"{agent} clean_rooms {how} rooms={ids} map={params['map_id']}")
+        return {"started": how, "rooms": names,
+                "note": "Sent to the robot. vacuum_status says how it is going; never say it is done from memory."}
+
+    def vacuum_control(self, agent: str, action: Any, person: bool = False) -> Dict[str, Any]:
+        cfg = self._vacuum_need(agent, change=True, person=person)
+        act = action.strip().lower() if isinstance(action, str) else ""
+        if act not in VACUUM_ACTIONS:
+            raise Refused("action is one of: pause, resume, stop, dock.")
+        state = self._vacuum_now(cfg)["state"]
+        if state in ("unavailable", "unknown", ""):
+            raise Refused("The robot vacuum is not reachable right now, so nothing was done.")
+        if act == "pause" and state != "cleaning":
+            raise Refused(f"The robot vacuum is not cleaning (it is {state}), so there is nothing to pause.")
+        if act == "resume" and state != "paused":         # vacuum.start on anything else cleans the whole home
+            raise Refused(f"The robot vacuum is not paused (it is {state}), so there is nothing to resume. To clean, "
+                          f"use clean_rooms.")
+        if act in ("stop", "dock") and state == "docked":
+            raise Refused("The robot vacuum is on its dock already.")
+        self.ha.service("vacuum", VACUUM_ACTIONS[act], {"entity_id": cfg["entity"]})
+        self.log(f"{agent} vacuum_control {act} (was {state})")
+        return {"done": act, "was": state}
 
     # lists: the shared ones in Home Assistant, and each person's own (28 Nov)
 
@@ -1849,6 +2212,29 @@ TOOLS = [
          "on": {"type": "boolean", "description": "true to turn on, false to turn off."},
          "room": {"type": "string", "description": "The room, when two switches have the same name."}},
          "required": ["targets", "on"]}},
+    {"name": "vacuum_status",
+     "description": ("What the robot vacuum is doing now: its state, battery, the rooms it is cleaning, its dock, any "
+                     "problem it reports, the rooms it can be sent to and the household's presets. Call it before "
+                     "answering any question about the robot; never answer from memory."),
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "clean_rooms",
+     "description": ("Send the robot vacuum to clean rooms. Only when your person asks you directly, in chat or at "
+                     "the speaker. mode: clean = hoover and mop, hoover = hoover only (strongest), mop = mop only. "
+                     "It refuses while the robot is already cleaning."),
+     "inputSchema": {"type": "object", "properties": {
+         "rooms": {"type": "array", "items": {"type": "string"},
+                   "description": ("Room names as vacuum_status gives them, e.g. ['Kitchen', 'Hall']; or one preset's "
+                                   "name; or ['everywhere'].")},
+         "mode": {"type": "string", "enum": ["clean", "hoover", "mop"],
+                  "description": ("The word the person used. Leave out when they only named a preset: the preset's "
+                                  "own way of cleaning is then used.")}},
+         "required": ["rooms"]}},
+    {"name": "vacuum_control",
+     "description": ("Pause the robot vacuum, resume a paused clean, stop it, or send it back to its dock. Only when "
+                     "your person asks you directly."),
+     "inputSchema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["pause", "resume", "stop", "dock"]}},
+         "required": ["action"]}},
     {"name": "list_items",
      "description": ("What is on the shared lists in Home Assistant (shopping, to-do), the ones everyone in the household sees "
                      "in the Home Assistant app. Without a list name: every list."),
@@ -1979,9 +2365,14 @@ def tools_for(svc: Service, agent: str, lowered: bool = True) -> List[Dict[str, 
     shared, personal = svc.list_levels(agent) if lowered else ("tell", "tell" if owner else "none")
     list_tools = (LIST_TOOLS if "tell" in (shared, personal) else
                   {"list_items"} if "read" in (shared, personal) else set())
+    # The robot vacuum: only when this machine's config has one.
+    vacuum = (svc.level(agent, "vacuum") if lowered else "tell") if svc.vacuum is not None else "none"
+    vacuum_tools = ({"vacuum_status", "clean_rooms", "vacuum_control"} if vacuum == "tell" else
+                    {"vacuum_status"} if vacuum == "read" else set())
     out = [t for t in TOOLS if (t["name"] in light_tools and "light" in domains)
            or (t["name"] in scene_tools and "scene" in domains)
            or (t["name"] in switch_tools and "switch" in domains)
+           or (t["name"] in vacuum_tools and "vacuum" in domains)
            or (t["name"] in list_tools and "todo" in domains)]
     if "todo" in domains and owner and personal != "none":
         own = {"move_list"} if (shared, personal) == ("tell", "tell") else set()
@@ -2027,6 +2418,9 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
             "set_switches": lambda: svc.set_switches(agent, args.get("targets") or [], args.get("on"),
                                                      args.get("room") or "", quick=args.get("quick") is True,
                                                      person=person),
+            "vacuum_status": lambda: svc.vacuum_status(agent, person=person),
+            "clean_rooms": lambda: svc.clean_rooms(agent, args.get("rooms"), args.get("mode"), person=person),
+            "vacuum_control": lambda: svc.vacuum_control(agent, args.get("action"), person=person),
             "list_items": lambda: svc.list_items(agent, args.get("list") or "", args.get("done"), shared),
             "add_items": lambda: svc.add_items(agent, args.get("list") or "", args.get("items"), shared),
             "create_list": lambda: svc.create_list(agent, args.get("name"), shared),
@@ -2151,11 +2545,13 @@ def main() -> None:
     lists_dir = os.environ.get("HOUSE_LISTS", "")      # the logos-lists volume; without it, no personal lists
     svc = Service(ha, config["agents"], log=lambda m: print(m, flush=True), lists_admin=admin,
                   personal=PersonalLists(lists_dir) if lists_dir else None,
-                  switches=config.get("switches") or (), settings_token=config.get("settings_token") or "")
+                  switches=config.get("switches") or (), settings_token=config.get("settings_token") or "",
+                  vacuum=config.get("vacuum"))
     port = int(os.environ.get("HOUSE_PORT", "8098"))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(svc))
     print(f"house service: {len(config['agents'])} agents, MCP on :{port}, "
-          f"creating lists {'on' if admin else 'off'}, {len(svc.switches)} switches ticked", flush=True)
+          f"creating lists {'on' if admin else 'off'}, {len(svc.switches)} switches ticked, "
+          f"robot vacuum {'on' if svc.vacuum else 'off'}", flush=True)
     server.serve_forever()
 
 

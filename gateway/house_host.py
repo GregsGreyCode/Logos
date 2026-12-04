@@ -34,6 +34,12 @@ config as ``switches``, and the service holds the list: a switch not ticked does
 is ticked to start with. The screen's own list of every switch is read from the service with a token only
 Logos has (``settings_token``, made from Logos's own key).
 
+The robot vacuum (4 Dec): an agent with ``vacuum`` among its domains may send the home's robot vacuum to rooms,
+but only when this machine has ``~/.config/logos/house-vacuum.json`` (mode 0600, this machine only, never in git:
+it names the robot and the home's rooms). With no such file, or one that cannot be used, ``vacuum`` is taken out
+of every agent's domains before the service's config is written, so the config, the tools and the sandbox rule
+are exactly what they were without it. docs/house.md has the file's format.
+
 Personal lists (28 Nov): an agent with exactly one owner (``owners: [sam]``) and the
 ``todo`` domain also works on that person's own lists, which only they see. The service keeps
 them in its own ``logos-lists`` volume (``/lists``, one ``<person>.json`` each, mode 0600), the
@@ -63,7 +69,10 @@ TOKEN_ENV = "LOGOS_HOUSE_TOKEN"
 SETTINGS_FILE = "home-assistant"          # in ~/.config/logos
 ADMIN_SETTINGS_FILE = "home-assistant-admin"   # optional: an admin token, only for creating lists
 DEFAULT_DOMAINS = ["light", "scene"]
-SUPPORTED_DOMAINS = ["light", "scene", "todo", "switch"]   # todo: the shared lists; switch: the ticked switches and plugs
+SUPPORTED_DOMAINS = ["light", "scene", "todo", "switch", "vacuum"]   # todo: the shared lists; switch: the ticked
+                                                                     # switches and plugs; vacuum: the robot, if set up
+VACUUM_FILE = "house-vacuum.json"         # in ~/.config/logos: the robot vacuum, its rooms' names and the presets
+VACUUM_TOOLS = ("vacuum_status", "clean_rooms", "vacuum_control")
 SWITCHES_FILE = "house-switches.json"     # in ~/.config/logos: the switches and plugs the admin ticked
 SWITCHES_MAX = 100
 SWITCH_ID = re.compile(r"switch\.[a-z0-9_]{1,200}")
@@ -189,6 +198,78 @@ def save_switches(env: Mapping[str, str], ids: Any, by: str = "", now: Optional[
     return new
 
 
+def _service_module():
+    """gateway/house_service.py, loaded by its path (this file may be loaded that way too): the one place that says
+    what a robot vacuum config may hold."""
+    import importlib.util
+    import sys
+    name = "logos_house_service"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, SERVICE_FILE)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return mod
+
+
+def vacuum_config(env: Mapping[str, str]) -> Optional[dict]:
+    """This machine's robot vacuum (``house-vacuum.json``), checked whole by the house service's own rules, or None:
+    no file, an unreadable one, one others can read, or one with a mistake in it. None means no agent has a robot."""
+    path = config_dir(env) / VACUUM_FILE
+    try:
+        text = path.read_text()
+        if path.stat().st_mode & 0o077:
+            raise HouseError(f"{path} must be readable only by you (chmod 600)")
+        return _service_module().vacuum_settings(json.loads(text))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, HouseError) as e:
+        logging.getLogger(__name__).warning("house: the robot vacuum is off: %s", e)
+        return None
+
+
+def vacuum_problem(env: Mapping[str, str]) -> str:
+    """Why the robot vacuum's file is not in use ("" when it is, or when there is none): the check by hand in docs/house.md."""
+    path = config_dir(env) / VACUUM_FILE
+    try:
+        text = path.read_text()
+        if path.stat().st_mode & 0o077:
+            return f"{path} must be readable only by you (chmod 600)"
+        _service_module().vacuum_settings(json.loads(text))
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as e:
+        return f"{path}: {e}"
+    return ""
+
+
+def has_vacuum(agent: Mapping[str, Any], env: Mapping[str, str]) -> bool:
+    """Whether this agent has the robot vacuum: its definition gives it ``vacuum`` and the machine has one set up."""
+    return (uses_house(agent) and "vacuum" in ((agent.get("house") or {}).get("domains") or [])
+            and vacuum_config(env) is not None)
+
+
+def vacuum_notes(env: Mapping[str, str]) -> str:
+    """What an agent is told about this home's robot (the presets the household named), from the machine's file;
+    "" with none. Never in git."""
+    cfg = vacuum_config(env)
+    if not cfg or not cfg["presets"]:
+        return ""
+    lines = ["### This home's robot vacuum presets", "",
+             "Presets the household named. Give `clean_rooms` the preset's name as its only room:", ""]
+    for name, p in sorted(cfg["presets"].items()):
+        rooms = "everywhere" if p["rooms"] == "everywhere" else ", ".join(
+            f"room {r}" if isinstance(r, int) else r for r in p["rooms"])
+        lines.append(f"- **{name}**: {rooms}" + (f"; {p['mode']} unless they say another word" if p.get("mode") else "")
+                     + (f". {p['description']}" if p.get("description") else ""))
+    return "\n".join(lines) + "\n"
+
+
 def settings_token(env: Mapping[str, str]) -> str:
     """The token of Logos's own Settings › Switches and plugs screen: the one that may ask the house service for
     every switch Home Assistant has (to tick from). Made from Logos's own key, which never enters a sandbox. ""
@@ -237,19 +318,26 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
                    levels: Optional[Mapping[str, Mapping[str, str]]] = None,
                    dashboard: Optional[Mapping[str, str]] = None,
                    switches: Optional[List[str]] = None, settings: str = "",
-                   list_screens: Optional[Mapping[str, str]] = None) -> dict:
+                   list_screens: Optional[Mapping[str, str]] = None, vacuum: Optional[dict] = None) -> dict:
     """``levels``: :func:`table_levels`; an agent in it gets ``levels`` (what the service refuses it) and, when
     ``dashboard`` has one for it, the ``dashboard_token`` of Logos's own screens. With none, the config is exactly
     what it was before there was a table. ``switches``: :func:`ticked_switches` (left out when none is ticked);
     ``settings``: :func:`settings_token` (left out when there is none). ``list_screens``: the dashboard token of each
     agent that works the lists, whether lowered or not: only a call with it (Logos's own Lists screen, its person
-    pressing Delete) may delete a shared list (4 Dec), never the agent itself."""
+    pressing Delete) may delete a shared list (4 Dec), never the agent itself. ``vacuum``: :func:`vacuum_config`;
+    with none, ``vacuum`` is taken out of every agent's domains and the config is exactly what it was before there
+    was a robot."""
     out = {"ha_url": ha["url"], "ha_token": ha["token"],
            "agents": {n: {"token": tokens[n], **agent_settings(a), **({"person": list_owner(a)} if list_owner(a) else {})}
                       for n, a in sorted(agents.items())}}
+    if vacuum:
+        out["vacuum"] = vacuum
+    else:
+        for entry in out["agents"].values():
+            entry["domains"] = [d for d in entry["domains"] if d != "vacuum"]
     for n, lv in sorted((levels or {}).items()):
         if n in out["agents"] and lv:
-            kept = kept_levels(agents[n], lv)
+            kept = {d: v for d, v in kept_levels(agents[n], lv).items() if d != "vacuum" or vacuum}
             if kept:
                 out["agents"][n]["levels"] = kept
                 if (dashboard or {}).get(n):
@@ -336,7 +424,8 @@ class HouseHost:
         dashboard = {n: dashboard_token(self.rt.env, n) for n in levels}
         screens = {n: dashboard_token(self.rt.env, n) for n, a in agents.items() if "todo" in agent_settings(a)["domains"]}
         config = json.dumps(service_config(agents, tokens, ha, admin, levels, dashboard,
-                                           ticked_switches(self.rt.env), settings_token(self.rt.env), screens),
+                                           ticked_switches(self.rt.env), settings_token(self.rt.env), screens,
+                                           vacuum_config(self.rt.env)),
                             indent=1, sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:

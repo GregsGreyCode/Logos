@@ -157,6 +157,7 @@ network_policies:
               method: tools/call
               tool:
                 any: [list_lights, set_lights, list_scenes, activate_scene, list_switches, set_switches,
+                      vacuum_status, clean_rooms, vacuum_control,
                       list_items, add_items, change_item, move_item, tick_items, remove_items, create_list,
                       move_list, delete_list]
     binaries:
