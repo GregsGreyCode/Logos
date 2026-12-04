@@ -39,7 +39,7 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   ok(got.length && got[0][0] === 'Dates from email' && got[0][1] === 'Email › Dates from email', `${n}: a row inside a page, any case and accents, with its path (${JSON.stringify(got[0])})`);
   ok(await page.locator('.set-hits h2', { hasText: 'In the pages' }).isVisible(), `${n}: under "In the pages"`);
   await page.screenshot({ path: `${OUT}/settings-search-${n}.png` });
-  got = await search('read only');
+  got = await search('never sends');                     // Email's explanation (was "read only" until drafts, 4 Dec)
   ok(got.some(([t]) => t === 'Email'), `${n}: a page found by its explanation's words (${got.map((x) => x[0]).join(' | ')})`);
   got = await search('color');
   ok(got.some(([t, p]) => p.startsWith('Look ›') && t === 'Primary and glow'), `${n}: by a synonym (color: ${got.slice(0, 3).map((x) => x[1]).join(' | ')})`);
