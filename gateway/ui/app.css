@@ -3274,19 +3274,23 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .set-switch > label:not(.switch) { cursor: pointer; }
 .set-link { border: 1px solid var(--line); }
 .apply-status { margin: 0; }
-/* Agent settings: a change that waits for the agent's restart (3 Dec): "Saved. Applies when … restarts ·
-   Restart now", at the top of the page; on a phone it stays in view under the top bar while the page scrolls. */
-.apply-banner { position: sticky; top: 8px; z-index: 6; display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px;
-  padding: 10px 12px 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-ctl); background: var(--surface);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+/* A change that waits for the agent's restart (agent settings 3 Dec, Permissions 4 Dec): "Saved. Applies when … restarts ·
+   Restart now". A card at the bottom right, over the page (4 Dec: at the top it pushed the page down and its button sat
+   off centre); on a phone, across the bottom above the tab bar. The page keeps room under its last row for it. */
+.apply-banner { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: flex; flex-direction: column; gap: 8px; margin: 0;
+  width: min(380px, calc(100vw - 48px)); max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--r-card, 12px); background: var(--surface-solid, var(--surface));
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+:is(.settings-body, .page):has(> .apply-banner:not([hidden]), .st-blocks > .apply-banner:not([hidden])) { padding-bottom: 150px; }
 .apply-banner[hidden] { display: none; }
 .apply-banner .apply-note { margin: -4px 0 0; font-size: 13px; color: var(--muted); }
 .apply-banner-main { display: flex; align-items: center; gap: 12px; }
+.apply-banner .apply-restart { align-self: center; }
 .apply-banner .apply-status { flex: 1; min-width: 0; font-weight: 600; }
 .apply-banner .btn.small { margin-left: 0; flex: none; }
 .apply-banner.good { border-color: var(--ok); } .apply-banner.good .apply-status { color: var(--ok); }
 .apply-banner.bad { border-color: var(--bad); } .apply-banner.bad .apply-status { color: var(--bad); }
-@media (max-width: 599px) { .apply-banner { top: calc(var(--topbar-h) + env(safe-area-inset-top) + 6px); } }
+@media (max-width: 599px) { .apply-banner { left: 12px; right: 12px; width: auto; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); } }
 /* "Saved." on the row just changed, for a moment; a refusal stays, in red. */
 .st-saved { display: block; color: var(--ok); }
 .st-saved:empty { display: none; }

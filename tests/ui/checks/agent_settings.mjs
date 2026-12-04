@@ -78,8 +78,15 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   ok(/Saved/.test(await savedOn('.agent-chat .st-row:has(#chat-echo)')), `${label}: its row says Saved`);
   ok(await banner.isVisible() && /Saved\. Applies when Greg's (agent|helper) restarts/.test(await banner.innerText()) && await banner.locator('.apply-restart', { hasText: 'Restart now' }).isVisible(),
     `${label}: the banner: "Saved. Applies when … restarts · Restart now" (${await banner.innerText().catch(() => '')})`);
-  const top = await banner.boundingBox(), first = await page.locator('.agent-settings .st-layout').boundingBox();
-  ok(top && first && top.y < first.y, `${label}: the banner is at the top of the page`);
+  // 4 Dec: a card at the bottom right, over the page (a phone: across the bottom, above the tab bar), so nothing moves.
+  const card = await banner.boundingBox(), vp = page.viewportSize(), first = await page.locator('.agent-settings .st-layout').boundingBox();
+  const fixed = await banner.evaluate((e) => getComputedStyle(e).position);
+  ok(fixed === 'fixed' && card && card.y + card.height > vp.height - (vp.width < 600 ? 110 : 40) && card.y + card.height <= vp.height && card.x + card.width <= vp.width && card.x + card.width > vp.width - 40,
+    `${label}: the banner is a card at the bottom right (${JSON.stringify(card)})`);
+  ok(first && first.y < 200, `${label}: and the page did not move down for it (${first && Math.round(first.y)})`);
+  const btnBox = await banner.locator('.apply-restart').boundingBox(), mainBox = await banner.locator('.apply-banner-main').boundingBox();
+  ok(btnBox && mainBox && Math.abs((btnBox.y + btnBox.height / 2) - (mainBox.y + mainBox.height / 2)) <= 1.5, `${label}: Restart now is centred beside its words`);
+  await page.screenshot({ path: `${process.argv[2]}/${vp.width < 600 ? '' : 'desk/'}agent-settings-restart-card.png` });
 
   // Personality: Edit opens it in a form sheet; Save keeps it.
   ok((await page.locator('.soul-row .st-short').innerText()) === 'The default', `${label}: it says it is the default`);

@@ -276,14 +276,9 @@ export async function agentsView(root, [agentArg, sub]) {
       cards.length ? h('div', { class: 'routine-cards' }, ...cards)
         : none(`Nothing yet. Tap + New routine, or ask ${agent.display_name} to remind you of something.`),
       note,
-      h('details', { class: 'routines-fold' }, h('summary', {}, `Behind the scenes (${behind.length})`),
+      h('details', { class: 'routines-fold' }, h('summary', {}, `Agent managed routines (${behind.length})`),
         h('p', { class: 'when' }, 'How the agent keeps itself going. Nothing to set here.'),
         h('div', { class: 'rows' }, ...behind.map(behindRow))),
-      h('details', { class: 'routines-fold' }, h('summary', {}, `About ${agent.display_name}`),
-        h('div', { class: 'rows' },
-          kv('Model', m.name ? `${m.local ? 'Local' : 'Hosted'} · ${modelName(m.name)}${m.up === false ? ' · not answering' : ''}` : 'Not known just now'),
-          kv('Can reach', st.reach.allowed.join(', '), 'ok'),
-          kv('Cannot reach', st.reach.blocked.join(', '), 'bad'))),
     ].filter(Boolean));
     reveal(detail);
   }

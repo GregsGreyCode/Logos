@@ -3,7 +3,7 @@
 // (gateway/visibility_facts.py COLUMNS × ROWS): each cell a short answer and the full sentence, and beside it there where
 // the code makes it true. Nothing in the table is written here: this file only puts names on the columns, your own facts
 // under a row's title (your calendars and with whom, your mailboxes, your voice print, Claude Advisor) and says when a
-// row does not apply to you. Below the table, What leaves this machine and The Logos machine itself, each statement with
+// row does not apply to you. Below the table, What leaves this machine, each statement with
 // its evidence beside it in this file (file:line, under gateway/ unless another folder is named).
 // A desktop (the page 720 px or wider): a grid, rows your things, columns who could see them; a cell or a row's title
 // opens its full sentence(s) under the row. Narrower: a "Who" picker (Household · Agents · Home · Admin · Logos) over a
@@ -192,7 +192,7 @@ function table(d) {
   return h('section', { class: 'wsw-who st-content', 'aria-label': 'Who could see your things' },
     h('h2', { class: 'st-h' }, 'Who could see your things'),
     h('p', { class: 'when st-hnote' }, 'Tap an answer for the full sentence. ', h('span', { class: 'wsw-live', 'aria-hidden': 'true' }, '●'),
-      ' worked out from your current settings; the rest is how Logos always works. Whoever runs the machine itself is under The Logos machine itself, below.'),
+      ' worked out from your current settings; the rest is how Logos always works.'),
     grid(d, ctx), picker(d, ctx));
 }
 
@@ -235,37 +235,7 @@ function leavesGroup(d) {
     value: d.alerts ? (priv ? 'Private' : 'Who wrote') : null,
     keep: priv ? 'Private: your lock screen shows only “Logos” and the kind of alert (“New message”, “A reminder”, “A timer is done”), never a name, a group or a title.' : null,
     more: 'The push service carries them sealed. What your lock screen shows is set in Settings › Notifications: who wrote and event, timer and notice titles, or, private, only what kind of alert it is.' }));
-  // Also: the weather (Open-Meteo, a rounded place: web_service.py:121-125, home.py:775-807), updates
-  // (scripts/logos-deploy:226 git fetch). The app's fonts and the login/setup pages' Alpine are Logos's own copies
-  // (html/app.html: /ui/vendor/fonts/fonts.css; html/login.html, html/setup.html: /ui/vendor/alpine); no served page,
-  // style or script loads from another host (tests/unit/test_no_external_loads.py). Brains synced to phones for
-  // Obsidian: Syncthing with global discovery, relays and NAT traversal off, local discovery on (scripts/logos-sync
-  // OPTIONS, applied by up and private; docs/brain-sync.md), so notes go only between the machine and the phone.
-  rows.push(row('out-other', { title: 'Small things', short: 'The weather and updates',
-    more: 'The weather is asked for a rounded place. Updates are fetched from where Logos is published. The app’s fonts and code are its own copies: opening Logos, or its sign-in page, asks no other site for anything. Notes synced to a phone go straight between this machine and the phone, never through outside servers.' }));
   return group('What leaves this machine', { cls: 'wsw-leaves' }, ...rows);
-}
-
-// ── the machine itself ─────────────────────────────────────────────────────────────────────────────────────────────
-function machineGroup() {
-  return group('The Logos machine itself', { cls: 'wsw-machine' },
-    // Plain storage: each agent's two volumes, memories and state.db (every conversation) and its brain
-    // (agent_runtime.py:7-9, 77-78; docs/backups.md:18); auth.db in clear, "filesystem perms are the trust boundary"
-    // (auth/db.py:251-255); mail.db (mail_service.py:63), advisor.db (advisor_service.py:122-133).
-    row('machine-server', { title: 'Whoever runs the machine',
-      keep: 'Whoever runs the Logos machine (with access to the server itself, not just the app) can technically read what is stored on it, including your agent’s memory of your conversations. The app keeps these apart; the machine does not encrypt them at rest.' }),
-    // Matrix: end-to-end encrypted (ui/mx.js:1-4, ui/chat-mx.js:496, matrix_host.py:4-5), federation off
-    // (matrix_host.py:76-90); the agent decrypts in its sandbox and keeps its copy (state.db). The Advisor's room is
-    // not encrypted (advisor_host.py:14).
-    row('machine-chats', { title: 'Your chats', short: 'End-to-end encrypted, and stored encrypted on the chat server',
-      more: 'Your agent keeps its own readable copy, as its memory. The Claude Advisor’s room is not encrypted.' }),
-    // Passwords: only hashes (auth/password.py argon2; calendar_host.py:91 bcrypt). Secrets: file permissions, not
-    // encryption (agent_secrets.py:154-158; mail_host.py:89-92).
-    row('machine-secrets', { title: 'Passwords and logins', short: 'Your password is kept only as a hash; email logins are locked files',
-      more: 'Email logins and keys are readable only by the Logos account on the machine, not encrypted.' }),
-    // Backups (docs/backups.md:7-24, scripts/logos-backup-export): conversations, memories, brains, accounts.
-    row('machine-backups', { title: 'Backups', short: 'If set up, a nightly copy goes where the household chose',
-      more: 'It holds conversations, agents’ memories and notes, and accounts.' }));
 }
 
 export function whoSeesWhatPage(body) {
@@ -278,7 +248,7 @@ export function whoSeesWhatPage(body) {
   body.replaceChildren(blocks(...top.nodes, ...box.nodes));
   getJSON(PATH).then((d) => {
     if (!alive) return;
-    box.fill(table(d), leavesGroup(d), machineGroup());
+    box.fill(table(d), leavesGroup(d));
   }).catch(() => {
     if (alive) box.fill(emptyState({ icon: 'lock', heading: 'This could not be loaded just now', text: 'Try again in a moment.' }));
   });

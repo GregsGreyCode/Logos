@@ -140,8 +140,7 @@ for (const mob of [true, false]) {
   }
   const leaves = await text('.wsw-leaves');
   ok(/On for you/.test(leaves) && /Private/.test(leaves) && /never a name, a group or a title/.test(leaves), `${size}: What leaves this machine: Advisor on, private alerts, and that they show no title`);
-  const machine = await text('.wsw-machine');
-  ok(/can technically read what is stored on it/.test(machine) && /does not encrypt them at rest/.test(machine), `${size}: the honest server note, in view`);
+  ok(!(await page.locator('.wsw-machine').count()) && !/The Logos machine itself|Small things/.test(await text('.settings-body')), `${size}: no advice about the machine itself (4 Dec: the page says who sees what, nothing more)`);
   ok(!/Element/.test(await text('.settings-body')), `${size}: no Element X wording`);
   if (mob) await page.screenshot({ path: `${OUT}/who-phone-full.png`, fullPage: true });
   if (mob) { await page.goto(`${BASE}/#/settings/privacy`); await page.waitForSelector('.wsw-who'); await page.waitForTimeout(300); await page.screenshot({ path: `${OUT}/who-live-phone-grid.png` }); }
