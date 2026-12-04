@@ -54,11 +54,12 @@ MIN_PASSWORD = MIN_PASSWORD_LENGTH          # one number for every password (gat
 MAX_PASSWORD = 256
 HELPER = "alpine:3"
 SANDBOX_UID = "10000:10000"
-#: Actions shown in the People screen's list of admin actions.
+#: Actions shown in the People screen's list of admin actions ("setup_wipe": the old Start again button, gone
+#: 4 Dec; its rows stay readable). Household admin and household moves are role changes too.
 AUDIT_ACTIONS = ("person_invited", "invite_renewed", "invite_cancelled", "invite_accepted", "person_setup",
                  "person_removed", "person_restored", "person_deleted", "create_user", "update_user",
-                 "admin_set_password", "setup_wipe", "person_role_set", "household_admin_set", "household_admin_unset",
-                 "password_reset_link", "password_reset_done")
+                 "admin_set_password", "person_role_set", "household_admin_set", "household_admin_unset",
+                 "household_member_moved", "password_reset_link", "password_reset_done", "setup_wipe")
 
 STEP_LABELS = {
     "account": "Account",

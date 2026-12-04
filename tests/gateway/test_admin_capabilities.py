@@ -849,3 +849,9 @@ def test_restart_and_discard_its_households_admin_only(two, monkeypatch):
     assert hit(routes, ANN, "POST", "/api/v2/permissions/restart", {"agent": "bob"}, items)[0] == 409
     assert hit(routes, ANN, "POST", "/api/v2/permissions/discard", {"agent": "bob"}, items)[0] == 200
     assert hit(routes, GREG, "POST", "/api/v2/permissions/discard", {"agent": "sam", "household": "rivers"}, items)[0] == 200
+
+
+def test_no_wipe_route_for_anyone(app):
+    """4 Dec: "Remove all accounts and start again" is gone: no route, no capability, for admins too."""
+    assert not any("/api/setup/wipe" in k for k in _routes(app))
+    assert "setup_wipe" not in rbac.ADMIN

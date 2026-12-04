@@ -162,95 +162,6 @@ async def _handle_setup_status(request: web.Request) -> web.Response:
     return web.json_response({"completed": is_setup_completed()})
 
 
-async def _handle_setup_wipe(request: web.Request) -> web.Response:
-    """POST /api/setup/wipe — destructive factory reset.
-
-    True first-install simulation: wipes everything user-scoped so the
-    next visit goes through /setup, which creates a fresh admin account.
-
-    Wipes:
-      - Every agent (DB row + on-disk ~/.logos/agents/<name>/ via
-        delete_agent's filesystem hook)
-      - Dispatch ledger, evolution_proposals, audit log
-      - All users (caller is logging themselves out — the wizard's
-        admin-create step will mint the next admin account)
-      - Auth session cookie (force a clean re-auth flow)
-      - The setup_completed flag (so /setup re-prompts on next load)
-
-    Deliberately KEEPS:
-      - Souls / skills / themes (platform fixtures, not user data)
-
-    Body must contain {"confirm": "WIPE"} — the literal string. The
-    UI's type-to-confirm modal sends exactly that, so a stray POST
-    can't accidentally nuke a deployment.
-    """
-    from gateway.auth.db import (
-        list_agents, delete_agent, write_audit_log,
-        reset_setup_completed, _conn,
-    )
-    try:
-        body = await request.json()
-    except Exception:
-        return web.json_response({"error": "invalid_json"}, status=400)
-    if (body.get("confirm") or "") != "WIPE":
-        return web.json_response(
-            {"error": "confirmation_missing", "detail": "Body must contain {\"confirm\": \"WIPE\"}."},
-            status=400,
-        )
-
-    user_id = request["current_user"]["sub"]
-    counts = {"agents": 0, "users": 0}
-
-    # Delete all agents — delete_agent() already wipes ~/.logos/agents/<name>/
-    # (sessions, memories, logs) and cleans dispatches/proposals
-    # for that agent.
-    for a in list_agents():
-        try:
-            delete_agent(a["id"])
-            counts["agents"] += 1
-        except Exception as exc:
-            logger.warning("wipe: failed to delete agent %s (%s): %s", a.get("name"), a["id"], exc)
-
-    # Audit log BEFORE we truncate it + wipe the user (FK on user_id).
-    # Logged at warn level since this is a high-impact action.
-    write_audit_log(user_id, "setup_wipe", metadata=counts, ip_address=request.remote)
-
-    # Truncate orphan tables that aren't tied to a specific agent.
-    with _conn() as conn:
-        # audit_logs (the admin actions log): was "audit_log" until 4 Dec, which failed unseen and kept the log.
-        for tbl in ("dispatches", "evolution_proposals", "audit_logs"):
-            try:
-                conn.execute(f"DELETE FROM {tbl}")
-            except Exception as exc:
-                logger.warning("wipe: could not empty %s: %s", tbl, exc)
-
-        # Wipe ALL users — this is true factory reset, not just data.
-        # The next /setup visit will mint a fresh admin account from
-        # the wizard's user-creation step. Caller's session cookie is
-        # cleared on the response below so the redirect lands on /setup
-        # without an auth loop.
-        try:
-            cur = conn.execute("DELETE FROM users")
-            counts["users"] = cur.rowcount
-        except Exception as exc:
-            logger.warning("wipe: user delete failed: %s", exc)
-
-    reset_setup_completed()
-    # Setup is open again: it needs a fresh one-time token.
-    from gateway import setup_handlers as _setup_handlers
-    if _hermes_home is not None:
-        _setup_handlers.ensure_setup_token(_hermes_home)
-    logger.warning("setup wipe by user_id=%s: deleted %d agent(s), %d user(s)",
-                   user_id, counts["agents"], counts["users"])
-    resp = web.json_response({"ok": True, "deleted": counts})
-    # Strip the session cookies so the browser can't keep using a token
-    # whose user no longer exists — clear_auth_cookies handles all three
-    # (access_token / refresh_token / csrf_token) with the right paths.
-    from gateway.auth.tokens import clear_auth_cookies
-    clear_auth_cookies(resp)
-    return resp
-
-
 async def _handle_old_page(request: web.Request) -> web.Response:
     """The old v1 dashboard's addresses (/classic, /agents, ...): it was removed, so go to the dashboard."""
     raise web.HTTPFound("/")
@@ -575,8 +486,6 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     app.router.add_get("/setup",              _handle_setup_page)
     app.router.add_get("/api/setup/status",   _handle_setup_status)
     app.router.add_post("/api/setup/complete", _sh.handle_setup_complete)
-    app.router.add_post("/api/setup/wipe",
-        require_csrf(require_admin("setup_wipe")(_handle_setup_wipe)))
 
     # ── The dashboard (gateway/html/app.html + gateway/ui/) ────────────────
     app.router.add_get("/",              _handle_app)

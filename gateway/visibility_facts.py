@@ -358,7 +358,7 @@ CONFIG_CELLS: Dict[str, List[str]] = {
 # Capabilities that never touch another person's data (the install, its servers, shared settings). Every other
 # capability in the registry must be named by an admin cell of ROWS (tests/unit/test_visibility_api.py).
 NOT_ABOUT_YOU = {
-    "updates": "Logos itself", "setup_wipe": "the install", "households": "in the sign-in row (moving you)",
+    "updates": "Logos itself", "households": "in the sign-in row (moving you)",
     "models": "the model server; spend per agent, not what was said", "outlook_app": "one app for everyone's Outlook",
     "widgets_admin": "the household's servers and cameras", "whats_new_details": "release notes",
     "voice_timings": "how long each step took, no words", "speaker_button": "the shared speaker",

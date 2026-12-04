@@ -120,8 +120,15 @@ your own household, name and sign-in name only.
 
 ## Admin actions
 
-The People screen lists who invited, changed, removed, restored or deleted whom (`audit_logs`). No secret is ever written
-there or in the logs: the invitation's secret exists only in the admin's browser and the link; Logos keeps its SHA-256.
+Every change an admin made to people, newest first (`audit_logs`, `GET /api/v2/people/audit`): on a wide screen a table
+(When, Who, Action, About), grouped by day; on a phone one line each ("Alex removed Sam", the time under it). Filters:
+All, People, Roles & passwords, Removals. Each row opens its detail: the exact time and, when the row kept any, what it
+changed (the role now, the household, what was set up with an invitation, until when its link works). Who it was about
+is named from their account, never by email. No secret is ever written there or in the logs: the invitation's secret
+exists only in the admin's browser and the link; Logos keeps its SHA-256.
+
+There is no "remove all accounts and start again" button any more (removed 4 Dec: nobody should be one press from
+signing the whole household out). Rows it left in the log still read "reset all accounts".
 
 ## Security, in short
 

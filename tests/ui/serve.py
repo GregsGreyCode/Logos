@@ -324,9 +324,18 @@ FAKE['/api/v2/households'] = {'walls': True, 'saved': False, 'outside': [], 'add
 import time as _time
 _NOW = int(_time.time())
 PEOPLE = {
-  '/api/v2/people/audit': {'actions': [{'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann', 'about': 'ann'},
-                                       {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Greg', 'about': 'Ann'},
-                                       {'at': _NOW - 7200, 'action': 'person_removed', 'by': 'Greg', 'about': 'Dan'}]},
+  # Admin actions (4 Dec: a table on a wide screen, lines on a phone; grouped by day; each opens its detail).
+  '/api/v2/people/audit': {'actions': [
+    {'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann', 'by_username': 'ann', 'about': 'Ann', 'about_username': 'ann', 'detail': {}},
+    {'at': _NOW - 600, 'action': 'admin_set_password', 'by': 'Greg', 'by_username': 'greg', 'about': 'Bob', 'about_username': 'bob', 'detail': {}},
+    {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Greg', 'by_username': 'greg', 'about': 'Ann', 'about_username': 'ann',
+     'detail': {'set_up': ['chat', 'calendar', 'household agent'], 'until': _NOW + 6 * 86400}},
+    {'at': _NOW - 86400 - 100, 'action': 'update_user', 'by': 'Greg', 'by_username': 'greg', 'about': 'Bob', 'about_username': 'bob',
+     'detail': {'role': 'member'}},
+    {'at': _NOW - 86400 - 7200, 'action': 'household_admin_set', 'by': 'Greg', 'by_username': 'greg', 'about': 'Cléo', 'about_username': 'cleo',
+     'detail': {'household': 'Household'}},
+    {'at': _NOW - 3 * 86400, 'action': 'person_removed', 'by': 'Greg', 'by_username': 'greg', 'about': 'Dan', 'about_username': 'dan', 'detail': {}},
+    {'at': _NOW - 40 * 86400, 'action': 'setup_wipe', 'by': '', 'by_username': '', 'about': '', 'about_username': '', 'detail': {}}]},
   '/api/v2/people/ann': {'username': 'ann', 'display_name': 'Ann', 'is_admin': False, 'is_you': False, 'created_at': (_NOW - 3600) * 1000,
     'last_login': (_NOW - 60) * 1000, 'state': 'active', 'busy': None, 'email': 'ann@example.org', 'removable': True, 'not_removable_because': None,
     'steps': [{'id': 'account', 'label': 'Account', 'state': 'ok', 'detail': 'Signed in for the first time'},

@@ -77,15 +77,13 @@ def test_legacy_roles_map_to_user():
     # A stale "operator" claim gets user rights, not its old elevated ones.
     assert rbac.get_permissions("operator") == rbac.get_permissions("user")
     assert not rbac.has_permission("operator", "manage_users")
-    assert not rbac.has_permission("operator", "manage_platform")
     assert rbac.get_permissions("root") == []
 
 
 def test_admin_vs_user_permissions():
     assert rbac.has_permission("admin", "manage_users")
-    assert rbac.has_permission("admin", "manage_platform")
     assert not rbac.has_permission("user", "manage_users")
-    assert not rbac.has_permission("user", "manage_platform")
+    assert not rbac.has_permission("admin", "manage_platform")   # the wipe it guarded is gone (4 Dec)
     assert rbac.get_permissions("user") == []
 
 
@@ -107,7 +105,7 @@ def _referenced_permissions() -> set[str]:
 
 def test_permission_table_matches_what_gateway_references():
     referenced = _referenced_permissions()
-    assert "manage_users" in referenced and "manage_platform" in referenced  # regex sanity
+    assert "manage_users" in referenced  # regex sanity
     known = set().union(*rbac.ROLE_PERMISSIONS.values())
     # Every permission a handler checks is grantable (no route locked for all).
     assert referenced - known == set()

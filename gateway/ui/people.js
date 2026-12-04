@@ -2,8 +2,9 @@
 // as the server gives them: people_view); a plain member is refused here and by the server. Who can sign in, who can use which agent, and your own account. An admin also adds
 // people by invitation (F38), opens each person's page (what was set up, who can see what), removes
 // and restores them, and sees the list of admin actions. The server checks every one of these again.
-import { h, api, getJSON, loading, icon, ICONS, subpage, can, emptyState, loginPath } from './util.js';
+import { h, api, getJSON, loading, icon, ICONS, subpage, can, emptyState } from './util.js';
 import { sitesSummary } from './settings.js';
+import { auditCard } from './people-audit.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
   .split(/\s+/)[0].replace(/[^a-z0-9-]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 31);
@@ -13,12 +14,6 @@ const when = (t) => new Date(t * 1000).toLocaleString([], { day: 'numeric', mont
 const STATE = {
   setting_up: 'Setting up…', needs_attention: 'Setup needs a look', invited: 'Invited', invite_expired: 'Invitation expired',
   removing: 'Removing…', removed: 'Removed',
-};
-const ACTIONS = {
-  person_invited: 'invited', invite_renewed: 'sent a new invitation link for', invite_cancelled: 'cancelled the invitation of',
-  invite_accepted: 'accepted the invitation', person_setup: 'ran the setup again for', person_removed: 'removed',
-  person_restored: 'restored', person_deleted: 'deleted for good (30 days after removal)', create_user: 'added an account for',
-  update_user: 'changed the account of', admin_set_password: 'set a new password for', setup_wipe: 'removed all accounts',
 };
 
 // Everyone in one row style (28 Nov): icon, name, a status line under it, and a chevron when it opens a page.
@@ -60,7 +55,6 @@ export async function peopleView(root, [who], state) {
   const everyone = h('section', { class: 'set-group people-list', 'aria-label': 'People' }, loading('rows', 2));
   const pending = h('div', { class: 'stack' });
   const sites = h('div', { class: 'people-sites' });
-  const admin = h('div', { class: 'stack' });
   const log = h('div', { class: 'stack' });
   const addBox = h('div', { class: 'people-add' });
 
@@ -97,7 +91,6 @@ export async function peopleView(root, [who], state) {
       } }, 'Add a person');
       addBox.replaceChildren(open, form);
     }
-    if (!admin.children.length) admin.replaceChildren(startAgain());
     if (!log.children.length) log.replaceChildren(auditCard());
   }
 
@@ -166,39 +159,11 @@ export async function peopleView(root, [who], state) {
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Invite')), note, out);
   }
 
-  function auditCard() {
-    const list = h('div', { class: 'rows' }, loading('rows', 2));
-    let all = [];
-    const more = h('button', { type: 'button', class: 'btn ghost', hidden: true, onclick: () => { draw(all); more.hidden = true; } }, 'Show all');
-    const draw = (rows) => list.replaceChildren(...(rows.length ? rows.map((a) => h('div', { class: 'row-item audit-row' },
-      h('span', {}, h('strong', {}, a.by || 'Logos'), ` ${ACTIONS[a.action] || a.action}${a.about && a.action !== 'invite_accepted' ? ` ${a.about}` : ''}`),
-      h('span', { class: 'when' }, when(a.at)))) : [h('p', { class: 'none' }, 'Nothing yet.')]));
-    getJSON('/api/v2/people/audit').then((d) => {
-      all = d.actions || [];
-      draw(all.slice(0, 8));
-      more.hidden = all.length <= 8;
-    }).catch(() => list.replaceChildren(h('p', { class: 'none' }, 'Could not load them.')));
-    return h('section', { class: 'card', 'aria-label': 'Admin actions' }, h('h2', {}, 'Admin actions'),
-      h('p', { class: 'when' }, 'Who added, changed or removed whom, newest first.'), list, more);
-  }
-
-  function startAgain() {
-    const note = h('div', { class: 'result when' });
-    return h('section', { class: 'card', 'aria-label': 'Start again' },
-      h('h2', {}, 'Remove all accounts and start again'),
-      h('p', { class: 'when' }, 'Agents and their brains are not touched. Afterwards nobody can sign in until someone opens a new setup link, which the server prints with: logos gateway setup-link'),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn danger', onclick: async (e) => {
-        if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'Press again to remove all accounts'; return; }
-        const r = await api('/api/setup/wipe', { method: 'POST', body: { confirm: 'WIPE' } });
-        if (r.ok) location.href = loginPath(); else note.textContent = 'Could not do that.';
-      } }, 'Start again')), note);
-  }
-
   root.replaceChildren(h('div', { class: 'page people-page' },
     h('header', {}, h('h1', {}, 'People', h('span', { class: 'beta-tag' }, 'Beta')),
       h('p', { class: 'when lead' }, 'Who can sign in, and which agents each one uses.')),
     addBox, h('div', { class: 'people-groups' }, everyone, pending), sites,
-    h('div', { class: 'two-col' }, log, admin)));
+    log));
   await load();
   return () => { alive = false; };
 }

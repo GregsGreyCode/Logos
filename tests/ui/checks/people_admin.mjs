@@ -17,7 +17,23 @@ await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
 ok(await page.locator('section[aria-label="Invited"] .set-row', { hasText: 'Cléo' }).count() === 1, 'someone invited is listed under Invited');
 ok(/^Until /.test(await page.locator('section[aria-label="Invited"] .set-value').first().textContent()), 'with how long their link works');
 ok(/Restorable until/.test(await page.locator('section[aria-label="Removed"] .set-row', { hasText: 'Dan' }).textContent()), 'someone removed: restorable until a date');
-ok(await page.locator('section[aria-label="Admin actions"] .audit-row').count() === 3, 'the admin actions are listed');
+// Admin actions on a phone (4 Dec): one line each ("Greg removed Dan"), under its day; no table; a line opens its detail.
+const audit = page.locator('section[aria-label="Admin actions"]');
+ok(/Every change an admin made to people, newest first/.test(await audit.textContent()), 'admin actions: says plainly what it is');
+ok(await audit.locator('.audit-phone .audit-li').count() === 7 && !(await audit.locator('.audit-grid').isVisible()), 'phone: one line each, not a table');
+ok(await audit.locator('.audit-day-title').evaluateAll((e) => e.map((x) => x.textContent).slice(0, 2).join('|')) === 'Today|Yesterday', 'grouped by day: Today, Yesterday');
+ok(/Greg removed Dan/.test(await audit.locator('.audit-li[data-action="person_removed"]').textContent()), 'a line reads as a sentence');
+ok(/reset all accounts/.test(await audit.locator('.audit-li[data-action="setup_wipe"]').textContent()), 'the old Start again rows stay readable');
+await audit.locator('.audit-li[data-action="person_invited"] .audit-item').tap(); await page.waitForTimeout(200);
+ok(/Also set up.*chat, calendar, household agent/.test(await audit.locator('.audit-li[data-action="person_invited"] .audit-li-detail').textContent()), 'a line opens its detail');
+await audit.locator('.audit-filter', { hasText: 'Removals' }).tap(); await page.waitForTimeout(200);
+ok(await audit.locator('.audit-phone .audit-li').count() === 2, 'filter: Removals');
+await audit.locator('.audit-filter', { hasText: 'Roles & passwords' }).tap(); await page.waitForTimeout(200);
+ok(await audit.locator('.audit-phone .audit-li').count() === 3, 'filter: Roles & passwords');
+await audit.locator('.audit-filter', { hasText: 'All' }).tap(); await page.waitForTimeout(200);
+ok(await page.locator('text=Remove all accounts and start again').count() === 0 && await page.getByRole('button', { name: 'Start again' }).count() === 0,
+  'no "Remove all accounts and start again" button');
+await audit.screenshot({ path: `${OUT}/people-audit-phone.png` });
 const form = page.locator('form[aria-label="Add a person"]');
 ok(!(await form.isVisible()), 'the form waits behind a button');
 await page.getByRole('button', { name: 'Add a person' }).tap(); await page.waitForTimeout(300);
@@ -66,6 +82,17 @@ await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
 await page.getByRole('button', { name: 'Add a person' }).click(); await page.waitForTimeout(300);
 ok(await page.locator('.people-add form[aria-label="Add a person"]').isVisible(), 'desktop: the form opens from its button');
 await page.screenshot({ path: `${OUT}/people-desktop.png`, fullPage: true });
+const grid = page.locator('section[aria-label="Admin actions"] .audit-grid');
+ok(await grid.isVisible() && (await grid.locator('thead th').allTextContents()).join('|') === 'When|Who|Action|About', 'desktop: admin actions are a table: When, Who, Action, About');
+ok(await grid.locator('.audit-day').count() >= 3, 'desktop: rows grouped by day');
+const removed = grid.locator('tr.audit-row[data-action="person_removed"]');
+ok(/removed/.test(await removed.locator('td').nth(2).textContent()) && await removed.locator('a.audit-chip[href="#/people/dan"]').count() === 1,
+  'desktop: the action, and who it was about as a chip to their page');
+ok(/\d/.test(await grid.locator('tr.audit-row').first().locator('.audit-when').getAttribute('title')), 'desktop: the exact time on hover');
+await grid.locator('tr.audit-row[data-action="update_user"]').click(); await page.waitForTimeout(200);
+ok(/changed role/.test(await grid.locator('tr.audit-row[data-action="update_user"]').textContent())
+  && /Role now\s*member/.test(await grid.locator('tr.audit-detail-row:not([hidden])').textContent()), 'desktop: a row opens what it changed');
+await page.locator('section[aria-label="Admin actions"]').screenshot({ path: `${OUT}/people-audit-desktop.png` });
 await page.goto(`${BASE}/#/people/ann`); await page.waitForTimeout(1500);
 await page.screenshot({ path: `${OUT}/people-person-desktop.png`, fullPage: true });
 await page.close();

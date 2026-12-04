@@ -47,10 +47,6 @@ def _app() -> web.Application:
     app.router.add_get("/setup", http_api._handle_setup_page)
     app.router.add_get("/api/setup/status", http_api._handle_setup_status)
     app.router.add_post("/api/setup/complete", setup_handlers.handle_setup_complete)
-    app.router.add_post(
-        "/api/setup/wipe",
-        require_csrf(require_permission("manage_platform")(http_api._handle_setup_wipe)),
-    )
     app.router.add_post("/auth/login", handle_login)
     app.router.add_get("/auth/me", handle_me)
     return app
@@ -268,57 +264,18 @@ def test_username_from_name():
         assert u.replace("_", "").replace("-", "").isalnum() and len(u) <= 64
 
 
-def test_factory_reset_then_setup_again(fresh_db):
-    """The admin 'Factory reset' action still works: wipe -> setup re-runs."""
+def test_there_is_no_wipe(fresh_db):
+    """4 Dec: "Remove all accounts and start again" was removed from People, and its route with it."""
+    assert not hasattr(http_api, "_handle_setup_wipe")
     async def flow(client, jar):
         assert (await client.post("/api/setup/complete", json={**GREG, "second": BERE})).status == 200
         csrf = {"X-CSRF-Token": _cookie(jar, "csrf_token")}
-
-        r = await client.post("/api/setup/wipe", json={"confirm": "nope"}, headers=csrf)
-        assert r.status == 400
         r = await client.post("/api/setup/wipe", json={"confirm": "WIPE"}, headers=csrf)
-        assert r.status == 200
-        assert (await r.json())["deleted"]["users"] == 2
-        assert await (await client.get("/api/setup/status")).json() == {"completed": False}
-
-        jar.clear()
-        assert (await _login(client, "greg@example.com", "correct-horse")).status == 401
-        fresh = {"name": "Greg", "email": "greg@new.example", "password": "another-pass"}
-        assert (await client.post("/api/setup/complete", json=fresh)).status == 200
-        assert (await client.get("/auth/me")).status == 200
-
-    _with_client(flow)
-    users, total = auth_db.list_users(page=1, limit=10)
-    assert total == 1 and users[0]["email"] == "greg@new.example"
-
-
-def test_wipe_empties_the_admin_actions_log(fresh_db, caplog):
-    """4 Dec: the wipe emptied "audit_log" but the table is audit_logs; the error was swallowed and the log kept."""
-    async def flow(client, jar):
-        assert (await client.post("/api/setup/complete", json=GREG)).status == 200
-        auth_db.write_audit_log(None, "user_role_changed", target_type="user", target_id="x")
-        assert auth_db.list_audit()
-        csrf = {"X-CSRF-Token": _cookie(jar, "csrf_token")}
-        r = await client.post("/api/setup/wipe", json={"confirm": "WIPE"}, headers=csrf)
-        assert r.status == 200
-
-    with caplog.at_level("WARNING", logger="gateway.http_api"):
-        _with_client(flow)
-    assert auth_db.list_audit() == []
-    assert "could not empty" not in caplog.text
-
-
-def test_wipe_requires_admin(fresh_db):
-    async def flow(client, jar):
-        assert (await client.post("/api/setup/complete", json={**GREG, "second": BERE})).status == 200
-        jar.clear()
-        assert (await _login(client, "bere@example.com", "battery-staple")).status == 200
-        csrf = {"X-CSRF-Token": _cookie(jar, "csrf_token")}
-        r = await client.post("/api/setup/wipe", json={"confirm": "WIPE"}, headers=csrf)
-        assert r.status == 403
+        assert r.status in (404, 405)
 
     _with_client(flow)
     assert auth_db.is_setup_completed()
+    assert auth_db.list_users(page=1, limit=10)[1] == 2
 
 
 # ── The wizard is gone ─────────────────────────────────────────────────────
@@ -333,13 +290,13 @@ REMOVED_ENDPOINTS = (
 def test_wizard_endpoints_are_gone():
     src = (GATEWAY_DIR / "http_api.py").read_text(encoding="utf-8")
     routed = set(re.findall(r'"/api/setup/([a-z/-]+)"', src))
-    assert routed == {"status", "complete", "wipe"}
+    assert routed == {"status", "complete"}
     assert "/api/model-catalog" not in src   # fed only the wizard's model picker
     assert "/api/model-catalog" not in _PUBLIC_PATHS
     for name in REMOVED_ENDPOINTS:
         assert f"/api/setup/{name}" not in _PUBLIC_PATHS
     assert {"/setup", "/api/setup/status", "/api/setup/complete"} <= _PUBLIC_PATHS
-    assert "/api/setup/wipe" not in _PUBLIC_PATHS
+    assert "/api/setup/wipe" not in _PUBLIC_PATHS and "/api/setup/wipe" not in src
 
 
 def test_setup_module_is_account_creation_only():

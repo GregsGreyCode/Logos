@@ -1,0 +1,63 @@
+/* People › Admin actions (people-audit.js, 4 Dec): a table on a wide card (like Settings › Who can see what), one line
+   per action on a phone. The card decides by its own width, so a narrow column on a big screen gets the lines too. */
+.audit-card { container: audit / inline-size; max-width: 1120px; }
+.audit-filters { display: flex; gap: 6px; margin: 2px 0 6px; overflow-x: auto; scrollbar-width: none; }
+.audit-filters::-webkit-scrollbar { display: none; }
+.audit-filter { flex: none; min-height: 36px; padding: 0 11px; white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted);
+  font: inherit; font-size: 13px; cursor: pointer; }
+.audit-filter:hover { color: var(--ink); background: var(--chip); }
+.audit-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text, var(--ink)); border-color: var(--accent-text, var(--accent)); font-weight: 600; }
+
+/* The action's colour: something added, a role or password, something taken away, or neither. */
+.audit-act, .audit-icon { display: inline-flex; align-items: center; gap: 7px; }
+.audit-act svg, .audit-icon svg { width: 16px; height: 16px; flex: none; }
+.audit-act.add svg, .audit-icon.add { color: var(--ok); }
+.audit-act.role svg, .audit-icon.role { color: var(--accent-text, var(--accent)); }
+.audit-act.remove svg, .audit-icon.remove { color: var(--bad); }
+.audit-act.plain svg, .audit-icon.plain { color: var(--muted); }
+
+.audit-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 10px 2px 2px; border-radius: 999px;
+  background: var(--chip); color: var(--ink); text-decoration: none; font-size: 13px; line-height: 20px; overflow: hidden; }
+.audit-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.audit-chip:hover { background: var(--accent-soft); color: var(--accent-text, var(--ink)); }
+.audit-avatar { width: 20px; height: 20px; font-size: 11px; }
+
+.audit-detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; padding: 10px 12px;
+  border-left: 3px solid var(--accent-text, var(--accent)); border-radius: 6px; background: var(--raised); font-size: 13px; }
+.audit-detail dt { color: var(--muted); }
+.audit-detail dd { margin: 0; color: var(--ink); }
+
+/* Wide: the table. */
+.audit-wide { display: none; }
+.audit-grid { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+.audit-grid thead th { padding: 0 8px 8px; text-align: left; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted);
+  letter-spacing: 0.04em; text-transform: uppercase; }
+.audit-grid thead th:nth-child(1) { width: 17%; }
+.audit-grid thead th:nth-child(2) { width: 24%; }
+.audit-grid thead th:nth-child(3) { width: 31%; }
+.audit-grid td { padding: 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+.audit-day th { padding: 14px 8px 6px; text-align: left; font-size: 13px; font-weight: 600; color: var(--ink); border-top: 0; }
+.audit-row { cursor: pointer; }
+.audit-row:hover > td { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+.audit-when { padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; text-align: left; }
+.audit-when[aria-expanded="true"] { color: var(--accent-text, var(--ink)); font-weight: 600; }
+.audit-detail-row > td { border-top: 0; padding: 0 8px 10px; }
+.audit-detail-row[hidden], .audit-li-detail[hidden] { display: none; }
+
+/* Narrow: one line each, under its day. */
+.audit-phone { display: flex; flex-direction: column; }
+.audit-day-title { margin: 12px 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.audit-li { border-top: 1px solid var(--line); }
+.audit-day-title + .audit-li { border-top: 0; }
+.audit-item { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 52px; padding: 9px 4px; border: 0; background: none;
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.audit-item[aria-expanded="true"] { background: var(--accent-soft); border-radius: 6px; }
+.audit-icon { width: 32px; height: 32px; justify-content: center; border-radius: 50%; background: var(--chip); flex: none; }
+.audit-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.audit-sentence { line-height: 1.35; overflow-wrap: anywhere; }
+.audit-li-detail { padding: 0 0 10px 44px; }
+
+@container audit (min-width: 620px) {
+  .audit-wide { display: block; }
+  .audit-phone { display: none; }
+}

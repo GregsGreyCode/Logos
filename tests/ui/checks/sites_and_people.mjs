@@ -17,9 +17,9 @@ for (const phone of [true, false]) {
   const sent = [];
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/network-sites/')) sent.push(`${r.url().replace(/^https?:\/\/[^/]+/, '')} ${r.postData()}`); });
 
-  // People: rows, no table; the form behind a button; Sites as one row.
+  // People: rows, no table (but the admin actions, 4 Dec); the form behind a button; Sites as one row.
   await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
-  ok(await page.locator('#view table').count() === 0, `${n}: People: no table`);
+  ok(await page.locator('#view table:not(.audit-grid)').count() === 0, `${n}: People: no table`);
   const people = page.locator('section[aria-label="People"] .set-row');
   ok(await people.count() === 2 && await people.locator('.set-icon').count() === 2 && await people.locator('.set-chevron').count() === 2, `${n}: each person a row: icon, name, chevron`);
   ok(/@greg · you/.test(await people.first().locator('.set-value').textContent()), `${n}: with a status line`);

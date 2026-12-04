@@ -720,3 +720,26 @@ def test_deleting_a_calendar_for_good_also_drops_its_read_only_key(tmp_path, mon
     path.write_text(json.dumps({"ann": "a", "greg": "g"}))
     host.purge_person("ann")
     assert json.loads(path.read_text()) == {"greg": "g"} and path.stat().st_mode & 0o777 == 0o600
+
+
+def test_admin_actions_say_who_what_and_to_whom(api):
+    """People › Admin actions (4 Dec, a table): each row names who it was about from the account (not an email), and
+    what it changed in plain words; an old "setup_wipe" row stays readable; nothing secret is sent."""
+    assert invite(api)[0] == 201
+    greg, ann = auth_db.get_user_by_username("greg"), auth_db.get_user_by_username("ann")
+    auth_db.write_audit_log(greg["id"], "admin_set_password", target_type="user", target_id=ann["id"],
+                            metadata={"email": "ann@example.org"})
+    auth_db.write_audit_log(greg["id"], "update_user", target_type="user", target_id=ann["id"], metadata={"role": "admin"})
+    auth_db.write_audit_log(None, "setup_wipe", metadata={"agents": 3, "users": 0})
+    auth_db.write_audit_log(greg["id"], "person_role_set", target_type="user", target_id=ann["id"],
+                            metadata={"username": "ann", "role": "user", "was": "admin"})
+    rows = api["call"]("GET", "/api/v2/people/audit")[1]["actions"]
+    by = {r["action"]: r for r in rows}
+    assert by["admin_set_password"]["about"] == "Ann" and by["admin_set_password"]["about_username"] == "ann"
+    assert by["update_user"]["detail"] == {"role": "manages Logos"}
+    invited = by["person_invited"]
+    assert invited["by"] == "Greg" and invited["by_username"] == "greg" and invited["about"] == "Ann"
+    assert invited["detail"]["set_up"] == ["chat", "calendar", "household agent", "reading email"] and invited["detail"]["until"] > 0
+    assert by["setup_wipe"]["about"] == "" and by["setup_wipe"]["by"] == ""
+    assert by["person_role_set"]["detail"] == {"role": "member"} and by["person_role_set"]["about"] == "Ann"
+    assert "ann@example.org" not in str(rows)

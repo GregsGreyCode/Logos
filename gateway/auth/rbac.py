@@ -31,7 +31,6 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "admin": {
-        "manage_platform",          # wipe and re-run setup
         "manage_users",             # add people
     },
     "user": set(),
@@ -84,8 +83,6 @@ class Capability:
 _CAPS = (
     Capability("updates", LOGOS, "Install Logos updates, go back a version, and be reminded when one is ready.",
                ("GET /api/v2/updates", "GET /api/v2/updates/back", "POST /api/v2/updates")),
-    Capability("setup_wipe", LOGOS, "Wipe this Logos's setup and run it again.",
-               ("POST /api/setup/wipe",), permission="manage_platform"),
     Capability("people", LOGOS, "Invite, set up, remove and restore people; see invitations, sign-in emails and the "
                "people audit log.",
                ("POST /api/v2/people", "GET /api/v2/people/audit", "POST /api/v2/people/{username}/invite",

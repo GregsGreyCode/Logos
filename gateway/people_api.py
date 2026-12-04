@@ -732,17 +732,76 @@ async def handle_reset_page(request: web.Request) -> web.Response:
                                  "X-Frame-Options": "DENY"})
 
 
+_ROLE_WORDS = {"admin": "manages Logos", "user": "member"}   # a stored role, as the screen says it
+_SET_UP = (("chat", "chat"), ("calendar", "calendar"), ("household", "household agent"), ("email", "reading email"))
+
+
+def _audit_detail(action: str, meta: Mapping[str, Any], house_names: Mapping[str, str]) -> Dict[str, Any]:
+    """What an admin action changed, in plain words, from the fields its row keeps (never a secret: none is logged;
+    a password, a token or an email address is never sent)."""
+    d: Dict[str, Any] = {}
+    opts = meta.get("options")
+    if isinstance(opts, dict):
+        d["set_up"] = [label for key, label in _SET_UP if opts.get(key)]
+    if isinstance(meta.get("expires_at"), (int, float)):
+        d["until"] = int(meta["expires_at"])
+    if action in ("update_user", "create_user", "person_role_set") and meta.get("role"):
+        d["role"] = _ROLE_WORDS.get(str(meta["role"]), str(meta["role"]))
+    if action == "update_user":
+        if meta.get("status"):
+            d["status"] = str(meta["status"])
+        if meta.get("display_name"):
+            d["name"] = str(meta["display_name"])
+    hid = meta.get("household")
+    if action.startswith("household_") and isinstance(hid, str):
+        d["household"] = house_names.get(hid, hid)
+    if action == "household_member_moved" and not hid:
+        d["household"] = "no household"
+    return d
+
+
+def _audit_rows(rows: List[dict], house_names: Mapping[str, str]) -> List[dict]:
+    """Blocking: the audit rows as the People screen shows them: who did what to whom, and what it changed."""
+    users: Dict[str, Optional[dict]] = {}
+
+    def user(key: str, by_id: bool) -> Optional[dict]:
+        if key not in users:
+            users[key] = auth_db.get_user_by_id(key) if by_id else auth_db.get_user_by_username(key)
+        return users[key]
+
+    out = []
+    for r in rows:
+        meta = r.get("metadata") if isinstance(r.get("metadata"), dict) else {}
+        about = user(r["target_id"], True) if r.get("target_type") == "user" and r.get("target_id") else None
+        if about is None and meta.get("username"):
+            about = user(str(meta["username"]), False)
+        about_name = ((about or {}).get("display_name") or (about or {}).get("username")
+                      or meta.get("display_name") or meta.get("username") or "")
+        out.append({"at": r["created_at"] // 1000, "action": r["action"],
+                    "by": r.get("by_display_name") or r.get("by_username") or "",
+                    "by_username": r.get("by_username") or "",
+                    "about": "" if r["action"] == "setup_wipe" else str(about_name),
+                    "about_username": (about or {}).get("username") or str(meta.get("username") or ""),
+                    "detail": _audit_detail(r["action"], meta, house_names)})
+    return out
+
+
 async def handle_audit(request: web.Request) -> web.Response:
     """GET /api/v2/people/audit — the newest admin actions about people (never a secret: none is logged)."""
     rows = auth_db.list_audit(list(pp.AUDIT_ACTIONS), limit=100)
-    out = []
-    for r in rows:
-        meta = r.get("metadata") or {}
-        out.append({"at": r["created_at"] // 1000, "action": r["action"],
-                    "by": r.get("by_display_name") or r.get("by_username") or "",
-                    "about": (meta.get("display_name") or meta.get("username") or meta.get("email") or "")
-                    if isinstance(meta, dict) else ""})
-    return web.json_response({"actions": out})
+    runtime = _runtime(request)
+
+    def house_names() -> Dict[str, str]:
+        from gateway import households as hh
+        try:
+            data = hh.read(runtime.env if runtime is not None else os.environ) or {}
+        except Exception:
+            return {}
+        return {str(x["id"]): str(x.get("name") or x["id"]) for x in data.get("households") or []
+                if isinstance(x, dict) and x.get("id")}
+
+    names = await asyncio.to_thread(house_names)
+    return web.json_response({"actions": await asyncio.to_thread(_audit_rows, rows, names)})
 
 
 # ── housekeeping ───────────────────────────────────────────────────────────────────────────────
