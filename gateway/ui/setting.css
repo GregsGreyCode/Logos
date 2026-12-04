@@ -164,7 +164,7 @@
 /* a search over a long list (Sites), and the way back from a sub-page on a desktop */
 .st-search { display: flex; min-width: 0; margin-bottom: 12px; }
 .st-back { align-self: flex-start; min-height: 32px; display: inline-flex; align-items: center; color: var(--accent-text); text-decoration: none; font-weight: 600; }
-.look-mode.single { display: none; }
+.look-mode.single { display: none; }   /* the Light-or-dark row itself, for a one-mode look: never its section (Greg, 4 Dec) */
 /* updates page (Settings › Updates and its own screen): the status and every line are Settings rows; the older
    .upd-* rules in app.css drew them as Element X rows, these put them back to the rows' own measures */
 .upd .st-group { gap: 4px; }

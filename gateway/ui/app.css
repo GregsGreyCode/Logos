@@ -1400,8 +1400,8 @@ a.btn.mx-new { justify-content: center; }
   .nav { flex: 0 0 172px; }
 }
 
-/* Settings: a look with one mode has no Light-or-dark section; colours fold behind one line. */
-section:has(> .appearance-modes.single) { display: none; }
+/* Settings: colours fold behind one line. (A one-mode look hides only its Light-or-dark row: setting.css .look-mode.single.
+   Never hide a whole section for one child: Greg, 4 Dec, a section here once held every look too.) */
 .colours-more { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .colours-more > summary { display: flex; align-items: center; gap: 10px; min-height: 52px; cursor: pointer; list-style: none;
   font-weight: 600; color: var(--ink); }
@@ -1839,7 +1839,6 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
    (time and title, then whose and where); "Next" and unread Messages in place of the figures; the
    pinned Ask box fades the content passing under it. */
 @media (max-width: 599px) {
-  .home > .home-head:has(> .home-status[hidden]) { display: none; }
   .home-day .home-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 0; align-items: baseline; padding: 7px 0; }
   .home-day .home-title { flex-basis: auto; }
 }
@@ -2019,7 +2018,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .notifications .feed-item.open .feed-top .feed-title { white-space: normal; }
 .notifications .feed-item.open .feed-more { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .notifications .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
-.notifications .feed-head:has(> [hidden]:only-child) { display: none; }
+.notifications .feed-head:not(:has(> :not([hidden]))) { display: none; }   /* only when every part of it is hidden (not for one child) */
 /* Notifications' ⋯ menu (noticeboard.js moreMenu, Greg 30 Nov): Mark all read, Notification settings. */
 .nb-more { position: relative; flex: none; margin-left: auto; }
 .nb-more-btn { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%;
@@ -2073,7 +2072,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
   .notifications.with-log > .nb-log-col { grid-column: 2; max-width: 720px; position: sticky; top: 24px;
     height: calc(100dvh - 124px); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 16px 0; }   /* 124: under the title band */
   .notifications.with-log .nb-log-link { display: none; }
-  .notifications.with-log .feed-head:has(> .feed-caught[hidden]) { display: none; }
+  .notifications.with-log .feed-head:not(:has(> :not([hidden], .nb-log-link))) { display: none; }   /* the link is the column here; nothing else in it shows */
   .nb-log-col .nb-log-row:not(.open) .req-kind { display: none; }     /* who and when on the line, as on a phone */
 }
 @media (max-width: 599px) {
@@ -2381,7 +2380,7 @@ html.dialog-open { overflow: hidden; }
 /* On a phone the date is in the top bar: Home's band is a slim row with only Edit (or Done) at its right, like
    Notifications' Mark all read. (Greg, 23 Nov: not in the top bar itself.) */
 @media (max-width: 599px) {
-  .home > .home-head, .home > .home-head:has(> .home-status[hidden]) { display: flex; }
+  .home > .home-head { display: flex; }
   .home > .home-head .home-date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .home > .home-head .home-date-row { position: static; width: auto; height: auto; overflow: visible; clip: auto; justify-content: flex-end; margin: -8px 0 -10px; }
 }
@@ -2389,7 +2388,10 @@ html.dialog-open { overflow: hidden; }
    Ask box. The band at the top shows only while arranging (Done, and Same as desktop | Its own). */
 .home-edit-foot { display: none; }
 @media (max-width: 599px) {
-  .home > .home-head:not(:has(.home-edit-link.done)):has(> .home-status[hidden]) { display: none; }
+  /* The band goes only when nothing in it shows (4 Dec: not "when the status line is hidden", which would also take
+     anything added to the row later): its status hidden, and its row holding only what a phone hides anyway (the date is in
+     the top bar, the sign and grid tools are wide-screen, Edit is at the foot until it is Done) or what is [hidden]. */
+  .home > .home-head:has(> .home-status[hidden]):not(:has(> .home-date-row > :not(.home-date, .home-band, .home-grid-tools, .home-edit-link:not(.done), [hidden]))) { display: none; }
   .home > .home-head .home-edit-link:not(.done) { display: none; }
   .home-edit-foot:not([hidden]) { display: inline-flex; align-self: center; align-items: center; justify-content: center; gap: 6px; height: 40px;
     margin: 18px 0 8px; padding: 0 18px 0 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted);
@@ -3104,7 +3106,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 @media (max-width: 599px) {
   .brain .tree-top { display: none; }
   .brain .chat-head.brain-head { padding: 4px 16px 12px; min-height: 0; }
-  .brain .brain-side:not(.searching):has(> .changes.few) { display: none; }
+  .brain .brain-side:not(.searching):not(:has(> :not([hidden], .changes.few))) { display: none; }   /* only when all it holds is hidden */
   .brain .doc { display: flex; flex-direction: column; padding-bottom: 0; min-height: calc(100dvh - 52px - 56px - var(--tabbar-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .brain .doc > .ask { order: 99; position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--below-visible, 0px)); z-index: 2;
     margin: auto -16px 0; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
@@ -3535,7 +3537,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 /* ── Lists screen (28 Nov): your personal lists and the shared ones (gateway/ui/lists.js). ─────────────── */
 .lists-page > .lists-top, .lists-page > .lists-body { width: 100%; max-width: 760px; }
 .lists-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.lists-top:has(> .lists-msg:empty) { display: none; }      /* only when there is something to say */
+.lists-top:not(:has(> :not(.lists-msg:empty, [hidden]))) { display: none; }      /* only when there is something to say (and nothing else in it) */
 .lists-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .lists-sec-head > .label { margin: 0; }
 .lists-new { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }

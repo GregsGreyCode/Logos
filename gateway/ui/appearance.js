@@ -133,7 +133,8 @@ export function lookControls() {
     modeBox.replaceChildren(setRow({ title: 'Light or dark', short: 'Auto follows this device’s own setting.',
       control: choice({ name: 'mode', label: 'Light or dark', value: mode, onPick: (m) => pick({ look, mode: m }),
         options: Object.keys(MODE_NAMES).filter((m) => def.modes.includes(m)).map((m) => ({ value: m, label: MODE_NAMES[m], short: short[m] })) }) }));
-    // A look with one mode (Terminal HUD is dark only) hides the whole Light-or-dark section.
+    // A look with one mode (Terminal HUD is dark only) hides this row only (setting.css), never the section around it: the
+    // looks themselves share that section (Greg, 4 Dec).
     modeBox.classList.toggle('single', def.modes.length === 1);
   };
   const pick = async (choice) => {
