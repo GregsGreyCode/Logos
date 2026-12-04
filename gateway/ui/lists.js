@@ -63,6 +63,20 @@ export async function listsView(root, rest, state) {
   }
 
   const kindOf = (l) => (l.kind === 'personal' ? 'personal' : 'shared');
+  // Who sees a household list, in words that hold for any number of people (4 Dec: not "you both"): the others by
+  // name, from your household (the screen's ``others``), up to four; more, or none known, "everyone in the household".
+  const ALL = 'everyone in the household';
+  const others = () => {
+    const o = (data && Array.isArray(data.others) ? data.others : []).filter(Boolean);
+    return o.length && o.length <= 4 ? o : null;
+  };
+  const and = (o) => (o.length === 1 ? o[0] : `${o.slice(0, -1).join(', ')} and ${o[o.length - 1]}`);
+  const them = () => (others() ? and(others()) : ALL);
+  const us = () => (others() ? and(['you', ...others()]) : ALL);
+  const usSee = () => (them() === ALL ? `${ALL} sees` : `${us()} see`);        // right for any number
+  const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
+  // Where the household's lists are kept: Home Assistant, or Logos itself (prepared lists, a household without it).
+  const keptIn = () => (data && data.prepared ? 'Logos' : 'Home Assistant');
   const base = (l) => ({ list: l.name, kind: kindOf(l) });
   const keyOf = (l) => `${kindOf(l)}/${l.name}`;
 
@@ -201,7 +215,7 @@ export async function listsView(root, rest, state) {
       const shared = !personal || ours.checked;
       note.textContent = 'Making it…';
       const out = await change('create', { name: n, kind: shared ? 'shared' : 'personal' },
-        shared ? `“${n}” is shared now: you both see it.` : `“${n}” is yours: only you see it.`);
+        shared ? `“${n}” is shared now: ${usSee()} it.` : `“${n}” is yours: only you see it.`);
       if (!out) { note.textContent = msg.textContent; return; }
       d.close();
       // It opens ready for its first item (4 Dec), and stays open until you fold it.
@@ -230,7 +244,7 @@ export async function listsView(root, rest, state) {
   async function move(l) {
     const toShared = kindOf(l) === 'personal';
     const yes = await ask(toShared
-      ? { title: `Share “${l.name}”?`, text: 'Everyone in the household will see it, here and in Home Assistant where the lists are kept there. Its open items go with it; ticked ones are left out.', yes: 'Share it' }
+      ? { title: `Share “${l.name}”?`, text: `${cap(them())} will see it too, here and in Home Assistant. Its open items go with it; ticked ones are left out.`, yes: 'Share it' }
       : { title: `Make “${l.name}” just yours?`, text: 'Only you will see it. The others in the household no longer will, and it leaves Home Assistant if it can.', yes: 'Make it mine', danger: true });
     if (!yes) return;
     const wasOpen = isOpen(l);
@@ -245,9 +259,44 @@ export async function listsView(root, rest, state) {
     if (out) forget(HOME_LISTS);
   }
 
+  // Delete a list (4 Dec: the household's too, Home Assistant's or Logos's own): it asks first, then Undo puts it back
+  // with its items, their due dates and notes, ticked ones ticked. Whoever may change a household list may delete it,
+  // as with its items; a list of your own only you (the house service gives you no one else's).
   async function remove(l) {
-    const yes = await ask({ title: `Delete “${l.name}”?`, text: 'The list goes, with everything on it. This cannot be undone.', yes: 'Delete', danger: true });
-    if (yes) await change('delete', { name: l.name, kind: 'personal' }, `“${l.name}” deleted.`);
+    const shared = kindOf(l) === 'shared';
+    const n = l.items.length, what = n ? `with its ${n === 1 ? 'one item' : `${n} items`}` : 'empty as it is';
+    const text = !shared ? `The list goes, ${what}. Only you saw it.`
+      : `It goes for ${us()}, ${what}${keptIn() === 'Home Assistant' ? ', here and in the Home Assistant app' : ''}.`;
+    const yes = await ask({ title: `Delete “${l.name}”?`, text: `${text} You can undo it straight after.`, yes: 'Delete', danger: true });
+    if (!yes) return;
+    const out = await change('delete', { name: l.name, kind: kindOf(l) }, '');
+    if (!out) return;
+    forget(HOME_LISTS);
+    const undo = h('button', { type: 'button', class: 'linkish lists-undo', onclick: async () => { undo.disabled = true; await restore(l); } }, 'Undo');
+    msg.replaceChildren(`“${l.name}” deleted. `, undo);
+  }
+
+  // Undo: the list made again, its items added in their order (with due dates and notes) and the ticked ones ticked.
+  async function restore(l) {
+    const kind = kindOf(l);
+    const send = async (action, args) => {
+      const r = await api(`${PATH}/${action}`, { method: 'POST', body: args }).catch(() => null);
+      const out = r ? await r.json().catch(() => ({})) : {};
+      return r && r.ok && !out.error ? out : null;
+    };
+    msg.textContent = `Putting “${l.name}” back…`;
+    const made = await send('create', { name: l.name, kind });
+    if (!made) { await load(); msg.textContent = `“${l.name}” could not be put back just now.`; return; }
+    const name = made.list || l.name;
+    let missed = 0;
+    for (const i of l.items) {
+      const ok = await send('add', { list: name, kind, item: i.text, due: i.due || '', details: i.details || '' })
+        && (!i.done || await send('tick', { list: name, kind, item: i.text }));
+      if (!ok) missed += 1;
+    }
+    forget(HOME_LISTS);
+    await load();
+    msg.textContent = missed ? `“${name}” is back, but ${missed} of its items could not be put back.` : `“${name}” is back.`;
   }
 
   // ── The order of the items ──
@@ -311,15 +360,39 @@ export async function listsView(root, rest, state) {
     window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
 
-  // An item's words, in a form sheet (util.js; 3 Dec: Cancel and Save always in view, Save greyed until changed).
+  // An item, in a form sheet (util.js; 3 Dec: Cancel and Save always in view, Save greyed until changed): its words,
+  // and (4 Dec) its due date, its notes and the list it is on. Another list: added there (with its date and notes)
+  // and taken off this one, as Home Assistant moves nothing between lists. A list that cannot hold dates or notes
+  // says so, in the house service's words.
   function editItem(l, i) {
     const input = h('input', { type: 'text', id: 'list-edit-text', value: i.text, maxlength: 200, autocomplete: 'off' });
+    const due = h('input', { type: 'date', id: 'list-edit-due', value: i.due || '' });
+    const notes = h('textarea', { id: 'list-edit-notes', rows: 3, maxlength: 1000 }, i.details || '');
+    const lists = (data && Array.isArray(data.lists) ? data.lists : []);
+    const label = (x) => (kindOf(x) === 'personal' && lists.some((y) => y !== x && y.name === x.name) ? `${x.name} (yours)` : x.name);
+    const where = h('select', { id: 'list-edit-list' }, ...lists.map((x) => h('option', { value: keyOf(x), selected: keyOf(x) === keyOf(l) ? '' : null }, label(x))));
     formSheet({ title: 'Edit item', cls: 'list-edit-sheet', focus: input,
-      body: h('div', { class: 'st-form' }, h('label', { for: 'list-edit-text', class: 'field-label' }, `On ${l.name}`), input),
+      body: h('div', { class: 'st-form list-edit-form' },
+        h('label', { for: 'list-edit-text', class: 'field-label' }, 'Item'), input,
+        h('label', { for: 'list-edit-due', class: 'field-label' }, 'Due'), due,
+        h('label', { for: 'list-edit-notes', class: 'field-label' }, 'Notes'), notes,
+        lists.length > 1 ? [h('label', { for: 'list-edit-list', class: 'field-label' }, 'On the list'), where] : null),
       onSave: async () => {
         const t = input.value.trim();
         if (!t) { input.focus(); return 'Write something first.'; }
-        return (await change('change', { ...base(l), item: i.text, new_title: t })) ? true : msg.textContent;
+        const to = lists.find((x) => keyOf(x) === where.value) || l;
+        if (keyOf(to) !== keyOf(l)) {
+          const added = await change('add', { list: to.name, kind: kindOf(to), item: t, due: due.value, details: notes.value.trim() });
+          if (!added) return msg.textContent;
+          if (i.done) await change('tick', { list: to.name, kind: kindOf(to), item: t });
+          return (await change('remove', { ...base(l), item: i.text }, `“${t}” is on ${to.name} now.`)) ? true : msg.textContent;
+        }
+        const what = { ...base(l), item: i.text };
+        if (t !== i.text) what.new_title = t;
+        if (due.value !== (i.due || '')) what.due = due.value;
+        if (notes.value.trim() !== (i.details || '')) what.details = notes.value.trim();
+        if (Object.keys(what).length === 3) return true;
+        return (await change('change', what)) ? true : msg.textContent;
       } });
   }
 
@@ -411,7 +484,7 @@ export async function listsView(root, rest, state) {
     // A little house: the household's, everyone sees it. (Another person's initial, should a list ever be shown that
     // is theirs: the house service gives you only your own, so today it is always yours or the household's.)
     const theirs = personal && l.owner && l.owner !== me.username ? String(l.owner_name || l.owner) : '';
-    const whose = !personal ? 'Household: everyone sees it' : theirs ? `${theirs}’s list` : 'Yours: only you see it';
+    const whose = !personal ? (them() === ALL ? 'Household: everyone sees it' : `Household: ${us()} see it`) : theirs ? `${theirs}’s list` : 'Yours: only you see it';
     const person = theirs || me.display_name || me.username || '';
     const badge = h('span', { class: `list-owner ${personal ? 'person' : 'household'}`, role: 'img', 'aria-label': whose, title: whose,
       style: personal && !theirs && me.username ? `--owner: var(--agent-${String(me.username).replace(/[^a-z0-9_-]/gi, '')}, var(--accent))` : null },
@@ -422,8 +495,9 @@ export async function listsView(root, rest, state) {
     const foot = h('div', { class: 'list-foot' }, pinWords,
       data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
       // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
-      personal ? h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',
-        onclick: () => remove(l) }, icon(ICONS.trash)) : null);
+      // Every list has one (4 Dec): yours, and the household's wherever they are kept; it asks first, and Undo follows.
+      h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',
+        onclick: () => remove(l) }, icon(ICONS.trash)));
     inside.append(foot);
     const el = h('section', { class: `card list-card${shownNow ? '' : ' folded'}`, 'data-key': key, 'aria-label': l.name },
       h('div', { class: 'list-head' }, badge,
@@ -460,7 +534,7 @@ export async function listsView(root, rest, state) {
       h('div', { class: 'lists-sec-head' },
         h('p', { class: 'when lists-whose' }, data.personal
           ? 'Your initial marks a list only you see; the house marks one everyone in the household sees.'
-          : 'Everyone in the household sees these.'), newBtn),
+          : `${cap(usSee())} these.`), newBtn),
       ...(data.note ? [h('p', { class: 'when lists-note' }, data.note)] : []),
       ...(ordered.length ? [h('div', { class: 'lists-board' }, ...ordered.map(card))]
         : [emptyState({ icon: 'list', heading: 'No lists yet', text: data.personal

@@ -64,7 +64,7 @@ for (const phone of [true, false]) {
   ok(JSON.stringify(await texts('Video games')) === '["Hollow Knight","Celeste"]', `${n}: open items, ticked ones folded away: ${await texts('Video games')}`);
   ok(/the farewell chapter/.test(await card('Video games').textContent()) && /Due 2026-12-01/.test(await card('Shopping list').textContent()), `${n}: details and due dates shown`);
   ok(/Ticked \(1\)/.test(await card('Video games').locator('.list-done summary').textContent()), `${n}: how many are ticked`);
-  ok(await card('Video games').locator('.list-delete').count() === 1 && await card('Shopping list').locator('.list-delete').count() === 0, `${n}: only a personal list can be deleted`);
+  ok(await card('Video games').locator('.list-delete').count() === 1 && await card('Shopping list').locator('.list-delete').count() === 1, `${n}: every list can be deleted, the household's too (4 Dec; lists_delete_edit.mjs)`);
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
   ok(fits, `${n}: it fits the screen`);
   await page.screenshot({ path: `${OUT}/lists-${n}.png`, fullPage: true });
@@ -79,7 +79,7 @@ for (const phone of [true, false]) {
   await tap(card('Video games').getByRole('checkbox', { name: 'Put back Tetris' })); await page.waitForTimeout(800);
   ok(await eventually(async () => (await texts('Video games')).includes('Tetris')), `${n}: a ticked item can be put back`);
   await tap(card('Video games').locator('.list-text', { hasText: 'Celeste' })); await page.waitForTimeout(300);
-  const edit = page.locator('.form-sheet.list-edit-sheet input');
+  const edit = page.locator('.form-sheet.list-edit-sheet #list-edit-text');
   ok(await edit.count() === 1 && await page.locator('.list-edit-sheet .fs-save').isDisabled(), `${n}: tapping an item edits it in a form sheet, Save greyed until changed`);
   await edit.fill('Celeste B-sides'); await page.locator('.list-edit-sheet .fs-save').click(); await page.waitForTimeout(800);
   ok(await eventually(async () => (await texts('Video games')).includes('Celeste B-sides')), `${n}: the new words are saved`);

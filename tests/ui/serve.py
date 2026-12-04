@@ -602,11 +602,15 @@ def lists_change(action, b):
     have = [i for i in l['items'] if i['text'].lower() == item.lower()]
     if action == 'add' or action == 'untick':
         if have: have[0]['done'] = False
-        else: l['items'].append({'text': item, 'done': False, 'due': '', 'details': ''})
+        else: l['items'].append({'text': item, 'done': False, 'due': b.get('due') or '', 'details': b.get('details') or ''})
         return 200, {'list': l['name'], 'added': [item]}
     if action == 'tick': have[0]['done'] = True; return 200, {'list': l['name'], 'ticked': [have[0]['text']]}
     if action == 'remove': l['items'].remove(have[0]); return 200, {'list': l['name'], 'removed': [have[0]['text']]}
-    if action == 'change': have[0]['text'] = b['new_title']; return 200, {'list': l['name'], 'changed': b['new_title']}
+    if action == 'change':                  # its words, due date and notes, each alone ("" clears it; 4 Dec)
+        LISTS.setdefault('changes', []).append({k: b[k] for k in ('list', 'item', 'new_title', 'due', 'details') if k in b})
+        for k, f in (('new_title', 'text'), ('due', 'due'), ('details', 'details')):
+            if b.get(k) is not None: have[0][f] = b[k]
+        return 200, {'list': l['name'], 'changed': have[0]['text']}
     if action == 'reorder':                 # as the house service's move_item: just after another, or top / bottom
         LISTS.setdefault('reorders', []).append({k: b[k] for k in ('list', 'item', 'to', 'after', 'before') if k in b})
         it = have[0]; l['items'].remove(it)
@@ -617,7 +621,7 @@ def lists_change(action, b):
             at = near + (1 if b.get('after') else 0)
         l['items'].insert(at, it)
         return 200, {'list': l['name'], 'moved': it['text']}
-    if action == 'delete': LISTS['lists'].remove(l); return 200, {'deleted': l['name'], 'kind': 'personal'}
+    if action == 'delete': LISTS['lists'].remove(l); return 200, {'deleted': l['name'], 'kind': l['kind']}
     if action == 'move':
         l['kind'] = b['to']
         if b['to'] == 'shared': l['items'] = [i for i in l['items'] if not i['done']]; l['id'] = 'todo.example_moved'

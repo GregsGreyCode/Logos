@@ -203,7 +203,7 @@ export async function homeView(root, rest, state) {
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok || d.error) {
       row.classList.remove('ticking'); box.setAttribute('aria-checked', 'false'); box.disabled = false;
-      listsNote.textContent = d.message ? `Could not tick it off: ${d.message}` : 'Could not tick it off just now: Home Assistant did not answer.';
+      listsNote.textContent = d.message ? `Could not tick it off: ${d.message}` : 'Could not tick it off just now: the lists did not answer.';
       return;
     }
     forget(LIVE);

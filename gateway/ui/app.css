@@ -3643,6 +3643,15 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-delete { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
 .list-delete:hover:not(:disabled) { color: var(--bad); }
 .list-delete .icon { width: 18px; height: 18px; }
+@media (max-width: 599px) { .list-delete { width: 44px; height: 44px; } }
+/* A list deleted (4 Dec): Undo, in the line under the heading */
+.lists-msg .lists-undo { font: inherit; font-weight: 600; min-height: 32px; cursor: pointer; }
+/* Edit item (4 Dec): its words, due date, notes and list, one under the other, full width on a phone and a desktop */
+.list-edit-form { display: grid; gap: 6px; }
+.list-edit-form > :is(input, textarea, select) { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); color-scheme: inherit; }
+.list-edit-form > .field-label:not(:first-child) { margin-top: 6px; }
+.list-edit-form > textarea { resize: vertical; padding: 8px 10px; }
 .list-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .list-item { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
 .list-items > .list-item:last-child { border-bottom: 0; }
