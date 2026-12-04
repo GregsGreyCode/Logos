@@ -91,7 +91,7 @@ export function replyArrived(messages, text) {
 }
 
 let agentsKept = null, othersKept = [];
-// Home warms these in the background (Greg, 21 Nov), so the swipe to Agents draws at once: the agent list,
+// Home warms these in the background (21 Nov), so the swipe to Agents draws at once: the agent list,
 // and this browser's Matrix connection when it has one.
 export function warmAgents() {
   if (!agentsKept) getJSON('/api/v2/agents').then((d) => { agentsKept = d.agents; othersKept = d.others || []; }).catch(() => {});
@@ -101,7 +101,7 @@ export function warmAgents() {
 export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   let alive = true;
   // The agent list is kept from the last visit, so switching between chats draws at once; a fresh
-  // copy is fetched in the background for next time (Greg, 21 Nov: switching lagged on a phone).
+  // copy is fetched in the background for next time (21 Nov: switching lagged on a phone).
   let agents = agentsKept;
   const fresh = getJSON('/api/v2/agents').then((d) => { agentsKept = d.agents; othersKept = d.others || []; return d.agents; }).catch(() => null);
   if (!agents) agents = (await fresh) || [];
@@ -112,8 +112,8 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   }
   // M4: with this browser connected, Chat opens on the floating agents; pick one to talk to it.
   if (!agentArg && mx.saved() && agents.some((a) => a.matrix_id)) {
-    // Everyone's agents float here (Greg, 21 Nov); those you cannot talk to are dimmed, with a padlock.
-    // Only the agents you can talk to (Greg, 22 Nov): other people's private agents are not shown.
+    // Everyone's agents float here (21 Nov); those you cannot talk to are dimmed, with a padlock.
+    // Only the agents you can talk to (22 Nov): other people's private agents are not shown.
     return voidView(root, agents.filter((a) => a.matrix_id), []);
   }
   // F37: a notification opens #/chat/room/<room id>; find whose chat or which group that room is.
@@ -126,7 +126,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     const people = room ? room.getMembers().filter((m) => m.membership === 'join' && !all.some((a) => a.matrix_id === m.userId)) : [];
     const to = !inRoom.length ? '#/chat' : people.length > 1
       ? `#/chat/${inRoom[0].name}/group/${encodeURIComponent(roomId)}` : `#/chat/${inRoom[0].name}`;
-    // ?event=<id>: the alert's own message, which the chat scrolls to (chat-mx.js, Greg 4 Dec).
+    // ?event=<id>: the alert's own message, which the chat scrolls to (chat-mx.js, 4 Dec).
     const ev = jumpEvent();
     location.replace(ev && inRoom.length ? `${to}?event=${encodeURIComponent(ev)}` : to);
     return () => {};
@@ -192,7 +192,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
       'The AI computer is off: no replies until it\'s back on.');
   const modelOff = (off) => { modelStatus.hidden = !off; };
   modelOff(agent.model_up === false);
-  // Kept current by the logo's own check (aiState, every 10 s on screen and on coming back): Greg, 1 Dec.
+  // Kept current by the logo's own check (aiState, every 10 s on screen and on coming back): 1 Dec.
   const onAi = (e) => { if (!alive) { window.removeEventListener('logos-ai', onAi); return; } const up = e.detail && e.detail.up; if (up === true || up === false) modelOff(!up); };
   window.addEventListener('logos-ai', onAi);
   const scroll = () => { log.scrollTop = log.scrollHeight; };
@@ -531,16 +531,16 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   const side = h('aside', { class: 'side', id: 'chat-side', 'aria-label': 'Chats' });
   // Desktop: the conversations panel starts open; a small button tucks it away and a tab on the right
   // edge brings it back. Remembered on this device. (On a phone it is the Conversations panel instead.)
-  // A labelled button in the header (Greg, 23 Nov: the thin tab at the screen's edge went unnoticed).
-  // Chats toggles the panel and stays where it is, lit while the panel is open (Greg, 23 Nov: it vanished
+  // A labelled button in the header (23 Nov: the thin tab at the screen's edge went unnoticed).
+  // Chats toggles the panel and stays where it is, lit while the panel is open (23 Nov: it vanished
   // when the panel opened).
   const reopen = h('button', { type: 'button', class: 'btn quiet small side-reopen', title: 'Show or hide your chats', 'aria-label': 'Show or hide your chats',
-    'aria-controls': 'chat-side', 'aria-pressed': 'true', onclick: () => tuck(!side.classList.contains('tucked')) }, listIcon());   // "Chats", not Conversations (Greg, 23 Nov)
+    'aria-controls': 'chat-side', 'aria-pressed': 'true', onclick: () => tuck(!side.classList.contains('tucked')) }, listIcon());   // "Chats", not Conversations (23 Nov)
   // It shows for a moment when Chat opens, then slides away to its tab, so you know where it is.
   // Reopen it and it stays (remembered) until you hide it again.
   const wide = () => window.matchMedia('(min-width: 600px)').matches;
   const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // From 1400 px wide the chats list stays open as a column on the left of the chat (Greg, 28 Nov), unless you closed it
+  // From 1400 px wide the chats list stays open as a column on the left of the chat (28 Nov), unless you closed it
   // with ≡ on this device. Not a group's panel (its members): that one still opens when asked.
   const pinWide = !groupId;
   const bigQuery = window.matchMedia('(min-width: 1400px)');
@@ -628,7 +628,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
 
   // M2: with this browser connected as your Matrix device, chat is your Element room itself.
   if (matrixMode) {
-    // No View menu (Greg, 23 Nov: it made no sense here): whether the panel stays open is in Settings › Look,
+    // No View menu (23 Nov: it made no sense here): whether the panel stays open is in Settings › Look,
     // and Chats in the header shows or hides it.
     const sideTop = h('div', { class: 'side-top' });
     const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList };
@@ -679,7 +679,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   return () => { alive = false; stopRecording(); working('chat', false); document.removeEventListener('keydown', onKey); };
 }
 
-// ── Two chats side by side (Greg, 28 Nov) ──────────────────────────────────────────────────────────
+// ── Two chats side by side (28 Nov) ──────────────────────────────────────────────────────────
 // From 1800 px wide, "Open beside" in a chat's header (the switcher's list) opens a second chat to the right: a full chat of
 // its own (its header, messages and box), e.g. an agent beside the Household Group. The address keeps both:
 // #/chat/<agent>[/group/<room>|/thread/<id>]?beside=<agent>[/group/<room>|/thread/<id>], so a reload keeps them. Narrower,

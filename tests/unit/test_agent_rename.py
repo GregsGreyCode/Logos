@@ -493,7 +493,7 @@ def test_matrix_login_kept_on_the_host_wins_over_a_placeholder(setup, env):
 
 
 def test_a_personal_agent_speaks_while_the_speakers_wake_words_are_on(monkeypatch):
-    """Greg, 28 Nov ("should we have it be dynamic"): a renamed agent gets its name as its wake word."""
+    """28 Nov ("should we have it be dynamic"): a renamed agent gets its name as its wake word."""
     from gateway import agent_settings_api as api, wake_host
     mira = {"name": "bere", "owners": ["bere"]}
     monkeypatch.setattr(wake_host, "settings", lambda env=None: {"bind": "127.0.0.1", "port": 10400})

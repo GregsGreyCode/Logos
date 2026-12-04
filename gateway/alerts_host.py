@@ -1,7 +1,7 @@
 """The homelab alerts service's container: the household agent's copy of the homelab's alerts.
 
 ``logos-alerts`` (:mod:`gateway.alerts_service`) keeps what Mimir's Alertmanager and homelab jobs
-such as the weekly patcher send (they also still go to Greg's phone through Pushover), and lets
+such as the weekly patcher send (they also still go to the admin's phone through Pushover), and lets
 the household agent read it over MCP on the Docker bridge, with its own token, like the house
 service. See docs/alerts.md.
 

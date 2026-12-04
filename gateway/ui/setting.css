@@ -1,4 +1,4 @@
-/* Settings, one way for every row (setting.js; Greg, 2 Dec): the title, one short line, the control on the right; ⓘ
+/* Settings, one way for every row (setting.js; 2 Dec): the title, one short line, the control on the right; ⓘ
    opens the longer words in place on a phone; on a desktop that can point they show in the side panel instead. */
 .st-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
 .st-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
@@ -79,7 +79,7 @@
 .st-block, .st-blocks > section.st-block { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
 .st-blocks > p.when:empty, .st-blocks > [role="status"]:empty { display: none; }
 .mx-connect { gap: 16px; }
-/* A wide desktop (Greg, 3 Dec: "move the blocks of settings out to the right to take space"): from 1500 px the page is as
+/* A wide desktop (3 Dec: "move the blocks of settings out to the right to take space"): from 1500 px the page is as
    wide as the screen allows, and its blocks flow into columns about 400-540 px wide, top to bottom then the next column (the
    reading order kept); two where there is room for two, three for three. A block is never split, nor wider than its
    column, so a control stays beside its words. The intro, a search and the status lines span the columns. */
@@ -109,7 +109,7 @@
 .st-pic { display: block; flex: none; width: 64px; }
 .st-pic .note-corner-pic { height: 38px; }
 
-/* One shape for every Settings page (Greg, 3 Dec: "not unified in style"): a page is its one-line intro, then groups,
+/* One shape for every Settings page (3 Dec: "not unified in style"): a page is its one-line intro, then groups,
    each a heading over a list of rows between hairlines; every row the same padding and height, its control in one
    column on the right; three kinds of control (a switch, the value with ›, a small button). */
 .settings-body, .agent-settings .settings-cards { --st-row-pad: 12px; --st-row-min: 60px; }
@@ -164,7 +164,7 @@
 /* a search over a long list (Sites), and the way back from a sub-page on a desktop */
 .st-search { display: flex; min-width: 0; margin-bottom: 12px; }
 .st-back { align-self: flex-start; min-height: 32px; display: inline-flex; align-items: center; color: var(--accent-text); text-decoration: none; font-weight: 600; }
-.look-mode.single { display: none; }   /* the Light-or-dark row itself, for a one-mode look: never its section (Greg, 4 Dec) */
+.look-mode.single { display: none; }   /* the Light-or-dark row itself, for a one-mode look: never its section (4 Dec) */
 /* updates page (Settings › Updates and its own screen): the status and every line are Settings rows; the older
    .upd-* rules in app.css drew them as Element X rows, these put them back to the rows' own measures */
 .upd .st-group { gap: 4px; }

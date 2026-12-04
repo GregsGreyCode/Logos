@@ -1,4 +1,4 @@
-"""Photos sent together, with the message typed for them, are one turn (Greg, 23 Nov).
+"""Photos sent together, with the message typed for them, are one turn (23 Nov).
 
 The dashboard sends several photos and then the message (Matrix has one picture per event). hermes'
 Matrix adapter merges quick successive *text* messages into one turn (``_enqueue_text_event``, whose

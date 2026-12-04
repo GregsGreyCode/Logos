@@ -1,4 +1,4 @@
-// A day's card over the month (Greg, 2 Dec: no Week, Day or Open day; "everything from the month"). Desktop: a click
+// A day's card over the month (2 Dec: no Week, Day or Open day; "everything from the month"). Desktop: a click
 // on a day opens a 380 px card beside it, growing out of it, the month blurred behind; ‹ › step the day without
 // closing (across a month's end too); Escape closes it, the focus back on the day; Tab stays inside. The arrow keys
 // go from day to day in the month (into the next month too), Enter opens the day. Reduced motion: a fade only.

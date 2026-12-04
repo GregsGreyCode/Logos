@@ -2,7 +2,7 @@
 // and their household agent. An admin makes a new (empty) household, renames one, moves a person to another
 // household or out of all of them, and deletes an empty one. People outside a household see none of its
 // calendars: a move changes that at once (gateway/households_api.py).
-// The same rows as every Settings page (Greg, 3 Dec): a group per household (its name, its agent, its people with the
+// The same rows as every Settings page (3 Dec): a group per household (its name, its agent, its people with the
 // household they are in as a choice, its add-ons as switches, Delete last in red); forms in a sheet.
 // Under each person in a household, a "Household admin" switch (docs/roles.md): their household's admin manages its
 // agents, permissions and speaker; whoever manages Logos is one of every household's already. It saves at once, as the

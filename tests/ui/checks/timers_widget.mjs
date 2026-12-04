@@ -1,4 +1,4 @@
-// Timers (Greg, 2 Dec; gateway/timers_api.py): the Home widget lists the household's timers with a big countdown that
+// Timers (2 Dec; gateway/timers_api.py): the Home widget lists the household's timers with a big countdown that
 // runs in the browser, pause, +1 min, cancel; a ringing one flashes with Stop; quick ones to start (1, 3, 5, 10, 15 min)
 // and Custom; "No timers" when there are none. A ringing timer is in Notifications with Stop.
 import { createRequire } from 'module';

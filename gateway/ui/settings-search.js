@@ -1,4 +1,4 @@
-// Settings search, every row deep (Greg, 3 Dec: the search found pages, not the rows inside them, "That's not right").
+// Settings search, every row deep (3 Dec: the search found pages, not the rows inside them, "That's not right").
 // The rows come from settings-index.js, written from the pages themselves by tests/ui/checks/settings_index.mjs (which
 // fails when a page has a row the index lacks), so pages drawn from answers (each agent's own page, the kinds of
 // notification) are found without drawing them. A result is the row's title and its path ("Email › Dates from email");

@@ -3,7 +3,7 @@
 // and you can play, correct, delete ("Not me" also tells your voice print) or delete everything. Kept 90 days.
 // The wake words each agent answers to go to onWake (Settings › Your voice › Wake words); an admin also sees each
 // phrase's strictness now (its sensitivity), its bounds, and recent misses (levels only).
-// The same rows as every Settings page (Greg, 3 Dec): one line a recording, opening a sheet with Play, Correct,
+// The same rows as every Settings page (3 Dec): one line a recording, opening a sheet with Play, Correct,
 // Delete and Not me; Delete all last, in red; the week's numbers and each wake word's tuning behind ⓘ.
 import { h, api, getJSON, loading, ask, sheet, formSheet } from './util.js';
 import { setRow, group, actionRow, openRow, button } from './setting.js';
@@ -97,7 +97,7 @@ export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
     audio.addEventListener('ended', () => { play.button.textContent = '▶ Play'; });
     const correct = actionRow({ title: c.said != null ? 'What you said' : 'Correct it', short: 'Helps it hear you right next time.', label: c.said != null ? 'Edit' : 'Correct',
       onClick: () => {
-        // A form sheet on top of this one (util.js; Greg, 3 Dec): Cancel and Save always in view.
+        // A form sheet on top of this one (util.js; 3 Dec): Cancel and Save always in view.
         const input = h('input', { type: 'text', id: 'vl-said', class: 'vl-said', value: c.said || c.heard, maxlength: '500' });
         formSheet({ title: 'What you actually said', cls: 'vl-edit', focus: input,
           body: h('div', { class: 'st-form' }, h('label', { for: 'vl-said', class: 'field-label' }, 'What you actually said'), input,

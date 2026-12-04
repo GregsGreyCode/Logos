@@ -1,5 +1,5 @@
-// Béré, 30 Nov: on a phone a tapped day in the month shows in a pop-up over the month (as Google Calendar does), a tap
-// outside closing it (Greg, 2 Dec: with Add, and no Open day); on a desktop the month's ‹ and › stay where they are whatever the month's name. Honours $PORT.
+// 30 Nov: on a phone a tapped day in the month shows in a pop-up over the month (as Google Calendar does), a tap
+// outside closing it (2 Dec: with Add, and no Open day); on a desktop the month's ‹ and › stay where they are whatever the month's name. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -39,7 +39,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   await ctx.close();
 }
 
-// Go to a date (Greg, 30 Nov): the picker opens centred under the month's name, inside the screen, on a phone and on a
+// Go to a date (30 Nov): the picker opens centred under the month's name, inside the screen, on a phone and on a
 // desktop; a month picked goes there; in List a day is picked; Escape and a click outside close it.
 for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['narrow phone', { width: 340, height: 720 }, true],
   ['desktop', { width: 1440, height: 900 }, false], ['desktop 1280', { width: 1280, height: 800 }, false]]) {
@@ -76,7 +76,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['na
   await ctx.close();
 }
 
-// Desktop: both arrows stay put from month to month (Béré, 30 Nov), hugging the name (Greg, 3 Dec: on the Fold they
+// Desktop: both arrows stay put from month to month (30 Nov), hugging the name (3 Dec: on the Fold they
 // were far apart): the name keeps the width of the year's longest month.
 for (const [w, hgt] of [[1280, 800], [1440, 900]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt } });

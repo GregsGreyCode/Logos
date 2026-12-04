@@ -1,4 +1,4 @@
-"""Calendar notifications and phone alerts for what no one pushes on its own (Greg, 30 Nov).
+"""Calendar notifications and phone alerts for what no one pushes on its own (30 Nov).
 
 Two parts:
 
@@ -13,8 +13,8 @@ Two parts:
   repeat it); a problem that clears and comes back alerts again. Muting (notify_prefs) decides whether an alert
   is sent: Quiet and Off send none, a pause holds them back. A birthday alerts no earlier than the person's
   morning (``morning_time``, ``morning_time_weekend`` on Saturday and Sunday). The first look at a person only notes
-  what is there: no flood after an update. A widget, or an agent, alerts at most once in ``COOLDOWN_SECONDS`` (Greg,
-  30 Nov): a service that keeps dropping out does not buzz the phone every time.
+  what is there: no flood after an update. A widget, or an agent, alerts at most once in ``COOLDOWN_SECONDS``
+  (30 Nov): a service that keeps dropping out does not buzz the phone every time.
 """
 from __future__ import annotations
 

@@ -138,7 +138,7 @@ def test_all_day_event_end_is_inclusive(svc):
 
 
 def test_an_event_switches_between_all_day_and_timed(svc):
-    # Béré, 30 Nov: untick "all day" to give it times, or the other way round, without re-adding it.
+    # 30 Nov: untick "all day" to give it times, or the other way round, without re-adding it.
     added = svc.add_event("greg", "personal", "Dentist", "2026-12-01")["added"]
     timed = svc.update_event("greg", added["id"], start="2026-12-01 09:30")["updated"]
     assert (timed["all_day"], timed["start"], timed["end"]) == (False, "2026-12-01 09:30", "2026-12-01 10:30")
@@ -482,7 +482,7 @@ def test_change_and_remove_a_birthday(bsvc):
 
 
 def test_anniversaries_have_their_own_calendar(bsvc):
-    # Greg, 30 Nov: a wedding anniversary added as a birthday read "…'s birthday"; anniversaries go in their own
+    # 30 Nov: a wedding anniversary added as a birthday read "…'s birthday"; anniversaries go in their own
     # shared calendar, kept the same way as Birthdays.
     added = bsvc.add_anniversary("greg", "Mum and Dad's wedding", "1986-12-06")["added"]
     assert added["id"].startswith("anniversaries/") and added["date"] == "1986-12-06"
@@ -603,7 +603,7 @@ def test_a_draft_waits_for_a_yes_and_is_added_when_given(dsvc):
 
 
 def test_an_event_added_for_a_waiting_draft_takes_it_out_of_the_drafts(dsvc):
-    """Greg, 1 Dec: told yes, the agent used add_event; the drafts stayed in his notifications."""
+    """1 Dec: told yes, the agent used add_event; the drafts stayed in his notifications."""
     d = dsvc.propose_event("greg", "personal", "Shop parcel delivery (part 1)", "2026-12-04", source="email from a shop")["draft"]
     other = dsvc.propose_event("greg", "personal", "Dentist check-up", "2026-12-04 10:00", source="email")["draft"]
     assert d["day"] == "Friday 4 December" and "accept_draft" in dsvc.propose_event(
@@ -749,7 +749,7 @@ def test_the_calendar_screen_passes_a_repeat_through():
 
 
 def test_an_event_alert_is_kept_changed_and_taken_off(svc):
-    # Mira, 2 Dec: an alert chosen when adding or changing an event; Logos sends it (calendar_alerts.py).
+    # 2 Dec: an alert chosen when adding or changing an event; Logos sends it (calendar_alerts.py).
     added = svc.add_event("greg", "personal", "Dentist", "2026-11-21 10:00", alert="30")["added"]
     assert added["alert"] == 30
     (path,) = [p for p in svc.dav.cals["/greg/personal/"]]
@@ -779,7 +779,7 @@ def test_the_alert_is_offered_to_agents_and_passed_through():
 
 
 def test_a_reminder_is_a_timed_note_never_busy_never_counted_and_rung_at_its_time(svc):
-    # Mira, 2 Dec: reminders in any calendar you may change, not counted in the energy budget.
+    # 2 Dec: reminders in any calendar you may change, not counted in the energy budget.
     added = svc.add_event("greg", "household", "Put the bins out", "2026-11-21 19:00", reminder=True,
                           energy="heavy", end="2026-11-21 23:00")["added"]
     assert added["reminder"] is True and added["alert"] == 0 and "energy" not in added and "end" not in added
@@ -801,10 +801,10 @@ def test_a_reminder_is_a_timed_note_never_busy_never_counted_and_rung_at_its_tim
     assert svc.add_event("greg", "personal", "Call school", "2026-11-22 09:00", reminder=True, alert=10)["added"]["alert"] == 10
 
 
-# ── a whole series, changed or deleted by the person on the Calendar screen (Mira, 2 Dec) ─────────────────────────
+# ── a whole series, changed or deleted by the person on the Calendar screen (2 Dec) ─────────────────────────
 
 def test_the_person_fixes_a_yearly_event_made_too_long_and_an_agent_still_cannot(dsvc):
-    # Mira, 2 Dec: a yearly event meant as one day, made from 11 May to 11 July by mistake.
+    # 2 Dec: a yearly event meant as one day, made from 11 May to 11 July by mistake.
     added = dsvc.add_event("edit:greg", "personal", "Allotment open day", "2026-05-11", "2026-07-11", repeat="yearly")["added"]
     seen = [e for e in dsvc.list_events("greg", "2027-05-01", "2027-07-31")["events"] if e["title"] == "Allotment open day"]
     assert [(e["start"], e["end"], e["rule"]) for e in seen] == [("2027-05-11", "2027-07-12", "yearly")]   # (an all-day end: the day after)
@@ -844,7 +844,7 @@ def test_the_person_deletes_a_whole_series_and_an_agent_cannot(dsvc):
 
 
 def test_the_same_event_proposed_again_is_one_draft_and_a_discarded_one_is_not_asked_again(dsvc):
-    """Greg, 2 Dec: one email's event showed several times in Notifications, and came back after it was discarded."""
+    """2 Dec: one email's event showed several times in Notifications, and came back after it was discarded."""
     d = dsvc.propose_event("greg", "personal", "Backup plan renewal", "2026-12-09 09:00", sender="billing@backup.example")["draft"]
     for title, when in (("backup plan renewal", "2026-12-09 09:00"), ("Backup plan renewal due", "2026-12-09"),
                         ("Backup Plan: renewal", "2026-12-09 12:00")):
@@ -860,7 +860,7 @@ def test_the_same_event_proposed_again_is_one_draft_and_a_discarded_one_is_not_a
 
 
 def test_each_email_about_one_parcel_updates_it_and_never_asks_again(dsvc):
-    """Greg, 3 Dec: every Amazon email about one parcel offered another "add to calendar" beside the event already
+    """3 Dec: every Amazon email about one parcel offered another "add to calendar" beside the event already
     there. The same thing, told again, brings the draft or the event up to date instead."""
     first = dsvc.propose_event("greg", "personal", "Google TV Streamer delivery", "2026-12-03 08:00", "2026-12-03 22:00",
                                sender="shipment-tracking@shop.example")["draft"]
@@ -944,7 +944,7 @@ def test_a_persons_further_calendar_is_changed_by_them_seen_by_the_one_it_names_
 
 
 def test_an_event_type_is_emptied_only_by_the_person_who_made_it_moved_or_deleted(svc):
-    # Béré, 3 Dec: deleting an event type asks whether its events move to another type or go with it.
+    # 3 Dec: deleting an event type asks whether its events move to another type or go with it.
     svc.dav.cals["/bere/trips/"] = {}
     entry = {"path": "/bere/trips/", "label": "Trips", "extra": True, "colour": "#0ea5e9", "owner": "bere", "shared_with": ["greg"]}
     own = {"personal": {"path": "/bere/personal/", "label": "Your own calendar"}, "trips": entry}

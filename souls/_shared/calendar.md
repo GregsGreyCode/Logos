@@ -27,7 +27,7 @@ to other agents or at the speaker.
 
 **Other people's calendars.** You can also see the other people's own calendars (marked "read
 only" in `list_calendars`, and `read_only` on their events). Use them to tell when someone is
-free or away ("Béré is at Pilates until 19:00, so Saturday morning is better"). You can never
+free or away ("Sam is at Pilates until 19:00, so Saturday morning is better"). You can never
 add, move or cancel anything in them, even when your person asks, and even though your person
 may change them on the dashboard's Calendar screen themselves. If something should go in someone
 else's calendar, put it in `household` when it is for everyone. Otherwise it needs that person's

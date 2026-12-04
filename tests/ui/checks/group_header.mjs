@@ -1,4 +1,4 @@
-// A group's header is the agent chat's header (Greg, 28 Nov: "on desktop the Household Group UI is different from the
+// A group's header is the agent chat's header (28 Nov: "on desktop the Household Group UI is different from the
 // agent UIs"): ‹ back, a picture, the name with ▾ (switch to another chat) and who is in it, ≡ on the right; the
 // group's panel has its members, Invite and Leave. On a phone and a desktop, and nothing cut at the top of the chat.
 import { createRequire } from 'module';
@@ -21,7 +21,7 @@ for (const [tag, opts, menuSel] of [
   ['desktop', { viewport: { width: 1440, height: 900 } }, '.chat-head .side-reopen'],
   ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, null]]) {
   const ctx = await browser.newContext(opts); const page = await ctx.newPage();
-  // The agent chat's pinned chats list (from 1400 px, Greg 28 Nov) closed, so the bars are compared on their own (wide_chat checks the list).
+  // The agent chat's pinned chats list (from 1400 px, 28 Nov) closed, so the bars are compared on their own (wide_chat checks the list).
   await ctx.addInitScript(() => { try { localStorage.setItem('logos.side.wide', 'closed'); } catch (e) {} });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/household`); await page.waitForTimeout(2500);
@@ -34,7 +34,7 @@ for (const [tag, opts, menuSel] of [
   ok(grp.name && grp.name.l > grp.back.l && grp.name.r < grp.menu.l, `${tag}: the name with ▾ after it`);
   ok(grp.menu && agent.menu && Math.abs(grp.menu.r - agent.menu.r) <= 2, `${tag}: ≡ on the right, where the agent chat has its right-hand control (${grp.menu?.r} / ${agent.menu?.r})`);
   const pic = page.locator('.chat-head .group-switch .void-avatar.group');
-  // The agent chat has no logo in its header any more (Greg, 28 Nov); the group keeps its picture, right after ‹.
+  // The agent chat has no logo in its header any more (28 Nov); the group keeps its picture, right after ‹.
   ok(await pic.isVisible() && grp.pic && grp.back && grp.pic.l > grp.back.l && grp.pic.l - grp.back.r <= 24 && !agent.pic,
     `${tag}: the group picture right after ‹; no agent logo in an agent chat's header (${grp.pic?.l} / ${agent.pic ? 'agent logo shown' : 'none'})`);
   ok((await page.locator('.chat-head .group-who').innerText()).includes('Béré'), `${tag}: who is in it, under the name`);

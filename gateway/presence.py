@@ -1,6 +1,6 @@
-"""Private things are said out loud only when their person's phone is home (Voice decision D2, Greg 27 Nov).
+"""Private things are said out loud only when their person's phone is home (Voice decision D2, 27 Nov).
 
-The house speaker is in a shared room. Greg's decision: an agent may read out someone's private
+The house speaker is in a shared room. The household's decision: an agent may read out someone's private
 details (their own email, personal calendar, messages, private notes) only while that person's
 phone is on the home network. Otherwise the speaker says the details are in the chat, and they are
 written there (the speaker's exchange is copied into the agent's chat: logos-speaker-chat).
@@ -8,8 +8,8 @@ written there (the speaker's exchange is copied into the agent's chat: logos-spe
 - **Whose phone:** ``~/.config/logos/presence`` (not in git) maps a dashboard username to a Home
   Assistant tracker, one per line::
 
-      greg=device_tracker.greg_phone
-      bere=device_tracker.bere_phone
+      alex=device_tracker.alex_phone
+      sam=device_tracker.sam_phone
 
 - **Home** means the tracker's state is ``home`` (the Companion app's location or Wi-Fi report).
   Anything else, an unknown person, no mapping, or Home Assistant not answering counts as away:

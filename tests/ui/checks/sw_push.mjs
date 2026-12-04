@@ -1,4 +1,4 @@
-// The service worker's push handling (Greg, 1 Dec: a notification for the chat he was reading, which then stayed).
+// The service worker's push handling (1 Dec: a notification for the chat he was reading, which then stayed).
 // sw.js runs here in Node with a stand-in `self`: windows on screen are asked whether they show that chat; one in
 // front that does means no notification; otherwise it is shown, tagged by its chat so a newer one replaces it.
 // Also, in a real browser, the page's answer (push.js showing) for the chat it shows and for another one.
@@ -50,7 +50,7 @@ const msg = { title: "Greg's agent", body: 'Done.', room: '!dm:test', link: '#/c
   ok(shown.length === 1 && Date.now() - t0 < 2000, `a window that does not answer: shown after a short wait (${Date.now() - t0} ms)`);
 }
 
-// A tapped agent reply opens the chat at that message (Greg, 4 Dec): the link (gateway/push.py) carries its event id.
+// A tapped agent reply opens the chat at that message (4 Dec): the link (gateway/push.py) carries its event id.
 const jump = { ...msg, link: '#/chat/room/!dm:test?event=%24e2', event: '$e2' };
 { const { api, shown } = worker([]);
   await api.onPush(jump);

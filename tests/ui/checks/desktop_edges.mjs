@@ -1,4 +1,4 @@
-// Desktop edges (Greg, 2 Dec review at 1440x900): Advisor's Send and Decline one height and centred together; on Routines
+// Desktop edges (2 Dec review at 1440x900): Advisor's Send and Decline one height and centred together; on Routines
 // the action row and the warning under it end at one right edge; on People the headings start where "Add a person" does,
 // and Sites has a heading of its own under People and Invited. Phone screenshots too, to look at. Honours $PORT.
 import { createRequire } from 'module';

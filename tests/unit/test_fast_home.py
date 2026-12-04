@@ -1,4 +1,4 @@
-"""Quick commands (Greg, 1 Dec): lights at once, without the model, with a learnt library and undo.
+"""Quick commands (1 Dec): lights at once, without the model, with a learnt library and undo.
 
 gateway/fast_home.py (the matcher, the library), gateway/fast_home_api.py (running it: the house service as
 the agent, undo, the speaker, the plugin's door, Settings), infra/agent-plugins/logos-fast-home.
@@ -397,7 +397,7 @@ def test_learning_from_the_agent_and_replaying_it(tmp_path):
 
 
 def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_replayed(tmp_path):
-    # Greg, 1 Dec: "Yes." to the agent's offer about a light was learnt, and a later "Yes" to a calendar
+    # 1 Dec: "Yes." to the agent's offer about a light was learnt, and a later "Yes" to a calendar
     # question set that light to 80%.
     f, svc = fast(tmp_path, definitions={"household": HOUSEHOLD, "greg": {**HOUSEHOLD, "name": "greg"}})
     assert not f.learn("household", "Yes.", {"targets": ["Lounge"], "on": False})
@@ -411,12 +411,12 @@ def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_repl
     lib.save()
     assert lib.lookup("Yes") is None and not f.attempt("household", "Yes", "c").handled
     assert fh.learnable("brighter in the lounge", ["Lounge"]) and not fh.learnable("brighter please", ["Lounge"])
-    # A learnt phrase is the agent's own: Home's words do nothing in Finn's chat (Greg, 1 Dec).
+    # A learnt phrase is the agent's own: Home's words do nothing in Finn's chat (1 Dec).
     assert f.attempt("household", "make it dark in the lounge", "c").handled
     assert not f.attempt("greg", "make it dark in the lounge", "d").handled
 
 
-# ── asking before learning (Greg, 1 Dec: learning must be explicit) ──────────────────────────
+# ── asking before learning (1 Dec: learning must be explicit) ──────────────────────────
 
 DARK = {"targets": ["Lounge"], "on": False}
 ASK = "Want me to remember “darkness in the lounge” for the lounge lights?"

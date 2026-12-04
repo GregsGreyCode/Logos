@@ -1,4 +1,4 @@
-// While arranging Home the whole widget picks up, not only its handle (Greg, 28 Nov: "we should be able to grab it from
+// While arranging Home the whole widget picks up, not only its handle (28 Nov: "we should be able to grab it from
 // almost anywhere in its boundary"). Desktop: dragged from the middle of a widget it moves; a plain click on it moves
 // nothing; each control inside a widget (Compact/Full, Places, the places editor's box, ✕, the resize corner) does its own
 // job and never starts a drag; a drag that ends over a control presses nothing; the hand cursor; the keyboard still moves
@@ -139,7 +139,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 
   // a long press on a control does not pick the widget up
   await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
-  // its controls show once it is picked (Greg, 2 Dec: Edit is a true preview on a phone too): a tap on it
+  // its controls show once it is picked (2 Dec: Edit is a true preview on a phone too): a tap on it
   const pb = await W(order0[1]).boundingBox();
   await page.touchscreen.tap(pb.x + pb.width / 2, pb.y + pb.height * 0.75); await page.waitForTimeout(250);
   const sw = await W(order0[1]).locator('.widget-size button').first().boundingBox();

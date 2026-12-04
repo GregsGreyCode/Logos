@@ -42,7 +42,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const rows = await svc.locator('.w-row .w-name').allTextContents();
   ok(rows[0] === 'Nextcloud' && /not answering · 12 min/.test(await svc.locator('.w-row.down .w-meta').textContent()), `${n}: the problem first, with how long (${rows.join(', ')})`);
   ok(/slow · 2.4 s/.test(await svc.locator('.w-row.slow .w-meta').textContent()), `${n}: a slow one says so`);
-  // Sorting (Greg, 30 Nov): fastest first keeps the one that is down at the top; it is remembered.
+  // Sorting (30 Nov): fastest first keeps the one that is down at the top; it is remembered.
   await svc.locator('select.w-sort').selectOption('fast'); await page.waitForTimeout(200);
   const fast = await svc.locator('.w-row .w-name').allTextContents();
   ok(fast.join(',') === 'Nextcloud,Home Assistant,Immich', `${n}: Fastest: down first, then quickest (${fast.join(', ')})`);

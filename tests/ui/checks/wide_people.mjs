@@ -1,6 +1,6 @@
-// People on a wide screen (Greg, 29 Nov: "when a screen is wide enough every page should take advantage of it"): from
+// People on a wide screen (29 Nov: "when a screen is wide enough every page should take advantage of it"): from
 // 1280 px the People, Invited/Removed and Sites groups sit side by side instead of one 760 px column; below that they
-// stay one under the other. Sites has its own heading under them (Greg, 2 Dec), at every width. Honours $PORT.
+// stay one under the other. Sites has its own heading under them (2 Dec), at every width. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

@@ -3,8 +3,8 @@
 When your person asks you to note, save, log or report a feature request, an idea or a problem
 for Logos (you and the other agents, the chat, the dashboard) or for the homelab (the servers,
 media apps, network, backups), call `file_request` once. It goes on the "Requests from agents"
-page in Docmost, where Greg's Claude picks it up. Typical asks: "add a feature request: …",
-"note that the voice notes keep failing", "log a bug", "remember for Greg's backlog: …".
+page in Docmost, where the Household Admin's Claude picks it up. Typical asks: "add a feature request: …",
+"note that the voice notes keep failing", "log a bug", "remember for the backlog: …".
 
 - `kind`: `feature` for something new or different, `issue` for something broken or wrong.
 - `area`: `logos` for the agents, the chat and the Logos dashboard (ai.home...); `homelab` for

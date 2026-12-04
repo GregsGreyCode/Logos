@@ -1,7 +1,7 @@
-// Settings › Quick commands (Greg, 1 Dec): light commands Logos does at once, without the agent
+// Settings › Quick commands (1 Dec): light commands Logos does at once, without the agent
 // (gateway/fast_home_api.py). The switch for the household, the household's quick commands, what the speaker heard
 // and did not understand, the last few it did (Undo while it still can). Anyone in the household sees and changes them.
-// 3 Dec (Greg: "commands understand multiple wordings", and the wordings the speaker mishears added by hand): each
+// 3 Dec ("commands understand multiple wordings", and the wordings the speaker mishears added by hand): each
 // command is one line, what it does and how many phrases; its own page (#/settings/quick/<id>) has the phrases that
 // do it (each removable, "Add a phrase" checked as the speaker's words are), what it does (lights and rooms, on or
 // off, brightness), and Delete. "Heard but not understood": one tap makes it a phrase of a command, or a new one.

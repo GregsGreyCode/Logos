@@ -1,7 +1,7 @@
 // Logos service worker (F37): shows phone notifications pushed by the dashboard (gateway/push.py)
 // and opens the chat when one is tapped.
 // It also keeps a copy of the app itself (the page, its code and pictures; never any data from /api or
-// Matrix), so that with the server out of reach (Tailscale off, Greg 23 Nov) the app still opens and
+// Matrix), so that with the server out of reach (Tailscale off, 23 Nov) the app still opens and
 // says so, instead of the browser's own error page. The network always comes first: the copy is used
 // only when the server does not answer, so the app never runs old code while the server is there.
 const SHELL = 'logos-shell-1';
@@ -42,7 +42,7 @@ self.addEventListener('fetch', (e) => {
 });
 
 // ── phone notifications ────────────────────────────────────────────────────────────────────────────────
-// No notification for a chat you are looking at (Greg, 1 Dec: an agent answered while he was in that chat, and the
+// No notification for a chat you are looking at (1 Dec: an agent answered while he was in that chat, and the
 // notification appeared anyway and stayed until he closed the app). When a push arrives, each open Logos window that
 // is on screen is asked (a MessageChannel, at most ASK_MS) whether it is showing that very chat (or, for a
 // Notifications item, the Notifications screen) and has the focus (push.js answers). If one is, nothing is shown.
@@ -86,7 +86,7 @@ async function onPush(m) {
     renotify: true,
     icon: '/static/apple-touch-icon.png',
     // The small status-bar icon: Android draws it from the alpha of a one-colour image; without it Chrome
-    // shows a plain bell (Greg, 22 Nov).
+    // shows a plain bell (22 Nov).
     badge: '/static/badge-96.png',
     data: { link: m.link || '#/home', room: m.room || '' },
   });

@@ -1,6 +1,6 @@
 """S6.6 activity timeline: the run-event reader (gateway/run_timeline.py) and who sees which runs.
 
-Greg, 30 Nov: times, kind and outcome only. These tests put words in every message, tool call and error that must
+30 Nov: times, kind and outcome only. These tests put words in every message, tool call and error that must
 never come out, and check that none of them does."""
 import asyncio
 import json

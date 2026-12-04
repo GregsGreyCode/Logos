@@ -61,7 +61,7 @@ MAX_TOOL_TEXT = 4000       # characters of one tool call's arguments or result
 
 
 def _matrix_localpart(user_id: Any) -> str:
-    """``@greg:example.org`` -> ``greg``; anything else -> ``""``."""
+    """``@alex:example.org`` -> ``alex``; anything else -> ``""``."""
     text = str(user_id or "")
     return text[1:].split(":", 1)[0] if text.startswith("@") and ":" in text else ""
 
@@ -140,15 +140,15 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "widgets_ask": (True, False),
          # Animations of the screens (slides, swipes, fades, loading), apart from the agents' movement (motion)
          "animations": ("on", "off"),
-         # What a phone alert shows (Greg, 23 Nov): who wrote it, or nothing but "Logos · New message"
+         # What a phone alert shows (23 Nov): who wrote it, or nothing but "Logos · New message"
          "alerts": ("who", "private"),
-         # Home on a phone (Greg, 28 Nov): the desktop's widgets in its order ("same"), or a list of its own ("own": widget_phone)
+         # Home on a phone (28 Nov): the desktop's widgets in its order ("same"), or a list of its own ("own": widget_phone)
          "phone_layout": ("same", "own"),
-         # What's new after an update (Greg, 1 Dec): Settings › Notifications › Show what's new after updates
+         # What's new after an update (1 Dec): Settings › Notifications › Show what's new after updates
          "whats_new": ("on", "off"),
-         # How far the Calendar's List looks ahead (Greg, 2 Dec): two weeks, four weeks or three months
+         # How far the Calendar's List looks ahead (2 Dec): two weeks, four weeks or three months
          "calendar_list": ("2w", "4w", "3m"),
-         # Where the page's own messages appear on a computer (Greg, 2 Dec): top right, top left, bottom right, bottom left
+         # Where the page's own messages appear on a computer (2 Dec): top right, top left, bottom right, bottom left
          "notice_corner": ("tr", "tl", "br", "bl"),
          # "Logos has been updated" while you are on it: a bar that asks, or a reload by itself once nothing is being typed
          "update_reload": ("ask", "auto")}
@@ -158,22 +158,22 @@ _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _CAL_KEY = re.compile(r"^[a-z0-9_-]{1,40}$")
 
 
-# Home's widgets, each person's own choice (Greg, 22 Nov); the calendar is always there.
+# Home's widgets, each person's own choice (22 Nov); the calendar is always there.
 # Ask (2 Dec): the box that asks your agent, a widget like the others.
 WIDGETS = ("next", "calendar", "messages", "lists", "lights", "weather", "coming", "month", "ask")
-# Every widget comes in two sizes, each person's own choice in Edit (Greg, 23 Nov: his To-do compact, Béré's full;
+# Every widget comes in two sizes, each person's own choice in Edit (23 Nov: one person's To-do compact, another's full;
 # 24 Nov: "every widget gets a Compact and a Full version"). Each widget decides what Compact leaves out.
 SIZE_NAMES = ("compact", "full")
-# Weather (Greg, 24 Nov): more than one place, in the order you keep them.
+# Weather (24 Nov): more than one place, in the order you keep them.
 MAX_WEATHER_PLACES = 8
 # The Lists screen: at most this many lists kept in your order (more than anyone has)
 MAX_LISTS_ORDER = 200
 # F41: the screens whose first-visit tips someone has seen (gateway/ui/tips.js)
 TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")
 # F51: the screens a phone's bottom bar can hold (gateway/ui/app.js TAB_ICON): Home always first, 2 to 5 of them
-# before your initial (Greg, 30 Nov)
+# before your initial (30 Nov)
 PHONE_TAB_SCREENS = ("home", "chat", "calendar", "lists", "brain", "agents", "noticeboard", "settings", "people", "models", "advisor")
-# The desktop's side menu (Greg, 3 Dec; gateway/ui/side-nav.js): the screens shown between Home and Settings, in order;
+# The desktop's side menu (3 Dec; gateway/ui/side-nav.js): the screens shown between Home and Settings, in order;
 # the others are under More. Home, Settings and what is under Manage stay where they are.
 SIDE_NAV_SCREENS = ("chat", "noticeboard", "calendar", "lists", "brain", "agents")
 
@@ -227,10 +227,10 @@ def _pref_ok(key: str, value: Any) -> bool:
                     and 0 <= c["x"] <= 11 and 1 <= c["w"] <= 12 and c["x"] + c["w"] <= 12 and 0 <= c["y"] <= 1_000_000 and 0 <= c["h"] <= 1_000_000)      # no practical limit: a widget may go as far down as you like
         return (isinstance(value, dict) and len(value) <= 40 and all((w in WIDGETS or w in KINDS) and cell(c) for w, c in value.items()))
     if key == "widget_grid_width":
-        # The board width (px) the desktop layout was arranged at: Home re-tidies it for a different width (Greg, 30 Nov)
+        # The board width (px) the desktop layout was arranged at: Home re-tidies it for a different width (30 Nov)
         return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20_000
     if key == "band_place":
-        # Where the Las Vegas sign sits in the title band and how wide it is (Greg, 2 Dec): {widget: {c, w}}, the centre and
+        # Where the Las Vegas sign sits in the title band and how wide it is (2 Dec): {widget: {c, w}}, the centre and
         # the width as fractions of the free space between the date and the buttons
         def place(p: Any) -> bool:
             return (isinstance(p, dict) and set(p) == {"c", "w"}
@@ -249,12 +249,12 @@ def _pref_ok(key: str, value: Any) -> bool:
                         and (i["id"] in WIDGETS or i["id"] in KINDS) and i["size"] in SIZE_NAMES for i in value)
                 and len({i["id"] for i in value}) == len(value))
     if key == "lists_order":
-        # The Lists screen's board (Greg, 29 Nov): the lists in your order, each "personal/<name>" or "shared/<name>", once
+        # The Lists screen's board (29 Nov): the lists in your order, each "personal/<name>" or "shared/<name>", once
         return (isinstance(value, list) and len(value) <= MAX_LISTS_ORDER and len(set(value)) == len(value)
                 and all(isinstance(k, str) and k.partition("/")[0] in ("personal", "shared") and 0 < len(k.partition("/")[2]) <= 200
                         for k in value))
     if key == "calendar_colours":
-        # Your own colour for each calendar (Greg, 29 Nov): {calendar key: "#rrggbb"}; only your screen changes
+        # Your own colour for each calendar (29 Nov): {calendar key: "#rrggbb"}; only your screen changes
         return (isinstance(value, dict) and len(value) <= 40
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) and isinstance(v, str) and bool(_HEX.match(v))
                         for k, v in value.items()))
@@ -268,7 +268,7 @@ def _pref_ok(key: str, value: Any) -> bool:
         return valid_state(value)
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
-    from gateway import notify_prefs                # muting by kind (Greg, 30 Nov)
+    from gateway import notify_prefs                # muting by kind (30 Nov)
     muting = notify_prefs.valid(key, value)
     if muting is not None:
         return muting
@@ -323,7 +323,7 @@ def version() -> dict:
     return _VERSION
 
 
-# Home's widgets for everyone (Greg, 2 Dec: "bere's account doesn't have the widgets we've built ... add the non admin
+# Home's widgets for everyone (2 Dec: "[a member]'s account doesn't have the widgets we've built ... add the non admin
 # ones to all users"): Home's first look, before Edit, on the desktop and on a phone with its own layout.
 DEFAULT_HOME = ["weather", "calendar", "messages", "next", "lists", "lights", "coming"]   # phone-layout.js DEFAULT_WIDGETS
 
@@ -392,7 +392,7 @@ def _admin_roles(user: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _admin_names() -> List[str]:
-    """Who manages Logos, by name: a page that someone else cannot change says "Ask Greg" (Settings)."""
+    """Who manages Logos, by name: a page that someone else cannot change says "Ask Alex" (Settings)."""
     try:
         rows, _total = auth_db.list_users(limit=10, role="admin", status="active")
     except Exception:
@@ -848,7 +848,7 @@ async def agent_is_working(client: Any, now: float) -> bool:
 async def handle_activity(request: web.Request) -> web.Response:
     """GET /api/v2/activity — {"working": [names], "model_up": bool|None}: the user's agents that are
     working right now, and whether the AI computer is on (any of their agents' model servers answering;
-    None when none uses a local model). The logo shows both (Greg, 21 Nov)."""
+    None when none uses a local model). The logo shows both (21 Nov)."""
     import time as _time
     user = _user(request)
     links = request.app.get("agent_links")
@@ -923,7 +923,7 @@ async def handle_timeline(request: web.Request) -> web.Response:
     per day the quick checks, messages sent (``daily``) and the AI computer's numbers (``model``, the household's).
 
     Its people see it (on a shared agent: their own conversations, and its jobs); whoever manages Logos sees every
-    agent's, as times, kinds and outcomes only (Greg, 30 Nov). ``agents`` lists whose timelines this person may open.
+    agent's, as times, kinds and outcomes only (30 Nov). ``agents`` lists whose timelines this person may open.
     Finished days come from gateway/activity_history.py; one read of the agent's records per load at most."""
     from gateway import activity_history as ah, run_timeline
     from gateway import households_api
@@ -1084,7 +1084,7 @@ async def handle_agent_status(request: web.Request) -> web.Response:
     })
 
 
-# ── Routines (Greg, 22 Nov): the built-in jobs people may change, and the ones they asked for ─────
+# ── Routines (22 Nov): the built-in jobs people may change, and the ones they asked for ─────
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -1596,7 +1596,7 @@ async def handle_noticeboard_answer(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "delegated": False, "when_read": (sent or {}).get("when_read", "")})
 
 
-# A voice note may be long (Greg, 23 Nov: "the maximum transcription time is quite low"): the page records up to
+# A voice note may be long (23 Nov: "the maximum transcription time is quite low"): the page records up to
 # 30 minutes at 32 kbit/s (about 7 MB), so the limit here is 100 MB, and the voice service accepts the same.
 # On this server speech takes about a fifth of its length to transcribe: 30 minutes is about 6.
 VOICE_MAX_BYTES = 100 * 1024 * 1024
@@ -2120,7 +2120,7 @@ async def handle_advisor_budget(request: web.Request) -> web.Response:
     return web.json_response(out, status=status)
 
 
-# ── notifications (Greg, 21 Nov) ─────────────────────────────────────────
+# ── notifications (21 Nov) ─────────────────────────────────────────
 # The Notifications tab: what changed in the brains of the agents you use, and the AI computer going off
 # and back on, newest first, for a week. The page adds what lives in the browser (your agents' messages
 # you have not read, from Matrix) and the noticeboard. "New" is anything after the last time you opened
@@ -2228,7 +2228,7 @@ def _set_seen_until(user_id: str, ts: float) -> None:
 async def handle_notifications(request: web.Request) -> web.Response:
     """GET /api/v2/notifications — {"items": [...], "seen_until": ts}.
 
-    Each item has a ``type`` (Greg, 21 Nov), so what needs you stands apart from what merely happened:
+    Each item has a ``type`` (21 Nov), so what needs you stands apart from what merely happened:
       * ``needs``: something to do (a brain page with two copies to merge);
       * ``problem``: something wrong right now (the AI computer off, an agent not running);
       * ``update``: what happened (brain changes, the AI computer back on, an earlier outage).
@@ -2237,7 +2237,7 @@ async def handle_notifications(request: web.Request) -> web.Response:
     items = await notification_items(request, user)
     seen = await asyncio.to_thread(_seen_until, user["id"])
     read = await asyncio.to_thread(_read_ids, user["id"])
-    # Muting by kind (Greg, 30 Nov): the kinds switched off in Settings › Notifications are left out; the page
+    # Muting by kind (30 Nov): the kinds switched off in Settings › Notifications are left out; the page
     # leaves out its own (your agents' unread messages, Advisor questions) by ``hidden``.
     from gateway import notify_prefs
     prefs = await asyncio.to_thread(prefs_of, user["id"])
@@ -2297,7 +2297,7 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
             items.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
                           "title": f"{a['definition'].get('display_name') or name} is not running",
                           "text": "It cannot answer or run its jobs. The Household Admin can start it again.", "link": f"#/agents/{name}"})
-    # Phones that have fallen behind on a brain (Syncthing asleep on Android): a problem (Greg, 21 Nov).
+    # Phones that have fallen behind on a brain (Syncthing asleep on Android): a problem (21 Nov).
     if runtime is not None:
         cache = request.app.setdefault("sync_behind", {})
         if now - cache.get("at", 0) > SYNC_CHECK_SECONDS:
@@ -2359,7 +2359,7 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
             except Exception:
                 hid = None
             items.extend(timers.notifications_for(hid, user["username"]))
-    # Calendar suggestions waiting for Add or Discard, and birthdays today or tomorrow (Greg, 30 Nov: notify_watch.py).
+    # Calendar suggestions waiting for Add or Discard, and birthdays today or tomorrow (30 Nov: notify_watch.py).
     from gateway import notify_watch
     items.extend(await notify_watch.calendar_items(request.app, runtime, agents, user, now))
     items.sort(key=lambda i: -i["ts"])
@@ -2368,7 +2368,7 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
     if w is not None:
         items.extend(w.needs(rbac.is_admin(user, "widgets_admin")))
         items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
-    # Whoever manages Logos is reminded when an update is ready (Greg, 23 Nov); the others cannot install it.
+    # Whoever manages Logos is reminded when an update is ready (23 Nov); the others cannot install it.
     if rbac.is_admin(user, "updates"):
         from gateway import updates
         ready = updates.reminder(request.app)
@@ -2442,7 +2442,7 @@ async def _watch_ai(app: web.Application) -> None:
     app.on_cleanup.append(stop)
 
 
-# ── Home's widgets (Greg, 22 Nov): Coming up, Lights, Weather ─────────────────────────────────
+# ── Home's widgets (22 Nov): Coming up, Lights, Weather ─────────────────────────────────
 
 WEATHER_CACHE_SECONDS = 20 * 60
 
@@ -2464,7 +2464,7 @@ CALENDAR_CACHE_SECONDS = 60
 
 
 async def handle_calendar(request: web.Request) -> web.Response:
-    """GET /api/v2/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD — the Calendar screen (Béré, 27 Nov): every event in
+    """GET /api/v2/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD — the Calendar screen (27 Nov): every event in
     that range (both days included, at most 62 days) in the calendars this person may read, as Home reads them.
     One call per month or week shown; each answer is kept a minute per person and range."""
     from gateway import home
@@ -2483,7 +2483,7 @@ async def handle_calendar(request: web.Request) -> web.Response:
         return web.json_response(cache[key][1])
     out = await asyncio.to_thread(home.calendar_range, runtime, name, agents[name]["definition"], user["username"], start, end)
     # whose chat "Ask your agent" opens, and which calendars this screen may change: with the person's editor key,
-    # what the calendar service says (theirs, the household's and their household's people's: Greg, 30 Nov); else
+    # what the calendar service says (theirs, the household's and their household's people's: 30 Nov); else
     # through that person's own agent (only those this person has: Other is the household's alone)
     have = {c.get("key") for c in out.get("calendars") or []}
     mine = await asyncio.to_thread(home.changeable, runtime, user["username"])
@@ -2498,7 +2498,7 @@ async def handle_calendar(request: web.Request) -> web.Response:
 
 
 def _calendar_changed(app: Any) -> None:
-    """A calendar write: everyone's next look is fresh (Household is shared), Notifications included (Greg, 2 Dec:
+    """A calendar write: everyone's next look is fresh (Household is shared), Notifications included (2 Dec:
     a suggestion discarded on the Calendar stayed in Notifications, and on the bell, until tapped)."""
     app.setdefault("calendar_cache", {}).clear()
     app.setdefault("notify_calendar_cache", {}).clear()
@@ -2506,7 +2506,7 @@ def _calendar_changed(app: Any) -> None:
 
 async def handle_calendar_change(request: web.Request) -> web.Response:
     """POST /api/v2/calendar/{action} (add, update, cancel) — a change made on the Calendar screen with the person's
-    own editor key: their calendar, the household's and the own calendars of their household's people (Greg, 30 Nov);
+    own editor key: their calendar, the household's and the own calendars of their household's people (30 Nov);
     never a repeating event. Without an editor key yet, through their own agent, with exactly its rights."""
     from gateway import home
     user = _user(request)
@@ -2532,7 +2532,7 @@ async def handle_calendar_change(request: web.Request) -> web.Response:
 
 
 async def handle_calendar_types(request: web.Request) -> web.Response:
-    """Event types (Béré, 3 Dec): the calendars a person adds on the Calendar screen, each with a name, a colour and
+    """Event types (3 Dec): the calendars a person adds on the Calendar screen, each with a name, a colour and
     the people of their household who have access. GET /api/v2/calendar/types — theirs and the ones shared with them,
     and whom they may give access; POST /api/v2/calendar/types/save {key?, name, colour?, shared_with} — add one or
     change one of their own; POST /api/v2/calendar/types/delete {key, events: move|delete|count, to?}."""
@@ -2597,7 +2597,7 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
         out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "energy_check", args)
     elif what == "rest":
         args = {k: str(body[k])[:10] for k in ("start", "end") if body.get(k)}
-        if body.get("title"):                       # the + screen's "Keep free" (Mira, 2 Dec): its own words
+        if body.get("title"):                       # the + screen's "Keep free" (2 Dec): its own words
             args["title"] = str(body["title"]).strip()[:80]
         out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "protect_rest", args)
         _calendar_changed(request.app)
@@ -2740,7 +2740,7 @@ async def handle_home_lists_tick(request: web.Request) -> web.Response:
 
 
 async def handle_lists(request: web.Request) -> web.Response:
-    """GET /api/v2/lists — the Lists screen (Greg, 28 Nov): your personal lists and the shared ones, ticked items too.
+    """GET /api/v2/lists — the Lists screen (28 Nov): your personal lists and the shared ones, ticked items too.
     ``personal`` says whether you have personal lists (your own agent works the lists)."""
     from gateway import home
     user = _user(request)
@@ -2846,7 +2846,7 @@ def register(app: web.Application) -> None:
     app.on_startup.append(_watch_ai)
     from gateway import notify_watch          # phone alerts for calendar suggestions, birthdays, problems (30 Nov)
     app.on_startup.append(notify_watch.start)
-    from gateway import calendar_alerts       # event alerts and reminders, at their time (Mira, 2 Dec)
+    from gateway import calendar_alerts       # event alerts and reminders, at their time (2 Dec)
     app.on_startup.append(calendar_alerts.start)
     app.router.add_post("/api/v2/agents/{name}/voice", require_csrf(handle_voice))
     app.router.add_get("/api/v2/agents/{name}/voice/{job}", handle_voice_job)
@@ -2865,7 +2865,7 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/calendar/senders/forget", require_csrf(handle_calendar_drafts))
     app.router.add_get("/api/v2/calendar/energy", handle_calendar_energy)                # F52
     app.router.add_post("/api/v2/calendar/energy/{what}", require_csrf(handle_calendar_energy))
-    app.router.add_get("/api/v2/calendar/types", handle_calendar_types)                  # event types (Béré, 3 Dec)
+    app.router.add_get("/api/v2/calendar/types", handle_calendar_types)                  # event types (3 Dec)
     app.router.add_post("/api/v2/calendar/types/{what}", require_csrf(handle_calendar_types))
     app.router.add_post("/api/v2/calendar/{action}", require_csrf(handle_calendar_change))
     app.router.add_get("/api/v2/home/lights", handle_home_lights)

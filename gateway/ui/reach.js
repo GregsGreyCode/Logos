@@ -1,4 +1,4 @@
-// When the phone or computer cannot reach the Logos server at all (Greg, 23 Nov: Tailscale was off on
+// When the phone or computer cannot reach the Logos server at all (23 Nov: Tailscale was off on
 // his phone, and the app just failed quietly). A request that gets no answer, not even an error, means
 // the server is out of reach: after a second look a line says so, with Try again. It keeps trying by
 // itself and goes away when the server answers. A dashboard restart (a few seconds, on a deploy) is

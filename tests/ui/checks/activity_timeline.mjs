@@ -1,4 +1,4 @@
-// S6.6 Activity (Greg, 30 Nov): an agent's runs by day, from the agent's pill; times, kinds and outcomes only. Your own
+// S6.6 Activity (30 Nov): an agent's runs by day, from the agent's pill; times, kinds and outcomes only. Your own
 // chat replies open their chat; the admin's view of someone else's agent opens nothing. Desktop and phone.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -28,7 +28,7 @@ const first = await desk.locator('.run-row').nth(1).innerText();
 ok(/14 s/.test(first) && /3 tools/.test(first), `desktop: a row shows how long and how many tools ("${first.replace(/\n/g, ' | ')}")`);
 ok(/the AI computer was off/.test(await desk.locator('.run-row', { hasText: 'Tidy the brain' }).innerText()), 'desktop: a failure says why');
 ok(/runs when the AI computer is back/.test(await desk.locator('.run-row', { hasText: 'Queued' }).innerText()), 'desktop: queued says when it runs');
-// Greg, 30 Nov ("both"): the count in the row; opening one of your runs says which tools, in words, and offers its chat.
+// 30 Nov ("both"): the count in the row; opening one of your runs says which tools, in words, and offers its chat.
 const reply = desk.locator('button.run-row', { hasText: '3 tools' });
 ok(!(await desk.locator('.run-used', { hasText: 'Used: calendar, mail, web search' }).first().isVisible()), 'desktop: tool names wait until the row is opened');
 await reply.click(); await desk.waitForTimeout(200);

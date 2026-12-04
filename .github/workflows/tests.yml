@@ -43,7 +43,7 @@ jobs:
   # Screen checks (tests/ui): the dashboard in a real Chrome at phone, foldable and desktop sizes against
   # a fake server. Screenshots are kept for a week as the run's "ui-screenshots".
   ui:
-    # The screen checks, in three parts at once (about 6 minutes in one; Greg, 23 Nov: faster).
+    # The screen checks, in three parts at once (about 6 minutes in one; 23 Nov: faster).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:

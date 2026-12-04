@@ -1,5 +1,5 @@
 // A message the server has says "received" once the agent is working on it (not "sending…"), and a chat with a
-// reply you have not seen comes first, with a dot (Greg, 23 Nov).
+// reply you have not seen comes first, with a dot (23 Nov).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

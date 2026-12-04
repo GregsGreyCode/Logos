@@ -1,6 +1,6 @@
 // A Matrix sync that stopped by itself is noticed (23 Nov: after a dashboard restart Greg's phone
 // caught up once and never synced again). The real mx.js watchdog, with a stand-in client and clock.
-// Recovered in steps (Greg, 1 Dec): a kick (cut the poll, retry now), then a fresh sync loop, and a reload only as the
+// Recovered in steps (1 Dec): a kick (cut the poll, retry now), then a fresh sync loop, and a reload only as the
 // last resort, and never while something is typed.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -69,7 +69,7 @@ s = await w(page);
 ok(s.restarts === 1 && s.kicks >= 2 && page.url().includes('#/home'), 'still stuck while typing: kicked and restarted, but no reload that would lose it');
 await page.close();
 
-// An alert arrives for a message the chat does not show (Béré, 23 Nov): kick after 4 s, a fresh loop 15 s later,
+// An alert arrives for a message the chat does not show (23 Nov): kick after 4 s, a fresh loop 15 s later,
 // a reload 15 s after that.
 page = await setup();
 await page.evaluate(() => window.__pushed('!dm:test'));
@@ -115,7 +115,7 @@ await page.clock.runFor(60000);
 s = await w(page);
 ok(s.kicks === 1 && s.restarts === 1 && page.url().includes('#/home'), 'stuck while typing: kicked and restarted, but no reload that would lose it');
 await page.close();
-// A tapped alert opens its chat (Greg, 1 Dec: the household chat opened without the new message): kick at once, a
+// A tapped alert opens its chat (1 Dec: the household chat opened without the new message): kick at once, a
 // fresh loop if no sync comes through within 4 s; a sync that does come through is left alone.
 page = await setup();
 await page.clock.runFor(20000);

@@ -3,7 +3,7 @@
 ``logos-house`` (:mod:`gateway.house_service`) is an MCP server on the Docker bridge, one token
 per agent, like the calendar service. It holds the Home Assistant login; the agent never does.
 
-Agents with ``house: {enabled: true}`` get it: the household agent, and Greg's and Béré's own
+Agents with ``house: {enabled: true}`` get it: the household agent, and the people's own
 agents (decided 19 Nov, first household-only, then direct light control for both people).
 
 Home Assistant's address and token are in ``~/.config/logos/home-assistant`` (mode 0600)::
@@ -27,7 +27,7 @@ A definition chooses what the agent may control::
       domains: [light, scene]        # the default; nothing else is supported yet
       exclude: [light.balcony_balcony]   # entity ids the agent must leave alone
 
-Personal lists (Greg, 28 Nov): an agent with exactly one owner (``owners: [bere]``) and the
+Personal lists (28 Nov): an agent with exactly one owner (``owners: [sam]``) and the
 ``todo`` domain also works on that person's own lists, which only they see. The service keeps
 them in its own ``logos-lists`` volume (``/lists``, one ``<person>.json`` each, mode 0600), the
 one thing it may write; the household agent (several owners) gets none.
@@ -47,7 +47,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 CONTAINER = "logos-house"
 VOLUME = "logos-house"
-LISTS_VOLUME = "logos-lists"             # personal lists (Greg, 28 Nov): the service's only writable place
+LISTS_VOLUME = "logos-lists"             # personal lists (28 Nov): the service's only writable place
 NETWORK = "logos-house"                  # its own bridge: it needs to reach Home Assistant on the LAN
 IMAGE = "python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"  # 3.12-alpine
 SERVICE_FILE = Path(__file__).with_name("house_service.py")
@@ -67,7 +67,7 @@ NOTES_FILE = "house-notes.md"     # in ~/.config/logos: what the agents should k
 
 
 def uses_house(agent: Mapping[str, Any]) -> bool:
-    """Any agent whose definition asks for it (the household agent, Greg's and Béré's agents)."""
+    """Any agent whose definition asks for it (the household agent, the people's own agents)."""
     return bool((agent.get("house") or {}).get("enabled"))
 
 

@@ -2,7 +2,7 @@
 #
 # The speaker streams what it hears to Home Assistant, which passes it to this container over the
 # Wyoming protocol (gateway/wake.py, mounted read-only at start; gateway/wake_host.py runs it). It
-# listens for the agents' names ("Finn", "Hey Finn", "Hey Home") with an open-vocabulary keyword
+# listens for the agents' names ("Juno", "Hey Juno", "Hey Home") with an open-vocabulary keyword
 # spotter, so a new or changed name needs no training. It keeps no audio and holds no tokens.
 #
 # Third-party parts:

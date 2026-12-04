@@ -1,4 +1,4 @@
-// Settings search finds rows inside the pages, not just the pages (Greg, 3 Dec: "That's not right"). At a desktop and
+// Settings search finds rows inside the pages, not just the pages (3 Dec: "That's not right"). At a desktop and
 // a phone: a row two levels deep (Email › Dates from email) and three (an agent's own page › Context window), whatever
 // the case and accents, by word starts and a synonym; a result shows its path, opens its page scrolled to the row,
 // highlighted for a moment. And the Email page's "Dates from email" switch (C6): saved as the agent's setting, then

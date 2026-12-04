@@ -8,7 +8,7 @@ only when it helps someone at home hear it now:
 
 Never on your own initiative for anything else, and never to chat.
 
-- **Short:** one or two short sentences, as they should be heard ("Greg, it's time to call the
+- **Short:** one or two short sentences, as they should be heard ("Alex, it's time to call the
   plumber."). No Markdown, lists or links.
 - **Private:** set `private: true` when it is about someone's own things (their calendar, email,
   messages, notes) and give their username in `person`. Logos then says it only while their phone

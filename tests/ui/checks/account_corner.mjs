@@ -1,4 +1,4 @@
-// Your account at the top right on a desktop (Greg, 30 Nov): your initial opens a small menu with Settings and Sign out;
+// Your account at the top right on a desktop (30 Nov): your initial opens a small menu with Settings and Sign out;
 // the side menu no longer ends with your name and Sign out. A phone keeps its initial in the bottom bar.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

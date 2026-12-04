@@ -25,7 +25,7 @@ import * as notices from './notices.js';
 import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule } from './setting.js';
 import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
 
-// F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
+// F45 (23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
 // arrow), on a wider screen the list stays on the left beside the page.
 // One name each (28 Nov): the row's name is its page's title.
@@ -65,7 +65,7 @@ const heading = (text) => h('h2', { class: 'label' }, text);
 const savedNote = () => h('p', { class: 'when appearance-note', role: 'status' });
 const say = async (note, p) => { note.textContent = (await p) ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; };
 
-// One colour, as a row (Greg, 3 Dec: rows of one shape): its name, one short line, and the colour now with ›, opening
+// One colour, as a row (3 Dec: rows of one shape): its name, one short line, and the colour now with ›, opening
 // a sheet of six tested swatches, any colour, and (for your own colours) back to the look's.
 function colourRow(name, help, list, value, onPick, resettable, usual = 'var(--accent)') {
   let now = value || '';
@@ -119,13 +119,13 @@ function appearance() {
   looksBox.classList.add('st-picker');
   modeBox.classList.add('st-list');
   return [
-    // The looks stay pictures to choose from (Greg, 3 Dec: "genuinely visual"), under the same heading as every group.
+    // The looks stay pictures to choose from (3 Dec: "genuinely visual"), under the same heading as every group.
     h('section', { class: 'st-group look-group', 'aria-label': 'Look' }, h('h2', { class: 'st-h' }, 'Look'), looksBox, modeBox, note),
     group('Colours', { cls: 'colours-group', after: cNote },
       colourRow('Primary and glow', 'Buttons, links, the glow', SWATCHES.primary, mine.primary, pickMine('primary'), true),
       colourRow('Attention', 'Anything waiting on you, and its badge', SWATCHES.attention, mine.attention, pickMine('attention'), true),
       agentsList),
-    // Two separate choices (Greg, 22 Nov): how much the agents move, and whether the screens animate.
+    // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
     group('Movement', { after: mNote },
       setRow({ title: 'Agent movement', short: 'How much the agents move on the Agents screen.', more: optionWords(MOTION_SAYS),
         control: choice({ name: 'motion', label: 'Agent movement', value: motion, onPick: pickMotion,
@@ -142,7 +142,7 @@ function appearance() {
 // "Full: …", "Calm: …": what each choice of a row does, for its "more".
 const optionWords = (says) => Object.entries(says).map(([k, t]) => h('p', {}, h('strong', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `), t));
 
-// Home on a phone (Greg, 28 Nov): the desktop's layout, or one of its own. The same switch as in Home's Edit (phone-layout.js).
+// Home on a phone (28 Nov): the desktop's layout, or one of its own. The same switch as in Home's Edit (phone-layout.js).
 const HOME_SAYS = { same: 'Same on phone', own: 'Phone: its own' };
 function homePage(admin) {
   const note = savedNote();
@@ -170,7 +170,7 @@ function tips() {
       btnAttrs: { 'aria-label': 'Show the tips again' }, onClick: () => say(note, resetTips()) }))];
 }
 
-// Prometheus (F42, Greg 23 Nov): off until switched on here. The token is shown once; only its hash is kept.
+// Prometheus (F42, 23 Nov): off until switched on here. The token is shown once; only its hash is kept.
 function metricsPage() {
   const box = slot(loading());
   const msg = h('p', { class: 'when', role: 'status' });
@@ -189,7 +189,7 @@ function metricsPage() {
   const copy = (text, what) => (navigator.clipboard ? button(`Copy ${what}`, async () => {
     try { await navigator.clipboard.writeText(text); msg.textContent = `${what} copied.`; } catch (e) { msg.textContent = 'Could not copy: select it instead.'; }
   }) : '');
-  // What it shares, in the page's one line and its More (Greg, 3 Dec: text on demand).
+  // What it shares, in the page's one line and its More (3 Dec: text on demand).
   const top = intro({ title: 'Metrics', short: 'Prometheus or Grafana at home can read how the agents are doing.',
     keep: 'Numbers only: never a message, a person, a room or a key.',
     more: ['Which agents are running, how many messages each sent today, and whether the AI computer answers: agent names, counts, times, and 0 or 1 for "is it running". Scheduled jobs: how often they ran, Logos’s own by name, a routine someone asked for by a code, never its name. Prometheus must send the token; without it the address does not exist.',
@@ -229,7 +229,7 @@ function metricsPage() {
   return [...box.nodes, ...speakerSpeed().nodes];
 }
 
-// How fast the house speaker answers (Greg, 3 Dec; gateway/voice_timing.py): the last 7 days, per kind of answer,
+// How fast the house speaker answers (3 Dec; gateway/voice_timing.py): the last 7 days, per kind of answer,
 // typical (half the turns were faster) and slow (9 in 10 were faster). Numbers only. Also in /metrics as
 // logos_voice_e2e_seconds.
 const SPEED_PATHS = [
@@ -350,7 +350,7 @@ function chat() {
       control: toggle({ id: 'set-thinking', label: 'Show thinking', checked: !!getPref('thinking', false), onChange: (on) => saved(setPref('thinking', on)) }) }))];
 }
 // M1: connect this browser as one of your Matrix devices, unlock it with the recovery key, and see
-// or sign out your devices. Two steps (Greg, 21 Nov): password, then recovery key.
+// or sign out your devices. Two steps (21 Nov): password, then recovery key.
 function matrix(state, redraw) {
   const box = slot(loading());
   const me = state.me.matrix_id;
@@ -397,7 +397,7 @@ function matrix(state, redraw) {
     h('div', { class: 'row' }, go), msg)));
   }
 
-  // Done (Greg, 22 Nov: the person need not know the plumbing): one row saying all is well; the devices one line
+  // Done (22 Nov: the person need not know the plumbing): one row saying all is well; the devices one line
   // each (3 Dec), tapping one opens its details and Sign out; the old ones signed out together; Disconnect last.
   async function stepDone() {
     const list = h('div', {}, loading('rows', 2));
@@ -464,7 +464,7 @@ function matrix(state, redraw) {
   return box.nodes;
 }
 // Phone notifications (F37): on or off for this device, a test, and your other devices that have them.
-// 3 Dec (Greg: one row shape): each a row; the page's explanation one line with More.
+// 3 Dec (one row shape): each a row; the page's explanation one line with More.
 function notifications(state, focus = '') {
   const box = h('div', {}, loading('rows', 2));
   const msg = h('p', { class: 'when', role: 'status' });
@@ -490,7 +490,7 @@ function notifications(state, focus = '') {
       unsupported: { keep: 'This browser cannot show notifications. On Android, open Logos from its icon on your home screen (in Chrome).' },
     }[st] || {};
     const others = (info.devices || []).filter((d) => d.pushkey !== (localStorage.getItem('logos.push.pushkey') || ''));
-    // On or off is a switch (Greg, 3 Dec: the rows' rules). Switching on asks the browser's permission; if that is
+    // On or off is a switch (3 Dec: the rows' rules). Switching on asks the browser's permission; if that is
     // refused or fails, the switch goes back and the row says why. Blocked or unsupported: the switch cannot move, the
     // reason stays in view.
     const sw = toggle({ id: 'notify-phone-switch', label: 'Phone notifications', checked: st === 'on', disabled: st !== 'on' && st !== 'off',
@@ -510,7 +510,7 @@ function notifications(state, focus = '') {
       onClick: act(async () => { msg.textContent = (await push.test()) ? 'Sent: it should appear in a few seconds.' : 'The test could not be sent.'; }) })] : []),
     ...(others.length ? [setRow({ title: 'Also on', short: others.map((d) => d.device || 'another device').join(', '), cls: 'notify-others' })] : []), privacy);
   }
-  // What an alert shows (Greg, 23 Nov): who wrote it, or nothing but "Logos · New message" (nothing about who
+  // What an alert shows (23 Nov): who wrote it, or nothing but "Logos · New message" (nothing about who
   // or which chat on the lock screen). Messages are end-to-end encrypted: an alert never has their words.
   // What your lock screen shows is privacy: the short line says it for the choice made, always in view.
   const cNote = savedNote();
@@ -533,7 +533,7 @@ function notifications(state, focus = '') {
     pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
 }
 
-// On screen (Greg, 2 Dec): where the page's own messages appear on a computer (notices.js: can't reach Logos, Logos has
+// On screen (2 Dec): where the page's own messages appear on a computer (notices.js: can't reach Logos, Logos has
 // been updated, the chat open in another window), moved there at once; and whether "Logos has been updated" asks or
 // starts the page over by itself once nothing is being typed. A phone always shows them just under its top bar.
 function onScreen() {
@@ -554,7 +554,7 @@ function onScreen() {
         options: [{ value: 'ask', label: 'Ask me', short: 'A message offers Reload' }, { value: 'auto', label: 'Reload by itself', short: 'When I’m not typing' }] }) }));
 }
 
-// Muting by kind (Greg, 30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications
+// Muting by kind (30 Nov): per kind of notification, Alert (also on your phone), Quiet (in Notifications
 // only) or Off; and per kind of agent conversation, Show or Off. Kept with your login; the server filters.
 // A kind with only Show and Off is a switch; the others a choice (setting.js). A kind that cannot be Off offers only
 // what it allows, with the reason always in view.
@@ -571,7 +571,7 @@ function kindRow(k, control, cls = '', attrs = {}) {
   return setRow({ title: k.name, short, more: short !== (k.text || '') ? k.text : null, control, cls: `notify-kind${cls}`, attrs: { 'data-kind': k.id, ...attrs },
     keep: k.locked ? `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}` : [] });
 }
-// The kinds in a few groups of their own (Greg, 3 Dec: a wide screen sets them side by side), in the server's order
+// The kinds in a few groups of their own (3 Dec: a wide screen sets them side by side), in the server's order
 // within each; a kind not listed here goes in the last.
 const KIND_GROUPS = [
   ['Messages', ['agent_messages', 'speaker_chat', 'people_messages']],
@@ -593,7 +593,7 @@ function kindSections(settingsP, focus) {
     const rowsOf = (g) => {
       const widgets = g.widgets || [];
       if (!widgets.length) return [kindRow(g, levelControl(`notify-${g.id}`, g.name, g.levels, g.level, save(g.id)))];
-      // Homelab alerts (Greg, 30 Nov): one line per Home widget that can raise a problem, each its own choice.
+      // Homelab alerts (30 Nov): one line per Home widget that can raise a problem, each its own choice.
       return [kindRow(g, null, ' notify-head'), ...widgets.map((w) => setRow({ title: w.name, cls: 'notify-kind notify-sub st-sub',
         attrs: { 'data-kind': w.id, 'data-widget': w.widget },
         control: levelControl(`notify-${w.widget}`, `${g.name}: ${w.name}`, w.levels, w.level, save(w.id)) }))];
@@ -624,8 +624,8 @@ function kindSections(settingsP, focus) {
 
 // Do not disturb: no phone alerts for an hour, or until tomorrow morning. Safety alerts, and an agent waiting on
 // you, still come through. Kept with your login (notify_mute_until), so every device is quiet. When your mornings
-// start is yours to set (Greg, 30 Nov), weekdays and weekends apart (morning_time, morning_time_weekend), here or by
-// telling your own agent. 3 Dec (Greg: no pills): one row, Off / For 1 hour / Until tomorrow morning; one row for the
+// start is yours to set (30 Nov), weekdays and weekends apart (morning_time, morning_time_weekend), here or by
+// telling your own agent. 3 Dec (no pills): one row, Off / For 1 hour / Until tomorrow morning; one row for the
 // morning, its two times in a sheet.
 const MORNING = '07:00';
 const weekend = (d) => d.getDay() === 0 || d.getDay() === 6;
@@ -691,7 +691,7 @@ function pauseSection(settingsP) {
       more: 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change these when you tell it.',
       control: timesBtn }));
 }
-// F40 Email (Greg, 23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
+// F40 Email (23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
 // (links straight to Google's pages); Outlook.com with Microsoft's sign-in code, through the one Logos app
 // that whoever manages Logos adds once (walked through below). Only your own mailboxes; read only.
 // F43 (27 Nov): several mailboxes, Gmail and Outlook mixed: one card each, and "Add another mailbox".
@@ -734,7 +734,7 @@ function email(body) {
     const name = m.address || 'Your mailbox';
     const n = m.exclude.length;
     const dr = lowered ? '' : m.drafts_state === 'on' ? ' · drafts on' : m.drafts_state === 'reconnect' ? ' · reconnect for drafts' : '';
-    // One line a mailbox (Greg, 3 Dec): its address and how it is doing; tapping it opens the rest.
+    // One line a mailbox (3 Dec): its address and how it is doing; tapping it opens the rest.
     return openRow({ title: name, short: `${m.kind === 'gmail' ? 'Gmail' : 'Outlook.com'} · ${state}${n ? ` · ${n} private` : ''}${dr}`,
       cls: `mail-card${hl && hl.error ? ' bad' : ''}`, attrs: { 'data-box': m.id }, label: `${name}: ${state}`, onOpen: () => openBox(m.id, many) });
   }
@@ -877,7 +877,7 @@ function email(body) {
     } }, 'Get a sign-in code');
     walk(h('p', {}, 'You sign in on Microsoft\'s own page with a short code: Logos never sees your password.'),
       h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => load() }, 'Back')),
-      // Whoever manages Logos can put in a different app (a wrong ID pasted, Greg 23 Nov).
+      // Whoever manages Logos can put in a different app (a wrong ID pasted, 23 Nov).
       d.is_admin ? h('p', { class: 'when' }, h('button', { type: 'button', class: 'linkish', onclick: () => { msg.textContent = ''; outlookApp(); } }, 'Change the Logos app')) : '');
   }
 
@@ -908,7 +908,7 @@ function email(body) {
         step(2, h('strong', {}, 'Allow sign-in with a code'), h('p', { class: 'when' }, 'Authentication › "Allow public client flows": Yes › Save.')),
         step(3, h('strong', {}, 'Mail permissions'), h('p', { class: 'when' }, 'API permissions › Add a permission › Microsoft Graph › Delegated: Mail.Read, Mail.ReadWrite (to save reply drafts) and offline_access (User.Read is there already). Never Mail.Send.')),
         step(4, h('strong', {}, 'Paste the Application (client) ID'), h('p', { class: 'when' }, 'From the app\'s Overview page.'),
-          // Typed in a form sheet, its Save always in view (Greg, 3 Dec).
+          // Typed in a form sheet, its Save always in view (3 Dec).
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn mail-app-open', onclick: () => {
             id.value = '';
             formSheet({ title: 'Application (client) ID', cls: 'mail-app-sheet', focus: id,
@@ -925,7 +925,7 @@ function email(body) {
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => load() }, 'Back')));
   }
 
-  // C6 (Greg, 3 Dec): dates in new email become suggestions on your calendar, switched here instead of in the agent's
+  // C6 (3 Dec): dates in new email become suggestions on your calendar, switched here instead of in the agent's
   // file. It is one of the agent's own settings (docs/agent-settings.md): saved, then the agent is recreated with it,
   // after any reply it is writing (about a minute). Drawn once and kept, so the page loading again keeps its progress.
   let calRow = null, calSw = null, calPoll = null, calLocked = false, calLowered = false;
@@ -1139,8 +1139,8 @@ function speaker(body) {
   return () => { alive = false; stop(); Object.values(urls).forEach((u) => URL.revokeObjectURL(u)); };
 }
 
-// Sites the agents may reach (E6; its own page since 28 Nov, Greg: "weird to see without paging, as that's
-// going to become a lot over time"). By agent, a group each; a search; ten rows each, then "Show more". 3 Dec (Greg:
+// Sites the agents may reach (E6; its own page since 28 Nov: "weird to see without paging, as that's
+// going to become a lot over time"). By agent, a group each; a search; ten rows each, then "Show more". 3 Dec (
 // lists one line each): a site opens its details, where it can be taken away or a Deny lifted early; "Add a site"
 // adds one by hand (the server checks it as it checks an answer).
 const SITES_PAGE = 10;

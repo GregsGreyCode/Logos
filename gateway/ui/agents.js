@@ -1,4 +1,4 @@
-// Routines (Greg, 22 Nov; it replaces the agent's About page): what an agent does on its own, in plain
+// Routines (22 Nov; it replaces the agent's About page): what an agent does on its own, in plain
 // words. The built-in ones (morning briefing, weekly digest, what changed) are switched and timed here,
 // kept by Logos through every deploy; the ones you asked your agent for can be paused or deleted (to
 // add or change one, ask the agent); the rest work behind the scenes. Its model and reach fold away.
@@ -68,7 +68,7 @@ export async function agentsView(root, [agentArg, sub]) {
     const m = baseMood(a); return h('span', { class: `status mood-${m}${m === 'awake' ? ' up' : m === 'off' ? ' down' : ''}` }, MOODS[m]);
   };
 
-  // F12 (Greg, 30 Nov): Stop and Start. Stopping keeps the agent (nothing is deleted) and it stays stopped,
+  // F12 (30 Nov): Stop and Start. Stopping keeps the agent (nothing is deleted) and it stays stopped,
   // through restarts and updates, until someone starts it. Admins for any agent, each person for their own;
   // the server checks this too (can_power says what it will allow).
   const powerButton = (a) => {
@@ -108,7 +108,7 @@ export async function agentsView(root, [agentArg, sub]) {
   const note = h('p', { class: 'when', role: 'status' });
   const say = (t) => { note.textContent = t; };
 
-  // One routine (Greg, 23 Nov: one list; whether it is built in or asked for only changes how it is
+  // One routine (23 Nov: one list; whether it is built in or asked for only changes how it is
   // changed): a switch, its name and when, and a tap opens what can be done with it.
   const opened = new Set();                 // cards left open across a reload
   function routineCard({ key, title, summary, on, toggle, body }) {
@@ -149,7 +149,7 @@ export async function agentsView(root, [agentArg, sub]) {
     h('select', {}, DAYS.map((d, i) => h('option', { value: String(i), selected: i === value ? '' : null }, d))));
   const val = (f) => f.querySelector('input, select').value;
 
-  // + New routine (Greg, 22 Nov): say or type what and when; the agent sets it up (it understands "every
+  // + New routine (22 Nov): say or type what and when; the agent sets it up (it understands "every
   // other Friday at 6" better than a form would), in its chat, and the new one appears below.
   function newRoutine(had) {
     const text = h('textarea', { id: 'nr-text', rows: '3', placeholder: 'e.g. Every Friday at 18:00, remind me to put the bins out' });

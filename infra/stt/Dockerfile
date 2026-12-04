@@ -11,7 +11,7 @@
 #   NVIDIA Parakeet TDT 0.6B v3, int8  speech to text in English, French and 23 other European languages
 #                                      (CC-BY-4.0), as packaged by sherpa-onnx: v2 (English only, the model
 #                                      Home Assistant's Whisper add-on picks by default) with French added
-#                                      (V3.4, for Béré). Pinned by SHA-256.
+#                                      (V3.4). Pinned by SHA-256.
 #   3D-Speaker CAM++ (zh_en common advanced), from sherpa-onnx's model releases, pinned by SHA-256
 #                                      (the model the wake-word spike used)
 #   av 18.1.0, numpy 2.3.4             reading browser recordings (the voice service's av pin)

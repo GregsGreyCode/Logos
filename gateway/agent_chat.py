@@ -156,7 +156,7 @@ async def stream_run(
 def owners_of(agent: Mapping[str, Any]) -> Optional[List[str]]:
     """Usernames allowed to see and talk to this agent, or ``None`` for everyone.
 
-    ``owners: [greg]`` in the definition makes the agent private to those
+    ``owners: [alex]`` in the definition makes the agent private to those
     accounts. Admins get no exception: an agent holds its person's notes.
     """
     owners = agent.get("owners")

@@ -1,4 +1,4 @@
-// No widget says "null", "undefined" or "NaN" (Greg, 28 Nov: "the compact version of the widget Next shows null"): every
+// No widget says "null", "undefined" or "NaN" (28 Nov: "the compact version of the widget Next shows null"): every
 // widget, Compact and Full, at phone and desktop sizes, normally and while arranging. Then Next's Compact (one line: the
 // calendar's colour, the time, the title, how long), with an event still to come today, with only tomorrow's, and with
 // nothing at all.

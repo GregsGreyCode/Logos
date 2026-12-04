@@ -1,4 +1,4 @@
-"""Notifications (Greg, 21 Nov): the AI computer's on/off record, and what you have seen, per person."""
+"""Notifications (21 Nov): the AI computer's on/off record, and what you have seen, per person."""
 import json
 import types
 

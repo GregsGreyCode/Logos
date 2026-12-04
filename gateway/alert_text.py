@@ -1,4 +1,4 @@
-"""What an agent said, for the phone alert (Greg, 23 Nov: option 1 of "who and what").
+"""What an agent said, for the phone alert (23 Nov: option 1 of "who and what").
 
 Matrix messages are end-to-end encrypted, so the alert the Matrix server asks Logos to send
 (push.py) knows who wrote but not what. Agents run on this server, so their replies are written
@@ -165,7 +165,7 @@ async def wait_words(kept: "Kept", event_id: str, sender: str, timeout: Optional
     return got[1] if got and sender_is(got[0], sender) else None
 
 
-# ── an exchange at the house speaker (Greg, 2 Dec) ───────────────────────────────────────────
+# ── an exchange at the house speaker (2 Dec) ───────────────────────────────────────────
 # logos-speaker-chat posts each exchange at the house speaker in the agent's chat, with ``org.logos.speaker``
 # {heard, late, who} in the (encrypted) message. The agent's logos-alert-text note for that message carries
 # {who, late} along (``speaker``), so push.py can tell it apart: whose it was decides who gets an alert

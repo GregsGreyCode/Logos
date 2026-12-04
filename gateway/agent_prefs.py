@@ -1,4 +1,4 @@
-"""A person's own agent reads and sets when their morning starts (Greg, 30 Nov: "I'm fine with agents being
+"""A person's own agent reads and sets when their morning starts (30 Nov: "I'm fine with agents being
 able to change it").
 
 ``morning_time`` (Monday to Friday) and ``morning_time_weekend`` (Saturday and Sunday), "HH:MM", 07:00 unless the

@@ -56,7 +56,7 @@ export async function agentSettingsView(root, name) {
   const agent = agents.find((a) => a.name === name) || { name, display_name: v.display_name };
   document.title = `${v.display_name}: settings · Logos`;
 
-  // Every change is kept the moment it is made, as on every other Settings page (Greg, 3 Dec): a switch or a choice at
+  // Every change is kept the moment it is made, as on every other Settings page (3 Dec): a switch or a choice at
   // once, typed words with their sheet's Save. Each row says "Saved." for a moment. What only takes effect when the
   // agent restarts (its personality, model, window, voice note text: the server says, `pending`) brings the banner at
   // the top: "Saved. Applies when <agent> restarts · Restart now". A new name is used at once, so it brings none.
@@ -284,7 +284,7 @@ export async function agentSettingsView(root, name) {
       hint: () => `The speaker wakes to "${(c.speaker_name.wake || [])[0] || `Hey ${c.speaker_name.value}`}". One or two words; "Hey" is added.` });
     chatRows.push(spkR);
   }
-  // Think before answering at the speaker (Greg, 3 Dec): read by Logos on every turn, so it applies from the next
+  // Think before answering at the speaker (3 Dec): read by Logos on every turn, so it applies from the next
   // question, without a restart. Chats always think, as before.
   let thinkPick = null;
   if (c.speaker_think) {

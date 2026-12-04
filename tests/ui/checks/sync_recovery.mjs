@@ -1,4 +1,4 @@
-// A chat whose sync stalled gets its messages without a reload (Greg, 1 Dec: on the phone a message only showed after
+// A chat whose sync stalled gets its messages without a reload (1 Dec: on the phone a message only showed after
 // restarting the app, though its alert came; the reload meant to fix it waited, as the chat's box had the cursor).
 // The fake Matrix (fake-mx.js) with mx.js's real watchdog: a stuck sync is restarted while something is typed (the
 // words and the cursor stay), an alert while the chat is open kicks the sync, and so does coming back to the app.

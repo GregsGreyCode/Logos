@@ -1,4 +1,4 @@
-// Desktop agent chat (Greg, 23 Nov): the phone's header (‹ back, name switcher, Chat | Brain | Routines), a solid switcher
+// Desktop agent chat (23 Nov): the phone's header (‹ back, name switcher, Chat | Brain | Routines), a solid switcher
 // that no bubble draws over, long messages that open by tapping them (no "Show all"), and Beta on People, Models, Advisor.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -16,7 +16,7 @@ const items = await page.locator('.chat-head .agent-menu-list > .agent-tab').eva
 ok(items.map((t) => t.replace(/[↗\s]+$/, '')).join('|') === 'Chat|Brain|Files|Routines|Activity|Settings', `desktop: the Chat pill opens to ${items.join(', ')}`);
 ok((await page.locator('.chat-head .agent-menu-list a[href^="#/brain"]').count()) === 1, 'desktop: Brain opens the reader in Logos (no Obsidian app)');
 await page.locator('.chat-head .agent-menu > summary').click();
-// Chat and Chats are one control (Greg, 30 Nov): no ≡ of its own; Chat in the pill shows or hides the list.
+// Chat and Chats are one control (30 Nov): no ≡ of its own; Chat in the pill shows or hides the list.
 ok(await page.locator('.chat-head .side-reopen, .chat-head .conv-btn').count() === 0, 'desktop: no separate Chats button');
 await page.locator('.chat-head .switch-btn').click(); await page.waitForTimeout(500);
 const pop = await page.locator('.switch-pop:not([hidden])').boundingBox();

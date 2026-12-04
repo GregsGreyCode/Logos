@@ -323,7 +323,7 @@ def test_quiet_speech_is_raised_and_silence_is_left_alone():
 
 
 def test_a_loud_name_after_a_murmuring_room_is_not_clipped():
-    """Greg, 2 Dec: "Hey Home" said loudly was missed; at room level it was fine. The room's murmur had the gain at its
+    """2 Dec: "Hey Home" said loudly was missed; at room level it was fine. The room's murmur had the gain at its
     top, and the loud name came in raised by up to 18 dB and clipped."""
     import array, math
     from gateway import wake

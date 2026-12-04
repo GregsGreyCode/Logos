@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Nightly export of the small, irreplaceable Logos data, for the offsite backup.
 
-The whole VM is backed up nightly (vzdump to TrueNAS), but VM archives only reach B2 every 28
+The whole VM is backed up nightly (to a NAS), but VM backups reach the off-site copy only every few
 days. This writes the parts that matter most to one folder that the nightly restic run sends
 offsite, so losing the site costs at most a day of them:
 

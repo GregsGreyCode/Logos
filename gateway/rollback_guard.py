@@ -1,4 +1,4 @@
-"""May this machine go back to an earlier version? Not past a bigger change (Greg, 30 Nov).
+"""May this machine go back to an earlier version? Not past a bigger change (30 Nov).
 
 Going back runs older code on data the newer code may already have changed: a database
 migration, a stored file in a new format, an agent config hermes has migrated. The old code

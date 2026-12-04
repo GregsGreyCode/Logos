@@ -245,7 +245,7 @@ def test_a_spoken_turn_is_measured(home):
 
 
 def test_the_speaker_listens_again_after_an_answer_unless_the_person_closed():
-    """Greg, 28 Nov: after "Clapham" there was no chance to say "no, Clacton"."""
+    """28 Nov: after "Clapham" there was no chance to say "no, Clacton"."""
     assert vc.keep_listening("Turn on the lights", "Which room?")
     assert not vc.keep_listening("What's the weather in Clacton?", "Sunny and nine degrees in Clapham.")   # 1 Dec: only
     assert not vc.keep_listening("Add milk", "Done.")                                                      # when asked
@@ -278,7 +278,7 @@ def test_an_offer_of_more_help_is_spotted():
 
 
 def test_told_to_go_away_or_followed_up_too_long_the_speaker_waits_for_its_name():
-    """Greg, 1 Dec: a TV show kept the household speaker talking for ten minutes, "shut up" included."""
+    """1 Dec: a TV show kept the household speaker talking for ten minutes, "shut up" included."""
     from gateway import voice_converse as vc
     for heard in ("no one's talking to you. So shut up.", "I'm not talking to you!", "Be quiet",
                   "I didn't ask you to do anything.", "I'm not talking to you! Why are you talking?", "tais-toi"):
@@ -290,7 +290,7 @@ def test_told_to_go_away_or_followed_up_too_long_the_speaker_waits_for_its_name(
 
 
 def test_speech_without_the_wake_word_is_answered_only_as_the_follow_up_asked_for(home, monkeypatch):
-    """Greg, 1 Dec: Home Assistant kept listening after an empty hearing and, seven minutes on, answered the TV."""
+    """1 Dec: Home Assistant kept listening after an empty hearing and, seven minutes on, answered the TV."""
     from gateway import wake_host
     links = FakeLinks(FakeClient([ev("run_completed", "Which room?")]))
     clock = {"t": 1000.0}
@@ -325,7 +325,7 @@ def test_speech_without_the_wake_word_is_answered_only_as_the_follow_up_asked_fo
 
 
 def test_nothing_heard_ends_the_turn_and_a_follow_up_not_meant_for_it_is_not_answered(home, monkeypatch):
-    """Greg, 1 Dec: an empty hearing kept Home Assistant listening; a TV line got answered."""
+    """1 Dec: an empty hearing kept Home Assistant listening; a TV line got answered."""
     from gateway import wake_host
     from gateway.stt import NOTHING_HEARD
     vc._chains.clear()
@@ -345,7 +345,7 @@ def test_nothing_heard_ends_the_turn_and_a_follow_up_not_meant_for_it_is_not_ans
 
 
 def test_a_misheard_name_in_front_is_taken_off_too():
-    """Greg, 2 Dec: "turn on the kitchen" went to the model (off at the time) instead of being a quick command; the
+    """2 Dec: "turn on the kitchen" went to the model (off at the time) instead of being a quick command; the
     wake word, heard as "Hi Home" / "Hey Holm" / "A home.", was left in front of it."""
     from gateway.voice_converse import without_wake
     home, finn = {"name": "household", "speaker_name": "Home"}, {"name": "alex", "speaker_name": "Finn"}
@@ -359,7 +359,7 @@ def test_a_misheard_name_in_front_is_taken_off_too():
     assert without_wake("Hey Fred, kitchen on", "alex", finn) == "Hey Fred, kitchen on"
 
 
-# ── a turn the agent could not take goes in its chat (Greg, 3 Dec) ────────────────────────────
+# ── a turn the agent could not take goes in its chat (3 Dec) ────────────────────────────
 
 HEARD = "turn on the kitchen"
 

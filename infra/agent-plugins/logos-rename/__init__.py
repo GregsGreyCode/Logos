@@ -9,7 +9,7 @@ phone alert); nothing is renamed before they tap Confirm (gateway/agent_rename.p
 A ``pre_llm_call`` hook tells the agent its new name once in each conversation that started before
 the rename: Logos leaves ``/opt/data/logos-name.json`` in its home once the person answers. Without it
 such a conversation would still go by the instructions it started with. Once per conversation, not on
-every turn (28 Nov: told on every message, Mira kept talking about her name instead of the question).
+every turn (28 Nov: told on every message, an agent kept talking about its name instead of the question).
 A conversation started after the rename has the new name in its instructions and is not told.
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
-            "name": {"type": "string", "description": "The new name, as it should be shown (1-40 characters), e.g. Finn."},
+            "name": {"type": "string", "description": "The new name, as it should be shown (1-40 characters), e.g. Juno."},
             "wake_name": {"type": "string", "description": (
                 "Only if you answer on the house speaker and the wake name should differ from the new name: "
                 "one or two words of letters; the speaker wakes to \"Hey <wake_name>\". Leave out to use the new name.")},

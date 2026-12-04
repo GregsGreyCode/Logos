@@ -2,7 +2,7 @@
 the local model was offline is queued: it runs once more when the model is back, while that still
 makes sense:
 
-- any job (a routine like daily-question, weekly-digest, ...): the same day (Greg, 30 Nov: a job
+- any job (a routine like daily-question, weekly-digest, ...): the same day (30 Nov: a job
   the outage stopped should wait for the AI computer, and the chat says it is queued);
 - consolidate (the nightly brain tidy): before 09:00.
 

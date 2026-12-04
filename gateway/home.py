@@ -77,14 +77,14 @@ def calendar_today(runtime: Any, agent: str, definition: Mapping[str, Any], user
         return {"error": "calendar_unavailable", "message": str(e)[:200]}
     return {"date": day.isoformat(), "events": out.get("events") or [], "busy": out.get("busy") or [],
             "calendars": {c["name"]: c.get("shows") or c["name"] for c in cals.get("calendars") or []},
-            "listed": listed_calendars(cals)}       # with each one's colour (Mira, 4 Dec: an event type's dot was grey on Home)
+            "listed": listed_calendars(cals)}       # with each one's colour (4 Dec: an event type's dot was grey on Home)
 
 
 def calendar_coming(runtime: Any, agent: str, definition: Mapping[str, Any], username: str = "",
                     days: int = 14, post=None) -> Dict[str, Any]:
-    """Home's "Coming up" (Greg, 22 Nov): events from tomorrow to ``days`` ahead, or ``{"error"}``.
+    """Home's "Coming up" (22 Nov): events from tomorrow to ``days`` ahead, or ``{"error"}``.
 
-    From tomorrow (Greg, 4 Dec), not the day after: a two-day event starting tomorrow was listed, being still on the
+    From tomorrow (4 Dec), not the day after: a two-day event starting tomorrow was listed, being still on the
     day after, while tomorrow's other events were not. ``from`` is that first day, for an event already under way."""
     from gateway import calendar_host
     host = calendar_host.CalendarHost(runtime)
@@ -103,10 +103,10 @@ def calendar_coming(runtime: Any, agent: str, definition: Mapping[str, Any], use
         return {"error": "calendar_unavailable", "message": str(e)[:200]}
     return {"date": day.isoformat(), "from": (day + dt.timedelta(days=1)).isoformat(), "events": out.get("events") or [],
             "calendars": {c["name"]: c.get("shows") or c["name"] for c in cals.get("calendars") or []},
-            "listed": listed_calendars(cals)}       # with each one's colour (Mira, 4 Dec: an event type's dot was grey on Home)
+            "listed": listed_calendars(cals)}       # with each one's colour (4 Dec: an event type's dot was grey on Home)
 
 
-# ── The Calendar screen (Béré, 27 Nov): a month or a week at a glance, read the same way as Home ──
+# ── The Calendar screen (27 Nov): a month or a week at a glance, read the same way as Home ──
 
 RANGE_MAX_DAYS = 62                 # a month grid is six weeks at most; the service allows 92
 
@@ -174,17 +174,17 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
             "events": out.get("events") or [], "busy": out.get("busy") or [], "calendars": listed}
 
 
-# Adding, changing and cancelling from the Calendar screen (Greg, 27 Nov). The reader key changes nothing, so a
-# change goes through the person's own editor key (Greg, 30 Nov): their calendar, the household's and the own
+# Adding, changing and cancelling from the Calendar screen (27 Nov). The reader key changes nothing, so a
+# change goes through the person's own editor key (30 Nov): their calendar, the household's and the own
 # calendars of the other people in their household, checked again by the calendar service (a repeating event as a
-# whole series, Mira 2 Dec; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
+# whole series, 2 Dec; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
 CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert", "reminder"),
                  "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "alert",
                             "occurrence"),
                  "cancel": ("id",)}
-REPEATS = ("", "none", "daily", "weekly", "monthly", "yearly")  # "none": a series stops (Mira, 2 Dec)      # calendar_service.REPEATS (Greg, 1 Dec: any event, any calendar)
+REPEATS = ("", "none", "daily", "weekly", "monthly", "yearly")  # "none": a series stops (2 Dec)      # calendar_service.REPEATS (1 Dec: any event, any calendar)
 ENERGY_TAGS = ("", "friends_out", "friends_home", "call", "work", "errand", "big", "rest",   # calendar_service.ENERGY
                "home", "light", "normal", "heavy")
 PERSON_KEY = re.compile(r"^[a-z0-9._-]{1,40}$")
@@ -286,12 +286,12 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
         raise ValueError("That is not how an event repeats.")
     if not args.get("repeat"):
         args.pop("repeat", None)
-    # An alert (Mira, 2 Dec): minutes before the start, or "none" to take it off; the calendar service checks the range.
+    # An alert (2 Dec): minutes before the start, or "none" to take it off; the calendar service checks the range.
     if "occurrence" in args and not re.fullmatch(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?", args["occurrence"]):
         raise ValueError("That is not which one of a repeating event.")
     if "alert" in args and not re.fullmatch(r"none|\d{1,5}", args["alert"]):
         raise ValueError("An alert is how many minutes before.")
-    if "reminder" in args:                          # Mira, 2 Dec: a reminder, not an event (add only)
+    if "reminder" in args:                          # 2 Dec: a reminder, not an event (add only)
         if args["reminder"].lower() not in ("true", "false"):
             raise ValueError("A reminder is true or false.")
         if args["reminder"].lower() == "false":
@@ -313,7 +313,7 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     return args
 
 
-YEARLY_TOOLS = {"birthdays": "birthday", "anniversaries": "anniversary"}    # their own tools (F53; Greg, 30 Nov)
+YEARLY_TOOLS = {"birthdays": "birthday", "anniversaries": "anniversary"}    # their own tools (F53; 30 Nov)
 
 
 def birthday_call(action: str, args: Mapping[str, Any]) -> Optional[Tuple[str, Dict[str, str]]]:
@@ -342,7 +342,7 @@ def birthday_call(action: str, args: Mapping[str, Any]) -> Optional[Tuple[str, D
 def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mapping[str, Any], post=None,
                     username: str = "") -> Dict[str, Any]:
     """Do one change with the person's editor key (else their agent's): what the service answered, or
-    ``{"error", "message"}``. A change in Birthdays goes through the birthday tools (Béré, 30 Nov): the title is
+    ``{"error", "message"}``. A change in Birthdays goes through the birthday tools (30 Nov): the title is
     whose birthday it is, the start its date ('YYYY-MM-DD', or 'MM-DD' when the year is not known)."""
     from gateway import calendar_host
     host = calendar_host.CalendarHost(runtime)
@@ -360,7 +360,7 @@ def calendar_change(runtime: Any, agent: Optional[str], action: str, args: Mappi
         return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
 
 
-# ── Event types (Béré, 3 Dec): the calendars a person adds on the Calendar screen ──
+# ── Event types (3 Dec): the calendars a person adds on the Calendar screen ──
 # What she calls an event type is a further calendar of the person's own (calendar_host extras): a name, a colour
 # and the people of their household who have access (they see it and change its events). Only the person who made
 # it renames it, changes who has access, or deletes it; deleting first moves its events to another calendar or
@@ -513,7 +513,7 @@ ENERGY_MONTHS_MAX = 13
 def energy_months(runtime: Any, username: str, first: str, last: str, post=None) -> Dict[str, Any]:
     """The person's load for each month from ``first`` to ``last`` ("YYYY-MM", both included, at most 13), as
     ``{"by_month": {"YYYY-MM": <energy_month's answer>}}``: the Calendar keeps six months either side of the one
-    shown, so paging shows the load bars at once (Greg, 2 Dec). Off is off for every month, asked once."""
+    shown, so paging shows the load bars at once (2 Dec). Off is off for every month, asked once."""
     ok = r"\d{4}-(0[1-9]|1[0-2])"
     if not re.fullmatch(ok, first or "") or not re.fullmatch(ok, last or "") or last < first:
         return {"error": "bad_month"}
@@ -548,7 +548,7 @@ def energy_check_args(body: Mapping[str, Any]) -> Dict[str, Any]:
     return args
 
 
-# ── Lights (Greg, 22 Nov): Home's Lights widget, through the house service as the household agent ──
+# ── Lights (22 Nov): Home's Lights widget, through the house service as the household agent ──
 
 def house_agent(agents: Mapping[str, Mapping[str, Any]], username: str) -> Optional[str]:
     """The agent whose house access Home uses: a shared one (the household agent) first, else your own."""
@@ -575,7 +575,7 @@ def lights(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
         if r.get("kind") != "room":
             continue
         on, _, of = str(r.get("on") or "0 of 0").partition(" of ")
-        # How bright the room is: the average of its lit lights (Greg, 22 Nov: brightness from Home).
+        # How bright the room is: the average of its lit lights (22 Nov: brightness from Home).
         lit = [int(l["brightness"]) for l in r.get("lights") or [] if l.get("state") == "on" and l.get("brightness") is not None]
         room = {"room": r.get("room"), "on": int(on or 0), "of": int(of or 0),
                 "brightness": round(sum(lit) / len(lit)) if lit else None}
@@ -623,7 +623,7 @@ def set_lights(runtime: Any, agent: str, targets: List[str], on: bool, post=None
         return {"error": "house_unavailable", "message": str(e)[:200]}
 
 
-# ── The shared lists, live (Greg, 23 Nov): Home's Lists widget reads them from Home Assistant through the house service
+# ── The shared lists, live (23 Nov): Home's Lists widget reads them from Home Assistant through the house service
 # and can tick an item off (or put it back), instead of showing a copy refreshed every quarter of an hour.
 
 def _screen_token(host: Any, agent: str) -> str:
@@ -669,7 +669,7 @@ def tick_item(runtime: Any, agent: str, list_name: str, item: str, done: bool = 
     return {"ok": True}
 
 
-# ── The Lists screen (Greg, 28 Nov): your personal lists and the shared ones, through your own agent's place in the
+# ── The Lists screen (28 Nov): your personal lists and the shared ones, through your own agent's place in the
 # house service, so it decides whose lists they are exactly as it does for the agent (yours only; never the other
 # person's personal lists). With the agent's lists lowered in Settings › Permissions the screen keeps working: it is
 # you, not the agent (the dashboard's own token, _screen_token).
@@ -728,7 +728,7 @@ def list_args(action: str, body: Mapping[str, Any], personal: bool) -> Dict[str,
     item = text("item", 200)
     if not item:
         raise ValueError("Write the item.")
-    if action == "reorder":                # an item dragged to another place (Béré, 1 Dec)
+    if action == "reorder":                # an item dragged to another place (1 Dec)
         args["item"] = item
         where = [(k, text(k, 200)) for k in ("to", "after", "before") if text(k, 200)]
         if len(where) != 1:
@@ -786,7 +786,7 @@ def list_change(runtime: Any, agent: str, action: str, args: Mapping[str, Any], 
         return {"error": "house_unavailable", "message": "The lists could not be reached just now."}
 
 
-# ── Weather (Greg, 22 Nov): Open-Meteo, no key. Only a place's rounded coordinates (about 1 km) or the
+# ── Weather (22 Nov): Open-Meteo, no key. Only a place's rounded coordinates (about 1 km) or the
 # name typed to find it leave the machine: never who is asking.
 
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"

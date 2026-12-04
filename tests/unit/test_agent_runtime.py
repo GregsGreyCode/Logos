@@ -891,7 +891,7 @@ network_policies:
         (repo / "souls/_shared/house.md").write_text("## The lights\n")
         r = rt(repo)
         base = r.load("alpha")
-        # Only with house on: the household agent, or a person's agent (Greg and Béré, 19 Nov).
+        # Only with house on: the household agent, or a person's agent (Greg and 19 Nov).
         for agent in (base, {**base, "role": "household"}, {**base, "house": {"enabled": False}}):
             assert "LOGOS_HOUSE_TOKEN" not in r.env_file(agent, "logos-home-alpha")
             assert "house" not in (yaml.safe_load(r.config_text("alpha", agent, house_token="th")).get("mcp_servers") or {})
@@ -1050,7 +1050,7 @@ network_policies:
         assert "LOGOS_NOTICEBOARD_POLL_URL=http://172.17.0.1:8092" in r.env_file(agent, "logos-home-alpha")
 
     def test_plan_kinds_job_for_a_person_and_the_household_never_without_a_calendar(self, repo):
-        """Greg, 2 Dec: an event saved without what kind of plan gets one from its agent, quietly."""
+        """2 Dec: an event saved without what kind of plan gets one from its agent, quietly."""
         for agent, want in (({"calendar": {"enabled": True, "person": "sam"}}, True),
                             ({"role": "household", "calendar": {"enabled": True}}, True),
                             ({"calendar": {"enabled": False, "person": "sam"}}, False)):
@@ -1556,7 +1556,7 @@ def test_only_the_household_digest_speaks_of_the_household(tmp_path):
 
 
 def test_the_household_answers_its_own_peoples_questions_back_to_their_agent(tmp_path):
-    # Béré, 30 Nov: her question, sent through her agent, was answered in the group chat, and she was asked to
+    # 30 Nov: her question, sent through her agent, was answered in the group chat, and she was asked to
     # decide it. The household agent's check now answers a member's own agent's question on the noticeboard.
     from gateway.agent_runtime import noticeboard_check_prompt
     (tmp_path / "noticeboard_check.md").write_text((Path(__file__).resolve().parents[2] / "infra/agent-jobs/noticeboard_check.md").read_text())
@@ -1581,7 +1581,7 @@ def test_member_agents_are_those_of_one_household_person_alone(repo):
 
 
 def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
-    """Routines page (Greg, 22 Nov): a new briefing time removes and re-creates the routine jobs only;
+    """Routines page (22 Nov): a new briefing time removes and re-creates the routine jobs only;
     brain saving, the noticeboard and the jobs people asked for are left alone."""
     listing = ("Scheduled jobs:\n"
                "  aaaaaaaaaaaa [active]\n    Name:      morning-briefing\n"
@@ -1611,7 +1611,7 @@ def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
 
 
 class TestStopStart:
-    """F12 (Greg, 30 Nov): stop an agent without deleting it; it stays stopped until started."""
+    """F12 (30 Nov): stop an agent without deleting it; it stays stopped until started."""
 
     def test_stop_then_start_keeps_the_sandbox(self, repo, capsys):
         runner = FakeRunner(LISTING)

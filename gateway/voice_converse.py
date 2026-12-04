@@ -10,7 +10,7 @@ words here and speaks what comes back.
     {"text": "...", "language": "en", "device_id": "...", "conversation_id": "..."}
     -> {"speech": "...", "conversation_id": "...", "continue": true|false, "agent": "household"}
 
-- **The agent called answers (VW.1).** The one whose name woke the speaker ("Hey Finn"), noted
+- **The agent called answers (VW.1).** The one whose name woke the speaker ("Hey Juno"), noted
   by the wake word service (gateway/wake_host.py); a follow-up stays with it. Otherwise the
   Household agent, unless ``LOGOS_VOICE_AGENT`` names another.
 - **One conversation per speaker per day.** A follow-up ("and tomorrow?") keeps the context.
@@ -23,7 +23,7 @@ words here and speaks what comes back.
   listens again without the wake word.
 - **It never leaves the speaker waiting long.** After ``WAIT_S`` the person hears that the answer
   will be in the chat; the run carries on and its answer is kept in the agent's session.
-- **Quick commands (Greg, 1 Dec).** "Kitchen lights off" is done at once by Logos, without the agent
+- **Quick commands (1 Dec).** "Kitchen lights off" is done at once by Logos, without the agent
   (gateway/fast_home_api.py): "Done: kitchen lights off.", and the conversation closes. "Undo" or "no, the
   lounge" within two minutes puts it right. A lights command the agent answers never ends with an offer of
   more help; when its words could become a quick command it ends with "Want me to remember “…” for the
@@ -32,7 +32,7 @@ words here and speaks what comes back.
 - **One token for the speaker**, made on first start in ``~/.config/logos/voice-converse.token``
   (0600). Home Assistant holds a copy. Nothing else can use this path.
 - **The words are never logged**: only the agent, the device, how long it took and the outcome.
-- **How fast it answers is measured** (``/metrics``, Greg 27 Nov: to watch it improve with a better
+- **How fast it answers is measured** (``/metrics``, 27 Nov: to watch it improve with a better
   GPU). Every spoken turn goes into ``logos_voice_turn_seconds`` (agent, model, first turn of the day
   or a follow-up, outcome). A fixed check asks the same two questions every night at
   ``LOGOS_VOICE_PROBE_AT`` (default 04:30; ``off`` turns it off), one in a fresh conversation and one
@@ -210,7 +210,7 @@ async def check_claim(app: Any, session_id: str, text: str, who: Any, agent: str
 
 
 def without_wake(text: str, agent: str, definition: Mapping[str, Any]) -> str:
-    """The words without the name that woke the speaker ("Hey Finn, what's on?" -> "what's on?").
+    """The words without the name that woke the speaker ("Hey Juno, what's on?" -> "what's on?").
     Home Assistant keeps the audio from just before the wake word, so the name is often heard too."""
     try:
         phrases = sorted((p["phrase"] for p in wake_host.phrases_of(agent, definition or {})), key=len, reverse=True)
@@ -221,7 +221,7 @@ def without_wake(text: str, agent: str, definition: Mapping[str, Any]) -> str:
         cut = re.sub(rf"^\W*{words}\b[\s,.!?:;-]*", "", text, count=1, flags=re.I)
         if cut != text:
             return cut if cut.strip() else text
-    # The name misheard (Greg, 2 Dec: "turn on the kitchen" went to the model, which was off, and nothing happened):
+    # The name misheard (2 Dec: "turn on the kitchen" went to the model, which was off, and nothing happened):
     # speech-to-text writes the wake word as it hears it ("Hi Home", "Okay Home", "Hey Holm", "A home.", "Hey hum"),
     # and what is left in front stops a quick command being recognised. A greeting and a word that sounds like one of
     # the agent's names, at the very start, are taken off too.
@@ -279,7 +279,7 @@ def has_offer(said: str) -> bool:
 
 
 def drop_offers(said: str) -> str:
-    """Take a trailing "anything else?" off a spoken answer (Greg, 30 Nov: once is fine, again is
+    """Take a trailing "anything else?" off a spoken answer (30 Nov: once is fine, again is
     annoying, so the second offer in a conversation is dropped)."""
     out = str(said or "")
     for _ in range(2):
@@ -290,7 +290,7 @@ def drop_offers(said: str) -> str:
     return out or str(said or "")
 
 
-#: Told to go away: the mic is not opened again (Greg, 1 Dec: the TV kept a conversation going for ten minutes;
+#: Told to go away: the mic is not opened again (1 Dec: the TV kept a conversation going for ten minutes;
 #: "shut up", "I'm not talking to you" were each answered and the speaker went on listening).
 DISMISSALS = re.compile(r"\b(shut up|be quiet|keep quiet|quiet now|stop (talking|listening)|go away|leave (me|us) alone|"
                         r"(i'?m|we'?re|i am|we are|no ?one'?s|nobody'?s|no one is|nobody is) not? ?talking to you|"
@@ -307,12 +307,12 @@ _chains: dict = {}          # speaker -> (follow-ups in a row, when the last ans
 def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
     """Listen again only when the answer asks something back ("Which room?", the one offer of more help), unless
     they have just closed the conversation ("thanks", "that's all") or told it to go away, or it has already
-    listened again ``MAX_FOLLOWUPS`` times in a row without being called by name (Greg, 1 Dec: a TV show kept it
+    listened again ``MAX_FOLLOWUPS`` times in a row without being called by name (1 Dec: a TV show kept it
     talking). A correction ("no, Clacton") starts with the wake word. Silence ends it too."""
     heard = str(heard or "").strip()
     if CLOSINGS.match(heard) or DISMISSALS.search(heard):
         return False   # closed, or sent away: a goodbye that ends in a question must not open the mic again
-    # Only when the answer needs one (Greg, 1 Dec: "it should only reopen if the context requires it"): a question
+    # Only when the answer needs one (1 Dec: "it should only reopen if the context requires it"): a question
     # back ("Which room?"). A statement ends it; a correction starts with the wake word again.
     if not str(said or "").rstrip().rstrip('"\'”’)').endswith("?"):
         return False
@@ -426,7 +426,7 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
         return "failed", FAILED
 
 
-# ── thinking at the speaker (Greg, 3 Dec) ─────────────────────────────────────────────────────────────────────────
+# ── thinking at the speaker (3 Dec) ─────────────────────────────────────────────────────────────────────────
 # Since 27 Nov the model guard answers every speaker request without thinking (gateway/model_guard.py
 # quick_for_speaker). The agent's "Think before answering at the speaker" setting (``speaker_think`` in its
 # definition, Agents › Settings; per turn, no restart) chooses: "asked" (the default: no thinking unless the person
@@ -452,7 +452,7 @@ def thinks(definition: Mapping[str, Any], text: str) -> bool:
     return think_mode(definition) == THINK_ALWAYS or bool(ASKS_TO_THINK.search(str(text or "")))
 
 
-# ── speaking sooner (Greg, 3 Dec) ───────────────────────────────────────────────────────────────────────────────
+# ── speaking sooner (3 Dec) ───────────────────────────────────────────────────────────────────────────────
 # Home Assistant's conversation agent answers once per turn, and an announcement (assist_satellite.announce) cancels
 # the pipeline that is running (Home Assistant 2026.2, assist_satellite/entity.py async_internal_announce:
 # ``await self._cancel_running_pipeline()``), so a filler sent that way would cut the real answer. Instead the
@@ -617,7 +617,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             task.cancel()          # not the run itself: it finishes in the agent and its answer stays in the session
 
 
-# ── a turn the agent could not take (Greg, 3 Dec) ─────────────────────────────────────────────
+# ── a turn the agent could not take (3 Dec) ─────────────────────────────────────────────
 # Normally the agent posts each exchange at the speaker in its chat itself (infra/agent-plugins/logos-speaker-chat).
 # When the AI computer is off or the agent cannot be reached it never gets the words, so nothing was posted and the
 # request was lost. Now the turn is handed to the agent's logos-fast-home plugin, as a quick command's exchange is,
@@ -628,7 +628,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
 # When the plugin is not asking just now (the agent is down), the turn is held (FastHome.queue_post(hold=True): up to
 # a day, 20 per agent, kept over a restart of Logos) and posted when it asks again, saying when it was heard
 # ("At 14:02. Not done: …"). Logos never sends it itself: it holds no keys for the room, so it could only send it
-# unencrypted (Greg, 3 Dec: "hold the speaker posts encrypted"). The words are never logged.
+# unencrypted (3 Dec: "hold the speaker posts encrypted"). The words are never logged.
 NOT_DONE = {"off": "Not done: the AI computer is off.", "down": "Not done: {name} could not be reached."}
 
 
@@ -741,7 +741,7 @@ async def handle_converse(request: "Any") -> "Any":
     # Follow-ups in a row on this speaker without its wake word: a fresh one starts over. Where the speaker wakes
     # to the agents' names, a turn without one is answered only as the follow-up the last answer asked for: soon
     # after it, and not past MAX_FOLLOWUPS. Anything else is speech the mic caught while Home Assistant kept
-    # listening (Greg, 1 Dec: after an empty hearing it listens again, and seven minutes on it heard the TV): no
+    # listening (1 Dec: after an empty hearing it listens again, and seven minutes on it heard the TV): no
     # answer, the mic closed, nothing posted.
     chains = _chains
     count, answered = chains.get(device, (0, -1e9))
@@ -773,7 +773,7 @@ async def handle_converse(request: "Any") -> "Any":
     heard = speech_lang.detect(text)           # V3.4: Home Assistant's "language" is the pipeline's
     lang = speaker_voice.answer_language(agent, heard)       # a language switched off: the agent's main one
 
-    # End-to-end timing (Greg, 3 Dec; gateway/voice_timing.py): numbers only, one record per turn.
+    # End-to-end timing (3 Dec; gateway/voice_timing.py): numbers only, one record per turn.
     timing: dict = {"heard": None, "thinking": False, "stream": False, "filler": False, "first_at": None}
 
     def record(path: str, outcome: str) -> None:
@@ -848,7 +848,7 @@ async def handle_converse(request: "Any") -> "Any":
         return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply) if got.reply else "",
                                   "conversation_id": session_id, "agent": agent, "continue": got.ask})
 
-    # A timer ringing: "stop", "OK", "thanks" stop it at once, before anything else (Greg, 2 Dec). Woken by the stop
+    # A timer ringing: "stop", "OK", "thanks" stop it at once, before anything else (2 Dec). Woken by the stop
     # word itself (a wake word only while one rings): that stopped it already, whatever was said after (3 Dec).
     timers_svc = request.app.get("timers")
     det = wake_host.last_detection(asked_at) if fresh else None
@@ -879,14 +879,14 @@ async def handle_converse(request: "Any") -> "Any":
     # VO.2: who is speaking, from their voice (gateway/voice_id.py). A personal agent answers only its people.
     who = await voice_id.identify(request.app, text)
     timing["heard"] = getattr(who, "heard", None) if who is not None else None    # Logos's speech to text: its times
-    # Timers (Greg, 2 Dec; gateway/timers_api.py): "set a pasta timer for 8 minutes", "how long left?", "cancel the
+    # Timers (2 Dec; gateway/timers_api.py): "set a pasta timer for 8 minutes", "how long left?", "cancel the
     # timer" are done at once, without the agent, for anyone at the speaker (a guest cooking too). Before the voice
     # checks: a timer is nobody's private business. "The pasta one or the eggs one?" listens for the answer.
     timed = await timers_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition), device,
                                         who.username if who is not None and who.known else "", lang)
     if timed.handled:
         return timer_answer(timed)
-    # The time, the date, the speaker's volume, and "stop"/"never mind" with nothing to stop (Greg, 3 Dec;
+    # The time, the date, the speaker's volume, and "stop"/"never mind" with nothing to stop (3 Dec;
     # gateway/speaker_basics.py): what Home Assistant's local intents answered at once, answered here, for anyone.
     basic = await _basics(request.app, agent, definition, text, device, lang, session_id)
     if basic is not None:
@@ -902,7 +902,7 @@ async def handle_converse(request: "Any") -> "Any":
     if permission_table.speaker_off(os.environ, agent, "answers"):
         logger.info("voice: %s via %s: turned off at the speaker in Permissions, not answered", agent, device[:12])
         return answer("refused", TURNED_OFF.get(lang, TURNED_OFF["en"]), "refused")
-    # Words that claim to be someone whose voice this clearly is not (gateway/impostor.py, Greg 27 Nov).
+    # Words that claim to be someone whose voice this clearly is not (gateway/impostor.py, 27 Nov).
     suspect, extra = await check_claim(request.app, session_id, text, who, agent, definition)
     # VO.3: learn from it afterwards (labelled when its person's agent's name woke the speaker). Never waited for.
     if who is not None and who.heard:
@@ -920,7 +920,7 @@ async def handle_converse(request: "Any") -> "Any":
     if refused:
         return answer("refused", refused, "refused")
 
-    # Quick commands (Greg, 1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
+    # Quick commands (1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
     # agent (which need not even be running), answered in a few words, and the conversation closes: a one-time
     # command. "Undo" / "no, the lounge" within two minutes puts it back. A yes or no to "Want me to remember …?"
     # (asked at the end of the agent's last answer in this session) is answered here too. Anything else goes on.
@@ -939,7 +939,7 @@ async def handle_converse(request: "Any") -> "Any":
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": quick.ask})
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
-    # Counted too (/metrics), to see which kinds are worth adding as quick commands (Greg, 3 Dec).
+    # Counted too (/metrics), to see which kinds are worth adding as quick commands (3 Dec).
     if fast_home.homeish(text):
         stats.missed[agent] = stats.missed.get(agent, 0) + 1
         # "timer words": it also mentioned a timer or an alarm and the timers did not take it either (3 Dec: one such
@@ -948,7 +948,7 @@ async def handle_converse(request: "Any") -> "Any":
                     "%d since start)", agent, len(text.split()),
                     "taken off" if without_wake(text, agent, definition) != text else "not found",
                     "yes" if timers_api.tm.timerish(text) else "no", stats.missed[agent])
-        # Settings › Quick commands › Heard but not understood (Greg, 3 Dec): the words, kept in the household's own
+        # Settings › Quick commands › Heard but not understood (3 Dec): the words, kept in the household's own
         # library file only, to be made a phrase of a command in one tap. Never waited for.
         fast = request.app.get("fast_home")
         if fast is not None:
@@ -956,7 +956,7 @@ async def handle_converse(request: "Any") -> "Any":
                                                     definition))
 
     def not_done(why: str) -> "web.Response":
-        # The agent never got the words: Logos puts them in its chat, so the request is not lost (Greg, 3 Dec).
+        # The agent never got the words: Logos puts them in its chat, so the request is not lost (3 Dec).
         asyncio.ensure_future(post_not_done(request.app, links.runtime, agent, definition,
                                             without_wake(text, agent, definition), why,
                                             who.username if who is not None and who.known else ""))

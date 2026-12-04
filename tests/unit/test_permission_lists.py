@@ -342,7 +342,7 @@ def test_quick_commands_off_leaves_the_list_commands_working(env, tmp_path):
     out = f.attempt("household", "we're out of milk", "speaker:pe1")
     assert out.handled and out.intent == "list_add" and ha.items() == ["Peas", "Eggs", "Milk"]   # the remembered one
     assert f.attempt("household", "undo", "speaker:pe1").handled and ha.items() == ["Peas", "Eggs"]
-    # Learning is split by what the words are about (Greg, 4 Dec): with quick commands off a list's wording is still
+    # Learning is split by what the words are about (4 Dec): with quick commands off a list's wording is still
     # learnt (it follows the Lists cells), a light's is not.
     assert f.offer("household", "we need bread", {"tool": "add_items", "list": "shopping", "items": ["Bread"]}, "session:s2")
     assert f.offer("household", "make it cosy", {"tool": "set_lights", "lights": ["harbour"], "state": "on"}, "session:s3") == ""

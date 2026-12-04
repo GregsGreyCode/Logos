@@ -437,7 +437,7 @@ def test_outlook_reads_cc_and_sending_headers_and_carries_on_without_headers():
 
 
 def test_only_mail_after_switching_on_is_given_for_the_calendar(svc):
-    # C6 (issue #93, Greg 19 Nov: no looking back): the first call switches it on and gives nothing from before.
+    # C6 (issue #93, 19 Nov: no looking back): the first call switches it on and gives nothing from before.
     assert svc.mail_for_calendar("greg", peek=True) == {"waiting": 0, "newest": ""}
     assert svc.mail_for_calendar("greg")["emails"] == []
     svc.store.put([{**row("o:20", thread="dentist", frm="Info@Dentist.example", subject="Your check-up",

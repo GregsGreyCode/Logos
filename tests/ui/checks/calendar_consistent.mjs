@@ -1,4 +1,4 @@
-// One Calendar at every width (Greg, 3 Dec: "Calendar is inconsistent looking on fold and mobile"): from a 412 px phone
+// One Calendar at every width (3 Dec: "Calendar is inconsistent looking on fold and mobile"): from a 412 px phone
 // through a Fold's inner screen (920) to 1920, Month and List have the same parts in the same order, only scaled:
 // the header row (‹ month ›, Month · List, "+ Add"; on a phone ‹ month › is in the top bar), the calendars as one row
 // that scrolls sideways, what is said and the drafts, then the month or the list. On a phone Add is the round button

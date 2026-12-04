@@ -1,4 +1,4 @@
-// The phone chat's row (Greg, 29 Nov: "the topics to the right of New cross into the Chats button"): + New, then the
+// The phone chat's row (29 Nov: "the topics to the right of New cross into the Chats button"): + New, then the
 // conversations in a strip of their own that scrolls sideways, then Chats; nothing runs under Chats, and the one you are in
 // is scrolled into view.
 import { createRequire } from 'module';

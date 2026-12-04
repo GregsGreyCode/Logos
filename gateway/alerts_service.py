@@ -1,6 +1,6 @@
 """The Logos homelab alerts service: what the household agent knows about the homelab's alerts.
 
-The homelab's alerts (Mimir's Alertmanager) and the weekly patcher's notices went only to Greg's
+The homelab's alerts (Mimir's Alertmanager) and the weekly patcher's notices went only to the admin's
 phone (Pushover). This service keeps a copy, so the household agent can answer "is anything wrong
 with the homelab?" or "did the patching go through?". Pushover is unchanged.
 

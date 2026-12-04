@@ -1,7 +1,7 @@
-// How fast the Calendar answers (Greg, 28 Nov: "still takes a long time to open from day to month"), with the stand-in
+// How fast the Calendar answers (28 Nov: "still takes a long time to open from day to month"), with the stand-in
 // calendar as slow as the real one was that day (1.6 s a range: a file named slow-calendar). Each step is timed from the
 // click to the new view drawn with its events (no placeholder, and the events of the range asked for, not the last one's): opening it from Home, Month → List → Month,
-// Earlier and Later in Month, a day's card opened, and its next day (also across a month's end: Greg, 2 Dec). Every view switch and step is drawn
+// Earlier and Later in Month, a day's card opened, and its next day (also across a month's end: 2 Dec). Every view switch and step is drawn
 // from what is on hand, so each must be under 400 ms; opening it from Home too, once Home has been up a moment.
 //   The timings are printed (TIME lines) and kept in $OUT/calendar-speed.json.
 import { createRequire } from 'module';

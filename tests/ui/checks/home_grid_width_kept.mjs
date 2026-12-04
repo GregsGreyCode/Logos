@@ -1,4 +1,4 @@
-// Greg, 2 Dec: "on desktop I don't think my home ever stays the same... I definitely did not put the widgets like this".
+// 2 Dec: "on desktop I don't think my home ever stays the same... I definitely did not put the widgets like this".
 // A Home arranged on one desktop width is shown as arranged on another (the 12 columns stretch with the board): it is
 // re-tidied only when a widget would be squeezed under its minimum there. Nothing is saved just by looking.
 import { createRequire } from 'module';

@@ -1,4 +1,4 @@
-// What's new (Greg, 1 Dec: "every new version push should bring up an update pop-up when a user accesses Logos for
+// What's new (1 Dec: "every new version push should bring up an update pop-up when a user accesses Logos for
 // the first time that morning"). The server (gateway/whats_new.py) knows, per person, the version they were last
 // shown and whether today's look already happened; this page asks it on opening, on coming back to the screen and
 // now and then while open (a deploy overnight, the app left open), and shows the sheet when it says so: in plain
@@ -178,7 +178,7 @@ export function start() {
   setInterval(() => check(true), CHECK_EVERY);
 }
 
-// Settings › What's new: the last 30 days, the same words, for everyone. One line at the top (Greg, 3 Dec); the days'
+// Settings › What's new: the last 30 days, the same words, for everyone. One line at the top (3 Dec); the days'
 // changes are content (.st-content), not settings; the switch is a row at the foot, as on every Settings page.
 // After an update (#/settings/whatsnew?since=<the version before>): "New since your last update" first, highlighted,
 // with "Small fixes and improvements" when nothing there is worth a line, and Done back to where the person was.

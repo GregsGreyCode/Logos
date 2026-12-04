@@ -1,4 +1,4 @@
-// Chat and Chats are one button (Greg, 30 Nov): in an agent's chat, Chat in the view pill shows or hides the Chats list
+// Chat and Chats are one button (30 Nov): in an agent's chat, Chat in the view pill shows or hides the Chats list
 // (desktop: the side panel; phone: the panel from the bottom); no ≡ or "☰ Chats" of its own. From another view Chat opens the chat.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

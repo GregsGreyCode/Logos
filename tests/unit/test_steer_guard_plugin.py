@@ -1,4 +1,4 @@
-"""logos-steer-guard: in steer mode, a reply to a different message waits its turn (Greg, 2 Dec)."""
+"""logos-steer-guard: in steer mode, a reply to a different message waits its turn (2 Dec)."""
 import asyncio
 import importlib.util
 from pathlib import Path

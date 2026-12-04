@@ -81,7 +81,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn small-btn' }, 'Create'),
       h('button', { type: 'button', class: 'btn quiet small-btn', onclick: () => { form.hidden = true; opener.hidden = false; } }, 'Cancel')),
     note);
-    // One "New page" button, like the chat's "New conversation" (Greg, 24 Nov: the Brain should look like the rest); the form
+    // One "New page" button, like the chat's "New conversation" (24 Nov: the Brain should look like the rest); the form
     // opens with the section of the page you are on chosen.
     const opener = h('button', { type: 'button', class: 'btn mx-new brain-new wide-only', onclick: () => form.openFor(sectionOfCurrent()) }, icon(ICONS.plus), ' New page');
     form.openFor = (f) => { folder.value = f; form.hidden = false; opener.hidden = true; focusIfKeyboard(title); };   // a phone keeps its keyboard down
@@ -187,7 +187,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
         h('a', { class: 'icon-btn phone-only obsidian-link', href: obsidian(d.path), 'aria-label': 'Open in Obsidian', title: 'Open in Obsidian' }, icon(ICONS.external))),
       ask || askBox(page),
       h('div', { class: 'doc-body' }, ...(body.trim() ? markdown(body) : [h('p', { class: 'when' }, 'This page is empty.')])),
-      // (No "Changed ." when the page has no date, Greg 23 Nov.)
+      // (No "Changed ." when the page has no date, 23 Nov.)
       h('div', { class: 'doc-foot when' }, d.modified ? `Changed ${when(d.modified)}. ` : '', h('span', { class: 'wide-only' }, `Your edits win: ${agent.display_name} keeps what you write.`)));
     showTree();
   }
@@ -199,7 +199,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     const preview = h('div', { class: 'preview', 'aria-label': 'Preview' });
     const note = h('div', { class: 'result when' });
     // Save greyed until the text changed, Cancel asks before changes are lost, the bar with both stays in view on a
-    // phone (Greg, 3 Dec: "users need to be able to see that there is a save button").
+    // phone (3 Dec: "users need to be able to see that there is a save button").
     let saveBtn = null;
     const changed = () => area.value !== d.text;
     const paint = () => {
@@ -302,7 +302,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   function endSearch() {
     changes.hidden = false; results.hidden = true; side.classList.remove('searching'); search.closest('.brain')?.classList.remove('is-searching');
   }
-  // An ✕ at the right of the search box (Greg, 30 Nov) clears the words and the results together.
+  // An ✕ at the right of the search box (30 Nov) clears the words and the results together.
   function searchBox(input) {
     const clear = h('button', { type: 'button', class: 'search-clear', 'aria-label': 'Clear the search', title: 'Clear', hidden: true,
       onclick: () => { clearTimeout(timer); search.value = ''; phoneSearch.value = ''; endSearch(); syncClears(); input.focus(); } }, '✕');
@@ -330,7 +330,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
 
   // On a desktop this column shows only while searching; on a phone it carries "Changed this week".
   const side = h('aside', { class: 'side brain-side', 'aria-label': 'Recent changes and search' }, changes, results);
-  // Whose brain: a dropdown (Greg, 21 Nov), the phone's own picker on a phone.
+  // Whose brain: a dropdown (21 Nov), the phone's own picker on a phone.
   const tabs = agents.length > 1 ? h('label', { class: 'brain-pick' },
     h('span', { class: 'sr' }, 'Whose brain'),
     h('span', { class: `dot ${agent.name}`, 'aria-hidden': 'true' }),
@@ -348,7 +348,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   try {
     await refresh();
     if (!alive) return () => {};
-    // P5 (Greg, 21 Nov): with no page asked for, open the one that changed most recently.
+    // P5 (21 Nov): with no page asked for, open the one that changed most recently.
     const newest = recent.length ? pages.find((p) => p.path === recent[0].path) : null;
     const page = pages.find((p) => p.path === current) || newest
       || pages.find((p) => p.folder === 'projects') || pages.find((p) => p.path === 'README.md') || pages[0];

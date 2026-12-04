@@ -1,14 +1,14 @@
-"""logos-job-limits: Logos's own scheduled jobs never send messages (Greg, 22 Nov).
+"""logos-job-limits: Logos's own scheduled jobs never send messages (22 Nov).
 
-On 22 Nov Béré's agent, writing her weekly digest, sent it to the household agent as an FYI:
+On 22 Nov a person's agent, writing their weekly digest, sent it to the household agent as an FYI:
 her own notes (a childhood memory, wanting to relearn knitting) reached the shared agent, and so
-Greg's Notifications. The rules already say an agent sends only when its person asks, and a job
+another person's Notifications. The rules already say an agent sends only when its person asks, and a job
 is not its person asking; a line in the digest's instructions was read the wrong way. Words can be
 misread again, so this is enforced here: during one of Logos's own jobs (the digest, the briefings,
 the brain tidy-up, the noticeboard check, the daily changes: their prompts carry LOGOS_JOB_MARK) a
 call to ``send_message`` is refused, and the model is told why. None of them needs to send.
 
-A job a person set up in chat ("every Friday remind Béré's agent the bins go out") has no mark and
+A job a person set up in chat ("every Friday remind Sam's agent the bins go out") has no mark and
 may send: the person asked for it, ahead of time. The noticeboard's own rules still apply to it.
 
 One exception (30 Nov): the household agent's noticeboard check answers its own people's questions back to their
@@ -130,7 +130,7 @@ def blocked(tool_name: str) -> bool:
     return _named(tool_name, BLOCKED_TOOLS)
 
 
-# ── the same call again and again (Greg, 28 Nov) ─────────────────────────────────────────────
+# ── the same call again and again (28 Nov) ─────────────────────────────────────────────
 # A noticeboard check read the same empty note 150 times in 13 minutes (each time the whole
 # conversation went back to the model), holding up a question at the house speaker. Any session:
 # a call repeated with the very same arguments more than REPEAT_LIMIT times within one task (a gap

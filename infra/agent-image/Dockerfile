@@ -21,7 +21,7 @@ RUN install -d -o hermes -g hermes -m 0750 /sandbox /opt/data
 
 # hermes plugins Logos relies on, pinned by commit. A sandbox cannot reach GitHub, so they are
 # fetched at build time; the start command copies them into the agent's home.
-#   hermes-session-reset-policy 0.3.0 (hermes curated catalog, approved by Greg 2026-11-16):
+#   hermes-session-reset-policy 0.3.0 (hermes curated catalog, approved 2026-11-16):
 #   starts a fresh conversation on the first message after a daily boundary.
 RUN git clone -q https://github.com/fastfinge/hermes-session-reset-policy.git \
         /opt/logos/plugins/hermes-session-reset-policy \

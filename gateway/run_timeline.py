@@ -4,7 +4,7 @@ A run is one piece of work: a chat reply, a scheduled job, a noticeboard check, 
 For each one the timeline shows when it started, how long it took, what kind of run it was, how it ended (done,
 failed, queued until the AI computer is back, stopped, missed, still working) and how many tools it used.
 
-Greg, 30 Nov: times, kind and outcome only. No message, no prompt, no tool arguments: the household admin sees
+30 Nov: times, kind and outcome only. No message, no prompt, no tool arguments: the household admin sees
 every agent's timeline, and must not read anyone's conversations through it. Then (30 Nov, "both"): the count in the
 row, and which tools in plain words ("calendar, mail, web search") when you open one of your own runs. So the reader
 below never lets a word of a message out of the agent's volume:
@@ -341,7 +341,7 @@ def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str
     - The household admin sees every run of every agent, still only times, kinds and outcomes; a routine someone
       asked their agent for is not named to them unless the agent is theirs too (its name may say what it is for).
     - ``open``: where the run can be opened (its chat), only for a conversation the person may read.
-    - ``used``: the tools in words, in order of first use (Greg, 30 Nov), only on the person's own runs: every run of
+    - ``used``: the tools in words, in order of first use (30 Nov), only on the person's own runs: every run of
       an agent that is theirs alone (``own_agent``); on a shared agent, only their own conversations. Otherwise None,
       the admin's view of someone else's agent included: they see the count alone.
     """

@@ -1,4 +1,4 @@
-// The Lists screen's layout on a desktop, and whole lists moved (Greg, 2 Dec). At 1440 wide: a card's title keeps one
+// The Lists screen's layout on a desktop, and whole lists moved (2 Dec). At 1440 wide: a card's title keeps one
 // line (Share and Delete go under it when they do not fit beside it), every row's box starts at the same place in its card
 // with a grip or without (alone on its list, ticked), New list sits just after the Yours heading, on its row, and the
 // cards fill the width, three or more to a row. Whole lists are moved by their handle ("lists can't be re-ordered, they

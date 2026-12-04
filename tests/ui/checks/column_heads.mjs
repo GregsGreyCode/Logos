@@ -1,4 +1,4 @@
-// Column heads (Greg, 28 Nov: "the alignment sucks"): on a desktop the chats list's head is on the same row as the
+// Column heads (28 Nov: "the alignment sucks"): on a desktop the chats list's head is on the same row as the
 // chat's head (and the Agents page's), one line under both, with "Chats" and "+ New" in it.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

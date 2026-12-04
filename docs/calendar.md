@@ -54,7 +54,7 @@ and on the Calendar screen (30 Nov) choosing Birthdays in Add asks whose birthda
 year of birth is known, then uses the same tools; a birthday there has Change and Remove birthday.
 Its details show the date of birth in full and the age that day when the year is known.
 
-**Anniversaries** (Greg, 30 Nov) is a fourth shared calendar, violet, at `/household/anniversaries/`,
+**Anniversaries** (30 Nov) is a fourth shared calendar, violet, at `/household/anniversaries/`,
 kept exactly like Birthdays: linked into the household members' accounts as `anniversaries`, changed
 only with `add_anniversary`, `change_anniversary` and `remove_anniversary` (marker `X-LOGOS-ANNIVERSARY`,
 the year it began in `X-LOGOS-SINCE`), titled by its name as given. Its details say "Since <date>"
@@ -264,7 +264,7 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 - **Whose it is** is said the same way everywhere (a day's card, the list, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them (30 Nov). The key keeps the plain names.
 - **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
 - **Adding, changing, cancelling:** these use your own editor key (30 Nov): your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
-  - a repeating event as a whole series (Mira, 2 Dec), and a birthday or anniversary through their own tools
+  - a repeating event as a whole series (2 Dec), and a birthday or anniversary through their own tools
   - "All day" can be ticked or unticked when changing an event; a timed event may end on a later day ("Ends on")
   - The calendar service checks all of this. Changes show in Radicale's history as the service's.
   - Without an editor key yet, changes go through your own agent (yours alone, with `calendar: {person: <you>}`), with its rights.
@@ -280,11 +280,11 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 
 ## Energy budget (F52)
 
-"A calendar that protects your energy" (Greg, 29 Nov): there is space in the calendar, so people get added, but the
+"A calendar that protects your energy" (29 Nov): there is space in the calendar, so people get added, but the
 energy is not there. Each person may set their own limits; the calendar and the agents then say when a plan goes over
 them. **Nothing is ever refused**: a change is saved and the warning said; the person decides.
 
-- **What counts** (Greg, 2 Dec: social energy). Each event says what kind of plan it is, in the event itself
+- **What counts** (2 Dec: social energy). Each event says what kind of plan it is, in the event itself
   (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `date` (the couple on their
   own: a dinner, an exhibition; light by default), `call` (a planned call),
   `work`, `errand` (an errand or appointment), `big` (a trip, a wedding, a weekend away), or `rest` (a day kept free).
@@ -294,14 +294,14 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   `normal` (1) and `heavy` are still read as the weight itself. An event added on a phone with no tag counts as a
   normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in `list_events`); all-day, free,
   yearly, birthday and anniversary entries without a tag count for nothing.
-- **Filled in for you** (Greg, 2 Dec). An event saved without a kind (in the form, or on a phone) gets one from its
+- **Filled in for you** (2 Dec). An event saved without a kind (in the form, or on a phone) gets one from its
   agent, from the title and location: the `plan-kinds` job looks every quarter of an hour (`plan_kinds_state.py`
   asks `untagged_events` with `peek`; the model runs only when a new one appears) and calls `set_kind`. A person's
   agent fills in their own calendar, the household agent Household; Other is left alone. `set_kind` writes only
   `X-LOGOS-ENERGY`, on a repeating event too, and never over a kind already there. An event it cannot tell stays a
   guess.
 - **Whose budget.** An event in someone's own calendar counts for them; a Household event for everyone in that
-  household; an Other event for no one (Greg, 2 Dec: no "who goes"; `X-LOGOS-ENERGY-WHO` on older events is ignored).
+  household; an Other event for no one (2 Dec: no "who goes"; `X-LOGOS-ENERGY-WHO` on older events is ignored).
   An event over several days is a day out each day but one outing (its weight once a week it touches).
 - **The rules**, each the person's own, each can be switched off (defaults in brackets): at most n outings a week,
   Monday to Sunday (3); at most n days out in a row (2); at least n weekday evenings free, from 17:00 (2); at least n
@@ -311,7 +311,7 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
 - **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
   right, what is needed after a big day). The rules then show with a switch and − / + each, a weekly check-in switch
   (off), and an agent's suggestion to accept or not. Days are kept free from the Calendar's + (a third kind,
-  "Keep free", beside Event and Reminder, while the budget is on; Mira, 2 Dec). *Open question for Greg: off by default was
+  "Keep free", beside Event and Reminder, while the budget is on; 2 Dec). *Open question for the Household Admin: off by default was
   chosen; on with defaults for everyone is one line in `energy_defaults`.*
 - **Where they are kept.** In the calendar service's own state (`logos-calendar-drafts` volume, table `energy`), one
   row per person, next to the drafts: the service is what checks them, for every agent, and no sandbox can reach it.

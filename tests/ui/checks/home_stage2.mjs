@@ -1,4 +1,4 @@
-// Home's widgets, stage 2 (F49, Greg 24 Nov), on a phone and a desktop: (1) every widget Compact or Full, kept per person;
+// Home's widgets, stage 2 (F49, 24 Nov), on a phone and a desktop: (1) every widget Compact or Full, kept per person;
 // (2) each widget's own minimum size on the desktop grid; (3) Weather in more than one place, in an order you keep;
 // (4) a ghost outline and snap guides while dragging, and Tidy up. And (27 Nov) each agent in Agents today opens its chat.
 import { createRequire } from 'module';
@@ -34,10 +34,10 @@ const clear = (rs) => { const v = Object.values(rs); return v.every((a, i) => v.
 // Where to press for a drag, scrolled into the window first: on a runner whose fonts make the widgets taller, Network's
 // corner was below the window and the drag started on nothing (flaky in CI: "minimum in columns", "Compact Network may
 // be narrower").
-// Where a size is kept: on a phone, in its own list (its own layout by default since 2 Dec; Mira, 1 Dec: a phone's change
+// Where a size is kept: on a phone, in its own list (its own layout by default since 2 Dec; 1 Dec: a phone's change
 // never moves the desktop), on a desktop in widget_sizes.
 const sizeKept = (st, n, id) => (n === 'phone' ? (st.prefs.widget_phone || []).find((i) => i.id === id)?.size : (st.prefs.widget_sizes || {})[id]);
-// On a phone a widget's controls show once it is picked (Greg, 2 Dec: Edit is a true preview): the focus on its tag, as a tap
+// On a phone a widget's controls show once it is picked (2 Dec: Edit is a true preview): the focus on its tag, as a tap
 const show = async (page, id) => { const t = page.locator(`.home-widgets > [data-widget="${id}"] > .widget-tag`); if (await t.count()) { await t.focus(); await page.waitForTimeout(80); } };
 const inView = async (loc) => { await loc.scrollIntoViewIfNeeded(); return loc.boundingBox(); };
 const edit = async (page) => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').evaluate((b) => b.click()); await page.waitForTimeout(500); };
@@ -76,7 +76,7 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const bars = await page.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => [e.dataset.widget, !!e.querySelector(':scope > .widget-bar .widget-size')]));
   // Ask (2 Dec) comes in one size only: no switch
   ok(bars.length >= 7 && bars.every(([id, has]) => has === (id !== 'ask')), `${n}: every widget has Compact / Full in Edit, Ask (one size) none (${bars.filter(([id, x]) => x !== (id !== 'ask')).map(([id]) => id).join(', ') || 'all'})`);
-  // Set up… on every widget that has something to set up, in the grid as well as across the top (Greg, 2 Dec: "some
+  // Set up… on every widget that has something to set up, in the grid as well as across the top (2 Dec: "some
   // widgets you can set up in the edit some you can't")
   const kinds = await page.evaluate(async () => (await (await fetch('/api/v2/widgets')).json()).widgets || []);
   const settable = new Set(kinds.filter((k) => k.can_set_up).map((k) => k.id).concat('weather'));

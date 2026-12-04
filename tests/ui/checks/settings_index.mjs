@@ -1,4 +1,4 @@
-// The Settings search's index (gateway/ui/settings-index.js) has every row of every Settings page (Greg, 3 Dec: the
+// The Settings search's index (gateway/ui/settings-index.js) has every row of every Settings page (3 Dec: the
 // search went one level deep, "That's not right"). The pages are found from the Settings list itself (each agent's own
 // page too), drawn at a desktop and a phone with made-up answers, and every row read off them: its title, short line,
 // kept lines, ⓘ explanation, section heading, and the row it is under. The check fails when a page has a row the index

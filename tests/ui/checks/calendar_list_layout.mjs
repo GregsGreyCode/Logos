@@ -1,4 +1,4 @@
-// The Calendar's List (Greg, 2 Dec): on a wide screen the days in rows, read left to right then down (two to a row at
+// The Calendar's List (2 Dec): on a wide screen the days in rows, read left to right then down (two to a row at
 // 1920, three at 2560, one column at 1440 and on a phone), the days in a row the same width and top; a span beside the
 // range (2 weeks · 4 weeks · 3 months, four weeks unless chosen) that sets the range, its title and what ‹ › step by,
 // kept with your login (it survives a reload); on a phone it fits. Honours $PORT.
@@ -66,7 +66,7 @@ for (const [w, hgt, per] of [[1920, 1080, 2], [2560, 1440, 3], [1440, 900, 1], [
     await page.goto(`${BASE}/#/calendar/list/${today}`); await drawn(page, true);
     const span = page.locator('.cal-span');
     ok(await span.isVisible() && (await span.locator('[aria-checked="true"]').innerText()).trim() === '4 weeks', `${w}: the span is there, 4 weeks unless chosen`);
-    // (Greg, 3 Dec: one design at every width) first over the days, under the calendars, at their left edge
+    // (3 Dec: one design at every width) first over the days, under the calendars, at their left edge
     const kb = await page.locator('.cal-keyrow').boundingBox(), sb = await span.boundingBox(), ab = await page.locator('.cal-agenda').boundingBox();
     ok(sb.y >= kb.y + kb.height - 1 && sb.y + sb.height <= ab.y + 1 && Math.abs(sb.x - ab.x) < 2, `${w}: first over the days, under the calendars`);
     const t4 = await page.locator('.cal-title').textContent(), n4 = await page.locator('.cal-agenda > .cal-col').last().getAttribute('data-day');

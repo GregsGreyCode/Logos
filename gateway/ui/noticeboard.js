@@ -17,7 +17,7 @@ export function outcome(m) {
 
 export function setBadge(n) {
   // What waits on you plus your agents' messages you have not read (notify.js countNew): the number alone, in the side menu
-  // as in the tab bar (Greg, 23 Nov: "1 new" wrapped into a lump on the desktop). New updates (brain changes and the like)
+  // as in the tab bar (23 Nov: "1 new" wrapped into a lump on the desktop). New updates (brain changes and the like)
   // are not counted, so the badge says in its tooltip and label what it counts (UI review, 28 Nov: it read as "unread").
   const c = typeof n === 'number' ? { total: n } : (n || { total: 0 });
   const total = c.total ?? ((c.needs || 0) + (c.messages || 0));
@@ -61,9 +61,9 @@ async function decide(m, decision, text, card, doing, reload, sent = null) {
 }
 
 // One request waiting on the person, with its answer buttons. Shared by Noticeboard and Home.
-// On Home it starts folded to one line (Greg, 30 Nov: a long request "looks really weird on the dashboard"): who, when
+// On Home it starts folded to one line (30 Nov: a long request "looks really weird on the dashboard"): who, when
 // and the start of the text; a click opens it to the whole text and the answers. `open` starts it unfolded.
-// A reminder or a shared change can also be answered in your own words (Greg, 30 Nov: an agent asked for a reminder where a
+// A reminder or a shared change can also be answered in your own words (30 Nov: an agent asked for a reminder where a
 // feature request was wanted): Reply closes it and the asking agent is told to ask that way next time.
 export function requestCard(m, doing, reload, { open = true, onToggle = null } = {}) {
   const result = h('div', { class: 'result when', role: 'status' });
@@ -134,7 +134,7 @@ export function requestCard(m, doing, reload, { open = true, onToggle = null } =
 
 // A site an agent's sandbox refused (story E6): Allow once (an hour), Always allow, or Deny (asked again
 // in a week at the soonest). Only the agent's own people get the question; the server checks that too.
-// Greg, 28 Nov ("I can't gauge if it's safe"): the card says what the site is, who is really asking
+// 28 Nov ("I can't gauge if it's safe"): the card says what the site is, who is really asking
 // (a chat, a job, or the agent software in the background), whether it is needed, and offers to ask the
 // agent why. One site asked by several agents at once is one card; it decides all of yours in it.
 const DECIDED = { once: 'Allowed for an hour.', always: 'Always allowed.', deny: 'Denied. It will not ask again for a week.' };
@@ -196,7 +196,7 @@ export function networkCard(i, reload) {
   return el;
 }
 
-// An agent that asked to be called something else (Greg, 28 Nov): nothing changes until one of its
+// An agent that asked to be called something else (28 Nov): nothing changes until one of its
 // people taps Confirm here (gateway/agent_rename.py); the server checks the name again and that it is theirs.
 export function renameCard(i, reload) {
   const result = h('div', { class: 'result when', role: 'status' });
@@ -227,7 +227,7 @@ export function renameCard(i, reload) {
   return el;
 }
 
-// A timer or alarm ringing now (Greg, 2 Dec; gateway/timers_api.py): Stop here stops it on the speaker too, or one more
+// A timer or alarm ringing now (2 Dec; gateway/timers_api.py): Stop here stops it on the speaker too, or one more
 // minute. It leaves Notifications once stopped (or when it rings out after five minutes).
 export function timerCard(i, reload) {
   const result = h('div', { class: 'result when', role: 'status' });
@@ -289,7 +289,7 @@ export function homelabCard(i, reload) {
   return el;
 }
 
-// The Notifications tab (Greg, 21 Nov; tidied 22 Nov): what needs you first, then one feed by day
+// The Notifications tab (21 Nov; tidied 22 Nov): what needs you first, then one feed by day
 // (Today, Yesterday, then weekdays), two lines a row. New since you last looked keeps its dot. Opening
 // it marks everything seen.
 const dayWord = (ts) => {
@@ -311,7 +311,7 @@ function feedRow(i, TYPES, onOpen, opens = null) {
   const detail = i.kind === 'sync' ? `Last synced ${i.last_seen ? when(i.last_seen).toLowerCase() : 'never'} · `
     + `${i.missing} change${i.missing === 1 ? '' : 's'} waiting. ${i.text}` : (i.text || '');
   const second = [i.outcome, source && source !== i.title ? source : '', detail].filter(Boolean).join(' · ');
-  // A tap opens it in place (the whole text, and a way to go to it) and marks it read (Greg, 22 Nov).
+  // A tap opens it in place (the whole text, and a way to go to it) and marks it read (22 Nov).
   const go = i.link ? h('a', { href: i.link, class: 'btn small feed-go' }, i.kind === 'chat' ? 'Open the chat' : i.kind === 'brain' ? 'Open the page'
     : i.kind === 'agents' ? 'Open the log' : i.kind === 'logos-update' ? 'Update' : 'Open') : null;
   const row = h('div', { class: `feed-item type-${type} kind-${i.kind}${i.fresh ? ' fresh' : ''}${i.kind === 'ai' ? (i.up ? ' up' : ' down') : ''}`,
@@ -335,7 +335,7 @@ function feedRow(i, TYPES, onOpen, opens = null) {
   return row;
 }
 
-// Agent conversations (Greg, 30 Nov; first called "Between the agents"): everything your agents sent or received (/api/v2/noticeboard "log", answers
+// Agent conversations (30 Nov; first called "Between the agents"): everything your agents sent or received (/api/v2/noticeboard "log", answers
 // folded into the requests they answer), newest first, by day. Each row: who to whom, what kind, how it ended and the
 // answer; a long text is one line until clicked, as a request on Home. Chips show one agent's messages only.
 const dayLabel = (ts) => {
@@ -372,7 +372,7 @@ function logRow(m, opens = null) {
   return el;
 }
 
-// Live feeds (Greg, 30 Nov): Notifications and Agent conversations refresh on their own, every 10 s while the page is
+// Live feeds (30 Nov): Notifications and Agent conversations refresh on their own, every 10 s while the page is
 // seen (paused while the tab is hidden, at once when it is back, and when a push arrives); what arrived since the last
 // look fades in, only that, and rows stay open or folded as they were. Nothing moves with reduced motion.
 const LIVE_MS = 10000;
@@ -398,13 +398,13 @@ function live(load) {
   return () => { stop(); document.removeEventListener('visibilitychange', onVis); if (sw) sw.removeEventListener('message', onPush); };
 }
 // An answer being typed is not wiped by a refresh: that one waits for the next.
-// (Greg, 1 Dec: also with the cursor in it before the first letter, and words left in a box without the cursor.)
+// (1 Dec: also with the cursor in it before the first letter, and words left in a box without the cursor.)
 export const typing = (box) => { const a = document.activeElement;
   return (!!a && box.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName))
     || [...box.querySelectorAll('textarea, input[type="text"]')].some((el) => el.value.trim()); };
 
-// The log's chips and days, shared by its own page and the column beside Notifications on a desktop (Greg, 30 Nov).
-// In pages (Greg, 30 Nov): the newest 50, and the next 50 when you scroll near the end (`scroller`: the column, or the
+// The log's chips and days, shared by its own page and the column beside Notifications on a desktop (30 Nov).
+// In pages (30 Nov): the newest 50, and the next 50 when you scroll near the end (`scroller`: the column, or the
 // page itself on the log's own page); "Loading…" meanwhile, "That's everything" at the end. A refresh only adds what is
 // new at the top and updates what changed; the pages already loaded and where you are stay put.
 const LOG_PAGE = 50, NEAR_END = 300;
@@ -519,18 +519,18 @@ async function logView(root, state) {
   return () => { stop(); log.drop(); };
 }
 
-// A desktop: the whole log in a column right of the notifications, scrolling on its own (Greg, 30 Nov). A phone keeps the link.
+// A desktop: the whole log in a column right of the notifications, scrolling on its own (30 Nov). A phone keeps the link.
 const LOG_BESIDE = '(min-width: 1100px)';
 function logColumn() {
   const el = h('aside', { class: 'nb-log nb-log-col', 'aria-label': 'Agent conversations' });
   const log = logList(el);
-  // Headed as the list's own sections are (Greg, 30 Nov: "Today" and "Agent conversations" alike).
+  // Headed as the list's own sections are (30 Nov: "Today" and "Agent conversations" alike).
   el.append(h('h2', { class: 'label nb-col-title' }, 'Agent conversations'), h('p', { class: 'when' }, LOG_INTRO), ...log.nodes);
   return { el, load: log.load, drop: log.drop };
 }
 
-// Notifications' "⋯" (Greg, 30 Nov): Mark all read and Notification settings in a small menu, at the right end of the
-// first day's heading row on a desktop (Greg, 2 Dec: left of it, it pushed "Today" off the list's left edge) and at the
+// Notifications' "⋯" (30 Nov): Mark all read and Notification settings in a small menu, at the right end of the
+// first day's heading row on a desktop (2 Dec: left of it, it pushed "Today" off the list's left edge) and at the
 // right of the top bar on a phone (as the Calendar puts its month there).
 function moreMenu(items) {
   const btn = h('button', { type: 'button', class: 'nb-more-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
@@ -575,7 +575,7 @@ export async function noticeboardView(root, rest, state) {
   const error = h('div', { class: 'notice', hidden: true });
   const card = (m) => { const el = requestCard(m, doing, () => load()); if (isNew(`w${m.id}`)) el.classList.add('fade-up', 'nb-arrived'); return el; };
 
-  // The last list seen is drawn at once, then the fresh one (Greg, 23 Nov); live after that (LIVE_MS).
+  // The last list seen is drawn at once, then the fresh one (23 Nov); live after that (LIVE_MS).
   async function load() {
     try {
       const f = await feed();
@@ -594,7 +594,7 @@ export async function noticeboardView(root, rest, state) {
 
   function draw({ items: raw, waiting }) {
     {
-      // New stays new until you tap it, or Mark all read (Greg, 22 Nov: opening the tab no longer clears all).
+      // New stays new until you tap it, or Mark all read (22 Nov: opening the tab no longer clears all).
       const items = raw.map((i) => (opened.has(i.id) ? { ...i, fresh: false } : i));
       error.hidden = true;
       for (const id of Object.keys(doing)) if (!waiting.some((w) => String(w.id) === id)) delete doing[id];
@@ -625,14 +625,14 @@ export async function noticeboardView(root, rest, state) {
   }
 
   const page = h('div', { class: 'page notifications' },
-    // A title like every screen's on a desktop (Greg, 23 Nov); the phone's top bar names it.
+    // A title like every screen's on a desktop (23 Nov); the phone's top bar names it.
     h('header', { class: 'page-band' }, h('h1', {}, 'Notifications')),
-    // Agent conversations: their own page on a phone (the link), a column on the right on a desktop (Greg, 30 Nov).
+    // Agent conversations: their own page on a phone (the link), a column on the right on a desktop (30 Nov).
     h('div', { class: 'nb-main' }, error, h('div', { class: 'feed-head' }, caught,
       h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Agent conversations ›')), waitSec, days));
   root.replaceChildren(page);
   // ⋯: at the right of the top bar on a phone; on a wider screen at the right end of the first day's heading row ("Today"),
-  // put back there each time the list is drawn (Greg, 30 Nov: not at the end of the title band, where the column covered
+  // put back there each time the list is drawn (30 Nov: not at the end of the title band, where the column covered
   // its menu; 2 Dec: not before "Today" either, so every heading starts on the list's one left edge).
   const phone = matchMedia('(max-width: 599px)');
   const placeMore = (closing = true) => {
@@ -659,7 +659,7 @@ export async function noticeboardView(root, rest, state) {
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();
   const stop = live(() => { load(); if (col) col.load(); });
-  // Looking at Notifications takes away the phone notifications that lead here (Greg, 1 Dec), now and on coming back.
+  // Looking at Notifications takes away the phone notifications that lead here (1 Dec), now and on coming back.
   const clearPhone = () => { if (document.visibilityState === 'visible') import('./push.js').then((p) => p.clearLinked('#/noticeboard')).catch(() => {}); };
   clearPhone();
   document.addEventListener('visibilitychange', clearPhone);

@@ -244,7 +244,7 @@ were heard. A household word itself is never "heard as" another ("Sam" cannot be
 
 ## The house speaker (Home Assistant Voice PE)
 
-Say an agent's name to the Voice PE ("Hey Finn", "Hey Home") and that agent answers out loud
+Say an agent's name to the Voice PE ("Hey Juno", "Hey Home") and that agent answers out loud
 (below: wake words). Home Assistant turns the speech into words (its Whisper add-on, or Logos's own
 speech to text, which also tells who is speaking: below) and hands them to the `logos` conversation
 agent, a small Home Assistant integration kept in the private repo `logos-voice-pe`. It posts them to
@@ -446,7 +446,7 @@ the chat.
 ### Each agent in its own voice
 
 Home Assistant's Piper add-on has one voice per pipeline, but more than one agent will answer
-through the same speaker (Finn and Robin's agent, once the wake word picks the agent). So Logos
+through the same speaker (Juno and Robin's agent, once the wake word picks the agent). So Logos
 reads the answers out itself: a second small service, `logos-tts`, runs Piper with twelve English
 and four French voices and offers them to Home Assistant as a **Wyoming** text-to-speech service.
 
@@ -463,8 +463,8 @@ speaker <- Home Assistant <- logos-tts (Wyoming, Piper) <- "say these words"
   the mark off before Piper reads the words, so nothing changes in what is heard.
 - **Why a mark: Home Assistant's phrase cache.** Home Assistant keeps the audio of every phrase it
   had spoken, under a key made from the exact words (SHA-1 of the text, with the language, the
-  pipeline's voice and the engine). Before the mark, once Home had said "Done.", Finn's "Done." came
-  back from that cache in Home's voice. With the mark, Finn's "Done." and Home's "Done." are two
+  pipeline's voice and the engine). Before the mark, once Home had said "Done.", Juno's "Done." came
+  back from that cache in Home's voice. With the mark, Juno's "Done." and Home's "Done." are two
   different texts to Home Assistant, so two cache entries, each in its own voice. The mark names the
   voice, not the agent, so choosing another voice in Settings also gives new entries. Checked in Home
   Assistant 2026.11's own code: the answer goes unchanged from the conversation agent to the cache key
@@ -494,7 +494,7 @@ speaker <- Home Assistant <- logos-tts (Wyoming, Piper) <- "say these words"
   most two are kept loaded, about 300 MB together. A short answer takes under half a second.
 - **Measured 27 Nov** against the built container, over Wyoming as Home Assistant asks: "Done."
   marked with Home's voice gave the very same audio as "Done." unmarked (Piper was handed the same
-  5 characters); marked with Finn's voice it came in Alan's; each French voice answered its own mark.
+  5 characters); marked with Juno's voice it came in Alan's; each French voice answered its own mark.
 
 #### Turning it on
 
@@ -531,7 +531,7 @@ answer, e.g. `en_GB-northern_english_male-medium for household: 42 characters in
 
 Logos learns to tell who is speaking at the speaker from their voice. Once it is sure (VO.3, below),
 Home answers for that person ("what's on today?" is their day, "add milk" is from them), and a
-personal agent (Alex's Finn, later Robin's) answers only its own person and politely says no to anyone
+personal agent (Alex's Juno, later Robin's) answers only its own person and politely says no to anyone
 else. Until then it is **learning**: nothing is enforced.
 
 ```
@@ -565,7 +565,7 @@ speaker -> Home Assistant -> logos-stt (Wyoming): the words, and an embedding of
 - **A personal agent**, once its person's print is ACTIVE, answers only when they were recognised.
   The agent is not run otherwise, and what it says depends on why:
 
-  | heard | Finn says |
+  | heard | Juno says |
   | --- | --- |
   | someone else of the house, recognised | "Sorry Robin, I only answer Alex. Home can help you." |
   | a voice that is not anyone's | "Sorry, I only answer Alex. Home can help you." |
@@ -592,7 +592,7 @@ recognising whose voice it is until the agent is sure, with enough recordings, t
   person whose print is learning is not checked against it (no alarm, `gateway/impostor.py`), and the
   claim unlocks nothing private.
 - **Collecting, labelled by the agent's name.** A command the speaker was woken for by a personal
-  agent's name ("Hey Finn" → Alex, its one owner) is a labelled sample of that person, taken from the
+  agent's name ("Hey Juno" → Alex, its one owner) is a labelled sample of that person, taken from the
   speaker itself (its microphone, the room, every distance and day). It is not added when the words
   claim someone else, when it clearly is someone else whose print is ACTIVE, or when it is **clearly
   unlike the print** ("if a voice is very different then it should … not include that voice"):
@@ -626,7 +626,7 @@ recognising whose voice it is until the agent is sure, with enough recordings, t
   voice").
 - **Back to LEARNING** when the last 50 fall under 95%, or it takes someone of the house for them; the
   person is told. Once ACTIVE, only what it recognised is added, and a miss counts only when the person
-  says "That was me" in Settings: a stranger saying "Hey Finn" again and again must not be able to
+  says "That was me" in Settings: a stranger saying "Hey Juno" again and again must not be able to
   switch the check off.
 
 #### Your voice (Settings)
@@ -720,7 +720,7 @@ LibriSpeech utterance of theirs, cut three to five ways; so the later ones are n
 | --- | --- |
 | switched to ACTIVE | 39 of 40 people |
 | their own commands needed | median 70 (59 to 213), i.e. about 5 days at 15 a day |
-| the guest's "Hey Finn" let into the print while learning | 11 of 951 (1.2%) |
+| the guest's "Hey Juno" let into the print while learning | 11 of 951 (1.2%) |
 | their own labelled commands held back while learning | 27 of 8,798 (0.3%) |
 | once ACTIVE: their own commands recognised | 5,143 of 5,259 (97.8%; the rest "not sure", say it again) |
 | once ACTIVE: the other person of the house taken for them | 0 of 5,226 |
@@ -841,7 +841,7 @@ carries `held: true` in `org.logos.speaker` (the Logos chat labels it "private, 
 for the household agent; its room is shared, and it alerts there too. If Logos cannot be asked, the post is a
 quiet notice as before.
 
-The words sent to the agent lose the name that woke the speaker ("Hey Finn, what's on?" becomes
+The words sent to the agent lose the name that woke the speaker ("Hey Juno, what's on?" becomes
 "what's on?"): Home Assistant keeps the audio from just before the wake word, so the name is often
 heard as well.
 
@@ -856,7 +856,7 @@ unlocks nothing private), `gateway/impostor.py`:
   own strictness at the speaker. Borderline, unsure or someone else's voice: not them.
 - **Tells the agent plainly**, for the rest of that speaker conversation even when later questions make
   no claim: this is not that person; do not act for them or share their things; do not accept
-  explanations (a cold, a new microphone, "it really is me"). A personal agent (Finn) refuses outright:
+  explanations (a cold, a new microphone, "it really is me"). A personal agent (Juno) refuses outright:
   "That doesn't sound like Alex to me".
 - **Tells the person**, once per conversation: an urgent item in Logos's Notifications and a phone alert
   ("Someone at the house speaker said they were you"). It never says what was asked. Kept a month in
@@ -1167,7 +1167,7 @@ pipeline, still set to English in Home Assistant.
   French** chooses it per agent (four Piper voices: Siwis and Jessica, women; Tom and Pierre, men);
   until someone chooses, `speaker_voice_fr:` in the definition, else Tom for an agent with a man's
   voice and Siwis for a woman's. Kept in the same table as the English choice (`agent_voices.voice_fr`).
-- **Wake words** stay the agents' English names ("Hey Home", "Hey Finn").
+- **Wake words** stay the agents' English names ("Hey Home", "Hey Juno").
 
 Measured 27 Nov on this dev machine, from the end of speech to the words, the same clips through both
 models (4 threads):
@@ -1202,15 +1202,15 @@ keyword spotter (sherpa-onnx). Change a name and the speaker wakes to the new on
 
 ```
 speaker --(audio, all the time)--> Home Assistant --(Wyoming)--> logos-wake
-                                                                     | heard "Hey Finn": alex
+                                                                     | heard "Hey Juno": alex
                                                                      v  (heard.json)
-speaker -> Home Assistant (Whisper) -> /api/v2/voice/converse -> Finn
+speaker -> Home Assistant (Whisper) -> /api/v2/voice/converse -> Juno
 ```
 
 - **The names** come from the agents' definitions:
 
   ```yaml
-  speaker_name: Finn                    # agents/alex.yaml: "Hey Finn" and "Finn"
+  speaker_name: Juno                    # agents/alex.yaml: "Hey Juno" and "Juno"
   speaker_name: Home                    # agents/household.yaml
   speaker_wake: [Hey Home]              # optional: exactly these phrases ({Hey Home: 0.1} sets a threshold)
   ```
@@ -1226,13 +1226,13 @@ speaker -> Home Assistant (Whisper) -> /api/v2/voice/converse -> Finn
   `voice/converse` takes the agent heard in the last 30 seconds, once; a follow-up in the same
   Home Assistant conversation stays with it; otherwise Home (or `LOGOS_VOICE_AGENT`). Wyoming does
   not say which speaker streamed the audio, so with two speakers spoken to within seconds of each
-  other the second could get the first one's agent. Finn answering only Alex is the voice-print
+  other the second could get the first one's agent. Juno answering only Alex is the voice-print
   work (VO.2), not this.
 - **In Home Assistant** each name is its own wake word, plus "Any agent's name" (`logos_any`):
   choose that one in the pipeline and every name wakes it.
 - **Nothing is kept.** The audio goes through the model and is dropped. The log line has the
   phrase, the agent, the threshold and how far into the stream, e.g.
-  `heard 'Hey Finn' -> alex (threshold 0.1) at 7.31 s into the stream`. Never sound or words.
+  `heard 'Hey Juno' -> alex (threshold 0.1) at 7.31 s into the stream`. Never sound or words.
 - **What it can do:** say that it heard a name. Like `logos-tts` it is on the LAN without a login,
   so anyone there can stream audio to it; it can reach nothing. Read-only container, no
   capabilities, no DNS, one core and 512 MB at most. It runs as the Logos user (not 10000) so it

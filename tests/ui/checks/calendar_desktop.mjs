@@ -1,8 +1,8 @@
-// The Calendar on a desktop (Greg, 28 Nov: "on desktop the placement of everything isn't very good"), at 1280×800,
+// The Calendar on a desktop (28 Nov: "on desktop the placement of everything isn't very good"), at 1280×800,
 // 1440×900 and 1920×1080. The bar is one row: ‹ period › as the heading (one line; it opens the date picker), Today
-// once you have stepped away, the views and Add on the right; the calendars on the row under it (Greg, 3 Dec: the same
+// once you have stepped away, the views and Add on the right; the calendars on the row under it (3 Dec: the same
 // at every width, calendar_consistent). Month: the grid fills the screen's height (six weeks in view)
-// and its width (Greg, 2 Dec: a day opens in a card over it). List: the words in a readable column, the month to
+// and its width (2 Dec: a day opens in a card over it). List: the words in a readable column, the month to
 // jump about in beside them with the key under it. Nothing scrolls sideways.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -42,7 +42,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
     ok(nav.p === `Previous ${unit}` && nav.n === `Next ${unit}` && nav.pt === nav.p, `${w} ${v}: the arrows say "${nav.p}" / "${nav.n}"`);
     ok(nav.around, `${w} ${v}: the arrows sit either side of the period`);
     ok(nav.todayApart && nav.disabled, `${w} ${v}: Today is its own button, hidden while today is shown`);
-    // The calendars at the top (Béré, 1 Dec), on the row under the title band at every width (Greg, 3 Dec), above the
+    // The calendars at the top (1 Dec), on the row under the title band at every width (3 Dec), above the
     // calendar; the side bar names the screen, so "Calendar" is there for a screen reader only.
     const top = await page.evaluate(() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -83,7 +83,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await page.locator('.cal-aside .cal-mini-day:not(.other)').first().click(); await page.waitForTimeout(600);
   ok(/#\/calendar\/list\/\d{4}-\d\d-01$/.test(await page.evaluate(() => location.hash)) && await page.locator('.cal-agenda').isVisible(), `${w}: a day in the month beside the list goes to it`);
 
-  // Month: a click on a day opens it in a card beside it, over the month, which stays (Greg, 2 Dec); Escape closes it,
+  // Month: a click on a day opens it in a card beside it, over the month, which stays (2 Dec); Escape closes it,
   // the focus back on the day; its "+" adds an event on it; an event in it opens the event.
   await page.goto(`${BASE}#/calendar/month/${today}`); await page.waitForTimeout(1000);
   const target = await page.$$eval('.cal-month .cal-day:not(.other)', (els, t) => els.map((e) => e.dataset.day).find((d) => d !== t), today);
@@ -141,7 +141,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await page.close();
 }
 
-// A 320 px phone: "‹ period ›" in the top bar where "Calendar" was (Greg, 29 Nov), between the logo and the bell, on one
+// A 320 px phone: "‹ period ›" in the top bar where "Calendar" was (29 Nov), between the logo and the bell, on one
 // line; the views first on the page under it, Today hidden while today is shown; Add round over the bottom right corner
 // (an agent's request, 4 Dec), clear of the tab bar; nothing sideways.
 {

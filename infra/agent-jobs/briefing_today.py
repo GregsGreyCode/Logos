@@ -63,7 +63,7 @@ def hidden():
 
 def birthdays(evs, off, field="birthday"):
     """Whose birthday it is, from the birthday tools' marked events, leaving out calendars switched off. With
-    field="anniversary", which anniversaries (Greg, 30 Nov: their own calendar)."""
+    field="anniversary", which anniversaries (30 Nov: their own calendar)."""
     return [" ".join(str(ev[field]).split())[:80] for ev in evs or []
             if ev.get(field) and ev.get("calendar") not in off]
 

@@ -475,7 +475,7 @@ def wake_phrases(runtime: Any, now: Optional[float] = None) -> List[dict]:
 
 
 def wake_said(text: str, phrases: List[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
-    """The wake phrase the words begin with ("Hey Finn, what's on?"), longest first; None."""
+    """The wake phrase the words begin with ("Hey Juno, what's on?"), longest first; None."""
     from gateway import wake
     words = wake.spell(text).split()
     for p in sorted(phrases, key=lambda p: -len(wake.spell(p["phrase"]).split())):

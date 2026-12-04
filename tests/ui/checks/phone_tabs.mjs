@@ -1,4 +1,4 @@
-// The phone tab bar (Greg, 27 Nov): Calendar is a tab. Since 29 Nov the bar is icons only (Home, Agents,
+// The phone tab bar (27 Nov): Calendar is a tab. Since 29 Nov the bar is icons only (Home, Agents,
 // Calendar, Lists, then your initial; Notifications moved to the bell, top right), so the tabs are read by
 // their accessible names. Nothing spills at 320 px; the tab lights up on the Calendar (and the account
 // initial does not); the bar keeps the home-indicator gap.

@@ -89,7 +89,7 @@ const client = {
     (window.__mx.events ||= []).push([type, content]); emit('Room.timeline', ev, r); return { event_id: ev.id }; },
   redactEvent: async (roomId, id) => { (window.__mx.redacted ||= []).push(id); return {}; },
 };
-// The sync, as the library runs it, with mx.js's real watchdog on it (kick, restart, pushed; Greg, 1 Dec). It says
+// The sync, as the library runs it, with mx.js's real watchdog on it (kick, restart, pushed; 1 Dec). It says
 // SYNCING every 10 s while well. window.__mx.stall('soft'): the poll hangs until the library is asked to retry (a kick);
 // stall('dead'): the loop itself is stuck until a fresh one is started (a restart). Meanwhile window.__mx.serverSend()
 // keeps a message on the "server"; it reaches the chat once the sync works again.

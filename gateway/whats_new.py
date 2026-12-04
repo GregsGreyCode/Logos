@@ -1,4 +1,4 @@
-"""What's new (Greg, 1 Dec): after an update, each person hears what changed from Logos itself, not only from
+"""What's new (1 Dec): after an update, each person hears what changed from Logos itself, not only from
 the household agent's daily post.
 
 On a person's first visit of the day (their morning: ``morning_time``, or ``morning_time_weekend`` on Saturday

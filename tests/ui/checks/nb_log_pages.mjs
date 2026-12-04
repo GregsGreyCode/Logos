@@ -1,4 +1,4 @@
-// Agent conversations in pages (Greg, 30 Nov): the newest 50, the next 50 when you scroll near the end ("Loading…", then
+// Agent conversations in pages (30 Nov): the newest 50, the next 50 when you scroll near the end ("Loading…", then
 // "That's everything"); on a desktop the column scrolls on its own, on a phone the log's page. A refresh adds what is new
 // at the top without losing the pages loaded or where you are. "Today" and the column's heading look alike.
 import { createRequire } from 'module';

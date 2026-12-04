@@ -1,4 +1,4 @@
-"""Monitor script for filling in what kind of plan (Greg, 2 Dec): prints a fingerprint of the coming events that
+"""Monitor script for filling in what kind of plan (2 Dec): prints a fingerprint of the coming events that
 say nothing about it. Unchanged output means no model call, so the model runs only when a new one appears (an
 event left alone because it could not be told stays as it is, and does not run the model again). Standard library
 only."""

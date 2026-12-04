@@ -1,4 +1,4 @@
-// The phone laid out like a photo-sharing app (Greg, 29 Nov): the tab bar is icons only (Home, Agents,
+// The phone laid out like a photo-sharing app (29 Nov): the tab bar is icons only (Home, Agents,
 // Calendar, Lists), each with its name for screen readers and as a tooltip, comfortable to tap; the one
 // you are on is accented and filled in. Your initial is the last tab, a small round avatar at the bottom
 // right, and opens the account panel. Notifications are a bell at the top right of the top bar, with its

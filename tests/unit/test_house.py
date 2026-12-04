@@ -619,7 +619,7 @@ def test_change_item_renames_and_sets_details():
 
 
 def test_move_item_puts_an_item_elsewhere_in_a_shared_list():
-    # Béré, 1 Dec: "drag or otherwise change the order of items in any list". Home Assistant moves items on its
+    # 1 Dec: "drag or otherwise change the order of items in any list". Home Assistant moves items on its
     # websocket only (todo/item/move: the uid, and the uid it goes after, or none for the top).
     svc, fake = lists_service({"todo.shopping_list": ("Shopping list", [
         {"summary": "Peas", "status": "needs_action"}, {"summary": "Lemons", "status": "completed"},

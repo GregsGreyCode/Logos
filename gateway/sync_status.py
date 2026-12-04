@@ -1,4 +1,4 @@
-"""Which phones have fallen behind on their brains (Greg, 21 Nov).
+"""Which phones have fallen behind on their brains (21 Nov).
 
 Each brain is a Syncthing folder (``brain-<agent>``, scripts/logos-sync) shared with its people's phones.
 Android likes to put the Syncthing app to sleep, and then the phone's Obsidian quietly shows an old

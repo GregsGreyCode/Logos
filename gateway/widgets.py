@@ -122,7 +122,7 @@ async def fetch_services(conf: Mapping[str, Any], session: aiohttp.ClientSession
     for s, res in zip(services, results):
         if res["up"]:
             since.pop(s["url"], None)
-            # The time shown is the average over the last half hour (Greg, 30 Nov), so one slow answer
+            # The time shown is the average over the last half hour (30 Nov), so one slow answer
             # neither flags a service nor reshuffles a list sorted by speed; the latest is kept too.
             kept = [t for t in times.get(s["url"], []) if now - t[0] <= AVG_WINDOW_S] + [(now, res["ms"])]
             times[s["url"]] = kept[-AVG_MAX_SAMPLES:]
@@ -553,7 +553,7 @@ async def _logos_itself(conf, session, memo):               # never called: agen
 
 
 # ── the Las Vegas sign: scrolling text across the top of Home (wide screens) ─────────────────
-# Your own lines of text, and the items of RSS or Atom feeds (Greg, 23 Nov: stock prices or crypto values as the first
+# Your own lines of text, and the items of RSS or Atom feeds (23 Nov: stock prices or crypto values as the first
 # use of a custom widget). Each feed item's title scrolls past: "BTC $64,210 (+1.2%)". Fetched here, never in a browser.
 
 FEED_MAX_BYTES = 1_000_000
@@ -703,7 +703,7 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
     ], fetch_downloads, about="The download queue from Sonarr and Radarr, and what is coming this week. A stalled one needs you."),
     Kind("agents", "Agents today", "home", 60, [], _logos_itself, extra={"per_user": True},
          about="What each of your agents did today: messages sent and when the last one went."),
-    # Greg, 2 Dec: the household's timers (gateway/timers_api.py), counting down in the browser; set at the speaker,
+    # 2 Dec: the household's timers (gateway/timers_api.py), counting down in the browser; set at the speaker,
     # in a chat or here. Logos's own, so nothing to set up, and for every household (per_user: no add-on needed).
     Kind("timers", "Timers", "home", 15, [], _logos_itself, extra={"per_user": True},
          about="Your household's timers and alarms: how long each has left, pause, +1 min, cancel and Stop, and "

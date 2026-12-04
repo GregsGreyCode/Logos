@@ -1,4 +1,4 @@
-// A change to what your agent may do, made by whoever manages Logos (Greg, 4 Dec: "It should say something about
+// A change to what your agent may do, made by whoever manages Logos (4 Dec: "It should say something about
 // permissions"): one notification for the save, in the Notifications screen, with what changed and a way to the
 // Permissions page at that cell; and its kind in Settings › Notifications, Alert or Quiet, never Off. Phone and desktop.
 import { createRequire } from 'module';

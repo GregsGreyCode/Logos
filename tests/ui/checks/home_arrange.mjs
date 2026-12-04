@@ -43,7 +43,7 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
   await page.mouse.up(); await page.waitForTimeout(300);
   ok((await order())[0] === 'lights', `${label}: Lights dragged to the top (${(await order()).join(',')})`);
   ok(label === 'phone'
-    ? puts.some((p) => p.includes('"widget_phone":[{"id":"lights"'))   // Mira, 1 Dec; its own by default since 2 Dec
+    ? puts.some((p) => p.includes('"widget_phone":[{"id":"lights"'))   // 1 Dec; its own by default since 2 Dec
       && !puts.some((p) => p.includes('"widgets":'))
     : puts.some((p) => p.includes('"widgets":["lights"')),
     `${label}: new order saved${label === 'phone' ? ' as the phone\'s own, the desktop\'s left alone' : ''}`);
@@ -53,7 +53,7 @@ for (const [label, vp, mobile] of [['phone', { width: 412, height: 915 }, true],
   ok(!(await order()).includes('coming') && await page.locator('.home-add', { hasText: 'Coming up' }).count() === 1, `${label}: ✕ takes it off, Add offers it`);
   await page.locator('.home-add', { hasText: 'Coming up' }).click(); await page.waitForTimeout(400);
   ok((await order()).at(-1) === 'coming', `${label}: Add puts it back at the end`);
-  // Done: at the top, in the title band (Greg, 2 Dec: no bottom Done any more)
+  // Done: at the top, in the title band (2 Dec: no bottom Done any more)
   await page.locator('.home-edit-link:visible').click();
   await page.waitForTimeout(200);
   ok(await page.locator('.home-widgets.editing').count() === 0 && await page.locator('.widget-bar').count() === 0, `${label}: Done leaves Edit`);

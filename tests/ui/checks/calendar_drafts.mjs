@@ -42,7 +42,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok((await box.locator('[data-draft="d2"]').innerText()).includes('Household'), `${n}: and which calendar`);
   const [b1, bx] = [await d1.locator('button', { hasText: 'Add' }).boundingBox(), await box.boundingBox()];
   ok(b1 && bx && b1.x + b1.width <= bx.x + bx.width + 1, `${n}: its buttons fit the screen`);
-  // Greg, 1 Dec: on a phone the card stood ~400 px tall, its lines spread apart (.card is a column, so the text's
+  // 1 Dec: on a phone the card stood ~400 px tall, its lines spread apart (.card is a column, so the text's
   // 16rem basis became its height). The lines sit together and the card is no taller than its content needs.
   const geo = await d1.evaluate((el) => {
     const r = el.getBoundingClientRect(), what = el.querySelector('.cal-draft-what');
@@ -62,13 +62,13 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   page.on('request', (q) => { if (/\/api\/v2\/notifications(\?|$)/.test(q.url())) counted++; });
   await box.locator('[data-draft="d2"] button', { hasText: 'Discard' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1).join() === 'd2,discard', `${n}: Discard throws it away`);
-  ok(counted > 0, `${n}: and the bell's number is counted again at once (Greg, 2 Dec), not on the next minute`);
+  ok(counted > 0, `${n}: and the bell's number is counted again at once (2 Dec), not on the next minute`);
 
   await box.locator('summary', { hasText: 'Added on their own' }).click();
   await box.locator('button', { hasText: 'Undo' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await page.locator('.cal-note').innerText()), `${n}: Undo takes it out and the sender is asked about again`);
   ok(await box.isHidden(), `${n}: nothing left, nothing shown`);
-  // #/calendar/drafts (Greg, 30 Nov): a calendar suggestion in Notifications opens straight on the drafts.
+  // #/calendar/drafts (30 Nov): a calendar suggestion in Notifications opens straight on the drafts.
   state = { ...state, drafts: [{ id: 'd9', calendar: 'personal', title: 'Concert', start: '2026-12-09 19:30', end: '', all_day: false, status: 'open', source: 'your screenshot' }] };
   await page.goto(`${BASE}/#/home`); await page.waitForTimeout(600);
   await page.goto(`${BASE}/#/calendar/drafts`); await page.waitForTimeout(1500);

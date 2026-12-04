@@ -3,7 +3,7 @@
 // the other agents' skill names, never their text. Share runs the privacy check first: blocked says which rule on
 // which line and lets you edit; passed shows the exact text for a last yes. Agents search the library before
 // writing a skill of their own, and take a copy that is then theirs.
-// One line a skill (Greg, 3 Dec): its name in words ("Birthday management", not "birthday-management") and a short
+// One line a skill (3 Dec): its name in words ("Birthday management", not "birthday-management") and a short
 // status; the line opens its own page with everything else (its id, who made it, its text) and its actions.
 import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
 import { setRow, intro, group, actionRow, openRow, blocks, block, slot } from './setting.js';
@@ -30,7 +30,7 @@ export function skillTitle(part) {
   return readable(kind === 'shared' ? name.replace(/-[0-9a-f]{6}$/, '') : name);
 }
 
-// Facts, not judgements (Greg, 3 Dec): how many times and when, from the agent's chat history and hermes's own
+// Facts, not judgements (3 Dec): how many times and when, from the agent's chat history and hermes's own
 // records (gateway/skills_library.py facts()).
 const times = (n, last) => `${n}×${n && last ? `, last ${day(last)}` : ''}`;
 const loadedOf = (s) => (s.loads ? `loaded ${times(s.loads, s.used)}` : 'not loaded yet');

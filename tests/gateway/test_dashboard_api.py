@@ -397,7 +397,7 @@ def test_an_accept_the_agent_could_not_be_asked_for_may_be_tried_again(nb, monke
 
 
 def test_replying_to_a_reminder_passes_the_words_on_and_starts_nothing(nb):
-    # Greg, 30 Nov: answer a request in your own words (e.g. "make it a feature request instead") rather than accept or decline
+    # 30 Nov: answer a request in your own words (e.g. "make it a feature request instead") rather than accept or decline
     go, board, runs = nb
     assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "replied", "text": "  "})[0] == 400
     assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer",

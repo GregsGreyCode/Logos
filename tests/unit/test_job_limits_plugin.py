@@ -1,4 +1,4 @@
-"""logos-job-limits: a scheduled job never sends on the noticeboard (Greg, 22 Nov)."""
+"""logos-job-limits: a scheduled job never sends on the noticeboard (22 Nov)."""
 import importlib.util
 import json
 import types

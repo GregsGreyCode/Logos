@@ -102,7 +102,7 @@ def _slug(text: str) -> str:
 
 
 def username_from_name(name: str, email: str) -> str:
-    """Derive a login username from the display name ("Béré D." -> "bere-d").
+    """Derive a login username from the display name ("Zoë D." -> "zoe-d").
 
     Usernames are restricted to ASCII letters, digits, ``-`` and ``_`` (the
     same rule as /auth/register). Falls back to the email's local part when

@@ -149,7 +149,7 @@ ok(await page.locator('.perm-grid').count() === 0, 'phone: no grid');
 const seg = page.locator('.perm-seg .perm-seg-btn');
 ok(await seg.count() === 3, `phone: an agent switch, one button per agent (${await seg.count()})`);
 ok(/Greg's agent/.test(await page.locator('.perm-seg [aria-selected="true"]').innerText()), 'phone: on your own agent first');
-// Greg, 4 Dec: on a phone, opening an area lower down jumped the page somewhere else. The tapped header stays put.
+// 4 Dec: on a phone, opening an area lower down jumped the page somewhere else. The tapped header stays put.
 {
   const folds = page.locator('.perm-fold');
   for (const i of [0, 1, 2]) { await folds.nth(i).tap(); await page.waitForTimeout(150); }   // a long page above

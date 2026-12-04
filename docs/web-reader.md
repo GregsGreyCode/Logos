@@ -112,7 +112,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
     reader's volume; it never enters a sandbox. Without the file the tool is not offered.
   - At most 20 requests per agent a day; a request that looks like it holds a key is refused.
     The agents' instructions are in `souls/_shared/requests.md`.
-  - Screenshots (Greg, 2 Dec): `files` takes the vault ids of pictures the person sent, at most 5.
+  - Screenshots (2 Dec): `files` takes the vault ids of pictures the person sent, at most 5.
     The reader never reads a vault. The agent's own `logos-vault` plugin (`pre_tool_call`) looks up
     each id in its vault and sends the picture (PNG, JPEG, GIF or WebP, at most 8 MB) to
     `POST /attachment` on the REST port, using the agent's reader token. Sandbox rule `attachments`

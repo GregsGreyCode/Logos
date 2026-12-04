@@ -1,4 +1,4 @@
-"""Muting notifications by kind (Greg, 30 Nov): gateway/notify_prefs.py, and where it is applied."""
+"""Muting notifications by kind (30 Nov): gateway/notify_prefs.py, and where it is applied."""
 import asyncio
 import json
 import time
@@ -174,7 +174,7 @@ def test_direct_alerts_skip_quiet_and_off(app, db):
     assert asyncio.run(run()) == [0, 0, 1]
 
 
-# ── at the house speaker (Greg, 2 Dec) ───────────────────────────────────────────────────────
+# ── at the house speaker (2 Dec) ───────────────────────────────────────────────────────
 
 def _lv(level=None, **more):
     return {**({"notify_levels": {"speaker_chat": level}} if level else {}), **more}
@@ -334,6 +334,6 @@ def test_names_person():
 
 
 def test_each_kind_has_one_short_line():
-    # Settings shows one short line a row (Greg, 2 Dec: progressive disclosure); the whole text is behind the row's ⓘ.
+    # Settings shows one short line a row (2 Dec: progressive disclosure); the whole text is behind the row's ⓘ.
     for g in np.settings_for({}, is_admin=True)["groups"]:
         assert g["short"] and len(g["short"].split()) <= 12, g["id"]

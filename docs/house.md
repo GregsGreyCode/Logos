@@ -108,7 +108,7 @@ token for the `logos-household` user and write the file again.
 
 ## Quick commands
 
-Greg, 1 Dec: turning lights on and off must be really fast. Simple light commands are done by Logos itself,
+1 Dec: turning lights on and off must be really fast. Simple light commands are done by Logos itself,
 without a model, before the agent sees them. Code: `gateway/fast_home.py` (the matcher and the library, pure),
 `gateway/fast_home_api.py` (running it), `infra/agent-plugins/logos-fast-home` (the chat side),
 `gateway/ui/quick-commands.js` (Settings › Quick commands). Tests: `tests/unit/test_fast_home.py`,
@@ -156,7 +156,7 @@ commands are on.
 **Learnt phrases (the library).** Per household, on the server only: `~/.logos/fast-home/<household>.json`
 (0600, folder 0700). The matcher's grammar is the seed; on top of it, when the agent does a home request itself
 with exactly one `set_lights` call that worked (and the words were short, one request, no time, not a reply like
-"yes"), the plugin sends the words and that call, and **asks first** (Greg, 1 Dec): nothing is saved, and the
+"yes"), the plugin sends the words and that call, and **asks first** (1 Dec): nothing is saved, and the
 agent's reply ends with one short question, "Want me to remember “make it cosy” for the lounge lights?" (French
 when the words were French; none when the reply already asks something). The next message in that chat (or at
 that speaker, where the question keeps it listening) decides: a clear yes ("yes", "sure", "go on", "oui") saves
@@ -168,14 +168,14 @@ is forgotten after 180 days unused. When a light a command names is renamed or g
 phrases instead and the command stays, for Settings to show ("A light here was renamed or removed: pick them
 again").
 
-**Commands, many phrases each (Greg, 3 Dec).** The library keeps *commands*: one thing done (which lights and rooms,
+**Commands, many phrases each (3 Dec).** The library keeps *commands*: one thing done (which lights and rooms,
 on or off, a brightness) with every phrase that does it, keyed as they are looked up (`fast_home.skeleton`). A
 phrase the agent teaches that does exactly what a command does already joins it instead of making another; a
-command the agent learnt replays only for that agent (Greg, 1 Dec), one made in Settings for any of the household's
+command the agent learnt replays only for that agent (1 Dec), one made in Settings for any of the household's
 agents. The file from before (version 1, one entry per phrase) is read as commands, the phrases doing the same for
 the same agent together, every phrase kept; it is written as version 2 at the next change.
 
-**Undo and corrections (Greg, 1 Dec: "is there a corrective path?").** Within two minutes of a quick command:
+**Undo and corrections (1 Dec: "is there a corrective path?").** Within two minutes of a quick command:
 
 - "undo", "put it back", "revert", "annule": puts back exactly what that command changed (on/off and brightness
   of each light), and says "Put back: kitchen lights on." At the speaker this is with the wake word again

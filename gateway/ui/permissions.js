@@ -603,7 +603,7 @@ export function permissionsPage(body) {
       if (!alive) return;
       const a = document.activeElement;
       const focus = a && (a.dataset.filter || a.dataset.agent || a.dataset.fold) ? { filter: a.dataset.filter, agent: a.dataset.agent, fold: a.dataset.fold } : null;
-      // Where the tapped control sits on screen, so it stays there (Greg, 4 Dec: on a phone, opening an area jumped the
+      // Where the tapped control sits on screen, so it stays there (4 Dec: on a phone, opening an area jumped the
       // page elsewhere: everything is drawn again, the page is shorter for a moment and the scroll position is lost).
       const held = ctx.pin || (focus && body.contains(a) ? { top: a.getBoundingClientRect().top } : null);
       ctx.pin = null;

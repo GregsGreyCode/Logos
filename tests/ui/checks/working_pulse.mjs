@@ -1,4 +1,4 @@
-// While an agent works, only its mark in the "thinking" row pulses; the chat header has no agent logo (Greg, 28 Nov:
+// While an agent works, only its mark in the "thinking" row pulses; the chat header has no agent logo (28 Nov:
 // it could not keep step with the menu's logo, so it went). Phone and desktop, agent chat and group.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

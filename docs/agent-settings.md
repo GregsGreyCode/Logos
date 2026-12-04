@@ -72,7 +72,7 @@ agent when its sandbox is recreated: the server says so in `pending` (what is sa
 the running agent was made from, `applied.json`), returned by every GET and PUT. While it is true the
 page shows a banner at the top (on a phone it stays in view under the top bar as the page scrolls):
 
-    Saved. Applies when Greg's agent restarts.        [Restart now]
+    Saved. Applies when Alex's agent restarts.        [Restart now]
 
 A setting changed back to what the agent runs with makes `pending` false again, and the banner goes.
 **Restart now** asks, and then runs, in the background:
@@ -118,7 +118,7 @@ A PUT checks every change before keeping any. A model change that needs agreeing
 
 ## Agents renaming themselves
 
-An agent may pick a name in the chat ("call me Finn"). It makes it real with its tool
+An agent may pick a name in the chat ("call me Juno"). It makes it real with its tool
 `set_my_name(name, wake_name?)` (agent plugin `infra/agent-plugins/logos-rename`), and its person
 confirms it in Logos. Nothing is renamed before that.
 
@@ -132,10 +132,10 @@ confirms it in Logos. Nothing is renamed before that.
    characters; not what another agent is called (its name, display name, speaker name or Matrix
    name) nor a person (username, display name, first name); a wake name of one or two words that is
    not another agent's wake word nor a person's name; not a name fixed in a `.local.yaml`. For an
-   agent on the house speaker the new name is the new wake name too ("Hey Finn"), unless it passes
+   agent on the house speaker the new name is the new wake name too ("Hey Juno"), unless it passes
    another `wake_name` or the name cannot be one (then the wake word stays as it is, and it is told).
    A refusal comes back to the agent with the reason, for it to tell its person.
-3. **Its people are asked.** A **Needs you** card in Notifications ("Logos wants to be called Finn",
+3. **Its people are asked.** A **Needs you** card in Notifications ("Logos wants to be called Juno",
    with the wake word that would change) with **Confirm** and **Not now**, and a phone alert ("Something
    needs you" for people who chose private alerts). One question per agent (a new ask replaces the
    old), three asks a day at most, and a question nobody answers goes away after three days. Only the
@@ -143,15 +143,15 @@ confirms it in Logos. Nothing is renamed before that.
 4. **Confirm renames it everywhere at once** (`agent_rename.apply_live`), after checking the name again:
    - the overlay here (`display_name`, `speaker_name`, `speaker_wake: ["Hey <name>"]`), so this page,
      the dashboard and a restart all agree;
-   - its Matrix display name ("Finn 🤖"), set with its own login: the chat shows it straight away;
+   - its Matrix display name ("Juno 🤖"), set with its own login: the chat shows it straight away;
    - the wake words (`names.json`, which `logos-wake` reloads): the new one wakes it at once and the
-     old one stops; the person is told so ("Say "Hey Finn"; "Hey Logos" no longer wakes it");
+     old one stops; the person is told so ("Say "Hey Juno"; "Hey Logos" no longer wakes it");
    - the dashboard's caches (Home, activity, models) and the agents table;
    - the name section of the running agent's `SOUL.md` (between `<!-- logos:name -->` markers; used
      from its next conversation; an agent last restarted before this feature has no markers and gets
      it on its next restart);
    - a note in its home (`/opt/data/logos-name.json`) that the plugin adds to its next turns for three
-     days ("your name is now Finn (it was Logos); "Hey Logos" no longer works"), so the conversation it
+     days ("your name is now Juno (it was Logos); "Hey Logos" no longer works"), so the conversation it
      is in knows too. **Not now** leaves a note for a day: it keeps its name and does not ask again
      unless its person brings it up.
 5. **Audit log:** `agent_rename_asked`, `agent_rename_confirmed`, `agent_rename_dismissed` (the old and
@@ -179,8 +179,8 @@ Code: `gateway/agent_rename.py` (asking, confirming, applying), `infra/agent-plu
 **Its people are told when someone else changes it** (4 Dec). Every save and every stop or start is kept in
 `changes.json` and listed on the page under Changes (who, when, what kind: "Instructions", "Model", "Stopped").
 Each other person the agent belongs to (its owners; for one open to everyone, its household's members) gets a
-notification and, at Alert, a phone alert: "Sam changed your agent Finn's instructions", or "… stopped your agent
-Finn". It names the kind of change, never the new instructions. Whoever made the change is not told. Kind
+notification and, at Alert, a phone alert: "Sam changed your agent Juno's instructions", or "… stopped your agent
+Juno". It names the kind of change, never the new instructions. Whoever made the change is not told. Kind
 "Changes to your agents" in Settings › Notifications (`permission_notices.agent_change`, `tell_people`).
 
 Code: `gateway/agent_settings.py` (the folder, checks, history), `gateway/agent_settings_api.py`

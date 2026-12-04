@@ -1,4 +1,4 @@
-// F52 Energy budget (Greg, 29 Nov: "we add too many people into our calendar because there is space but in reality
+// F52 Energy budget (29 Nov: "we add too many people into our calendar because there is space but in reality
 // we're low on energy"): a calendar that protects your energy. Settings › Calendar holds your own rules, off until you
 // turn them on; the Calendar screen shows a load bar a week, days kept free striped, and a warning in the form before
 // saving. Nothing is ever blocked: you decide. Everything goes through your own keys (gateway/home.py energy_call).
@@ -17,7 +17,7 @@ export const RULE_WORDS = {
   recovery: { name: 'Quiet days after a big event', at: '', unit: (n) => `${n} day${n === 1 ? '' : 's'}` },
   long: { name: 'Long time with friends counts as big', at: '', unit: (n) => `${n} hours+`, hint: 'Out or at yours: a whole evening' },
 };
-// What kind of plan an event is, as the form offers it (Greg, 2 Dec: it is social energy, and each person says what
+// What kind of plan an event is, as the form offers it (2 Dec: it is social energy, and each person says what
 // each kind costs them, in Settings). The event keeps it: X-LOGOS-ENERGY. The older tags are still shown.
 export const TAGS = [['friends_out', 'Friends, out'], ['friends_home', 'Friends at ours'], ['date', 'A date'],
   ['call', 'A call'], ['work', 'Work'], ['errand', 'Errand'], ['big', 'Big day']];
@@ -52,7 +52,7 @@ async function save(body) {
 
 const range = ([lo, hi]) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
-// Settings › Calendar: the energy budget (Greg, 3 Dec: every Settings page one shape). Its one line with More; off, one
+// Settings › Calendar: the energy budget (3 Dec: every Settings page one shape). Its one line with More; off, one
 // row with Turn on (two questions first); on, each rule a row whose value is Off or its number, what each kind of plan
 // costs you, the weekly check-in, and Turn off last.
 export function energyPage(body) {
@@ -77,7 +77,7 @@ export function energyPage(body) {
     return true;
   }
 
-  // Off: one row, and Turn on asks two questions first (Greg: "a few questions when switched on").
+  // Off: one row, and Turn on asks two questions first ("a few questions when switched on").
   function offView() {
     return group('Energy budget', { cls: 'en-intro' },
       actionRow({ title: 'Energy budget', short: 'Off. Nothing is ever blocked: you decide.', label: 'Turn on', btnCls: 'en-on',
@@ -109,7 +109,7 @@ export function energyPage(body) {
           : put({ settings: { rules: { [k]: r.on ? { n: Number(v) } : { on: true, n: Number(v) } } } }, `${w.name}: ${w.unit(Number(v))}.`)),
         options: [{ value: 'off', label: 'Off' }, ...range(lim).map((n) => ({ value: String(n), label: w.unit(n) }))] }) });
   }
-  // What each kind of plan costs you (Greg, 2 Dec: everyone has their own).
+  // What each kind of plan costs you (2 Dec: everyone has their own).
   function weightsGroup() {
     const wt = data.weights || {};
     return group('What each plan costs you', { cls: 'en-weights', note: 'Your own: someone else may feel these differently.' },
@@ -178,7 +178,7 @@ export function energyMonth(month, fresh = false) {
 }
 // What is kept for a month, at once (undefined when nothing is): the month's bars draw with the month itself.
 export function energyKept(month) { const k = kept.get(month); return k ? k.v : undefined; }
-// Six months either side of the one shown, kept ahead (Greg, 2 Dec: the bars show at once when you page): only the
+// Six months either side of the one shown, kept ahead (2 Dec: the bars show at once when you page): only the
 // months not fresh here, in one request (?from&to), each month kept as if asked alone. Asked again as you page.
 const addMonths = (month, n) => { const [y, m] = month.split('-').map(Number); const d = new Date(y, m - 1 + n, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -220,7 +220,7 @@ export function loadBar(w, { wide = false } = {}) {
     h('span', { class: 'en-words' }, wide ? `${w.over ? 'Over: ' : w.full ? 'Full: ' : 'This week: '}${words} outings` : words));
 }
 
-// The form's part: what kind of plan it is, and the warning before saving. Who goes is the calendar (Greg, 2 Dec):
+// The form's part: what kind of plan it is, and the warning before saving. Who goes is the calendar (2 Dec):
 // your own is you, Household is everyone in it, Other is no one.
 export function formPart({ e, check }) {
   const tag0 = e ? (e.energy_guessed ? '' : e.energy || '') : '';

@@ -187,7 +187,7 @@ def test_a_budget_request_reaches_the_admin_who_alone_can_change_it(mx):
         mx.change_budget("bere", "bere", "raise", 10)
     assert mx.on_message("greg", "@greg:home", "raise 10") == "bere's advisor budget: raised by $10 to $30."
     assert mx.budget("bere")["limit_usd"] == 30.0 and mx.budget_requests("bere") == []
-    assert mx.on_message("greg", "@greg:home", "raise") == "Say whose budget, e.g. raise 10 for bere."
+    assert mx.on_message("greg", "@greg:home", "raise") == "Say whose budget, e.g. raise 10 for sam."
     assert mx.on_message("greg", "@greg:home", "no for bere").endswith("declined.")
     assert mx.budget("bere")["limit_usd"] == 30.0
     assert [r["change"] for r in mx.budget_log("bere") if r["status"] == "change"][-1] == "raised by $10 to $30"

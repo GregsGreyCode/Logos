@@ -1,4 +1,4 @@
-// Greg, 3 Dec: a choice in Settings opened its sheet and the page jumped to the top ("this is not good right now").
+// 3 Dec: a choice in Settings opened its sheet and the page jumped to the top ("this is not good right now").
 // A pop-up leaves the page where it was, under it and after it; Back returns a screen to the place you left;
 // a new screen starts at its top.
 import { createRequire } from 'module';

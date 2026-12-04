@@ -1,4 +1,4 @@
-// Your own calendar colours (Greg, 29 Nov: "per user color choice for the calendar ... people can make the calendar
+// Your own calendar colours (29 Nov: "per user color choice for the calendar ... people can make the calendar
 // look however they want"). The Calendar's "Colours" chip opens a picker per calendar; a pick recolours that calendar's
 // chip, dots and events at once, is saved with your login (the "calendar_colours" pref) and comes back on the next
 // visit; Reset brings back the usual colours. Phone and desktop. Honours $PORT.

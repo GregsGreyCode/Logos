@@ -1,4 +1,4 @@
-// The house speaker, sooner (Greg, 3 Dec): Settings › Metrics shows how fast it answered over the last 7 days (typical
+// The house speaker, sooner (3 Dec): Settings › Metrics shows how fast it answered over the last 7 days (typical
 // and slow per kind of answer, with and without thinking, and a small chart); an agent's settings have "Think before
 // answering at the speaker", saved at once and used from the next question, without a restart.
 import { createRequire } from 'module';

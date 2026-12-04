@@ -1,4 +1,4 @@
-// Reply and tap-to-react (Greg, 28 Nov): a tap or click on a message brings its emoji row (not only ☺ or a long
+// Reply and tap-to-react (28 Nov): a tap or click on a message brings its emoji row (not only ☺ or a long
 // press), which has Copy and Reply; Reply puts a "Replying to …" strip above the box, ✕ drops it, and the message
 // sent carries m.in_reply_to with the quote shown above it. On a desktop and a phone.
 import { createRequire } from 'module';
@@ -28,7 +28,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   }
   await page.locator('.mx-reply-x').click(); await page.waitForTimeout(200);
   ok(await bar.isHidden(), `${tag}: ✕ drops the reply`);
-  // Enter sends with a real keyboard; on a phone it makes a new line and only Send sends (Béré, 1 Dec, via Mira).
+  // Enter sends with a real keyboard; on a phone it makes a new line and only Send sends (1 Dec, via Mira).
   const box = page.locator('.composer textarea').first();
   const sendIt = () => (tag === 'phone' ? page.locator('form.composer .send-btn').first().tap() : box.press('Enter'));
   if (tag === 'phone') {
@@ -38,7 +38,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     ok(await box.getAttribute('enterkeyhint') === 'enter', `${tag}: the keyboard shows a return key, not Send`);
     await box.fill('');
   } else {
-    // Shift+Enter and Alt+Enter make a new line and send nothing (Greg, 2 Dec).
+    // Shift+Enter and Alt+Enter make a new line and send nothing (2 Dec).
     const before = (await page.evaluate(() => window.__mx.sent.length));
     await box.fill('one'); await box.press('Shift+Enter'); await box.pressSequentially('two');
     await box.press('Alt+Enter'); await box.pressSequentially('three'); await page.waitForTimeout(400);
@@ -61,7 +61,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   ok(/^> [^<\n][^\n]*: /.test(sent.body) && sent.body.endsWith('\n\nanswering that one') && !sent.body.includes('…'),
     `${tag}: sent with the author's name and the whole quote (${JSON.stringify(sent.body).slice(0, 80)})`);
   ok(sent['m.relates_to']?.['m.in_reply_to']?.event_id, `${tag}: and m.in_reply_to`);
-  // A person's reply to the message just above shows its quote too (Mira, 2 Dec: it looked like a new message). Only
+  // A person's reply to the message just above shows its quote too (2 Dec: it looked like a new message). Only
   // an agent's answer to the message just above (it marks every answer so) shows none.
   await page.locator('.log .msg.user').last().click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);
   await page.locator('.mx-picker .mx-reply').click(); await page.waitForTimeout(200);

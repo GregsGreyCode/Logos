@@ -1,4 +1,4 @@
-"""Quick commands, running (Greg, 1 Dec): lights at once at the speaker and in the chat, with undo.
+"""Quick commands, running (1 Dec): lights at once at the speaker and in the chat, with undo.
 
 The matching is :mod:`gateway.fast_home` (pure). This runs it: it asks the house service what the agent
 may control (``fast_index``), switches the lights through the house service with **the agent's own house
@@ -12,7 +12,7 @@ Where it runs:
   the exchange is handed to the agent's ``logos-fast-home`` plugin to post in its chat (``op: wait``).
 - **The chat** (Matrix: the Logos chat and Element X) goes through the agent's ``logos-fast-home`` plugin,
   which posts each short message here first (``op: try``), before the model sees it.
-- **Learning, asked first** (Greg, 1 Dec: a "Yes." was learnt silently and later switched a light): when the
+- **Learning, asked first** (1 Dec: a "Yes." was learnt silently and later switched a light): when the
   agent itself did a home request with one ``set_lights`` call, the plugin sends the phrase and the call
   (``op: offer``). Nothing is saved: Logos keeps it as a suggestion for that chat (or speaker) for
   ``OFFER_S`` and answers one short question, which the plugin puts at the end of the agent's reply: "Want me
@@ -39,7 +39,7 @@ Where it runs:
     POST /api/v2/quick-commands/commands/{id}/delete                           the command and its phrases gone
     POST /api/v2/quick-commands/heard/forget {key?}         one thing heard and not understood, or all of them
 
-Settings (Greg, 3 Dec): a quick command is one thing done (the desk lights on at 80%) with the phrases that do it,
+Settings (3 Dec): a quick command is one thing done (the desk lights on at 80%) with the phrases that do it,
 the speaker's mishearings too ("the disk lights"), each added or removed by hand, and what it does editable. What was
 said at the speaker that sounded like a light command and was not understood is kept with how often and when (the
 words only in the household's own library file, never in a log; ``fh.HEARD_MAX``, ``fh.HEARD_DAYS``), to be made a
@@ -139,7 +139,7 @@ def uses_fast_home(agent: Mapping[str, Any]) -> bool:
 
 
 def uses_quick(agent: Mapping[str, Any]) -> bool:
-    """The agent's logos-fast-home plugin reaches Logos at all: for the lights, or for timers (Greg, 2 Dec: every agent
+    """The agent's logos-fast-home plugin reaches Logos at all: for the lights, or for timers (2 Dec: every agent
     can set timers, gateway/timers_api.py, through the same door)."""
     a = agent or {}
     return uses_fast_home(a) or (a.get("sandbox") is not False and a.get("timers") is not False)
@@ -334,8 +334,8 @@ class FastHome:
 
     def lists_off(self, agent: str) -> bool:
         """This agent may not change the household's shared lists (its Household lists lowered in Settings ›
-        Permissions): then no list wording is learnt for it. Learning is split by what the wording is about (Greg,
-        4 Dec): a list's follows the Lists cells, a light's or a scene's the Quick commands cell (:meth:`off`)."""
+        Permissions): then no list wording is learnt for it. Learning is split by what the wording is about
+        (4 Dec): a list's follows the Lists cells, a light's or a scene's the Quick commands cell (:meth:`off`)."""
         from gateway import permission_table
         try:
             return permission_table.lists_off(self.env, agent)
@@ -532,7 +532,7 @@ class FastHome:
                     return self._undo(last, lib, instead, text, lang, t0)
             hit = lib.lookup(text)
             if hit is not None and str(hit[1].get("agent") or "") not in ("", agent):
-                hit = None              # a learnt phrase is that agent's own (Greg, 1 Dec: Home's phrase fired in Finn's chat);
+                hit = None              # a learnt phrase is that agent's own (1 Dec: Home's phrase fired in a person's agent's chat);
                 #                         one made in Settings ("" agent) is the household's, for any of its agents
             if hit is not None and str(hit[1].get("action") or "").startswith("list_"):
                 return self._list_command(agent, hid, context, who, text, hit[0], hit[1], lang, lib)
@@ -585,7 +585,7 @@ class FastHome:
             reply = fh.sentence(m, cat, lang, level)
             return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha)
 
-    # scenes (Greg, 3 Dec)
+    # scenes (3 Dec)
 
     def _scene_matched(self, agent: str, hid: str, context: str, who: str, text: str, sm: fh.SceneMatch, lang: str,
                        t0: float, lib: fh.Library, cat: fh.Catalogue) -> Result:
@@ -804,7 +804,7 @@ class FastHome:
         phrase = " ".join(str(phrase or "").split())
         if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
             return None
-        # What may be learnt goes by what the words are about (Greg, 4 Dec): a list's wording while the agent may change
+        # What may be learnt goes by what the words are about (4 Dec): a list's wording while the agent may change
         # the shared lists, whatever its Quick commands cell says; a light's or a scene's while quick commands are on.
         tool = str(call.get("tool") or "set_lights")
         listish = tool in ("add_items", "remove_items")
@@ -813,7 +813,7 @@ class FastHome:
         if len(fh.skeleton(phrase).split()) > 8 or fh.undo_kind(phrase)[0] or MORE.search(fh.normalise(phrase)):
             return None
         if fh.reply_like(phrase) or fh.answer_to_offer(phrase):
-            return None                                   # "Yes.", "no thanks": never offered (Greg, 1 Dec)
+            return None                                   # "Yes.", "no thanks": never offered (1 Dec)
         hid = self.household(definition)
         if not hid:
             return None
@@ -949,7 +949,7 @@ class FastHome:
         mine = [n for n, a in agents.items() if uses_fast_home(a) and household_of(self.env, a) == hid]
         return bool(mine) and all(self.off(n) for n in mine)
 
-    # heard at the speaker and not understood (Greg, 3 Dec)
+    # heard at the speaker and not understood (3 Dec)
 
     def not_understood(self, agent: str, words: str, definition: Optional[Mapping[str, Any]] = None) -> bool:
         """Blocking. Words said at the speaker that sounded like a light command and were not one (voice_converse),
@@ -993,7 +993,7 @@ class FastHome:
     def queue_post(self, agent: str, heard: str, answer: str, who: str = "", hold: bool = False) -> None:
         """A speaker exchange for the agent's plugin to post in its chat (its own client: encrypted).
 
-        ``hold``: a turn the agent could not take (gateway/voice_converse.py). Nothing else posts it (Greg, 3 Dec:
+        ``hold``: a turn the agent could not take (gateway/voice_converse.py). Nothing else posts it (3 Dec:
         "hold the speaker posts encrypted": Logos holds no keys for the agent's room), so it waits until the plugin
         next asks, for up to ``HOLD_S`` (``HOLD_MAX`` per agent, the oldest dropped first), also over a restart of
         Logos, and then goes out in order, saying when it was heard ("At 14:02.")."""

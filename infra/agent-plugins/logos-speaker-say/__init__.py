@@ -36,7 +36,7 @@ SCHEMA = {
         "properties": {
             "text": {"type": "string", "description": "What to say, as it should be heard (no Markdown)."},
             "private": {"type": "boolean", "description": "true for someone's own things; false for shared household things."},
-            "person": {"type": "string", "description": "Whose it is, when private: their username (greg, bere)."},
+            "person": {"type": "string", "description": "Whose it is, when private: their username (for example alex)."},
             "chime": {"type": "boolean", "description": "Play the speaker's chime first (default true)."},
         },
         "required": ["text"],

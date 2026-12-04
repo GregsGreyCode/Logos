@@ -130,7 +130,7 @@ def test_notify_from_elsewhere_is_refused(app, monkeypatch):
 
 
 def test_the_alert_opens_the_chat_at_that_message():
-    # Greg, 4 Dec: a tapped agent reply scrolls to it. The event id goes in the address (encoded: v3 ids hold + and /),
+    # 4 Dec: a tapped agent reply scrolls to it. The event id goes in the address (encoded: v3 ids hold + and /),
     # never the words, private alerts too.
     n = {"event_id": "$Ab+c/d=e", "room_id": "!r:x", "sender": "@greg-agent:x", "counts": {"unread": 1},
          "content": {"body": "SECRET words"}}
@@ -169,7 +169,7 @@ def test_notify_uses_each_persons_choice(app, monkeypatch):
     assert by[g]["title"] == "Greg's agent" and by[b]["title"] == "Logos"
 
 
-# ── one chat muted (Greg, 1 Dec) ─────────────────────────────────────────────────────────────
+# ── one chat muted (1 Dec) ─────────────────────────────────────────────────────────────
 
 def _muted_app(app, monkeypatch, mutes):
     store = app["push_store"]

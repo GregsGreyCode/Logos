@@ -1,5 +1,5 @@
 // Tap-to-record microphone, a longer limit, Send that becomes Stop, and Home's Ask going to the agent's chat
-// (Greg, 23 Nov). Chrome's fake microphone feeds the real recorder.
+// (23 Nov). Chrome's fake microphone feeds the real recorder.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

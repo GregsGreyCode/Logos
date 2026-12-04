@@ -1,4 +1,4 @@
-"""logos-voice-tag: the agent is told a message was spoken (Greg, 23 Nov).
+"""logos-voice-tag: the agent is told a message was spoken (23 Nov).
 
 The Logos app turns a recording into words and sends them at once as a voice message: an ordinary text
 message that also carries ``org.logos.voice`` ({seconds, wave}). Agents ignore that field. This makes the

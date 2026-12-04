@@ -1,4 +1,4 @@
-// Settings › Updates (Greg, 30 Nov: "the update section looks awful on mobile and desktop"): laid out like the other
+// Settings › Updates (30 Nov: "the update section looks awful on mobile and desktop"): laid out like the other
 // Settings pages, one status line on top, in each state (up to date, changes waiting, updating, done, problems), on a
 // phone and a desktop, in all five looks. The dates are real dates (not 21 Jan 1970), and the log box scrolls.
 import { createRequire } from 'module';

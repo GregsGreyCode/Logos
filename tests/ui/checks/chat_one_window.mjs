@@ -1,4 +1,4 @@
-// One window runs the chat (Greg, 1 Dec): the installed app and a Chrome tab on one computer each ran it on the same
+// One window runs the chat (1 Dec): the installed app and a Chrome tab on one computer each ran it on the same
 // encryption store, and Mira's library refused two of Béré's messages as replays ("Duplicate message index").
 // Part 1, the real mx.js lock, two windows of one browser profile: the second does not start the chat and says so;
 // its "Use here" takes the chat, and the first stops its own and says so. Part 2, the bar on the dashboard.

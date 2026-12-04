@@ -1,4 +1,4 @@
-// Greg, 30 Nov: a request waiting on you is one line on Home until clicked, and a reminder or shared change can be
+// 30 Nov: a request waiting on you is one line on Home until clicked, and a reminder or shared change can be
 // answered in your own words (Reply) as well as accepted or declined. And the desktop grid tidies itself for a new width.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

@@ -1,4 +1,4 @@
-// Reactions (Greg, 23 Nov): tapping your own takes it back, at once and once, even when the chat library
+// Reactions (23 Nov): tapping your own takes it back, at once and once, even when the chat library
 // never marks it redacted (as on his phone); then the same emoji can be put back, to ask again.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -25,7 +25,7 @@ await page.locator('.mx-picker button', { hasText: '🔁' }).first().click(); aw
 const sent = await page.evaluate(() => (window.__mx.events || []).filter(([t, c]) => t === 'm.reaction' && c['m.relates_to'].key === '🔁').length);
 ok(await chip().count() === 1 && sent === 2, 'and it can be put back, which asks again');
 
-// Inside a conversation (Béré, 3 Dec): a reaction carries no thread of its own, and was sent but never shown there.
+// Inside a conversation (3 Dec): a reaction carries no thread of its own, and was sent but never shown there.
 const root = await page.evaluate(() => window.__mx.addThread('!dm:test', 'Plan the weekend', 'Here is a plan.'));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg/thread/${encodeURIComponent(root)}`); await page.waitForTimeout(1500);
 for (const who of ['agent', 'me']) {

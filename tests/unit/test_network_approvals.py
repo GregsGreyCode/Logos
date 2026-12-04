@@ -361,7 +361,7 @@ def test_a_home_name_is_still_never_asked(setup):
 
 
 def test_always_allow_is_for_web_ports_only(setup):
-    # Greg, 30 Nov (boundary review): a site on another port can be allowed once, never always
+    # 30 Nov (boundary review): a site on another port can be allowed once, never always
     setup.shell.rules["finn"] = PENDING.replace("example.org:443", "example.org:8443").replace("_443", "_8443")
     [req] = setup.net.poll(["finn"])
     assert int(req["port"]) == 8443

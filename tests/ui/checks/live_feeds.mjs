@@ -1,4 +1,4 @@
-// Live feeds (Greg, 30 Nov): Notifications and Agent conversations refresh on their own (every 10 s while seen, paused
+// Live feeds (30 Nov): Notifications and Agent conversations refresh on their own (every 10 s while seen, paused
 // while the tab is hidden, at once when it is back). Only what arrived since fades in; open rows stay open.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

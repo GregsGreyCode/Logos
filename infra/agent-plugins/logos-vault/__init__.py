@@ -1,7 +1,7 @@
 """logos-vault: what people send the agent is kept (F47, phase 1).
 
 hermes downloads every photo and document into a cache and empties that cache after about a day, so a
-rota sent on Monday was gone by Tuesday and the person had to send it again (Greg, 23 Nov). This copies each
+rota sent on Monday was gone by Tuesday and the person had to send it again (23 Nov). This copies each
 photo and document into the agent's own vault the moment it arrives:
 
     /opt/data/vault/files/<yyyy>/<mm>/<id><ext>      the original, owner-only
@@ -266,7 +266,7 @@ def _patch_when_loaded(timeout: float = 600.0) -> None:
     logger.error("Matrix: the adapter never loaded; files are not kept")
 
 
-# ── pictures with a request (Greg, 2 Dec) ─────────────────────────────────────────────────────────
+# ── pictures with a request (2 Dec) ─────────────────────────────────────────────────────────
 # file_request (the web reader's tool) takes ``files``: vault ids of screenshots the person sent. The reader never
 # sees the vault, so before the call goes out this hands each picture to the reader (POST /attachment, the agent's
 # own reader token) and puts the ref it gets back in place of the id. Only this agent's own vault, only pictures,

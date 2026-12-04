@@ -1,7 +1,7 @@
-"""A reply to another message waits its turn instead of steering the answer in progress (Greg, 2 Dec).
+"""A reply to another message waits its turn instead of steering the answer in progress (2 Dec).
 
 With ``busy_input_mode: steer`` (agents/<name>.yaml) a message sent while the agent is answering joins that run
-after its next step: right for a correction ("Quote*"), wrong for a reply to a different message. Greg answered the
+after its next step: right for a correction ("Quote*"), wrong for a reply to a different message. the person answered the
 daily question at length, then replied "na all good, it's today" to a parcel-delivery question the agent had also
 asked; that reply was folded into the run thinking about the first answer, where it made no sense.
 

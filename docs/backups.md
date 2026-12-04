@@ -1,15 +1,15 @@
 # Backups
 
-Logos data is protected in two ways.
+Logos data is protected in two ways. The first is up to the machine's host; this is how the reference install does it.
 
 | What | How | Offsite |
 | --- | --- | --- |
-| Everything on VM 110 (agents, conversations, Matrix, calendars, dashboard) | Nightly 22:00 vzdump to TrueNAS (3 copies) | The newest VM archive goes to B2 every 28 days |
-| The small, irreplaceable parts and the conversations (below) | `scripts/logos-backup-export`, nightly 01:30 | The export folder is in the nightly restic run to B2 |
+| The whole machine Logos runs on (agents, conversations, Matrix, calendars, dashboard) | A nightly backup of the VM to a NAS, a few copies kept | An off-site copy of the newest VM backup, now and then |
+| The small, irreplaceable parts and the conversations (below) | `scripts/logos-backup-export`, nightly 01:30 | The export folder goes off-site with the nightly file backup (restic, for example) |
 
 ## The nightly export
 
-`scripts/logos-backup-export` writes to `$LOGOS_BACKUP_DIR/latest`. The default is `~/backup-export`; on prod it is set in `~/.logos/.env` to a TrueNAS share that restic sends to B2. It contains:
+`scripts/logos-backup-export` writes to `$LOGOS_BACKUP_DIR/latest`. The default is `~/backup-export`; set it in `~/.logos/.env` to a share on a NAS that is copied off-site. It contains:
 
 - `calendar.bundle`: the calendars, as a git bundle with their whole history.
 - `calendar-etc.tar.gz`: Radicale's settings and people (bcrypt hashes). The calendar service's password is left out; it is recreated on the next `up`.
@@ -54,8 +54,8 @@ Restore, from the 20 Nov 01:35 export, without touching anything live:
 - **Matrix**: the archive restored into a throwaway volume boots a throwaway server
   (`--network none`, another name): "Services startup complete", listening.
 - **A whole agent**: the household backup restored into the `bench` agent on dev (brain, memories,
-  jobs, `state.db`) answered from its restored brain (the shopping page) and from its restored
-  conversations (the 29 Nov concert at 19:00).
+  jobs, `state.db`) answered from its restored brain (a page in it) and from its restored
+  conversations (a plan made in an earlier chat).
 
 Two things learned: inside `alpine/git`, a brain volume owned by uid 10000 needs
 `git config --global --add safe.directory <path>` before `git checkout`; and restoring over an

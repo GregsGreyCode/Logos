@@ -1,5 +1,5 @@
 /* Warm & personal (L7): cream by day and cocoa by night, rounded and friendly, and a colour each:
-   Greg's screens are blue, Béré's amber (data-person on <html>). */
+   blue or amber, picked from the login (data-person on <html>, appearance.js adopt). */
 :root[data-look="warm"] {
   --ground: #1c1714; --surface: #27201b; --raised: #2f2721; --line: #3d342c;
   --ink: #f4ede4; --muted: #b9ab9a; --accent: #8ba6ff; --accent-ink: #14100d; --accent-soft: rgba(139, 166, 255, 0.16);
@@ -23,9 +23,8 @@
   color-scheme: light;
 }
 /* A colour each: the accent is the signed-in person's own */
-:root[data-look="warm"][data-person="bere"] { --accent: #f3b04a; --accent-ink: #2b1d05; --accent-soft: rgba(243, 176, 74, 0.16); --accent-text: #ffc977; }
-:root[data-look="warm"][data-person="bere"][data-theme="light"] { --accent: #e39b2d; --accent-ink: #2b1d05; --accent-soft: #fdebcf; --accent-text: #8a5208; }
-:root[data-look="warm"][data-person="greg"][data-theme="light"] { --accent: #2e5bd8; }
+:root[data-look="warm"][data-person="amber"] { --accent: #f3b04a; --accent-ink: #2b1d05; --accent-soft: rgba(243, 176, 74, 0.16); --accent-text: #ffc977; }
+:root[data-look="warm"][data-person="amber"][data-theme="light"] { --accent: #e39b2d; --accent-ink: #2b1d05; --accent-soft: #fdebcf; --accent-text: #8a5208; }
 
 [data-look="warm"] body { font-family: var(--font-body); }
 [data-look="warm"] h1, [data-look="warm"] h2, [data-look="warm"] .brand { font-weight: 800; letter-spacing: -0.01em; }
@@ -53,7 +52,7 @@
   box-shadow: var(--card-shadow); }
 
 /* Home: what needs you is a bold card in your colour; the day is one soft panel of plain rows
-   (Greg, 21 Nov: a card per event tripled the height of the day). */
+   (21 Nov: a card per event tripled the height of the day). */
 [data-look="warm"] .home-waiting .card { background: var(--accent); color: var(--accent-ink); }
 [data-look="warm"] .home-waiting .card .when, [data-look="warm"] .home-waiting .card .card-text { color: inherit; }
 [data-look="warm"] .home-waiting .card .btn { background: var(--surface); color: var(--ink); }

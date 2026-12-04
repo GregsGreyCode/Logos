@@ -1,4 +1,4 @@
-"""Muting notifications by kind (Greg, 30 Nov: "muting abilities in the app for different kinds of notifications").
+"""Muting notifications by kind (30 Nov: "muting abilities in the app for different kinds of notifications").
 
 Each person (each dashboard login) chooses, per kind of notification, how much it may interrupt:
 
@@ -16,7 +16,7 @@ switches, per noticeboard message kind: ``show`` or ``off``. A request waiting o
 A do-not-disturb (``notify_mute_until``) holds back every phone alert until then, apart from the kinds that
 cannot be switched off.
 
-One chat can be muted on its own (Greg, 1 Dec; ``chat_mutes``): ``{room id: {"mode": "all"|"mentions", "until": t}}``,
+One chat can be muted on its own (1 Dec; ``chat_mutes``): ``{room id: {"mode": "all"|"mentions", "until": t}}``,
 ``until`` 0 meaning until the person turns it back on. ``mentions``: only a message that names them or answers them
 still alerts (chat_allows). It holds back only that chat's message alerts (push.py handle_notify): what reaches
 Notifications (a request waiting on them, say) follows the kinds above. A timed mute ends by itself (an entry past
@@ -46,7 +46,7 @@ SHOWN = (SHOW, OFF)
 GROUPS: List[Dict[str, Any]] = [
     {"id": "agent_messages", "name": "Messages from your agents",
      "text": "Replies, briefings and reminders your agents send you.", "levels": PUSHED},
-    # Greg, 2 Dec: muting the exchanges at the house speaker that logos-speaker-chat posts in an agent's chat.
+    # 2 Dec: muting the exchanges at the house speaker that logos-speaker-chat posts in an agent's chat.
     # Who gets a phone alert: speaker_chat_alerts (push.py). Off also leaves them out of Notifications (notify.js);
     # a message in a chat cannot be taken out of the chat, so it stays there.
     {"id": "speaker_chat", "name": "At the house speaker",
@@ -84,7 +84,7 @@ GROUPS: List[Dict[str, Any]] = [
     {"id": "calendar_alerts", "name": "Event alerts and reminders",
      "text": "The alerts you set on events, and your reminders, at their time.",
      "levels": PUSHED},
-    # Greg, 2 Dec: a timer or alarm that ends (gateway/timers_api.py), to whoever set it; it rings on the speaker too.
+    # 2 Dec: a timer or alarm that ends (gateway/timers_api.py), to whoever set it; it rings on the speaker too.
     {"id": "timers", "name": "Timers",
      "short": "A timer or alarm you set ends.",
      "text": "A timer or alarm you set ends. It also rings on the house speaker, and waits in Notifications, with "
@@ -98,7 +98,7 @@ GROUPS: List[Dict[str, Any]] = [
      "text": "A birthday or anniversary today or tomorrow, from the household's calendars you can see. "
              "Shown in Notifications; your phone stays quiet, unless you choose Alert (then after your morning starts).",
      "levels": PUSHED, "default": QUIET},
-    # Greg, 30 Nov: a phone alert is optional for these two; Quiet (no alert) is as it was. One alert per new
+    # 30 Nov: a phone alert is optional for these two; Quiet (no alert) is as it was. One alert per new
     # problem, never one per refresh.
     {"id": "agent_problems", "name": "Problems with an agent",
      "short": "An agent is not running, or the AI computer is off.",
@@ -146,12 +146,12 @@ CHAT_MUTE_MAX = 300                   # chats muted at once
 CHAT_MUTE_MAX_SECONDS = 8 * 86400     # a timed chat mute (the longest offered is "until tomorrow morning")
 _ROOM_ID = re.compile(r"^![!-~]{1,254}$")
 MORNING_DEFAULT = "07:00"             # "Until tomorrow morning", and when birthday alerts may arrive
-# When the person's morning starts (Greg, 30 Nov): weekdays (Mon-Fri) and weekends (Sat-Sun) apart.
+# When the person's morning starts (30 Nov): weekdays (Mon-Fri) and weekends (Sat-Sun) apart.
 MORNING_KEYS = {"weekday": "morning_time", "weekend": "morning_time_weekend"}
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
-# Homelab alerts, one line per Home widget that can raise a problem (Greg, 30 Nov): "widget:<id>" in
+# Homelab alerts, one line per Home widget that can raise a problem (30 Nov): "widget:<id>" in
 # notify_levels; a widget not chosen follows the Homelab alerts line.
 WIDGET_PREFIX = "widget:"
 

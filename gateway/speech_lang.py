@@ -1,4 +1,4 @@
-"""English or French? For the house speaker (V3.4): Béré speaks French to it, Greg English.
+"""English or French? For the house speaker (V3.4): one person may speak French to it, another English.
 
 The speech to text (Parakeet v3, gateway/stt.py) writes down whichever of the two is spoken but does
 not say which, and Home Assistant's pipeline is set to English whatever is said. So the words

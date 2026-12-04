@@ -1,4 +1,4 @@
-// A conversation keeps its title (Béré, 3 Dec: "Daily question" and "Course help" both showed as "Conversation"
+// A conversation keeps its title (3 Dec: "Daily question" and "Course help" both showed as "Conversation"
 // until she had clicked between them a few times). The title is the conversation's first message, and the page holds
 // only the room's recent messages: a first message further back is asked for by itself, and the title shown last
 // time is used until it comes. A scheduled message nobody answered is still not listed.

@@ -1,4 +1,4 @@
-// The Lists screen (Greg, 28 Nov): your personal lists ("Yours", only you see them) and the shared ones, on a phone
+// The Lists screen (28 Nov): your personal lists ("Yours", only you see them) and the shared ones, on a phone
 // and a desktop. Reached from the menu (desktop), the tab bar (phone, 29 Nov) and Home's Lists label. Add, tick, edit,
 // remove items; make a list; share one, make a shared one yours, delete one (each asked first); empty states.
 // Made-up lists from serve.py (reset at the start of each size). Honours $PORT.
@@ -41,7 +41,7 @@ for (const phone of [true, false]) {
   }
   await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/lists'), `${n}: it opens the Lists screen`);
-  // New list on the Yours heading's row, at its right, with no row of its own above (Greg, 30 Nov).
+  // New list on the Yours heading's row, at its right, with no row of its own above (30 Nov).
   {
     const head = await sec('Yours').locator('h2.label').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
     const mid = (b) => b.y + b.height / 2;

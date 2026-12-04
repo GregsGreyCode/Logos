@@ -1,6 +1,6 @@
 ## The homelab docs
 
-Greg keeps notes on how the homelab and Logos are set up in Docmost: the hosts and what each
+The Household Admin keeps notes on how the homelab and Logos are set up in Docmost: the hosts and what each
 runs, the network, storage, media apps, monitoring, backups and recovery, external access, Logos
 itself, and the list of outstanding fixes. You can read them, never change them.
 

@@ -34,7 +34,7 @@ network_policies:
         enforcement: enforce
         allowed_ips: [192.0.2.117/32]
         rules:                     # the inference API only, not the model server's admin or model loading
-          - allow: {method: GET, path: "/v1/**"}       # (Greg, 30 Nov, from the boundary review)
+          - allow: {method: GET, path: "/v1/**"}       # (30 Nov, from the boundary review)
           - allow: {method: POST, path: "/v1/**"}
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*

@@ -51,7 +51,7 @@ function budgetBox(d, refresh) {
   if (d.everyone) {
     out.push(h('h2', { class: 'label' }, 'Everyone\'s budget'));
     for (const [person, info] of Object.entries(d.everyone)) {
-      const name = NAMES[person] || person;               // their name, not their login (Greg, 21 Nov)
+      const name = NAMES[person] || person;               // their name, not their login (21 Nov)
       const b = info.budget;
       const act = (action, dollars) => async () => {
         const r = await post(`/api/v2/advisor-budget/${person}/${action}`, { dollars });
@@ -100,7 +100,7 @@ export async function advisorView(root) {
     } else parts.push(none('Nothing is waiting for your yes.'));
     if (d.history.length) {
       parts.push(h('h2', { class: 'label' }, 'Log'));
-      // The log as one list, its entries close together (Greg, 23 Nov: they sat a section's gap apart).
+      // The log as one list, its entries close together (23 Nov: they sat a section's gap apart).
       parts.push(h('div', { class: 'advisor-log' }, ...d.history.map((r) => h('details', { class: 'card' },
         h('summary', {}, `${when(r.created)} · ${r.status}${r.model ? ` · ${r.model}` : ''}${r.cost ? ` · ${usd(r.cost)}` : ''}`),
         h('p', { class: 'when' }, 'Question'), h('blockquote', { class: 'advisor-q' }, r.question),

@@ -10,7 +10,7 @@ import { h, getJSON, icon, ICONS, when, loading, reveal, focusIfKeyboard } from 
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange } from './chat-mute.js';
 
-// Moods (Greg, 21 Nov): unplugged when the AI computer (LM Studio) is off; asleep when it is on but the
+// Moods (21 Nov): unplugged when the AI computer (LM Studio) is off; asleep when it is on but the
 // agent's model is not loaded; waking while it loads (words that suit the Motion setting, rotating);
 // awake when loaded; thinking while it replies; waiting when it needs you; off when the agent is stopped.
 // These are the words for an agent's state everywhere (UI review, 28 Nov: Routines said "Running" where the Agents screen said
@@ -41,15 +41,15 @@ export function mark(agent, { size = 'big', mood = 'asleep', href = null, curren
   return h(tag, { class: `agent-mark ${size} mood-${mood}${current ? ' current' : ''}`, href: href || null,
     style: `--mark: var(--agent-${agent.name}, var(--${agent.name}, var(--accent)))`, 'data-agent': agent.name,
     'aria-label': `${agent.display_name}: ${MOODS[mood]}${href ? '. Talk to it' : ''}`, title: `${agent.display_name} · ${MOODS[mood]}` },
-  // The name rides inside the drifting part, so it moves with its mark (Greg, 21 Nov).
-  // The microphone is added into .mark-top, inside the drifting part, so it stays on the logo as it moves (Greg, 23 Nov).
+  // The name rides inside the drifting part, so it moves with its mark (21 Nov).
+  // The microphone is added into .mark-top, inside the drifting part, so it stays on the logo as it moves (23 Nov).
   h('span', { class: 'mark-fx' }, h('span', { class: 'mark-fy' },
     h('span', { class: 'mark-top' }, h('span', { class: 'mark-glow', 'aria-hidden': 'true' }, h('span', { class: 'mark-glyph' }))),
     h('span', { class: 'mark-label', 'aria-hidden': 'true' }, h('strong', {}, agent.display_name), h('span', {}, moodWords(mood))))));
 }
 
 // A group's picture: the people icon in a circle of its first agent's colour. The same in the Chats list, the chat
-// switcher and the group's own header (Greg, 28 Nov: the group's header had no picture).
+// switcher and the group's own header (28 Nov: the group's header had no picture).
 export const groupAvatar = (agent) => h('span', { class: 'void-avatar group', 'aria-hidden': 'true',
   style: `--mark: var(--agent-${agent?.name}, var(--accent))` }, icon(ICONS.people));
 
@@ -87,7 +87,7 @@ export async function moods(agents) {
   return out;
 }
 
-// Where the person put each agent (this device), by dragging it (Greg, 21 Nov): { phone|wide: { name: [x%, y%] } }.
+// Where the person put each agent (this device), by dragging it (21 Nov): { phone|wide: { name: [x%, y%] } }.
 // A phone and a wide screen are different shapes, so each keeps its own places.
 const SPOTS_KEY = 'logos.void.spots';
 const savedSpots = () => { try { const v = JSON.parse(localStorage.getItem(SPOTS_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
@@ -95,14 +95,14 @@ const saveSpots = (v) => { try { localStorage.setItem(SPOTS_KEY, JSON.stringify(
 
 // The void: every agent floating, nothing else, until you pick one.
 // Press and hold a mark (half a second) to lift it, then put it anywhere (onto another: they swap). To speak to an
-// agent, tap the small microphone on its mark, then ■ to send (Greg, 23 Nov: it was a long hold with a swipe, easy to get wrong).
+// agent, tap the small microphone on its mark, then ■ to send (23 Nov: it was a long hold with a swipe, easy to get wrong).
 export async function voidView(root, agents, others = []) {
   let alive = true;
   const field = h('div', { class: 'void-field' });
-  // No question or how-to above the agents (Greg, 22 Nov: that belongs in onboarding). The line is
+  // No question or how-to above the agents (22 Nov: that belongs in onboarding). The line is
   // there only while it says something: recording, sending, or what went wrong.
   const ask = h('p', { class: 'void-ask', role: 'status', hidden: true });
-  // Speaking to an agent (Greg, 23 Nov): a small microphone on its mark. Tap to start, tap ■ to send: its words go to its chat as
+  // Speaking to an agent (23 Nov): a small microphone on its mark. Tap to start, tap ■ to send: its words go to its chat as
   // a voice message. (It was a long hold with a swipe up to send and down to cancel: too easy to get wrong.)
   const dock = h('div', { class: 'void-rec-dock' });
   const recorders = {};
@@ -138,7 +138,7 @@ export async function voidView(root, agents, others = []) {
   const placeOf = (name, i) => (spots[layout()] || {})[name] || spot(i, all.length);
   let lastMoods = Object.fromEntries(agents.map((a) => [a.name, 'asleep']));
   let busy = false, redrawWanted = false;
-  // Each mark is made once and then updated in place (Greg, 22 Nov: the marks jumped every few seconds
+  // Each mark is made once and then updated in place (22 Nov: the marks jumped every few seconds
   // when they were remade for a new mood, their drift starting again from the beginning). Only a change
   // in which agents there are makes them anew.
   const moodOf = (a, mine, m) => (mine ? (m[a.name] || 'asleep') : (a.running === false ? 'off' : 'asleep'));
@@ -164,7 +164,7 @@ export async function voidView(root, agents, others = []) {
       return;
     }
     field.replaceChildren(...all.map(({ a, mine }, i) => {
-      // Not a real link (Greg, 21 Nov): a long press on one made Android offer to copy or save it. A tap
+      // Not a real link (21 Nov): a long press on one made Android offer to copy or save it. A tap
       // still opens the chat (the click handler below), and Enter does too.
       const el = mark(a, { size: 'big', mood: moodOf(a, mine, m) });
       if (mine) { el.dataset.href = `#/chat/${a.name}`; el.setAttribute('role', 'link'); el.tabIndex = 0; }
@@ -211,7 +211,7 @@ export async function voidView(root, agents, others = []) {
   const tell = (t) => { ask.textContent = t; ask.hidden = !t; };
   const resetAsk = () => { ask.textContent = ''; ask.hidden = true; };
   // An outcome ("Cancelled", "Not sent…") shows for a few seconds, then the question comes back
-  // (Greg, 21 Nov: "Not sent" stayed there for good).
+  // (21 Nov: "Not sent" stayed there for good).
   const flash = (t) => { tell(t); setTimeout(() => { if (ask.textContent === t) resetAsk(); }, 4000); };
   function finish() {
     if (!g) return;
@@ -296,18 +296,18 @@ export async function voidView(root, agents, others = []) {
   field.addEventListener('contextmenu', (e) => { if (e.target.closest('.agent-mark')) e.preventDefault(); });
   field.addEventListener('dragstart', (e) => e.preventDefault());
 
-  // Conversations (Greg, 22 Nov): under the agents, each agent's chat and each group (F36), newest first,
+  // Conversations (22 Nov): under the agents, each agent's chat and each group (F36), newest first,
   // with its last message and an unread count, so more groups and agents only add rows.
   const convBox = h('nav', { class: 'void-groups', 'aria-label': 'Chats' }, loading('cards', 2));
   let convShown = false;
-  // The chats list for more rooms and agents (Greg, 23 Nov): each with its picture, filters, a search once
+  // The chats list for more rooms and agents (23 Nov): each with its picture, filters, a search once
   // there are many, and the first eight with "Show more". Kept across the 15-second refresh.
   const convView = { filter: 'all', query: '', all: false };
   root.replaceChildren(h('section', { class: 'chat void', 'aria-label': 'Your agents' },
     h('header', { class: 'page-band void-band' }, h('h1', {}, 'Agents')), ask, field, convBox, dock));
   const short = (ms) => when(ms / 1000);
-  // F36 part 2 (Greg, 22 Nov): start a group from here, and answer an invitation to one.
-  // A sheet over the screen (Greg, 22 Nov: inside the page it squeezed the agents to a sliver on a phone).
+  // F36 part 2 (22 Nov): start a group from here, and answer an invitation to one.
+  // A sheet over the screen (22 Nov: inside the page it squeezed the agents to a sliver on a phone).
   const form = h('div', { class: 'void-newgroup', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New group' });
   const scrim = h('div', { class: 'void-scrim', onclick: () => closeForm() });
   const sheet = h('div', { class: 'void-sheet', hidden: true }, scrim, form);
@@ -421,7 +421,7 @@ export async function voidView(root, agents, others = []) {
 
 
 
-// Groups for the agent switcher (Greg, 28 Nov: from Household Group you could switch to an agent but not back):
+// Groups for the agent switcher (28 Nov: from Household Group you could switch to an agent but not back):
 // it lists the agents first, then your groups. Needs this browser's chat connection; none, no groups.
 async function groupRows(agents) {
   try {
@@ -438,24 +438,24 @@ function groupItems(rows, here) {
       r.link === here ? tick() : null))];
 }
 
-// The views of an agent, in the pill on the right (Greg, 21 Nov): it names where you are and opens to the others.
+// The views of an agent, in the pill on the right (21 Nov): it names where you are and opens to the others.
 const LABELS = { chat: 'Chat', brain: 'Brain', files: 'Files', about: 'Routines', activity: 'Activity', settings: 'Settings' };
-// Picking another agent keeps you where you are (Greg, 23 Nov): its chat, brain, routines, activity (S6.6) or settings.
+// Picking another agent keeps you where you are (23 Nov): its chat, brain, routines, activity (S6.6) or settings.
 const PLACE = { chat: (n) => `#/chat/${n}`, brain: (n) => `#/brain/${n}`, files: (n) => `#/agents/${n}/files`, about: (n) => `#/agents/${n}`, activity: (n) => `#/agents/${n}/activity`, settings: (n) => `#/agents/${n}/settings` };
 const phone = () => window.matchMedia('(max-width: 599px)').matches;
 
-// One header for every agent screen (UI review, recommendation 6, Greg, 28 Nov: each screen had its own name switch and
+// One header for every agent screen (UI review, recommendation 6, 28 Nov: each screen had its own name switch and
 // view pill, and the group's header was another again). As Home Assistant's one top bar: ‹ back to all agents and chats;
 // the name with ▾, which lists the agents (with what each is doing), then your groups, the one you are in ticked, with a
 // search once there are more than five agents; and on the right the view pill (Chat, Brain, Routines, Settings) where the
 // screen has views. The same control in the same place in an agent's chat, its Brain, Routines and Settings, and in a
 // group (its picture and who is in it in the name; no views). `tools` are the screen's own buttons, just before the pill.
-// In a chat Ctrl+K (⌘K) opens the switcher (Greg, 23 Nov); arrows and Enter move and pick, Escape closes.
-// No logo beside the name (Greg, 28 Nov); the group keeps its picture.
-// `beside(href)`: on a very wide screen a button opens the same list to pick a chat to open beside this one (Greg, 28 Nov).
+// In a chat Ctrl+K (⌘K) opens the switcher (23 Nov); arrows and Enter move and pick, Escape closes.
+// No logo beside the name (28 Nov); the group keeps its picture.
+// `beside(href)`: on a very wide screen a button opens the same list to pick a chat to open beside this one (28 Nov).
 // With two chats on screen Ctrl+K goes to the one you are in (hotkeyHere).
 // `chats` (an agent's chat): { open(), toggle() } for its Chats list. Chat in the view pill is then the one control for it
-// (Greg, 30 Nov: "Chat and Chats should be one button"): from the pill, Chat shows or hides the list; no ≡ beside it.
+// (30 Nov: "Chat and Chats should be one button"): from the pill, Chat shows or hides the list; no ≡ beside it.
 export function agentBar(agent, active, agents = [], { group = null, tools = [], hotkey = false, beside = null, chats = null } = {}) {
   const here = group ? group.link : null;
   const go = PLACE[active] || PLACE.chat;
@@ -549,7 +549,7 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
     who, ...tools.filter(Boolean), besideBtn, menu);
   return bar;
 }
-// The view pill on its own (Greg, 2 Dec: in a conversation other than the main one the header had a ≡ button of its own
+// The view pill on its own (2 Dec: in a conversation other than the main one the header had a ≡ button of its own
 // beside the title where the main one has "Chat ▾" at the right end): agentBar's, and a thread's header in chat-mx.js.
 export function viewPill(agent, active, chats = null) {
   if (!LABELS[active]) return null;
@@ -578,7 +578,7 @@ export function viewPill(agent, active, chats = null) {
   const menu = h('details', { class: 'agent-menu' }, summary,
     h('div', { class: 'agent-menu-list', role: 'menu' },
       chatItem,
-      // On a phone Brain opens the agent's vault straight in Obsidian (Greg, 21 Nov); a desktop has no Obsidian, so
+      // On a phone Brain opens the agent's vault straight in Obsidian (21 Nov); a desktop has no Obsidian, so
       // there it is the reader in Logos.
       phone() ? item('brain', `obsidian://open?vault=${encodeURIComponent(agent.obsidian_vault || `brain-${agent.name}`)}&file=README.md`,
         { title: 'Open this brain in Obsidian' }) : item('brain', `#/brain/${agent.name}`),
@@ -597,7 +597,7 @@ export function viewPill(agent, active, chats = null) {
   return menu;
 }
 
-// Two chats side by side (Greg, 28 Nov): each is a .chat-pane; the one you last clicked or typed in has .pane-active.
+// Two chats side by side (28 Nov): each is a .chat-pane; the one you last clicked or typed in has .pane-active.
 // Ctrl+K belongs to that one while it is on screen, else to the first on screen. A bar outside any pane always takes it.
 function hotkeyHere(bar) {
   const pane = bar.closest('.chat-pane');

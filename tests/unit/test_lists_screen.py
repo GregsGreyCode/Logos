@@ -1,4 +1,4 @@
-"""The Lists screen (Greg, 28 Nov): gateway/home.py lists helpers and the /api/v2/lists endpoints."""
+"""The Lists screen (28 Nov): gateway/home.py lists helpers and the /api/v2/lists endpoints."""
 import asyncio
 import json
 

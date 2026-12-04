@@ -54,7 +54,7 @@ GROUP_S = 600                                 # the same site asked by several a
 RULE_PREFIX = "logos_net_"
 HERMES_PYTHON = "/opt/hermes/tools/python-*/bin/python3*"     # as in infra/agent-image/policy.yaml
 DECISIONS = ("once", "always", "deny")
-# "Always allow" is for web sites only (Greg, 30 Nov: the boundary review found always-allowed sites could be any
+# "Always allow" is for web sites only (30 Nov: the boundary review found always-allowed sites could be any
 # port): 443 and 80. Another port may still be allowed once, for an hour.
 ALWAYS_PORTS = (443, 80)
 _LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
@@ -647,7 +647,7 @@ class Approvals:
 
 #: The sites Logos knows, by registrable domain: what it is in one plain line, whether an agent needs
 #: it ("needed", "not_needed", or "ask": it depends on what the agent was doing), and why.
-#: Greg, 28 Nov: "I can't properly gauge if it's safe from the desktop UI."
+#: 28 Nov: "I can't properly gauge if it's safe from the desktop UI."
 NEEDED, NOT_NEEDED, ASK = "needed", "not_needed", "ask"
 SITES: Dict[str, Tuple[str, str, str]] = {
     "models.dev": ("A public catalogue of AI models and their prices.", NOT_NEEDED,

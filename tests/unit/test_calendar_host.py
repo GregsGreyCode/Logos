@@ -140,7 +140,7 @@ def test_household_and_other_are_the_households_alone():
 
 
 def test_people_may_change_their_households_calendars_themselves_but_their_agents_may_not():
-    # Greg, 30 Nov: Béré (one household with Greg) may write in Greg's calendar from the Calendar screen, with her
+    # 30 Nov: Béré (one household with Greg) may write in Greg's calendar from the Calendar screen, with her
     # own editor key. Sam, not in the household, may not, and no one may write in Sam's. The agents keep read only.
     agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
               "bere": {"display_name": "Béré's agent", "calendar": {"enabled": True, "person": "bere"}},
@@ -160,7 +160,7 @@ def test_people_may_change_their_households_calendars_themselves_but_their_agent
 
 
 def test_no_one_outside_the_household_sees_any_of_its_calendars_nor_is_seen():
-    # Greg, 30 Nov: someone outside the household (Sam, added from the dashboard) sees none of the household's
+    # 30 Nov: someone outside the household (Sam, added from the dashboard) sees none of the household's
     # calendars, not even busy times, through the dashboard, their agent or their phone; the household's don't see Sam's.
     agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
               "bere": {"calendar": {"enabled": True, "person": "bere"}},
@@ -235,7 +235,7 @@ def test_birthdays_is_a_shared_pink_calendar_like_other():
     assert greg["full"]["birthdays"]["path"] == "/household/birthdays/"
     assert "add_birthday" in greg["full"]["birthdays"]["label"]          # the agent reads how it is changed
     assert ch.BIRTHDAYS_COLOUR == "#ec4899"
-    # Anniversaries (Greg, 30 Nov): the same, violet, with its own tools
+    # Anniversaries (30 Nov): the same, violet, with its own tools
     assert greg["full"]["anniversaries"]["path"] == "/household/anniversaries/"
     assert "add_anniversary" in greg["full"]["anniversaries"]["label"]
     assert ch.ANNIVERSARIES_COLOUR == "#8b5cf6"
@@ -275,7 +275,7 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
 
 
 def test_a_person_is_named_by_their_login_never_their_agents_own_name(monkeypatch):
-    # Greg, 2 Dec: the agents are called Finn and Mira now; the calendar and "who goes" say Greg and Béré.
+    # 2 Dec: the agents are called Finn and Mira now; the calendar and "who goes" say Greg and Béré.
     import gateway.auth.db as auth_db
     named = {"bere": {"display_name": "Béré"}}
     monkeypatch.setattr(auth_db, "_DB_PATH", Path("/nowhere/auth.db"))
@@ -376,7 +376,7 @@ def test_setup_makes_a_further_calendar_in_its_owners_account_only(tmp_path):
 
 
 def test_an_event_type_shared_with_someone_is_theirs_to_see_and_change_and_no_agents_but_the_owners():
-    # Béré, 3 Dec: an event type made on the Calendar screen names the people who have access.
+    # 3 Dec: an event type made on the Calendar screen names the people who have access.
     people = ["alex", "robin", "sam"]
     extras = ch.clean_extras({"alex": [{"key": "trips-ab12", "name": "Trips", "shared_with": ["robin", "alex", "nobody"],
                                         "seen_by": ["robin"]}]}, people)

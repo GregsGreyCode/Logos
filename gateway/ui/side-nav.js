@@ -1,4 +1,4 @@
-// The desktop's side menu, each person's own (Greg, 3 Dec, with the phone's bottom bar): Home always first and Settings
+// The desktop's side menu, each person's own (3 Dec, with the phone's bottom bar): Home always first and Settings
 // always last; the screens between them in your order; the ones you take out sit under More, just above Settings (it
 // opens in place), so every screen can still be reached. What only whoever manages Logos uses stays as it is, under
 // Manage. Chosen in Settings › Home › Sidebar or from Home's Edit (tab-bar-pick.js); kept with your login ("side_nav":

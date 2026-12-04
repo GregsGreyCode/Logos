@@ -1,4 +1,4 @@
-// The chat's "AI computer off" line goes by itself when the computer is back (Greg, 1 Dec: on his phone it stayed
+// The chat's "AI computer off" line goes by itself when the computer is back (1 Dec: on his phone it stayed
 // until he closed the app). Off when the chat opens; the fake server flips to on; the line goes on its next look,
 // on coming back to the screen (a phone that slept), and when an answer from the agent arrives.
 import { createRequire } from 'module';

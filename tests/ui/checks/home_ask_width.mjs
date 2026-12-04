@@ -1,4 +1,4 @@
-// Home's Ask fills the width of the page, as wide as the widgets above it (Greg, 23 Nov). A widget since 2 Dec: where it has
+// Home's Ask fills the width of the page, as wide as the widgets above it (23 Nov). A widget since 2 Dec: where it has
 // no place of its own yet (here), the whole width at the bottom; across both columns on an unfolded foldable.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

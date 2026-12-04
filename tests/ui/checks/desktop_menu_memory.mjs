@@ -1,4 +1,4 @@
-// Desktop (Greg, 23 Nov): going back and forth between menus. The menu remembers where you were in each section; pressing
+// Desktop (23 Nov): going back and forth between menus. The menu remembers where you were in each section; pressing
 // the section you are in goes to its start; an agent's Brain and Routines carry the same ‹ back and Chat | Brain | Routines pill.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

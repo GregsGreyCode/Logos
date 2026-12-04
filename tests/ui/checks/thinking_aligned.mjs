@@ -1,4 +1,4 @@
-// "… is thinking" lines up with the agent's messages in the centred chat column on a desktop (Greg, 28 Nov: it sat
+// "… is thinking" lines up with the agent's messages in the centred chat column on a desktop (28 Nov: it sat
 // at the left edge of the chat, out of line with everything else), at a narrow, a usual and a wide desktop.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

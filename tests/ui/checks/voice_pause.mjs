@@ -1,4 +1,4 @@
-// Pause and carry on in a voice message (Greg, 2 Dec): the time holds while paused, the dot stops blinking, the message
+// Pause and carry on in a voice message (2 Dec): the time holds while paused, the dot stops blinking, the message
 // is one recording, and its length leaves out the time sat paused. Chrome's fake microphone feeds the real recorder.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

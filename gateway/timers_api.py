@@ -1,4 +1,4 @@
-"""Timers, running (Greg, 2 Dec): set at the speaker, in the chat, by an agent or on Home; they ring on the speaker.
+"""Timers, running (2 Dec): set at the speaker, in the chat, by an agent or on Home; they ring on the speaker.
 
 The words and the timers themselves are :mod:`gateway.timers` (pure). This runs them:
 

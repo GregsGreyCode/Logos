@@ -6,7 +6,7 @@ that passed the privacy filter, and that the person approved word for word on th
 service then sends exactly those bytes, with one fixed system prompt, to Claude (the Messages API,
 through the official SDK) and returns the answer to the agent as reference material.
 
-  * Only agents with ``advisor`` in their definition (Greg's and Béré's) have a token; the
+  * Only agents with ``advisor`` in their definition (the people's own agents) have a token; the
     household agent never does. An agent sees only its own person's requests.
   * The filter is the web reader's (``web_service.Filter``: the home-names list, contact details,
     account numbers, our own addresses) plus dates of birth and a 6,000-character limit. A blocked
@@ -526,7 +526,7 @@ class Service:
         open_ = self.budget_requests(who or "")
         target = who or (open_[0]["person"] if len(open_) == 1 else "")
         if not target:
-            return "Say whose budget, e.g. raise 10 for bere."
+            return "Say whose budget, e.g. raise 10 for sam."
         if action == "raise" and not dollars:
             return "Raise by how much? e.g. raise 10."
         try:

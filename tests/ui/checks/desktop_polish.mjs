@@ -1,4 +1,4 @@
-// Desktop polish (Greg, 24 Nov): Notifications in one column on a 27-inch 1080p screen; the Las Vegas sign's Edit and ✕ inside
+// Desktop polish (24 Nov): Notifications in one column on a 27-inch 1080p screen; the Las Vegas sign's Edit and ✕ inside
 // its pill; a widget taken off Home disappears at once, not after the network.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -17,7 +17,7 @@ ok(Math.abs(need.width - days[0].w) < 4, `Needs you and the days share one width
 ok(days[0].w <= 1000 && days[0].w >= 700, `a comfortable width, not the whole screen (${days[0].w}px)`);
 await p1.close();
 
-// the sign's Set up… and ✕: within its width, on its top edge like every widget's (Greg, 3 Dec), on screen
+// the sign's Set up… and ✕: within its width, on its top edge like every widget's (3 Dec), on screen
 const kind = { widgets: [{ id: 'marquee', name: 'Las Vegas sign', who: 'home', refresh: 120, set_up: true, can_set_up: true, about: 'x', fields: [] }] };
 const DATA = { state: 'ok', summary: '', speed: 'medium', problems: [], at: Date.now() / 1000, items: [{ text: 'Welcome home', source: 'text' }, { text: 'BTC $64,210', source: 'x' }] };
 const p2 = await browser.newPage({ viewport: { width: 1440, height: 900 } });

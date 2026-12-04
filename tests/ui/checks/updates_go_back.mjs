@@ -1,4 +1,4 @@
-// Settings › Updates, going back (Greg, 30 Nov): "Go back" on an earlier version in Recent updates, a confirm sheet
+// Settings › Updates, going back (30 Nov): "Go back" on an earlier version in Recent updates, a confirm sheet
 // that says what is taken off and exactly what restarts, and never past a bigger change: there the button is
 // "Can't go back", with the reason on hover and on a tap. After an update with problems: "Go back to the previous
 // version" under the status line (or why not). On a phone and a desktop.

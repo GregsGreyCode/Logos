@@ -1,4 +1,4 @@
-"""Scenes and lists at once (Greg, 3 Dec): "turn on Relax", "add milk to the shopping list", without the model.
+"""Scenes and lists at once (3 Dec): "turn on Relax", "add milk to the shopping list", without the model.
 
 gateway/fast_home.py (the scene words), gateway/quick_lists.py (the list words, and running them),
 gateway/fast_home_api.py (running scenes, "Which room?", undo, the offer to remember, Settings), the house service's

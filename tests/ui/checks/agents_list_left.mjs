@@ -1,4 +1,4 @@
-// The Agents page's chats list on the left (Greg, 28 Nov): with the full side menu (1100 px and up) the list is a column on
+// The Agents page's chats list on the left (28 Nov): with the full side menu (1100 px and up) the list is a column on
 // the left, at the same edge and width as the chats list pinned inside a chat from 1400 px, so going into a chat it does not
 // move; the agents float to its right. Narrower (the slim menu) and on a phone: agents, then chats, under them, as before.
 import { createRequire } from 'module';

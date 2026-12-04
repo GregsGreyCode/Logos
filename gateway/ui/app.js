@@ -37,7 +37,7 @@ const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calenda
 // lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
 // tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.
 
-// The phone's tab bar (29 Nov), in order: since F51 (Greg, 30 Nov) each person's own, chosen in Settings › Home
+// The phone's tab bar (29 Nov), in order: since F51 (30 Nov) each person's own, chosen in Settings › Home
 // (phone-layout.js phoneTabs: Home first, up to five; Home, Agents, Calendar, Lists until changed). Each is a screen
 // from NAMES with its icon; `also` are the screens that light it up too, unless they have a tab of their own. Your
 // initial (the account panel) always comes last, after these; Notifications are the bell in the top bar. A screen
@@ -111,7 +111,7 @@ document.addEventListener('keydown', (e) => {
 });
 const acctBtn = document.getElementById('acct-btn');
 acctBtn.addEventListener('click', () => toggleSheet(acctBtn, document.getElementById('acct-sheet')));
-// A desktop: the same menu from your initial at the top right (Greg, 30 Nov).
+// A desktop: the same menu from your initial at the top right (30 Nov).
 const acctDesk = document.getElementById('acct-btn-desk');
 acctDesk.addEventListener('click', () => toggleSheet(acctDesk, document.getElementById('acct-sheet')));
 // Leaving the screen (a link in the panel, the Back button) closes an open panel.
@@ -142,7 +142,7 @@ for (const link of document.querySelectorAll('.nav-links a[data-icon]')) link.pr
 drawSide();         // the side menu in this browser's copy of your order (side-nav.js); again after sign-in
 
 let visit = 0;
-// A thin line along the top while a screen loads (Greg, 22 Nov): only if it takes a moment, so a quick
+// A thin line along the top while a screen loads (22 Nov): only if it takes a moment, so a quick
 // screen shows nothing; it runs ahead, then fills and fades when the screen is in.
 const bar = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'top-progress', ariaHidden: 'true' }));
 let barTimer = null;
@@ -187,7 +187,7 @@ function lightTabs(name) {
   glow.place();
 }
 
-// Where each screen was scrolled to (Greg, 3 Dec: "keep you where you need to be"): a new screen starts at its top,
+// Where each screen was scrolled to (3 Dec: "keep you where you need to be"): a new screen starts at its top,
 // and Back (the arrow, the phone's swipe, the browser's) returns to the place you left. Chats keep their own rule:
 // they open at the newest message.
 const placeOf = new Map();
@@ -204,7 +204,7 @@ async function route() {
   shownHash = location.hash;
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
-  // A chat's ?beside=… (the second chat beside it on a wide screen, Greg 28 Nov) is not part of the path.
+  // A chat's ?beside=… (the second chat beside it on a wide screen, 28 Nov) is not part of the path.
   const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
   const mine = ++visit;
   try { sessionStorage.setItem(`logos.last.${name}`, location.hash); } catch (e) { /* private window: no memory */ }
@@ -215,15 +215,15 @@ async function route() {
   // One agent's Activity or Settings is part of that agent, like its Chat: Agents is lit, not Routines (30 Nov).
   lightTabs(name === 'agents' && ['activity', 'settings', 'files'].includes(rest[1]) ? 'chat' : name);
   // The top bar names the screen only when the tab bar does not: Home, Chat, Brain and Notices are
-  // already lit up at the bottom; the screens under More are not (Greg, 21 Nov).
+  // already lit up at the bottom; the screens under More are not (21 Nov).
   const tabbed = ['home', 'chat', 'brain', 'agents', 'noticeboard', 'calendar'].includes(name);
   // Inside one agent (its chat, brain or about): on a phone its own bar replaces the Logos bar.
   document.documentElement.classList.toggle('in-agent', (name === 'chat' && !!rest[0]) || name === 'brain' || (name === 'agents' && !!rest[0]));
-  // The top bar's middle (Greg, 21-23 Nov): Home's date, and on the other two tabs their name, centred,
+  // The top bar's middle (21-23 Nov): Home's date, and on the other two tabs their name, centred,
   // between the logo and your initial. Inside an agent its own bar takes over.
-  // Every other screen too (Greg, 23 Nov: "Settings" sat further in, behind a divider, than the others).
+  // Every other screen too (23 Nov: "Settings" sat further in, behind a divider, than the others).
   const inAgent = (name === 'chat' && !!rest[0]) || name === 'brain' || (name === 'agents' && !!rest[0]);
-  // (the full weekday again: the pencil left the top bar, Greg 23 Nov; the month short on a narrow phone)
+  // (the full weekday again: the pencil left the top bar, 23 Nov; the month short on a narrow phone)
   const centred = name === 'home' ? new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: innerWidth < 390 ? 'short' : 'long' })
     : name === 'chat' && !rest[0] ? 'Agents' : name === 'noticeboard' ? 'Notifications' : !inAgent && NAMES[name] ? NAMES[name] : null;
   document.getElementById('screen-name').textContent = centred !== null ? centred : tabbed ? '' : (NAMES[name] || '');
@@ -275,7 +275,7 @@ new MutationObserver(() => labelTables(root)).observe(root, { childList: true, s
 
 
 for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('click', async () => {
-  clearCache();                                   // nothing of yours stays on a shared computer (Greg, 23 Nov)
+  clearCache();                                   // nothing of yours stays on a shared computer (23 Nov)
   try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); } catch (e) { /* fine */ }
   await mx.forget().catch(() => {});
   await api('/auth/logout', { method: 'POST' }).catch(() => {});
@@ -307,7 +307,7 @@ mx.bind(state.me.matrix_id);
 // a phone still had the old chat, without the fixes made since). So when the app comes back to the screen,
 // and every ten minutes, it asks which Logos the server runs; if that is not the one it loaded, it starts
 // over, unless something would be lost (typing, a photo waiting, a message not sent): then it waits.
-// Greg, 30 Nov ("a refresh every so often"): a page you are looking at is not started over under you. Coming back to
+// 30 Nov ("a refresh every so often"): a page you are looking at is not started over under you. Coming back to
 // Logos after a minute or more away, it starts over quietly; while you are on it, a small bar offers Reload instead.
 const loadedCommit = (state.me.version || {}).commit || '';
 const AWAY_MS = 60000;
@@ -329,7 +329,7 @@ const showUpdateBar = () => {
     actions: [{ label: 'Reload', onClick: () => { updating = true; noteUpdate(true); reloadFor('update-tap'); } }], dismiss: () => {}, dismissLabel: 'Later' });
 };
 // The chat is open in another window on this computer (mx.js: one window runs it): say so, with Use here, and where
-// it is when that can be told ("in the Logos app", "in another browser tab"). Only on the chat's screens (Greg, 2 Dec);
+// it is when that can be told ("in the Logos app", "in another browser tab"). Only on the chat's screens (2 Dec);
 // elsewhere Home's Messages says it in a quiet line. Gone once this window has the chat back (it starts over then).
 const showElsewhere = () => notices.show('elsewhere', { tone: 'calm', cls: 'update-bar elsewhere-bar',
   where: () => location.hash.startsWith('#/chat'),
@@ -338,7 +338,7 @@ const showElsewhere = () => notices.show('elsewhere', { tone: 'calm', cls: 'upda
 window.addEventListener('logos:chat-elsewhere', showElsewhere);
 window.addEventListener('logos:chat-holder', () => { if (notices.has('elsewhere')) showElsewhere(); });
 if (mx.elsewhere()) showElsewhere();
-// Greg, 2 Dec: "Logos has been updated" may also be done by itself (Settings › Notifications › On screen: update_reload
+// 2 Dec: "Logos has been updated" may also be done by itself (Settings › Notifications › On screen: update_reload
 // "auto"): the page starts over as soon as nothing would be lost (util.js reloadWhenSafe), and says so meanwhile.
 const upToDate = async (returning = false) => {
   if (updating || !loadedCommit || document.visibilityState !== 'visible') return;
@@ -398,7 +398,7 @@ const badge = () => import('./notify.js').then((n) => n.countNew()).then(setBadg
 badge();
 setInterval(badge, 60000);
 // Something was dealt with (a calendar suggestion added or discarded, a request answered): the number goes down at once,
-// not on the next minute's count (Greg, 2 Dec: "getting rid of notifications is super important ... clearing that annoying
+// not on the next minute's count (2 Dec: "getting rid of notifications is super important ... clearing that annoying
 // number"). And on every change of screen, so coming back from where it was dealt with shows it gone.
 window.addEventListener('logos:notify-changed', badge);
 window.addEventListener('hashchange', badge);
@@ -416,12 +416,12 @@ const activity = async () => {
 activity();
 setInterval(activity, 10000);
 document.addEventListener('visibilitychange', activity);
-// A phone that slept (timers paused) or lost its connection asks again as soon as it is back (Greg, 1 Dec: the
+// A phone that slept (timers paused) or lost its connection asks again as soon as it is back (1 Dec: the
 // "AI computer off" line stayed after the computer was on again).
 window.addEventListener('online', activity);
 window.addEventListener('pageshow', (e) => { if (e.persisted) activity(); });
 window.addEventListener('hashchange', route);
-// The menu remembers where you were in each section (Greg, 23 Nov: going back and forth between menus on a desktop was poor):
+// The menu remembers where you were in each section (23 Nov: going back and forth between menus on a desktop was poor):
 // from Brain, Agents takes you back into the chat you left; pressing the section you are already in goes to its start.
 document.addEventListener('click', (e) => {
   const a = e.target.closest('.nav-links a[data-view]');
@@ -433,7 +433,7 @@ document.addEventListener('click', (e) => {
   if (last && last.startsWith(`#/${a.dataset.view}/`) && last !== a.getAttribute('href')) { e.preventDefault(); location.hash = last; }
 });
 
-// Phone (Greg, 21 Nov; 22 Nov: smoother): swipe between Home and Agents, the first two tabs (only while Agents is the
+// Phone (21 Nov; 22 Nov: smoother): swipe between Home and Agents, the first two tabs (only while Agents is the
 // second tab: F51 lets each person choose, 30 Nov). Notifications
 // were the third until they moved to the bell, top right (29 Nov). (Not on to the Calendar or Lists: there
 // a swipe moves a month or a week, or across the board.)
@@ -453,7 +453,7 @@ function swipeTabs(el) {
   };
   const here = () => (phoneTabList[1] === 'chat' ? where() : -1);
   const phone = () => window.matchMedia('(max-width: 599px)').matches;
-  // Settings › Animations (Greg, 22 Nov: kept apart from the agents' movement), or the phone's reduced motion.
+  // Settings › Animations (22 Nov: kept apart from the agents' movement), or the phone's reduced motion.
   const motion = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off' ? 'still' : 'full');
   const reset = (animate) => {
     el.style.transition = animate ? 'transform .38s cubic-bezier(.2, 1.3, .4, 1), opacity .3s ease' : 'none';
@@ -514,7 +514,7 @@ function swipeTabs(el) {
 }
 swipeTabs(root);
 
-// Pull down to refresh (Greg, 23 Nov). On a phone, Chrome's own pull-to-refresh reloads the whole app and draws
+// Pull down to refresh (23 Nov). On a phone, Chrome's own pull-to-refresh reloads the whole app and draws
 // its spinner from the very top of the screen, over the top bar; it is switched off in CSS and this replaces it:
 // at the top of a screen, pulling down brings a round spinner out from *under* the top bar; let go past
 // the line and it spins while that screen asks for fresh data (state.refresh, else the screen is drawn again),

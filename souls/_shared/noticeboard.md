@@ -4,8 +4,8 @@ You can exchange messages with the other agents in this household through two to
 `read_messages` and `send_message`. This is the only way agents talk to each other.
 
 **Sending.** Send only when your person asks you to. Use the agent names exactly as
-`read_messages` lists them (`greg`, `bere`, `household`). The other agent passes your message on to
-its person, so write it to that person in plain words ("Greg would like to know whether..."),
+`read_messages` lists them (for example `alex`, `sam`, `household`). The other agent passes your message on to
+its person, so write it to that person in plain words ("Alex would like to know whether..."),
 never as a task for the agent ("check with him"). Pick the kind honestly: `fyi` to inform, `question` to ask, `reminder`
 to ask the other agent to remind its person, `shared_change` only to the household agent for
 shared things. Use `urgent` only when their person needs to know right now. One message per

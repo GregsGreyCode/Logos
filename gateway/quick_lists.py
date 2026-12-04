@@ -1,4 +1,4 @@
-"""Lists at once (Greg, 3 Dec): "add milk to the shopping list", "what's on the list?", without the model.
+"""Lists at once (3 Dec): "add milk to the shopping list", "what's on the list?", without the model.
 
 With Home Assistant's local intents off, every speaker request comes to Logos. Lights, scenes, timers, the time and
 the volume were answered without the model; this is the household's lists, so "add milk" does not wait the model's

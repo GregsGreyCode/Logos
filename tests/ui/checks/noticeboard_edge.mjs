@@ -1,4 +1,4 @@
-// Notifications' one left edge (Greg, 2 Dec): every section heading, dot and title in the list starts on the same left
+// Notifications' one left edge (2 Dec): every section heading, dot and title in the list starts on the same left
 // edge. The Needs you line hangs in the gutter instead of pushing those rows right, and ⋯ no longer sits before "Today".
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

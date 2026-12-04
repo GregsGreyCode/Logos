@@ -1,4 +1,4 @@
-"""Timers and alarms without a model (Greg, 2 Dec): gateway/timers.py (the words, the timers) and gateway/timers_api.py
+"""Timers and alarms without a model (2 Dec): gateway/timers.py (the words, the timers) and gateway/timers_api.py
 (the speaker, the chat, the agents' tools, the ringing, Home and Notifications)."""
 from __future__ import annotations
 

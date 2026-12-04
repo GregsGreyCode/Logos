@@ -1,17 +1,17 @@
-"""logos-reactions: emoji reactions on an agent's messages reach the agent (Greg, 22 Nov).
+"""logos-reactions: emoji reactions on an agent's messages reach the agent (22 Nov).
 
 hermes's Matrix adapter acts on a reaction only when it lands on one of its own prompts (an
 approval, the model picker, a choice picker) and drops every other one, so a 👎 under a wrong
 answer told the agent nothing. With this plugin a reaction on one of the agent's own messages:
 
 - is told to the agent at the start of its next turn in that conversation, with the start of the
-  message it was on ("Greg reacted 👍 to your message: "…""). The agent does not reply to it:
+  message it was on ("Alex reacted 👍 to your message: "…""). The agent does not reply to it:
   a reply to every 👍 would be noise and would hold one of the AI computer's two slots;
 - for 👎 and ❤️, also adds a dated line to ``topics/lessons.md`` in the agent's brain, so the
   nightly consolidation and the weekly digest learn from it (judgement.md);
 - for ❓ and 🔁, starts a turn, as if the person had replied to that message "Explain that
   more." or "Try that again a different way." (docs/messages.md lists them);
-- 🔁 on the person's **own** message sends it again (Greg, 23 Nov: a question whose answer failed
+- 🔁 on the person's **own** message sends it again (23 Nov: a question whose answer failed
   when the model was unloaded). The message is fetched from Matrix and decrypted with the agent's
   keys, and answered as if just sent. Only its sender can do this, and only for text;
 - answers ``/emojis`` (or ``/emoji``, ``/reactions``) with that list, without the model.
@@ -45,7 +45,7 @@ LESSONS_HEAD = "# Lessons\n\nHow I work better: rules from what went wrong, and 
 
 RESEND = {"🔁", "🔄"}
 # A message sent again needs an id of its own: hermes admits each message id once, and refused the
-# same one with another payload ("admission_conflict", Greg 23 Nov). Its 👀/✅ and any reply still go
+# same one with another payload ("admission_conflict", 23 Nov). Its 👀/✅ and any reply still go
 # on the person's real message: the adapter maps this suffix back (patch below).
 AGAIN = "#again-"
 
@@ -321,7 +321,7 @@ def _help(raw_args: str = "", **_) -> str:
 
 def register(ctx):
     ctx.register_hook("pre_llm_call", _note_for_next_turn)
-    for name in ("emojis", "emoji", "reactions"):   # /emoji too (Greg, 27 Nov: easier to type)
+    for name in ("emojis", "emoji", "reactions"):   # /emoji too (27 Nov: easier to type)
         ctx.register_command(name, handler=_help, description="What reacting with an emoji does")
     cls = _find_adapter_class()
     if cls is not None:

@@ -1,4 +1,4 @@
-/* Sorbet pop (L9, Greg 23 Nov: "two brand new feeling looks"): loud and friendly. Thick outlines, hard offset shadows, flat blocks
+/* Sorbet pop (L9, 23 Nov: "two brand new feeling looks"): loud and friendly. Thick outlines, hard offset shadows, flat blocks
    of colour: butter yellow paper, hot pink for the main thing, a bouncy press on every button. Dark is a deep violet with cream outlines.
    Only variables and a few rules: every screen is the same, dressed differently. */
 :root[data-look="pop"] {
@@ -76,7 +76,7 @@
 @media (min-width: 1100px) {
   [data-look="pop"] .nav-links a .nav-label { font-size: 14px; font-weight: 700; }
 }
-/* Search boxes (Greg, 30 Nov: "looks wrong in Sorbet pop"). Settings' search is a pill holding a bare input: the pill gets the
+/* Search boxes (30 Nov: "looks wrong in Sorbet pop"). Settings' search is a pill holding a bare input: the pill gets the
    thick outline, the input inside none (it drew a box inside the box). The Brain's search takes the same outline and fill as
    every other text box here, not the chip fill it has in the other looks. */
 [data-look="pop"] .set-search { border: 2px solid var(--ink); background: var(--surface); }

@@ -1,4 +1,4 @@
-// The speaker's button (Greg, 3 Dec: "long push to talk to Home is good. Let's put this in settings so it's configurable
+// The speaker's button (3 Dec: "long push to talk to Home is good. Let's put this in settings so it's configurable
 // for the household"), in Settings › Speaker: what a press, a hold and a double press of the button in the middle of the
 // house speaker do. Press is fixed (it stops what is playing); Hold and Double press are a choice each, which the
 // household's admin changes (everyone else sees them). gateway/speaker_button.py keeps them.

@@ -1,4 +1,4 @@
-// Form sheets (Greg, 3 Dec: "users need to be able to see that there is a save button. most users on mobile will need
+// Form sheets (3 Dec: "users need to be able to see that there is a save button. most users on mobile will need
 // to be aware of that."): every typed value with a Save opens in util.js formSheet. On a phone (412x915) its Cancel and
 // Save are across the top of the sheet, in view without scrolling, and with the on-screen keyboard up (a smaller
 // visual viewport, simulated here) the sheet sits above the keyboard with Save still in view; Save is the primary

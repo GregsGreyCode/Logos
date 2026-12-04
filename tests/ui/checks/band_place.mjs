@@ -1,4 +1,4 @@
-// The Las Vegas sign's place in the title band (Greg, 2 Dec: "make people able to choose where the centre is in that section
+// The Las Vegas sign's place in the title band (2 Dec: "make people able to choose where the centre is in that section
 // between the date and the Edit button, and how wide it is, by pulling on either side and it opening equally"). In Edit the sign
 // is dragged left and right; an edge on each side opens or closes both sides alike; never over the date or the buttons; the
 // keys too. Kept with the login as fractions of the free space, so another window width keeps it in proportion.

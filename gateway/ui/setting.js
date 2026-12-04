@@ -1,4 +1,4 @@
-// One way to draw a setting, for every page of Settings (Greg, 2 Dec: "progressive disclosure"). A row is its title,
+// One way to draw a setting, for every page of Settings (2 Dec: "progressive disclosure"). A row is its title,
 // at most one short line, and the control on the right; the longer explanation is the row's "more":
 //   - on a desktop that can point (1100 px and wider), a side panel beside the page shows the "more" of the row the
 //     pointer is on, or that has the keyboard focus (as a game's settings screen); with neither, the page's intro, or
@@ -7,7 +7,7 @@
 // What must never be folded away (privacy and recording, costs, warnings, what cannot be undone, why a choice cannot
 // be switched off) is passed as `keep`: a line that is always shown. Screen readers get the short line, the kept
 // lines and the "more" as the control's description (aria-describedby), wherever the "more" is drawn.
-// Choices (Greg, 2 Dec: "pill options ... don't look all that good in a settings menu"): on/off is a switch; a choice
+// Choices (2 Dec: "pill options ... don't look all that good in a settings menu"): on/off is a switch; a choice
 // of two or more is a dropdown on a desktop ("Title …… [Quiet ▾]") and, on a phone, a button with the value that
 // opens a sheet of the options, each with its short line, the current one ticked.
 import { h, sheet } from './util.js';
@@ -90,7 +90,7 @@ export function explain(section, { short = '', keep = [], more = null, title = '
   return section;
 }
 
-// The page's own introduction (Greg, 3 Dec): one line at the top, "More ›" opening the rest in place, on every screen.
+// The page's own introduction (3 Dec): one line at the top, "More ›" opening the rest in place, on every screen.
 // Lines that must stay (privacy, safety, cost) are kept in view. On a desktop the side panel shows it first too.
 export function intro({ short = '', keep = [], more = null, title = '' }) {
   const row = setRow({ short, keep, cls: 'st-intro', attrs: { 'data-st-title': title } });     // the title: for the side panel only
@@ -111,7 +111,7 @@ export function intro({ short = '', keep = [], more = null, title = '' }) {
   return row;
 }
 
-// A group of rows under one heading, between hairlines (every page the same: Greg, 3 Dec). The title may be empty;
+// A group of rows under one heading, between hairlines (every page the same: 3 Dec). The title may be empty;
 // an options object may come first: { label, cls, attrs, note (one short line under the heading, or a line that must
 // stay: privacy, safety), list (a list element of its own, filled later; it gets .st-list), after (status lines) }.
 export function group(title, ...rows) {
@@ -127,7 +127,7 @@ export function group(title, ...rows) {
   return sec;
 }
 
-// The page itself (Greg, 3 Dec: "we should always take advantage of more screen space"): one container whose children
+// The page itself (3 Dec: "we should always take advantage of more screen space"): one container whose children
 // are the page's blocks, in reading order. A block is a group (group() above) or anything else made a block with
 // block() (a recorder, a walk-through, content that is not a setting); the page's intro, a search over the page and the
 // status lines span the top or the foot. On a phone and a laptop the blocks sit one under the other; on a wide desktop
@@ -262,7 +262,7 @@ export function toggle({ id = uid('st-switch'), label, checked = false, disabled
   return el;
 }
 
-// A person's own switch that Settings › Permissions has overruled (Greg, 4 Dec: "whatever's more clear"): it shows off
+// A person's own switch that Settings › Permissions has overruled (4 Dec: "whatever's more clear"): it shows off
 // and greyed, with one line under it in its row saying where it was turned off. The line is tied to the switch
 // (aria-describedby) and the switch is disabled, so a screen reader says both. What the person chose (`value`) is not
 // touched: it is only not shown, and shows again once nothing overrules it. One helper for every such switch.
@@ -340,7 +340,7 @@ export function choice({ name, label, options, value, onPick, id = null, disable
   return btn;
 }
 
-// A page in a few parts (Greg, 3 Dec: Settings › Your voice): a row of tabs over the page's blocks, one part shown at a
+// A page in a few parts (3 Dec: Settings › Your voice): a row of tabs over the page's blocks, one part shown at a
 // time; on a phone the row scrolls sideways. On a wide desktop (setting.css, 1500 px and wider) the row goes and every
 // part is a block of its own, in the page's columns, under its own heading. parts: [{ id, name, kids }]; each part is
 // returned as a block (.st-pane) to put among the page's blocks after .el. select(id) shows one; onChange(id) is told.

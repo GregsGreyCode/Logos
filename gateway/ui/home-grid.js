@@ -1,11 +1,11 @@
-// Home's desktop grid (F49, Greg 23 Nov: "in desktop mode the widgets aren't resizeable or able to be placed anywhere").
+// Home's desktop grid (F49, 23 Nov: "in desktop mode the widgets aren't resizeable or able to be placed anywhere").
 //
 // A 12-column grid with rows of 8 px. Each widget has a place {x, y, w, h}: x, w in columns; y in rows; h in rows, or 0
 // for "as tall as its content". Dropping a widget on another pushes the other down; the rest packs upward so there are
 // no holes. Only a wide screen (1100 px and up) uses it; a phone keeps the ordered list. The layout is each person's own,
 // kept with their login (the "widget_grid" pref); the order of the widgets (the phone's) follows it, reading down then across.
 export const COLS = 12, ROWU = 8, GAPX = 24, GAPV = 22;
-// The smallest each widget may be made, Compact and Full, in pixels: [width, height] (F49 stage 2, Greg 24 Nov: "correct
+// The smallest each widget may be made, Compact and Full, in pixels: [width, height] (F49 stage 2, 24 Nov: "correct
 // each widget's minimum size so it makes sense for what it shows"). Measured, not guessed: tests/ui/checks/widget_minimums.mjs
 // draws every widget with real-looking content at every width and keeps the narrowest at which nothing is cut off, spills
 // over or is squeezed onto more lines than it needs, and the height that shows what the widget is for there (all of it
@@ -109,7 +109,7 @@ export function atLeast(c, id, size, boardWidth) {
   return { ...c, w, x: clamp(c.x, 0, COLS - w), h: c.h ? Math.max(c.h, minRows(id, size)) : 0 };
 }
 
-// Tidy up (Greg, 24 Nov): everything packed neatly, in the same order (reading down, then across). The board is cut into
+// Tidy up (24 Nov): everything packed neatly, in the same order (reading down, then across). The board is cut into
 // equal tracks (`track` columns each: the screen's usual widget width, as Reset gives), each widget is made a whole number
 // of tracks wide (the nearest to its width, never under its minimum), so every edge lines up with the ones above and below.
 // Then, in order, each goes to the highest free spot on a track (leftmost on a tie) that still comes after the one before

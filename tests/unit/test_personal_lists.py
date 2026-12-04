@@ -1,4 +1,4 @@
-"""Personal lists (Greg, 28 Nov): lists only their person sees, kept by the house service beside the
+"""Personal lists (28 Nov): lists only their person sees, kept by the house service beside the
 shared Home Assistant lists and worked with the same tools (gateway/house_service.py)."""
 import json
 import os

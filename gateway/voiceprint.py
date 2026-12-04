@@ -13,8 +13,8 @@ A voice print is a set of speaker embeddings (192 numbers each, from the CAM++ m
   for the speaker, against the same voices made to sound like the speaker and cut to command length,
   and against the other people of the house as the speaker heard them.
   Never looser than 0.5 (measured: docs/voice.md).
-- **LEARNING, then ACTIVE (VO.3, Greg 28 Nov).** A print starts LEARNING: nothing is enforced, and
-  commands its person's agent was woken for ("Hey Finn" -> Greg) are collected as labelled speaker
+- **LEARNING, then ACTIVE (VO.3, 28 Nov).** A print starts LEARNING: nothing is enforced, and
+  commands its person's agent was woken for ("Hey Juno" -> Alex) are collected as labelled speaker
   samples, unless the voice is clearly unlike the print (:meth:`Profile.admission`: held back, so a
   guest saying the name does not get in). Each labelled command is first scored against the print as it
   was (a self-test). It switches to ACTIVE only with :data:`ON_SAMPLES` labelled samples over
@@ -55,7 +55,7 @@ PHONE, SPEAKER = "phone", "speaker"
 LEARNING, ACTIVE = "learning", "active"
 LABELLED = ("name", "me")   # how a sample is known to be the person's: their agent's name, or "That was me"
 
-# Admission of a labelled command while learning (a guest saying "Hey Finn" must not get in):
+# Admission of a labelled command while learning (a guest saying "Hey Juno" must not get in):
 ADMIT_CORE = 0.30           # its median likeness to the person's samples must reach this (a minority of bad
                             # samples cannot move a median), else it is held back
 CORE_MIN = 5                # until this many labelled speaker samples, the name alone lets one in (the speaker

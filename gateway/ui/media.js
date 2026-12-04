@@ -1,4 +1,4 @@
-// Voice notes, images and files in a chat (Greg, 22 Nov: so Element X is not needed to hear or see
+// Voice notes, images and files in a chat (22 Nov: so Element X is not needed to hear or see
 // them). In an encrypted room a file is encrypted on its own (AES-CTR, the key in the message, which is
 // itself end-to-end encrypted): this browser downloads the ciphertext through Logos and decrypts it
 // here, as Element does. Nothing readable passes through the server. Sending works the same way back.
@@ -150,7 +150,7 @@ export function fileCard(c, content, kind) {
 
 // Sending a photo or a file (📎): encrypted first when the room is, then uploaded and sent as an
 // m.image / m.video / m.audio / m.file message. ``extra`` adds fields (a group's mentions).
-// In two steps for several at once (Greg, 23 Nov): every file is uploaded first (prepareFile), then the
+// In two steps for several at once (23 Nov): every file is uploaded first (prepareFile), then the
 // messages go out back to back (sendPrepared), so the agent's merge sees them together with the text.
 export async function sendFile(c, roomId, file, opts = {}) {
   return sendPrepared(c, roomId, await prepareFile(c, roomId, file), opts);

@@ -1,4 +1,4 @@
-// The page's own messages in one stack (Greg, 2 Dec: "keep notifications to a top right or top left, in a place that looks
+// The page's own messages in one stack (2 Dec: "keep notifications to a top right or top left, in a place that looks
 // good and doesn't cover other elements ... including where notifications appear on desktop"). notices.js: can't reach
 // Logos, Logos has been updated and the chat open in another window are cards in one stack; on a computer in the corner
 // chosen in Settings › Notifications › On screen (top right unless chosen), clear of the header band, the left menu and

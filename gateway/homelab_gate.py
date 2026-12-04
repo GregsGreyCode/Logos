@@ -7,7 +7,7 @@ and only with a fixed menu that the Household Admin writes on the machine:
     ~/.config/logos/homelab-actions.json      (0600, never in git: it holds real addresses)
 
     {"live": false,
-     "approvers": ["greg"],
+     "approvers": ["alex"],
      "actions": {
        "jellyfin_health": {"label": "Is Jellyfin up?", "kind": "read",
                            "method": "GET", "url": "http://192.0.2.30:8096/health"},

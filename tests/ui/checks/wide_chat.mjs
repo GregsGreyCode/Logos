@@ -1,4 +1,4 @@
-// Big windows (Greg, 28 Nov): one column for the whole chat (messages, "… is thinking", the message box, edges aligned);
+// Big windows (28 Nov): one column for the whole chat (messages, "… is thinking", the message box, edges aligned);
 // the chats list pinned on the left from 1400 px; two chats side by side from 1800 px; a wide table may use the column.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

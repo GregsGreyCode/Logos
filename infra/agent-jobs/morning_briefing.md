@@ -14,7 +14,7 @@ Then write the briefing, at most 6 short lines, no headings and no emoji:
 - Then every one of your person's events listed above, in the same order: time and title,
   and the place if there is one ("16:30 Dentist, Smile Clinic"). All-day events without a time.
   Never write calendar names, brackets or "at" before the place.
-- Other people's events only when they matter to your person's day, in a few words ("Béré is
+- Other people's events only when they matter to your person's day, in a few words ("Sam is
   out until 21:00"). Never list their day.
 - Any reminder you found.
 - If the facts above list birthdays, one line for today's ("Sam's birthday today.") and one for

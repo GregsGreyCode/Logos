@@ -30,7 +30,7 @@ ok(posts.length === before + 1 && posts.at(-1) === '{"targets":["Hallway"],"on":
 const n = posts.length;
 await drag('Living Room', 0.5, 0.52, 10, 160);
 ok(posts.length === n, 'an up-and-down drag is a scroll, not a change');
-// Greg, 4 Dec: after a change the widget went grey until the lights answered, and no new brightness could be chosen.
+// 4 Dec: after a change the widget went grey until the lights answered, and no new brightness could be chosen.
 // With a slow house: a second slide while the first is on its way works at once, and only the latest is sent after it.
 await page.route('**/api/v2/home/lights', async (route) => {
   if (route.request().method() !== 'POST') return route.continue();

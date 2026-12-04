@@ -1,5 +1,5 @@
-// The Calendar's words in full (Greg, 27 Nov: "most of the explanations are cut off" in the Day view). In a day's
-// card (Greg, 2 Dec: it took the Day view's place) and List, on a 360 px phone and a desktop, no event's title, time,
+// The Calendar's words in full (27 Nov: "most of the explanations are cut off" in the Day view). In a day's
+// card (2 Dec: it took the Day view's place) and List, on a 360 px phone and a desktop, no event's title, time,
 // place or notes is cut short with an ellipsis or clipped; the card shows each event's place and notes as well,
 // whole, line breaks kept.
 import { createRequire } from 'module';

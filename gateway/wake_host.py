@@ -15,8 +15,8 @@ Two halves, beside the speaker voices (gateway/tts_host.py):
 - **The names.** Each agent's ``speaker_name:`` gives two wake words, "Hey <name>" and the bare
   name, unless ``speaker_wake:`` lists the phrases (and how strict each is)::
 
-      speaker_name: Finn
-      speaker_wake: {Hey Finn: 0.1, Finn: 0.3}       # optional; higher = harder to wake
+      speaker_name: Juno
+      speaker_wake: {Hey Juno: 0.1, Juno: 0.3}       # optional; higher = harder to wake
 
   :func:`write_names` puts them in ``~/.local/state/logos/wake/names.json``, which the container
   reads again whenever it changes: on every ``logos-agent up`` and when the dashboard starts. A
@@ -57,7 +57,7 @@ SETTINGS_FILE = "speaker"               # in ~/.config/logos, shared with the sp
 NAMES_FILE = "names.json"
 HEARD_FILE = "heard.json"
 #: Agents whose wake words are ignored for now: their person is recording a voice message to them in Logos
-#: (Greg, 28 Nov: Béré said "Hey Mira" into her phone and the house speaker answered). {"agents": {name: until}}.
+#: (28 Nov: someone said their agent's wake word into their phone and the house speaker answered). {"agents": {name: until}}.
 QUIET_FILE = "quiet.json"
 QUIET_WHILE_S = 10.0     # refreshed every few seconds while the recording goes on
 QUIET_AFTER_S = 4.0      # after it stops: the speaker has heard the end of it by then
@@ -207,7 +207,7 @@ def answering(definitions: Mapping[str, Mapping[str, Any]], env: Optional[Mappin
     return {n: d for n, d in definitions.items() if n not in off}
 
 
-#: Wake words that are not names, for a while: "Stop" while a timer rings (Greg, 2 Dec: stopping a timer must not need
+#: Wake words that are not names, for a while: "Stop" while a timer rings (2 Dec: stopping a timer must not need
 #: the agent's name). Set by gateway/timers_api.py, written into names.json with the names; a speaker picks them up
 #: when its next listening starts (after each announcement), and loses them the same way.
 _extra: List[dict] = []
@@ -323,7 +323,7 @@ def stop_heard(since: float, env: Optional[Mapping[str, str]] = None) -> bool:
     return bool(new)
 
 
-# ── The speaker's button (Greg, 3 Dec): "Hold" talks to an agent without its name ──────────
+# ── The speaker's button (3 Dec): "Hold" talks to an agent without its name ──────────
 
 PRESS_S = 20.0                          # the press to the words: the speaker's "Yes?", then speaking
 _pressed: List[tuple] = []              # [(agent, at)]: a hold of the button, waiting for its words

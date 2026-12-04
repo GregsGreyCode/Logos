@@ -13,11 +13,11 @@ asks for that embedding and compares it with the voice prints here: ``known`` (t
   anyone else, or a voice it is not sure of, gets a short polite no, and the agent is not run.
   Home answers anyone.
 
-**LEARNING, then ACTIVE (VO.3, Greg 28 Nov: "remove recognising whose voice it is until the agent is
+**LEARNING, then ACTIVE (VO.3, 28 Nov: "remove recognising whose voice it is until the agent is
 sure ... that it can get it right 99% of the time").** Every print starts LEARNING: nobody is named
 from their voice, a personal agent answers its name without the voice check, a claim to be them is not
 checked against it (and unlocks nothing private: that needs an ACTIVE, recognised person, D2). While it
-listens, :func:`collect` keeps the commands its person's agent was woken for ("Hey Finn" -> Greg) as
+listens, :func:`collect` keeps the commands its person's agent was woken for ("Hey Juno" -> Alex) as
 labelled speaker samples, unless the voice is clearly unlike theirs (held back for 30 minutes, "That was
 me" lets it in), scoring each against the print as it was first (the self-test). When the self-test
 says it would have got it right (voiceprint.ON_*), the print switches to ACTIVE and its person is told;
@@ -244,7 +244,7 @@ def _owners(definition: Mapping[str, Any]) -> Optional[List[str]]:
 
 
 def personal(definition: Mapping[str, Any]) -> Optional[List[str]]:
-    """The owners of a personal agent (Finn); None for Home and any agent for everyone."""
+    """The owners of a personal agent (Juno); None for Home and any agent for everyone."""
     owners = _owners(definition)
     if owners is None or (definition or {}).get("role") == "household":
         return None

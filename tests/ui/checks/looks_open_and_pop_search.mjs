@@ -1,4 +1,4 @@
-// Greg, 30 Nov: the Look page's colours are in view (3 Dec: rows, each opening its swatches), and in Sorbet pop the
+// 30 Nov: the Look page's colours are in view (3 Dec: rows, each opening its swatches), and in Sorbet pop the
 // search boxes look like the look's other boxes: Settings' search is one outlined pill (no box inside it), the Brain's search
 // has the same thick outline and fill as the rest.
 import { createRequire } from 'module';

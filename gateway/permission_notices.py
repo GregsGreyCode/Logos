@@ -92,7 +92,7 @@ def _and(words_: List[str]) -> str:
 
 
 def agent_change_words(by_name: str, agent_shown: str, changed: Iterable[str] = (), action: str = "") -> Tuple[str, str]:
-    """``(title, text)``: "Sam changed your agent Finn's instructions" or "Sam stopped your agent Finn"."""
+    """``(title, text)``: "Sam changed your agent Juno's instructions" or "Sam stopped your agent Juno"."""
     who = by_name.strip() or "Someone"
     if action in ("stop", "start"):
         title = f"{who} {'stopped' if action == 'stop' else 'started'} your agent {agent_shown}"

@@ -1,4 +1,4 @@
-// Edit on a phone is a true preview too (Greg, 2 Dec: "make the phone's Edit a true preview too"), as on a desktop: every widget
+// Edit on a phone is a true preview too (2 Dec: "make the phone's Edit a true preview too"), as on a desktop: every widget
 // exactly as after Done (its own heading, full colour, the same size and place); a widget without a heading of its own has a
 // small name tag on its outline. Its controls are not always there: a tap on a widget picks it (solid outline) and its controls
 // float over its top edge in a pill; a tap on another moves it, a tap on nothing or Done clears it. Up/Down, Compact/Full and ✕

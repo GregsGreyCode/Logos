@@ -1,4 +1,4 @@
-// Settings › Quick commands, edited by hand (Greg, 3 Dec: "commands understand multiple wordings", and the wordings
+// Settings › Quick commands, edited by hand (3 Dec: "commands understand multiple wordings", and the wordings
 // the speaker mishears added by hand). At a desktop (1440) and a phone (412): the commands one per row; one opened,
 // a phrase added, a phrase that already means something else refused with the reason, a phrase removed, the
 // brightness changed; a new command made from something heard at the speaker; something heard added to a command;

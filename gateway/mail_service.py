@@ -585,7 +585,7 @@ class Gmail:
 
 # ── does it need a reply? (E2) ───────────────────────────────────────────────
 #
-# Facts worked out from the email and the copy, so the agent does not have to guess (Greg, 27 Nov:
+# Facts worked out from the email and the copy, so the agent does not have to guess (27 Nov:
 # "the agent isn't always very good at telling what should be replied to"). They are deterministic:
 # tests/unit/test_mail_reply_facts.py runs them over the eval threads in evals/mail_replies/.
 
@@ -1274,7 +1274,7 @@ class Service:
 
     def _calendar_pending(self, person: str) -> List[dict]:
         """Inbox emails that came after this was switched on and are not yet looked at for dates. Switching on
-        is the first call: nothing from before it is ever read for this (Greg, 19 Nov: no looking back)."""
+        is the first call: nothing from before it is ever read for this (19 Nov: no looking back)."""
         since = self.store.meta("person:" + person, "calendar_since")
         if not since:
             self.store.meta("person:" + person, "calendar_since", iso(now()))

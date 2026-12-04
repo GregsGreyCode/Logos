@@ -1,4 +1,4 @@
-// The ☺ on a message (a mouse) stays beside its own message (Greg, 27 Nov: it crossed onto other pills and
+// The ☺ on a message (a mouse) stays beside its own message (27 Nov: it crossed onto other pills and
 // flickered). Desktop: hover each message; its ☺ must not overlap any other message, chip or pill.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

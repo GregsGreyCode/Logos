@@ -1,4 +1,4 @@
-// The two new looks (Greg, 23 Nov): Paper & ink and Sorbet pop, each in light and dark. They are chosen in Settings, they are
+// The two new looks (23 Nov): Paper & ink and Sorbet pop, each in light and dark. They are chosen in Settings, they are
 // different from the older three, they paint every screen without errors, and their colours are readable (WCAG AA, 4.5:1).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -36,7 +36,7 @@ for (const look of ['paper', 'pop']) for (const r of ['home', 'chat/greg', 'noti
   await page.evaluate((l) => { document.documentElement.dataset.look = l; }, look); await page.waitForTimeout(200);
   ok((await page.locator('#view').innerText()).length > 20, `${look}: ${r} draws`);
 }
-// Greg, 4 Dec: picking Terminal HUD (dark only) hid every other look with the Light-or-dark row: the rule hid their
+// 4 Dec: picking Terminal HUD (dark only) hid every other look with the Light-or-dark row: the rule hid their
 // shared section. Only the Light-or-dark row goes.
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/look`); await page.waitForTimeout(1500);
 await page.locator('.look-option.look-hud').click(); await page.waitForTimeout(400);

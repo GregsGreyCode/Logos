@@ -1,4 +1,4 @@
-// Settings as a list, like Element X (F45, Greg 23 Nov).
+// Settings as a list, like Element X (F45, 23 Nov).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

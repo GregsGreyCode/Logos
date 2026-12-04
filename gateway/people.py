@@ -153,7 +153,7 @@ def base_agent(runtime: Any) -> Dict[str, Any]:
 
 def template(runtime: Any, username: str, display_name: str, options: Mapping[str, Any],
              matrix_id: str = "", today: Optional[str] = None) -> Dict[str, Any]:
-    """A new person's agent, like the first people's (agents/greg.yaml), without the parts that are
+    """A new person's agent, like the first people's (agents/<person>.yaml), without the parts that are
     one household's own (the house speaker, the lights, the Claude advisor)."""
     base = base_agent(runtime)
     model = {k: base["model"][k] for k in ("provider", "base_url", "default", "context_length",

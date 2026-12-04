@@ -1,4 +1,4 @@
-// A fuller To-do (Lists) widget, chosen in Edit, each person's own (Greg, 23 Nov): his stays compact, Béré's full.
+// A fuller To-do (Lists) widget, chosen in Edit, each person's own (23 Nov): his stays compact, Béré's full.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -61,7 +61,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await page.close();
 }
-// ── ticking items off, live from Home Assistant (Greg, 23 Nov) ──
+// ── ticking items off, live from Home Assistant (23 Nov) ──
 {
   const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));

@@ -1,4 +1,4 @@
-// From an agent chat you can switch to a group (Greg, 28 Nov: Household Group -> Greg's agent had no way back); agents first, then groups.
+// From an agent chat you can switch to a group (28 Nov: Household Group -> Greg's agent had no way back); agents first, then groups.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

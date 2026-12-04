@@ -29,7 +29,7 @@ const base = () => location.origin;
 // The Matrix library sends its requests without cookies; the pass-through needs the dashboard's
 // session cookie (same origin only), alongside the Matrix token in the Authorization header.
 // The chat's long poll (/sync, which the server holds open ~30 s until something happens) has its own time
-// limit here (Béré, 23 Nov: a phone moving between Wi-Fi and mobile data leaves that connection dead without
+// limit here (23 Nov: a phone moving between Wi-Fi and mobile data leaves that connection dead without
 // an error, and the Matrix library waits up to ~110 s on it, while her message sat on "sending…"). A poll
 // that has not answered 20 s after it should have is cut, and the library reconnects at once. Any network
 // change, and an alert for a message the chat does not show, cut it too (dropSyncs).
@@ -85,9 +85,9 @@ async function make(s) {
   return c;
 }
 
-// One window runs the chat (Greg, 1 Dec). The installed app and a browser tab on one computer share this browser's
+// One window runs the chat (1 Dec). The installed app and a browser tab on one computer share this browser's
 // encryption store; each running its own copy sent messages under the same key index, and the agent's library refused
-// the later ones as replays ("Duplicate message index": two of Béré's messages to Mira at 10:47 and 10:49 were never
+// the later ones as replays ("Duplicate message index": two of a person's messages to their agent at 10:47 and 10:49 were never
 // read), and one window's sync stuck while the other ran on. So the chat holds a browser lock (Web Locks, per Matrix
 // user, as Element does): a second window does not start it, and says so with "Use here"; that takes the lock, the
 // other window stops its chat and says so in turn, and this one starts over with the chat.
@@ -134,7 +134,7 @@ export async function useHere(reload = () => reloadFor('use-here'), why = 'chat-
   reload();
 }
 
-// Which window has the chat, and whether it is on screen (Greg, 2 Dec: "Chat is open in another window" came up in the
+// Which window has the chat, and whether it is on screen (2 Dec: "Chat is open in another window" came up in the
 // window he was looking at, while the one with the chat sat behind it). The windows talk over a BroadcastChannel: the
 // one with the chat answers "who has it?" with whether it is on screen and whether it is the installed app; it also says
 // so whenever that changes. A window without the chat that comes to the screen (shown, or clicked into) takes the chat
@@ -265,9 +265,9 @@ export function ready() {
 }
 
 // A sync that stopped by itself (23 Nov: after a dashboard restart the library caught up once, then
-// never asked again, so Greg's message stayed "sending…" and the reply never showed). While the app
+// never asked again, so a message stayed "sending…" and the reply never showed). While the app
 // is on screen, a working sync finishes at least every 30 s.
-// Recovered without reloading the page (Greg, 1 Dec: on the phone a message only showed after restarting the app,
+// Recovered without reloading the page (1 Dec: on the phone a message only showed after restarting the app,
 // though its alert came; the reload that should have fixed it waited, rightly, as the chat's box had the cursor).
 // In steps, each only if the one before did not help:
 //   kick:    the poll in flight may hang on a dead connection: cut it, and have the library try again at once;
@@ -275,7 +275,7 @@ export function ready() {
 //            the same client, its encryption and every screen's listeners kept;
 //   reload:  the last resort, only once nothing is typed and no box has the cursor (util.js reloadWhenSafe).
 // Stalled for 75 s: kick; 75 s later restart; 75 s later kick again; three times 75 s after the first kick (about five
-// minutes in all; Greg, 30 Nov: it reloaded too often at two and a half) the reload, unless the server is out of
+// minutes in all; 30 Nov: it reloaded too often at two and a half) the reload, unless the server is out of
 // reach (reach.js says so). Coming back to the app (on screen again, focus, online, back from the browser's cache),
 // the server answering again, or a phone alert (pushed) kick it too: the phone may have frozen the page or dropped
 // its connection meanwhile. Each recovery is logged, once a minute at most: /api/v2/me?resynced=<why>.
@@ -314,10 +314,10 @@ export function kick(why = 'kick') {
   let waiting = false;
   const retry = () => { try { waiting = !!c.retryImmediately() || waiting; } catch (e) { /* restarted later if it stays stuck */ } };
   retry(); setTimeout(retry, 100); setTimeout(retry, 1000);
-  // A loop stuck handling an answer (Greg, 1 Dec: the laptop app stopped asking at 11:13 and every kick since did nothing)
+  // A loop stuck handling an answer (1 Dec: the laptop app stopped asking at 11:13 and every kick since did nothing)
   // has no poll to cut and is not waiting to retry, so a kick cannot reach it: if it still has not asked again 3 s
   // later, a fresh loop takes over at once, not after minutes of the window staying on screen.
-  // The same when a poll was cut: its retry may be answered and the loop then stall handling that answer (Greg, 1 Dec,
+  // The same when a poll was cut: its retry may be answered and the loop then stall handling that answer (1 Dec,
   // phone: a tapped alert opened the household chat, one catch-up poll came back and nothing more was asked for minutes,
   // so the new message never showed). Nothing in flight and no sync since the kick 5 s on: a fresh loop.
   const asked = pollsAsked, at = Date.now();
@@ -398,7 +398,7 @@ export function watch(c, m) {
 }
 
 // A phone alert just arrived while this page is open (sw.js tells it, also when it shows no notification because
-// that chat is on screen). The chat should be getting that very message (Béré, 23 Nov: the alert came, the chat
+// that chat is on screen). The chat should be getting that very message (23 Nov: the alert came, the chat
 // stayed on "sending…"): if neither it (that room's, or any message when the alert names no room) nor any sync at all
 // has come through within 4 s, kick; still nothing 15 s later, restart the loop; 15 s after that, start over
 // (once nothing would be lost).

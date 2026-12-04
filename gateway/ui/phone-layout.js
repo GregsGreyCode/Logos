@@ -1,4 +1,4 @@
-// Home on a phone (Greg, 28 Nov): "Same as desktop" (the desktop's widgets, at its sizes, in its order down then across), or
+// Home on a phone (28 Nov): "Same as desktop" (the desktop's widgets, at its sizes, in its order down then across), or
 // "Its own": a list of its own (which widgets, their order, Compact or Full each), kept with your login (the "widget_phone"
 // pref: [{id, size}]). Switching to Its own the first time starts from what the phone showed; switching back keeps the list,
 // so switching again brings it back. The phone's layout is the one below 1100 px, where the desktop grid stops (home-grid.js).
@@ -6,13 +6,13 @@
 import { getPref, setPref } from './prefs.js';
 
 export const PHONE_MAX = 1099;              // px: below the desktop grid
-// Everyone starts with Greg's own arrangement (23 Nov), then moves things as they like.
-// Ask (Greg, 2 Dec: "the ask the agent bar should just be a widget") last, where the fixed Ask bar used to be.
+// Everyone starts with the admin's own arrangement (23 Nov), then moves things as they like.
+// Ask (2 Dec: "the ask the agent bar should just be a widget") last, where the fixed Ask bar used to be.
 export const DEFAULT_WIDGETS = ['weather', 'calendar', 'messages', 'next', 'lists', 'lights', 'coming', 'ask'];
 // Widgets that come in one size only: no Compact/Full switch (Ask's box is the same whatever the size).
 export const ONE_SIZE = new Set(['ask']);
 
-// Its own unless chosen otherwise (Greg, 2 Dec: "make sure both are unique as default"): a change on one never moves the other.
+// Its own unless chosen otherwise (2 Dec: "make sure both are unique as default"): a change on one never moves the other.
 export const phoneMode = () => (getPref('phone_layout', 'own') === 'same' ? 'same' : 'own');
 
 // The desktop's list: its widgets in order (the phone's order when the layout is the same).
@@ -68,7 +68,7 @@ export function setPhoneMode(mode) {
   return Promise.all([copy, set]).then((r) => r.every(Boolean));
 }
 
-// F51 (Greg, 29-30 Nov): the phone's bottom bar, each person's own choice in Settings › Home ("phone_tabs": screen ids in
+// F51 (29-30 Nov): the phone's bottom bar, each person's own choice in Settings › Home ("phone_tabs": screen ids in
 // order). Home always comes first; up to five tabs, then your initial (the account panel). A screen not on the bar is
 // reachable from the account panel (app.js). People, Models and Claude Advisor only for whoever manages Logos.
 export const DEFAULT_TABS = ['home', 'chat', 'calendar', 'lists'];

@@ -1,15 +1,15 @@
-"""Event alerts and reminders, sent by Logos at their time (Mira, 2 Dec).
+"""Event alerts and reminders, sent by Logos at their time (2 Dec).
 
 An event's alert (``alert``: minutes before its start) and a reminder (an alert at its time) were first left to the
 phones' own calendar apps (a VALARM). That only rings once the phone has synced, and DAVx5 syncs every few hours: a
-reminder set ten minutes ahead never rang (Greg, 2 Dec). So Logos sends them itself, as a phone alert through the
+reminder set ten minutes ahead never rang (2 Dec). So Logos sends them itself, as a phone alert through the
 Logos app, and no longer writes a VALARM (calendar_service).
 
 Every ``CHECK_SECONDS`` each person with phone alerts on is looked at with their own calendar key (exactly the
 calendars they can read), today and tomorrow, repeating events included. An alert is theirs when it is in:
 
-* their own calendar (``personal``), whoever put it there (Béré may add a reminder to Greg's calendar: it rings Greg);
-* ``household``: everyone of the household, always (Béré, 2 Dec: a household event means both of us are going);
+* their own calendar (``personal``), whoever put it there (Sam may add a reminder to Alex's calendar: it rings Alex);
+* ``household``: everyone of the household, always (2 Dec: a household event means both of us are going);
 * ``other``: the people marked as going (``who``), or everyone of the household when no one is.
 
 Another person's calendar, birthdays and anniversaries never alert from here. Each alert is sent once (what was sent
@@ -59,7 +59,7 @@ def due(events: List[Mapping[str, Any]], username: str, since: float, now: float
         if cal not in ALERTING:
             continue
         who = [str(w).lower() for w in ev.get("who") or []]
-        if cal == "other" and who and username.lower() not in who:      # Household: always everyone (Béré, 2 Dec)
+        if cal == "other" and who and username.lower() not in who:      # Household: always everyone (2 Dec)
             continue
         start = _local(str(ev.get("start") or ""), bool(ev.get("all_day")), tz)
         try:

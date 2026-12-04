@@ -1,4 +1,4 @@
-"""Phones behind on a brain (Greg, 21 Nov): from the server's Syncthing, read-only."""
+"""Phones behind on a brain (21 Nov): from the server's Syncthing, read-only."""
 import json
 import types
 

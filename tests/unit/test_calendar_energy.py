@@ -235,7 +235,7 @@ def test_a_phone_event_without_a_tag_is_a_guess_to_confirm(svc):
 
 
 def test_household_counts_for_everyone_in_it_and_other_for_no_one(svc):
-    # Greg, 2 Dec: no "who goes". Household is both of you; your own calendar is you; Other is no one.
+    # 2 Dec: no "who goes". Household is both of you; your own calendar is you; Other is no one.
     turn_on(svc, "alex")
     turn_on(svc, "sam")
     svc.add_event("alex", "household", "Dinner at friends'", "2026-12-08 19:00", energy="friends_out")
@@ -407,7 +407,7 @@ def test_the_new_tools_over_rpc(svc):
 
 
 def test_an_agent_fills_in_what_kind_of_plan_only_where_nothing_is_said(svc):
-    # Greg, 2 Dec: saved without a kind, the agent fills it in from the title and location; never over a choice.
+    # 2 Dec: saved without a kind, the agent fills it in from the title and location; never over a choice.
     a = svc.add_event("alex", "personal", "Dinner with Jo", "2026-12-08 19:00", location="Bistro")["added"]
     svc.add_event("alex", "personal", "Gym", "2026-12-09 07:00", energy="errand")
     svc.add_event("alex", "household", "Friends over", "2026-12-10 19:00")
@@ -435,7 +435,7 @@ def test_a_repeating_event_gets_its_kind_as_a_whole(svc):
 
 
 def test_other_shows_no_kind_of_plan_and_never_warns(svc):
-    # Greg, 2 Dec: no energy line for Other: its events are not counted, guessed or asked about.
+    # 2 Dec: no energy line for Other: its events are not counted, guessed or asked about.
     turn_on(svc, "alex", week=1)
     svc.add_event("alex", "personal", "Dinner", "2026-12-08 19:00", energy="friends_out")
     svc.add_event("alex", "other", "Train tickets", "2026-12-09 19:00")

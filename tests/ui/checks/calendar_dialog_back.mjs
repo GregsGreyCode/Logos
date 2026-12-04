@@ -1,9 +1,9 @@
-// Greg, 30 Nov: on a phone, the Add pop-up on the Calendar closed with the phone's Back gesture (a swipe in from
+// 30 Nov: on a phone, the Add pop-up on the Calendar closed with the phone's Back gesture (a swipe in from
 // the edge) took you off the Calendar instead, and the Calendar would not scroll after: the pop-up stayed open
 // behind, holding the page still. Back now closes the pop-up and stays put (Chrome on Android sends it to the
 // pop-up's CloseWatcher; here a stand-in records them, and its close is the gesture); where a browser has none,
 // Back leaves the screen but closes the pop-up and lets the page scroll again. The same for a day's card over the
-// month (Greg, 2 Dec). Honours $PORT.
+// month (2 Dec). Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

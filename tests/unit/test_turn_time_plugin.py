@@ -1,4 +1,4 @@
-"""logos-turn-time: the agent is told when hours passed since the last message (Greg, 21 Nov)."""
+"""logos-turn-time: the agent is told when hours passed since the last message (21 Nov)."""
 import importlib.util
 from pathlib import Path
 

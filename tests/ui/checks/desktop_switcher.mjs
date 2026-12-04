@@ -7,7 +7,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(3000);
 ok(await page.locator('.chat-head summary', { hasText: 'View' }).count() === 0, 'no View button');
-// Chats: Chat in the view pill shows or hides the list (Greg, 30 Nov: one button, not Chat and a ≡ beside it).
+// Chats: Chat in the view pill shows or hides the list (30 Nov: one button, not Chat and a ≡ beside it).
 const pill = page.locator('.chat-head .agent-menu > summary'), chats = page.locator('.chat-head .agent-tab-chats');
 ok(await page.locator('.chat-head .side-reopen').count() === 0, 'no separate Chats button');
 await pill.click(); await page.waitForTimeout(200);

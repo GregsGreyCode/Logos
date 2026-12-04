@@ -1,4 +1,4 @@
-// Notifications (Greg, 21 Nov): one feed for what happened while you were elsewhere.
+// Notifications (21 Nov): one feed for what happened while you were elsewhere.
 //   * from the server (/api/v2/notifications): brain pages your agents changed, the AI computer going off
 //     and back on, and when you last looked (seen_until, kept with your login);
 //   * from the noticeboard: what the agents asked each other, and how it ended;
@@ -6,14 +6,14 @@
 //     reminders), so the count clears when you read them here or in Element X.
 // "New" is anything after the last time you opened Notifications; an unread message stays new until read.
 //
-// Every item has a type (Greg, 21 Nov), so what needs you stands apart from what merely happened:
+// Every item has a type (21 Nov), so what needs you stands apart from what merely happened:
 //   needs    something for you to do: a request, an Advisor question or budget ask, two copies of a page;
 //   problem  something wrong right now: the AI computer off, an agent not running;
 //   message  your agent wrote to you and you have not read it;
 //   update   what happened: brain changes, what the agents asked each other, an outage that is over.
 // Only the first three count on the bell; updates are there when you look.
 export const TYPES = { needs: 'Needs you', problem: 'Problem', message: 'Message', update: 'Update' };
-// The AI computer being off is not something to do (Greg, 23 Nov: his PC is often off on purpose): it shows
+// The AI computer being off is not something to do (23 Nov: his PC is often off on purpose): it shows
 // in the day's list, red while still off, but not under Needs you or on the bell. An agent that should be
 // running and is not still is.
 export const urgent = (i) => i.type === 'needs' || (i.type === 'problem' && i.kind !== 'ai');
@@ -48,7 +48,7 @@ export async function unreadFromAgents(agents) {
         out.push({ id: `mx:${e.getId()}`, kind: 'chat', type: 'message', ts: e.getTs() / 1000, unread: true, agent: a.name, who: a.display_name,
           room: room.roomId, event: e.getId(), speaker: !!e.getContent()['org.logos.speaker'],      // logos-speaker-chat's late answer
           title: inGroup ? `${room.name || 'Group'} · ${a.display_name}` : a.display_name, text: body.replace(/\s+/g, ' ').slice(0, 1500),     // whole, to read when opened
-          // …at that very message (?event=, chat-mx.js jumpTo; Greg 4 Dec): the chat scrolls to it and lights it.
+          // …at that very message (?event=, chat-mx.js jumpTo; 4 Dec): the chat scrolls to it and lights it.
           link: `${inGroup ? `#/chat/${a.name}/group/${encodeURIComponent(room.roomId)}`
             : root ? `#/chat/${a.name}/thread/${encodeURIComponent(root)}` : `#/chat/${a.name}`}?event=${encodeURIComponent(e.getId())}` });
       }
@@ -57,7 +57,7 @@ export async function unreadFromAgents(agents) {
   return out;
 }
 
-// Brain changes, one row per day for all the agents (Greg, 22 Nov: they were most of the feed, one row
+// Brain changes, one row per day for all the agents (22 Nov: they were most of the feed, one row
 // per agent). The time is when the brain was saved (on the hour), so only the day is shown. A daily
 // note's title is its date: say so in words. A page's summary loses its "Last changed 2026-…" tail.
 const dayKey = (ts) => new Date(ts * 1000).toDateString();
@@ -88,7 +88,7 @@ export function brainByDay(items) {
 }
 
 // The AI computer going off and coming back is one row: "AI computer was off · 16:06–18:05 (2 h)"
-// (Greg, 22 Nov: two rows for one outage). While it is still off, that stays its own row (a problem).
+// (22 Nov: two rows for one outage). While it is still off, that stays its own row (a problem).
 const hm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const span = (s) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.round(s / 360) / 10} h`.replace('.0 h', ' h'));
 export function outages(items) {
@@ -116,7 +116,7 @@ export async function feed() {
   ]);
   const nameOf = Object.fromEntries((people.people || []).map((p) => [p.username, p.display_name]));
   const agentName = Object.fromEntries(agents.map((a) => [a.name, a.display_name]));
-  // The Advisor: questions waiting for your yes, and (Greg) people asking for more budget.
+  // The Advisor: questions waiting for your yes, and people asking for more budget.
   const advisor = adv ? [
     ...(adv.pending || []).map((p) => ({ id: `adv:${p.id}`, kind: 'advisor', type: 'needs', ts: p.created, title: `${agentName[p.agent] || p.agent} wants to ask Claude`,
       text: p.question, link: '#/advisor' })),
@@ -152,7 +152,7 @@ export async function countNew() {
 
 export const markSeen = () => api('/api/v2/notifications/seen', { method: 'POST' }).catch(() => {});
 
-// One notification read (a tap, Greg 22 Nov). A chat message is also marked read in Matrix, up to it, so
+// One notification read (a tap, 22 Nov). A chat message is also marked read in Matrix, up to it, so
 // it clears in the chat, on the phone and in Element X too.
 export async function markRead(item) {
   const done = api('/api/v2/notifications/read', { method: 'POST', body: { ids: [item.id] } }).catch(() => {});

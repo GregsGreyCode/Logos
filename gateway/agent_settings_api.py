@@ -179,7 +179,7 @@ def _others(runtime: Any, name: str) -> Dict[str, Mapping[str, Any]]:
 
 
 def _speaks(definition: Mapping[str, Any]) -> bool:
-    """Whether the agent may answer on the house speaker: one set up for it, or (Greg, 28 Nov: "should we
+    """Whether the agent may answer on the house speaker: one set up for it, or (28 Nov: "should we
     have it be dynamic") any agent with people of its own while the speaker's wake words are on, so a name
     chosen in Logos (Settings or the agent's own set_my_name) becomes its wake word too."""
     from gateway import tts_host, wake_host
@@ -194,7 +194,7 @@ def _speaks(definition: Mapping[str, Any]) -> bool:
 
 
 def _taken_wake_words(runtime: Any, name: str, people: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
-    """Wake words (:func:`S.wake_key`) other agents use, and the people's names (so "Hey Greg" never
+    """Wake words (:func:`S.wake_key`) other agents use, and the people's names (so "Hey Alex" never
     wakes an agent) -> who has them."""
     from gateway import wake_host
     taken = {}
@@ -317,7 +317,7 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         chat["speaker_name"] = {"value": str(agent.get("speaker_name") or ""), "default": str(plain.get("speaker_name") or ""),
                                 "locked": lock.get("speaker_name"),
                                 "wake": [p["phrase"] for p in wake_host.phrases_of(name, agent)]}
-        # Think before answering at the speaker (Greg, 3 Dec): read by Logos each turn, so no restart.
+        # Think before answering at the speaker (3 Dec): read by Logos each turn, so no restart.
         from gateway import voice_converse
         chat["speaker_think"] = {"value": voice_converse.think_mode(agent),
                                  "default": voice_converse.think_mode(plain), "locked": lock.get("speaker_think")}
@@ -650,7 +650,7 @@ async def handle_apply(request: web.Request) -> web.Response:
 # ── F12: stop and start ──────────────────────────────────────────────────────────────────────
 
 def may_power(owners: Optional[List[str]], user: Mapping[str, str], household: Optional[str] = None) -> bool:
-    """Who may stop or start an agent (Greg, 30 Nov): whoever manages Logos, any agent; a household admin, any agent of
+    """Who may stop or start an agent (30 Nov): whoever manages Logos, any agent; a household admin, any agent of
     their household (``household``: the agent's, worked out on the server); anyone else only their own (one whose owners
     name them, so never an agent shared with everyone, such as the household's)."""
     return rbac.is_admin(user, "agents_all", household=household) or (

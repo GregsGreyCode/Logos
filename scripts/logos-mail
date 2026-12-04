@@ -4,13 +4,13 @@
 Most people do this themselves now, in the dashboard's Settings › Email (F40); this script is the
 same thing from the server.
 
-  scripts/logos-mail connect greg --outlook --address greg@hotmail.example --client-id <Application ID>
+  scripts/logos-mail connect alex --outlook --address alex@hotmail.example --client-id <Application ID>
       Signs in on Microsoft's own page (a short code to type there); nothing is typed into this
       terminal but the code shown. Needs the person's own "Logos mail" app registration.
-  scripts/logos-mail connect bere --gmail --address bere@gmail.example
+  scripts/logos-mail connect sam --gmail --address sam@gmail.example
       Asks for a Gmail app password without showing it, and checks it with a real sign-in.
-  scripts/logos-mail exclude greg mybank.example        never copy mail from that domain or address
-  scripts/logos-mail exclude greg mybank.example --inbox greg@hotmail.example
+  scripts/logos-mail exclude alex mybank.example        never copy mail from that domain or address
+  scripts/logos-mail exclude alex mybank.example --inbox alex@hotmail.example
                                                          (with several mailboxes: say which one)
   scripts/logos-mail status                              who is connected, and the service's last refresh
 

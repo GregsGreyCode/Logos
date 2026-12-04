@@ -1,4 +1,4 @@
-// Settings › Notifications › What an alert shows (Greg, 23 Nov): who wrote it, or nothing. Privacy: the line in view always says
+// Settings › Notifications › What an alert shows (23 Nov): who wrote it, or nothing. Privacy: the line in view always says
 // what the lock screen shows for the choice made (2 Dec); on a phone the choice opens a sheet.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

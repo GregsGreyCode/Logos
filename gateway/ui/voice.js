@@ -1,4 +1,4 @@
-// Speaking a message (Greg, 23 Nov): tap the microphone to start, tap again to finish. Not "hold": letting go by
+// Speaking a message (23 Nov): tap the microphone to start, tap again to finish. Not "hold": letting go by
 // mistake lost the recording. One recorder for the chat's box and Home's Ask.
 //
 // - Tap the microphone: it records, and the box is replaced by a strip with a live waveform of your voice (so you
@@ -50,8 +50,8 @@ export function voiceBar(v, extra = '') {
 // browser's own clean-up switched off (raw: true) so the voice is heard as it is.
 export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}, onTranscribing = () => {}, onSettled = () => {}, onRecording: told = () => {}, maxSeconds = MAX_RECORD_S, onAudio = null, raw = false }) {
   const agent = () => (typeof agentOf === 'function' ? agentOf() : agentOf);       // a name, or something that gives it
-  // While a voice message to an agent is recorded, the house speaker ignores that agent's name (Greg, 28 Nov:
-  // Béré said "Hey Mira" into her phone and the speaker answered): told now, again every few seconds, and when
+  // While a voice message to an agent is recorded, the house speaker ignores that agent's name (28 Nov:
+  // someone said their agent's wake word into their phone and the speaker answered): told now, again every few seconds, and when
   // it stops. Not for Settings › Your voice (onAudio), which records no message.
   let quietTimer = null;
   const tellSpeaker = (recording) => {
@@ -71,7 +71,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
   const bar = h('div', { class: 'rec-bar', role: 'group', 'aria-label': 'Recording', hidden: true },
     h('button', { type: 'button', class: 'rec-discard', 'aria-label': 'Throw this recording away', title: 'Throw it away', onclick: () => discard() }, icon(ICONS.trash)),
     h('span', { class: 'rec-dot', 'aria-hidden': 'true' }), time, canvas,
-    // Pause and go on (Greg, 2 Dec): a recording can stop for a moment (a thought, a noise) and carry on as one message.
+    // Pause and go on (2 Dec): a recording can stop for a moment (a thought, a noise) and carry on as one message.
     h('button', { type: 'button', class: 'rec-pause', 'aria-label': 'Pause the recording', title: 'Pause', 'aria-pressed': 'false', onclick: () => togglePause() }, icon(ICONS.pause)),
     h('button', { type: 'button', class: 'rec-done', 'aria-label': 'Finish and send the recording', title: 'Finish and send', onclick: () => finish() }, icon(ICONS.stop)));
   const mic = h('button', { type: 'button', class: 'mic-btn', 'aria-label': 'Record a voice message', title: 'Record a voice message', onclick: () => start() },
@@ -104,7 +104,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
       say(window.isSecureContext ? 'This browser cannot record audio.' : 'The microphone only works on the https address.'); return;
     }
     let stream;
-    // A voice message (Greg, 4 Dec: spoken softly, it was hardly heard): the browser's own gain on, its noise suppression
+    // A voice message (4 Dec: spoken softly, it was hardly heard): the browser's own gain on, its noise suppression
     // off (on some phones it takes quiet speech for noise; the voice service evens the level out and copes with noise).
     const audio = raw ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
       : { echoCancellation: true, noiseSuppression: false, autoGainControl: true };
@@ -146,7 +146,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
         if (pausedAt) return;                        // paused: the waveform waits too
         an.getByteTimeDomainData(buf);
         let sum = 0; for (const v of buf) sum += ((v - 128) / 128) ** 2;
-        // As loud as it sounds, not as the signal measures: soft speech shows as clear spikes (Greg, 4 Dec), silence stays low.
+        // As loud as it sounds, not as the signal measures: soft speech shows as clear spikes (4 Dec), silence stays low.
         levels.push(Math.min(1, Math.sqrt(Math.sqrt(sum / buf.length)) * 2.2));
         drawWave(levels);
       }, 60);

@@ -1,10 +1,10 @@
-// S6.6 Activity (Greg, 30 Nov): an agent's runs, newest first, grouped by day: when each started, how long it
+// S6.6 Activity (30 Nov): an agent's runs, newest first, grouped by day: when each started, how long it
 // took, what kind of run it was (a chat reply, a scheduled job by its name, a noticeboard check, the house speaker),
 // how it ended, and how many tools it used. Times, kinds and outcomes only: never what was said, asked or looked up
 // (the household admin sees every agent's, so it must never show a conversation). gateway/run_timeline.py.
 // Your own runs open to the tools they used (in words) and, for a chat, its chat. Quick checks that did not need the AI (every few minutes) are counted per day.
 //
-// The dashboard (Greg, 30 Nov: "better ways of separating, filtering and understanding activity"): for Today, 7 or
+// The dashboard (30 Nov: "better ways of separating, filtering and understanding activity"): for Today, 7 or
 // 30 days, tiles (runs, failures, typical and slowest time, messages, tool calls, waiting for the AI, the AI
 // computer off) each against the period before; charts (runs by day and kind, failures, the busy hours, how long
 // runs take); filters (kind, outcome, job, only problems) that apply to all of it and stay in the link
@@ -83,7 +83,7 @@ const keep = (s) => (r) => (!s.kinds.size || s.kinds.has(r.kind)) && (!s.outcome
 
 // ── a run in the list ─────────────────────────────────────────────────────────
 
-// A row opens (tap or click) when there is more to it: which tools it used, in words, on your own runs (Greg, 30 Nov:
+// A row opens (tap or click) when there is more to it: which tools it used, in words, on your own runs (30 Nov:
 // the count in the row, the names when opened; never what they were asked), and its chat when it is yours.
 const opened = new Set();                  // rows left open across the minute's refresh
 function runRow(r) {
@@ -265,7 +265,7 @@ function tiles(d, now, then, keys, prevKeys, period) {
   const slowest = now.n ? `slowest ${took(now.slow) || '0 s'}` : '';
   return h('div', { class: 'act-tiles' },
     tile('Runs', now.n.toLocaleString(), null, trend(now.n, then.n, { period })),
-    // The tiles that say how the agent is doing (Greg, 30 Nov: the failure rate up front; tool calls and messages sent said
+    // The tiles that say how the agent is doing (30 Nov: the failure rate up front; tool calls and messages sent said
     // little, so they went: tool counts stay on each run, messages on Agents today).
     tile('Failure rate', now.n ? `${now.rate}%` : '—', now.n ? `${now.failed.toLocaleString()} of ${now.n.toLocaleString()} runs failed or missed` : null,
       now.n && then.n ? trend(now.rate, then.rate, { good: -1, fmt: (n) => `${n}%`, period }) : null, now.rate >= 10 ? 'bad' : ''),
@@ -294,7 +294,7 @@ function filterBar(s, jobs, change) {
     h('select', { onchange: (e) => { s.job = e.target.value; change(); } },
       h('option', { value: '' }, 'Every job and chat'),
       [...new Set([...jobs, ...(s.job ? [s.job] : [])])].sort().map((j) => h('option', { value: j, selected: s.job === j }, j)))) : null;
-  // On a phone the kind and outcome chips fold behind one Filters button (Greg, 30 Nov: five rows above the tiles);
+  // On a phone the kind and outcome chips fold behind one Filters button (30 Nov: five rows above the tiles);
   // a desktop always shows them. The fold stays as it was across redraws.
   const on = s.kinds.size + s.outcomes.size + (s.problems ? 1 : 0);
   const fold = h('button', { type: 'button', class: 'chip-pill act-fold', 'aria-expanded': String(filtersOpen),
@@ -370,7 +370,7 @@ export async function activityView(root, name) {
   const s = readState();
   const got = new Map();                      // range -> its answer, for switching back and forth
   const page = h('div', { class: 'page activity-page' });
-  // The agent bar sits above the page, edge to edge, as on the agent's Chat and Brain (Greg, 30 Nov: it was inset and
+  // The agent bar sits above the page, edge to edge, as on the agent's Chat and Brain (30 Nov: it was inset and
   // looked different from the other agent pages).
   const view = h('div', { class: 'activity-view' }, page);
   root.replaceChildren(view);

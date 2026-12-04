@@ -1,5 +1,5 @@
 // The Las Vegas sign: scrolling text between the date and the pencil on a wide screen, from your own lines and RSS feeds
-// (Greg, 23 Nov).
+// (23 Nov).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -47,7 +47,7 @@ await page.screenshot({ path: `${OUT}/las-vegas-sign.png`, clip: { x: 0, y: 0, w
 // arranging: take it off, put it back
 await page.locator('.home-edit-link').click(); await page.waitForTimeout(400);
 ok(await page.locator('.home-band-widget .widget-bar .linkish', { hasText: 'Set up…' }).count() === 1 && await page.locator('.home-band-widget .widget-remove').count() === 1, 'arranging: the sign has Set up… and ✕');
-// Its controls where every widget has them (Greg, 3 Dec): on its top edge at the right, on screen, seen on hover
+// Its controls where every widget has them (3 Dec): on its top edge at the right, on screen, seen on hover
 {
   const op = () => page.locator('.home-band-widget .widget-bar .widget-setup').evaluate((e) => +getComputedStyle(e).opacity);
   await page.mouse.move(700, 600); await page.waitForTimeout(250);

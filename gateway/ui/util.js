@@ -2,7 +2,7 @@
 import * as reach from './reach.js';
 import { flushDrafts } from './drafts.js';
 
-// "Greg's agent" -> "Greg's", "Household agent" -> "Household": for a phone's narrow switches.
+// "Alex's agent" -> "Alex's", "Household agent" -> "Household": for a phone's narrow switches.
 export const shortName = (name) => String(name || '').replace(/\s+agent$/i, '') || name;
 
 // The full name for wide screens and the short one for phones; CSS shows one of the two.
@@ -56,7 +56,7 @@ export const ICONS = {
   stop: ['M7 7h10v10H7z'],
   pause: ['M9 6v12', 'M15 6v12'],
   play: ['M8 5.5v13l10.5-6.5z'],
-  beside: ['M3 5h18v14H3z', 'M12 5v14'],               // two chats side by side (Greg, 28 Nov)
+  beside: ['M3 5h18v14H3z', 'M12 5v14'],               // two chats side by side (28 Nov)
   close: ['M6 6l12 12', 'M18 6L6 18'],
   trash: ['M5 7h14', 'M10 7V4h4v3', 'M7 7l1 13h8l1-13'],
   // Settings rows (F45)
@@ -92,7 +92,7 @@ export function working(who, on) {
   if (on) busy.add(who); else busy.delete(who);
   for (const el of document.querySelectorAll('.logo')) el.classList.toggle('busy', busy.size > 0);
 }
-// The logo says whether the AI computer is on (Greg, 21 Nov): in colour when it is, grey when it is off,
+// The logo says whether the AI computer is on (21 Nov): in colour when it is, grey when it is off,
 // cycling while an agent works. up: true, false, or null (no agent uses a local model: shown as on).
 export function aiState(up, offSince = null) {
   const off = up === false;
@@ -109,7 +109,7 @@ export function aiState(up, offSince = null) {
 }
 // "Nothing here" is always the same quiet line: no box, no table, no logo.
 export const none = (text) => h('p', { class: 'none' }, text);
-// Loading (Greg, 22 Nov): the shape of what is coming, softly shimmering, instead of "Loading…": rows (a
+// Loading (22 Nov): the shape of what is coming, softly shimmering, instead of "Loading…": rows (a
 // list), cards, bubbles (a chat), tiles or a card. It fades in only if the wait is noticeable, so a quick
 // answer never flashes it. Screen readers hear "Loading".
 const W = [72, 54, 86, 64, 78, 48];
@@ -128,7 +128,7 @@ export const loading = (shape = 'rows', n = 3) => h('div', { class: `loading sk-
 export function reveal(el) {
   if (!el) return;
   // (Not "reveal": that class is the password box with its eye, display: flex; it laid a fading list out
-  // in a row for half a second, Greg 23 Nov.)
+  // in a row for half a second, 23 Nov.)
   el.classList.remove('fade-up');
   void el.offsetWidth;                         // restart the animation
   el.classList.add('fade-up');
@@ -141,9 +141,9 @@ export function focusIfKeyboard(el) {
   if (el && window.matchMedia('(hover: hover) and (pointer: fine)').matches) el.focus();
 }
 
-// Enter sends a chat message only where there is a real keyboard (Béré, 1 Dec, via Mira: on the phone Enter sent
+// Enter sends a chat message only where there is a real keyboard (1 Dec, via an agent: on the phone Enter sent
 // half-written messages): on a touch screen Enter makes a new line and only the Send button sends. Shift+Enter and
-// Alt+Enter are always a new line (Greg, 2 Dec); Enter while a word is still being composed (IME) never sends.
+// Alt+Enter are always a new line (2 Dec); Enter while a word is still being composed (IME) never sends.
 export const enterSends = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 export const isSendKey = (e) => e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing && enterSends();
 // The keydown of a message box: Alt+Enter puts a new line in (browsers do not, as they do for Shift+Enter); a send
@@ -181,7 +181,7 @@ function csrf() {
 
 // Whether the page may reload itself now without losing anything: nothing typed, no photo waiting, no
 // message that has not gone (the Matrix library does not keep those across a reload).
-// Every reload the page makes by itself goes through here (Greg, 30 Nov: "logos in prod has a refresh every so often"):
+// Every reload the page makes by itself goes through here (30 Nov: "logos in prod has a refresh every so often"):
 // the reason is kept for a moment, and the next page tells the server once (reloadedBecause), so the dashboard's
 // request log says which kind it was: update, chat-stall, chat-push or back-online.
 const RELOAD_KEY = 'logos-reloaded';
@@ -191,7 +191,7 @@ export function reloadFor(reason) {
   location.reload();
 }
 
-// A reload the page wants by itself, put off while it would lose anything (Greg, 1 Dec: the page started over while he
+// A reload the page wants by itself, put off while it would lose anything (1 Dec: the page started over while he
 // was typing): it happens once the words are sent or cleared and nothing has focus, checked whenever that may have
 // changed and every 5 s. `still()` says whether it is still wanted by then (e.g. the chat caught up meanwhile).
 // Returns true if it reloaded at once.
@@ -249,7 +249,7 @@ export function wouldLose() {
 // access token runs out they all get 401 together. Each used to call /auth/refresh with the same
 // refresh token: the first rotated it, the others were refused and sent the page to /login, which
 // cancelled the first one's reply, so its new cookie was never stored and the person had to sign in
-// again (seen on Greg's phone on 21 Nov). Now every 401 waits for the same refresh.
+// again (seen on a phone on 21 Nov). Now every 401 waits for the same refresh.
 let refreshing = null;
 export function refreshSession() {
   if (!refreshing) {
@@ -298,7 +298,7 @@ export function when(ts) {
   const d = new Date(ts * 1000), now = new Date();
   const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (days === 0) return time;            // today: the time alone, everywhere (Greg, 22 Nov)
+  if (days === 0) return time;            // today: the time alone, everywhere (22 Nov)
   if (days === 1) return `Yesterday ${time}`;
   if (days < 7) return d.toLocaleDateString([], { weekday: 'long' });
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
@@ -308,7 +308,7 @@ export function when(ts) {
 export const noteTitle = (t) => (/^\d{4}-\d{2}-\d{2}$/.test(String(t))
   ? `Notes of ${new Date(`${t}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : t);
 
-// One dialog for every small task: add, confirm, pick (Home Assistant review, rec. 8; Greg, 28 Nov). In the
+// One dialog for every small task: add, confirm, pick (Home Assistant review, rec. 8; 28 Nov). In the
 // middle of the screen on a wide one; a sheet from the bottom at 870 px wide or less, or 500 px tall or
 // less, with a handle to pull it down. Either way it sits on top of the page you were on. It closes with
 // Escape, a tap outside it, or (as a sheet) a swipe down; Tab stays inside it, and when it closes the
@@ -316,7 +316,7 @@ export const noteTitle = (t) => (/^\d{4}-\d{2}-\d{2}$/.test(String(t))
 // { layer, panel, close }; close() runs onClose once.
 export const SHEET_MEDIA = '(max-width: 870px), (max-height: 500px)';
 const openDialogs = [];
-// The phone's Back (Greg, 30 Nov: the Android swipe in from the edge) closes the pop-up on top, not the screen
+// The phone's Back (30 Nov: the Android swipe in from the edge) closes the pop-up on top, not the screen
 // under it: each pop-up asks the browser for that with a CloseWatcher (Chrome on Android; no history entries, so
 // nothing to undo when a pop-up closes and the app moves on in the same step). Where there is none, Back leaves
 // the screen as before; either way, leaving the screen closes every pop-up, so none is left behind holding the
@@ -336,7 +336,7 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
   const layer = h('div', { class: 'ask-layer' }, scrim, panel);
   const me = { layer, panel };
   let closed = false, watcher = null, asking = false;
-  // The on-screen keyboard (Greg, 3 Dec: a Save hidden behind it): a phone's browser shrinks only the visual viewport,
+  // The on-screen keyboard (3 Dec: a Save hidden behind it): a phone's browser shrinks only the visual viewport,
   // so the layer is fitted to what is visible, and a sheet sits on top of the keyboard, its buttons in view.
   const vv = window.visualViewport;
   const fit = () => {
@@ -434,7 +434,7 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
   watch();
   document.addEventListener('keydown', key, true);
   document.addEventListener('focusin', keepIn);
-  // Where the page was (Greg, 3 Dec: a choice in Settings opened its sheet and the page jumped to the top): stopping
+  // Where the page was (3 Dec: a choice in Settings opened its sheet and the page jumped to the top): stopping
   // the page from scrolling under a dialog sets it back to the top on a phone, so it is put back where it was.
   const pageAt = (document.scrollingElement || document.documentElement).scrollTop;
   const holdPlace = () => { const s = document.scrollingElement || document.documentElement; if (Math.abs(s.scrollTop - pageAt) > 1) s.scrollTop = pageAt; };
@@ -446,7 +446,7 @@ export function dialog({ label, form = false, cls = '', onsubmit = null, onClose
   return me;
 }
 
-// Asking before something that cannot be undone, or for a password, in Logos's own sheet (Greg, 22 Nov:
+// Asking before something that cannot be undone, or for a password, in Logos's own sheet (22 Nov:
 // not the browser's grey boxes, whose password prompt showed what was typed). Resolves to true (or the
 // password typed) when confirmed, null when cancelled.
 export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = false, password = '', cls = '' }) {
@@ -579,7 +579,7 @@ export const adminName = () => viewer.admins[0] || 'whoever manages Logos';
 
 // An empty or blocked page (28 Nov, after Home Assistant's ha-empty-state): an icon, what is going on, and
 // one way on that suits who is looking. `action` {label, href | onclick, admin}: with admin true only
-// whoever manages Logos gets the button; anyone else is told whom to ask ("Ask Greg") instead.
+// whoever manages Logos gets the button; anyone else is told whom to ask ("Ask Alex") instead.
 export function emptyState({ icon: glyph = 'bulb', heading, text = '', action = null }) {
   let foot = null;
   if (action && action.admin && !viewer.admin) {
@@ -632,7 +632,7 @@ export async function discardChanges() {
   return !!(await ask({ title: 'Discard changes?', text: 'What you changed here is not saved.', yes: 'Discard', no: 'Keep editing', danger: true, cls: 'fs-discard' }));
 }
 
-// A form in a pop-up: a name, a password, a word, an event (Greg, 3 Dec: "users need to be able to see that there is
+// A form in a pop-up: a name, a password, a word, an event (3 Dec: "users need to be able to see that there is
 // a save button. most users on mobile will need to be aware of that."). One shape everywhere:
 //   - a phone: Cancel · the title · Save across the top of the sheet, so Save is in view without scrolling and, with the
 //     on-screen keyboard up, the sheet sits on top of the keyboard (dialog() fits it to what is visible);

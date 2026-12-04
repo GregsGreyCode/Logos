@@ -200,7 +200,7 @@ def test_a_turn_failed_because_the_model_is_off_shows_one_plain_line(wl, monkeyp
 
 
 def test_a_job_stopped_by_the_outage_says_it_is_queued(wl, monkeypatch):
-    # Greg, 30 Nov: not hermes's "overloaded ... add a backup provider ... hermes cron run" notice
+    # 30 Nov: not hermes's "overloaded ... add a backup provider ... hermes cron run" notice
     import sys, types
     fake = types.ModuleType("cron.scheduler")
     fake._summarize_cron_failure_for_delivery = lambda job, error: f"⚠️ Cron '{job['name']}' failed: overloaded"

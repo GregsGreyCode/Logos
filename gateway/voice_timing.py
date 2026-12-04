@@ -1,4 +1,4 @@
-"""How long each turn at the house speaker took, end to end (Greg, 3 Dec): numbers only, never words.
+"""How long each turn at the house speaker took, end to end (3 Dec): numbers only, never words.
 
 One record per spoken turn, kept seven days in ``~/.logos/voice-timings.jsonl`` (``LOGOS_HOME``), so the
 Metrics page can show the typical and slow times of the last week, and ``/metrics`` can export them::

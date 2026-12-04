@@ -1,4 +1,4 @@
-"""logos-reactions: a reaction on an agent's message reaches the agent (Greg, 22 Nov)."""
+"""logos-reactions: a reaction on an agent's message reaches the agent (22 Nov)."""
 import asyncio
 import importlib.util
 import sys
@@ -185,7 +185,7 @@ def test_registers_the_hook_and_waits_for_the_adapter(rx, monkeypatch):
 
 
 def test_repeat_on_your_own_message_sends_it_again(rx, monkeypatch):
-    """Greg, 23 Nov: 🔁 on his question after its answer failed (the model was unloaded)."""
+    """23 Nov: 🔁 on his question after its answer failed (the model was unloaded)."""
     cls = adapter_class()
     a, _ = sent_reply(rx, cls)
     mine = {"$q": (GREG, "When is it our turn for the bins?"), "$b": ("@bere:logos", "Béré's message")}

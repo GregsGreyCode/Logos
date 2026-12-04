@@ -1,4 +1,4 @@
-// Progressive disclosure across Settings (Greg, 2 Dec; gateway/ui/setting.js): each row a title and at most one short
+// Progressive disclosure across Settings (2 Dec; gateway/ui/setting.js): each row a title and at most one short
 // line; the longer words on a desktop in the side panel beside the page, for the row pointed at or focused (and read to
 // a screen reader through aria-describedby); on a phone behind an ⓘ that opens them in place, never on hover alone.
 // What must never be folded away (what voice learning keeps and for how long, that a recording could fool it, why a

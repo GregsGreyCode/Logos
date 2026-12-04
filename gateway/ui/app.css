@@ -523,7 +523,7 @@ li.todo.done { color: var(--muted); text-decoration: line-through; }
 .home-done { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .home-done:last-child { border-bottom: 0; }
 .home-waiting .card { gap: 10px; }
-/* A request waiting on you (noticeboard.js requestCard): folded to one line until clicked (Greg, 30 Nov). */
+/* A request waiting on you (noticeboard.js requestCard): folded to one line until clicked (30 Nov). */
 .req-toggle { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; cursor: pointer;
   min-height: 32px; border-radius: var(--r-ctl); }
 .req-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -779,7 +779,7 @@ dialog.appearance .label { margin: 16px 0 8px; }
    logo sits in a band as tall as each screen's header band, so the two line up. */
 @media (min-width: 600px) {
   .nav { padding: 0 12px 20px; gap: 12px; }
-  .brand-row { height: 68px; padding: 0 12px; border-bottom: 1px solid var(--line); margin: 0 -12px 4px; justify-content: center; }   /* the tree centred above Home and Agents (Greg, 23 Nov) */
+  .brand-row { height: 68px; padding: 0 12px; border-bottom: 1px solid var(--line); margin: 0 -12px 4px; justify-content: center; }   /* the tree centred above Home and Agents (23 Nov) */
   .brand-row .logo-link { margin-left: 0; }
   .nav-links { gap: 4px; }
   .nav-links a { min-height: 42px; padding: 0 12px; }
@@ -933,7 +933,7 @@ dialog.appearance .label { margin: 16px 0 8px; }
   [data-look="glass"] .page > header > h1, [data-look="glass"] .page > h1 { background: var(--glass);
     -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
 }
-/* Loading (Greg, 22 Nov): placeholders in the shape of what is coming, with a soft light passing over them.
+/* Loading (22 Nov): placeholders in the shape of what is coming, with a soft light passing over them.
    They appear only after a short wait, so a quick answer never flashes them. */
 .loading { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 760px; animation: sk-appear .25s ease .18s both; }
 .loading.sk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
@@ -1019,12 +1019,12 @@ dialog.appearance .label { margin: 16px 0 8px; }
 @media (min-width: 600px) {
   .brain .brain-side { display: none; }
   .brain .brain-side.searching { display: flex; }
-  /* While searching, the results sit between the page list and the page (Greg, 30 Nov). */
+  /* While searching, the results sit between the page list and the page (30 Nov). */
   .brain .brain-body > .tree { order: 0; }
   .brain .brain-side.searching { order: 1; }
   .brain .brain-body > .doc { order: 2; }
 }
-/* The search box's ✕ (Greg, 30 Nov): clears the words and the results; the browser's own clear is hidden. */
+/* The search box's ✕ (30 Nov): clears the words and the results; the browser's own clear is hidden. */
 .search-box { position: relative; display: flex; align-items: center; width: 100%; }
 .search-box > input { width: 100%; padding-right: 34px; }
 .search-box > input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
@@ -1068,7 +1068,7 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .mx-turn.agent .msg.assistant { margin-left: 0; }
 .mx-meta { font-size: var(--t-xs); }
 .mx-reactions { display: flex; flex-wrap: wrap; gap: 4px; }
-/* F35 (Greg, 22 Nov): reactions. A chip is a button: tap to add the same, tap your own to take it back. */
+/* F35 (22 Nov): reactions. A chip is a button: tap to add the same, tap your own to take it back. */
 .mx-react { font: inherit; font-size: var(--t-sm); cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .mx-react.mine { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .mx-turn .msg { position: relative; }
@@ -1133,7 +1133,7 @@ a.btn.mx-new { justify-content: center; }
 .mx-chips { display: none; }
 @media (max-width: 599px) {
   /* + New, the conversations (a strip that scrolls on its own, faded at the edge that has more), then Chats: the topics no
-     longer run under Chats (Greg, 29 Nov). */
+     longer run under Chats (29 Nov). */
   .mx-chips.phone-only { display: flex !important; align-items: center; gap: 6px; padding: 8px 16px; white-space: nowrap;
     border-bottom: 1px solid var(--line); }
   .mx-topics { position: relative; display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
@@ -1194,7 +1194,7 @@ a.btn.mx-new { justify-content: center; }
 .void-field .drift-2 .mark-fx { animation-duration: 29s; animation-delay: -12s; }
 .void-field .drift-2 .mark-fy { animation-duration: 11s; animation-delay: -9s; }
 @keyframes void-fx { 0%, 100% { transform: translateX(0); } 22% { transform: translateX(22px); } 47% { transform: translateX(-4px); } 71% { transform: translateX(-26px); } 88% { transform: translateX(-9px); } }
-/* No tilt (Greg, 22 Nov): the marks only float up and down. */
+/* No tilt (22 Nov): the marks only float up and down. */
 @keyframes void-fy { 0%, 100% { transform: translateY(0); } 18% { transform: translateY(-15px); } 43% { transform: translateY(6px); } 64% { transform: translateY(13px); } 83% { transform: translateY(-6px); } }
 /* Calm (default): slower and smaller; Still: nothing moves */
 [data-motion="calm"] .void-field .mark-fx { animation-duration: 34s; }
@@ -1285,7 +1285,7 @@ a.btn.mx-new { justify-content: center; }
   .appearance-modes .appearance-mode { justify-content: center; border: 0; border-radius: var(--r-pill); }
   .appearance-modes .appearance-mode input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .appearance-modes p { grid-column: 1 / -1; padding: 6px 10px 2px; }
-  /* Six sections: a 3 x 2 grid, every tab on screen (Greg, 22 Nov: Updates ran off the edge). */
+  /* Six sections: a 3 x 2 grid, every tab on screen (22 Nov: Updates ran off the edge). */
   .settings-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .settings-tabs .settings-tab { justify-content: center; padding: 0 6px; }
   .settings-tab { flex: 1; justify-content: center; padding: 0 8px; }
@@ -1354,7 +1354,7 @@ a.btn.mx-new { justify-content: center; }
   .main, .page { overflow-x: clip; max-width: 100vw; }
 }
 
-/* The mark alone, no "Logos" beside it (Greg, 21 Nov); it leads Home. */
+/* The mark alone, no "Logos" beside it (21 Nov); it leads Home. */
 .logo-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
   margin-left: -8px; border-radius: 12px; flex: none; }
 .logo-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
@@ -1396,12 +1396,12 @@ a.btn.mx-new { justify-content: center; }
 .status-dot:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -4px; }
 .home-status { margin: 0; }
 @media (min-width: 600px) {
-  /* Side menu only as wide as its words (Greg, 21 Nov): was 220 px for ~110 px of text. */
+  /* Side menu only as wide as its words (21 Nov): was 220 px for ~110 px of text. */
   .nav { flex: 0 0 172px; }
 }
 
 /* Settings: colours fold behind one line. (A one-mode look hides only its Light-or-dark row: setting.css .look-mode.single.
-   Never hide a whole section for one child: Greg, 4 Dec, a section here once held every look too.) */
+   Never hide a whole section for one child: 4 Dec, a section here once held every look too.) */
 .colours-more { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .colours-more > summary { display: flex; align-items: center; gap: 10px; min-height: 52px; cursor: pointer; list-style: none;
   font-weight: 600; color: var(--ink); }
@@ -1427,7 +1427,7 @@ a.btn.mx-new { justify-content: center; }
 [data-anim="off"] .view-fade { animation: none; }
 @media (prefers-reduced-motion: reduce) { .view-fade { animation: none; } }
 
-/* Send, Stop and the microphone (Greg, 23 Nov). The arrow sends; with the box empty and the agent working it is Stop;
+/* Send, Stop and the microphone (23 Nov). The arrow sends; with the box empty and the agent working it is Stop;
    the microphone is a button of its own: tap to start, tap ■ to finish (voice.js). */
 .send-btn { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; flex: none; }
 .send-btn .send-ico, .send-btn .stop-ico { display: inline-flex; transition: opacity .2s ease; }
@@ -1524,7 +1524,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
   /* Centred by padding, never by a width, so nothing can push the page wider than the screen. */
   .chat .log, .chat .composer { padding-left: max(24px, calc((100% - 760px) / 2)); padding-right: max(24px, calc((100% - 760px) / 2)); }
   .chat .model-line, .chat .mx-note { margin-left: max(24px, calc((100% - 760px) / 2)); margin-right: max(24px, calc((100% - 760px) / 2)); }
-  /* "… is thinking" lines up with the agent's messages, in the same centred column (Greg, 28 Nov). */
+  /* "… is thinking" lines up with the agent's messages, in the same centred column (28 Nov). */
   .chat .mx-thinking { padding-left: calc(max(24px, calc((100% - 760px) / 2)) + 30px); }
 }
 /* The phone tab bar never stretches its tabs across a wide phone. */
@@ -1581,7 +1581,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 [data-motion="still"] .mood-waking .mark-glow { animation: none; opacity: 0.85; }
 .mood-waking .mark-label > span { transition: opacity .3s ease; }
 
-/* Home: Today and Tomorrow side by side, on a phone too (Greg, 21 Nov). In a narrow column the time and
+/* Home: Today and Tomorrow side by side, on a phone too (21 Nov). In a narrow column the time and
    dot sit on one line with the title under them, so nothing is squeezed. */
 .home-days { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .home-days > p { grid-column: 1 / -1; }
@@ -1594,16 +1594,16 @@ form.recording > :not(.rec-bar) { display: none !important; }
   .home-day .home-title { flex-basis: 100%; overflow-wrap: anywhere; }
 }
 
-/* A scheduled message (briefing, daily question) shown in the chat itself, with a small label (Greg, 21 Nov). */
+/* A scheduled message (briefing, daily question) shown in the chat itself, with a small label (21 Nov). */
 .mx-job { display: block; margin: 0 0 4px 4px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 
 /* The message box grows with its text (chat-mx grow()); once it is more than a line it is a rounded box,
-   not a pill, and the Send button stays at the bottom beside it (Greg, 21 Nov). */
+   not a pill, and the Send button stays at the bottom beside it (21 Nov). */
 .composer { align-items: flex-end; }
 .composer textarea { max-height: none; line-height: 1.4; }
 .composer textarea.tall { border-radius: 18px; }
 
-/* The agent bar's one pill (Greg, 21 Nov): it names where you are and opens to Chat | Brain | About. */
+/* The agent bar's one pill (21 Nov): it names where you are and opens to Chat | Brain | About. */
 .agent-menu { position: relative; flex: none; }
 .agent-menu > summary { list-style: none; cursor: pointer; gap: 6px; border: 1px solid var(--line); }
 .agent-menu > summary::-webkit-details-marker { display: none; }
@@ -1615,7 +1615,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 .agent-menu-list .agent-tab.on { background: var(--accent-soft); color: var(--accent-text); }
 
 /* Swiping between Home and Agents (app.js swipeTabs): the next screen slides in from the side. */
-/* The next screen glides in from the side the finger went (Greg, 22 Nov: smoother): it starts a third of
+/* The next screen glides in from the side the finger went (22 Nov: smoother): it starts a third of
    the way across and settles without a bump. Settings › Animations › Off (or the phone's reduced motion)
    turns it off; Agent movement is only about the agents' marks. */
 @keyframes slide-in-right { from { transform: translateX(34%); opacity: .15; } to { transform: none; opacity: 1; } }
@@ -1628,7 +1628,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 @media (max-width: 599px) { html.screen-tabbed:not(.in-agent) { overscroll-behavior-x: none; } }
 
 /* Holding a floating agent (agents-void): lifted after half a second, then moved onto another to swap,
-   or held still to record a voice note for it (Greg, 21 Nov). */
+   or held still to record a voice note for it (21 Nov). */
 .void-field .agent-mark { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .void-field .agent-mark .mark-glow { transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s; }
 .void-field .agent-mark.lifted { z-index: 5; }
@@ -1642,26 +1642,26 @@ form.recording > :not(.rec-bar) { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .void-field .agent-mark.recording .mark-glow { animation: none; } }
 
 /* Sliding between Home and Agents moves the main area sideways; it must never make the page wider than
-   the screen, or the phone re-fits the page and the tab bar jumps (Greg, 21 Nov). */
+   the screen, or the phone re-fits the page and the tab bar jumps (21 Nov). */
 .shell { overflow-x: clip; }       /* not on body: the browser hands body's overflow to the window, where it does not clip */
 
-/* The logo is the AI computer's light (Greg, 21 Nov): in colour when it is on, grey when it is off, and
+/* The logo is the AI computer's light (21 Nov): in colour when it is on, grey when it is off, and
    cycling through colours while an agent works (.busy, above). Replaces the dot on Home. */
 .logo, :root[data-theme="light"] .logo { filter: none; }
 .ai-off .logo:not(.busy), :root[data-theme="light"].ai-off .logo:not(.busy) { filter: grayscale(1); opacity: .45; }
 .void-field .agent-mark[data-href] { cursor: pointer; }
 .void-field .agent-mark, .void-field .agent-mark * { -webkit-user-drag: none; -webkit-tap-highlight-color: transparent; }
 
-/* Phone: the agents sit where the person put them too (Greg, 21 Nov), not in a fixed row. */
+/* Phone: the agents sit where the person put them too (21 Nov), not in a fixed row. */
 @media (max-width: 599px) {
   .chat.void { height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - env(safe-area-inset-bottom) - 8px); min-height: 0;
     overflow-x: hidden; overflow-y: auto; }
-  /* The agents keep room however many conversations there are; the screen scrolls for the rest (Greg, 22 Nov). */
+  /* The agents keep room however many conversations there are; the screen scrolls for the rest (22 Nov). */
   .void-field { position: relative; display: block; flex: 1 0 240px; min-height: 240px; padding: 0; margin: 0 0 12px; }
   .void-field .agent-mark { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); --glyph: 56px; }
 }
 
-/* Notifications feed (Greg, 21 Nov): one row per thing that happened, a dot on the new ones. */
+/* Notifications feed (21 Nov): one row per thing that happened, a dot on the new ones. */
 .notifications { max-width: none; }
 /* The list keeps its width; the title band spans the screen like every other. */
 .notifications > :not(.page-band) { max-width: 760px; width: 100%; }
@@ -1680,7 +1680,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .feed-item.kind-ai.down.type-problem .feed-title { color: var(--bad); }     /* red only while it is still off */
 [data-look="warm"] .feed { padding: 4px 16px; border-radius: var(--r-card); background: var(--card-bg); box-shadow: var(--card-shadow); }
 
-/* Home (Greg, 21 Nov): the live figures in every look, between the calendar and the Ask box. */
+/* Home (21 Nov): the live figures in every look, between the calendar and the Ask box. */
 .hud-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .hud-strip:empty { display: none; }
 .hud-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: var(--r-card);
@@ -1699,13 +1699,13 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
   .hud-cell strong { font-size: 20px; }
 }
 
-/* Home (Greg, 21 Nov): the figures and the top bar's date centred. */
+/* Home (21 Nov): the figures and the top bar's date centred. */
 .hud-cell { align-items: center; text-align: center; }
 @media (max-width: 599px) {
   .title-centred .screen-name { text-align: center; }
 }
 
-/* Claude Advisor (Greg, 21 Nov): one compact row per person's budget; what is left, said first. */
+/* Claude Advisor (21 Nov): one compact row per person's budget; what is left, said first. */
 .advisor-left { margin: 4px 0 0; }
 .card.budget-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 8px; }
 .budget-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1718,7 +1718,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .more-jobs[open] > summary { display: none; }
 @media (max-width: 599px) { .void-ask { padding-top: 16px; } }
 
-/* Recording for an agent (agents-void): swipe up to send, down to cancel (Greg, 21 Nov). */
+/* Recording for an agent (agents-void): swipe up to send, down to cancel (21 Nov). */
 .rec-guide { position: absolute; left: 50%; top: 0; bottom: 0; width: 0; pointer-events: none; }
 .rec-guide > span { position: absolute; left: 0; transform: translateX(-50%); white-space: nowrap; padding: 4px 10px; border-radius: 999px;
   font-size: var(--t-xs); font-weight: 700; color: var(--muted); background: var(--surface); border: 1px solid var(--line);
@@ -1731,7 +1731,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .void-field .agent-mark.recording { transition: translate .08s linear; }
 .void-field .agent-mark.will-send .mark-label > span { color: var(--accent-text); }
 
-/* The floating agents' how-to line, and the voice note's animations (Greg, 21 Nov). */
+/* The floating agents' how-to line, and the voice note's animations (21 Nov). */
 .void-how { margin: 6px 0 0; text-align: center; font-size: var(--t-xs); line-height: 1.5; color: var(--muted); opacity: .8; }
 @media (min-width: 600px) { .void-how { position: absolute; left: 0; right: 0; top: 68px; } }
 .rec-guide > span { animation: rec-guide-in .25s cubic-bezier(.2, .8, .2, 1) both; }
@@ -1746,10 +1746,10 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 @media (prefers-reduced-motion: reduce) { .rec-guide > span, .void-field .agent-mark.sending, .void-field .agent-mark.cancelling .mark-glow { animation: none; } }
 @media (min-width: 600px) { .void-field { inset: 116px 0 0; } }
 
-/* No More tab (Greg, 21 Nov): its screens are in the account panel; your initial is ringed while on one. */
+/* No More tab (21 Nov): its screens are in the account panel; your initial is ringed while on one. */
 .avatar-btn[aria-current="page"] .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-text); }
 
-/* Notification types (Greg, 21 Nov): what needs you stands apart from what merely happened. */
+/* Notification types (21 Nov): what needs you stands apart from what merely happened. */
 .feed-tags { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .feed-type { flex: none; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 18px; }
 .feed-type.type-needs { color: var(--attn, var(--warn-ink, #b45309)); background: color-mix(in srgb, var(--attn, #f59e0b) 18%, transparent); }
@@ -1762,7 +1762,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .feed.needs:empty { display: none; }
 .feed.needs { margin-top: 8px; }
 
-/* Home: the household's lists (Greg, 21 Nov), one small card each. */
+/* Home: the household's lists (21 Nov), one small card each. */
 .home-lists-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
 .home-list-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: var(--r-card);
   background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
@@ -1775,8 +1775,8 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 [data-look="hud"] .home-list-card { border-radius: 0; }
 .home > .home-lists { grid-column: 1 / -1; }
 
-/* F36 groups (Greg, 22 Nov): who said it, the agents to ask, and the groups under the floating agents. */
-/* A group's header is the agent chat's header (Greg, 28 Nov): ‹ back, its picture, its name ▾ with who is in it
+/* F36 groups (22 Nov): who said it, the agents to ask, and the groups under the floating agents. */
+/* A group's header is the agent chat's header (28 Nov): ‹ back, its picture, its name ▾ with who is in it
    underneath, and ≡ on the right (its panel: members, invite, leave). On a phone, as in an agent chat, no picture. */
 .group-switch { min-width: 0; max-width: 100%; text-align: left; }
 .group-title { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
@@ -1795,7 +1795,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
   .group-title .mark-name { font: 600 17px/1.2 var(--font-display); }
   .in-agent .chat-head.group-head .conv-btn { display: flex; }
 }
-/* The agent working (Greg, 28 Nov): its mark in the header and in the thinking row pulse together, one animation
+/* The agent working (28 Nov): its mark in the header and in the thinking row pulse together, one animation
    started at the same moment (chat-mx.js syncWorking). The phone's header has the mark after ‹ (the desktop's is the switcher's). */
 .mx-thinking-mark { width: auto; height: auto; display: inline-flex; background: none; animation: none; }
 .mx-thinking-mark .agent-mark { --glyph: 16px; opacity: 1; }
@@ -1824,7 +1824,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .mx-ask-chip { cursor: pointer; user-select: none; font: inherit; font-size: var(--t-sm); min-height: 34px; padding: 0 14px;
   border: 1px dashed var(--line); border-radius: 999px; background: transparent; color: var(--muted); }
 .mx-ask-chip.on { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); font-weight: 600; }
-/* A long post (the daily changes) folds after about twelve lines, with Show all under it (Greg, 22 Nov). */
+/* A long post (the daily changes) folds after about twelve lines, with Show all under it (22 Nov). */
 .msg.folded { max-height: 18em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 75%, transparent); mask-image: linear-gradient(to bottom, #000 75%, transparent); }
 .mx-fold { align-self: flex-start; margin: 2px 0 0 4px; font-size: var(--t-sm); }
 .void-groups { position: absolute; z-index: 1; left: 0; right: 0; bottom: 16px; display: flex; flex-direction: column; gap: 8px;
@@ -1835,7 +1835,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .void-group:hover { border-color: var(--accent); }
 .void-group-name { font-weight: 600; }
 
-/* Home, tidied (Greg, 22 Nov): no empty header above the calendar on a phone; an event in two lines
+/* Home, tidied (22 Nov): no empty header above the calendar on a phone; an event in two lines
    (time and title, then whose and where); "Next" and unread Messages in place of the figures; the
    pinned Ask box fades the content passing under it. */
 @media (max-width: 599px) {
@@ -1850,7 +1850,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
   background: var(--accent-soft); color: var(--ink); }
 .home-next .label { margin: 0; color: var(--accent-text); }
 .home-next strong { font-weight: 600; }
-/* Next, Compact (Greg, 28 Nov): one line, the calendar's colour, the time and title (cut with …), how long at the end. */
+/* Next, Compact (28 Nov): one line, the calendar's colour, the time and title (cut with …), how long at the end. */
 .home-next.compact { flex-wrap: nowrap; align-items: center; min-width: 0; }
 .home-next.compact .home-next-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-next.compact > .when { flex: none; }
@@ -1872,7 +1872,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .void-groups { gap: 6px; }
 .void-group { padding: 10px 14px; }
 @media (min-width: 600px) { .void-groups { max-height: 40%; overflow-y: auto; } }
-/* The calendar as one list, one line an event (Greg, 22 Nov). */
+/* The calendar as one list, one line an event (22 Nov). */
 .home-days:has(> .home-agenda) { display: block; }
 .home-agenda > .sub-label { margin: 10px 0 2px; }
 .home-agenda > .sub-label:first-child { margin-top: 0; }
@@ -1885,7 +1885,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 
 .void-ask[hidden] { display: none; }
 
-/* Notifications, tidied (Greg, 22 Nov): two lines a row (title and time, then where from and what),
+/* Notifications, tidied (22 Nov): two lines a row (title and time, then where from and what),
    grouped by day, no "Update" label, one quiet line when all is caught up. */
 .notifications .feed-item { padding: 10px 0; gap: 10px; }
 .notifications .feed-top { align-items: baseline; font-size: inherit; color: var(--ink); justify-content: flex-start; }
@@ -1919,7 +1919,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .ng-pick { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .ng-pick input { width: 20px; height: 20px; }
 
-/* Home widgets of your choice (Greg, 22 Nov): Weather, Lights, Coming up, and the chooser. */
+/* Home widgets of your choice (22 Nov): Weather, Lights, Coming up, and the chooser. */
 .home-weather { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line); }
 .home-weather-now { display: flex; align-items: center; gap: 6px; flex: none; }
 .home-weather-now strong { font-size: 26px; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -1962,13 +1962,13 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .home-colour-swatch[aria-pressed="true"] .home-colour-name { font-weight: 600; }
 .home-colour-swatch:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .home-colour-note:empty { display: none; }
-/* Home is yours to arrange (Greg, 22 Nov): Edit Home, drag by the handle, ✕ to take off, Add to put back. */
+/* Home is yours to arrange (22 Nov): Edit Home, drag by the handle, ✕ to take off, Add to put back. */
 .home-widgets { display: flex; flex-direction: column; gap: 22px; }
 .home-widget.off { display: none !important; }
-.home-widgets.editing > .home-widget { position: relative; outline: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--line)); outline-offset: 6px; border-radius: 0; }   /* square (Greg, 2 Dec: "it doesn't need to be" rounded): it lines up with the grid and its resize corner */
-/* The whole widget picks up while arranging (Greg, 28 Nov): a hand to grab it with, a solid outline under the pointer; its
+.home-widgets.editing > .home-widget { position: relative; outline: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--line)); outline-offset: 6px; border-radius: 0; }   /* square (2 Dec: "it doesn't need to be" rounded): it lines up with the grid and its resize corner */
+/* The whole widget picks up while arranging (28 Nov): a hand to grab it with, a solid outline under the pointer; its
    own controls keep their pointer. No text selected and no callout menu by a press. */
-/* One Set up… per widget while arranging (Greg, 2 Dec: "should there be set up button twice on a widget"): the widget's
+/* One Set up… per widget while arranging (2 Dec: "should there be set up button twice on a widget"): the widget's
    own "Set it up" / "Check its setup" steps aside, keeping its room so the preview stays the size it will be. */
 .home-widgets.editing .w-own-setup, .home-band-widget:has(> .widget-bar) .w-own-setup { visibility: hidden; }
 .home-widgets.editing > .home-widget { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -1981,8 +1981,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .home-widgets.editing > .home-widget[hidden]:not(.off) { display: block !important; }
 .home-widgets.editing > .home-widget[hidden]:not(.off) .widget-name::after { content: ' · shows when there is something'; font-weight: 400; color: var(--muted); font-size: var(--t-sm); }
-/* While editing, each widget keeps what it shows, not tappable, so the spacing you arrange is the spacing you get (Greg, 23 Nov:
-   it used to fold to its name). In full colour, as after Done (Greg, 2 Dec: Edit is a true preview, on a phone too). */
+/* While editing, each widget keeps what it shows, not tappable, so the spacing you arrange is the spacing you get (23 Nov:
+   it used to fold to its name). In full colour, as after Done (2 Dec: Edit is a true preview, on a phone too). */
 .home-widgets.editing > .home-widget > :not(.widget-bar):not(.home-place):not(.widget-grip):not(.widget-tag) { pointer-events: none; }
 .home-widget.dragging { z-index: 20; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); outline: 2px solid var(--accent); outline-offset: 6px; background: var(--ground); opacity: .97; }
 .widget-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -1991,7 +1991,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .widget-handle:active { cursor: grabbing; }
 .widget-name { flex: 1; font-weight: 600; }
 .widget-remove { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
-.widget-remove > .icon { width: 18px; height: 18px; pointer-events: none; }   /* a bin, not ✕ (Greg, 4 Dec: "the X is not the most clear") */
+.widget-remove > .icon { width: 18px; height: 18px; pointer-events: none; }   /* a bin, not ✕ (4 Dec: "the X is not the most clear") */
 .widget-remove:hover { color: var(--bad); }
 .home-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .home-tray .label { margin: 0 4px 0 0; }
@@ -2018,7 +2018,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .notifications .feed-item.open .feed-more { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .notifications .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .notifications .feed-head:not(:has(> :not([hidden]))) { display: none; }   /* only when every part of it is hidden (not for one child) */
-/* Notifications' ⋯ menu (noticeboard.js moreMenu, Greg 30 Nov): Mark all read, Notification settings. */
+/* Notifications' ⋯ menu (noticeboard.js moreMenu, 30 Nov): Mark all read, Notification settings. */
 .nb-more { position: relative; flex: none; margin-left: auto; }
 .nb-more-btn { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
@@ -2034,14 +2034,14 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 /* In the phone's top bar it takes no room from the title, which stays centred (its own width and the bar's 10 px gap). */
 .topbar .nb-more { margin-left: -50px; }
 /* A wider screen: ⋯ at the right end of the first day's heading row ("Today"), its menu opening down and to the left
-   (Greg, 2 Dec: before "Today" it stuck out past the list's left edge and indented that heading). */
+   (2 Dec: before "Today" it stuck out past the list's left edge and indented that heading). */
 .feed-day-head { display: flex; align-items: center; gap: 6px; }
 .feed-day-head > .nb-more { margin: -6px -8px -6px auto; }
 .feed-days > .nb-more { width: fit-content; margin: -6px -8px -6px auto; }
 .feed-day-head .nb-more-btn, .feed-days > .nb-more .nb-more-btn { width: 32px; height: 32px; font-size: 18px; }
 .nb-more { z-index: 45; }
 .nb-log-foot { padding: 8px 0 4px; text-align: center; }
-/* Agent conversations (noticeboard.js logView, Greg 30 Nov): rows fold to one line, as a request on Home. */
+/* Agent conversations (noticeboard.js logView, 30 Nov): rows fold to one line, as a request on Home. */
 .nb-log-link { font-size: var(--t-sm); margin-left: auto; text-decoration: none; white-space: nowrap; }
 .nb-log { display: flex; flex-direction: column; gap: 12px; }
 .nb-log .cards { display: flex; flex-direction: column; gap: 8px; }
@@ -2061,9 +2061,9 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .nb-filters .dot { width: 8px; height: 8px; }
 /* Notifications' own list; the page's gap between its parts, as before it was wrapped. */
 .nb-main { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
-/* A desktop: Agent conversations in a column right of the notifications (noticeboard.js logColumn, Greg 30 Nov),
+/* A desktop: Agent conversations in a column right of the notifications (noticeboard.js logColumn, 30 Nov),
    both seen at once; the column scrolls on its own and the link to its page is not needed. */
-.nb-col-title { margin: 0; }          /* .label, as "Today" and "Needs you" are (Greg, 30 Nov) */
+.nb-col-title { margin: 0; }          /* .label, as "Today" and "Needs you" are (30 Nov) */
 @media (min-width: 1100px) {
   .notifications.with-log { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(340px, 1fr); column-gap: 40px; align-items: start; align-content: start; }
   .notifications.with-log > .page-band { grid-column: 1 / -1; }
@@ -2097,7 +2097,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .tab-glow[hidden] { display: none; }
 @media (min-width: 600px) { .tab-glow { display: none; } }
 [data-anim="off"] .tab-glow { transition: none; }
-/* Logos's one dialog (util.js dialog(), Home Assistant review rec. 8; Greg, 28 Nov): asking before something
+/* Logos's one dialog (util.js dialog(), Home Assistant review rec. 8; 28 Nov): asking before something
    that cannot be undone, a password, a list to pick from, a small form. A sheet from the bottom with a handle
    at 870 px wide or less or 500 px tall or less (SHEET_MEDIA in util.js); in the middle of a wider screen. */
 .ask-layer { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-end; justify-content: center; }
@@ -2126,9 +2126,9 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 [data-anim="off"] .ask-panel, [data-anim="off"] .ask-scrim { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { .ask-panel, .ask-scrim { animation: none; transition: none; } }
 html.dialog-open { overflow: hidden; }
-/* Held where it was under a dialog, not sent to the top (util.js dialog, Greg 3 Dec) */
+/* Held where it was under a dialog, not sent to the top (util.js dialog, 3 Dec) */
 
-/* Voice notes, images and files in a chat, and 📎 to send one (Greg, 22 Nov). */
+/* Voice notes, images and files in a chat, and 📎 to send one (22 Nov). */
 .mx-voice { display: flex; align-items: center; gap: 10px; min-width: 220px; }
 .mx-play { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font-size: 14px; cursor: pointer; }
 .mx-seek { flex: 1; min-width: 0; accent-color: var(--accent); }
@@ -2159,11 +2159,11 @@ html.dialog-open { overflow: hidden; }
 .mx-attach .icon, .mx-file-ico .icon { width: 24px; height: 24px; }
 .mx-file-ico { display: inline-flex; color: var(--accent-text); }
 
-/* Routines (Greg, 22 Nov): built-in routines as cards with a switch and their times; the ones you asked for
+/* Routines (22 Nov): built-in routines as cards with a switch and their times; the ones you asked for
    as rows with Pause and Delete; the rest folded away. */
 .routines { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
 .routines-intro { margin: 0; color: var(--muted); }
-/* One right edge (Greg, 2 Dec: the warning ended 40 px short of the cards and buttons above it): as wide as the column. */
+/* One right edge (2 Dec: the warning ended 40 px short of the cards and buttons above it): as wide as the column. */
 .routines .notice { max-width: none; }
 .routines-intro em { color: var(--ink); font-style: normal; }
 .routines .label { margin: 8px 0 0; }
@@ -2194,12 +2194,12 @@ html.dialog-open { overflow: hidden; }
 .routines-fold .rows { margin-top: 6px; }
 [data-anim="off"] .switch-track, [data-anim="off"] .switch-track::after { transition: none; }
 @media (max-width: 599px) { .routine-fields { padding-left: 0; } }
-/* Routines: room for the pickers' arrows (Greg, 22 Nov), the "You asked for" heading with + New routine,
+/* Routines: room for the pickers' arrows (22 Nov), the "You asked for" heading with + New routine,
    and the New routine sheet's text box with its microphone. */
 .routine-field input, .routine-field select { min-width: 150px; padding: 0 46px 0 18px; -webkit-appearance: none; appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ba3b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 18px center; background-size: 16px 16px; }
-/* Our own arrow, a fixed 18px in from the end of the pill (Greg, 23 Nov: the phone's sat on the curve); a tap
+/* Our own arrow, a fixed 18px in from the end of the pill (23 Nov: the phone's sat on the curve); a tap
    anywhere in the pill opens the picker. */
 .routine-field input[type=time]::-webkit-calendar-picker-indicator { display: none; }
 .routines-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
@@ -2209,7 +2209,7 @@ html.dialog-open { overflow: hidden; }
   background: var(--ground); color: var(--ink); font: inherit; resize: vertical; }
 .nr-mic { flex: none; width: 48px; height: 48px; padding: 0; font-size: 20px; }
 .nr-mic.recording { background: var(--bad); color: #fff; }
-/* Routines as one list (Greg, 23 Nov): + New routine at the top; each routine a card with its switch, name and
+/* Routines as one list (23 Nov): + New routine at the top; each routine a card with its switch, name and
    when; a tap opens what can be done with it (times for a built-in one; how to change it and Delete for one
    you asked for). */
 .routines-top { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
@@ -2280,13 +2280,13 @@ html.dialog-open { overflow: hidden; }
 .mail-more { margin-top: 12px; width: 100%; }
 @media (min-width: 720px) { .mail-more { width: auto; } }
 
-/* The side menu's count (Greg, 23 Nov): the same round counter as the phone's tab bar, at the row's end. */
+/* The side menu's count (23 Nov): the same round counter as the phone's tab bar, at the row's end. */
 .nav-links .nb-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-grid;
   place-items: center; font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap;
   background: var(--attn, var(--accent)); color: var(--attn-ink, #fff); }
 .nav-links .nb-badge[hidden] { display: none; }
 
-/* ── Desktop structure (Greg, 23 Nov) ─────────────────────────────────────────────────────────
+/* ── Desktop structure (23 Nov) ─────────────────────────────────────────────────────────
    One side-menu width on every screen (it grew with a bold "Notifications" and its count, so the
    screen shifted); a "Manage" heading over what only whoever manages Logos uses; and one title band
    on every screen: Home's date, Agents and Notifications included. */
@@ -2307,7 +2307,7 @@ html.dialog-open { overflow: hidden; }
 @media (max-width: 599px) {
   .notifications > .page-band > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   /* ".page > header" (flex) outranks ".page-band" (none), so the band came back with no height but still took one of the
-     page's gaps: Lists and Notifications started 24 px lower than every other page (Greg, 1 Dec). Out of the layout, still
+     page's gaps: Lists and Notifications started 24 px lower than every other page (1 Dec). Out of the layout, still
      read out (its h1 names the page for screen readers). */
   .page > header.page-band { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; overflow: hidden;
     clip: rect(0 0 0 0); border: 0; }
@@ -2326,7 +2326,7 @@ html.dialog-open { overflow: hidden; }
   [data-look="glass"] .page.home > .home-head { background: var(--glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
 }
 
-/* Agents on a desktop (Greg, 23 Nov): the agents float in a band under the title, their names showing,
+/* Agents on a desktop (23 Nov): the agents float in a band under the title, their names showing,
    and the conversations follow straight under them, instead of two marks lost in the whole screen and
    the conversations pinned to its bottom. */
 @media (min-width: 600px) {
@@ -2339,14 +2339,14 @@ html.dialog-open { overflow: hidden; }
 /* An invitation: Join and Decline together at its end, not one in the middle. */
 .void-invite-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .void-invite-actions > .btn { margin: 0; }
-/* The side menu stays put (Greg, 23 Nov): as tall as the window, not scrolling with the page, so your
+/* The side menu stays put (23 Nov): as tall as the window, not scrolling with the page, so your
    name and Sign out sit snug at its foot; it scrolls on its own only if the window is too short. */
 @media (min-width: 600px) {
   .nav { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; align-self: flex-start; }
   .side-reopen.shown { animation: none; }
 }
 /* Brain's list: each heading and its + on one line, and the same space above every heading. Routines:
-   the agent picker as wide as the list under it (Greg, 23 Nov). */
+   the agent picker as wide as the list under it (23 Nov). */
 @media (min-width: 600px) {
   .tree-head { align-items: center; margin-top: 10px; }
   .tree-head .label, .tree > .label { padding: 4px 8px; }
@@ -2354,8 +2354,8 @@ html.dialog-open { overflow: hidden; }
   .tree-head .tree-add { margin-top: 0; }
   .agent-cards { max-width: 760px; }
 }
-/* Needs you (Greg, 23 Nov): only rows under Needs you carry the coloured line; the AI computer's row in the day list
-   does not. The line hangs in the gutter left of the list (Greg, 2 Dec: as a border it pushed these dots and titles
+/* Needs you (23 Nov): only rows under Needs you carry the coloured line; the AI computer's row in the day list
+   does not. The line hangs in the gutter left of the list (2 Dec: as a border it pushed these dots and titles
    right of the day groups'), so every heading, dot and title shares one left edge. */
 .feed-item.type-needs, .feed-item.type-problem { padding-left: 0; border-left: 0; }
 .feed.needs > .feed-item { position: relative; }
@@ -2366,7 +2366,7 @@ html.dialog-open { overflow: hidden; }
 /* Editing: the one being moved is solid, so what is under it does not show through. (Its own heading stays: Edit is a preview.) */
 .home-widgets.editing > .home-widget.dragging { background: var(--surface) !important; opacity: 1; }
 .home-widgets.editing > .home-widget.dragging > :not(.widget-bar) { opacity: .8; }
-/* Edit Home (Greg, 28 Nov): a pencil and the word at the right of Home's title band, where the other screens keep their actions
+/* Edit Home (28 Nov): a pencil and the word at the right of Home's title band, where the other screens keep their actions
    (and Home Assistant its Edit dashboard); Done in the same place while arranging, Tidy up and Reset layout beside it. */
 .home-date-row { justify-content: space-between; gap: 12px; }
 .home-edit-link { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 36px; padding: 0 14px 0 12px;
@@ -2377,13 +2377,13 @@ html.dialog-open { overflow: hidden; }
 .home-grid-tools[hidden] { display: none !important; }
 @media (max-width: 1099px) { .home-grid-tools { display: none !important; } }
 /* On a phone the date is in the top bar: Home's band is a slim row with only Edit (or Done) at its right, like
-   Notifications' Mark all read. (Greg, 23 Nov: not in the top bar itself.) */
+   Notifications' Mark all read. (23 Nov: not in the top bar itself.) */
 @media (max-width: 599px) {
   .home > .home-head { display: flex; }
   .home > .home-head .home-date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .home > .home-head .home-date-row { position: static; width: auto; height: auto; overflow: visible; clip: auto; justify-content: flex-end; margin: -8px 0 -10px; }
 }
-/* Edit Home on a phone (Greg, 29 Nov): not at the top right but centred at the foot of Home, under the last widget, above the
+/* Edit Home on a phone (29 Nov): not at the top right but centred at the foot of Home, under the last widget, above the
    Ask box. The band at the top shows only while arranging (Done, and Same as desktop | Its own). */
 .home-edit-foot { display: none; }
 @media (max-width: 599px) {
@@ -2400,13 +2400,13 @@ html.dialog-open { overflow: hidden; }
 }
 /* While arranging on a wide screen, the title band (with Done) stays at the top as you scroll. */
 @media (min-width: 600px) { .home > .home-head:has(.home-edit-link.done) { position: sticky; top: 0; z-index: 6; background: var(--ground); } }
-/* On a phone too (Greg, 2 Dec: Done at the top, the bottom Done gone): under the top bar, so Done is always in reach. */
+/* On a phone too (2 Dec: Done at the top, the bottom Done gone): under the top bar, so Done is always in reach. */
 @media (max-width: 599px) {
   .home > .home-head:has(.home-edit-link.done) { position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top) + 1px); z-index: 6; background: var(--ground);
     padding-block: 8px; box-shadow: 0 0 0 12px var(--ground); clip-path: inset(0 -12px -12px -12px); }
   .home > .home-head:has(.home-edit-link.done) .home-date-row { margin: 0; }
 }
-/* On a touch screen (Greg, 23 Nov): no text getting selected or copied by a press: the app is tapped, held
+/* On a touch screen (23 Nov): no text getting selected or copied by a press: the app is tapped, held
    and dragged, not read like a page. What you type, and a brain page you read, can still be selected; a
    chat message has its own Copy (press and hold). */
 @media (pointer: coarse) {
@@ -2420,7 +2420,7 @@ html.dialog-open { overflow: hidden; }
   .title-centred .screen-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
-/* ── Large screens (Greg, 23 Nov: "we use so little space at 1080p or 1440p") ────────────────────
+/* ── Large screens (23 Nov: "we use so little space at 1080p or 1440p") ────────────────────
    Pages fill the width and add columns as it grows: Home 2 → 3 → 4 widget columns (still packed, in
    your order), Notifications' days in columns, Routines as a grid of cards, Agents side by side with
    its conversations, Settings in two columns, and a wider reading column in a chat. */
@@ -2434,7 +2434,7 @@ html.dialog-open { overflow: hidden; }
   .home-widgets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (min-width: 1500px) {
-  /* Notifications on a big screen (Greg, 24 Nov: "split across two columns and wastes so much space on a 27 inch 1080p monitor"):
+  /* Notifications on a big screen (24 Nov: "split across two columns and wastes so much space on a 27 inch 1080p monitor"):
      one column, a little wider than on a laptop, every day under the one before; never columns of days. */
   .notifications > :not(.page-band) { max-width: 980px; }
   .notifications .feed-days { column-count: 1; }
@@ -2443,7 +2443,7 @@ html.dialog-open { overflow: hidden; }
   .routine-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; align-items: start; }
 
 }
-/* Agents with the full side menu (Greg, 28 Nov: "chats list on the left"): the chats list is a column on the left, at the
+/* Agents with the full side menu (28 Nov: "chats list on the left"): the chats list is a column on the left, at the
    same edge and width as the one pinned in a chat from 1400 px (.side.pin-wide), so going into a chat it does not move;
    the agents float to its right, under the title. Narrower (the slim menu, 600-1099 px) they stay stacked: agents, then chats. */
 @media (min-width: 1100px) {
@@ -2460,7 +2460,7 @@ html.dialog-open { overflow: hidden; }
   .chat .mx-thinking { padding-left: calc(max(24px, calc((100% - 920px) / 2)) + 30px); }
 }
 
-/* The agent switcher in a chat's header (Greg, 23 Nov). */
+/* The agent switcher in a chat's header (23 Nov). */
 .switch-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px 4px 6px; border: 1px solid transparent;
   border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; font: inherit; transition: background .15s, border-color .15s; }
 .switch-btn:hover { background: var(--chip); border-color: var(--line); }
@@ -2492,7 +2492,7 @@ html.dialog-open { overflow: hidden; }
 }
 .side-top:empty { display: none; }
 
-/* The chats list (Greg, 23 Nov): a picture for each chat, filters and a search once there are many. */
+/* The chats list (23 Nov): a picture for each chat, filters and a search once there are many. */
 .void-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
 .void-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .void-filters .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px;
@@ -2509,7 +2509,7 @@ html.dialog-open { overflow: hidden; }
   background: color-mix(in srgb, var(--mark) 18%, transparent); color: var(--mark); }
 .void-avatar.group .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .void-more { align-self: center; margin-top: 4px; font-size: var(--t-sm); }
-/* Foldables (Greg, 23 Nov). The chat's gesture tip styled beyond phones too (an unfolded fold is touch and
+/* Foldables (23 Nov). The chat's gesture tip styled beyond phones too (an unfolded fold is touch and
    showed it bare); Home's widgets in two columns from 820 px. */
 @media (min-width: 600px) {
   .gesture-tip { position: absolute; left: 16px; right: 16px; bottom: 96px; z-index: 5; max-width: 520px; margin: 0 auto; padding: 12px 16px;
@@ -2548,18 +2548,18 @@ html.dialog-open { overflow: hidden; }
 .mx-pending-add { width: 64px; height: 64px; border-radius: 10px; border: 1px dashed var(--line); background: transparent; color: var(--muted);
   font-size: 24px; cursor: pointer; }
 .mx-pending-hint { flex-basis: 100%; }
-/* The gesture tip at the top of the chat, under its header (Greg, 23 Nov: at the bottom it covered the
+/* The gesture tip at the top of the chat, under its header (23 Nov: at the bottom it covered the
    photos waiting to be sent and the thinking line). */
 .gesture-tip { top: 64px; bottom: auto !important; }
 @media (max-width: 599px) { .in-conv .gesture-tip { top: 116px; } }
-/* Claude Advisor (Greg, 23 Nov review): the model picker styled like the app's other pickers; the log close
+/* Claude Advisor (23 Nov review): the model picker styled like the app's other pickers; the log close
    together; on a phone a budget's buttons go under the name, so the words keep the width. */
 .card .actions select { min-height: 40px; padding: 0 46px 0 16px; border: 1px solid var(--line); border-radius: 999px; background-color: var(--surface);
   color: var(--ink); font: inherit; font-size: var(--t-sm); -webkit-appearance: none; appearance: none; max-width: 100%;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ba3b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 18px center; background-size: 16px 16px; }
 .advisor-log { display: flex; flex-direction: column; gap: 8px; }
-/* One height, centred (Greg, 2 Dec: Decline sat taller and 4 px lower than Send): a ghost button's margin-top is for
+/* One height, centred (2 Dec: Decline sat taller and 4 px lower than Send): a ghost button's margin-top is for
    when it stands alone; in these rows the picker and buttons share the control height and the row centres them. */
 .advisor-actions > select, .advisor-actions > .btn { height: var(--ctl); min-height: var(--ctl); margin: 0; box-sizing: border-box; }
 .budget-row .btn { margin-top: 0; box-sizing: border-box; }
@@ -2569,20 +2569,20 @@ html.dialog-open { overflow: hidden; }
   .budget-row .actions { justify-content: flex-start; flex-wrap: wrap; }
   .card .actions select { width: 100%; }
 }
-/* A message that did not go (Greg, 23 Nov, as Element X): a small red ! on it, "not sent · tap or hold to
+/* A message that did not go (23 Nov, as Element X): a small red ! on it, "not sent · tap or hold to
    retry" under it, and Send again / Delete when held or tapped. It also retries by itself. */
 .msg.failed { position: relative; opacity: .75; cursor: pointer; }
 .mx-failed { position: absolute; left: -30px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: 0;
   background: var(--bad); color: #fff; font: 700 13px/22px var(--font-body, inherit); text-align: center; padding: 0; cursor: pointer; }
 .mx-failmenu { align-self: flex-end; }
 .mx-failmenu button { padding: 0 14px; width: auto; font-size: var(--t-sm); }
-/* A folded long reply that asks something: the question under the fold (Greg, 23 Nov). */
+/* A folded long reply that asks something: the question under the fold (23 Nov). */
 .mx-asks { align-self: flex-start; max-width: min(100%, 620px); margin: 6px 0 2px; padding: 10px 14px; border-radius: 14px;
   background: color-mix(in srgb, var(--attn, #f59e0b) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--attn, #f59e0b) 35%, var(--line)); }
 .mx-asks p { margin: 2px 0 0; color: var(--ink); line-height: 1.4; }
 .mx-asks-label { font-size: var(--t-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--attn, #e0b04a); }
 
-/* The page's own messages (notices.js; Greg, 2 Dec: "keep notifications to a top right or top left ... that doesn't
+/* The page's own messages (notices.js; 2 Dec: "keep notifications to a top right or top left ... that doesn't
    cover other elements"): can't reach Logos, Logos has been updated, the chat is open in another window. One stack of
    small cards. On a computer: the corner you chose, below the screens' 68px header band (top corners) or above the
    bottom edge and a chat's box (bottom corners), clear of the left menu (--note-left, measured). On a phone: just under
@@ -2642,7 +2642,7 @@ html.dialog-open { overflow: hidden; }
 .home-msg-elsewhere { margin: 6px 0 0; }
 .home-msg-elsewhere .linkish { font: inherit; font-weight: 600; min-height: 0; cursor: pointer; }
 
-/* Settings as a list (F45, Greg 23 Nov: like Element X). Grouped rows with an icon and what each is
+/* Settings as a list (F45, 23 Nov: like Element X). Grouped rows with an icon and what each is
    set to; a phone opens a row as its own page with a back arrow, a wider screen keeps the list on
    the left beside the page. */
 .settings-layout { grid-template-columns: 290px minmax(0, 1fr); }
@@ -2811,7 +2811,7 @@ html.dialog-open { overflow: hidden; }
   font: 400 var(--t-xs) var(--font-mono); overflow-x: auto; white-space: pre; }
 
 
-/* Pull down to refresh (app.js; Greg, 23 Nov): Chrome's own, which reloads everything and draws from the very top of
+/* Pull down to refresh (app.js; 23 Nov): Chrome's own, which reloads everything and draws from the very top of
    the screen, is off; ours comes out from under the top bar. */
 @media (pointer: coarse) { html, body { overscroll-behavior-y: contain; } }
 .ptr { position: fixed; z-index: 15; left: 0; right: 0; height: 96px; overflow: hidden; pointer-events: none; opacity: 0;
@@ -2828,19 +2828,19 @@ html.dialog-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .ptr.spinning .ptr-dot svg { animation: none; opacity: .6; } }
 @media (min-width: 600px) { .ptr { display: none; } }
 
-/* A chat with a reply you have not seen (Greg, 23 Nov): first in the list, a dot on its picture, its name in bold. */
-.void-pic { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; }   /* an agent's mark and a group's circle line up (Greg, 23 Nov) */
+/* A chat with a reply you have not seen (23 Nov): first in the list, a dot on its picture, its name in bold. */
+.void-pic { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; }   /* an agent's mark and a group's circle line up (23 Nov) */
 .void-dot { position: absolute; top: -3px; right: -3px; width: 13px; height: 13px; border-radius: 50%; background: var(--accent);
   border: 2px solid var(--ground); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent); }
 .void-group.unread { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
 .void-group.unread .void-group-name { font-weight: 700; }
 
-/* Widgets with a size (Greg, 23 Nov): Compact or Full, chosen in Edit. Lists, full: every list as a card of its things. */
+/* Widgets with a size (23 Nov): Compact or Full, chosen in Edit. Lists, full: every list as a card of its things. */
 .widget-size { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin-left: auto; margin-right: 8px; }
 .widget-size button { min-height: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); font: 600 var(--t-sm) var(--font-body); cursor: pointer; }
 .widget-size button.on { background: var(--accent-soft); color: var(--accent-text); }
 .home-lists-row.full { display: flex; flex-direction: column; gap: 10px; }
-/* Wide: newspaper columns, so each list sits right under the one above it (Greg, 30 Nov: on a very wide screen a short
+/* Wide: newspaper columns, so each list sits right under the one above it (30 Nov: on a very wide screen a short
    list had a big gap under it, the height of the tallest list in its grid row). */
 @media (min-width: 820px) {
   .home-lists-row.full { display: block; columns: 260px; column-gap: 10px; min-width: 260px; }
@@ -2855,7 +2855,7 @@ html.dialog-open { overflow: hidden; }
 .home-list-due { flex: none; color: var(--accent-text); font-size: var(--t-xs); }
 .home-list-more { font-size: var(--t-sm); color: var(--accent-text); text-decoration: none; padding-top: 4px; }
 
-/* Home's Ask, as the chat's box (Greg, 23 Nov). */
+/* Home's Ask, as the chat's box (23 Nov). */
 .home-ask { flex-wrap: wrap; align-items: flex-end; }
 .home-ask textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 132px; resize: none; padding: 11px 16px; line-height: 1.4; border: 1px solid var(--line);
   border-radius: 22px; background: var(--surface); color: var(--ink); font: inherit; overflow-y: auto; }
@@ -2863,7 +2863,7 @@ html.dialog-open { overflow: hidden; }
 .home-ask .mx-note { flex: 1 0 100%; margin: 0; padding: 0 6px; order: 5; }
 .home-ask .mx-note:empty { display: none; }
 
-/* A voice message you sent (Greg, 23 Nov): its shape and length, the transcript underneath. */
+/* A voice message you sent (23 Nov): its shape and length, the transcript underneath. */
 .mx-voice-bar { display: flex; align-items: center; gap: 10px; min-width: 190px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid rgb(255 255 255 / .22); }
 .mx-voice-mic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(255 255 255 / .2); }
 .mx-voice-mic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -2904,7 +2904,7 @@ html.dialog-open { overflow: hidden; }
 @keyframes voice-wait { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .mx-turn.voicing .mx-voice-wave i { animation: none; } }
 
-/* Ticking an item off the Lists widget (Greg, 23 Nov): a real box, struck through at once, then gone. */
+/* Ticking an item off the Lists widget (23 Nov): a real box, struck through at once, then gone. */
 button.home-list-box.tick { padding: 0; background: transparent; cursor: pointer; position: relative; -webkit-tap-highlight-color: transparent; }
 button.home-list-box.tick::before { content: ''; position: absolute; inset: -14px; }                      /* a thumb-sized target */
 button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
@@ -2919,14 +2919,14 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 /* Ask, a widget (2 Dec): the box fills the widget's width. */
 .home-ask-sec > .home-ask { width: 100%; }
 
-/* The Las Vegas sign (Greg, 23 Nov): text scrolling across the top of Home, between the date and the pencil. Wide screens only. */
+/* The Las Vegas sign (23 Nov): text scrolling across the top of Home, between the date and the pencil. Wide screens only. */
 .home-band { display: none; }
 @media (min-width: 600px) {
   .home-date-row { gap: 24px; }
   .home-band { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; }
   .home-band-widget { flex: 1; min-width: 0; max-width: 820px; margin: 0 auto; }
   .home-band-widget[hidden] { display: none; }
-  /* Placed where you put it (Greg, 2 Dec): its centre and width in the free space, set by home.js (bandPlace) */
+  /* Placed where you put it (2 Dec): its centre and width in the free space, set by home.js (bandPlace) */
   .home-band:has(> .home-band-widget.placed) { justify-content: flex-start; }
   .home-band-widget.placed { flex: none; max-width: none; margin-right: 0; }
 }
@@ -2955,7 +2955,7 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .mq-track { animation: none; } .mq { text-overflow: ellipsis; } }
 [data-anim="off"] .mq-track { animation: none; }
 /* the sign when arranging, and when it is not set up yet */
-/* Set up… and ✕ where every other widget has them (Greg, 3 Dec: "the setup button on the Las Vegas sign should be in
+/* Set up… and ✕ where every other widget has them (3 Dec: "the setup button on the Las Vegas sign should be in
    the same place as the rest of the widgets"): small pills on its top edge at the right, seen on hover or focus. The sign
    sits in the top bar, so they hang only a little above it, staying on screen. */
 .home-band-widget .widget-bar.band-bar { position: absolute; right: 8px; top: -11px; z-index: 6; height: 24px; margin: 0;
@@ -2970,7 +2970,7 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .home-band-widget .w-card.setup { flex-direction: row; align-items: center; gap: 12px; padding: 4px 14px; border-radius: 999px; }
 .home-band-widget .w-card.setup p { display: none; }
 
-/* A microphone on each agent's mark, and the recording bar over the Agents screen (Greg, 23 Nov). */
+/* A microphone on each agent's mark, and the recording bar over the Agents screen (23 Nov). */
 .mark-top { position: relative; display: block; }
 .agent-mark .mark-mic { position: absolute; left: calc(100% - 16px); top: -6px; z-index: 3; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); color: var(--muted); box-shadow: 0 4px 12px rgb(0 0 0 / .35); padding: 0; }
@@ -2982,7 +2982,7 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 @media (min-width: 600px) { .void-rec-dock { bottom: 28px; left: 240px; } }
 
 
-/* Beta (Greg, 23 Nov): People, Models and Claude Advisor could be changed or removed. */
+/* Beta (23 Nov): People, Models and Claude Advisor could be changed or removed. */
 .beta-tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--chip, var(--raised));
   color: var(--muted); font: 600 10px/1.6 var(--font-body); letter-spacing: .06em; text-transform: uppercase; vertical-align: middle; }
 h1 .beta-tag { font-size: 11px; margin-left: 12px; }
@@ -2991,7 +2991,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 .msg.foldable { cursor: pointer; }
 .msg.foldable:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
-/* Desktop agent chat (Greg, 23 Nov): the same header as the phone: ‹ back to all agents, the agent's name (its switcher),
+/* Desktop agent chat (23 Nov): the same header as the phone: ‹ back to all agents, the agent's name (its switcher),
    and one pill that opens to Chat | Brain | Routines. The chats list is a small icon beside it. The header sits above the
    messages so the switcher is never drawn under a bubble. */
 @media (min-width: 600px) {
@@ -3008,7 +3008,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
   .nav-links a .beta-tag { position: absolute; top: 2px; right: 0; margin: 0; padding: 0 4px; font-size: 8px; line-height: 1.5; }
 }
 
-/* The Terminal HUD menu (Greg, 23 Nov): its wide monospace labels were cut by the unread badge ("Notificatio…" with the
+/* The Terminal HUD menu (23 Nov): its wide monospace labels were cut by the unread badge ("Notificatio…" with the
    highlight through the o). A little narrower, tighter gaps; and a label that has a Beta tag may wrap rather than be cut. */
 @media (min-width: 1100px) {
   [data-look="hud"] .nav-links a, [data-look="warm"] .nav-links a { gap: 10px; padding-left: 12px; padding-right: 10px; }
@@ -3022,7 +3022,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
   .home-widgets.free { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; row-gap: 0; grid-auto-rows: 8px; align-items: start; }
   .home-widgets.free > .home-widget { align-self: start; min-width: 0; box-sizing: border-box; }
   .home-widgets.free.editing > .home-widget { transition: none; }
-  /* Edit is a true preview on a desktop (Greg, 2 Dec: "the preview needs to show the 6 button movement bar and the name and
+  /* Edit is a true preview on a desktop (2 Dec: "the preview needs to show the 6 button movement bar and the name and
      compact and full; it stops the user actually being able to preview what it will look like"): each widget shows exactly as
      it will after Done, its own heading and full colour, at the same size. Its name is a small tag on its outline, in the gap
      between widgets; its controls float over the top of the outline while the pointer is on it (or a control has focus). */
@@ -3052,7 +3052,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
   .home-widgets.free.editing > .home-widget > .widget-bar > .widget-remove { min-width: 30px; min-height: 30px; height: 30px; }
   .home-widgets.free > .home-widget.dragging { z-index: 20; box-shadow: 0 16px 40px rgb(0 0 0 / .4); pointer-events: none; }
   .home-widgets.free > .home-widget.resizing { outline-color: var(--accent); }
-  /* The corner sits ON the dashed outline, outside the widget's own content, so it never covers a word or a pill (Greg, 24 Nov). */
+  /* The corner sits ON the dashed outline, outside the widget's own content, so it never covers a word or a pill (24 Nov). */
   .home { position: relative; }
   .grip-layer { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
   .grip-layer .widget-grip { position: absolute; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; cursor: nwse-resize; touch-action: none; pointer-events: auto; }
@@ -3066,7 +3066,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 @media (max-width: 1099px) { .grip-layer { display: none; } }
 /* Settings > Chats & devices: rows of one shape (setting.js, 3 Dec). */
 
-/* ── The Brain, redesigned to match the rest (Greg, 24 Nov) ─────────────────────────────────────────────────────────────────
+/* ── The Brain, redesigned to match the rest (24 Nov) ─────────────────────────────────────────────────────────────────
    Band: the title, the chat's own agent switcher, and the Chat | Brain | Routines pill. The page list: a search field and one
    "New page" button like the chat's "New conversation". The page: its title with Edit (pencil, as elsewhere) on the right, and
    the "ask the agent" box docked at the bottom like the chat's composer. Editing: Cancel and Save in the title row, formatting
@@ -3138,7 +3138,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 .person-state { max-width: none; }
 .audit-row { flex-direction: row; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
-/* F49 stage 2 (Greg, 24 Nov). Every widget Compact or Full: what each Compact leaves out. */
+/* F49 stage 2 (24 Nov). Every widget Compact or Full: what each Compact leaves out. */
 .home-agenda.compact .home-meta { display: none; }
 .home-lights.compact { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 6px; }
 .home-lights.compact .home-light { min-height: 40px; padding: 8px 10px; justify-content: center; }
@@ -3147,7 +3147,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 .w-marks.compact { display: flex; flex-wrap: wrap; gap: 6px; }
 .w-mark-chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px; color: var(--ink); text-decoration: none; }
 .w-mark-chip:hover { color: var(--accent-text); }
-/* Agents today: each agent opens its chat (Greg, 27 Nov). */
+/* Agents today: each agent opens its chat (27 Nov). */
 a.w-agent { color: var(--ink); text-decoration: none; border-radius: var(--r-ctl); margin: -4px; padding: 4px; }
 a.w-agent:hover .w-agent-words strong { color: var(--accent-text); }
 a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
@@ -3238,7 +3238,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .set-switch > label:not(.switch) { cursor: pointer; }
 .set-link { border: 1px solid var(--line); }
 .apply-status { margin: 0; }
-/* Agent settings: a change that waits for the agent's restart (Greg, 3 Dec): "Saved. Applies when … restarts ·
+/* Agent settings: a change that waits for the agent's restart (3 Dec): "Saved. Applies when … restarts ·
    Restart now", at the top of the page; on a phone it stays in view under the top bar while the page scrolls. */
 .apply-banner { position: sticky; top: 8px; z-index: 6; display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px;
   padding: 10px 12px 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-ctl); background: var(--surface);
@@ -3260,7 +3260,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .apply-bar.waiting .apply-fill { animation: apply-wait 1.4s ease-in-out infinite alternate; }
 @keyframes apply-wait { from { opacity: .35; } to { opacity: 1; } }
 .apply-lines { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; color: var(--muted); }
-/* Agent switchers list your groups after the agents (Greg, 28 Nov). */
+/* Agent switchers list your groups after the agents (28 Nov). */
 .switch-head { padding: 8px 12px 4px; font-size: var(--t-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 
 /* ── Settings and People, after the Home Assistant review (28 Nov) ─────────────────────────────── */
@@ -3330,16 +3330,16 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .people-page .set-group, .people-page .people-add { max-width: 760px; }
 .people-groups { display: flex; flex-direction: column; gap: inherit; }     /* spaced as when they were the page's own */
 .people-groups > :empty { display: none; }
-/* A wide screen (Greg, 29 Nov: "every page should take advantage of it"): People, Invited and Removed, and Sites side by
+/* A wide screen (29 Nov: "every page should take advantage of it"): People, Invited and Removed, and Sites side by
    side instead of one narrow column, as many as fit. */
 @media (min-width: 1280px) {
   .people-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px 32px; align-items: start; }
   .people-groups .set-group { max-width: none; }
-  /* Sites under them, as wide as the People column (Greg, 2 Dec) */
+  /* Sites under them, as wide as the People column (2 Dec) */
   .people-page > .people-sites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
   .people-page > .people-sites .set-group { max-width: none; }
 }
-/* One left edge (Greg, 2 Dec: the headings started 12 px right of "Add a person" and the intro): the headings sit on the
+/* One left edge (2 Dec: the headings started 12 px right of "Add a person" and the intro): the headings sit on the
    page's edge, and the rows are pulled out by their own padding so their icons do too (the hover fill uses the gutter). */
 .people-page .set-group-title { padding-left: 0; }
 .people-page .set-group > .set-row { margin-left: -12px; width: calc(100% + 12px); }
@@ -3354,7 +3354,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .pick-body { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; margin: 0 -4px; padding: 0 4px; overscroll-behavior: contain; }
 .pick-group { display: flex; flex-direction: column; gap: 8px; }
 @media (min-width: 871px) and (min-height: 501px) { .pick-panel { max-width: 560px; } }
-/* A form in a pop-up (util.js formSheet; Greg, 3 Dec: Save always in view). A phone: Cancel · title · Save across the
+/* A form in a pop-up (util.js formSheet; 3 Dec: Save always in view). A phone: Cancel · title · Save across the
    top, the fields scrolling under them; with the keyboard up the layer ends where the keyboard starts (dialog()). A
    desktop: the title on top, Cancel and Save at the bottom right. */
 .ask-layer { inset: var(--vv-top, 0px) 0 var(--kb, 0px); }
@@ -3396,7 +3396,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 /* A long placeholder ("Message Household Group") ends in … on one line instead of a cut second line. */
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* One agent bar on every agent screen (UI review, recommendation 6, Greg, 28 Nov; agents-void.js agentBar): as Home Assistant's
+/* One agent bar on every agent screen (UI review, recommendation 6, 28 Nov; agents-void.js agentBar): as Home Assistant's
    one top bar, the same ‹ back, name ▾ (agents, then groups) and view pill in the same place in an agent's chat, Brain,
    Routines and Settings and in a group, on a desktop and a phone. The chat's own buttons (≡) sit just before the pill, so
    the pill is always at the right end; a group has no views, so its ≡ is there. */
@@ -3415,7 +3415,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 :is(.one-bar, .thread-head) .agent-menu-list .agent-tab { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 15px; font-weight: 600;
   color: var(--ink); background: none; text-decoration: none; }
 :is(.one-bar, .thread-head) .agent-menu-list .agent-tab.on { background: var(--accent-soft); color: var(--accent-text); }
-/* A thread's header (Greg, 2 Dec): its title takes the room, so the bell and "Chat ▾" sit at the right end, 6 px apart,
+/* A thread's header (2 Dec): its title takes the room, so the bell and "Chat ▾" sit at the right end, 6 px apart,
    as they do in the main conversation's bar. */
 @media (min-width: 600px) {
   .chat-head.thread-head { flex-wrap: nowrap; gap: 6px; }
@@ -3474,7 +3474,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 .skill-wrap { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .skills-back { align-self: flex-start; margin-left: 0; }
 
-/* Big windows (Greg, 28 Nov). One column for the whole chat: the messages, "… is thinking", the queue and note lines and the
+/* Big windows (28 Nov). One column for the whole chat: the messages, "… is thinking", the queue and note lines and the
    message box (attach, ask chips, text, mic, Send) share the same left and right edges, centred, wider on a wide screen.
    --pad is that column's inset; --sb is the message list's scroll bar (chat-mx sets it), taken off its right side so its
    right edge meets the box's. Text in a bubble keeps a readable line; a table or code too wide for it may use the column. */
@@ -3512,7 +3512,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 @media (min-width: 1800px) { .bar-beside { display: inline-flex; } }
 @media (max-width: 1799px) { .chat-pane.beside { display: none; } }
 
-/* Replies and tap-to-react (Greg, 28 Nov). */
+/* Replies and tap-to-react (28 Nov). */
 .msg.tappable { cursor: pointer; }
 .mx-reply-bar { display: flex; align-items: center; gap: 10px; margin: 0 auto; padding: 8px 12px; border-left: 3px solid var(--accent);
   background: var(--surface-2, var(--surface)); border-radius: 8px; max-width: 100%; box-sizing: border-box; }
@@ -3546,7 +3546,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 .lists-sec > .when { margin-top: -6px; }
 .lists-board { display: flex; flex-direction: column; gap: 10px; }      /* one under the other, not touching (2 Dec) */
 .list-card { display: flex; flex-direction: column; gap: 8px; }
-/* The title keeps one line (Greg, 2 Dec: "Video games" went onto two lines, squeezed by Share and Delete): it takes what it
+/* The title keeps one line (2 Dec: "Video games" went onto two lines, squeezed by Share and Delete): it takes what it
    needs, and when the buttons do not fit beside it they go to their own row under it, at the right. Only a title longer
    than the whole card is cut, with an ellipsis (its full name is in the card's label). */
 .list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; row-gap: 6px; }
@@ -3580,7 +3580,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-add input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--line);
   border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
 .list-add .btn.small { margin-left: 0; flex: none; }
-/* The grip that moves an item still to do (Béré, 1 Dec): dragged with a finger or a mouse, or the arrow keys. */
+/* The grip that moves an item still to do (1 Dec): dragged with a finger or a mouse, or the arrow keys. */
 .item-handle { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 36px; margin: 0 -6px 0 -6px;
   padding: 0; border: 0; border-radius: var(--r-ctl); background: none; color: var(--muted); font-size: 16px; line-height: 1;
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; opacity: .6; }
@@ -3597,9 +3597,9 @@ a.skill-row:hover strong { text-decoration: underline; }
 @media (max-width: 599px) {
   .lists-page { padding-top: 14px; }
 }
-/* A wide screen (Greg, 29 Nov): the whole width, each section a board of cards in columns, packed as Home's are (lists.js:
+/* A wide screen (29 Nov): the whole width, each section a board of cards in columns, packed as Home's are (lists.js:
    4 px rows, each card spanning its height and the gap), in your order; the handle drags a card or moves it by the keys.
-   The handle on a phone too (Greg, 2 Dec: "lists can't be re-ordered, they should be able to be"): a finger on it drags
+   The handle on a phone too (2 Dec: "lists can't be re-ordered, they should be able to be"): a finger on it drags
    the card up or down the column, as the items' grips do. */
 .list-handle { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 36px; margin: -6px 0 -6px -6px;
   padding: 0; border: 0; border-radius: var(--r-ctl); background: none; color: var(--muted); font-size: 18px; line-height: 1;
@@ -3616,7 +3616,7 @@ a.skill-row:hover strong { text-decoration: underline; }
   .list-handle { height: 32px; margin: -4px 0 -4px -6px; }
   .list-head { cursor: grab; }
   .list-head :is(button, a, input) { cursor: pointer; }
-  /* New list just after the Yours heading (Greg, 2 Dec: at the far right it sat ~800 px from the heading and the cards,
+  /* New list just after the Yours heading (2 Dec: at the far right it sat ~800 px from the heading and the cards,
      belonging to nothing); a phone keeps it at the row's right, under the thumb. */
   .lists-sec-head { justify-content: flex-start; gap: 16px; }
   .lists-sec-head > .lists-new { margin-left: 0; }
@@ -3626,7 +3626,7 @@ a.skill-row:hover strong { text-decoration: underline; }
   .nav-links a { min-height: 50px; padding: 4px 2px !important; }
 }
 
-/* Home's phone layout (Greg, 28 Nov): "Phone: Same as desktop | Its own" in the edit bar, beside Done (phone and desktop);
+/* Home's phone layout (28 Nov): "Phone: Same as desktop | Its own" in the edit bar, beside Done (phone and desktop);
    Up and Down on each widget of the phone's list. */
 .home-phone-mode { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .home-phone-note:empty { display: none; }
@@ -3650,7 +3650,7 @@ a.skill-row:hover strong { text-decoration: underline; }
   .home > .home-head .home-date-row:has(> .home-phone-mode:not([hidden])) { flex-wrap: wrap; row-gap: 10px; }
   .home-phone-mode { order: 9; flex: 1 0 100%; margin-left: 0; }
 }
-/* Edit on a phone is a true preview too (Greg, 2 Dec: "make the phone's Edit a true preview too"): every widget as after Done,
+/* Edit on a phone is a true preview too (2 Dec: "make the phone's Edit a true preview too"): every widget as after Done,
    at the same size and place. A widget without a heading of its own has its name as a small tag on its outline. Its controls
    (Up/Down, Compact/Full, Set up…, ✕) are a pill floating over its top edge, shown once it is tapped (solid outline) or a
    control has the keyboard's focus; a tap on another widget moves it, a tap on nothing or Done clears it. Not while moved. */
@@ -3685,9 +3685,9 @@ a.skill-row:hover strong { text-decoration: underline; }
 .widget-bar:has(> .widget-steps) > :is(.widget-steps, .widget-size, .linkish) { order: 3; }
 
 /* A column's head (the chats list beside a chat, and on Agents) on the same row as the page's head, the same line
-   under both (Greg, 28 Nov: "the alignment sucks"). Only where the column stands beside the page, not in a sheet. */
+   under both (28 Nov: "the alignment sucks"). Only where the column stands beside the page, not in a sheet. */
 .col-head .label { margin: 0; }
-/* "+ New" (a link) and "+ New group" (a button) look the same (Greg, 2 Dec: "+ New" sat ~8 px above CHATS and was
+/* "+ New" (a link) and "+ New group" (a button) look the same (2 Dec: "+ New" sat ~8 px above CHATS and was
    underlined): a link's text sits at the top of .linkish's 32 px, a button's in the middle, so both centre their text;
    no underline, the hover is the brighter ink instead (a link left under the pointer after a click stayed underlined). */
 .col-head .mx-new, .col-head .void-new { display: inline-flex; align-items: center; font-size: var(--t-sm); line-height: 1.2;
@@ -3699,7 +3699,7 @@ a.skill-row:hover strong { text-decoration: underline; }
     border-bottom: 1px solid var(--line); }
 }
 
-/* ── The phone laid out like a photo-sharing app (Greg, 29 Nov) ───────────────────────────────────
+/* ── The phone laid out like a photo-sharing app (29 Nov) ───────────────────────────────────
    The tab bar is icons only (each keeps its name as aria-label and title); the one you are on is
    accented and filled in. Your initial is the last tab, a small round avatar that opens the account
    panel. Notifications are a bell at the top right of the top bar, with the same number on it. */
@@ -3720,7 +3720,7 @@ a.skill-row:hover strong { text-decoration: underline; }
   .tabbar .avatar { width: 28px; height: 28px; font-size: 12px; line-height: 1; }
   .tabbar .avatar-btn[aria-expanded="true"] .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-text); }
 }
-/* S6.6 Activity (Greg, 30 Nov): an agent's runs by day. Each row: the time, what it was (and how long, how many
+/* S6.6 Activity (30 Nov): an agent's runs by day. Each row: the time, what it was (and how long, how many
    tools), how it ended. On a phone the meta wraps under the name; the time and the outcome stay on the line. */
 .activity-page { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
 .activity-agents .chip-pill { text-decoration: none; color: var(--ink); }
@@ -3752,7 +3752,7 @@ button.run-row { cursor: pointer; }
 @media (max-width: 599px) { .run-what { flex-direction: column; } }
 .activity-page > .btn { align-self: flex-start; }
 
-/* A desktop (Greg, 30 Nov): your initial at the top right of every screen, in line with the title band, opening the
+/* A desktop (30 Nov): your initial at the top right of every screen, in line with the title band, opening the
    account menu (the phone's panel, as a small menu under it); your name and Sign out left the side menu's foot. */
 .acct-corner { display: none; }
 @media (min-width: 600px) {
@@ -3779,16 +3779,16 @@ button.run-row { cursor: pointer; }
   #acct-sheet .sheet-row[aria-current="page"] { color: var(--accent-text); font-weight: 600; }
   #acct-sheet .sheet-row .icon { width: 18px; height: 18px; margin-right: 12px; }
 }
-/* An agent's chat (Greg, 30 Nov): Chat in the view pill shows or hides the Chats list; it says which, with a small ▾. */
+/* An agent's chat (30 Nov): Chat in the view pill shows or hides the Chats list; it says which, with a small ▾. */
 .agent-menu-list .agent-tab-chats { align-items: center; gap: 10px; width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
 .agent-tab-hint { margin-left: auto; font-size: var(--t-sm); font-weight: 400; color: var(--muted); white-space: nowrap; }
 .agent-tab-caret { font-size: 11px; opacity: .8; transition: transform .15s; }
 .agent-tab-chats[aria-expanded="true"] .agent-tab-caret { transform: rotate(180deg); }
 
-/* Muting one chat (Greg, 1 Dec): the bell in a chat's header, its menu, and the struck-through bell on a muted chat. */
+/* Muting one chat (1 Dec): the bell in a chat's header, its menu, and the struck-through bell on a muted chat. */
 .chat-mute-slot { display: inline-flex; align-items: center; }
 /* A 44 px tap target. Its svg carries .icon, which `.btn .icon { display: none }` hid (an empty circle on the phone,
-   Greg 1 Dec): the bell's own rule names .btn so it outranks that one in every look. */
+   1 Dec): the bell's own rule names .btn so it outranks that one in every look. */
 .btn.chat-mute-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; min-width: 44px;
   height: 44px; min-height: 44px; padding: 0; }
 .chat-mute-btn svg, .chat-muted svg, .mute-now svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

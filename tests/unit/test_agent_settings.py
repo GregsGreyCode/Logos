@@ -382,7 +382,7 @@ def test_stop_and_start_from_the_dashboard_keep_the_sandbox(client):
 
 
 def test_only_admins_or_the_agents_own_person_may_stop_it(client):
-    """Greg, 30 Nov: admins any agent; each person only their own (never one shared with everyone)."""
+    """30 Nov: admins any agent; each person only their own (never one shared with everyone)."""
     make, r, who, owners, audits, busy, ups, runner = client
     runner.listing = "NAME  CREATED  PHASE\nalpha  openshell  now  Ready\n"
     owners["alpha"] = None                                  # shared with everyone: usable, not theirs
@@ -519,7 +519,7 @@ def test_mail_calendar_only_its_person_or_the_admin(client, repo, env):
 
 
 def test_think_before_answering_at_the_speaker_applies_without_a_restart(client, env, monkeypatch):
-    """Greg, 3 Dec: Only when asked (the default) or Always; read by Logos each turn, so nothing is pending."""
+    """3 Dec: Only when asked (the default) or Always; read by Logos each turn, so nothing is pending."""
     make, *_ = client
     (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
     assert "speaker_think" not in view["chat"]                     # an agent that does not speak: no row

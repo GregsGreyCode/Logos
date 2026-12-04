@@ -1,4 +1,4 @@
-"""Local vs cloud (Greg, 28 Nov): what running the agents' model at home costs, against what the same
+"""Local vs cloud (28 Nov): what running the agents' model at home costs, against what the same
 work would cost on Claude.
 
 One small ledger, ``~/.logos/local-usage.json`` (owner-only), per day (Europe/London):

@@ -281,7 +281,7 @@ class MatrixHost:
         Done as @logos-admin with Continuwuity's own admin command (:meth:`admin_command`); the new
         password is proven by signing in with it once."""
         if not re.fullmatch(r"[a-z0-9._=-]{1,64}", localpart or ""):
-            raise MatrixError("give the part before the colon, e.g. bere")
+            raise MatrixError("give the part before the colon, e.g. sam")
         if localpart == ADMIN:
             raise MatrixError(f"@{ADMIN}'s own password lives in the settings file, not here")
         password = secrets.token_urlsafe(15)

@@ -5,7 +5,7 @@ services and nothing else (`infra/agent-image/policy.yaml`). When an agent tries
 open (a `curl` in its terminal, a Python download), the connection fails as before, and now its
 person is asked:
 
-> **Finn wants to reach shop.example.org**
+> **Juno wants to reach shop.example.org**
 > The site: Not a site Logos knows. `example.org`
 > Who is asking: Your chat "Train times to Lyon" · using curl
 > Logos says: **Unknown: ask the agent**. Ask the agent what it needs it for before allowing it.
@@ -27,7 +27,7 @@ say enough to judge it):
 - **Ask the agent why** opens the agent's chat with a short question (which site, when, what for)
   already sent.
 - **One question for one site asked by several agents** within 10 minutes (`GROUP_S`): one card
-  ("Finn and Household agent want to reach models.dev") and one phone alert per person, not one per
+  ("Juno and Household agent want to reach models.dev") and one phone alert per person, not one per
   agent. Each person sees only their own agents in it, and an answer decides only those
   (`decide_group`): the household agent's question goes to both people as before, either can answer
   it, and Alex's answer on the card does not decide Robin's private agent. The audit log still has one

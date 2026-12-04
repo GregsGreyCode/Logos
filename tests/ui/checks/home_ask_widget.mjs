@@ -1,7 +1,7 @@
-// Ask is a widget (Greg, 2 Dec: "the ask the agent bar should just be a widget"). It is moved, made wider or narrower and
+// Ask is a widget (2 Dec: "the ask the agent bar should just be a widget"). It is moved, made wider or narrower and
 // taken off or put back like the others, on a desktop and on a phone; one size only (no Compact/Full). Someone whose list
 // was chosen before then gets it once, at the end of the list (the desktop's and a phone's own), full width at the bottom
-// on a desktop; taken off, it stays off. Asking still opens the agent's chat. While arranging (Greg, 2 Dec), Done and the Add
+// on a desktop; taken off, it stays off. Asking still opens the agent's chat. While arranging (2 Dec), Done and the Add
 // row are at the top; Done packs Home up and goes back to its top.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

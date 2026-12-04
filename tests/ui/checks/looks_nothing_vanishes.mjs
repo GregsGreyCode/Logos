@@ -1,4 +1,4 @@
-// Nothing vanishes in another look (Greg, 4 Dec): picking Terminal HUD hid every other look, because a rule hid the
+// Nothing vanishes in another look (4 Dec): picking Terminal HUD hid every other look, because a rule hid the
 // section that held the Light-or-dark row, and after a redesign that section held the looks too. A look only restyles:
 // every control and heading shown in Calm glass (dark, the default) is shown in every other look and mode as well.
 //   For a phone and a desktop, each main screen and every Settings page (read off the Settings list itself) is drawn,

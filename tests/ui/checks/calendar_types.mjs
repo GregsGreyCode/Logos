@@ -1,4 +1,4 @@
-// Event types (Béré, 3 Dec): a gear in place of the Colours chip opens a pop-up with three parts: add a new event
+// Event types (3 Dec): a gear in place of the Colours chip opens a pop-up with three parts: add a new event
 // type (a name, a colour, who of the household has access: you ticked and fixed), edit one (its colour on your
 // screen; a name and who has access for the ones you added), delete one of yours (its events moved to another type,
 // or deleted with it: asked each time). Phone and desktop. Honours $PORT.

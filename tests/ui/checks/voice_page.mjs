@@ -1,4 +1,4 @@
-// Settings › Your voice, laid out (Greg, 3 Dec: "just text galore with no structure"; gateway/ui/voice-page.js):
+// Settings › Your voice, laid out (3 Dec: "just text galore with no structure"; gateway/ui/voice-page.js):
 //   - a status card on top in each state: Not set up (Record your voice print), Learning (a ring of how far along,
 //     "What it heard"), Recognising you (a full ring, nothing to do); and "Not on yet" when speech to text is off;
 //   - the privacy line under it, always in view, and "How it works ›": a sheet on a phone, the side panel on a desktop;

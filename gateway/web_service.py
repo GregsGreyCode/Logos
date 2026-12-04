@@ -37,7 +37,7 @@ the "Requests from agents" page in Docmost, with the reader's own Docmost login 
 ``WEB_DOCMOST``, never in a sandbox). Every agent of the reader gets it; the household agent
 gets only this tool, with its changes token, and never search.
 
-Pictures go with a request (Greg, 2 Dec): ``file_request`` takes ``files``, the vault ids of screenshots the
+Pictures go with a request (2 Dec): ``file_request`` takes ``files``, the vault ids of screenshots the
 person sent. The agent's own vault plugin (logos-vault, ``pre_tool_call``) reads each from its vault and hands it
 to ``POST /attachment`` on the REST port (pictures only, 8 MB each, kept in memory 15 minutes), swapping the id
 for the ref it gets back; the reader uploads them to the Requests page and shows them under the entry. The reader
@@ -299,7 +299,7 @@ FILE_REQUEST = {
                                   "or from vault_search). Pictures only, at most 5. Leave out when they sent none.")}}},
 }
 MAX_REQUESTS_A_DAY = 20
-# Pictures with a request (Greg, 2 Dec): the agent's own vault plugin reads the files it names and stages each one
+# Pictures with a request (2 Dec): the agent's own vault plugin reads the files it names and stages each one
 # here (POST /attachment on the REST port, with the agent's token), then file_request names the staged refs. The
 # reader never reads a vault; it only takes pictures an agent hands it, kept in memory for a short while.
 MAX_ATTACHMENTS = 5
@@ -335,7 +335,7 @@ class Refused(Exception):
 
 
 def fold(text: str) -> str:
-    """Lower case, accents removed: "Béré" and "BERE" both become "bere"."""
+    """Lower case, accents removed: "Zoë" and "ZOE" both become "zoe"."""
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
 
 

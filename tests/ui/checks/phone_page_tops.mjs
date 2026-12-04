@@ -1,4 +1,4 @@
-// Greg, 1 Dec: on a phone Lists (and Notifications) started lower than the other pages. The first thing under the top
+// 1 Dec: on a phone Lists (and Notifications) started lower than the other pages. The first thing under the top
 // bar sits at the same height on every page.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

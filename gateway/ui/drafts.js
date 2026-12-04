@@ -1,4 +1,4 @@
-// Words being typed survive anything that starts the page over or draws a screen again (Greg, 1 Dec: "the page
+// Words being typed survive anything that starts the page over or draws a screen again (1 Dec: "the page
 // refreshes itself on the phone and the message I was typing is lost"). A phone also throws a backgrounded app away
 // and reloads it on return, which no page can stop: so each box that matters keeps its words in this browser as they
 // are typed (a moment after the last key, and at once when the box loses focus or the app leaves the screen), puts

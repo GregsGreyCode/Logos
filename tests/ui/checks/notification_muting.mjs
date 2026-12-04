@@ -1,4 +1,4 @@
-// Settings › Notifications (Greg, 30 Nov: "muting abilities in the app for different kinds of notifications"):
+// Settings › Notifications (30 Nov: "muting abilities in the app for different kinds of notifications"):
 // each kind Alert / Quiet / Off (a dropdown on a desktop, a sheet on a phone, 2 Dec), safety and blocked-agent kinds with no
 // Off and the reason in view, the Agent conversations switches, and a pause of phone alerts. Phone and desktop.
 import { createRequire } from 'module';
@@ -18,7 +18,7 @@ const kinds = page.locator('.settings-body');           // the kinds, in a few g
 ok(await page.locator('.notify-kinds-group').count() >= 3 && await page.locator('.notify-kinds-group').first().isVisible(), 'the kinds of notification, in a few groups');
 const names = await kinds.locator('.notify-kind .st-title').allTextContents();
 ok(names.includes('Messages from your agents') && names.includes('Homelab alerts') && names.includes('Logos updates'), `in plain words (${names.length}: ${names.slice(0, 3).join(', ')}…)`);
-// A choice on a phone (Greg, 2 Dec: no pills in Settings): the row shows its value; tapping it opens a sheet of the
+// A choice on a phone (2 Dec: no pills in Settings): the row shows its value; tapping it opens a sheet of the
 // options, each with a short line, the current one ticked; picking one saves and closes it.
 const value = (r) => r.locator('.st-pick').getAttribute('data-value');
 async function pick(r, label) {
@@ -38,7 +38,7 @@ await sheetNow.locator('.st-option:has(input[value="quiet"])').tap(); await page
 ok(puts.some((p) => p.notify_levels && p.notify_levels.agent_messages === 'quiet') && await value(agents) === 'quiet' && !(await page.locator('.pick-panel').count()),
   'Quiet is saved with your login, and the sheet closes');
 ok(await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('st-pick')), 'the focus goes back to the row\'s value');
-// At the house speaker (Greg, 2 Dec): Alert / Quiet / Off, Quiet by default, right after your agents' messages.
+// At the house speaker (2 Dec): Alert / Quiet / Off, Quiet by default, right after your agents' messages.
 const atSpeaker = kinds.locator('.notify-kind[data-kind="speaker_chat"]');
 ok(names.indexOf('At the house speaker') === names.indexOf('Messages from your agents') + 1, 'At the house speaker, after your agents\' messages');
 ok(await value(atSpeaker) === 'quiet', 'Quiet by default');

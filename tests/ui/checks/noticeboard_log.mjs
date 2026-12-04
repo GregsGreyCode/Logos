@@ -1,4 +1,4 @@
-// Agent conversations (Greg, 30 Nov; was "Between the agents"): from Notifications, a page with everything your agents sent or received,
+// Agent conversations (30 Nov; was "Between the agents"): from Notifications, a page with everything your agents sent or received,
 // newest first: who to whom, the kind, how it ended (Replied too) and the answer. A long text is one line until clicked;
 // chips show one agent's messages only.
 import { createRequire } from 'module';

@@ -55,7 +55,7 @@ Each capability is tagged with where it applies:
 - Sam cannot invite or remove anyone, create a household, or make Tom a household admin: those are logos
   capabilities (`people`, `households`). Inviting and removing people in one's own household is a possible
   next step, not done: it touches sign-in accounts, which are for the whole install.
-- Greg manages Logos: he has every capability everywhere, as before household admins existed.
+- Whoever manages Logos has every capability everywhere, as before household admins existed.
 
 ## The household of each check
 

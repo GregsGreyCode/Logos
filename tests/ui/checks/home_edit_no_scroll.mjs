@@ -1,4 +1,4 @@
-// Edit on the desktop grid (Greg, 2 Dec: "when I restrict a widget down to its lowest size (take lights for instance) it looks
+// Edit on the desktop grid (2 Dec: "when I restrict a widget down to its lowest size (take lights for instance) it looks
 // great when I click done but the preview in edit looks like it'll scroll"; and later: "the preview needs to show the 6 button
 // movement bar and the name and compact and full, it stops the user actually being able to preview what it will look like"):
 // Edit is a true preview. Every widget is where and as big as after Done, its own heading shown, its controls floating over
@@ -19,7 +19,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}#/home`); await page.waitForTimeout(2500);
 const spill = () => page.$eval('.home-widget[data-widget="lights"]', (e) => ({ over: e.scrollHeight - e.clientHeight, h: Math.round(e.getBoundingClientRect().height) }));
 const done = await spill();
-// Where each is on the board: in Edit the Add row sits above the board (Greg, 2 Dec), moving the whole board down, not any widget on it
+// Where each is on the board: in Edit the Add row sits above the board (2 Dec), moving the whole board down, not any widget on it
 const boxes = () => page.$$eval('.home-widgets.free > .home-widget', (els) => { const b = document.querySelector('.home-widgets').getBoundingClientRect();
   return els.filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return `${e.dataset.widget} ${Math.round(r.x - b.x)},${Math.round(r.y - b.y)} ${Math.round(r.width)}×${Math.round(r.height)}`; }); });
 const doneBoxes = await boxes();

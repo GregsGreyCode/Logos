@@ -17,7 +17,7 @@ read-only config, keeps its copy of the mail and Microsoft's rotating token in t
 ``logos-mail-state`` volume, and answers the agents on the Docker bridge (MCP, one token per agent).
 A login may also carry ``drafts: true`` (E3 step 1: the person's "Let <agent> save drafts here" switch) and,
 for Outlook, the ``scope`` Microsoft granted (Mail.ReadWrite: drafts can be saved; :func:`may_write`).
-An agent definition opts in with ``mail: {enabled: true, person: greg}``. The household agent never reads
+An agent definition opts in with ``mail: {enabled: true, person: alex}``. The household agent never reads
 email: ``uses_mail`` is false for it whatever its definition says, the service is given no token for it (and
 refuses one marked household), and ``scripts/logos-agent up`` stops with an error if a ``mail:`` is added to it.
 """

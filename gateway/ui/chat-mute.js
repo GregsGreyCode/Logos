@@ -1,4 +1,4 @@
-// Muting one chat (Greg, 1 Dec): an agent's chat or a group, for an hour, eight hours, until your morning, or until you
+// Muting one chat (1 Dec): an agent's chat or a group, for an hour, eight hours, until your morning, or until you
 // turn it back on; or only when you are mentioned (your name in it, or an answer to you). Kept with your login
 // (chat_mutes in your options, notify_prefs.py), so every phone of yours is quiet; Logos's own phone alerts follow it
 // (push.py handle_notify). It is about that chat's message alerts only: what reaches Notifications (a request waiting

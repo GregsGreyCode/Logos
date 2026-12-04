@@ -11,8 +11,8 @@ Layout of the volume (mounted at /var/lib/radicale)::
     etc/rights                     who may open which calendar (written by `up`)
     etc/users                      people and their bcrypt password hashes
     collections/                   a git repository: every change is committed as it happens
-      collection-root/greg/personal     Greg's own calendar
-      collection-root/greg/household -> ../household/calendar   the shared one, by symlink
+      collection-root/alex/personal     Alex's own calendar
+      collection-root/alex/household -> ../household/calendar   the shared one, by symlink
       collection-root/household/calendar
       collection-root/household/other      Other (yellow), linked in as "other"
       collection-root/household/birthdays  Birthdays (pink), linked in as "birthdays"
@@ -31,8 +31,8 @@ story C3) in the ``logos-calendar-service`` container: MCP on the Docker bridge 
 per agent, and its own Radicale account (``logos-service``). It shares a private Docker network
 with Radicale, so Radicale itself is never on the bridge. An agent definition says what it sees::
 
-    calendar: {enabled: true, person: greg}                  # Greg's own calendar + Household
-    calendar: {enabled: true, free_busy: {greg: Greg, bere: Béré}}   # Household + busy times only
+    calendar: {enabled: true, person: alex}                  # Alex's own calendar + Household
+    calendar: {enabled: true, free_busy: {alex: Alex, sam: Sam}}   # Household + busy times only
 
 Passwords for people are written to ``~/.config/logos/calendar-<name>-password`` (mode 0600)
 so they can be typed into DAVx5; delete the file once the phone is set up.
@@ -67,7 +67,7 @@ SHARED = "household"                # the shared calendar's owner directory; not
 OTHER_PATH = "/household/other/"    # the shared Other calendar (yellow), beside Household
 BIRTHDAYS_PATH = "/household/birthdays/"    # the shared Birthdays calendar (pink, F53): only birthday tools change it
 BIRTHDAYS_COLOUR = "#ec4899"
-ANNIVERSARIES_PATH = "/household/anniversaries/"    # Anniversaries (Greg, 30 Nov): kept like Birthdays, violet
+ANNIVERSARIES_PATH = "/household/anniversaries/"    # Anniversaries (30 Nov): kept like Birthdays, violet
 ANNIVERSARIES_COLOUR = "#8b5cf6"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 FIRST_HOUSEHOLD = "household"       # the first household's id (gateway/households.py FIRST): it owns /household/*
@@ -130,7 +130,7 @@ collection: {user}
 permissions: RW
 
 # The other household people's calendars, linked into your account as view-<name>: read and change, as on the
-# dashboard's Calendar screen (Greg, 30 Nov). Only the household's people have these links at all.
+# dashboard's Calendar screen (30 Nov). Only the household's people have these links at all.
 [others]
 user: .+
 collection: {user}/view-[^/]+
@@ -203,7 +203,7 @@ shared = f"{top}/household/calendar"
 if not os.path.isdir(shared):
     os.makedirs(shared)
     write(f"{shared}/.Radicale.props", req["shared_props"], 0o644)
-other_cal = f"{top}/household/other"            # Other (Greg, 29 Nov): shared too, for what is neither
+other_cal = f"{top}/household/other"            # Other (29 Nov): shared too, for what is neither
 if req.get("other_props") and not os.path.isdir(other_cal):
     os.makedirs(other_cal)
     write(f"{other_cal}/.Radicale.props", req["other_props"], 0o644)
@@ -211,7 +211,7 @@ birthdays_cal = f"{top}/household/birthdays"    # Birthdays (F53): shared the sa
 if req.get("birthdays_props") and not os.path.isdir(birthdays_cal):
     os.makedirs(birthdays_cal)
     write(f"{birthdays_cal}/.Radicale.props", req["birthdays_props"], 0o644)
-anniversaries_cal = f"{top}/household/anniversaries"    # Anniversaries (Greg, 30 Nov): the same, violet
+anniversaries_cal = f"{top}/household/anniversaries"    # Anniversaries (30 Nov): the same, violet
 if req.get("anniversaries_props") and not os.path.isdir(anniversaries_cal):
     os.makedirs(anniversaries_cal)
     write(f"{anniversaries_cal}/.Radicale.props", req["anniversaries_props"], 0o644)
@@ -239,7 +239,7 @@ for name in people:
                 and not os.path.lexists(f"{home}/{extra['key']}"):
             os.makedirs(f"{home}/{extra['key']}")
             write(f"{home}/{extra['key']}/.Radicale.props", extra["props"], 0o644)
-    # Household, Other, Birthdays (F53) and Anniversaries are the household's own (Greg, 29 Nov): linked only into its members' accounts,
+    # Household, Other, Birthdays (F53) and Anniversaries are the household's own (29 Nov): linked only into its members' accounts,
     # taken away from anyone else (None: no household agent, so everyone). F50: each household its own, under its own folder.
     members, homes = req.get("members"), req.get("homes")
     if homes is not None:
@@ -257,7 +257,7 @@ for name in people:
         elif os.path.islink(here):
             os.remove(here)
     # The household's people see and change each other's own calendars (view-*: read and change in the rights file).
-    # Anyone outside the household sees none of theirs, and none of theirs is shown to them (Greg, 30 Nov).
+    # Anyone outside the household sees none of theirs, and none of theirs is shown to them (30 Nov).
     for other in people:
         if other in (name, req["service"]):
             continue
@@ -316,7 +316,7 @@ def homes_map(household: Any) -> Walls:
 
 
 def may_see(viewer: Optional[str], owner: str, household: Any, viewer_home: Optional[str] = None) -> bool:
-    """Whether one person (or their agent) may see another's own calendar at all, even busy times (Greg, 30 Nov):
+    """Whether one person (or their agent) may see another's own calendar at all, even busy times (30 Nov):
     only when both are in the same household (F50). ``viewer`` None is a household agent, of ``viewer_home``
     (the first household when not given). No households at all: everyone."""
     homes = homes_map(household)
@@ -443,7 +443,7 @@ def agent_shared_extras(name: str, extras: Extras) -> Dict[str, dict]:
 
 
 def shared_extras(name: str, extras: Extras) -> Dict[str, dict]:
-    """Another person's further calendars that ``name`` has access to (Béré, 3 Dec: an event type made on the
+    """Another person's further calendars that ``name`` has access to (3 Dec: an event type made on the
     Calendar screen names the people who have access): they see it and change its events on the Calendar screen;
     only its owner renames it, changes who has access, or deletes it."""
     return {cal["key"]: _extra_entry(owner, cal) for owner, cals in sorted((extras or {}).items()) for cal in cals
@@ -591,8 +591,8 @@ def login_name(name: str) -> str:
 
 
 def person_label(name: str, agents: Mapping[str, Mapping[str, Any]]) -> str:
-    """A person's name as people see it: "bere" -> "Béré". Their login's name first (Greg, 2 Dec: agents have
-    their own names now, Finn and Mira, and the calendar says the person's); else "Béré's agent" without "'s agent";
+    """A person's name as people see it: "zoe" -> "Zoë". Their login's name first (2 Dec: agents have
+    their own names now, and the calendar says the person's); else "Zoë's agent" without "'s agent";
     else the username. Never an agent's own name."""
     shown = login_name(name)
     if shown:
@@ -626,8 +626,8 @@ def reader_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
 
 def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[str, Any]],
                      household: Any = None, extras: Extras = None) -> Dict[str, dict]:
-    """What a person may change themselves on the Calendar screen (Greg, 30 Nov): their own calendar, the
-    household's, and the own calendars of the other people in their household (Béré may write in Greg's).
+    """What a person may change themselves on the Calendar screen (30 Nov): their own calendar, the
+    household's, and the own calendars of the other people in their household (Sam may write in Alex's).
     Someone outside the household gets their own calendar only. Their agent never gets this: an agent changes another
     person's calendar only by asking that person's agent through the noticeboard, who asks its person."""
     homes = homes_map(household)
@@ -671,7 +671,7 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
 def energy_people(people: List[str], agents: Mapping[str, Mapping[str, Any]], household: Any,
                   tz_of: Mapping[Any, str]) -> Dict[str, dict]:
     """Whose energy budget an event counts against (F52): each person's own calendar, and the Household calendar of
-    their household (F50: none when they are in no household). Other counts for no one (Greg, 2 Dec)."""
+    their household (F50: none when they are in no household). Other counts for no one (2 Dec)."""
     homes = homes_map(household)
     out = {}
     for name in people:

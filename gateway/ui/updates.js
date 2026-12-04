@@ -1,7 +1,7 @@
 // Updates screen (admins): what is new on v2 for this machine, and "Update now".
 // The update runs as its own job on the server (scripts/logos-deploy), so it carries on
 // while it restarts this dashboard; this screen keeps asking how it is going.
-// Laid out like the rest of Settings (F45; Greg, 30 Nov: "the update section looks awful"): one status line
+// Laid out like the rest of Settings (F45; 30 Nov: "the update section looks awful"): one status line
 // with one button, then small lists — what is new, what will restart, the steps, the last update, recent ones.
 import { h, api, getJSON, icon, ICONS, dialog, can } from './util.js';
 import { blocks } from './setting.js';
@@ -50,7 +50,7 @@ const RESULT = {
   failed: ['Failed', 'bad'],
 };
 
-// One row of a list, as every Settings row (setting.js, Greg 3 Dec): a mark and the words, a quiet value on the right,
+// One row of a list, as every Settings row (setting.js, 3 Dec): a mark and the words, a quiet value on the right,
 // and (Recent updates) a small button after it. Nothing here is a setting: no switch, no choice.
 function line({ glyph = null, mark = null, name, value = '', title = null, cls = '', control = null }) {
   const m = mark || (glyph ? icon(ICONS[glyph]) : null);
@@ -140,7 +140,7 @@ export async function updatesView(root, _args, state, embedded = false) {
     refresh(false);
   });
 
-  // Going back (Greg, 30 Nov): "Go back" on an earlier version; never past a bigger change (a migration, a new
+  // Going back (30 Nov): "Go back" on an earlier version; never past a bigger change (a migration, a new
   // data format: gateway/rollback_guard.py). Then, in its place, "Can't go back" with the reason on hover, and
   // on a tap under the row. Returns [control, reason line] (either may be '').
   function backControl(opt, sha, label) {

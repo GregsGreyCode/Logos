@@ -189,7 +189,7 @@ All but one were fixed the same day:
   `SERVICES`; seven list tools plus two for personal lists; `water_heater` is in the "never" list.
 - **Spend caps** (fixed). The `budget.monthly_usd` comments now say the cap is unused while paid models
   are refused, and boundary.yaml's unused `anthropic` rule is gone.
-- **A stray key** (fixed). `agents/bere.yaml` had a `calendar: true` under `advisor:` that nothing read.
+- **A stray key** (fixed). One person's agent definition had a `calendar: true` under `advisor:` that nothing read.
 
 ## Stage 2: editable, area by area (done 4 Dec)
 

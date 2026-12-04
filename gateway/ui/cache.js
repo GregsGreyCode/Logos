@@ -1,4 +1,4 @@
-// Show the last copy at once, then fresh (Greg, 23 Nov: Home and Notifications do not change often).
+// Show the last copy at once, then fresh (23 Nov: Home and Notifications do not change often).
 // Each answer is kept on this device with the time it came; a screen draws the kept one straight away
 // and asks again only when it is older than that screen's own limit (lights: always). Sign out clears
 // all of it, so nothing stays behind on a shared computer.

@@ -126,7 +126,7 @@ def _post(url: str, fields: dict) -> dict:
             return {"error": f"HTTP {e.code}"}
 
 
-# What Microsoft's codes mean for whoever set up the app (Greg, 23 Nov: a tenant ID pasted by mistake
+# What Microsoft's codes mean for whoever set up the app (23 Nov: a tenant ID pasted by mistake
 # only showed AADSTS700016).
 MS_ERRORS = {
     "AADSTS700016": "Microsoft has no app with that ID that personal accounts can use. Check that you copied the "

@@ -70,7 +70,7 @@ def test_calendar_today_asks_for_today_and_tomorrow_with_the_agents_token(monkey
     assert failing["error"] == "calendar_unavailable"
 
 
-# ── Home's widgets (Greg, 22 Nov) ────────────────────────────────────────────────────────────
+# ── Home's widgets (22 Nov) ────────────────────────────────────────────────────────────
 
 def tool(answer):
     return {"result": {"content": [{"type": "text", "text": json.dumps(answer)}]}}
@@ -95,11 +95,11 @@ def test_coming_up_asks_from_tomorrow_for_two_weeks(monkeypatch):
         return tool({"events": [{"title": "Sam's birthday"}]} if req["params"]["name"] == "list_events" else {"calendars": []})
     out = home.calendar_coming(object(), "greg", {}, "greg", post=post)
     assert seen[0] == {"start": "2026-11-23", "end": "2026-12-06"} and out["events"][0]["title"] == "Sam's birthday"
-    assert out["from"] == "2026-11-23"           # tomorrow (Greg, 4 Dec): a day is shown whole or not at all
+    assert out["from"] == "2026-11-23"           # tomorrow (4 Dec): a day is shown whole or not at all
 
 
 def test_home_is_told_each_calendars_colour_so_an_event_type_is_not_grey(monkeypatch):
-    """Mira, 4 Dec: an event type (a further calendar, here in red) had a grey dot in Coming up. Home's answers now
+    """4 Dec: an event type (a further calendar, here in red) had a grey dot in Coming up. Home's answers now
     list the calendars as the Calendar screen gets them, with an event type's colour, whatever types are added later."""
     from gateway import calendar_host
 
@@ -241,14 +241,14 @@ def test_weather_sends_only_rounded_coordinates():
 
 
 def test_the_calendar_lists_span_is_one_of_three():
-    # The Calendar's List (Greg, 2 Dec): two weeks, four weeks or three months, kept with the login
+    # The Calendar's List (2 Dec): two weeks, four weeks or three months, kept with the login
     from gateway import dashboard_api as d
     assert all(d._pref_ok("calendar_list", v) for v in ("2w", "4w", "3m"))
     assert not any(d._pref_ok("calendar_list", v) for v in ("1w", "", None, 28, ["4w"], "3M"))
 
 
 def test_where_on_screen_messages_appear_is_one_of_four_corners():
-    # Settings › Notifications › On screen (Greg, 2 Dec): the corner, and whether an update reloads by itself
+    # Settings › Notifications › On screen (2 Dec): the corner, and whether an update reloads by itself
     from gateway import dashboard_api as d
     assert all(d._pref_ok("notice_corner", v) for v in ("tr", "tl", "br", "bl"))
     assert not any(d._pref_ok("notice_corner", v) for v in ("", "top", "TR", None, 1, ["tr"], "center"))
@@ -266,7 +266,7 @@ def test_widget_and_place_preferences_are_checked():
 
 
 def test_the_signs_place_in_the_band_is_checked():
-    # The Las Vegas sign's centre and width (Greg, 2 Dec), fractions of the free space between the date and the buttons
+    # The Las Vegas sign's centre and width (2 Dec), fractions of the free space between the date and the buttons
     from gateway import dashboard_api as d
     assert d._pref_ok("band_place", {"marquee": {"c": 0.5, "w": 0.4}}) and d._pref_ok("band_place", {"marquee": {"c": 0, "w": 1}})
     assert d._pref_ok("band_place", {})
@@ -317,7 +317,7 @@ def test_notifications_are_read_one_by_one_and_kept_through_other_settings(monke
     assert out["read_ids"] == [] and out["seen_until"] > 0 and d._seen_until("u1") == out["seen_until"]
 
 
-# ── Routines (Greg, 22 Nov) ────────────────────────────────────────────────────────────────
+# ── Routines (22 Nov) ────────────────────────────────────────────────────────────────
 
 def test_routine_times_and_days_become_the_definition_keys():
     from gateway import dashboard_api as d
@@ -354,7 +354,7 @@ def test_tips_seen_is_a_list_of_known_screens():
     assert not _pref_ok("tips_seen", "home")
 
 
-# ── The Calendar screen (Béré, 27 Nov) ─────────────────────────────────────────────────────────
+# ── The Calendar screen (27 Nov) ─────────────────────────────────────────────────────────
 
 class _CalHost:
     def __init__(self, rt): pass
@@ -461,7 +461,7 @@ def test_changes_go_through_your_own_agent_with_your_own_calendar_only():
 
 
 def test_birthdays_on_the_calendar_screen_go_through_the_birthday_tools(monkeypatch):
-    # Béré, 30 Nov: add, change and remove birthdays from the Calendar screen, not only through an agent.
+    # 30 Nov: add, change and remove birthdays from the Calendar screen, not only through an agent.
     from gateway import calendar_host
     monkeypatch.setattr(calendar_host, "CalendarHost", _CalHost)
     seen = []
@@ -482,7 +482,7 @@ def test_birthdays_on_the_calendar_screen_go_through_the_birthday_tools(monkeypa
         out = home.calendar_change(object(), "bere", "update", args, post=post)
         assert out["error"] == "refused" and "stays in Birthdays" in out["message"]
     assert len(seen) == 4
-    # Anniversaries (Greg, 30 Nov): their own calendar and tools
+    # Anniversaries (30 Nov): their own calendar and tools
     home.calendar_change(object(), "bere", "add", {"calendar": "anniversaries", "title": "Our wedding", "start": "2019-07-06"}, post=post)
     home.calendar_change(object(), "bere", "update", {"id": "anniversaries/a.ics", "start": "07-07"}, post=post)
     home.calendar_change(object(), "bere", "cancel", {"id": "anniversaries/a.ics"}, post=post)
@@ -500,7 +500,7 @@ def test_change_arguments_are_checked_before_anything_is_sent():
     assert home.change_args("update", {"id": "personal/a.ics", "title": "Dentist", "location": ""}) == \
         {"id": "personal/a.ics", "title": "Dentist", "location": ""}
     assert home.change_args("cancel", {"id": "household/a.ics", "title": "ignored"}) == {"id": "household/a.ics"}
-    # Whose calendar it is the calendar service checks (Greg, 30 Nov: Béré may write in Greg's); here only the shape.
+    # Whose calendar it is the calendar service checks (30 Nov: Béré may write in Greg's); here only the shape.
     assert home.change_args("add", {"calendar": "greg", "title": "x", "start": "2026-11-30"})["calendar"] == "greg"
     assert home.change_args("update", {"id": "greg/a.ics", "calendar": "personal"})["calendar"] == "personal"
     for action, body in (("add", {"calendar": "../x", "title": "x", "start": "2026-11-30"}), ("add", {"calendar": "personal", "title": " "}),
@@ -561,7 +561,7 @@ def test_calendar_change_endpoint_refuses_without_your_own_agent_and_forgets_wha
 
 
 def test_your_own_changes_use_your_editor_key_even_in_someone_elses_calendar(monkeypatch):
-    # Greg, 30 Nov: Béré as herself may write in Greg's calendar (one household); the service decides, with her
+    # 30 Nov: Béré as herself may write in Greg's calendar (one household); the service decides, with her
     # editor key, never her agent's key (her agent must ask Greg's agent through the noticeboard).
     from gateway import calendar_host
 
@@ -705,7 +705,7 @@ def test_energy_goes_with_the_persons_own_keys(monkeypatch):
 
 
 def test_energy_months_answers_a_range_in_one(monkeypatch):
-    # The Calendar keeps six months either side (Greg, 2 Dec): one request, each month's load by "YYYY-MM".
+    # The Calendar keeps six months either side (2 Dec): one request, each month's load by "YYYY-MM".
     from gateway import calendar_host
     monkeypatch.setattr(calendar_host, "CalendarHost", _EnergyHost)
     asked, on = [], [True]

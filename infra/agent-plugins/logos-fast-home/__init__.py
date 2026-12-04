@@ -1,4 +1,4 @@
-"""logos-fast-home: quick commands for the lights (Greg, 1 Dec: "turning lights on and off must be really fast").
+"""logos-fast-home: quick commands for the lights (1 Dec: "turning lights on and off must be really fast").
 
 Each short message that reaches the agent in its chat goes to Logos first (``post_gateway_admission``,
 after hermes has checked who sent it, before any model call), on the one dashboard path this sandbox

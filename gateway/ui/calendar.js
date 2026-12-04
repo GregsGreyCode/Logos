@@ -1,5 +1,5 @@
-// Calendar (Béré's request, 27 Nov; a full app, Greg 27 Nov): the household's calendars at a glance. A month and a
-// list (Greg, 2 Dec: Week and Day went; a day opens in a card over the month), each calendar in its own colour with a
+// Calendar (a request, 27 Nov; a full app, 27 Nov): the household's calendars at a glance. A month and a
+// list (2 Dec: Week and Day went; a day opens in a card over the month), each calendar in its own colour with a
 // switch to hide it, today marked; tap a day for its events, an event for all of it. Only the calendars the signed-in person may read, read as Home reads them (one call per
 // range shown, kept five minutes on this device). Adding, moving and cancelling go through the person's own agent,
 // with its rights: their own calendar and Household, never someone else's, never a repeating event. Without such an
@@ -16,7 +16,7 @@ import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySe
 
 const MIN = 60000;
 const VIEWS = [['month', 'Month'], ['list', 'List']];
-// How far the list looks ahead from the day shown (Greg, 2 Dec: a choice, kept with your login): 2 or 4 weeks, or
+// How far the list looks ahead from the day shown (2 Dec: a choice, kept with your login): 2 or 4 weeks, or
 // 3 months; four weeks unless chosen.
 const SPANS = { '2w': { days: 14, words: '2 weeks' }, '4w': { days: 28, words: '4 weeks' }, '3m': { months: 3, words: '3 months' } };
 const SPAN_PREF = 'calendar_list';
@@ -52,7 +52,7 @@ export function rangeOf(view, day, span = '4w') {
   return [d, add(spanOn(d, span, 1), -1)];
 }
 const urlOf = ([a, b]) => `/api/v2/calendar?start=${iso(a)}&end=${iso(b)}`;
-// What is fetched is always whole months as the month view shows them (Greg, 28 Nov: "takes a long time to open from day
+// What is fetched is always whole months as the month view shows them (28 Nov: "takes a long time to open from day
 // to month"): a list takes the months its days are in (two to four for three months), so switching views never waits. Home's Month widget asks for the same, so the two share what is kept.
 const monthOf = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
 const monthsFor = (view, day, span) => {
@@ -87,9 +87,9 @@ export function daysOf(e) {
   return out;
 }
 
-// Whose calendar an event is in, said the same way wherever it shows (Greg, 28 Nov: "it would be obvious because it
-// says Calendar Béré"): "Your calendar", "Household", "Béré's calendar". Someone else's is never offered to change.
-// The calendars a person may change from this screen: their own, Household and Other (yellow, Greg 29 Nov).
+// Whose calendar an event is in, said the same way wherever it shows (28 Nov: "it would be obvious because it
+// says Calendar Sam"): "Your calendar", "Household", "Sam's calendar". Someone else's is never offered to change.
+// The calendars a person may change from this screen: their own, Household and Other (yellow, 29 Nov).
 const CHANGEABLE_KEYS = ['personal', 'household', 'other'];
 // A person's further calendars of their own (3 Dec; the server says which: extra): each goes by its own name, never
 // "<name>'s calendar", and asks no kind of plan (it counts in no energy budget).
@@ -106,7 +106,7 @@ export function ownerOf(key, name) {
   return n ? `${n}'s calendar` : 'Calendar';
 }
 
-// Each calendar's colour: the one you picked for it (Greg, 29 Nov: "people can make the calendar look however they
+// Each calendar's colour: the one you picked for it (29 Nov: "people can make the calendar look however they
 // want"; kept with your login, only your screen changes), else the person's own (or their agent's) colour,
 // Household's, else one of a few spare ones.
 const COLOURS = 'calendar_colours';
@@ -124,7 +124,7 @@ function paletteFor(d, me) {
   });
   return out;
 }
-// Home's dots (Mira, 4 Dec: an event type showed grey in Coming up): the same colours as this screen, from
+// Home's dots (4 Dec: an event type showed grey in Coming up): the same colours as this screen, from
 // the same list, so a colour you picked, an event type's own colour and any type added later are right there too.
 // `listed` is what Home's calendar answers carry; without it (an older answer kept on the device) the calendar's class.
 export function dotFor(listed, me, e, tag = 'span') {
@@ -138,7 +138,7 @@ const palOf = (pal, e) => pal[e.calendar] || { cls: '', colour: 'var(--muted)', 
 const desktop = () => window.matchMedia('(pointer: fine) and (min-width: 600px)').matches;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
 // A new event's time: the next whole hour today, else 09:00; an hour long.
-// The words of the event form (Mira, 2 Dec): "Every year on the 10th of Dec", "30 mins before", "1 hour before".
+// The words of the event form (2 Dec): "Every year on the 10th of Dec", "30 mins before", "1 hour before".
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTH3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -164,7 +164,7 @@ const FORM_ICONS = {
   arrow: ['M5 12h14', 'M13 6l6 6-6 6'],
 };
 
-// A new start time moves the end with it, keeping the event's length (Mira, 2 Dec: 11:00 → 14:30 left the end at
+// A new start time moves the end with it, keeping the event's length (2 Dec: 11:00 → 14:30 left the end at
 // 12:00, so the event was saved ending the next day). The length is from the start before the change, an end at or
 // before it counting as the next morning; no end, or one on a later day, is left as it is. "HH:MM" in and out.
 export function endAfterNewStart(oldFrom, newFrom, to) {
@@ -219,7 +219,7 @@ function saveHidden(set) { setPref(HIDDEN, [...set].filter(keyOk).slice(0, 40));
 // "10:30–11:30", "All day", or for a timed event over several days "from 22:00".
 function whenShort(e, day) {
   if (e.all_day) return 'All day';
-  if (e.reminder) return timeOf(e.start);           // a reminder is a moment, not a span (Mira, 2 Dec)
+  if (e.reminder) return timeOf(e.start);           // a reminder is a moment, not a span (2 Dec)
   const s = String(e.start).slice(0, 10), en = String(e.end || e.start).slice(0, 10);
   if (day && s !== day) return en === day ? `until ${timeOf(e.end)}` : 'All day';
   if (en !== s) return `from ${timeOf(e.start)}`;
@@ -231,7 +231,7 @@ function whenLong(e) {
   if (days.length > 1) return `${dayWords(s)} ${timeOf(e.start)} to ${dayWords(parse(e.end))} ${timeOf(e.end)}`;
   return `${dayWords(s)}, ${whenShort(e)}`;
 }
-// The household's yearly days, each in its own calendar and changed as one (F53; Greg, 30 Nov: anniversaries are
+// The household's yearly days, each in its own calendar and changed as one (F53; 30 Nov: anniversaries are
 // not birthdays): which calendar, its marker's field in an event, the year's field, and its words.
 const YEARLY = {
   birthdays: { field: 'birthday', year: 'born', one: 'birthday', ask: 'Whose birthday', day: 'Birthday',
@@ -240,7 +240,7 @@ const YEARLY = {
     noYear: 'Year not known', empty: 'Say what the anniversary is.', said: (n) => `“${n}”`, hint: "e.g. Mum and Dad's wedding" },
 };
 // The yearly kind an event is (its calendar's, when this service marked it), else null.
-// Never counted in the energy budget, so no kind of plan asked or shown (Greg, 2 Dec): Other, birthdays, anniversaries.
+// Never counted in the energy budget, so no kind of plan asked or shown (2 Dec): Other, birthdays, anniversaries.
 const NO_ENERGY = ['other', 'birthdays', 'anniversaries'];
 const RULE_WORDS = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' };
 const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.field] ? y : null; };
@@ -255,7 +255,7 @@ function bornOf(e) {
            date: new Date(y, s.getMonth(), s.getDate()).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }),
            age: age === 0 ? (ann ? 'The first one' : 'Born that day') : ann ? `${age} year${age === 1 ? '' : 's'} that day` : `${age} that day` };
 }
-// Sharing an event (Greg, 29 Nov): words anyone can read, and the same event as an .ics file a calendar app adds.
+// Sharing an event (29 Nov): words anyone can read, and the same event as an .ics file a calendar app adds.
 // The times are the reader's own local times, written "floating" so the event lands at that hour on the other phone.
 function shareText(e) {
   return [e.title || '(no title)', whenLong(e), e.location ? `Where: ${e.location}` : '', e.notes ? `\n${e.notes}` : '']
@@ -354,7 +354,7 @@ function miniMonth(d, map, pal, { today, picked = '', to = 'day' }) {
 }
 
 // The months either side of one that this device has no fresh copy of, nearest first, a few at a time (the Calendar
-// keeps six either side: Greg, 2 Dec, so paging and the month picker draw at once).
+// keeps six either side: 2 Dec, so paging and the month picker draw at once).
 function aheadOf(d, span = 2) {
   const urls = [];
   for (let n = 0; n <= span; n++) for (const s of n ? [n, -n] : [0]) {
@@ -373,7 +373,7 @@ export async function calendarView(root, rest, state) {
   const me = (state.me && state.me.username) || '';
   const today = iso(new Date());
   let [view, day, openId] = rest;
-  // #/calendar/drafts (Greg, 30 Nov: a calendar suggestion in Notifications opens straight on them): the usual
+  // #/calendar/drafts (30 Nov: a calendar suggestion in Notifications opens straight on them): the usual
   // Calendar, with the drafts brought into view once they are in.
   let toDrafts = view === 'drafts';
   if (toDrafts) [view, day, openId] = [];
@@ -406,15 +406,15 @@ export async function calendarView(root, rest, state) {
   const restDays = () => new Set((data && data.events || []).filter((e) => e.energy === 'rest' && e.calendar === 'personal').flatMap(daysOf));
   const hidden = loadHidden();
 
-  // The period shown is the heading, and a button: it opens the date picker (Greg, 28 Nov: one control fewer in the bar).
-  // Its arrows sit on it, "‹ November 2026 ›", and say what they step by; Today is a button of its own (Greg, 28 Nov:
+  // The period shown is the heading, and a button: it opens the date picker (28 Nov: one control fewer in the bar).
+  // Its arrows sit on it, "‹ November 2026 ›", and say what they step by; Today is a button of its own (28 Nov:
   // "Today and the arrows don't make a lot of sense").
   const titleText = h('span', { class: 'cal-title-text', 'aria-live': 'polite' });
   const holdWidth = {};
   const prev = h('button', { type: 'button', class: 'btn quiet small cal-step', 'data-step': '-1' }, icon(['M15 6l-6 6 6 6']));
   const next = h('button', { type: 'button', class: 'btn quiet small cal-step', 'data-step': '1' }, icon(ICONS.chevron));
   const todayBtn = h('button', { type: 'button', class: 'btn quiet small cal-today' }, 'Today');
-  // Go to a date: Logos's own picker, centred under the month's name and kept on the screen (Greg, 30 Nov: the
+  // Go to a date: Logos's own picker, centred under the month's name and kept on the screen (30 Nov: the
   // browser's own one opened off to the left). The month view picks a month (a year at a time); the others a day.
   const titleBtn = h('button', { type: 'button', class: 'cal-title-btn', title: 'Go to a date', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
     titleText, icon(['M6 9l6 6 6-6']));
@@ -477,7 +477,7 @@ export async function calendarView(root, rest, state) {
   const tabs = h('div', { class: 'tabs cal-views', role: 'tablist', 'aria-label': 'Show' },
     VIEWS.map(([k, label]) => h('button', { type: 'button', role: 'tab', 'data-view': k, 'aria-selected': String(k === view) }, label)));
   const addBtn = h('button', { type: 'button', class: 'btn small cal-add', 'aria-label': 'Add an event' }, icon(ICONS.plus), 'Add');
-  // The list's span, beside its range (Greg, 2 Dec): 2 weeks · 4 weeks · 3 months, kept with your login.
+  // The list's span, beside its range (2 Dec): 2 weeks · 4 weeks · 3 months, kept with your login.
   let span = spanOf(getPref(SPAN_PREF, '4w'));
   const spanSel = h('div', { class: 'tabs cal-span', role: 'radiogroup', 'aria-label': 'How far ahead', hidden: true },
     Object.entries(SPANS).map(([k, s]) => h('button', { type: 'button', role: 'radio', 'data-span': k, 'aria-checked': String(k === span) }, s.words)));
@@ -486,7 +486,7 @@ export async function calendarView(root, rest, state) {
     span = b.dataset.span; setPref(SPAN_PREF, span); load();
   });
   const legend = h('div', { class: 'cal-legend', role: 'group', 'aria-label': 'Calendars shown' });
-  // The calendars are one row that scrolls sideways at every width (Greg, 3 Dec), faded at an edge with more beyond it.
+  // The calendars are one row that scrolls sideways at every width (3 Dec), faded at an edge with more beyond it.
   const fadeKey = () => {
     const more = legend.scrollWidth > legend.clientWidth + 1;
     legend.classList.toggle('more-left', more && legend.scrollLeft > 1);
@@ -498,7 +498,7 @@ export async function calendarView(root, rest, state) {
   const nav = h('div', { class: 'cal-nav' }, prev, title, next);
   const tools = h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn);
   const bar = h('div', { class: 'cal-bar' }, nav, tools);
-  // One design at every width (Greg, 3 Dec: "inconsistent looking on fold and mobile"): a header row with
+  // One design at every width (3 Dec: "inconsistent looking on fold and mobile"): a header row with
   // ‹ December 2026 ›, the views and Add; under it the calendars, one row that scrolls sideways; then what is said and
   // the drafts; then the month or the list. Wider than a phone the header row is the title band (the side bar already
   // names the screen, so "Calendar" is there only for a screen reader); on a phone ‹ December 2026 › is in the top bar
@@ -512,7 +512,7 @@ export async function calendarView(root, rest, state) {
   const band = h('header', { class: 'page-band cal-band' }, h('h1', { class: 'visually-hidden' }, 'Calendar'));
   const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, draftsBox, body);
   root.replaceChildren(page);
-  // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (Greg, 29 Nov), so Month · Week ·
+  // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (29 Nov), so Month · Week ·
   // Day · List and the month itself move up a row. Back in the page's own bar on a wider screen, and when you leave.
   const phone = window.matchMedia('(max-width: 599px)');
   const placeNav = () => {
@@ -551,7 +551,7 @@ export async function calendarView(root, rest, state) {
       ? `${a.getDate()}–${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`
       : `${a.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(a) })} – ${b.toLocaleDateString([], { day: 'numeric', month: 'short', ...yr(b) })}`);
     titleText.textContent = view === 'month' ? d.toLocaleDateString([], { month: 'long', year: 'numeric' }) : fromTo();
-    // The arrows stay where they are from month to month (Béré, 30 Nov), hugging the name (Greg, 3 Dec): the name keeps
+    // The arrows stay where they are from month to month (30 Nov), hugging the name (3 Dec): the name keeps
     // the width of the year's longest month, centred in it.
     try {
       const f = getComputedStyle(titleText), c = (holdWidth.c ||= document.createElement('canvas').getContext('2d'));
@@ -592,11 +592,11 @@ export async function calendarView(root, rest, state) {
     requestAnimationFrame(fadeKey);
   }
 
-  // Event types (Béré, 3 Dec: "a settings button that opens a pop-up: add a new event type, edit an event type,
+  // Event types (3 Dec: "a settings button that opens a pop-up: add a new event type, edit an event type,
   // delete an event type"). What she calls an event type is each chip here: a calendar. One you add has a name, a
   // colour and the people of your household who have access (they see it and change its events); only you rename
   // it, change who has access, or delete it, and deleting asks whether its events move to another type or go with
-  // it. A colour is your own pick on your screen, for every type, as the Colours button it replaces did (Greg,
+  // it. A colour is your own pick on your screen, for every type, as the Colours button it replaces did (
   // 29 Nov), saved with your login; Reset brings back the usual ones.
   function colours(pal, opener) {
     const cals = (data && data.calendars) || [];
@@ -717,7 +717,7 @@ export async function calendarView(root, rest, state) {
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn danger cal-type-gone', onclick: () => gone({ key: t.key, events: 'delete' }) },
           count ? `Delete the type and its ${count} event${count === 1 ? '' : 's'}` : 'Delete the type'))));
     }
-    // First only the three choices (Béré, 3 Dec: "initially just add, edit and delete; a click opens that part");
+    // First only the three choices (3 Dec: "initially just add, edit and delete; a click opens that part");
     // each part has a way back to them.
     let mode = '';
     const PARTS = { add: ['Add a new event type', addBox], edit: ['Edit an event type', editBox], delete: ['Delete an event type', delBox] };
@@ -749,7 +749,7 @@ export async function calendarView(root, rest, state) {
     getJSON('/api/v2/calendar/types').then((t) => { types = t && Array.isArray(t.types) ? t : false; drawAll(); }).catch(() => { types = false; drawAll(); });
   }
 
-  // One event: its time, colour and title, whose, and (in the Day view, where there is room: Greg, 27 Nov) where and
+  // One event: its time, colour and title, whose, and (in the Day view, where there is room: 27 Nov) where and
   // its notes. Every word shows: titles wrap, nothing is cut short.
   const eventRow = (e, pal, dayIso, full = false) => {
     const p = palOf(pal, e);
@@ -767,15 +767,15 @@ export async function calendarView(root, rest, state) {
   const dayList = (events, pal, dayIso, empty = 'Nothing on.', full = false) => (events && events.length
     ? h('div', { class: 'cal-list' }, events.map((e) => eventRow(e, pal, dayIso, full))) : none(empty));
 
-  // A day, over the month (Greg, 2 Dec: no Week, Day or Open day; "everything from the month"). On a desktop a card
-  // grows out of the day clicked, beside it, the month blurred behind; on a phone the sheet from the bottom (Béré,
+  // A day, over the month (2 Dec: no Week, Day or Open day; "everything from the month"). On a desktop a card
+  // grows out of the day clicked, beside it, the month blurred behind; on a phone the sheet from the bottom (
   // 30 Nov), the month blurred behind it too. It has the date, the week's load when the energy budget is on, the day's
   // events in full (a tap opens one over it), Add, Keep free, and ‹ › (or a swipe on a phone) to the day before or
   // after without closing. Escape or a click outside closes it, and the focus goes back to its day in the month.
   let card = null;                     // the day open: { key, fill(map), close }
   function dayCard(key0, from) {
     if (card) card.close();
-    // The card beside its day wherever there is room for it (Greg, 3 Dec: the same on a Fold as on a desktop); a phone's
+    // The card beside its day wherever there is room for it (3 Dec: the same on a Fold as on a desktop); a phone's
     // sheet otherwise.
     const desk = window.matchMedia('(min-width: 600px)').matches;
     let key = key0;
@@ -851,7 +851,7 @@ export async function calendarView(root, rest, state) {
 
   // F52: a week's load as a strip along the bottom of its row: each day holds its seventh of the bar, so the seven make
   // one; amber when over. Sunday's carries the words for a screen reader (and a pointer's tooltip); no "1/3" on the
-  // month itself (Greg, 3 Dec: it read as a count of events).
+  // month itself (3 Dec: it read as a count of events).
   const strip = (w, col) => {
     if (!w || w.budget == null) return null;
     const fill = Math.max(0, Math.min(1, Math.min(1, w.outings / Math.max(1, w.budget)) * 7 - col));
@@ -874,7 +874,7 @@ export async function calendarView(root, rest, state) {
       add(a, i).toLocaleDateString([], { weekday: 'short' })));
     const cells = [];
     const rest = restDays();
-    // Events over several days are one bar across them (Béré, 28 Nov: "so it's clear when someone is travelling or
+    // Events over several days are one bar across them (28 Nov: "so it's clear when someone is travelling or
     // friends are staying over"): each keeps one row ("lane") through a week, on top; the day's own events below.
     const lanesOf = new Map();          // week start -> Map(event -> lane)
     for (let w = a; w <= b; w = add(w, 7)) {
@@ -908,7 +908,7 @@ export async function calendarView(root, rest, state) {
       h('span', { class: 'cal-span-text' }, words));
     };
     // A day's own event; above a bar's lane it keeps to one line, so the bars stay in line across the days.
-    // One rule at every width (Greg, 3 Dec): the title, up to two lines; where the day is wide enough (calendar.css,
+    // One rule at every width (3 Dec): the title, up to two lines; where the day is wide enough (calendar.css,
     // 105 px) its time is a small prefix on the first line, held to the title's first word so it is never on a line
     // of its own; a narrower day shows the title only.
     const pillOf = (e, i, key, oneLine) => {
@@ -943,7 +943,7 @@ export async function calendarView(root, rest, state) {
       const key = iso(d), evs = map.get(key) || [];
       const col = n % 7, weekStart = iso(add(d, -col));
       const words = dayWords(d);
-      // A day is a cell, not a button, so it can hold its "+" (Greg, 28 Nov: on a desktop, a click on a day opens it, its
+      // A day is a cell, not a button, so it can hold its "+" (28 Nov: on a desktop, a click on a day opens it, its
       // "+" adds an event on it). Enter or Space on it does what a click does.
       const plus = h('button', { type: 'button', class: 'cal-day-add', 'aria-label': `Add an event on ${words}`, title: `Add on ${dayWords(d, { weekday: 'short', day: 'numeric', month: 'short' })}` }, icon(ICONS.plus));
       const wk = weekOf(key);
@@ -955,7 +955,7 @@ export async function calendarView(root, rest, state) {
       ...chipsOf(evs, key, weekStart, col), plus, wk ? strip(wk, col) : null);
       plus.addEventListener('click', (ev) => { ev.stopPropagation(); editor(null, key, plus); });
       plus.addEventListener('keydown', (ev) => ev.stopPropagation());
-      // A click (a tap) on a day opens it in a card over the month (Greg, 2 Dec); on a desktop a click on an event in
+      // A click (a tap) on a day opens it in a card over the month (2 Dec); on a desktop a click on an event in
       // the day opens that event. Enter or Space on the day does what a click does; the arrow keys go from day to day.
       const pick = (ev) => {
         const pill = ev && ev.target.closest && ev.target.closest('.cal-pill[data-i]');
@@ -980,7 +980,7 @@ export async function calendarView(root, rest, state) {
     }
     const grid = h('div', { class: 'cal-month', role: 'grid', 'aria-label': titleText.textContent }, heads, cells);
     swipe(grid);
-    // The month has the whole width (Greg, 2 Dec: no list beside it); the calendars are above it (Greg, 3 Dec).
+    // The month has the whole width (2 Dec: no list beside it); the calendars are above it (3 Dec).
     return h('div', { class: 'cal-month-wrap' }, h('div', { class: 'cal-month-main' }, grid));
   }
 
@@ -1022,7 +1022,7 @@ export async function calendarView(root, rest, state) {
       ? (act.classList.contains('cal-day-add') && act.parentElement.dataset.day ? `[data-day="${act.parentElement.dataset.day}"] .cal-day-add`
         : act.dataset.day ? `[data-day="${act.dataset.day}"]` : act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : '') : '';
     focusDay = '';
-    // List on a wide screen (Greg, 28 Nov: "the placement of everything isn't very good"): the words in a readable
+    // List on a wide screen (28 Nov: "the placement of everything isn't very good"): the words in a readable
     // column, and beside them the month to jump about in, with the key under it.
     // The list's span first over its days (2 weeks · 4 weeks · 3 months), at every width.
     const aside = (el) => h('div', { class: 'cal-split' }, h('div', { class: 'cal-list-main' }, spanSel, el),
@@ -1033,7 +1033,7 @@ export async function calendarView(root, rest, state) {
     if (had) { const el = body.querySelector(had); if (el) el.focus({ preventScroll: true }); }
   }
 
-  // Fast (Greg, 27 Nov): what this device kept draws at once; a fresh copy (when the kept one is older than five
+  // Fast (27 Nov): what this device kept draws at once; a fresh copy (when the kept one is older than five
   // minutes, or there is none) replaces it in place only if something changed; with nothing kept, a light
   // placeholder. Once drawn, the range before and after are fetched quietly, so Earlier and Later are instant.
   async function load(fresh = false) {
@@ -1076,7 +1076,7 @@ export async function calendarView(root, rest, state) {
     }
     if (data && !data.error) { loadEnergy(fresh); ahead(); }
   }
-  // Six months either side of the one shown (Greg, 2 Dec), their events and their load bars, if this device has no
+  // Six months either side of the one shown (2 Dec), their events and their load bars, if this device has no
   // fresh copy of them: Earlier and Later, the month picker, and a day stepped over a month's end are drawn from what
   // is here. The window follows as you page; a change forgets them (changed()), and they are asked again.
   function ahead() { aheadOf(parse(day), 6); energyAround(ym(parse(day)), 6); }
@@ -1119,8 +1119,8 @@ export async function calendarView(root, rest, state) {
   };
   document.addEventListener('keydown', onKey);
 
-  // A birthday or anniversary repeats every year but is changed as one (Béré, 30 Nov); any other repeating event is
-  // changed or cancelled here as a whole series (Mira, 2 Dec: one made wrongly could not be fixed at all).
+  // A birthday or anniversary repeats every year but is changed as one (30 Nov); any other repeating event is
+  // changed or cancelled here as a whole series (2 Dec: one made wrongly could not be fixed at all).
   const canChange = (e) => !!(data && (data.can_change || []).includes(e.calendar) && !e.read_only && !e.busy);
   const series = (e) => !!(e && e.repeats && !yearlyOf(e));
   async function changed(what) {
@@ -1135,7 +1135,7 @@ export async function calendarView(root, rest, state) {
   }
 
   // ── A panel: an event in full, or the form ──────────────────────────────────────────────────
-  // Its title, and in the top-right corner the one way to close it, ✕ (Greg, 28 Nov: "the close button is weird").
+  // Its title, and in the top-right corner the one way to close it, ✕ (28 Nov: "the close button is weird").
   // Escape, a tap outside it, or on a phone a swipe down close it too: Logos's one dialog (util.js, 28 Nov).
   function layer(label, opener, ...head) {
     const x = h('button', { type: 'button', class: 'cal-x', 'aria-label': 'Close', title: 'Close', onclick: () => close() }, icon(CLOSE_ICON));
@@ -1198,7 +1198,7 @@ export async function calendarView(root, rest, state) {
         // Who added a Household or Other event (3 Dec): an agent changes it only with that person's OK.
         e.added_by_name ? [h('dt', {}, 'Added by'), h('dd', { class: 'cal-added-by' }, e.added_by_name)] : null,
         e.location ? [h('dt', {}, 'Where'), h('dd', {}, placeOf(e.location))] : null,
-        // A birthday with its year (Béré, 30 Nov): the date of birth in full and the age that day; an anniversary since
+        // A birthday with its year (30 Nov): the date of birth in full and the age that day; an anniversary since
         // when and how many years; without a year, neither.
         bornOf(e) ? [h('dt', {}, bornOf(e).label), h('dd', {}, bornOf(e).date), h('dt', {}, bornOf(e).ageLabel), h('dd', {}, bornOf(e).age)] : null,
         energy && e.energy && !e.busy && !noEnergy(e.calendar) ? [h('dt', {}, 'Energy'), h('dd', { class: 'cal-energy' }, `${TAG_WORDS[e.energy] || e.energy}${e.energy_guessed ? ' (a guess)' : ''}`)] : null,
@@ -1211,7 +1211,7 @@ export async function calendarView(root, rest, state) {
   }
 
   // ── Add or change one ──────────────────────────────────────────────────────────────────────
-  // Only ever the calendars this person can change: theirs, the household's, and (Greg, 30 Nov) the own calendars of
+  // Only ever the calendars this person can change: theirs, the household's, and (30 Nov) the own calendars of
   // the other people in their household. The calendar service decides which; can_change says.
   function editor(e, onDay, opener, kind = 'event') {
     if (!data || data.error) return;
@@ -1222,15 +1222,15 @@ export async function calendarView(root, rest, state) {
       location.hash = `#/chat/${data.agent}`;
       return;
     }
-    // A birthday stays a birthday, an anniversary an anniversary; an event never becomes either (Béré, 30 Nov:
-    // birthdays from the Calendar screen; Greg, 30 Nov: anniversaries in their own calendar).
+    // A birthday stays a birthday, an anniversary an anniversary; an event never becomes either (30 Nov:
+    // birthdays from the Calendar screen; 30 Nov: anniversaries in their own calendar).
     const y0 = yearlyOf(e), bday0 = !!y0;
     const can = e ? all_.filter((k) => (bday0 ? k === e.calendar : !YEARLY[k])) : all_;
     const title0 = bday0 ? e[y0.field] : e ? e.title : '';
-    // An event or a reminder (Mira, 2 Dec): + opens an event, with a switch at the top for a reminder (a title, a day
+    // An event or a reminder (2 Dec): + opens an event, with a switch at the top for a reminder (a title, a day
     // and time, repeat and the calendar; never counted in the energy budget). A reminder stays a reminder when changed.
     let rem = !!(e && e.reminder);
-    // Keep days free (Mira, 2 Dec: from Settings to here): a third kind when your energy budget is on; days only,
+    // Keep days free (2 Dec: from Settings to here): a third kind when your energy budget is on; days only,
     // in your own calendar, as a rest day the budget keeps clear.
     let rest = !e && kind === 'rest' && !!energy;
     const headOf = () => (bday0 ? `Change ${y0.one}` : e ? (rem ? 'Change reminder' : 'Change event') : rest ? 'Keep days free' : rem ? 'Add a reminder' : 'Add an event');
@@ -1254,14 +1254,14 @@ export async function calendarView(root, rest, state) {
       endDate: h('input', { type: 'date', id: 'cal-f-enddate', value: endDay, 'aria-label': 'Ends on' }),
       location: h('input', { type: 'text', id: 'cal-f-where', maxlength: '300', value: e ? e.location || '' : '', autocomplete: 'off', placeholder: 'Location', 'aria-label': 'Location' }),
       notes: h('textarea', { id: 'cal-f-notes', rows: '3', maxlength: '1000', placeholder: 'Notes', 'aria-label': 'Notes' }, e ? e.notes || '' : ''),
-      // Any event, in any calendar you may change, can repeat every week (Greg, 2 Dec), month or year (Greg, 1 Dec). A
-      // repeating one is changed here as a whole (Mira, 2 Dec); a birthday or anniversary has its own calendar instead.
+      // Any event, in any calendar you may change, can repeat every week (2 Dec), month or year (1 Dec). A
+      // repeating one is changed here as a whole (2 Dec); a birthday or anniversary has its own calendar instead.
       repeat: h('select', { id: 'cal-f-repeat', 'aria-label': 'Repeat' },
         h('option', { value: '' }, "Don't repeat"),
         series(e) && e.rule === 'daily' ? h('option', { value: 'daily' }, 'Every day') : null, h('option', { value: 'weekly' }, 'Every week'),
         h('option', { value: 'monthly' }, 'Every month'),
         h('option', { value: 'yearly' }, 'Every year')),
-      // An alert on the phone before it starts (Mira, 2 Dec): off by default; 10 min, 30 min, 1 hour or your own.
+      // An alert on the phone before it starts (2 Dec): off by default; 10 min, 30 min, 1 hour or your own.
       alert: h('input', { type: 'checkbox', id: 'cal-f-alert', role: 'switch', checked: e && e.alert != null ? true : null }),
       alertNum: h('input', { type: 'number', id: 'cal-f-alert-n', min: '1', max: '999', value: '5', inputmode: 'numeric', 'aria-label': 'How many' }),
       alertUnit: h('select', { id: 'cal-f-alert-unit', 'aria-label': 'Minutes or hours' },
@@ -1300,7 +1300,7 @@ export async function calendarView(root, rest, state) {
     const repeatSay = () => {
       for (const o of f.repeat.options) o.textContent = repeatWords(o.value, f.date.value);
     };
-    // The form as Mira laid it out (2 Dec): no labels over the fields but placeholders and an icon at the left of
+    // The form as an agent laid it out (2 Dec): no labels over the fields but placeholders and an icon at the left of
     // each line; the calendar with All day beside it; the start (day, time) → the end (day, time). A birthday or an
     // anniversary keeps its own labelled fields ("Whose birthday", the date, "Year of birth not known").
     const line = (ico, ...kids) => h('div', { class: 'cal-line' }, h('span', { class: 'cal-line-ico', 'aria-hidden': 'true' }, icon(ico)), ...kids);
@@ -1348,7 +1348,7 @@ export async function calendarView(root, rest, state) {
       noYearRow.hidden = !b;
       times.hidden = b || f.allDay.checked;
       // A reminder: its day and time only; no end, all day, place, notes or alert (it rings at its time). Its calendar
-      // is yours, another person's of the household, Household or Other: never Birthdays or Anniversaries (Greg, 2 Dec).
+      // is yours, another person's of the household, Household or Other: never Birthdays or Anniversaries (2 Dec).
       for (const o of f.calendar.options) { const no = rem && !!YEARLY[o.value]; o.hidden = no; o.disabled = no; }
       if (rem && YEARLY[f.calendar.value]) { f.calendar.value = can.includes('personal') ? 'personal' : can.find((k) => !YEARLY[k]) || ''; return sync(); }
       const r = rem && !b;
@@ -1408,7 +1408,7 @@ export async function calendarView(root, rest, state) {
     }
     const msg = h('p', { class: 'when', role: 'status' });
     sync();
-    // A form sheet (util.js; Greg, 3 Dec): Cancel and Save (Add) always in view, on top on a phone and bottom right on a
+    // A form sheet (util.js; 3 Dec): Cancel and Save (Add) always in view, on top on a phone and bottom right on a
     // desktop. A change: Save greyed until something changed. A new one: Add as soon as it has a title (a free day needs
     // none). Closing with changes asks first.
     const submit = async () => {
@@ -1435,7 +1435,7 @@ export async function calendarView(root, rest, state) {
         payload = rem ? { title: f.title.value.trim(), ...when(), ...(e ? {} : { reminder: 'true' }) }
           : { title: f.title.value.trim(), location: f.location.value.trim(), notes: f.notes.value.trim(), ...when() };
         // A series: its rule is sent only when changed (so its days and end are kept), "none" to stop it repeating,
-        // and which one was opened, so the others move with it (Mira, 2 Dec).
+        // and which one was opened, so the others move with it (2 Dec).
         if (series(e)) {
           if (f.repeat.value !== rule0) payload.repeat = f.repeat.value || 'none';
           payload.occurrence = e.start;
@@ -1532,7 +1532,7 @@ export async function calendarView(root, rest, state) {
   return () => { alive = false; closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', onPhone); keySize.disconnect(); placeNav(); document.removeEventListener('keydown', onKey); if (card) card.close(); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
 }
 
-// ── Home's Month widget (Greg, 27 Nov): this month small; a tap opens the Calendar. Full: today's events under it;
+// ── Home's Month widget (27 Nov): this month small; a tap opens the Calendar. Full: today's events under it;
 // Compact: the month and its dots only. A size change redraws from what is on screen, asking nothing again. ──
 export function monthWidget({ compact = () => false } = {}) {
   const box = h('div', { class: 'cal-mini-box' });      // its placeholder only once it is on Home

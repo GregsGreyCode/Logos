@@ -19,7 +19,7 @@ SKIP = json.dumps({"wakeAgent": False})
 UNFETCHED = "/opt/data/cron/changes-unfetched.json"
 REPOS = ("logos", "homelab")
 #: How people know each part (docs/messages.md: no repository names).
-LABEL = {"logos": "Logos", "homelab": "Homelab"}           # Greg, 20 Nov: the names, not "the home servers"
+LABEL = {"logos": "Logos", "homelab": "Homelab"}           # 20 Nov: the names, not "the home servers"
 
 
 def env():

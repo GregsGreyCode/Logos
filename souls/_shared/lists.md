@@ -1,6 +1,6 @@
 ## Lists
 
-**Shared lists** (shopping, to-do, any other) live in Home Assistant; Greg and Béré both see
+**Shared lists** (shopping, to-do, any other) live in Home Assistant; everyone in the household sees
 them. Work them with `list_items`, `add_items`, `tick_items`, `remove_items`, `change_item`,
 `move_item` and `create_list`. Never keep a list in your brain or memory, and never answer
 "what's on the list?" from memory or a brain page (the household brain's `lists.md` is only a

@@ -475,7 +475,7 @@ def test_a_widget_may_be_chosen_compact_or_full_by_each_person():
     from gateway import dashboard_api as d
     assert d._pref_ok("widget_sizes", {"lists": "full"}) and d._pref_ok("widget_sizes", {})
     assert not d._pref_ok("widget_sizes", {"lists": "huge"})          # a size it does not have
-    # every widget has both (Greg, 24 Nov), the homelab ones too; never a widget that does not exist
+    # every widget has both (24 Nov), the homelab ones too; never a widget that does not exist
     assert d._pref_ok("widget_sizes", {"weather": "compact", "lights": "full", "services": "compact", "agents": "full"})
     assert not d._pref_ok("widget_sizes", {"tiles": "full"})
     assert not d._pref_ok("widget_sizes", "full")
@@ -589,7 +589,7 @@ def test_the_phone_layout_and_its_own_list_are_validated_by_the_server():
 
 
 def test_the_phone_tabs_are_validated_by_the_server():
-    # F51: your own bottom bar on a phone, Home first, 2 to 5 screens (Greg, 30 Nov)
+    # F51: your own bottom bar on a phone, Home first, 2 to 5 screens (30 Nov)
     from gateway import dashboard_api as d
     for ok in (["home", "chat"], ["home", "chat", "calendar", "lists"], ["home", "lists", "settings", "noticeboard", "brain"],
                ["home", "people", "models"]):
@@ -603,7 +603,7 @@ def test_the_phone_tabs_are_validated_by_the_server():
 
 
 def test_the_side_menu_is_validated_by_the_server():
-    # The desktop's side menu (Greg, 3 Dec): the screens between Home and Settings, in order; none is fine (all under More)
+    # The desktop's side menu (3 Dec): the screens between Home and Settings, in order; none is fine (all under More)
     from gateway import dashboard_api as d
     for ok in ([], ["chat"], ["lists", "chat", "calendar"], ["chat", "noticeboard", "calendar", "lists", "brain", "agents"]):
         assert d._pref_ok("side_nav", ok), ok
@@ -648,7 +648,7 @@ def test_a_saved_widget_place_may_say_which_size_its_height_was_stretched_at():
     assert not d._pref_ok("widget_grid", {"agents": {"x": 0, "y": 0, "w": 4, "h": 30, "hs": "huge"}})
 
 
-# ── the household widgets on everyone's Home (Greg, 2 Dec: "add the non admin ones to all users") ──────────────────
+# ── the household widgets on everyone's Home (2 Dec: "add the non admin ones to all users") ──────────────────
 
 def test_household_widgets_are_put_on_everyones_home_once():
     from gateway.dashboard_api import offer_widgets, _pref_ok

@@ -1,4 +1,4 @@
-"""Scheduled messages straight into the Matrix chat, not a "Hermes — <job>" thread each (Greg, 21 Nov).
+"""Scheduled messages straight into the Matrix chat, not a "Hermes — <job>" thread each (21 Nov).
 
 The agents' config already asks for this (``platforms.matrix.extra.cron_continuable_surface:
 in_channel``, #134), but hermes honours it only for an adapter whose class says

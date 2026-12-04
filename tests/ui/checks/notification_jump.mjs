@@ -1,4 +1,4 @@
-// A tapped agent reply opens the chat at that message (Greg, 4 Dec): the phone alert's link (gateway/push.py) and a
+// A tapped agent reply opens the chat at that message (4 Dec): the phone alert's link (gateway/push.py) and a
 // Notifications item (notify.js) carry its event id, #/chat/…?event=<id>. The chat goes back through the room until it
 // has that message (fake-mx.js holds 300 older ones back, given out a page per scrollback), shows it in the
 // middle, lit for about 2 s, and keeps it there when a newer message comes. One it cannot find: the newest, and a line.

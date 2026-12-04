@@ -1,4 +1,4 @@
-// Never lose what is being typed (Greg, 1 Dec: "the page refreshes itself on the phone and the message I was typing
+// Never lose what is being typed (1 Dec: "the page refreshes itself on the phone and the message I was typing
 // is lost"). The chat's box keeps its words per conversation across a reload, forgets them once sent; a reply to a
 // request is put back with its card open; and a reload the page wants by itself waits while something is typed or a
 // box has the cursor, then happens (and is logged with its reason) once that is over.

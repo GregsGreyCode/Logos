@@ -80,7 +80,7 @@ class Loader:
 
     - not loaded: the guard loads it once at its window; other requests wait for that load;
     - one copy loaded at that window or bigger: left alone, whatever settings it was loaded with
-      (Greg, 28 Nov: a copy he loaded himself at 135,168 with his own KV-cache quantisation was
+      (28 Nov: a copy he loaded himself at 135,168 with his own KV-cache quantisation was
       being replaced at 96,512 on every request);
     - two or more copies: the biggest is kept when it is big enough, the others unloaded;
     - loaded smaller than its window: reloaded at its window, but only when no other reply is
@@ -232,7 +232,7 @@ def estimate(body: bytes) -> int:
 
 
 def priority(body: bytes) -> int:
-    """Someone standing at the house speaker first (Greg, 27 Nov), then a person's message, then a
+    """Someone standing at the house speaker first (27 Nov), then a person's message, then a
     scheduled job's."""
     if CRON_MARK in body:
         return SCHEDULED
@@ -481,7 +481,7 @@ def quick_for_speaker(path: str, body: bytes) -> bytes:
     (how the answer begins), so the instructions LM Studio holds (:class:`Warmer`) still match.
     ``GUARD_SPEAKER_THINKING=1`` leaves speaker requests as hermes sent them.
 
-    One turn may think (Greg, 3 Dec): when the agent's "Think before answering at the speaker" setting is
+    One turn may think (3 Dec): when the agent's "Think before answering at the speaker" setting is
     Always, or the person asked ("think about it", "take your time"), Logos adds :data:`THINK_MARK` to that
     turn's instructions (gateway/voice_converse.py THINK_RULE), and the request goes as hermes sent it."""
     if os.environ.get("GUARD_SPEAKER_THINKING") == "1" or not path.split("?", 1)[0].endswith("/chat/completions"):
@@ -527,7 +527,7 @@ def add_presence_penalty(path: str, body: bytes) -> bytes:
 
 # ── the loop watch (F33) ─────────────────────────────────────────────────────
 # A local model can loop in its thinking: on 21 Nov qwen3.6 thought in circles for 715 s before
-# hermes's own check cut it, and Greg read "Your request was not processed". Text that goes round in
+# hermes's own check cut it, and the person read "Your request was not processed". Text that goes round in
 # circles compresses far better than real thinking (prod replies, 22 Nov: at most 5x over a 4,000
 # character window; loops written to test this, 27x to 52x), so the guard scores the newest
 # LOOP_WINDOW characters of the reply's THINKING every LOOP_EVERY characters. At LOOP_RATIO or more it

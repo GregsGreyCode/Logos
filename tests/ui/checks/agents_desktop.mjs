@@ -9,7 +9,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   const marks = await page.$$eval('.void-field .agent-mark', (els) => els.map((e) => { const r = e.getBoundingClientRect(); const l = e.querySelector('.mark-label'); return { bottom: r.bottom, top: r.top, label: l ? getComputedStyle(l).opacity : '-' }; }));
   const conv = await page.locator('.void-groups').boundingBox();
   if (w >= 1100) {
-    // With the full side menu the chats are a column on the left (Greg, 28 Nov; agents_list_left.mjs), the agents beside it.
+    // With the full side menu the chats are a column on the left (28 Nov; agents_list_left.mjs), the agents beside it.
     const left = await page.$$eval('.void-field .agent-mark', (els) => Math.min(...els.map((e) => e.getBoundingClientRect().left)));
     ok(marks.every((m) => m.top > 68) && left >= conv.x + conv.width, `${w}: agents under the title, right of the chats column`);
     ok(conv.y < 4, `${w}: the chats column starts at the top (${Math.round(conv.y)})`);

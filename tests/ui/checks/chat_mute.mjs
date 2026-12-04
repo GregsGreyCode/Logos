@@ -1,4 +1,4 @@
-// Muting one chat (Greg, 1 Dec): the bell in a chat's header offers For 1 hour / For 8 hours / Until tomorrow morning /
+// Muting one chat (1 Dec): the bell in a chat's header offers For 1 hour / For 8 hours / Until tomorrow morning /
 // Until I turn it back on / Only when I'm mentioned; a muted chat shows the struck-through bell in its header and in
 // the Chats list; holding (right-clicking) the chat in the list offers Unmute. Kept with the login (chat_mutes).
 // In a group, a message that names someone tells Logos whom (for their "only when mentioned").

@@ -1,4 +1,4 @@
-// Greg, 30 Nov: on a very wide screen the full Lists widget left a big gap under a short list (Shopping) before the one
+// 30 Nov: on a very wide screen the full Lists widget left a big gap under a short list (Shopping) before the one
 // below it (Wedding): its grid rows were as tall as their tallest list. Now each list sits right under the one above it.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

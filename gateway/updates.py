@@ -277,7 +277,7 @@ async def handle_start(request: web.Request) -> web.Response:
     return web.json_response({"started": True})
 
 
-# The reminder (Greg, 23 Nov): whoever manages Logos sees "An update is ready" in Notifications, with a
+# The reminder (23 Nov): whoever manages Logos sees "An update is ready" in Notifications, with a
 # button to Settings › Updates. Checked in the background at most every few hours, so Notifications never
 # waits on a git fetch; the Updates screen's own check (a minute's cache) also counts.
 REMIND_EVERY_S = 6 * 3600

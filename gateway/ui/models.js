@@ -132,7 +132,7 @@ function gpuLine(srv, canChange, repaint) {
   const hw = srv.hardware || {};
   const text = hw.vram_gb ? `GPU: ${hw.gpu || 'unnamed'} · ${hw.vram_gb} GB` : 'GPU: not told yet';
   if (!canChange) return h('p', { class: 'when' }, text);
-  // A form sheet (util.js; Greg, 3 Dec): Cancel and Save always in view.
+  // A form sheet (util.js; 3 Dec): Cancel and Save always in view.
   const open = () => {
     const gpu = h('input', { id: 'gpu-name', type: 'text', value: hw.gpu || '', placeholder: 'e.g. RTX 4080 Super', maxlength: 80 });
     const vram = h('input', { id: 'gpu-vram', type: 'number', value: hw.vram_gb || '', min: 0, max: 1024, step: 1, placeholder: 'GB', inputmode: 'numeric' });
@@ -303,7 +303,7 @@ function agentShares(agents) {
 }
 
 function costSettings(s, repaint) {
-  // The values in a line; Change opens them in a form sheet (util.js; Greg, 3 Dec: Cancel and Save always in view).
+  // The values in a line; Change opens them in a form sheet (util.js; 3 Dec: Cancel and Save always in view).
   const open = () => {
     const field = (label, attrs) => h('label', {}, h('span', { class: 'when' }, label), h('input', attrs));
     const form = h('div', { class: 'cost-form' },
@@ -476,7 +476,7 @@ export async function modelsView(root) {
               h('p', { class: 'when' }, `of ${usd(d.total.limit_usd)} in limits`)),
             h('div', { class: 'card tile' }, h('p', { class: 'when' }, 'Projected month end'),
               h('div', { class: 'figure' }, usd(d.total.projected_usd))),
-            // Names people know, not provider ids ("anthropic" is the Claude Advisor's spend, Greg 23 Nov).
+            // Names people know, not provider ids ("anthropic" is the Claude Advisor's spend, 23 Nov).
             d.providers.map((p) => h('div', { class: 'card tile' }, h('p', { class: 'when' }, p.kind === 'local' ? 'Local model' : PROVIDER_NAMES[p.provider] || p.provider),
               h('div', { class: 'figure' }, p.kind === 'local' ? 'Free' : usd(p.usd)),
               h('p', { class: 'when' }, `${count(p.requests)} requests`))))),
@@ -484,7 +484,7 @@ export async function modelsView(root) {
           h('div', { class: 'cards charts' },
             h('div', { class: 'card' }, h('h2', {}, 'Requests per day'),
               columns(d.daily, requestSeries, { label: 'Requests per day over the last 30 days, local and paid' })),
-            // An empty chart when nothing was paid says less than one line (Greg, 23 Nov).
+            // An empty chart when nothing was paid says less than one line (23 Nov).
             (d.daily || []).some((x) => Number(x.usd) > 0)
               ? h('div', { class: 'card' }, h('h2', {}, 'Paid spend per day'),
                 columns(d.daily, [{ key: 'usd', label: 'Spend', cls: 's2' }], { money: true, label: 'Paid spend per day over the last 30 days' }))

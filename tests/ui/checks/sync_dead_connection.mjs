@@ -1,4 +1,4 @@
-// A dead connection under the chat's long poll is cut, not waited on for ~110 s (Béré, 23 Nov: moving between
+// A dead connection under the chat's long poll is cut, not waited on for ~110 s (23 Nov: moving between
 // Wi-Fi and mobile data, her message sat on "sending…"). The real fetchFn from mx.js, with a fetch that never answers.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

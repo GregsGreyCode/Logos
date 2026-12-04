@@ -1,6 +1,6 @@
 """logos-waitlist: answer when the model is back (story D2, docs/model-downtime.md).
 
-When LM Studio is closed (Greg is gaming), the model guard answers a model request with a 503
+When the model server is off (its PC is busy with something else), the model guard answers a model request with a 503
 ``model_server_off`` after a minute of waiting (story D1). This plugin then:
 
 - tells hermes not to retry that error three more times (each would wait another minute), so
@@ -15,7 +15,7 @@ When LM Studio is closed (Greg is gaming), the model guard answers a model reque
   oldest first and one at a time, so LM Studio is not flooded. A message older than 12 hours
   gets a short note instead of an answer to an old question.
 - checks that the re-sent turn got its answer through. A model just loaded can loop in its
-  thinking (21 Nov: twelve minutes, then hermes cut it and Greg read "Your request was not
+  thinking (21 Nov: twelve minutes, then hermes cut it and the person read "Your request was not
   processed"), so a re-sent turn that failed for any reason but the model being off again is
   sent once more. Only the transcript's last row is read (its role and failure mark, no text).
 
@@ -31,7 +31,7 @@ When LM Studio is closed (Greg is gaming), the model guard answers a model reque
 
 - for a scheduled job that failed because the model is off, replaces hermes's notice ("Cron 'x'
   failed: the AI model service is overloaded ... add a backup provider ... `hermes cron run`") with
-  one plain line saying the job is queued until the AI computer is back (Greg, 30 Nov).
+  one plain line saying the job is queued until the AI computer is back (30 Nov).
   ``rerun_after_outage.py`` is what runs it again; the line follows its rules.
 
 Re-running scheduled jobs is not done here (``rerun_after_outage.py``), nor web chat (the dashboard

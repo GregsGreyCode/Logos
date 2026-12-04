@@ -1,4 +1,4 @@
-"""Agents renaming themselves (Greg, 28 Nov): an agent picks a name in the chat; its person confirms it in Logos.
+"""Agents renaming themselves (28 Nov): an agent picks a name in the chat; its person confirms it in Logos.
 
 An agent calls its ``set_my_name`` tool (agent plugin ``logos-rename``) with the new name and, for an
 agent on the house speaker, the name to wake it by. The plugin posts it here, on the one dashboard
@@ -11,7 +11,7 @@ token (worked out from its name under the alert key, like gateway/speaker_say.py
 Nothing is renamed then. Logos checks the name with the same rules as Agents › Settings
 (:func:`gateway.agent_settings_api.set_names`: 1-40 ordinary characters; a speaker name of one or
 two words; never what another agent or a person is called, never another agent's wake word) and
-asks the agent's people: a **Needs you** item in Notifications ("Finn wants to be called Nova",
+asks the agent's people: a **Needs you** item in Notifications ("Juno wants to be called Nova",
 Confirm / Not now) and a phone alert. Only a person's Confirm renames it::
 
     POST /api/v2/agent-rename/{rid}/{confirm|dismiss}       one of the agent's own people (owners)

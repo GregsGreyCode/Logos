@@ -36,7 +36,7 @@ Stdlib only apart from what :func:`main` imports, so the logic can be tested wit
 from __future__ import annotations
 
 #: Sent instead of no words at all. Home Assistant answers an empty hearing by listening again, and goes on doing so
-#: while a conversation is open (Greg, 1 Dec: minutes of the mic opening and closing until the TV said something).
+#: while a conversation is open (1 Dec: minutes of the mic opening and closing until the TV said something).
 #: These words go on to Logos like any others, and it ends the turn there: nothing said, the mic closed.
 NOTHING_HEARD = "[nothing heard]"
 

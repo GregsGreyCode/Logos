@@ -1,4 +1,4 @@
-// The tree logo is centred above Home and Agents in the sidebar on a wide screen (Greg, 23 Nov).
+// The tree logo is centred above Home and Agents in the sidebar on a wide screen (23 Nov).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

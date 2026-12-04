@@ -1,4 +1,4 @@
-// The Calendar feels fast, and its key sits under it (Greg, 27 Nov). With a slow server (1.2 s an answer):
+// The Calendar feels fast, and its key sits under it (27 Nov). With a slow server (1.2 s an answer):
 // a first visit shows a light placeholder, not an empty screen; what this device kept draws at once; an old
 // kept copy is replaced in place when the fresh one comes, keeping the picked day and an open event; the
 // months either side are fetched ahead, so Later is instant. The key (Yours / Household / Béré) is under the
@@ -18,7 +18,7 @@ const box = (page, sel) => page.locator(sel).first().boundingBox();
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await page.goto(BASE + '#/calendar/month'); await page.waitForTimeout(1500);
-  // (Greg, 3 Dec: the key at the top at every width, as on a desktop; calendar_consistent)
+  // (3 Dec: the key at the top at every width, as on a desktop; calendar_consistent)
   const [g, k] = [await box(page, '.cal-month'), await box(page, '.cal-legend')];
   ok(g && k && k.y + k.height <= g.y + 1, `phone: the key, then the grid (${Math.round(k.y + k.height)} ≤ ${Math.round(g.y)})`);
   await page.screenshot({ path: `${OUT}/calendar-fast-phone-key.png`, fullPage: true });

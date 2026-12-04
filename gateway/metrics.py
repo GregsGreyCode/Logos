@@ -1,4 +1,4 @@
-"""Prometheus metrics (F42's last piece, Greg 23 Nov), and the numbers the Agents-today widget shows.
+"""Prometheus metrics (F42's last piece, 23 Nov), and the numbers the Agents-today widget shows.
 
 Both come from one place: :func:`agent_rows` (which agents are running, how many messages each sent today
 and when the last went: gateway/activity.py) and whether the AI computer answers. The endpoint is for

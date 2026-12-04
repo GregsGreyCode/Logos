@@ -31,7 +31,7 @@ async function run({ typed = '', newer = true, away = 61000 }) {
   else { await until(() => asked > askedBefore, 10000); await page.waitForTimeout(300); }
   const bar = away ? false : await barUp();
   if (bar) await still(page.locator('.update-bar'));
-  // where it sits (Greg, 2 Dec: in the page's message stack, notices.js; on a phone just under the top bar)
+  // where it sits (2 Dec: in the page's message stack, notices.js; on a phone just under the top bar)
   const box = bar ? await page.locator('.update-bar').boundingBox() : null;
   const tabs = bar ? await page.locator('.tabbar').boundingBox() : null;
   const top = bar ? await page.locator('.topbar').boundingBox() : null;
@@ -45,7 +45,7 @@ ok(r.reloaded, 'a newer Logos on the server: the page starts over when it comes 
 r = await run({ newer: false });
 ok(!r.reloaded, 'the same Logos: nothing happens');
 r = await run({ away: 0 });
-ok(!r.reloaded && r.bar, 'a newer Logos while you are on the page: no reload, a bar offers Reload (Greg, 30 Nov)');
+ok(!r.reloaded && r.bar, 'a newer Logos while you are on the page: no reload, a bar offers Reload (30 Nov)');
 const pr = r;
 ok(pr.box && pr.top && pr.box.y >= pr.top.y + pr.top.height && pr.box.y <= pr.top.y + pr.top.height + 16 && pr.box.y + pr.box.height <= pr.tabs.y - 8,
   `phone: just under the top bar, clear of the tab bar (${pr.box && [pr.box.x, pr.box.y, pr.box.width, pr.box.height].map(Math.round)}; tabs at ${pr.tabs && Math.round(pr.tabs.y)})`);
@@ -55,7 +55,7 @@ r = await run({ typed: 'half a message' });
 ok(!r.reloaded, 'a newer Logos but something is being typed: it waits');
 ok(r.errs.length === 0, `no page errors ${r.errs.join('|')}`);
 // Where the card sits, seen without the fake clock (it stalls a desktop page's ten minutes): the same card app.js makes,
-// in the page's message stack (notices.js; Greg, 2 Dec): top right below the header band on a computer, under the top
+// in the page's message stack (notices.js; 2 Dec): top right below the header band on a computer, under the top
 // bar on a phone.
 for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true, 'phone']]) {
   const page = await browser.newPage({ viewport: { width: w, height: hgt }, isMobile: mobile, hasTouch: mobile });

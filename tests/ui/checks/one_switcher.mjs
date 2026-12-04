@@ -1,4 +1,4 @@
-// One agent bar on every agent screen (UI review, recommendation 6, Greg, 28 Nov): as Home Assistant's one top bar, the same
+// One agent bar on every agent screen (UI review, recommendation 6, 28 Nov): as Home Assistant's one top bar, the same
 // ‹ back, name ▾ (the agents, then the groups) and view pill in the same place in an agent's chat, its Brain, Routines and
 // Settings, and in a group (its picture and members in the name, no views: its ≡ where the pill is). Desktop and phone.
 import { createRequire } from 'module';
@@ -17,7 +17,7 @@ for (const [tag, opts] of [
   ['desktop', { viewport: { width: 1440, height: 900 } }],
   ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]) {
   const ctx = await browser.newContext(opts); const page = await ctx.newPage();
-  // The agent chat's pinned chats list (from 1400 px, Greg 28 Nov) closed, so the bars are compared on their own (wide_chat checks the list).
+  // The agent chat's pinned chats list (from 1400 px, 28 Nov) closed, so the bars are compared on their own (wide_chat checks the list).
   await ctx.addInitScript(() => { try { localStorage.setItem('logos.side.wide', 'closed'); } catch (e) {} });
   const errs = []; page.on('pageerror', (e) => errs.push(`${e.message} @ ${page.url().split('#')[1]} ${(e.stack || '').split('\n')[1] || ''}`));
   await page.goto(BASE + '#/home'); await page.waitForTimeout(1500);
@@ -44,7 +44,7 @@ for (const [tag, opts] of [
     ok(a.back && a.name && a.caret && a.name.l >= a.back.r - 2, `${tag} ${name}: ‹ then the name with ▾`);
     if (view) ok(a.pillText === view && a.rightIsPill, `${tag} ${name}: the view pill says ${view}, at the right end (${a.pillText})`);
     else ok(!a.pill && a.right && !a.rightIsPill, `${tag} ${name}: a group has no views; its ≡ is at the right end`);
-    if (name !== 'group') ok(!a.logo, `${tag} ${name}: no logo beside the name (Greg, 28 Nov)`);
+    if (name !== 'group') ok(!a.logo, `${tag} ${name}: no logo beside the name (28 Nov)`);
     else ok(a.pic, `${tag} group: the group keeps its picture`);
     await page.screenshot({ path: `${out}/one-switcher-${tag}-${name}.png`, clip: { x: 0, y: 0, width: opts.viewport.width, height: Math.min(260, opts.viewport.height) } });
   }

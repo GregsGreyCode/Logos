@@ -1,6 +1,6 @@
-"""Time since the last message, for the agent (Greg, 21 Nov).
+"""Time since the last message, for the agent (21 Nov).
 
-At 11:41 Greg's agent asked "shall I add these to your to-do list?"; at 15:40 Greg asked "what is brain
+At 11:41 a person's agent asked "shall I add these to your to-do list?"; at 15:40 the person asked "what is brain
 freeze" (garbled by his keyboard), and the agent took it as the answer to its question from four hours
 before. The conversation runs all day (it starts fresh at 03:00), and the model cannot see that hours
 passed between two messages. This adds a short note to the turn when the gap is an hour or more.

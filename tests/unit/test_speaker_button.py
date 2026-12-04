@@ -1,4 +1,4 @@
-"""The house speaker's button, set for each household (Greg, 3 Dec): gateway/speaker_button.py, and how a hold reaches
+"""The house speaker's button, set for each household (3 Dec): gateway/speaker_button.py, and how a hold reaches
 the agent chosen (gateway/wake_host.py press, gateway/voice_converse.py)."""
 from __future__ import annotations
 

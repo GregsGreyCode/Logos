@@ -323,7 +323,7 @@ def test_without_the_helper_a_pdf_is_noted_as_not_read_yet_and_an_image_goes_as_
     assert mod.run(conf) == [img2["id"]]
 
 
-# ── pictures with a request (Greg, 2 Dec): file_request's vault ids are handed to the reader ──
+# ── pictures with a request (2 Dec): file_request's vault ids are handed to the reader ──
 
 def test_file_request_pictures_go_from_the_vault_to_the_reader_and_onto_the_page(vault, home, monkeypatch):
     import sys

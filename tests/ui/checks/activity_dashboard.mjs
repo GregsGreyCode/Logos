@@ -1,4 +1,4 @@
-// The Activity dashboard (Greg, 30 Nov: "better ways of separating, filtering and understanding activity"): tiles
+// The Activity dashboard (30 Nov: "better ways of separating, filtering and understanding activity"): tiles
 // against the period before, charts with names for screen readers and a table view, filters that change the
 // numbers and stay in the link, Today / 7 / 30 days, the admin's All agents; desktop and phone.
 import { createRequire } from 'module';
@@ -83,7 +83,7 @@ const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, dev
 await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2000);
 const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 ok(wide <= 0, `phone: nothing runs off the side (${wide}px)`);
-// Kinds and outcomes fold behind Filters on a phone (Greg, 30 Nov): hidden at first, shown by one tap.
+// Kinds and outcomes fold behind Filters on a phone (30 Nov): hidden at first, shown by one tap.
 ok(await phone.locator('.act-filter-more').isHidden() && await phone.locator('.act-fold').isVisible(), 'phone: kinds and outcomes fold behind Filters');
 await phone.locator('.act-fold').tap(); await phone.waitForTimeout(300);
 ok(await phone.locator('.act-filter-more').isVisible() && await phone.locator('.act-fold').getAttribute('aria-expanded') === 'true', 'phone: Filters opens them');

@@ -1,4 +1,4 @@
-"""Timers and alarms, without a model (Greg, 2 Dec: "the agents, including the house agent, don't have the ability to
+"""Timers and alarms, without a model (2 Dec: "the agents, including the house agent, don't have the ability to
 set timers like an Alexa can … especially for cooking").
 
 "Set a pasta timer for 8 minutes" at the house speaker is matched here, word for word, and answered in a few fixed
@@ -680,7 +680,7 @@ def is_stop(text: Any) -> Tuple[bool, str]:
     return True, lab
 
 
-#: While one rings, words made only of these stop it (Greg, 3 Dec: "Hey Home, stop" went to the model): "stop stop",
+#: While one rings, words made only of these stop it (3 Dec: "Hey Home, stop" went to the model): "stop stop",
 #: "cancel it", "turn the timer off", "that's enough", "silence the alarm". At least one of _STOP_VERBS must be there.
 _STOP_VERBS = {"stop", "cancel", "enough", "silence", "dismiss", "quiet", "off", "end", "kill", "shush", "mute",
                "arrete", "arreter", "annule", "annuler", "coupe", "couper", "eteins", "suffit", "chut", "stopper"}
@@ -1143,7 +1143,7 @@ def said_change(action: str, timers: Sequence[Timer], now: float, lang: str = "e
             return f"{len(timers)} minuteurs annulés." if fr else f"All {len(timers)} timers cancelled." \
                 if not all(t.kind == "alarm" for t in timers) else f"All {len(timers)} alarms cancelled."
         t = timers[0]
-        if action == "stop":            # Greg, 3 Dec: say what stopped ("Timer stopped.")
+        if action == "stop":            # 3 Dec: say what stopped ("Timer stopped.")
             if t.kind == "alarm":
                 return "Réveil arrêté." if fr else "Alarm stopped."
             return "Minuteur arrêté." if fr else "Timer stopped."

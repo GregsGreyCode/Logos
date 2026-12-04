@@ -1,5 +1,5 @@
 // A tapped notification opens "/#/chat/room/…"; with the 15-minute session run out the page goes through
-// /login and must come back to the same place, not Home (Béré, 23 Nov). The login page's own helper, read
+// /login and must come back to the same place, not Home (23 Nov). The login page's own helper, read
 // from the file (it loads Alpine from a CDN, which a check should not depend on).
 import { readFileSync } from 'fs';
 import { createRequire } from 'module';

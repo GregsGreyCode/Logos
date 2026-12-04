@@ -1,4 +1,4 @@
-// At the house speaker (Greg, 2 Dec): an exchange at the speaker posted in an agent's chat (logos-speaker-chat, marked
+// At the house speaker (2 Dec): an exchange at the speaker posted in an agent's chat (logos-speaker-chat, marked
 // org.logos.speaker) follows its own line in Settings › Notifications. Off leaves it out of Notifications; the agent's
 // other messages still show, and the other way round.
 import { createRequire } from 'module';

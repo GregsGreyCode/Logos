@@ -1,4 +1,4 @@
-// Each widget's smallest size, Compact and Full (F49 stage 2, Greg 24 Nov: "correct each widget's minimum size so it makes
+// Each widget's smallest size, Compact and Full (F49 stage 2, 24 Nov: "correct each widget's minimum size so it makes
 // sense for what it shows"). Every widget is drawn with real-looking content (widget-fixtures.mjs) at widths from 160 to
 // 640 px. The narrowest width that works is the one from which every wider one has, compared with 640 px, nothing more
 // spilling out of the widget, no more text cut off ("…"), and no text squeezed onto more lines (text that is meant to wrap

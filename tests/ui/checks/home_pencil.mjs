@@ -1,6 +1,6 @@
-// Edit Home's place (Greg, 28 Nov: "the edit pen should maybe be in a better position"): a pencil and the word Edit at the
+// Edit Home's place (28 Nov: "the edit pen should maybe be in a better position"): a pencil and the word Edit at the
 // right of Home's title band, as the other screens keep their actions there. While arranging, Done in the same place, with
-// Tidy up and Reset layout beside it on a desktop. On a phone (Greg, 29 Nov: awkward at the top right) Edit Home is centred
+// Tidy up and Reset layout beside it on a desktop. On a phone (29 Nov: awkward at the top right) Edit Home is centred
 // at the foot of Home, under the last widget; while arranging, Done at the top and the bar at the bottom is one big Done.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -31,7 +31,7 @@ for (const [w, hgt, mob, name] of [[390, 844, true, 'phone'], [412, 915, true, '
     await page.screenshot({ path: `${process.argv[2]}/pencil-${name}.png` });
     await foot.click(); await page.waitForTimeout(500);
     ok(await page.locator('.home-widgets.editing').count() === 1 && !(await foot.isVisible()), `${name}: it starts arranging, and goes while you do`);
-    // Done only at the top (Greg, 2 Dec: "the done button to the top"), in reach without scrolling back up: Edit Home was
+    // Done only at the top (2 Dec: "the done button to the top"), in reach without scrolling back up: Edit Home was
     // pressed at the foot of Home, and Done is still in view
     const d0 = await btn.boundingBox();
     ok((await btn.innerText()) === 'Done' && await btn.isVisible() && d0.y >= 50 && d0.y + d0.height <= 200, `${name}: Done at the top, in view from the foot of Home (${Math.round(d0.y)})`);
@@ -40,7 +40,7 @@ for (const [w, hgt, mob, name] of [[390, 844, true, 'phone'], [412, 915, true, '
     await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(200);
     const d = await btn.boundingBox();
     ok(d.y < 150, `${name}: Done at the top while arranging`);
-    // The Add row at the top, under the header, above the widgets (Greg, 2 Dec)
+    // The Add row at the top, under the header, above the widgets (2 Dec)
     const tray = await page.locator('.home-tray').boundingBox();
     const firstW = await page.$$eval('.home-widgets > .home-widget', (els) => Math.min(...els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().top)));
     ok(await page.locator('.home-tray').isVisible() && tray.y > d.y && tray.y + tray.height <= firstW + 1 && tray.y < hgt / 3, `${name}: the Add row at the top, above the widgets (${Math.round(tray.y)})`);
@@ -92,7 +92,7 @@ for (const [w, hgt, mob, name] of [[390, 844, true, 'phone'], [412, 915, true, '
     ok(s && s.y >= 0 && s.y + s.height <= hgt, `${name}: Done stays in view as you scroll (${Math.round(s.y)})`);
     await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(200);
   }
-  // The Add row at the top, under the title band, above the widgets (Greg, 2 Dec); no Done bar at the bottom
+  // The Add row at the top, under the title band, above the widgets (2 Dec); no Done bar at the bottom
   const tray = await page.locator('.home-tray').boundingBox();
   ok(await page.locator('.home-tray').isVisible() && tray.y >= d.y + d.height - 1 && tray.y + tray.height <= firstWidget + 70, `${name}: the Add row at the top, above the widgets (${Math.round(tray.y)})`);
   ok(await page.locator('.home-done-bar, .ask-done').count() === 0, `${name}: Done only at the top`);

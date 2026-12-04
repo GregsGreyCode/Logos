@@ -15,6 +15,6 @@ Rules of the vault:
 - Plain markdown, lowercase file names with hyphens.
 - Every page starts with a `# Title` line and a one-line summary under it.
 - Decisions are written as `- YYYY-MM-DD: decided ...` under a `## Decisions` heading.
-- Link related pages with relative links, like `[Béré](../people/bere.md)`.
+- Link related pages with relative links, like `[Sam](../people/sam.md)`.
 - `about-me.md` is the person's own page: how they like to be answered. The agent reads it and
   never edits it unless asked.

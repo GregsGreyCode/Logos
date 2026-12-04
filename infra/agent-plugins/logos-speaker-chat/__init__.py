@@ -6,7 +6,7 @@ exchange used to live only there: the people's Matrix room never saw it, and "I'
 our chat" was not true.
 
 As such a turn finishes, this posts it in the agent's main Matrix room (``MATRIX_HOME_ROOM``, where its
-scheduled messages go; for Home, the room Greg and Béré share), through the agent's own Matrix client,
+scheduled messages go; for Home, the household's shared room), through the agent's own Matrix client,
 so it is end-to-end encrypted like any of its replies:
 
     🔊 Heard at the house speaker:
@@ -15,8 +15,8 @@ so it is end-to-end encrypted like any of its replies:
     The dentist at ten, then nothing until the evening.
 
 - **It is the agent's message**, not the person's: the words heard are quoted inside it. When Logos
-  recognised the voice (voice prints, gateway/voice_id.py) the words arrive as ``[Speaker: Greg] ...``
-  and the post says "🔊 Greg at the house speaker:"; otherwise only that it was the house speaker.
+  recognised the voice (voice prints, gateway/voice_id.py) the words arrive as ``[Speaker: Alex] ...``
+  and the post says "🔊 Alex at the house speaker:"; otherwise only that it was the house speaker.
 - **The full answer**, not the shortened spoken one, with ``org.logos.speaker`` ({heard, late}) in the
   message for the Logos chat to show it as a speaker exchange. Element X shows the text.
 - **A notice when it was answered out loud** (``m.notice``: a record, which does not count as unread
@@ -29,7 +29,7 @@ so it is end-to-end encrypted like any of its replies:
   reach, ``LOGOS_FAST_HOME_URL``, with that plugin's token; in the background, never delaying the answer).
   Held, the post starts "🔒 From the speaker (private, so not said aloud):" and carries ``held: true``, so
   it alerts like a late answer. No answer from Logos, and it is posted as before.
-- **Phone alerts follow Settings › Notifications › At the house speaker** (Greg, 2 Dec): the post goes through
+- **Phone alerts follow Settings › Notifications › At the house speaker** (2 Dec): the post goes through
   the adapter's send, which logos-alert-text wraps; its note to Logos carries ``org.logos.speaker``'s who,
   late and held, so Logos never alerts the person who was there (unless the answer came late or was held as
   private) and alerts the others by their choice (gateway/notify_prefs.speaker_chat_alerts). The notice does

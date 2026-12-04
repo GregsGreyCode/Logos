@@ -1,4 +1,4 @@
-// Greg, 30 Nov: people in one household may change each other's own calendars themselves on the Calendar screen
+// 30 Nov: people in one household may change each other's own calendars themselves on the Calendar screen
 // (Béré may write in Greg's). The calendar service says which ones in can_change; here the fake answers as it would
 // for a household member: Béré's calendar is in can_change and her events come without read_only. The form then
 // offers "Béré's calendar", and her event has Change and Cancel. Phone and desktop. Honours $PORT.

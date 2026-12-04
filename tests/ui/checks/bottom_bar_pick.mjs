@@ -1,4 +1,4 @@
-// Settings › Home › Bottom bar and Sidebar (Greg, 3 Dec: the row "doesn't look great until you tap and it opens the
+// Settings › Home › Bottom bar and Sidebar (3 Dec: the row "doesn't look great until you tap and it opens the
 // pop-up"). Each row shows the menu itself, small, in order; tapping it opens the editor (sheet on a phone, dialog on a
 // desktop) with the same small menu on top, the screens in the menu to drag (or move with the arrow keys / ↑ ↓) and take
 // out, the rest to put in, a note when the bar is full, Reset to default. The real menu follows at once; the choice is

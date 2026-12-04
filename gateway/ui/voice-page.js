@@ -1,4 +1,4 @@
-// Settings › Your voice (Voice VO.2, VO.3; laid out again 3 Dec, Greg: "just text galore with no structure").
+// Settings › Your voice (Voice VO.2, VO.3; laid out again 3 Dec: "just text galore with no structure").
 // About 25 seconds of reading (the recorder stops by itself at 45 s) makes a voice print, so the house speaker can tell
 // who is speaking (Home answers for you; your own agent answers only you). Logos keeps numbers describing the voice,
 // never the recording. The page:
@@ -18,7 +18,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = (at) => (at ? new Date(at * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '');
 
 // Where a learning print stands against each rule it must meet to switch on (gateway/voiceprint.py progress()):
-// the server's own counts beside its own targets, never a blended score (Greg, 3 Dec: facts, not made-up metrics).
+// the server's own counts beside its own targets, never a blended score (3 Dec: facts, not made-up metrics).
 export function progressFacts(pr, rules) {
   const rate = pr.window ? Math.round((100 * pr.hits) / pr.window) : null;
   return [

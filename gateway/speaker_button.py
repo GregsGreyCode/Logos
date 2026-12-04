@@ -1,4 +1,4 @@
-"""The house speaker's button, set for each household (Greg, 3 Dec: "long push to talk to Home is good. Let's put this
+"""The house speaker's button, set for each household (3 Dec: "long push to talk to Home is good. Let's put this
 in settings so it's configurable for the household").
 
 The speaker (a Home Assistant Voice PE) has one button in the middle. Its firmware does the single press itself and

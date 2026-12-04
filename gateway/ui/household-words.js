@@ -2,7 +2,7 @@
 // Logos puts them right in what the house speaker hears and in voice notes, and tells the agents
 // (gateway/household_words_api.py). People's and agents' own names join by themselves; anyone in the
 // household can add what speech-to-text writes for them, or another word.
-// One line a word (Greg, 3 Dec): the word and what it is written as; the line opens a sheet with all of it, Edit's
+// One line a word (3 Dec): the word and what it is written as; the line opens a sheet with all of it, Edit's
 // form and Remove. Add a word is a row with a small button, its form in a sheet too.
 // Known automatically (4 Dec): the names Logos already has (people, agents, birthdays, anniversaries, places in the
 // calendars), counted in a row that opens the list; a name changed wrongly can be left out there (and used again).

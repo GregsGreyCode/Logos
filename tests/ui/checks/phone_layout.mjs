@@ -1,6 +1,6 @@
-// Its own is the default (Greg, 2 Dec: "make sure both are unique as default"): a phone keeps what it first shows, the
+// Its own is the default (2 Dec: "make sure both are unique as default"): a phone keeps what it first shows, the
 // desktop's then. The switch is in Home's Edit on a phone only (on a desktop it changed nothing you could see).
-// Home's phone layout (Greg, 28 Nov): "Same as desktop" (the desktop's widgets, sizes and order) or "Its own" (a list of its
+// Home's phone layout (28 Nov): "Same as desktop" (the desktop's widgets, sizes and order) or "Its own" (a list of its
 // own: which widgets, their order, Compact or Full each). Switched in Home's Edit, on a phone and on a desktop, and in
 // Settings › Home: one pref. The first switch to Its own copies what the phone showed; switching back keeps the list, so
 // switching again restores it; editing one never touches the other.
@@ -27,7 +27,7 @@ const pressed = () => page.$eval('.home-phone-mode', (g) => (g.hidden ? null : g
 const edit = async () => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(500); };
 const done = async () => { await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await page.waitForTimeout(300); };
 const wid = (id) => page.locator(`.home-widget[data-widget="${id}"]`);
-// On a phone a widget's controls show once it is picked (Greg, 2 Dec: Edit is a true preview): as a tap on it, or the focus on its tag
+// On a phone a widget's controls show once it is picked (2 Dec: Edit is a true preview): as a tap on it, or the focus on its tag
 const show = async (pg, id) => { const t = pg.locator(`.home-widget[data-widget="${id}"] > .widget-tag`); if (await t.count()) { await t.focus(); await pg.waitForTimeout(100); } };
 
 // ── a phone, its own by default: what it first shows is the desktop's, kept as the phone's ──
@@ -120,7 +120,7 @@ await dp.locator('select[name="phone_layout"]').selectOption('same'); await dp.w
 await dp.locator('select[name="phone_layout"]').selectOption('own'); await dp.waitForTimeout(500);
 ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched in Settings (on a desktop), the phone\'s list starts as its cloned view');
 ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent() === 'Phone: its own', 'and the list beside says so at once');
-// ── Mira, 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──
+// ── 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──
 {
   const st2 = { phone_layout: 'same' };
   const c2 = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });

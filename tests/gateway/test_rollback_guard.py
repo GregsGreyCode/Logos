@@ -1,4 +1,4 @@
-"""Going back to an earlier version, never past a bigger change (Greg, 30 Nov): gateway/rollback_guard.py on
+"""Going back to an earlier version, never past a bigger change (30 Nov): gateway/rollback_guard.py on
 made-up git histories, logos-deploy's plan and refusal, and the Updates API's refusal."""
 import asyncio
 import importlib.machinery

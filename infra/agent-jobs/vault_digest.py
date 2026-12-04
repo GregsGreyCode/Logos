@@ -240,7 +240,7 @@ def read_document(meta, conf):
     text = text.strip()
     if len(text) < 40:
         return meta["name"], ("A file with no readable text in it: perhaps a scan. It is kept, and a later version "
-                              "will read scans too. Ask Greg's or Béré's agent to look at the original if needed.")
+                              "will read scans too. Ask the agent to look at the original if needed.")
     title, summary = meta["name"], ""
     if len(text) > SUMMARY_MIN:
         try:

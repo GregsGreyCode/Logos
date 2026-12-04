@@ -14,7 +14,7 @@ Then write the digest for a phone screen, at most 12 short lines, no emoji:
 - "New this week" on a line of its own, then "- " bullets: the 3 to 5 most useful things that
   were learned or decided. Facts, not activity ("Wedding speech: first draft outline agreed",
   not "edited a page").
-- "Still open": up to 3 questions or loose ends, saying who each one waits on ("Greg: book the
+- "Still open": up to 3 questions or loose ends, saying who each one waits on ("Alex: book the
   boiler service"), if any.
 - "What I'm doing better": up to 2 lessons added to topics/lessons.md this week, each as what you
   now do differently ("I check whether a company is public before answering"), if any.

@@ -665,7 +665,7 @@ def _run_migrations() -> None:
         # a sane default — the union of enforced + default_enabled from
         # gateway/souls/general/soul.manifest.yaml — so existing agents
         # work without a manual edit. Per-soul defaults could be richer,
-        # but the General soul's list covers the common case and Greg
+        # but the General soul's list covers the common case and the admin
         # confirmed "give them everything by default" for now.
         already_v15 = conn.execute(
             "SELECT value FROM schema_flags WHERE key = 'agent_toolsets_backfill_v1'"

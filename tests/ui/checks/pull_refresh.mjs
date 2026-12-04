@@ -1,4 +1,4 @@
-// Pull down to refresh (Greg, 23 Nov): out from under the top bar, only the screen's data, not in a chat.
+// Pull down to refresh (23 Nov): out from under the top bar, only the screen's data, not in a chat.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

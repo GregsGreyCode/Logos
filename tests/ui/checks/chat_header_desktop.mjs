@@ -1,4 +1,4 @@
-// A thread's header matches the main conversation's (Greg, 2 Dec): on a desktop the bell and "Chat ▾" sit at the right
+// A thread's header matches the main conversation's (2 Dec): on a desktop the bell and "Chat ▾" sit at the right
 // end in both, not glued after the thread's title, and the thread has the same pill (no ≡ of its own). In the Chats
 // column "+ New" sits on the CHATS line, not underlined, as "+ New group" does on Agents.
 import { createRequire } from 'module';

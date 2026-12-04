@@ -10,9 +10,9 @@ decided here, from the agent definitions, not left to the agent:
     The household agent has this for each person, so it can plan without reading their diaries.
 
 Repeating events can be read but not changed here (they are changed on the phone), so an agent
-can never move or cancel a whole series by mistake. An agent may make one (Mira's request, 1 Dec):
+can never move or cancel a whole series by mistake. An agent may make one (an agent's request, 1 Dec):
 add_event with ``repeat``, or update_event giving a one-off event a ``repeat``; from then on it is a
-series like any other, changed or cancelled only on the phone (Greg's call: create only). The one exception is birthdays (F53):
+series like any other, changed or cancelled only on the phone (the admin's call: create only). The one exception is birthdays (F53):
 add_birthday, change_birthday and remove_birthday write a yearly all-day event in the Birthdays
 calendar carrying an ``X-LOGOS-BIRTHDAY`` marker, and change or remove only an event this service
 finds that marker on. The agent's word is never taken for it.
@@ -53,7 +53,7 @@ MAX_TEXT = 1000
 DAV, CALDAV = "DAV:", "urn:ietf:params:xml:ns:caldav"
 NAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,200}\.ics$")
 BIRTHDAYS = "birthdays"                 # the calendar key birthdays live in (F53)
-ANNIVERSARIES = "anniversaries"         # and anniversaries, kept the same way (Greg, 30 Nov: a wedding is not a birthday)
+ANNIVERSARIES = "anniversaries"         # and anniversaries, kept the same way (30 Nov: a wedding is not a birthday)
 
 
 
@@ -71,7 +71,7 @@ def same_title(a: str, b: str) -> bool:
     return any(long_[i:i + len(short)] == short for i in range(len(long_) - len(short) + 1))
 
 
-#: Words that say what kind of message it is, not which thing (Greg, 3 Dec: each Amazon email about one parcel asked
+#: Words that say what kind of message it is, not which thing (3 Dec: each Amazon email about one parcel asked
 #: again, "Parcel delivery — Google TV Streamer (4K)" beside "Google TV Streamer delivery" already in the calendar).
 FILLER = set("""a an the your you my our of for from to on in at by is are be with and or this that it its now new
 parcel package delivery delivered delivering deliver arriving arrives arrival due expected shipment shipped dispatched
@@ -224,13 +224,13 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
     return "\r\n".join(fold(l) for l in lines) + "\r\n"
 
 
-# Alerts (Mira, 2 Dec): how long before an event the phone says so. Logos sends it itself, as a phone alert through
+# Alerts (2 Dec): how long before an event the phone says so. Logos sends it itself, as a phone alert through
 # its app (gateway/calendar_alerts.py), from X-LOGOS-ALERT (minutes before the start). Not a VALARM: the phones' own
-# calendars ring those only once they have synced, every few hours (Greg, 2 Dec: two reminders set minutes ahead never
+# calendars ring those only once they have synced, every few hours (2 Dec: two reminders set minutes ahead never
 # rang), and both would ring for one planned well ahead. An alarm set on a phone is the phone's own; Logos leaves it.
 ALERT_MARK = "x-logos-alert"
 MAX_ALERT = 7 * 24 * 60                 # a week before, at most
-# Reminders (Mira, 2 Dec): a time to be told something, in any calendar you may change, not an event: never busy,
+# Reminders (2 Dec): a time to be told something, in any calendar you may change, not an event: never busy,
 # never counted in the energy budget, an alert at its time unless another is picked. Written as a short VEVENT
 # (REMINDER_LENGTH) marked X-LOGOS-REMINDER, so every phone calendar shows it; Logos sends its alert.
 REMINDER_MARK = "x-logos-reminder"
@@ -696,23 +696,23 @@ def sender_address(text: Any) -> str:
 
 
 # ── energy (F52): a calendar that protects your energy ──────────────────────────────────────────────────────────
-# Greg, 29 Nov: "we add too many people into our calendar because there is space but in reality we're low on energy".
+# 29 Nov: "we add too many people into our calendar because there is space but in reality we're low on energy".
 # Anything outside the house is an outing (a work evening too). Each event may say how much it takes, in the event
 # itself (X-LOGOS-ENERGY); an untagged timed event counts as a normal outing, marked as guessed.
-# Greg, 2 Dec: it is social energy, so an event says what KIND of plan it is (friends out, friends at ours, a call,
+# 2 Dec: it is social energy, so an event says what KIND of plan it is (friends out, friends at ours, a call,
 # work, an errand, a trip or big day, a rest day) and each person says what each kind costs them (their "weights");
 # time with friends that runs long counts as a big event (hosting a whole evening drains as much as going out).
 # The older tags (home, light, normal, heavy) are still read as the weight itself. Whose budget: someone's own
-# calendar counts for them; Household for everyone in the household; Other for no one (Greg, 2 Dec: no "who goes").
+# calendar counts for them; Household for everyone in the household; Other for no one (2 Dec: no "who goes").
 # Each person's rules are their own, off until they switch them on; nothing is ever refused because of them: a
 # change is saved and the warning said.
 
-KINDS = ("friends_out", "friends_home", "date", "call", "work", "errand", "big")   # date: the two of them (Greg, 2 Dec)
+KINDS = ("friends_out", "friends_home", "date", "call", "work", "errand", "big")   # date: the two of them (2 Dec)
 FRIENDS = ("friends_out", "friends_home")
 LEVELS = ("none", "light", "normal", "heavy")             # what a kind may cost
 OLD_TAGS = ("home", "light", "normal", "heavy")           # the weight itself (before 2 Dec, and still accepted)
 ENERGY = KINDS + ("rest",) + OLD_TAGS
-# Calendars whose events never count, so never show or ask what kind of plan they are (Greg, 2 Dec: no energy for Other).
+# Calendars whose events never count, so never show or ask what kind of plan they are (2 Dec: no energy for Other).
 NO_ENERGY = ("other", "birthdays", "anniversaries")
 KIND_WORDS = {"friends_out": "friends, out", "friends_home": "friends at ours", "date": "a date, the two of you",
               "call": "a call", "work": "work",
@@ -799,10 +799,10 @@ def classify(ev: Dict[str, Any]) -> Tuple[str, bool]:
     else ("", False) counts for nothing."""
     tag = str(ev.get("energy") or "").strip().lower()
     if ev.get("cancelled") or ev.get("reminder") or ev.get("birthday") or ev.get("anniversary"):
-        return "", False                    # a reminder, a birthday or an anniversary takes nothing (Mira, 2 Dec)
+        return "", False                    # a reminder, a birthday or an anniversary takes nothing (2 Dec)
     if tag in ENERGY:
         return tag, False
-    # A yearly event is a day to remember, not an outing (Mira, 2 Dec): birthdays and anniversaries imported from
+    # A yearly event is a day to remember, not an outing (2 Dec): birthdays and anniversaries imported from
     # Google came in as timed events (02:00 to 16:00) and counted as guessed outings. Only a tag makes one count.
     if ev.get("all_day") or ev.get("transparent") or ev.get("yearly"):
         return "", False
@@ -1311,7 +1311,7 @@ class Service:
         return {**out, **warned}
 
     def _close_matching_drafts(self, agent: str, day: str, title: str, event_id: str) -> List[str]:
-        """Open drafts this event stands for: same person, same day, a word of the title in common (Greg, 1 Dec:
+        """Open drafts this event stands for: same person, same day, a word of the title in common (1 Dec:
         told yes, the agent added the deliveries anew and the drafts stayed waiting in his notifications)."""
         try:
             person = self._owner(agent)
@@ -1329,7 +1329,7 @@ class Service:
         return closed
 
     def _load_single(self, path: str, series: bool = False):
-        """The calendar object and its one event. A repeating one only with ``series`` (Mira, 2 Dec: the person
+        """The calendar object and its one event. A repeating one only with ``series`` (2 Dec: the person
         changes or deletes a whole series themselves, on the Calendar screen): then its main event, the rule's."""
         import vobject
         ics, etag = self.dav.get(path)
@@ -1356,7 +1356,7 @@ class Service:
         key, path = self._target(agent, event_id)
         alert_min = None if alert == "keep" else parse_alert(alert)
         tag = energy_tag(energy) if energy is not None else None
-        # Moving it to another calendar (Greg, 29 Nov: from yours to Household without asking an agent) needs the
+        # Moving it to another calendar (29 Nov: from yours to Household without asking an agent) needs the
         # right to change both; it keeps its UID, is written in the new one first, then taken out of the old.
         dest = self._full(agent, calendar) if calendar and calendar != key else None
         if dest is not None:
@@ -1379,7 +1379,7 @@ class Service:
             if s_day != all_day and is_reminder:
                 raise Refused("A reminder needs a time as well as a day.")
             if s_day != all_day:
-                # Béré, 30 Nov: an all-day event given times, or a timed one made all-day, without re-adding it.
+                # 30 Nov: an all-day event given times, or a timed one made all-day, without re-adding it.
                 # Its old length means nothing in the other kind: one hour, or its own day, unless an end is given.
                 all_day, switched = s_day, True
                 length = dt.timedelta(days=1) if all_day else dt.timedelta(hours=1)
@@ -1404,7 +1404,7 @@ class Service:
             s = first if all_day else dt.datetime.combine(first, s.astimezone(tz).time(), tz)
             e = s + span
         if series and (s != old_s or switched):
-            # Moved: the single changed or skipped dates no longer line up with it (Mira, 2 Dec).
+            # Moved: the single changed or skipped dates no longer line up with it (2 Dec).
             for extra in [x for x in cal.contents.get("vevent", []) if x is not ev]:
                 cal.remove(extra)
             ev.contents.pop("exdate", None)
@@ -1501,7 +1501,7 @@ class Service:
         return {**out, **warned}
 
     def cancel_event(self, agent: str, event_id: str) -> Dict[str, Any]:
-        """A repeating event goes as a whole series, and only with the person's own key (Mira, 2 Dec)."""
+        """A repeating event goes as a whole series, and only with the person's own key (2 Dec)."""
         key, path = self._target(agent, event_id)
         _, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
         self._may_change(agent, key, ev)
@@ -1514,7 +1514,7 @@ class Service:
         return {"cancelled": {"id": event_id, "title": title}}
 
     def empty_calendar(self, agent: str, calendar: str, to: str = "", peek: Any = False) -> Dict[str, Any]:
-        """Before a further calendar of the person's own is deleted on the Calendar screen (Béré, 3 Dec): every
+        """Before a further calendar of the person's own is deleted on the Calendar screen (3 Dec): every
         event in it moved to another calendar they may change (``to``), or deleted (no ``to``); ``peek`` only counts.
         Only with the person's own editor key, and only for a calendar that is theirs (never by an agent)."""
         me = self.agents[agent]
@@ -1655,7 +1655,7 @@ class Service:
     def _draft_out(self, r: Any, tz: ZoneInfo) -> Dict[str, Any]:
         out = {"id": r["id"], "calendar": r["calendar"], "title": r["title"], "start": r["start"],
                "end": r["end_"], "all_day": len(r["start"]) == 10, "status": r["status"]}
-        try:                                 # say the day as this (Greg, 1 Dec: "Thursday 4 December" was a Friday)
+        try:                                 # say the day as this (1 Dec: "Thursday 4 December" was a Friday)
             d = dt.date.fromisoformat(r["start"][:10])
             out["day"] = f"{d:%A} {d.day} {d:%B}"
         except ValueError:
@@ -1691,7 +1691,7 @@ class Service:
         address = sender_address(sender)
         if sender and not address:
             raise Refused("sender is the email address the email came from, e.g. 'info@dentist.example'.")
-        # The same event again (Greg, 2 Dec: one email's event showed several times in Notifications; 3 Dec: each email
+        # The same event again (2 Dec: one email's event showed several times in Notifications; 3 Dec: each email
         # about one parcel asked again). The same thing that day, or, from the same sender, within a week (a delivery
         # moved to another day). One the person discarded is not asked about again; one waiting is brought up to date;
         # one already in the calendar is changed to match without asking (it is the same event), and the person told.
@@ -1862,7 +1862,7 @@ class Service:
         return [p for p in self.people if p in seen]
 
     def _who(self, key: str, cal: Dict[str, Any], who: Any) -> List[str]:
-        """Who goes (F52): always [] now (Greg, 2 Dec): Household is everyone in it, someone's own calendar is them,
+        """Who goes (F52): always [] now (2 Dec): Household is everyone in it, someone's own calendar is them,
         Other is no one. ``who`` is still taken from older agents, and left out."""
         if True:
             return []
@@ -2130,7 +2130,7 @@ class Service:
         self.log(f"{agent} set_energy on={st['on']}")
         return self.energy_settings(agent)
 
-    # ── filling in what kind of plan (Greg, 2 Dec): an event saved without one gets it from its agent ──────────────
+    # ── filling in what kind of plan (2 Dec): an event saved without one gets it from its agent ──────────────
     FILL_DAYS = 42
 
     def _fill_keys(self, agent: str) -> List[str]:
@@ -2295,7 +2295,7 @@ def gaps(busy: List[Tuple[dt.datetime, dt.datetime]], start: dt.datetime, end: d
 # ── MCP over HTTP ────────────────────────────────────────────────────────────
 
 WHEN = ("A date 'YYYY-MM-DD' (all day) or a local time 'YYYY-MM-DD HH:MM'. Give a time only when one was said or "
-        "written; with no confirmed time, give the date alone (all day), never a guessed time (Greg, 1 Dec).")
+        "written; with no confirmed time, give the date alone (all day), never a guessed time (1 Dec).")
 ENERGY_HELP = ("For the energy budget (social energy): what kind of plan it is. friends_out (seeing friends or "
                "family out: dinner, drinks), friends_home (friends or family at theirs: hosting), date (the couple on their own: a dinner, "
                "an exhibition, a film), call (a planned phone or video call), work "

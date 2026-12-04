@@ -1,4 +1,4 @@
-"""The everyday things Home Assistant's own local intents answered at once, answered by Logos (Greg, 3 Dec).
+"""The everyday things Home Assistant's own local intents answered at once, answered by Logos (3 Dec).
 
 With "Prefer handling commands locally" off in Home Assistant, every speaker request comes to Logos
 (gateway/voice_converse.py). Timers (gateway/timers_api.py) and lights (gateway/fast_home_api.py) were already

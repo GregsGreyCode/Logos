@@ -23,7 +23,7 @@ answers with (see the next section):
 | 5 | `qwen/qwen3.8-27b` | newer and dense: probably slower on 16 GB (part of it on the CPU), in for quality |
 | 6 | `<optional>` | a sixth only if one is worth it; five are enough for a first review |
 
-Qwen only (Greg, 30 Nov: Qwen models have been the most reliable at tool calling). These four have been
+Qwen only (30 Nov: Qwen models have been the most reliable at tool calling). These four have been
 on the model PC before; check their GGUFs are still in the LM Studio models folder.
 
 A candidate worth its place is one that could plausibly be faster: a smaller model, a mixture of

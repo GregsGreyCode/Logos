@@ -15,7 +15,7 @@ be limited to some devices):
   * Locks, alarms, heating, covers, cameras, sirens, valves and water heaters (``NEVER``) are
     refused whatever the definition says: they need a confirmation step this service does not have yet.
 
-The shared lists (shopping, to-do) are Home Assistant to-do lists (``todo.*``), so Greg and Béré
+The shared lists (shopping, to-do) are Home Assistant to-do lists (``todo.*``), so the household's people
 see the same list in the Home Assistant app and every agent with the ``todo`` domain works on it.
 
 Creating a list (``create_list``) is the one thing that needs a Home Assistant ADMIN: a new list
@@ -26,7 +26,7 @@ the items are copied) remove the one Local To-do entry with that name. It never 
 services; everything else, including finding the new list afterwards, uses the non-admin login.
 The admin token is never logged or returned. At most ``CREATE_PER_DAY`` lists per agent a day.
 
-Personal lists (Greg, 28 Nov) are lists only their person sees, e.g. a list of video games to
+Personal lists (28 Nov) are lists only their person sees, e.g. a list of video games to
 play: this service keeps them, not Home Assistant, one file per person (``<person>.json`` in
 ``$HOUSE_LISTS``, the ``logos-lists`` volume; written whole and atomically, mode 0600). An agent
 with ONE owner (``person`` in its config) works on that person's personal lists with the same
@@ -40,7 +40,7 @@ copied, then the Home Assistant list removed with the admin login, but only a Lo
 whose config entry has exactly that name; anything else (the Shopping List integration, a list
 renamed in Home Assistant) stays where it is and the answer says so.
 
-Rooms are Home Assistant's AREAS (Greg, 29 Nov: rely on Hue as little as possible), so a room holds
+Rooms are Home Assistant's AREAS (29 Nov: rely on Hue as little as possible), so a room holds
 every light in it whatever its make. A light whose state lists member lights (a Hue room or zone, or
 a Home Assistant light group) still counts as a zone when no area has its name ("TV Wall"), and when
 every light of one is being switched the group is sent instead of its lights, so a Hue Bridge changes
@@ -354,7 +354,7 @@ class ListMaker:
             pass
 
 
-# ── personal lists (Greg, 28 Nov) ────────────────────────────────────────────
+# ── personal lists (28 Nov) ────────────────────────────────────────────
 
 class PersonalLists:
     """Each person's own lists, one JSON file each: ``{"version", "owner", "lists": [{"name", "owner",
@@ -956,7 +956,7 @@ class Service:
         return out
 
 
-    # lists: the shared ones in Home Assistant, and each person's own (Greg, 28 Nov)
+    # lists: the shared ones in Home Assistant, and each person's own (28 Nov)
 
     def _owner(self, agent: str) -> str:
         """Whose personal lists this agent works on: its one owner, or '' (the household agent, or
@@ -1084,7 +1084,7 @@ class Service:
     def _view(self, kind: str, where: Any, which: Any, done: Any) -> Dict[str, Any]:
         if kind == "shared":
             items, name = self._items(which), where.name(where.lists[which])
-            # "id": its Home Assistant entity, so a link can open this very list in the app (Greg, 21 Nov).
+            # "id": its Home Assistant entity, so a link can open this very list in the app (21 Nov).
             extra: Dict[str, Any] = {"id": which}
         else:
             items, name, extra = self._personal_items(which), which["name"], {}
@@ -1353,7 +1353,7 @@ class Service:
         self.log(f"{agent} change_item personal")
         return {"list": l["name"], "changed": it["text"]}
 
-    # ── the order of the items (Béré, 1 Dec: "drag or otherwise change the order of items in any list") ──
+    # ── the order of the items (1 Dec: "drag or otherwise change the order of items in any list") ──
 
     @staticmethod
     def _open_one(order: List[str], open_: List[str], item: Any) -> str:
@@ -1645,7 +1645,7 @@ TOOLS = [
 ]
 LIST_TOOLS = {"list_items", "add_items", "change_item", "move_item", "tick_items", "remove_items", "create_list"}
 
-# A person's own agent sees the same list tools, told about their personal lists too (Greg, 28 Nov),
+# A person's own agent sees the same list tools, told about their personal lists too (28 Nov),
 # with a `shared` choice for when a name is both kinds, and two more tools.
 PERSONAL_DESCRIPTIONS = {
     "list_items": ("What is on the lists: the shared ones in Home Assistant (shopping, to-do), which everyone "
@@ -1734,7 +1734,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
         params = req.get("params") or {}
         args = params.get("arguments") or {}
         name = params.get("name")
-        # Which kind of list (Greg, 28 Nov): only a person's own agent is offered it; a model may send "true" as text.
+        # Which kind of list (28 Nov): only a person's own agent is offered it; a model may send "true" as text.
         flag = str(args.get("shared")).strip().lower()
         shared = True if flag == "true" else False if flag == "false" else None
         calls = {

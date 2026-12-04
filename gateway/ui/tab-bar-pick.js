@@ -1,4 +1,4 @@
-// Settings › Home › Bottom bar and Sidebar (F51; Greg, 3 Dec: the bottom bar's row "doesn't look great until you tap and
+// Settings › Home › Bottom bar and Sidebar (F51; 3 Dec: the bottom bar's row "doesn't look great until you tap and
 // it opens the pop-up"). Each row shows the menu itself, small: the phone's bottom bar (the chosen screens' icons in
 // order, each with a short name, then your initial) or the desktop's side menu (Home, your screens, More, Settings).
 // Tapping it (or the row) opens the editor, the same on a phone (a sheet) and a desktop (a dialog): the same small menu

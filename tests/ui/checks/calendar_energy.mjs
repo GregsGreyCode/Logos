@@ -1,6 +1,6 @@
-// F52 Energy budget (Greg, 29 Nov): Settings › Calendar turns it on with two questions and shows each rule with its
+// F52 Energy budget (29 Nov): Settings › Calendar turns it on with two questions and shows each rule with its
 // switch and number; the Calendar screen shows a load strip under each week of the month (amber when over; kept six
-// months either side, so paging draws them at once: Greg, 2 Dec), the week's load in a day's card, days kept free striped, what kind of plan an event is in the form with a warning before saving, (no who goes since 2 Dec) for a
+// months either side, so paging draws them at once: 2 Dec), the week's load in a day's card, days kept free striped, what kind of plan an event is in the form with a warning before saving, (no who goes since 2 Dec) for a
 // household event, and a one-tap fix for a phone event's guess. Phone (360 px) and desktop; five looks, light and dark.
 // The fake answers as for Alex in a household with Sam. Honours $PORT.
 import { createRequire } from 'module';
@@ -92,7 +92,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   };
   const valueOf = async (id) => (touch ? page.getAttribute(`#${id}-pick`, 'data-value') : page.inputValue(`#${id}`));
 
-  // 1. Settings › Calendar (Greg, 3 Dec: one row shape): off, one row with Turn on; two questions; then the rules.
+  // 1. Settings › Calendar (3 Dec: one row shape): off, one row with Turn on; two questions; then the rules.
   await page.goto(`${BASE}/#/settings/calendar`); await page.waitForLoadState('networkidle'); await page.waitForTimeout(600);
   ok(await page.isVisible('.en-intro .en-on'), `${n}: Settings › Calendar starts off, with a Turn on row`);
   await tap(page.locator('.en-intro .en-on')); await page.waitForTimeout(200);
@@ -106,7 +106,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
     `${n}: Start saves on, 2 outings a week and a quiet day after (${JSON.stringify(p0)})`);
   ok(await page.locator('.en-rule[data-rule]').count() === 8, `${n}: eight rules, each a row with its value`);
   ok(await valueOf('en-week') === '2' && await valueOf('en-recovery') === '1', `${n}: each rule shows its number`);
-  // Greg, 2 Dec: what each kind of plan costs is each person's own.
+  // 2 Dec: what each kind of plan costs is each person's own.
   ok(await page.locator('.en-weight').count() === 7 && await valueOf('en-w-errand') === 'none', `${n}: seven kinds of plan, an errand costs nothing`);
   await pick('en-w-call', 'light'); await page.waitForTimeout(300);
   ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { weights: { call: 'light' } } }), `${n}: a call made light is saved as theirs`);
@@ -159,15 +159,15 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   await tap(page.locator('.en-tag', { hasText: 'Big day' })); await page.waitForTimeout(600);
   ok(state.checks.at(-1).energy === 'big' && !('who' in state.checks.at(-1)), `${n}: the check follows the kind, no "who"`);
   await page.selectOption('#cal-f-cal', 'other'); await page.waitForTimeout(300);
-  ok(!(await page.isVisible('.en-form')), `${n}: Other: no "What kind of plan?" (Greg, 2 Dec: it never counts)`);
+  ok(!(await page.isVisible('.en-form')), `${n}: Other: no "What kind of plan?" (2 Dec: it never counts)`);
   await page.selectOption('#cal-f-cal', 'household'); await page.waitForTimeout(300);
-  ok(await page.locator('.en-who').count() === 0, `${n}: no "who goes": Household is everyone in it (Greg, 2 Dec)`);
+  ok(await page.locator('.en-who').count() === 0, `${n}: no "who goes": Household is everyone in it (2 Dec)`);
   await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(600);
   const [a1, p1] = state.sent.at(-1) || [];
   ok(a1 === 'add' && p1.energy === 'big' && !('who' in p1), `${n}: saved as a big day, no "who" (${JSON.stringify(p1)})`);
   ok(/Heads up: 4 this week, your budget is 3/.test(await page.locator('.cal-note').innerText()), `${n}: the warning is said after saving too`);
 
-  // 3b. Keep days free from a day's card (Greg, 2 Dec; from the + screen: Mira, 2 Dec): the form's third kind, days
+  // 3b. Keep days free from a day's card (2 Dec; from the + screen: 2 Dec): the form's third kind, days
   // only, in your own calendar.
   const rests = [];
   await page.route('**/api/v2/calendar/energy/rest', (r) => { rests.push(JSON.parse(r.request().postData() || '{}')); r.fulfill({ json: { kept_free: {} } }); });
@@ -191,7 +191,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   await tap(page.locator('.en-fix .btn', { hasText: 'Friends, out' })); await page.waitForTimeout(500);
   ok(JSON.stringify(state.sent.at(-1)) === JSON.stringify(['update', { id: 'personal/book-club.ics', energy: 'friends_out' }]), `${n}: one tap fixes it`);
 
-  // 5. Kept six months either side (Greg, 2 Dec): once the Calendar has settled, the next month and the one six back
+  // 5. Kept six months either side (2 Dec): once the Calendar has settled, the next month and the one six back
   // show their strips at once, with no request for their events or their load and no placeholder.
   const asked = [];
   const onReq = (r) => { const u = new URL(r.url()); if (u.pathname === '/api/v2/calendar' || u.pathname === '/api/v2/calendar/energy') asked.push(u); };

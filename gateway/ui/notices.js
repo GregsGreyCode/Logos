@@ -1,4 +1,4 @@
-// One place for the page's own messages (Greg, 2 Dec: "keep notifications to a top right or top left, in a place that
+// One place for the page's own messages (2 Dec: "keep notifications to a top right or top left, in a place that
 // looks good and doesn't cover other elements"): can't reach Logos (reach.js), Logos has been updated and the chat is open
 // in another window (app.js). They used to sit across the top, each where it liked, over headers and buttons. Now they
 // are cards in one stack: on a computer in the corner you choose (Settings › Notifications › On screen; top right unless

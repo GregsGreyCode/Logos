@@ -91,7 +91,7 @@ French-speaking correspondents). Short: a few lines, as a person writes, not a l
 **Draft reply to Sam** (not sent), in your Gmail
 > Hi Sam,
 > Thursday works for me. Yes, please book the Italian place, 7:30 if they have it.
-> Cheers, Greg
+> Cheers, Alex
 
 then one line: what it answers and any gap, and "Copy it into your mail app if it works, tell me
 what to change, or say skip." (Saved in Drafts: "It's in your Drafts, not sent: check it and send

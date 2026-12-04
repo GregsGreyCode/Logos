@@ -1,4 +1,4 @@
-// Home's desktop grid (F49, Greg 23 Nov): widgets can be placed anywhere and resized; nothing overlaps; the layout is kept;
+// Home's desktop grid (F49, 23 Nov): widgets can be placed anywhere and resized; nothing overlaps; the layout is kept;
 // a phone keeps its plain list. First the layout maths (no browser), then drag, resize, fit, reset and a reload.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

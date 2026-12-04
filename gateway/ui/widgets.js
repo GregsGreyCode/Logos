@@ -1,7 +1,7 @@
 // Homelab widgets on Home (F42; design: https://claude.ai/artifact/DJ7eLVTkisqY2p7rWggQKs). The server
 // (gateway/widgets.py) says which kinds there are and fetches their numbers; this draws them, in the
 // same five states for every kind, and asks for their setup. A new kind needs only its DRAW entry.
-// Every kind comes Compact or Full (Greg, 24 Nov), each person's choice: DRAW[id](data, expand, compact), where Compact
+// Every kind comes Compact or Full (24 Nov), each person's choice: DRAW[id](data, expand, compact), where Compact
 // keeps what the widget is for and leaves out the rest (said beside each one).
 import { swr, forget } from './cache.js';
 import { h, api, getJSON, when, formSheet } from './util.js';
@@ -19,8 +19,8 @@ const ms = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`);
 const level = (pct) => (pct === null || pct === undefined ? '' : pct >= 95 ? 'bad' : pct >= 85 ? 'warn' : 'fine');
 const uptime = (s) => (s >= 2 * 86400 ? `up ${Math.floor(s / 86400)} days` : s >= 3600 ? `up ${Math.floor(s / 3600)} h` : s ? 'just started' : '');
 
-// Compact: six at most, with their times (Greg, 30 Nov: same row, same space), and "All 26" to open the rest. Full: every service,
-// nothing cut off (Greg, 30 Nov). Sorted the person's way (problems first, fastest, slowest, A to Z),
+// Compact: six at most, with their times (30 Nov: same row, same space), and "All 26" to open the rest. Full: every service,
+// nothing cut off (30 Nov). Sorted the person's way (problems first, fastest, slowest, A to Z),
 // remembered on this device; a service that is down always comes first, so compact never hides one.
 const SERVICE_SORTS = { problems: 'Problems first', fast: 'Fastest', slow: 'Slowest', name: 'A to Z' };
 const serviceSort = () => { try { const v = localStorage.getItem('logos.services.sort'); return SERVICE_SORTS[v] ? v : 'problems'; } catch { return 'problems'; } };
@@ -203,7 +203,7 @@ function cameras(d, expand, compact) {
 }
 
 // Compact: each agent and how many messages today, without when the last went. Each agent is a link to
-// its chat (Greg, 27 Nov), the same place the Agents screen opens; while arranging Home, links in a widget do nothing.
+// its chat (27 Nov), the same place the Agents screen opens; while arranging Home, links in a widget do nothing.
 function agentsToday(d, expand, compact) {
   const rows = d.items || [];
   if (!rows.length) return [h('p', { class: 'when' }, 'No agents yet.')];
@@ -219,10 +219,10 @@ function agentsToday(d, expand, compact) {
       h('span', { class: 'w-mark', style: colour ? `background:color-mix(in srgb, ${colour} 22%, transparent);color:${colour}` : '', 'aria-hidden': 'true' },
         (r.name || '?').trim().charAt(0).toUpperCase()),
       h('div', { class: 'w-agent-words' }, h('strong', {}, r.name), h('span', { class: 'when' }, words(r))));
-  }))];   // (no "Counts only: never what was said" under it: Greg, 29 Nov)
+  }))];   // (no "Counts only: never what was said" under it: 29 Nov)
 }
 
-// The Las Vegas sign (Greg, 23 Nov): text scrolling across the top of Home on a wide screen. The items run twice
+// The Las Vegas sign (23 Nov): text scrolling across the top of Home on a wide screen. The items run twice
 // end to end and the track slides left by exactly one run, so it loops with no jump; pausing when pointed at.
 export const BAND = new Set(['marquee']);          // widgets that live in the title band of Home, not on the board
 const SIGN_SPEED = { slow: 8, medium: 13, fast: 22 };   // characters per second
@@ -235,7 +235,7 @@ function marquee(d) {
     h('div', { class: 'mq-track' }, run(), run()))];
 }
 
-// Timers (Greg, 2 Dec; gateway/timers_api.py): the household's timers, set at the speaker ("set a pasta timer for 8 minutes"),
+// Timers (2 Dec; gateway/timers_api.py): the household's timers, set at the speaker ("set a pasta timer for 8 minutes"),
 // in a chat or here. Each with its name, a big countdown, pause or resume, +1 min and cancel; a ringing one flashes, with
 // Stop. Quick ones to start (1, 3, 5, 10, 15 min) and Custom. The countdown runs here, each second, from the end time the
 // server gave (no asking each second); it asks again every few seconds while a timer runs, every half minute when none
@@ -439,7 +439,7 @@ export function setupSheet(kind, done) {
     await api(`/api/v2/widgets/${kind.id}`, { method: 'DELETE' }).catch(() => null);
     kind.set_up = false; close(); done?.();
   } }, 'Remove its setup') : '';
-  // A form sheet (util.js; Greg, 3 Dec): Cancel and Save always in view. A first setup may be saved as it is.
+  // A form sheet (util.js; 3 Dec): Cancel and Save always in view. A first setup may be saved as it is.
   const { panel, close, msg: said } = formSheet({ title: `Set up ${kind.name}`, cls: 'w-setup', ready: kind.set_up ? null : () => true,
     body: [
       kind.about ? h('p', { class: 'when' }, kind.about) : null,

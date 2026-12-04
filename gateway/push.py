@@ -181,7 +181,7 @@ def message_for(notification: Dict[str, Any], private: bool = False, said: Optio
     room = str(notification.get("room_id") or "")
     if not notification.get("event_id"):
         return {"clear": room, "unread": int((notification.get("counts") or {}).get("unread") or 0)}
-    # The chat at that very message (Greg, 4 Dec: a tapped agent reply opens the chat scrolled to it, chat-mx.js
+    # The chat at that very message (4 Dec: a tapped agent reply opens the chat scrolled to it, chat-mx.js
     # jumpTo). An event id is not secret, even in an encrypted room; the words never go in the address.
     link = f"#/chat/room/{room}?event={quote(str(notification['event_id']), safe='')}"
     who = str(notification.get("sender_display_name") or notification.get("sender") or "Someone")
@@ -421,13 +421,13 @@ async def handle_notify(request: web.Request) -> web.Response:
         return web.json_response({"rejected": []})
     key = store.vapid_key()
     hidden: Dict[str, bool] = {}
-    # Muting by kind (Greg, 30 Nov): an agent's message, or a person's; each person's own choice.
+    # Muting by kind (30 Nov): an agent's message, or a person's; each person's own choice.
     from gateway import notify_prefs
     group = "agent_messages" if from_agent(notification) else "people_messages"
     wanted: Dict[str, bool] = {}
     said: Optional[str] = None
     ours = [d for d in devices if d.get("app_id") == APP_ID and store.get(str(d.get("pushkey") or ""))]
-    # A chat muted on its own (notify_prefs chat_mutes, Greg 1 Dec): all of it, or all but what names or answers you.
+    # A chat muted on its own (notify_prefs chat_mutes, 1 Dec): all of it, or all but what names or answers you.
     room = str(notification.get("room_id") or "")
     people = {store.get(str(d["pushkey"]))["username"] for d in ours}
     muted = {who: notify_prefs.chat_mute(notify_prefs.prefs_of_username(who), room) for who in people}
@@ -439,7 +439,7 @@ async def handle_notify(request: web.Request) -> web.Response:
         # An agent's reply: its first words, if its plugin handed them over (alert_text.py). Waited for even when
         # every phone here has private alerts: the same note says whether it is an exchange at the house speaker.
         said = await alert_text.wait_words(kept, event_id, sender)
-    # An exchange at the house speaker posted in the chat (logos-speaker-chat, Greg 2 Dec): its own line in
+    # An exchange at the house speaker posted in the chat (logos-speaker-chat, 2 Dec): its own line in
     # Settings › Notifications, and whose it was decides (notify_prefs.speaker_chat_alerts). Without the agent's
     # note it is an agent's message like any other. Matrix's .m.rule.suppress_notices never sees that the
     # answered-aloud ones are notices (m.notice): the content is encrypted, so they reach here too.

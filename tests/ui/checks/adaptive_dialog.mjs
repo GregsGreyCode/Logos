@@ -1,4 +1,4 @@
-// Logos's one dialog (Home Assistant review rec. 8; Greg, 28 Nov): a sheet from the bottom on a phone, at
+// Logos's one dialog (Home Assistant review rec. 8; 28 Nov): a sheet from the bottom on a phone, at
 // 870 px wide or less, or 500 px tall or less; in the middle of a wide screen. Escape, a tap outside and
 // (as a sheet) a swipe down close it; Tab stays inside it; the focus goes back to what opened it.
 import { createRequire } from 'module';

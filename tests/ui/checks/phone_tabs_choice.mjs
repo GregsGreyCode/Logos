@@ -1,4 +1,4 @@
-// F51 (Greg, 30 Nov): choose your phone's bottom bar in Settings › Home. Home stays first; put screens on (up to five),
+// F51 (30 Nov): choose your phone's bottom bar in Settings › Home. Home stays first; put screens on (up to five),
 // move them up or down, Reset (3 Dec: the editor of tab-bar-pick.js, + and − instead of ticks). The bar follows at once; a screen taken off the bar is under your initial, which lights
 // up on it; without an Agents tab, Routines lights your initial instead. A saved choice is drawn on opening.
 import { createRequire } from 'module';

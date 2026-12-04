@@ -1,4 +1,4 @@
-// An agent that asked for a new name (Greg, 28 Nov): a card under Needs you with Confirm / Not now; nothing
+// An agent that asked for a new name (28 Nov): a card under Needs you with Confirm / Not now; nothing
 // changes until a person taps Confirm, and then it says what changed (the new wake word too).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

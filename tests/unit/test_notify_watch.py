@@ -55,7 +55,7 @@ def test_morning_time():
     assert not np.valid("morning_time", "6:30") and not np.valid("morning_time", "24:00") and not np.valid("morning_time", 7)
     assert np.morning_time({}) == "07:00" and np.morning_time({"morning_time": "08:15"}) == "08:15"
     assert np.settings_for({"morning_time": "08:15"}, False)["morning_time"] == "08:15"
-    # weekdays and weekends apart (Greg, 30 Nov): 07:00 both unless set
+    # weekdays and weekends apart (30 Nov): 07:00 both unless set
     prefs = {"morning_time": "06:45", "morning_time_weekend": "09:00"}
     assert np.valid("morning_time_weekend", "09:00") and not np.valid("morning_time_weekend", "9")
     assert np.morning_time({}, weekend=True) == "07:00"
@@ -297,7 +297,7 @@ def test_only_one_persons_own_agent_has_the_tool():
 
 
 def test_a_calendar_write_forgets_everyones_calendar_notifications():
-    """Greg, 2 Dec: a suggestion discarded on the Calendar stayed in Notifications (and on the bell) until tapped."""
+    """2 Dec: a suggestion discarded on the Calendar stayed in Notifications (and on the bell) until tapped."""
     from gateway.dashboard_api import _calendar_changed
     app = {"calendar_cache": {"alex": 1}, "notify_calendar_cache": {"alex": (0, [{"id": "cal-draft-1"}]), "sam": (0, [])}}
     _calendar_changed(app)

@@ -1,4 +1,4 @@
-// Items in another order (Béré, 1 Dec: "drag or otherwise change the order of items in any list"): each item still to
+// Items in another order (1 Dec: "drag or otherwise change the order of items in any list"): each item still to
 // do has a grip at its left; a finger (phone, real touches) or a mouse drags it up or down, the arrow keys move it a
 // place, and the house is told where it now sits (just after the item above it, or at the top). One item alone, and a
 // ticked one, have no grip; a tap on the grip that does not move changes nothing. Made-up lists from serve.py.

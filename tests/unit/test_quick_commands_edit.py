@@ -1,4 +1,4 @@
-"""Settings › Quick commands, edited by hand (Greg, 3 Dec: "commands understand multiple wordings", and the wordings
+"""Settings › Quick commands, edited by hand (3 Dec: "commands understand multiple wordings", and the wordings
 the speaker mishears can be added by hand).
 
 gateway/fast_home.py's Library: one command per thing done, with its phrases; the file from before read as commands

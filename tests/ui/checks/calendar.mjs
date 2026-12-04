@@ -1,4 +1,4 @@
-// The Calendar (Béré's request, 27 Nov; a full app, Greg 27 Nov): month and list on a phone and a desktop (Greg,
+// The Calendar (Béré's request, 27 Nov; a full app, 27 Nov): month and list on a phone and a desktop (Greg,
 // 2 Dec: no Week or Day; a day opens in a card over the month), colours and switches per calendar, today marked, a
 // day's events, an event in full, adding and changing through the person's own agent, one call per range; Home's
 // Month widget, and Home's calendar widgets opening it.
@@ -50,7 +50,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   ok(calls.length === 13, `then six months either side, fetched ahead (${calls.length})`);
   const chips = await page.$$eval('.cal-legend .cal-chip:not(.cal-colours)', (els) => els.map((e) => e.textContent.trim()));
   ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Other', 'Béré']), `a switch per calendar, yours first: ${chips}`);
-  // A phone's month names the events (Béré, 28 Nov: dots did not say what was on), at most two lines each (Béré,
+  // A phone's month names the events (28 Nov: dots did not say what was on), at most two lines each (Béré,
   // 30 Nov: "Anniv…" said nothing), inside the cell.
   ok(await page.locator('.cal-day.today .cal-pill[data-i]').count() >= 2, 'a phone month shows the day\'s events by name');
   const cut = await page.$$eval('.cal-day.today .cal-pill[data-i]:not(.span)', (els) => els.every((e) => e.getBoundingClientRect().height <= 27 && e.getBoundingClientRect().right <= e.closest('.cal-day').getBoundingClientRect().right + 1));
@@ -111,14 +111,14 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month'), 'and the phone stays on the month');
   ok(await page.locator('.cal-day-add').first().isVisible() === false, 'no "+" in the cells on a phone');
 
-  // A repeating one is changed right here, on the phone too (Mira, 2 Dec: "change it on your phone" said on a phone).
+  // A repeating one is changed right here, on the phone too (2 Dec: "change it on your phone" said on a phone).
   await openDay(page, today);
   await page.locator(`${CARD} .cal-event`, { hasText: 'Rubbish bins' }).tap(); await page.waitForTimeout(250);
   ok(!/on your phone/i.test(await page.locator(EVENT).innerText()) && await page.locator(`${EVENT} button`, { hasText: 'Change' }).count() === 1, 'a repeating event has Change, and no word of another phone');
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);
 
-  // Month and List only (Greg, 2 Dec); an old week's address is the month.
+  // Month and List only (2 Dec); an old week's address is the month.
   ok(JSON.stringify(await page.$$eval('.cal-views button', (els) => els.map((e) => e.textContent.trim()))) === '["Month","List"]', 'the views are Month and List');
   await page.goto(BASE + `#/calendar/week/${today}`); await page.waitForTimeout(800);
   ok((await page.evaluate(() => location.hash)).startsWith('#/calendar/month/') && await page.locator('.cal-month').isVisible(), 'an old Week address opens the month');
@@ -150,7 +150,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   await page.fill('#cal-f-from', '11:00'); await page.fill('#cal-f-to', '11:45');
   await page.locator('.cal-editor .fs-save').tap(); await page.waitForTimeout(500);
   ok(posts.some((p) => p.startsWith('/api/v2/calendar/update') && p.includes('"id":"personal/dentist.ics"') && / 11:00"/.test(p) && !p.includes('"calendar"')), 'the change is sent for that event, its calendar left as it is');
-  // Moving it to Household (Greg, 29 Nov): the calendar can be changed in the form.
+  // Moving it to Household (29 Nov): the calendar can be changed in the form.
   await page.goto(BASE + `#/calendar/day/${tomorrow}`); await page.waitForTimeout(900);
   await page.locator(`${CARD} .cal-event`, { hasText: 'Dentist' }).tap(); await page.waitForTimeout(250);
   await page.locator(`${EVENT} button`, { hasText: 'Change' }).tap(); await page.waitForTimeout(250);
@@ -190,7 +190,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   ok(await link.isVisible() && (await link.innerText()).trim() === 'Calendar', 'Calendar in the side menu');
   await link.click(); await page.waitForTimeout(1200);
   ok((await link.getAttribute('aria-current')) === 'page', 'and lit while open');
-  // (Greg, 3 Dec: the side menu names the screen, so the band starts with the month; "Calendar" for a screen reader)
+  // (3 Dec: the side menu names the screen, so the band starts with the month; "Calendar" for a screen reader)
   ok(await page.locator('.page-band h1', { hasText: 'Calendar' }).count() === 1 && await page.locator('.page-band .cal-title').isVisible(), 'the band names it for a screen reader, the month shown');
   const grid = await page.locator('.cal-month').boundingBox(), band = await page.locator('.cal-body').boundingBox();
   ok(grid && band && grid.width >= band.width - 2 && await page.locator('.cal-side').count() === 0, `the month has the whole width, nothing beside it (${grid && Math.round(grid.width)} of ${band && Math.round(band.width)})`);
@@ -239,7 +239,7 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   await page.goto(BASE + '#/home'); await page.waitForTimeout(1200);
   await w.locator('.cal-mini-day.today').tap(); await page.waitForTimeout(900);
   ok((await page.evaluate(() => location.hash)) === `#/calendar/month/${today}` && await page.locator(CARD).isVisible(), 'a day in the Month widget opens that day');
-  // Mira, 4 Dec: an event type's dot was grey in Coming up. It is the type's own colour, and a colour you picked wins.
+  // 4 Dec: an event type's dot was grey in Coming up. It is the type's own colour, and a colour you picked wins.
   await page.route('**/api/v2/home/coming', (route) => route.fulfill({ json: { date: today, calendars: { 'x-sport-1': 'Sport', household: 'Household' },
     listed: [{ key: 'household', name: 'Household' }, { key: 'x-sport-1', name: 'Sport', extra: true, colour: '#ff0000', mine: true }, { key: 'x-new-2', name: 'Made later', extra: true, colour: '#00aa00', mine: true }],
     from: tomorrow,

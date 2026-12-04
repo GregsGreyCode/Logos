@@ -1,4 +1,4 @@
-"""Event alerts and reminders, sent by Logos at their time (Mira, 2 Dec; gateway/calendar_alerts.py)."""
+"""Event alerts and reminders, sent by Logos at their time (2 Dec; gateway/calendar_alerts.py)."""
 import asyncio
 import datetime as dt
 import json

@@ -71,7 +71,7 @@ MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "n
 # Story DC2: the daily changes. One script under two names (it reads its own name): the day, and
 # on Sundays the week. Each post covers both the agents (Logos) and the home servers (homelab).
 CHANGES_SCRIPTS = ("changes_daily.py", "changes_week.py")
-# What the household agent may call on the web reader: never search_web, read_page (W2, Greg 30 Nov)
+# What the household agent may call on the web reader: never search_web, read_page (W2, 30 Nov)
 # or add_private_name.
 HOUSEHOLD_READER_TOOLS = ["weather", "file_request", "recent_changes", "search_docs", "read_doc", "list_docs"]
 HOME_TARGET = "/opt/data"
@@ -188,8 +188,8 @@ def _sibling(module: str):
 
 
 # Logos's own model jobs carry this line. The logos-job-limits plugin refuses send_message in a job
-# whose prompt has it (22 Nov: Béré's digest went to the household agent). Jobs a person set up in
-# chat ("every Friday remind Béré's agent…") do not have it: that sending is the person's own ask.
+# whose prompt has it (22 Nov: a person's weekly digest went to the household agent). Jobs a person set up in
+# chat ("every Friday remind Sam's agent…") do not have it: that sending is the person's own ask.
 LOGOS_JOB_MARK = "[Logos job: its reply goes to your person only; it sends nothing to anyone else.]"
 # The one exception: the household agent's noticeboard check answers its own people's questions back to their agent
 # (noticeboard_check_prompt). With this line too, followed by those people's agents, the plugin lets through a
@@ -209,11 +209,11 @@ def logos_job(path: Path) -> str:
 
 def digest_prompt(jobs_dir: Path, agent: Mapping[str, Any]) -> str:
     """The weekly digest's instructions. Only the household agent's is about the household (22 Nov:
-    a line for it in everyone's instructions read, to Béré's agent, like "send it to the household
+    a line for it in everyone's instructions read, to a person's agent, like "send it to the household
     agent", and her week went there)."""
     text = logos_job(Path(jobs_dir) / "weekly_digest.md")
     if agent.get("role") == "household":
-        # Greg, 22 Nov: the household's recap is about the household, never about one person.
+        # 22 Nov: the household's recap is about the household, never about one person.
         text += ('\nYou are the household agent and this goes to the household group chat: start with '
                  '"**The household\'s week, ...**" instead of "Your week". Include only what belongs to the '
                  'household: the house, the shared lists, shared plans and dates. Leave out anything about '
@@ -230,7 +230,7 @@ def mail_calendar(agent: Mapping[str, Any]) -> bool:
 
 
 def plan_kinds(agent: Mapping[str, Any]) -> bool:
-    """Filling in what kind of plan (Greg, 2 Dec): a person's agent for its person's own calendar, and the household
+    """Filling in what kind of plan (2 Dec): a person's agent for its person's own calendar, and the household
     agent for Household."""
     cal = agent.get("calendar") or {}
     return bool(cal.get("enabled") and (cal.get("person") or agent.get("role") == "household"))
@@ -319,7 +319,7 @@ class SubprocessRunner:
         time.sleep(seconds)
 
 
-# Routines (Greg, 22 Nov): the built-in jobs people may change in the dashboard (Agents › Routines): the
+# Routines (22 Nov): the built-in jobs people may change in the dashboard (Agents › Routines): the
 # morning briefing, the weekly digest and the daily changes. Their choices are kept beside Logos's other
 # state, outside git, and laid over each agent's definition whenever it is loaded, so a deploy keeps them.
 ROUTINE_KEYS = ("briefing", "digest", "changes")
@@ -354,7 +354,7 @@ def save_routines(env: Mapping[str, str], name: str, choice: Mapping[str, Any]) 
     return mine
 
 
-# F12 (Greg, 30 Nov): an agent can be stopped without deleting it. OpenShell keeps the stopped sandbox,
+# F12 (30 Nov): an agent can be stopped without deleting it. OpenShell keeps the stopped sandbox,
 # and Logos keeps a note that it was stopped on purpose (beside the routines, outside git), so revive at
 # boot, a deploy or a model switch never brings it back: only `start` does.
 def stopped_file(env: Mapping[str, str]) -> Path:
@@ -610,7 +610,7 @@ class AgentRuntime:
         return sorted(names)
 
     def member_agents(self, name: str, agent: Mapping[str, Any]) -> list[str]:
-        """For the household agent: the agents that belong to one of its people alone (Greg's, Béré's)."""
+        """For the household agent: the agents that belong to one of its people alone (each person's own)."""
         if agent.get("role") != "household":
             return []
         people = {str(o).lower() for o in agent.get("owners") or []}
@@ -838,10 +838,10 @@ class AgentRuntime:
                 # marron to the to-do list" on 20 Nov 13:25, cut off by the next item 30 s later).
                 # An agent may choose "steer" (agents/<name>.yaml: busy_input_mode): the follow-up joins the run
                 # in progress after its next step, without cancelling it (a correction reaches it; with no step
-                # left, or a photo attached, it waits its turn as before). 23 Nov, Greg: "Quote*" waited 5 minutes.
+                # left, or a photo attached, it waits its turn as before). 23 Nov: "Quote*" waited 5 minutes.
                 "busy_input_mode": busy_input_mode(agent),
                 # No "⏩ Steered into current run (iteration 1/40)" or "Queued…" reply, nor hermes' one-time tip about
-                # /busy commands (Greg, 2 Dec: they made no sense in the chat): the dashboard already shows
+                # /busy commands (2 Dec: they made no sense in the chat): the dashboard already shows
                 # "<agent> is thinking…", and the message still reaches the agent as before.
                 "busy_ack_enabled": False}
         if agent.get("brain_index", True):
@@ -909,7 +909,7 @@ class AgentRuntime:
             # Voice notes are turned into text by the shared voice service (docs/voice.md).
             # hermes calls it as an OpenAI-style transcription endpoint.
             # echo_transcripts: post what was heard before the answer, so the person can check it was
-            # understood. Off unless the agent's yaml says `voice_echo: true` (Béré asked for it).
+            # understood. Off unless the agent's yaml says `voice_echo: true` (a person asked for it).
             cfg["stt"] = {"enabled": True, "provider": "openai",
                           "echo_transcripts": bool(agent.get("voice_echo", False)),
                           "openai": {"api_key": voice_token, "base_url": vh.VoiceHost(self).base_url(),
@@ -1351,7 +1351,7 @@ class AgentRuntime:
                            f'--deliver {delivery(agent)} --failure-deliver local "*/15 * * * *" "$(cat)"',
                      input=logos_job(self.jobs_dir / "mail_calendar.md"))
         elif job == "plan-kinds":
-            # Greg, 2 Dec: an event saved without saying what kind of plan it is gets one from its title and
+            # 2 Dec: an event saved without saying what kind of plan it is gets one from its title and
             # location. A script looks every quarter of an hour; the model runs only when a new one appears.
             self.sbx(name, f'{HERMES} cron create --name plan-kinds '
                            f'--monitor-script plan_kinds_state.py --timezone {tz} '
@@ -1692,7 +1692,7 @@ class AgentRuntime:
             tools = ([t for t in ("list_lights", "set_lights") if "light" in domains]
                      + [t for t in ("list_scenes", "activate_scene") if "scene" in domains]
                      + [t for t in ("list_items", "add_items", "change_item", "move_item", "tick_items", "remove_items", "create_list") if "todo" in domains]
-                     # a person's own agent also moves and deletes their personal lists (Greg, 28 Nov)
+                     # a person's own agent also moves and deletes their personal lists (28 Nov)
                      + [t for t in ("move_list", "delete_list") if "todo" in domains and hh.list_owner(agent)])
             for e in rules["house"].get("endpoints") or []:
                 e["rules"] = [{"allow": {"method": m}} for m in

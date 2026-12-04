@@ -54,7 +54,7 @@ QUIET_S = 1.5                # one call of a name is one detection
 THRESHOLD = 0.25             # sherpa-onnx's default: lower wakes more readily
 BOOST = 1.0                  # keywords_score: higher favours the name over other paths
 MIN_THRESHOLD, MAX_THRESHOLD = 0.05, 0.95
-# The second check (Greg, 28 Nov: a name said across the room was missed). A second, far more willing spotter
+# The second check (28 Nov: a name said across the room was missed). A second, far more willing spotter
 # runs beside the first; what only it hears is sent to Logos speech-to-text (WAKE_CHECK=host:port), and the
 # speaker wakes only if the words have the name in them. The audio is sent marked as a check, so nothing of it
 # is kept there and it never reaches the voice prints.
@@ -67,7 +67,7 @@ FILLERS = {"HEY", "HI", "OK", "OKAY", "HELLO", "YO", "ALRIGHT"}
 
 
 def spell(phrase: str) -> str:
-    """The words the model knows: capitals, no accents ("Béré" -> "BERE"), letters, apostrophes and spaces."""
+    """The words the model knows: capitals, no accents ("Zoë" -> "ZOE"), letters, apostrophes and spaces."""
     t = unicodedata.normalize("NFKD", str(phrase or ""))
     t = "".join(c for c in t if not unicodedata.combining(c)).upper()
     t = re.sub(r"[^A-Z' ]+", " ", t)
@@ -270,7 +270,7 @@ def test_mode(path: str, now: Optional[float] = None) -> dict:
 
 
 class Utterances:
-    """Test mode (Greg, 4 Dec: "we need to know what it thinks it's hearing"): cuts the stream into stretches of sound.
+    """Test mode (4 Dec: "we need to know what it thinks it's hearing"): cuts the stream into stretches of sound.
 
     While ``test.json`` beside names.json has an ``until`` still ahead, a name wakes nothing (no Detection is sent, so
     no request is made) and each stretch of sound is written to ``test.jsonl``: how long, how loud against the room,
@@ -326,7 +326,7 @@ def pcm_to_float(audio: bytes) -> "array.array":
 
 
 class Gain:
-    """Raises quiet speech before the spotter hears it (Greg, 28 Nov: "Hey Finn" from across the room was missed).
+    """Raises quiet speech before the spotter hears it (28 Nov: "Hey Finn" from across the room was missed).
 
     Off by default since 3 Dec (``WAKE_GAIN=1`` in ~/.config/logos/speaker turns it on): the Voice PE's audio chip
     applies its own automatic gain before the audio leaves the speaker, so this was a second one on top. Off, it
@@ -388,7 +388,7 @@ class Gain:
         if not self.on:
             return samples
         want = 0.0 if loud < self.FLOOR_DB else min(max(self.TARGET_DB - loud, 0.0), self.MAX_DB)
-        # Down at once, up slowly (Greg, 2 Dec: "if I said hey home loudly it wouldn't understand, but at room level, maybe a
+        # Down at once, up slowly (2 Dec: "if I said hey home loudly it wouldn't understand, but at room level, maybe a
         # 3/10 loudness, it was fine"). A room's own murmur keeps the gain near its top between conversations; a loud name
         # then came in raised by up to 18 dB and was clipped to a square wave for its first few hundred ms, while the gain
         # came down 3 dB a chunk. Now it drops the moment the sound is loud, and never so far that a chunk's peak clips.

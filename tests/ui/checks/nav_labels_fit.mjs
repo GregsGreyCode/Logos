@@ -1,4 +1,4 @@
-// The desktop menu (Greg, 23 Nov): no label is cut ("Notificatio…" in the Terminal HUD theme), in any of the three looks.
+// The desktop menu (23 Nov): no label is cut ("Notificatio…" in the Terminal HUD theme), in any of the three looks.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

@@ -1,4 +1,4 @@
-// Every Settings page looks and behaves the same (Greg, 3 Dec: "not unified in style, too many variations of pills and
+// Every Settings page looks and behaves the same (3 Dec: "not unified in style, too many variations of pills and
 // dropdowns ... huge amounts of text that could be hidden until needed"). The pages are found from the Settings list
 // itself (and the sub-pages each page links to), so a page added later is checked too. At a desktop (1440x900) and a
 // phone (412x915), on each page:
@@ -214,7 +214,7 @@ for (const [size, mob] of [['desktop', false], ['phone', true]]) {
   console.log(`${size}: ${seen.size} pages`);
 }
 
-// A wide desktop (Greg, 3 Dec: "when the width gets wider, move the blocks of settings out to the right to take space,
+// A wide desktop (3 Dec: "when the width gets wider, move the blocks of settings out to the right to take space,
 // on every settings page"): at 1920x1080 and 2560x1440 each page's blocks (setting.js blocks(): its groups, and what
 // is made a block) flow into columns. On a page of three blocks or more: at least two columns; no block wider than a
 // column (~560 px), no control farther than that from its row's words; the same space between the blocks of a column;

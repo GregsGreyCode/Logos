@@ -1,4 +1,4 @@
-// Settings › Notifications, second round (Greg, 30 Nov): calendar suggestions and birthdays, problems and homelab
+// Settings › Notifications, second round (30 Nov): calendar suggestions and birthdays, problems and homelab
 // alerts that may alert the phone (Quiet by default), one line per homelab widget reached from its Alerts… link in
 // Home › Edit, and your morning's time for "Until tomorrow morning".
 import { createRequire } from 'module';
@@ -15,7 +15,7 @@ const puts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url()
 await page.goto(`${BASE}/#/settings/notifications`); await page.waitForTimeout(2000);
 const kinds = page.locator('.settings-body');           // the kinds, in a few groups (3 Dec)
 const row = (k) => kinds.locator(`.notify-kind[data-kind="${k}"]`);
-// Each kind's choice is its row's value; on a phone it opens a sheet of the options (Greg, 2 Dec).
+// Each kind's choice is its row's value; on a phone it opens a sheet of the options (2 Dec).
 const value = (k) => row(k).locator('.st-pick').getAttribute('data-value');
 async function options(k) {
   await row(k).locator('.st-pick').tap(); await page.waitForTimeout(300);

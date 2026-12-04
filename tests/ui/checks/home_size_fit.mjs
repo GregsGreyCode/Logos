@@ -1,4 +1,4 @@
-// Compact or Full on the desktop grid (Greg, 29 Nov: "plenty of wasted space below weather and next"): a widget made taller
+// Compact or Full on the desktop grid (29 Nov: "plenty of wasted space below weather and next"): a widget made taller
 // by hand, then switched to the other size, is as tall as its new content, not the old height with a gap under it.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -24,7 +24,7 @@ await page.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); 
 const g = await gap();
 ok(g < 24, `Next switched to Compact is as tall as what it shows (gap under it ${g} px)`);
 ok(store.widget_grid.next && store.widget_grid.next.h === 0, `and its place is kept as "as tall as its content" (h ${store.widget_grid.next && store.widget_grid.next.h})`);
-// Greg, 30 Nov: a Compact widget that comes with an older, taller saved height (from before heights said which size they
+// 30 Nov: a Compact widget that comes with an older, taller saved height (from before heights said which size they
 // were stretched at) opens as tall as what it shows, without switching sizes first.
 store.widget_grid = { weather: { x: 0, y: 0, w: 4, h: 0 }, next: { x: 0, y: 20, w: 4, h: 40 }, messages: { x: 4, y: 0, w: 4, h: 0 } };
 store.widget_sizes = { next: 'compact' };

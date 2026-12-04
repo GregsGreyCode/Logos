@@ -1,4 +1,4 @@
-// The server out of reach (Greg, 23 Nov: Tailscale off on his phone, and the app failed quietly).
+// The server out of reach (23 Nov: Tailscale off on his phone, and the app failed quietly).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

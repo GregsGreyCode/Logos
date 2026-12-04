@@ -94,7 +94,7 @@ export async function peopleView(root, [who], state) {
   }
 
   // E6: what the agents may reach beyond Logos, as one row (28 Nov): its own page in Settings has the list. Its own
-  // small section with a heading, under People and Invited (Greg, 2 Dec: it sat alone in a third column with no heading).
+  // small section with a heading, under People and Invited (2 Dec: it sat alone in a third column with no heading).
   sitesSummary().then((v) => {
     if (!alive || !v) return;
     sites.replaceChildren(h('section', { class: 'set-group', 'aria-label': 'Sites' }, h('h2', { class: 'set-group-title' }, 'Sites'),

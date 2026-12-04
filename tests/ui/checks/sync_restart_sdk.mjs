@@ -1,4 +1,4 @@
-// mx.js restartSync against the real matrix-js-sdk (vendor/matrix; Greg, 1 Dec): it makes a fresh sync loop from the
+// mx.js restartSync against the real matrix-js-sdk (vendor/matrix; 1 Dec): it makes a fresh sync loop from the
 // library's own parts, so this checks those parts are still there and behave. A client (no encryption) on a stand-in
 // server: its loop is wedged handling an answer; restartSync starts a fresh one, which asks again from where the last
 // poll asked (not a first sync), gets the messages, and syncs on; the same client, so the screens' listeners hear it.
@@ -72,7 +72,7 @@ t = await page.evaluate(() => ({ bodies: window.__t.bodies, token: window.__t.c.
 ok(!t.bodies.includes('lost in the hang') && syncs.length === wedgedAt, `wedged: the message is not shown and no more polls (token ${t.token})`);
 const asked = syncs[syncs.length - 1].since;
 
-// (Greg, 1 Dec: the laptop app's loop stuck like this, and each kick on coming back to the window did nothing.)
+// (1 Dec: the laptop app's loop stuck like this, and each kick on coming back to the window did nothing.)
 // A kick finds no poll to cut and nothing waiting to retry: 3 s on, a fresh loop takes over by itself.
 await page.evaluate(() => window.__t.mx.kick('focus'));
 await page.waitForTimeout(1500);

@@ -134,7 +134,7 @@ export function lookControls() {
       control: choice({ name: 'mode', label: 'Light or dark', value: mode, onPick: (m) => pick({ look, mode: m }),
         options: Object.keys(MODE_NAMES).filter((m) => def.modes.includes(m)).map((m) => ({ value: m, label: MODE_NAMES[m], short: short[m] })) }) }));
     // A look with one mode (Terminal HUD is dark only) hides this row only (setting.css), never the section around it: the
-    // looks themselves share that section (Greg, 4 Dec).
+    // looks themselves share that section (4 Dec).
     modeBox.classList.toggle('single', def.modes.length === 1);
   };
   const pick = async (choice) => {
@@ -158,9 +158,11 @@ export function adopt(me) {
   const p = (me && me.prefs) || {};
   mine = { primary: p.primary || '', attention: p.attention || '' };
   agentColours = { ...((me && me.agent_colours) || {}) };
-  setMotion(p.motion || 'calm', p.names || 'always');   // names shown unless you choose on hover (Greg, 23 Nov)
+  setMotion(p.motion || 'calm', p.names || 'always');   // names shown unless you choose on hover (23 Nov)
   setAnimations(p.animations || 'on');
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }
-  if (me && ['greg', 'bere'].includes(me.username)) root.dataset.person = me.username;
+  // Warm & personal gives each login one of its two colours, blue or amber, from the login's letters, so two people
+  // on one screen usually differ; a colour the person picks in Settings › Look still wins.
+  if (me && me.username) root.dataset.person = [...me.username].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 ? 'blue' : 'amber';
 }

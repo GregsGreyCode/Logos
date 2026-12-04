@@ -1,4 +1,4 @@
-"""Quick commands (Greg, 1 Dec): "kitchen lights off" done at once, without the agent working it out.
+"""Quick commands (1 Dec): "kitchen lights off" done at once, without the agent working it out.
 
 Lights must answer fast. A request like "turn off the kitchen lights" is matched here, without a model,
 against what Home Assistant calls things (the lights' own names, the rooms) and the household's own
@@ -96,7 +96,7 @@ def skeleton(text: Any) -> str:
 
 
 #: A reply to something the agent asked ("yes", "ok, do it"): it means nothing on its own, so it is never learnt or
-#: replayed as a quick command (Greg, 1 Dec: "Yes" to a calendar question set a kitchen light to 80%, because an
+#: replayed as a quick command (1 Dec: "Yes" to a calendar question set a kitchen light to 80%, because an
 #: earlier "Yes." to the agent's offer about that light had been learnt).
 _REPLY = re.compile(r"^(?:yes|yeah|yep|yup|ya|aye|ok|okay|sure|please|go ahead|do it|do that|go on|right|correct|"
                     r"absolutely|definitely|of course|fine|alright|all right|oui|ouais|d accord|vas y|bien sur)\b")
@@ -127,7 +127,7 @@ def homeish(text: Any) -> bool:
     return bool(_HOMEISH.search(normalise(text)))
 
 
-# ── asking before learning (Greg, 1 Dec: learning must be explicit) ─────────────────────────
+# ── asking before learning (1 Dec: learning must be explicit) ─────────────────────────
 
 #: A clear yes or no to "Want me to remember …?". Anything else is not an answer to it.
 _YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|aye|ok|okay|sure|sure thing|go on|go ahead|do it|do that|please|"
@@ -469,7 +469,7 @@ def step_to(match_: Match, cat: Catalogue) -> int:
     return max(LOWEST, min(100, now + match_.step))
 
 
-# ── scenes (Greg, 3 Dec): "turn on Relax", "set the living room to Relax", "mets la scène Détente" ─────────────
+# ── scenes (3 Dec): "turn on Relax", "set the living room to Relax", "mets la scène Détente" ─────────────
 
 #: Little words dropped when a scene's or a room's name is compared.
 _ARTICLES = {"the", "a", "an", "my", "our", "le", "la", "les", "l", "du", "de", "des", "au", "aux", "d"}
@@ -738,10 +738,10 @@ class Library:
     quick commands, corrections, built-in matches that were undone (blocked after ``BLOCK_AFTER``), and what was
     heard at the speaker that sounded like a light command but was not one. Read and written whole; small.
 
-    A quick command (Greg, 3 Dec: "commands understand multiple wordings") is one thing done, with the phrases
+    A quick command (3 Dec: "commands understand multiple wordings") is one thing done, with the phrases
     that do it: ``commands: {id: {entities, names, action, brightness?, kelvin?, color?, agent, what, does,
     source, at, phrases: {key: {phrase, source, at, used, uses}}}}``. ``agent`` is the agent that learnt it
-    (only it replays it, Greg, 1 Dec), or "" for one made in Settings (any of the household's agents). The
+    (only it replays it, 1 Dec), or "" for one made in Settings (any of the household's agents). The
     phrases are keyed by :func:`skeleton`, as they are looked up. A file from before (version 1: ``phrases: {key:
     entry}``, one phrase each) is read as commands, the phrases that do exactly the same thing for the same agent
     together, under an id that is the same on every read until it is saved."""
@@ -983,7 +983,7 @@ class Library:
         by_id = {t.id: t for t in cat.targets}
         return bool(ids) and all(i in by_id and (i not in names or names[i] == by_id[i].name) for i in ids)
 
-    # the commands, as Settings edits them (Greg, 3 Dec)
+    # the commands, as Settings edits them (3 Dec)
 
     def command(self, cid: str) -> Optional[Dict[str, Any]]:
         return self.data["commands"].get(cid)
@@ -1120,7 +1120,7 @@ class Library:
         return out + [{"key": k, "phrase": k, "source": "blocked", "does": "goes to the agent", "uses": 0, "at": at}
                       for k, at in self.data["blocked"].items()]
 
-    # heard at the speaker, not understood (Greg, 3 Dec): the words, here only, never in a log
+    # heard at the speaker, not understood (3 Dec): the words, here only, never in a log
 
     def heard(self, text: Any) -> bool:
         """Something said at the speaker that sounded like a light command and was not one: counted, with when it

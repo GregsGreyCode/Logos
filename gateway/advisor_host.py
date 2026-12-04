@@ -1,4 +1,4 @@
-"""Run the Logos advisor (story A1): Greg's and Béré's agents may ask Claude, with approval.
+"""Run the Logos advisor (story A1): the people's own agents may ask Claude, with approval.
 
 ``gateway/advisor_service.py`` runs in the ``logos-advisor`` container (image ``logos-advisor:1``,
 built from ``infra/advisor`` with the pinned Anthropic SDK). Its config (agent tokens, the
@@ -8,8 +8,8 @@ volume; the ledger lives in ``logos-advisor-state``. The Anthropic key is read f
 never on a command line, in git, a sandbox or a chat. Without that file the service still runs and
 says it has no key; nothing can be sent.
 
-An agent definition opts in with ``advisor: {enabled: true, person: greg}``; ``admin: true`` marks
-the person who may change budgets (Greg). The household agent never does (decided 18 Nov 2026).
+An agent definition opts in with ``advisor: {enabled: true, person: alex}``; ``admin: true`` marks
+the person who may change budgets. The household agent never does (decided 18 Nov 2026).
 
 Story A2: the advisor's own Matrix account (``@advisor``) and one private, invite-only, unencrypted
 room per person ("Claude Advisor") are made on the first ``up`` and kept in

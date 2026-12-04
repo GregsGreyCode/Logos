@@ -1,4 +1,4 @@
-// The Brain, redesigned to match the rest (Greg, 24 Nov): the band is the title, the chat's agent switcher and the Chat | Brain |
+// The Brain, redesigned to match the rest (24 Nov): the band is the title, the chat's agent switcher and the Chat | Brain |
 // Routines pill; search and one "New page" button head the page list; the page has Edit (pencil) on the right and the "ask the
 // agent" box docked at the bottom like the chat's; editing has Cancel and Save in the title row and a segmented toolbar.
 import { createRequire } from 'module';
@@ -18,7 +18,7 @@ const pop = await page.locator('.brain > .agent-bar .agent-bar-pop:not([hidden])
 ok(pop && pop.x >= 216 && pop.width > 250, 'the switcher opens as a popover beside the name (not full screen)');
 await page.keyboard.press('Escape'); await page.mouse.click(900, 500); await page.waitForTimeout(300);
 ok(await page.locator('.tree .tree-top input[type="search"]').isVisible(), 'page list: search at the top');
-// Greg, 30 Nov: the results sit between the page list and the page; an ✕ in the box clears the words and the results.
+// 30 Nov: the results sit between the page list and the page; an ✕ in the box clears the words and the results.
 await page.route('**/search?q=*', (r) => r.fulfill({ json: { hits: [
   { path: 'projects/a.md', title: 'Alpha', snippet: 'one' }, { path: 'projects/b.md', title: 'Beta', snippet: 'two' }] } }));
 const q = page.locator('.tree .tree-top input[type="search"]');

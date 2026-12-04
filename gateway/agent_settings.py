@@ -285,7 +285,7 @@ def check_speaker_name(value: Any, taken: Mapping[str, str]) -> str:
         raise Invalid("The speaker name cannot be empty.")
     words = text.split()
     if len(text) < 2 or len(text) > 20 or len(words) > 2 or not all(_WORD.match(w) for w in words):
-        raise Invalid("Use one or two words of letters for the speaker name, like Finn or Aunt May.")
+        raise Invalid("Use one or two words of letters for the speaker name, like Juno or Aunt May.")
     for phrase in (f"Hey {text}", text):
         owner = taken.get(wake_key(phrase))
         if owner:
@@ -302,7 +302,7 @@ def name_key(text: str) -> str:
 
 def check_not_taken(value: str, taken: Mapping[str, str]) -> str:
     """Refuse a name another agent or a person already goes by. ``taken`` maps :func:`name_key` of
-    each such name to who has it ("Household agent", "Béré")."""
+    each such name to who has it ("Household agent", "Sam")."""
     owner = taken.get(name_key(value))
     if owner:
         raise Invalid(f'"{value}" is taken: {owner} goes by it. Pick another name.')

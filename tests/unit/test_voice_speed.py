@@ -1,4 +1,4 @@
-"""The house speaker, sooner (Greg, 3 Dec): thinking per turn, a filler, the first sentence early, end-to-end times."""
+"""The house speaker, sooner (3 Dec): thinking per turn, a filler, the first sentence early, end-to-end times."""
 import asyncio
 import json
 

@@ -43,7 +43,7 @@ KEEP_LOADED = 2
 IDLE_S = 600
 
 # The English "medium" voices Home Assistant's Piper add-on offers, apart from those with many
-# speakers in one model, and four French ones (V3.4, for Béré; UPMC is one model with two speakers).
+# speakers in one model, and four French ones (V3.4; UPMC is one model with two speakers).
 # id -> (name, accent, who). Keep the model files in step with infra/tts/Dockerfile.
 VOICES = {
     "en_GB-alan-medium": ("Alan", "British", "man"),
@@ -63,7 +63,7 @@ VOICES = {
     "fr_FR-upmc_jessica-medium": ("Jessica", "French", "woman"),
     "fr_FR-upmc_pierre-medium": ("Pierre", "French", "man"),
 }
-DEFAULT_VOICE = "en_GB-northern_english_male-medium"     # Home's, chosen by Greg in Home Assistant
+DEFAULT_VOICE = "en_GB-northern_english_male-medium"     # Home's, chosen in Home Assistant
 #: voice id -> (model file, speaker) where they differ (one Piper model with two speakers).
 MODELS = {"fr_FR-upmc_jessica-medium": ("fr_FR-upmc-medium", 0), "fr_FR-upmc_pierre-medium": ("fr_FR-upmc-medium", 1)}
 #: The French voice an agent has until someone chooses one: a man's for a man's voice, else a woman's.
@@ -91,7 +91,7 @@ def model_files() -> list:
 
 
 # ── The invisible mark (V3.3) ────────────────────────────────────────────────────────────────
-# Home Assistant caches spoken audio by its exact words, so "Done." said by Finn came back in Home's
+# Home Assistant caches spoken audio by its exact words, so "Done." said by a person's agent came back in Home's
 # voice once Home had said it. A mark at the start, made of zero-width characters, makes each
 # voice's words different to that cache without changing what is heard, and names the voice.
 # Python's str.strip() and split() leave these characters alone (they are not whitespace), and Home
@@ -205,7 +205,7 @@ class Voices:
             return self._loaded[vid][0]
 
 
-# Read as it comes (Greg, 3 Dec; ``TTS_STREAMING=1``, off by default): Home Assistant sends an answer in pieces
+# Read as it comes (3 Dec; ``TTS_STREAMING=1``, off by default): Home Assistant sends an answer in pieces
 # (SynthesizeStart, SynthesizeChunk..., the whole text once more as Synthesize, SynthesizeStop) when the conversation
 # agent streams it, and plays the audio as it arrives. Each sentence is read as soon as it is complete, so the first
 # words are heard while the rest is still being written. The voice comes from the first piece's mark. With it on, Home

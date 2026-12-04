@@ -1,4 +1,4 @@
-// The last widget, "Agents today", and the Prometheus endpoint's switch in Settings (F42, Greg 23 Nov).
+// The last widget, "Agents today", and the Prometheus endpoint's switch in Settings (F42, 23 Nov).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -38,7 +38,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const lines = await sec.locator('.w-agent-words .when').allTextContents();
   ok(/^6 messages today · last /.test(lines[0]) && /^Quiet today · last /.test(lines[1]) && lines[2] === 'Not running', `${n}: each agent: messages and last time, quiet, or not running (${lines.join(' | ')})`);
   ok(await sec.locator('.w-agent.idle').count() === 1, `${n}: one that is not running is dimmed`);
-  ok(!/never what was said/.test(await sec.textContent()), `${n}: no "Counts only" note under it (Greg, 29 Nov)`);
+  ok(!/never what was said/.test(await sec.textContent()), `${n}: no "Counts only" note under it (29 Nov)`);
   await page.screenshot({ path: `${OUT}/agents-widget-${n}.png`, clip: { x: 0, y: 0, width: w, height: 420 } });
 
   // the switch

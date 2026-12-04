@@ -21,7 +21,7 @@ reader gets ``file_request``, which adds an entry to that page. The login is cop
 reader's volume and never enters a sandbox.
 
 The homelab docs (story DM1): with ``DOCMOST_READ_ROOTS`` in that same file (page ids, comma
-separated: the HomeLab page and Béré's guide) every agent of the reader gets ``search_docs``,
+separated: the HomeLab page and a person's guide) every agent of the reader gets ``search_docs``,
 ``read_doc`` and ``list_docs``, read-only, over those pages and the pages under them.
 
 The changelog kept for good: with ``DOCMOST_CHANGELOG_PAGE`` (or, without it, a page "Changelog"
@@ -135,7 +135,7 @@ def parse_env(text: str) -> dict:
 
 
 def person_for(agent: Mapping[str, Any], name: str) -> str:
-    """Who a request comes from: "Greg" for Greg's agent, "the household chat" for the household agent."""
+    """Who a request comes from: "Alex" for Alex's agent, "the household chat" for the household agent."""
     if agent.get("role") == "household":
         return "the household chat"
     shown = re.sub(r"(?i)['’]s agent$", "", str(agent.get("display_name") or "")).strip()
@@ -186,7 +186,7 @@ def parse_names(text: str) -> Tuple[List[str], List[str]]:
 
 
 def shared_names(text: str) -> List[str]:
-    """The ``+`` lines of ``home-names.txt``: people the whole household knows (Greg, 21 Nov)."""
+    """The ``+`` lines of ``home-names.txt``: people the whole household knows (21 Nov)."""
     out = []
     for line in text.splitlines():
         line = line.strip()
@@ -240,7 +240,7 @@ def household_names(runtime: Any, gather: Optional[Any] = None) -> Tuple[List[st
 
 
 def own_names(agents: Mapping[str, Mapping[str, Any]]) -> List[str]:
-    """The agents' names and the people they belong to: "greg", "Greg", "Béré", "household" is not one."""
+    """The agents' names and the people they belong to: "alex", "Alex", "Zoë", "household" is not one."""
     out = []
     for name, a in agents.items():
         if a.get("role") == "household":

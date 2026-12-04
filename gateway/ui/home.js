@@ -18,7 +18,7 @@ const DAY = { weekday: 'long', day: 'numeric', month: 'long' };
 const ASK_KEY = 'logos-ask';           // Chat picks the question up from here and sends it
 const SEEN_KEY = 'logos-home-last';    // the last Home seen on this device, drawn at once while the new one loads
 
-// An event on Home opens the Calendar at its day, with it open (Greg, 27 Nov).
+// An event on Home opens the Calendar at its day, with it open (27 Nov).
 const calHref = (e) => `#/calendar/day/${String(e.start || '').slice(0, 10)}${e.id ? `/${encodeURIComponent(e.id)}` : ''}`;
 // "2026-11-19 10:30" -> "10:30"; an all-day event shows "All day".
 const timeOf = (e) => (e.all_day ? 'All day' : String(e.start || '').slice(11, 16));
@@ -33,8 +33,8 @@ export async function homeView(root, rest, state) {
   const waitingLabel = h('h2', { class: 'label' }, 'Waiting on you');
   // Hidden until it is known that something waits: usually nothing does, so no placeholder that then vanishes.
   const waitingSec = h('section', { 'aria-label': 'Waiting on you', hidden: true }, waitingLabel, waitingBox);
-  // Greg, 22 Nov: the figures (agents working, AI speed, queue) left Home; they are for whoever runs
-  // Logos (Models), not for the day. In their place, what helps Béré as much as Greg: what is next,
+  // 22 Nov: the figures (agents working, AI speed, queue) left Home; they are for whoever runs
+  // Logos (Models), not for the day. In their place, what helps every person as much as the admin: what is next,
   // and the messages from your agents and groups you have not read.
   const nextUp = h('div', { class: 'home-next', hidden: true });
   const msgBox = h('div', { class: 'home-msgs' });
@@ -65,7 +65,7 @@ export async function homeView(root, rest, state) {
       compact ? null : h('span', { class: 'home-msg-text' }, i.text))), ...(away ? [away] : []));
   }
   // "Next · 15:00 Call Jo · in 40 min": the next timed event today, while it is still to come.
-  // Compact (Greg, 28 Nov: it showed "null" and was not a good compact version) is one line: the event's calendar colour,
+  // Compact (28 Nov: it showed "null" and was not a good compact version) is one line: the event's calendar colour,
   // the time, the title (cut short with … if it must be) and how long in a word ("40 min"). When today has nothing more,
   // Compact says what is next instead of disappearing: tomorrow's first event ("Tomorrow 09:00 Standup"), else "Nothing
   // more today". Full keeps its own look and stays out of the way when nothing is coming.
@@ -102,7 +102,7 @@ export async function homeView(root, rest, state) {
 
   let data = null;
 
-  // The household's shared lists (Greg, 21 Nov), from the copy the household agent keeps in its brain
+  // The household's shared lists (21 Nov), from the copy the household agent keeps in its brain
   // (lists.md, refreshed every 15 minutes): each list, how many things are on it, and the first few.
   // The Home Assistant app's To-do screen (its homeassistant://navigate links), through Android's intent so
   // Chrome opens the app; without the app it falls back to the copy in Logos.
@@ -115,7 +115,7 @@ export async function homeView(root, rest, state) {
   const listsSec = h('section', { class: 'home-lists', 'aria-label': 'Lists' },
     // The label opens the Lists screen (28 Nov): your own lists and the shared ones, to change.
     h('h2', { class: 'label' }, h('a', { class: 'label-link', href: '#/lists' }, 'Lists')), listsBox, listsNote);
-  // The lists as they are now in Home Assistant (Greg, 23 Nov: "more of an image of the to-do list rather than an
+  // The lists as they are now in Home Assistant (23 Nov: "more of an image of the to-do list rather than an
   // actual to-do list"): read live, and in Full an item can be ticked off. If Home Assistant cannot be reached, the
   // copy the household agent keeps (refreshed every 15 minutes) is shown instead, to read only.
   const LIVE = '/api/v2/home/lists';
@@ -128,10 +128,10 @@ export async function homeView(root, rest, state) {
     drawListsData(d.lists.map((l) => ({ name: l.name, id: l.id, items: (l.items || []).map((i) => ({ text: i.text, due: i.due || '' })) })));
   }
   let listsData = null, listsLive = false;     // what is drawn, so changing the size or ticking redraws without asking again
-  // Every widget comes Compact or Full (Greg, 23 Nov for Lists; 24 Nov: every widget), chosen in Edit, each person's own.
+  // Every widget comes Compact or Full (23 Nov for Lists; 24 Nov: every widget), chosen in Edit, each person's own.
   // Each decides what Compact leaves out. A widget nobody has chosen for stays as it always looked: Lists compact, the rest full.
   const SIZES = [['compact', 'Compact'], ['full', 'Full']];
-  // A phone with a layout of its own (Greg, 28 Nov; phone-layout.js) keeps its own sizes too: below the desktop grid, Home
+  // A phone with a layout of its own (28 Nov; phone-layout.js) keeps its own sizes too: below the desktop grid, Home
   // shows and edits that list, and the desktop's is left alone (and the other way round).
   const phoneScreen = matchMedia(`(max-width: ${PHONE_MAX}px)`);
   const phoneOwn = () => phoneScreen.matches && phoneMode() === 'own';
@@ -189,13 +189,13 @@ export async function homeView(root, rest, state) {
     listsData = lists;
     const shown = lists.filter((l) => l.items.length);
     listsSec.hidden = !lists.length;
-    // On a phone a list opens in the Home Assistant app, where the lists live (Greg, 21 Nov); a desktop has
+    // On a phone a list opens in the Home Assistant app, where the lists live (21 Nov); a desktop has
     // no app, so there it opens the copy in Logos.
     const phone = window.matchMedia('(max-width: 599px)').matches;
     const full = sizeOf('lists') === 'full';
     listsBox.classList.toggle('full', full);
     const href = (l) => (phone ? haTodo(l.id) : '#/brain/household/lists.md');
-    // Full (Béré, 23 Nov: "wants to see more"): every list as a card with its things one under another and when each
+    // Full (23 Nov: "wants to see more"): every list as a card with its things one under another and when each
     // is due, up to 12 each, then how many more. Live, each has a box to tick it off.
     const MORE = 12;
     const fullCard = (l) => h('section', { class: 'home-list-card full', 'aria-label': l.name },
@@ -230,7 +230,7 @@ export async function homeView(root, rest, state) {
     const whose = (e) => (e.kind === 'busy' ? e.who
       : ownerOf(e.calendar, (today.calendars || {})[e.calendar]));
     // A location that is a web address (a Maps link) shows as a short link, never the whole address:
-    // one long unbreakable address made the whole page wider than a phone (Greg, 21 Nov).
+    // one long unbreakable address made the whole page wider than a phone (21 Nov).
     const place = (loc) => {
       if (!loc) return null;
       const url = String(loc).match(/https?:\/\/\S+/);
@@ -239,7 +239,7 @@ export async function homeView(root, rest, state) {
       const rest = String(loc).replace(url[0], '').replace(/[\s,·-]+$/, '').trim();
       return h('span', {}, ` · ${rest ? `${rest} · ` : ''}`, h('a', { href: url[0], target: '_blank', rel: 'noopener' }, label));
     };
-    // One line an event (Greg, 22 Nov): the time, its colour dot, the title, then whose and where at the
+    // One line an event (22 Nov): the time, its colour dot, the title, then whose and where at the
     // end. Today's that are over are dimmed.
     const now = new Date();
     const over = (e) => !e.all_day && String(e.start).startsWith(day) && new Date(String(e.end || e.start).replace(' ', 'T')) < now;
@@ -248,7 +248,7 @@ export async function homeView(root, rest, state) {
       dotFor(today.listed, data.me, e),
       h('span', { class: 'home-title' }, e.title),
       h('span', { class: 'home-meta' }, whose(e), place(e.location)));
-    // One list, Today then Tomorrow (Greg, 22 Nov: no longer side by side, which left half the width
+    // One list, Today then Tomorrow (22 Nov: no longer side by side, which left half the width
     // empty whenever one day had more on than the other).
     const part = (label, list, empty, on) => [h('h3', { class: 'sub-label' }, h('span', { class: 'label-link', role: 'link', tabindex: '0', 'data-href': `#/calendar/day/${on}` }, label)),
       ...(list.length ? list.map(row) : [none(empty)])];
@@ -265,11 +265,11 @@ export async function homeView(root, rest, state) {
   }
 
 
-  // ── Home is yours to arrange (Greg, 22 Nov): widgets in your order, dragged into place in Edit ──
+  // ── Home is yours to arrange (22 Nov): widgets in your order, dragged into place in Edit ──
   const WIDGETS = { next: 'Next', weather: 'Weather', calendar: 'Calendar', messages: 'Messages', coming: 'Coming up', lights: 'Lights', lists: 'Lists', month: 'Month', ask: 'Ask' };
   // As tall as their content, whatever is dragged: only their width changes (Ask's box).
   const CONTENT_H = new Set(['ask']);
-  // Everyone starts with Greg's own arrangement (23 Nov), then moves things as they like (phone-layout.js DEFAULT_WIDGETS).
+  // Everyone starts with the admin's own arrangement (23 Nov), then moves things as they like (phone-layout.js DEFAULT_WIDGETS).
   // A phone with its own layout shows its own list.
   const chosen = () => (phoneOwn() ? phoneList().map((i) => i.id) : desktopOrder()).filter((x) => x in WIDGETS);
   const on = (id) => chosen().includes(id);
@@ -282,7 +282,7 @@ export async function homeView(root, rest, state) {
   const weatherSec = h('section', { class: 'home-weather-sec', 'aria-label': 'Weather' }, weatherBox);
   const MIN = 60000;
   const showWeather = () => swr('/api/v2/weather', 30 * MIN, drawWeather, { error: 'weather_unavailable' });   // kept 30 minutes
-  // More than one place (Greg, 24 Nov): a row each, in your order, each with its own now and tomorrow. Full: now, today's
+  // More than one place (24 Nov): a row each, in your order, each with its own now and tomorrow. Full: now, today's
   // high and low and rain, then tomorrow. Compact: now and tomorrow's high, one line a place.
   let weatherData = null;
   const shortName = (n) => String(n || '').split(',')[0];
@@ -322,7 +322,7 @@ export async function homeView(root, rest, state) {
     h('div', { class: 'home-sec-head' }, h('h2', { class: 'label' }, 'Lights'),
       h('button', { type: 'button', class: 'linkish', onclick: () => switchLights(['everything'], false) }, 'All off')), lightsBox, lightsNote);
   // `colour`: {rgb: [r, g, b]} or {kelvin} (the colour sheet below). Answers the problem in words, or ''.
-  // Nothing waits for the house (Greg, 4 Dec: the widget went grey after each change and a new brightness could not be
+  // Nothing waits for the house (4 Dec: the widget went grey after each change and a new brightness could not be
   // chosen until the lights answered). Each room keeps one request going; anything asked meanwhile replaces what is
   // waiting (the latest wins) and is sent when it answers. The pills are drawn again from the answer only when nothing
   // is waiting and no finger is on a pill, so a slide is never undone under it.
@@ -429,7 +429,7 @@ export async function homeView(root, rest, state) {
     lightsData = d;
     lightsBox.classList.toggle('compact', compactOf('lights'));
     if (!d || d.error || !d.rooms) { lightsBox.replaceChildren(h('p', { class: 'when' }, d && d.error === 'no_house' ? 'No agent here can work the lights.' : 'The lights could not be read just now.')); return; }
-    // Each room is a pill (Greg, 23 Nov): a tap switches it; sliding along it sets how bright, the pill
+    // Each room is a pill (23 Nov): a tap switches it; sliding along it sets how bright, the pill
     // filling as the finger moves (from off too), set when let go. Up and down still scrolls the page.
     lightsBox.replaceChildren(...d.rooms.map((r) => {
       const level = r.on ? (r.brightness || 100) : 0;
@@ -493,7 +493,7 @@ export async function homeView(root, rest, state) {
   const showLights = () => swr('/api/v2/home/lights', 0, (d) => { if (alive) drawLights(d); }, { error: 'x' });   // kept, but always asked again
 
   // Coming up: the next two weeks from tomorrow, one line each (all-day ones, like birthdays, too). From tomorrow
-  // (Greg, 4 Dec), so a day is never half shown; an event already under way is listed on the first day shown.
+  // (4 Dec), so a day is never half shown; an event already under way is listed on the first day shown.
   const comingBox = h('div', { class: 'home-list home-agenda' }, loading('rows', 3));
   const comingSec = h('section', { class: 'home-coming', 'aria-label': 'Coming up' },
     h('h2', { class: 'label' }, h('a', { class: 'label-link', href: '#/calendar/list' }, 'Coming up')), comingBox);
@@ -519,7 +519,7 @@ export async function homeView(root, rest, state) {
   }
 
   // Weather's places, chosen in the widget itself: found by name, kept with your login, in the order you put them
-  // (Greg, 24 Nov). Someone who chose one town before keeps it, as the first.
+  // (24 Nov). Someone who chose one town before keeps it, as the first.
   const MAX_PLACES = 8;
   const myPlaces = () => {
     const list = getPref('weather_places', null);
@@ -576,12 +576,12 @@ export async function homeView(root, rest, state) {
   const nextSec = h('section', { class: 'home-next-sec', 'aria-label': 'Next' }, nextUp);
   const calSec = h('section', { 'aria-label': 'Calendar', class: 'home-cal' }, h('h2', { class: 'visually-hidden' }, 'Calendar'), todayBox);
   const month = monthWidget({ compact: () => compactOf('month') });   // the Calendar's own widget (calendar.js)
-  // Ask (Greg, 2 Dec: "the ask the agent bar should just be a widget"): the box that asks your agent, placed like the others.
+  // Ask (2 Dec: "the ask the agent bar should just be a widget"): the box that asks your agent, placed like the others.
   const askSec = h('section', { class: 'home-ask-sec', 'aria-label': 'Ask' });
   const SECS = { next: nextSec, weather: weatherSec, calendar: calSec, messages: msgSec, coming: comingSec, lights: lightsSec, lists: listsSec, month: month.sec, ask: askSec };
   for (const [id, el] of Object.entries(SECS)) { el.dataset.widget = id; el.classList.add('home-widget'); }
   const board = h('div', { class: 'home-widgets' });
-  // A wide screen (Greg, 23 Nov): two columns that each pack up on their own, still in your order
+  // A wide screen (23 Nov): two columns that each pack up on their own, still in your order
   // (left, right, left…), instead of rows that leave a gap under the shorter widget. Each widget spans
   // as many 4 px grid rows as it is tall; repacked whenever one changes size or the order changes.
   const wide = matchMedia('(min-width: 820px)');   // two columns from an unfolded foldable up
@@ -590,7 +590,7 @@ export async function homeView(root, rest, state) {
     const mq = matchMedia('(min-width: 1100px)');
     let layout = { ...(getPref('widget_grid', {}) || {}) };
     // What was arranged, and the board width it was arranged at. On a different width (a window made narrower or wider,
-    // another screen) Home shows it tidied for that width, without saving (Greg, 30 Nov: "the widgets don't dynamically
+    // another screen) Home shows it tidied for that width, without saving (30 Nov: "the widgets don't dynamically
     // auto tidy up to new widths"); back at the width it was arranged at, it is exactly as arranged. Arranging at the
     // new width saves that.
     let saved = { ...layout }, savedAt = getPref('widget_grid_width', 0) || 0;
@@ -625,7 +625,7 @@ export async function homeView(root, rest, state) {
           const bottom = !c && atBottom(id);
           const w = c ? c.w : bottom ? G.COLS : Math.max(G.defaultWidth(window.innerWidth), G.minCols(id, sizeOf(id), width)), fixed = keepH ? c.h : 0;
           if (!fixed) el.style.height = '';
-          // While editing, a fixed height grows by what its edit bar adds (Greg, 2 Dec: at its smallest, Lights looked as if it
+          // While editing, a fixed height grows by what its edit bar adds (2 Dec: at its smallest, Lights looked as if it
           // would scroll in Edit, yet fitted after Done), so the content shows as it will; the saved height stays the content's.
           const px = fixed ? G.pxFor(fixed) + (editExtra.get(id) || 0) : 0;
           return { id, x: c ? c.x : null, y: c ? c.y : 0, w, fixed, px, bottom, h: fixed ? G.rowsFor(px) : G.rowsFor(el.getBoundingClientRect().height) };
@@ -663,7 +663,7 @@ export async function homeView(root, rest, state) {
           g.style.left = `${r.right - hr.left - 10}px`; g.style.top = `${r.bottom - hr.top - 10}px`;
         }
       },
-      // While a widget is moved or resized (Greg, 24 Nov): a ghost outline where it will land, and guides where its edges line
+      // While a widget is moved or resized (24 Nov): a ghost outline where it will land, and guides where its edges line
       // up with another widget's (or the board's). In a layer of their own over the board, like the corners.
       guide(id) {
         const host = board.parentElement;
@@ -710,7 +710,7 @@ export async function homeView(root, rest, state) {
         if (!savedAt) { savedAt = width; return; }                 // arranged before widths were kept: this is its width
         // As arranged (or, with nothing arranged, placed afresh: twice, the second time with the heights at this width)
         const asArranged = () => { layout = { ...saved }; api.apply(); };
-        // At another width the arrangement is kept as well (Greg, 2 Dec: "on desktop I don't think my home ever stays the same"):
+        // At another width the arrangement is kept as well (2 Dec: "on desktop I don't think my home ever stays the same"):
         // the 12 columns stretch with the board, so it is the same picture. Only when a widget would be squeezed under its
         // minimum at this width is it all tidied for this width instead (not saved).
         const squeezed = Object.entries(saved).some(([id, c]) => SECS[id] && c.w < G.minCols(id, sizeOf(id), width));
@@ -829,19 +829,19 @@ export async function homeView(root, rest, state) {
   wide.addEventListener('change', pack);
   let editing = false;
   const tray = h('div', { class: 'home-tray', hidden: true });
-  // Edit, at the right of Home's title band (Greg, 28 Nov: "the edit pen should maybe be in a better position"): where the
+  // Edit, at the right of Home's title band (28 Nov: "the edit pen should maybe be in a better position"): where the
   // other screens keep their actions (Notifications' Mark all read) and where Home Assistant has Edit dashboard. On a phone
-  // the date is in the top bar, so the band is a slim row with only Edit at its right (Greg, 23 Nov: not in the top bar).
+  // the date is in the top bar, so the band is a slim row with only Edit at its right (23 Nov: not in the top bar).
   // A pencil and the word, so it says what it does. While arranging it is Done, in the same place, with Tidy up and Reset
   // layout beside it on a desktop; the band stays at the top as you scroll (wide screens).
   const editBtn = h('button', { type: 'button', class: 'home-edit-link', 'aria-label': 'Edit Home', title: 'Arrange Home',
     onclick: () => setEditing(!editing) });
   const drawEditBtn = () => editBtn.replaceChildren(...(editing ? ['Done'] : [icon(ICONS.pencil), h('span', { class: 'home-edit-words' }, 'Edit')]));
   drawEditBtn();
-  // On a phone Edit is at the foot of Home instead, centred under the last widget (Greg, 29 Nov: at the top right it was
+  // On a phone Edit is at the foot of Home instead, centred under the last widget (29 Nov: at the top right it was
   // awkward to reach); while arranging, Done is the bar at the bottom and stays at the top too.
   const editFoot = h('button', { type: 'button', class: 'home-edit-foot', onclick: () => setEditing(true) }, icon(ICONS.pencil), 'Edit Home');
-  // Navbar… (Greg, 3 Dec): while arranging, the menu too: a phone's bottom bar, or the side menu elsewhere (tab-bar-pick.js).
+  // Navbar… (3 Dec): while arranging, the menu too: a phone's bottom bar, or the side menu elsewhere (tab-bar-pick.js).
   const navLink = h('button', { type: 'button', class: 'linkish small home-nav-link', hidden: true, title: 'Change the menu',
     onclick: () => import('./tab-bar-pick.js').then((m) => m.openNavEditor(matchMedia('(max-width: 599px)').matches ? 'bottom' : 'side', isAdmin())) }, 'Navbar…');
   const headTools = h('span', { class: 'home-grid-tools', hidden: true },
@@ -869,7 +869,7 @@ export async function homeView(root, rest, state) {
     }
     drawTray();
   }
-  // Mira, 1 Dec: an order set on the phone changed the desktop too (and back). The first change made on a phone gives it
+  // 1 Dec: an order set on the phone changed the desktop too (and back). The first change made on a phone gives it
   // a layout of its own, from what it shows now; the desktop is left as it was. "Same as desktop" puts it back.
   function ownFromNow() {
     if (!phoneScreen.matches || phoneMode() === 'own') return;
@@ -892,7 +892,7 @@ export async function homeView(root, rest, state) {
   // The Las Vegas sign lives in the title band, between the date and the pencil (wide screens), not on the board.
   const bandSlot = h('div', { class: 'home-band' });
   const BANDS = {};
-  // Where the sign sits and how wide it is (Greg, 2 Dec: "choose where the centre is in that section between the date and the
+  // Where the sign sits and how wide it is (2 Dec: "choose where the centre is in that section between the date and the
   // Edit button, and how wide it is, by pulling on either side and it opening equally"). Kept per person as fractions of the
   // free space (`band_place`: {id: {c: centre, w: width}}), so a narrower or wider window keeps it in proportion. Never over
   // the date or the buttons, never narrower than a readable stretch of its text (with its Set up… and ✕ while arranging);
@@ -1018,7 +1018,7 @@ export async function homeView(root, rest, state) {
       } }, `+ ${WIDGETS[id]}`)));
   }
   // Compact or Full, in the widget's bar while arranging; kept with your login, redrawn at once. On a desktop the widget
-  // is then as tall as its new content (Greg, 29 Nov: Next turned Compact kept Full's height, a gap under it), and as
+  // is then as tall as its new content (29 Nov: Next turned Compact kept Full's height, a gap under it), and as
   // wide as the new size's minimum if it was narrower.
   function sizeSwitch(id) {
     if (ONE_SIZE.has(id)) return null;                 // one size only (Ask)
@@ -1033,7 +1033,7 @@ export async function homeView(root, rest, state) {
         if (grid.on()) { grid.apply(id); grid.fit(id); grid.persist(); }
       } }, label)));
   }
-  // Set up… (Greg, 2 Dec: "some widgets you can set up in the edit, some you can't"): every widget with something to set up
+  // Set up… (2 Dec: "some widgets you can set up in the edit, some you can't"): every widget with something to set up
   // has it, the same word in the same place, whether it is a band across the top or a widget in the grid (a homelab one
   // in the grid had none). Weather's is its places.
   function setUp(id) {
@@ -1050,11 +1050,11 @@ export async function homeView(root, rest, state) {
       w.el.prepend(h('div', { class: 'widget-bar band-bar' },
         setUp(id),
         h('button', { type: 'button', class: 'widget-remove', 'aria-label': `Take ${WIDGETS[id]} off Home`, title: 'Take off Home', onclick: async () => {
-          save(orderNow().filter((x) => x !== id)); applyWidgets(); decorate();      // at once; kept in the background (Greg, 24 Nov: it took a second)
+          save(orderNow().filter((x) => x !== id)); applyWidgets(); decorate();      // at once; kept in the background (24 Nov: it took a second)
         } }, icon(ICONS.trash))));
       bandPlace.draw(id);                              // its controls may need it a little wider
     }
-    // A phone (the list, not the desktop grid) shows Edit as a true preview too (Greg, 2 Dec): each widget as after Done, a name
+    // A phone (the list, not the desktop grid) shows Edit as a true preview too (2 Dec): each widget as after Done, a name
     // tag on its outline, and its controls in a pill over its top edge only once it is tapped (or a control has the focus).
     const pill = !grid.on();
     if (picked && (!editing || !pill || picked.classList.contains('off'))) pick(null);
@@ -1074,14 +1074,14 @@ export async function homeView(root, rest, state) {
         e.preventDefault();
         if (moveBy(el, e.key === 'ArrowUp' ? -1 : 1)) handle.focus();
       });
-      // On the phone's list, Up and Down too (Greg, 28 Nov): moving without dragging.
+      // On the phone's list, Up and Down too (28 Nov): moving without dragging.
       const step = (up) => h('button', { type: 'button', class: 'widget-step', 'aria-label': `Move ${WIDGETS[id]} ${up ? 'up' : 'down'}`, title: up ? 'Move up' : 'Move down',
         onclick: (e) => { const b = e.currentTarget; if (moveBy(el, up ? -1 : 1)) b.focus(); } }, up ? '↑' : '↓');
       const bar = h('div', { class: pill ? 'widget-bar widget-pill' : 'widget-bar', id: barId },
         pill ? null : handle, pill ? null : h('span', { class: 'widget-name' }, WIDGETS[id]),       // a phone: a long press anywhere moves it, and Up/Down
         pill ? h('span', { class: 'widget-steps' }, step(true), step(false)) : null,
         sizeSwitch(id),
-        // Its phone alerts, in Settings › Notifications (Greg, 30 Nov): a widget that can raise a problem.
+        // Its phone alerts, in Settings › Notifications (30 Nov): a widget that can raise a problem.
         KINDS[id]?.alerts ? h('a', { class: 'linkish small widget-alerts', href: `#/settings/notifications/${id}` }, 'Alerts…') : null,
         id === 'weather' ? h('button', { type: 'button', class: 'linkish small widget-setup', title: 'Which places it shows', 'aria-expanded': String(!!el.querySelector('.home-places-edit')), onclick: (e) => {
           const open = el.querySelector('.home-places-edit');
@@ -1127,7 +1127,7 @@ export async function homeView(root, rest, state) {
     save(orderNow());
     return true;
   }
-  // Phone layout (Greg, 28 Nov): "Same as desktop" or "Its own", in the edit bar on a phone and on a desktop alike (and in
+  // Phone layout (28 Nov): "Same as desktop" or "Its own", in the edit bar on a phone and on a desktop alike (and in
   // Settings › Home). Home redraws at once on a phone; on a desktop nothing there changes.
   const phoneSeg = h('div', { class: 'home-phone-mode', role: 'group', 'aria-label': 'Phone layout', hidden: true },
     h('span', { class: 'home-phone-label' }, 'Phone:'),
@@ -1136,7 +1136,7 @@ export async function homeView(root, rest, state) {
       onclick: () => { if (phoneMode() === k) return; setPhoneMode(k); phoneNote.textContent = ''; drawPhoneSeg(); if (phoneScreen.matches) relayout(); } }, label))),
     h('span', { class: 'home-phone-note', role: 'status' }));
   const phoneNote = phoneSeg.querySelector('.home-phone-note');
-  // On a phone only (Greg, 2 Dec: on a desktop it changed nothing you could see); Settings › Home has it everywhere.
+  // On a phone only (2 Dec: on a desktop it changed nothing you could see); Settings › Home has it everywhere.
   const drawPhoneSeg = () => {
     phoneSeg.hidden = !editing || !phoneScreen.matches;
     for (const b of phoneSeg.querySelectorAll('button')) { const on = b.dataset.mode === phoneMode(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
@@ -1166,7 +1166,7 @@ export async function homeView(root, rest, state) {
     const before = v && grid.on() ? grid.contentHeights() : null;
     decorate(); drawTray(); drawPhoneSeg();
     if (grid.on()) grid.editing(before);
-    // Done (Greg, 2 Dec: "when people click done the homepage fills upwards"): the edit bars and the Add row gone, Home
+    // Done (2 Dec: "when people click done the homepage fills upwards"): the edit bars and the Add row gone, Home
     // packs up again and goes back to its top, smoothly (at once for someone who asked for less motion).
     if (!v) { requestAnimationFrame(pack); toTop(); }
   }
@@ -1176,7 +1176,7 @@ export async function homeView(root, rest, state) {
     for (let el = root.parentElement; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior });
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior });
   }
-  // The calendar lines open the Calendar (Greg, 27 Nov). They are not links, so a long press on one still starts Edit;
+  // The calendar lines open the Calendar (27 Nov). They are not links, so a long press on one still starts Edit;
   // while arranging, a tap does nothing.
   const follow = (e) => {
     const el = e.target.closest('[data-href]');
@@ -1197,7 +1197,7 @@ export async function homeView(root, rest, state) {
     board.addEventListener('pointermove', cancel); board.addEventListener('pointerup', cancel); board.addEventListener('pointercancel', cancel);
   });
 
-  // While arranging, the whole widget picks up, not only its handle (Greg, 28 Nov: "we should be able to grab it from almost
+  // While arranging, the whole widget picks up, not only its handle (28 Nov: "we should be able to grab it from almost
   // anywhere in its boundary"). Its own controls stay controls: Compact/Full, Places and its editor, ✕, any button, link or
   // box (the resize corner is in a layer of its own). A mouse picks it up once it moves a few pixels (a plain click moves
   // nothing); a finger after a short press without moving, so a swipe over Home still scrolls the page. While one is held,
@@ -1323,10 +1323,10 @@ export async function homeView(root, rest, state) {
         h('p', {}, 'No agent is set up for your account.')));
       return;
     }
-    // Whether the AI computer is on shows on the logo now, on every screen (Greg, 21 Nov).
+    // Whether the AI computer is on shows on the logo now, on every screen (21 Nov).
     aiState(data.model_up, data.model_off_since);
     waitingLabel.textContent = nb.waiting.length ? `Waiting on you · ${nb.waiting.length}` : 'Waiting on you';
-    // Not under an answer being typed (Greg, 1 Dec): the cards wait for the next look (the words are kept anyway, drafts.js).
+    // Not under an answer being typed (1 Dec): the cards wait for the next look (the words are kept anyway, drafts.js).
     if (!typing(waitingBox)) waitingBox.replaceChildren(...(nb.waiting.length ? nb.waiting.map((m) => requestCard(m, doing, load, { open: !!opened[m.id], onToggle: (v) => { opened[m.id] = v; } }))
       : [none('Nothing is waiting on you.')]));
     showToday(data.today);
@@ -1334,7 +1334,7 @@ export async function homeView(root, rest, state) {
     nextSec.hidden = nextUp.hidden;
     applyWidgets();
     if (editing) decorate();
-    // "Since yesterday" lives in Notifications now (Greg, 21 Nov).
+    // "Since yesterday" lives in Notifications now (21 Nov).
     waitingSec.hidden = !nb.waiting.length;
     for (const id of chosen()) if (id !== 'next' && SHOW[id]) SHOW[id]();
     ask.placeholder = `Ask ${data.agent.display_name}…`;
@@ -1342,7 +1342,7 @@ export async function homeView(root, rest, state) {
   }
 
   // The ask box: the question goes to Chat, which sends it in a new conversation.
-  // The ask box (Greg, 23 Nov: it took you somewhere that was not your agent). It is the chat's own composer now: a
+  // The ask box (23 Nov: it took you somewhere that was not your agent). It is the chat's own composer now: a
   // box that grows, the microphone (tap to start, tap to finish), and Ask, which opens your agent's real chat and
   // sends the question there.
   const ask = h('textarea', { id: 'home-ask', rows: '1', placeholder: 'Ask your agent…', autocomplete: 'off', enterkeyhint: 'send' });
@@ -1367,14 +1367,14 @@ export async function homeView(root, rest, state) {
   askSec.append(askForm);
   ask.addEventListener('input', askGrow);
   const askDraft = keepDraft(ask, 'home-ask');                 // kept as it is typed (drafts.js), put back on the next Home
-  // Shift+Enter or Alt+Enter: a new line (Greg, 2 Dec); Enter asks.
+  // Shift+Enter or Alt+Enter: a new line (2 Dec); Enter asks.
   ask.addEventListener('keydown', (e) => { if (!newLineKey(e) && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAsk(); } });
   voice.resume();
 
   root.replaceChildren(h('div', { class: 'page home' },
     h('header', { class: 'home-head' },
       h('div', { class: 'home-date-row' }, h('h1', { class: 'home-date' }, new Date().toLocaleDateString([], DAY)), bandSlot, phoneSeg, navLink, headTools, editBtn), statusWords),
-    tray,                                        // the widgets to add, at the top while arranging (Greg, 2 Dec), above the widgets
+    tray,                                        // the widgets to add, at the top while arranging (2 Dec), above the widgets
     waitingSec,
     board,
     editFoot));

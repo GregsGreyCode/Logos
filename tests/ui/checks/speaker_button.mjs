@@ -1,4 +1,4 @@
-// Settings › Speaker › The speaker's button (Greg, 3 Dec: "long push to talk to Home … configurable for the household"):
+// Settings › Speaker › The speaker's button (3 Dec: "long push to talk to Home … configurable for the household"):
 // Press (fixed, said in words), Hold (talk to Home by default) and Double press (nothing by default), each one row of the
 // settings shape; a choice is a dropdown on a desktop and a sheet on a phone, and is saved at once.
 import { createRequire } from 'module';

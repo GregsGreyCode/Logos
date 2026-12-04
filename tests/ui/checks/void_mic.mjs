@@ -1,5 +1,5 @@
 // The Agents screen: a microphone on each agent's mark (tap to start, tap ■ to send); holding a mark only lifts it
-// (Greg, 23 Nov).
+// (23 Nov).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

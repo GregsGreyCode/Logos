@@ -358,7 +358,7 @@
   <script src="/ui/vendor/alpine/alpine-3.17.6.min.js" defer></script>
   <script>
     // Where the person was headed (a tapped notification opens "/#/chat/room/…"): the page is sent here
-    // when its 15-minute session has run out, and must go back to it, not to Home (Béré, 23 Nov).
+    // when its 15-minute session has run out, and must go back to it, not to Home (23 Nov).
     // Only an in-app address is carried over.
     function keepHash() { return /^#\/[\w\-./%!:~@]*$/.test(location.hash) && !location.hash.includes('//') ? location.hash : ''; }
 

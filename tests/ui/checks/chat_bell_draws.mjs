@@ -1,4 +1,4 @@
-// The chat's bell draws (Greg, 1 Dec: on the phone it was an empty circle). Its svg carries .icon, and
+// The chat's bell draws (1 Dec: on the phone it was an empty circle). Its svg carries .icon, and
 // `.btn .icon { display: none }` hid it. In every look, light and dark, on a phone and a desktop, plain and struck
 // through: the svg has a size, is shown, its stroke differs from what is behind it, and the button is a 44 px target.
 import { createRequire } from 'module';

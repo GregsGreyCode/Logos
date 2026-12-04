@@ -1,4 +1,4 @@
-// Notifications' ⋯ (Greg, 30 Nov): Mark all read and Notification settings in a small menu, at the right end of the
+// Notifications' ⋯ (30 Nov): Mark all read and Notification settings in a small menu, at the right end of the
 // first day's heading on a desktop and at the right of the top bar on a phone; no Mark all read in the band any more.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -23,7 +23,7 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
     ok(b.x + b.width <= bell.x + 1 && Math.abs((b.y + b.height / 2) - (bell.y + bell.height / 2)) < 4, `${tag}: just left of the bell, on its line`);
     ok(((await page.locator('.notifications > .page-band').boundingBox())?.height ?? 0) <= 1, `${tag}: no band under the top bar (only its title, for screen readers)`);
   } else {
-    // At the right end of the first day's heading row, "Today" (Greg, 2 Dec; left of it on 30 Nov indented the heading),
+    // At the right end of the first day's heading row, "Today" (2 Dec; left of it on 30 Nov indented the heading),
     // not in the title band.
     const first = page.locator('.feed-days section').first();
     const today = await first.locator('h2.label').boundingBox(), feed = await first.locator('.feed').boundingBox();
@@ -55,7 +55,7 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
   await page.mouse.click(ab.x + ab.width / 2, ab.y + ab.height / 2); await page.waitForTimeout(600);
   ok(posts.some((p) => p.includes('"all":true')), `${tag}: Mark all read marks all read`);
   ok(!(await page.locator('.nb-more-list').isVisible()), `${tag}: and the menu closes`);
-  // Notification settings opens its page (Greg, 30 Nov: on a desktop the column beside the list covered the menu).
+  // Notification settings opens its page (30 Nov: on a desktop the column beside the list covered the menu).
   await btn.click(); await page.waitForTimeout(200);
   const link = page.locator('.nb-more-list a', { hasText: 'Notification settings' });
   const lb = await link.boundingBox();

@@ -1,6 +1,6 @@
 """Activity history: an agent's runs kept for 90 days, so the Activity dashboard can show a month quickly.
 
-Greg, 30 Nov: "a dashboard of sorts that helps you understand actions and history". The timeline reader
+30 Nov: "a dashboard of sorts that helps you understand actions and history". The timeline reader
 (gateway/run_timeline.py) reads hermes's own records in a helper container; scanning a month of them on every
 page load would be slow, and hermes may forget old sessions. So the gateway keeps what the reader already turned
 into runs, a day at a time, once the day is over:

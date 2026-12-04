@@ -1,4 +1,4 @@
-// Greg, 2 Dec: in the month picker (a click on the month's name) the ‹ and › that change the year sit the same distance
+// 2 Dec: in the month picker (a click on the month's name) the ‹ and › that change the year sit the same distance
 // from the year, on a desktop and on a phone; in List the month's ‹ and › do the same around "November 2026".
 // Honours $PORT.
 import { createRequire } from 'module';
