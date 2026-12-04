@@ -740,6 +740,26 @@ def test_energy_fields_in_a_change_are_checked():
     assert check == {"calendar": "personal", "start": "2026-12-08 19:00", "energy": "light", "id": "personal/a.ics"}
 
 
+
+def test_every_kind_the_form_offers_can_be_saved():
+    """4 Dec: "A date" could not be saved; the gateway's list was a copy that missed it. Every kind energy.js
+    offers (and every tag it names) must pass the gateway and be one the calendar service keeps."""
+    import pathlib
+    import re as _re
+    from gateway import calendar_service
+    js = (pathlib.Path(home.__file__).parent / "ui" / "energy.js").read_text()
+    tags = _re.search(r"export const TAGS = \[(.*?)\];", js, _re.S).group(1)
+    offered = _re.findall(r"\['([a-z_]+)',", tags)
+    assert "date" in offered
+    words = _re.search(r"export const TAG_WORDS = \{(.*?)\};", js, _re.S).group(1)
+    named = _re.findall(r"([a-z_]+):", words)
+    for key in set(offered) | set(named):
+        assert key in calendar_service.ENERGY, key
+        args = home.change_args("add", {"calendar": "personal", "title": "x", "start": "2026-12-08 19:00", "energy": key})
+        assert args["energy"] == key
+    assert home.change_args("update", {"id": "personal/a.ics", "energy": ""})["energy"] == ""
+
+
 class _TypesHost:
     """Event types (3 Dec): the host's file as a dict; who is in the household is fixed."""
     kept, calls = {}, []

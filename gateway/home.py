@@ -18,6 +18,8 @@ import urllib.request
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from gateway import calendar_service
+
 RECENT_SECONDS = 24 * 3600
 
 
@@ -185,8 +187,9 @@ CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes
                             "occurrence"),
                  "cancel": ("id",)}
 REPEATS = ("", "none", "daily", "weekly", "monthly", "yearly")  # "none": a series stops (2 Dec)      # calendar_service.REPEATS (1 Dec: any event, any calendar)
-ENERGY_TAGS = ("", "friends_out", "friends_home", "call", "work", "errand", "big", "rest",   # calendar_service.ENERGY
-               "home", "light", "normal", "heavy")
+# What kind of plan an event is: the calendar service's own list (4 Dec: a copy here missed "date", so "A date"
+# could not be saved), plus "" to take it off.
+ENERGY_TAGS = ("",) + calendar_service.ENERGY
 PERSON_KEY = re.compile(r"^[a-z0-9._-]{1,40}$")
 CALENDAR_KEY = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
