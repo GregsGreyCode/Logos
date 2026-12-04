@@ -5,14 +5,15 @@ per agent), and it reads and writes Radicale with its own account. What each age
 decided here, from the agent definitions, not left to the agent:
 
   * ``full`` calendars: the agent sees event details and may add, move and cancel events.
-    A person's agent has its person's own calendar and the shared Household calendar.
+    A person's agent has its person's own calendar, Household, Other, Birthdays and Anniversaries,
+    and its person's event types; the other household people's own calendars are ``read``.
   * ``busy`` calendars: the agent sees only when someone is busy, never what or where.
     The household agent has this for each person, so it can plan without reading their diaries.
 
-Repeating events can be read but not changed here (they are changed on the phone), so an agent
+Repeating events can be read but not changed here (the person changes them on the Calendar screen), so an agent
 can never move or cancel a whole series by mistake. An agent may make one (an agent's request, 1 Dec):
 add_event with ``repeat``, or update_event giving a one-off event a ``repeat``; from then on it is a
-series like any other, changed or cancelled only on the phone (the admin's call: create only). The one exception is birthdays (F53):
+series like any other, changed or cancelled only by the person on the Calendar screen (the admin's call: create only). The one exception is birthdays (F53):
 add_birthday, change_birthday and remove_birthday write a yearly all-day event in the Birthdays
 calendar carrying an ``X-LOGOS-BIRTHDAY`` marker, and change or remove only an event this service
 finds that marker on. The agent's word is never taken for it.
@@ -1048,7 +1049,7 @@ class Service:
     person's) are seen in full but never changed; ``busy`` ones show only when someone is busy.
 
     ``people`` (F52): name -> {"label", "timezone", "own": their calendar's path, "shared": the paths of their
-    household's Household and Other calendars}: whose energy budget an event counts against."""
+    household's Household calendar (Other counts for no one)}: whose energy budget an event counts against."""
 
     def __init__(self, dav: CalDAV, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
                  clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc),
@@ -1435,7 +1436,7 @@ class Service:
         elif series and repeat:
             ev.contents.pop("rrule", None)          # a new rule for the series, from its (new) start
         # A one-off event made to repeat (it can only be one: _load_single refuses a series): the rule starts at its
-        # (new) start. After this it is a series, changed on the phone only.
+        # (new) start. After this it is a series, changed on the Calendar screen only.
         rule, rule_words = parse_repeat(repeat, s.date() if all_day and isinstance(s, dt.datetime) else s,
                                         all_day, tz, every, until, times, days)
         if "dtend" not in ev.contents:
@@ -2418,7 +2419,7 @@ ALERT_HELP = ("A Logos phone alert this many minutes before it starts (10, 30, 6
               "when your person asks for one.")
 REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yearly day that is not a birthday or "
                "anniversary: those have their own tools). Once it repeats, only your person can change or cancel it, "
-               "on the phone, so get it right first.")
+               "on the Calendar screen, so get it right first.")
 
 TOOLS = [
     {"name": "list_calendars",
@@ -2460,7 +2461,7 @@ TOOLS = [
                      "all-day; a start with a time makes an all-day event timed (one hour unless you give the "
                      "end). `calendar` moves it to another calendar you may "
                      "change (its id changes). `repeat` makes a one-off event repeat from its start. Repeating "
-                     "events cannot be changed here (your person changes them on the phone)."),
+                     "events cannot be changed here (your person changes them on the Calendar screen)."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string"}, "title": {"type": "string"},
          "calendar": {"type": "string", "description": "Move it to this calendar ('personal', 'household' or 'other')."},

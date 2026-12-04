@@ -69,7 +69,7 @@ TURNED_OFF = {
     "shared_change": "Asking for shared changes is turned off for you in Settings › Permissions (Agent-to-agent, Ask "
                      "for a shared change).",
 }
-TURNED_OFF_END = (" Whoever manages Logos can turn it back on there. Tell your person instead, and do not try again. "
+TURNED_OFF_END = (" Whoever manages Logos, or the household's admin, can turn it back on there. Tell your person instead, and do not try again. "
                   "You can still read your messages and answer what you are asked.")
 
 

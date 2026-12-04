@@ -326,7 +326,7 @@ RECENT_CHANGES = {
 # What an agent is told when the household admin turned the web off for it (Settings › Permissions, Websites): its
 # entry in the config says ``"web": "none"``. The weather, the homelab's notes and feature requests stay.
 WEB_OFF = ("searching the web and reading web pages are turned off for you in Settings › Permissions (Websites). "
-           "Whoever manages Logos can turn them back on there. Say so if asked, and do not try again.")
+           "Whoever manages Logos, or the household's admin, can turn them back on there. Say so if asked, and do not try again.")
 WEB_TOOLS = ("search_web", "read_page")
 
 

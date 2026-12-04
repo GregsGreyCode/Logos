@@ -504,7 +504,7 @@ async def model_server_up(request: Any, definition: Mapping[str, Any]) -> Option
 
 
 async def model_loaded(request: web.Request, definition: Mapping[str, Any]) -> Optional[bool]:
-    """Whether this agent's model is loaded in LM Studio right now: True, False, or None when that
+    """Whether this agent's model is loaded on the model server right now: True, False, or None when that
     cannot be told (no local model, or the server is off). Drives the floating agents' moods: asleep
     (on, nothing loaded) or awake (loaded). Checked at most every 20 seconds per server."""
     from gateway import local_models
@@ -536,7 +536,7 @@ def model_off_since(request: web.Request, definition: Mapping[str, Any]) -> Opti
 
 async def handle_model(request: web.Request) -> web.Response:
     """GET /api/v2/model?agent=<name> — is this agent's model server answering? Polled by web chat
-    while a message waits for LM Studio (story D2). Checked at most every 20 seconds."""
+    while a message waits for the model server (story D2). Checked at most every 20 seconds."""
     user = _user(request)
     agents = await _visible_agents(request, user["username"])
     name = request.query.get("agent", "")
@@ -1681,7 +1681,7 @@ async def handle_voice(request: web.Request) -> web.Response:
 
     The microphone button in web chat. The recording goes to the voice service with the
     agent's own token, exactly as a voice note in chat does, and only its words come back;
-    the person sees them in the message box before anything is sent to the agent.
+    the page then sends the recording at once as a voice message (gateway/ui/voice.js).
 
     With ``?job=1`` it answers at once with {"job": id} and works in the background, and the words are
     fetched with GET .../voice/{id}: a long recording does not hold one connection open for minutes
@@ -1788,7 +1788,7 @@ def models_status(runtime: Any, definitions: Mapping[str, Mapping[str, Any]]) ->
 
 #: Services checked only where their container exists (dev may not run them all).
 HOUSE_SERVICES = (
-    ("logos-matrix", "Matrix", "chat with the agents (Element X)", "http://127.0.0.1:6167/_matrix/client/versions"),
+    ("logos-matrix", "Matrix", "chat with the agents (the Logos chat)", "http://127.0.0.1:6167/_matrix/client/versions"),
     ("logos-calendar", "Calendar server", "the calendars the phones sync", "http://127.0.0.1:5232/"),
     ("logos-calendar-service", "Calendar service", "how agents use the calendars", "http://{bind}:8095/health"),
     ("logos-house", "House service", "how the household agent works the lights", "http://{bind}:8098/health"),
@@ -1886,7 +1886,7 @@ async def handle_models(request: web.Request) -> web.Response:
     return web.json_response(data)
 
 
-# ── the local model server (LM Studio) ──────────────────────────────────────
+# ── the local model server (llama-swap or LM Studio) ──────────────────────────────────────
 
 def _local_definitions(runtime: Any) -> Dict[str, Mapping[str, Any]]:
     out = {}
@@ -1933,7 +1933,7 @@ def local_model_view(runtime: Any) -> dict:
 
 
 async def handle_local_model(request: web.Request) -> web.Response:
-    """GET /api/v2/models/local — each LM Studio server: what is loaded, checks, advice; the queue and speed."""
+    """GET /api/v2/models/local — each local model server (llama-swap or LM Studio): what is loaded, checks, advice; the queue and speed."""
     _user(request)
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
@@ -2005,7 +2005,7 @@ async def handle_local_model_action(request: web.Request) -> web.Response:
     except (ValueError, TypeError) as e:
         return web.json_response({"error": str(e)}, status=400)
     except Exception as e:
-        return web.json_response({"error": f"LM Studio refused ({type(e).__name__})."}, status=502)
+        return web.json_response({"error": f"The model server refused ({type(e).__name__})."}, status=502)
     return web.json_response({"error": "unknown_action"}, status=404)
 
 
@@ -2126,8 +2126,10 @@ async def handle_advisor_budget(request: web.Request) -> web.Response:
 
 
 # ── notifications (21 Nov) ─────────────────────────────────────────
-# The Notifications tab: what changed in the brains of the agents you use, and the AI computer going off
-# and back on, newest first, for a week. The page adds what lives in the browser (your agents' messages
+# The Notifications tab: what changed in the brains of the agents you use, the AI computer going off and back on,
+# and the server's other kinds (phones behind on a brain, sites an agent wants, renames, homelab approvals, speaker
+# safety alerts, voice print, permission notices, ringing timers, calendar suggestions, birthdays, widget problems,
+# update reminders), newest first, for a week. The page adds what lives in the browser (your agents' messages
 # you have not read, from Matrix) and the noticeboard. "New" is anything after the last time you opened
 # it (seen_until, kept with your login, so the phone and the desktop agree).
 NOTIFY_DAYS = 7
@@ -2471,7 +2473,7 @@ CALENDAR_CACHE_SECONDS = 60
 async def handle_calendar(request: web.Request) -> web.Response:
     """GET /api/v2/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD — the Calendar screen (27 Nov): every event in
     that range (both days included, at most 62 days) in the calendars this person may read, as Home reads them.
-    One call per month or week shown; each answer is kept a minute per person and range."""
+    One call per month shown; each answer is kept a minute per person and range."""
     from gateway import home
     user = _user(request)
     start, end = request.query.get("start", ""), request.query.get("end", "")
@@ -2511,8 +2513,8 @@ def _calendar_changed(app: Any) -> None:
 
 async def handle_calendar_change(request: web.Request) -> web.Response:
     """POST /api/v2/calendar/{action} (add, update, cancel) — a change made on the Calendar screen with the person's
-    own editor key: their calendar, the household's and the own calendars of their household's people (30 Nov);
-    never a repeating event. Without an editor key yet, through their own agent, with exactly its rights."""
+    own editor key: their calendar, the household's, Other and the own calendars of their household's people (30 Nov);
+    a repeating event only as a whole series. Without an editor key yet, through their own agent, with exactly its rights."""
     from gateway import home
     user = _user(request)
     action = request.match_info["action"]

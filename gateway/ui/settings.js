@@ -1,6 +1,6 @@
-// Settings (ST1): one screen for everything you set for yourself. Sections on the left (a row of
-// tabs on a phone): Appearance, Your account, Chat, Matrix device, and Updates for whoever
-// manages Logos. Each section is its own address (#/settings/devices…), so it can be linked to.
+// Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below:
+// Look, Your account, Notifications, Chats & devices, Permissions, Updates and the rest; some only for whoever
+// manages Logos). Each section is its own address (#/settings/devices…), so it can be linked to.
 import { h, api, getJSON, when, loading, revealable, ask, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
@@ -50,7 +50,7 @@ const SECTIONS = [
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
   { id: 'skills', name: 'Skills', icon: 'doc', group: null },          // what the agents taught themselves; the shared library (30 Nov)
-  { id: 'permissions', name: 'Permissions', icon: 'lock', group: null },   // what each agent may read and do, read only (3 Dec)
+  { id: 'permissions', name: 'Permissions', icon: 'lock', group: null },   // what each agent may read and do; editable by admins since 4 Dec
 ];
 // Screens of their own, listed here too so a phone reaches them from Settings (admin only).
 const ELSEWHERE = [
@@ -193,6 +193,7 @@ function metricsPage() {
   const top = intro({ title: 'Metrics', short: 'Prometheus or Grafana at home can read how the agents are doing.',
     keep: 'Numbers only: never a message, a person, a room or a key.',
     more: ['Which agents are running, how many messages each sent today, and whether the AI computer answers: agent names, counts, times, and 0 or 1 for "is it running". Scheduled jobs: how often they ran, Logos’s own by name, a routine someone asked for by a code, never its name. Prometheus must send the token; without it the address does not exist.',
+      'Also the model guard, vault, disk, jobs, brain, sync, noticeboard, model PC, cost and speaker numbers. The full list is in the repository\'s docs; some of them are:',
       h('p', { class: 'mono' }, 'logos_agent_up · logos_agent_messages_today · logos_agent_messages_total · logos_agent_last_message_timestamp_seconds · logos_model_up · logos_widget_needs · logos_info')] });
   function showOff() {
     box.fill(top, group('Metrics', { after: msg },
@@ -331,7 +332,7 @@ function account(state) {
   } });
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
-    setRow({ title: 'Name', short: 'Shown in Logos and in chats.', control: nameBtn }),
+    setRow({ title: 'Name', short: 'Shown in Logos. Your name in chats stays as it was.', control: nameBtn }),
     setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
     whoSeesWhatLink())];
 }
@@ -354,7 +355,7 @@ function chat() {
 function matrix(state, redraw) {
   const box = slot(loading());
   const me = state.me.matrix_id;
-  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', text: 'Chats come from Element X, through the chat server Logos sets up.', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })];
+  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', text: 'Chats are in Logos, through the chat server (Matrix) that Logos sets up.', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })];
   const steps = (n) => h('div', { class: 'mx-steps', role: 'list' }, ['Connect', 'Unlock', 'Done'].map((t, i) =>
     h('span', { role: 'listitem', class: `mx-step${i === n ? ' now' : ''}${i < n ? ' done' : ''}` }, `${i < n ? '✓ ' : ''}${t}`)));
   const field = (id, label, input) => [h('label', { for: id, class: 'field-label' }, label), input];
@@ -494,7 +495,7 @@ function notifications(state, focus = '') {
     };
     // What this phone is set to stays in view; why, under ⓘ. A browser that blocks or cannot show them is a warning: always shown.
     const words = {
-      on: { short: 'On for this phone.', more: 'Your agents\' messages, and the people in your groups, arrive as notifications.' },
+      on: { short: 'On for this phone.', more: 'Your agents\' messages, the people in your groups, and the kinds below set to Alert (requests, reminders, timers and the like) arrive as notifications.' },
       off: { short: 'Off for this phone.', more: 'Turn them on to hear about new messages without opening Logos.' },
       blocked: { keep: 'Notifications are blocked for this site. Allow them in the browser\'s site settings, then come back.' },
       unsupported: { keep: 'This browser cannot show notifications. On Android, open Logos from its icon on your home screen (in Chrome).' },
@@ -521,7 +522,7 @@ function notifications(state, focus = '') {
     ...(others.length ? [setRow({ title: 'Also on', short: others.map((d) => d.device || 'another device').join(', '), cls: 'notify-others' })] : []), privacy);
   }
   // What an alert shows (23 Nov): who wrote it, or nothing but "Logos · New message" (nothing about who
-  // or which chat on the lock screen). Messages are end-to-end encrypted: an alert never has their words.
+  // or which chat on the lock screen). Messages are end-to-end encrypted: an alert never has a person's words, only an agent's first words.
   // What your lock screen shows is privacy: the short line says it for the choice made, always in view.
   const cNote = savedNote();
   const SAYS = { who: 'Shows who wrote, or the group, and for an agent\'s reply its first words: "Household agent · The green bin goes out tonight". A person\'s message says only "New message".',
@@ -538,7 +539,7 @@ function notifications(state, focus = '') {
   return [
     intro({ title: 'Notifications', short: 'Phone alerts, and which kinds you get.',
       more: ['Alert: in Notifications and on your phone. Quiet: in Notifications only. Off: not shown at all.',
-        'Messages are end-to-end encrypted: an alert never has their words.'] }),
+        'Messages are end-to-end encrypted: an alert never has a person\'s words, only an agent\'s first words (see What an alert shows).'] }),
     group('This phone', { cls: 'notify-this-phone', list: box, after: [msg, cNote] }),
     pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
 }
@@ -703,7 +704,7 @@ function pauseSection(settingsP) {
 }
 // F40 Email (23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
 // (links straight to Google's pages); Outlook.com with Microsoft's sign-in code, through the one Logos app
-// that whoever manages Logos adds once (walked through below). Only your own mailboxes; read only.
+// that whoever manages Logos adds once (walked through below). Only your own mailboxes; read only, except reply drafts where a mailbox allows them (4 Dec).
 // F43 (27 Nov): several mailboxes, Gmail and Outlook mixed: one card each, and "Add another mailbox".
 function email(body) {
   let alive = true, timer = null, adding = false;

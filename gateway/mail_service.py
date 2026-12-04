@@ -5,7 +5,7 @@ agent) and sees only its own person's mailboxes: one or several (F43), each emai
 inbox it came from. The service keeps a local copy of the last ``DAYS`` days of Inbox and Sent of
 each mailbox, refreshed every few minutes, and the tools read that copy:
 
-  * Outlook.com / Hotmail through Microsoft Graph (OAuth: the person's own app registration,
+  * Outlook.com / Hotmail through Microsoft Graph (OAuth: the install's one app registration, set by the admin in outlook-app.json;
     a refresh token kept in the state volume and renewed as Microsoft rotates it);
   * Gmail through IMAP with an app password (messages are fetched with BODY.PEEK, so nothing is
     marked read).
@@ -90,7 +90,7 @@ class Refused(Exception):
 
 # What a lowered agent is told (the household's permissions table, Settings › Permissions).
 READ_OFF = ("Reading your person's email is turned off for you in Settings › Permissions (Email). You cannot look at, "
-            "search or draft email. Whoever manages Logos can turn it back on there. Tell your person so if they ask "
+            "search or draft email. Whoever manages Logos, or the household's admin, can turn it back on there. Tell your person so if they ask "
             "about their email; do not try again.")
 CALENDAR_OFF = ("Calendar events from email are turned off for you in Settings › Permissions (Calendar): there is "
                 "no email to look at for dates, and none that came meanwhile will be shown later. Propose nothing and "

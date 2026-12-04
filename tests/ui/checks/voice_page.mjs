@@ -121,7 +121,7 @@ for (const size of ['phone', 'desktop']) {
   await page.locator('.st-tabs [aria-selected="true"]').focus();
   await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300);
   ok(JSON.stringify(await shown()) === '["household"]', 'phone: the arrow keys move along the tabs');
-  const ppl = await page.locator('section[aria-label="Everyone\'s voice"]').textContent();
+  const ppl = await page.locator('section[aria-label="People\'s voices"]').textContent();
   ok(/Alex/.test(ppl) && /Recognising/.test(ppl) && !/from the speaker/.test(ppl) && !/\bMe\b/.test(ppl), `phone: Household, names and states only, without you (${ppl})`);
   ok(/A voice it does not know/.test(await page.locator('section[aria-label="Guests"]').textContent()), 'phone: and what a guest gets');
   await page.screenshot({ path: `${OUT}/voice-page-household-phone.png`, fullPage: true });

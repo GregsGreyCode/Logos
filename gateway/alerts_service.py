@@ -182,7 +182,7 @@ class Store:
 
 # Settings › Permissions (4 Dec): what an agent is told when the household admin turned its alerts off.
 ALERTS_OFF = ("the homelab's alerts are turned off for you in Settings › Permissions (Home network, Homelab alerts). "
-              "Whoever manages Logos can turn them back on there, and still gets every alert on their phone. Say so "
+              "Whoever manages Logos, or the household's admin, can turn them back on there; whoever manages Logos still gets every alert on their phone. Say so "
               "if asked, and do not try again.")
 
 

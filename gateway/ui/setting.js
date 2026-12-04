@@ -269,7 +269,7 @@ export function toggle({ id = uid('st-switch'), label, checked = false, disabled
 //   overrule(sw, true)                          off, greyed, the line under it
 //   overrule(sw, false, { value, disabled })    as the person left it (disabled: any other reason it cannot be changed)
 // Returns whether it is overruled.
-export const OVERRULED = 'Turned off in Settings › Permissions by whoever manages Logos.';
+export const OVERRULED = 'Turned off in Settings › Permissions by an admin.';
 export function overrule(sw, on, { value = false, disabled = false, text = OVERRULED } = {}) {
   const input = sw.input;
   const row = sw.closest('.st-row');

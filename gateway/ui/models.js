@@ -119,7 +119,7 @@ function meter(used, limit) {
     h('div', { class: `meter-fill ${pct >= 100 ? 'full' : ''}`, style: `width:${pct}%` }));
 }
 
-// ── The local model (LM Studio): what is loaded, checks, the queue, speed, app-only settings ──
+// ── The local model (llama-swap or LM Studio): what is loaded, checks, the queue, speed, app-only settings ──
 
 const yes = (v) => (v === true ? 'On' : v === false ? 'Off' : '—');
 const post = async (action, body) => {
@@ -178,7 +178,7 @@ function liveRows(lv) {
 
 function serverBlock(srv, canChange, repaint) {
   // P5: the server's address and GPU sit in the model card's own heading, and the checks, the
-  // reload button and "Settings only the LM Studio app can change" at its foot.
+  // reload button and, on LM Studio, "Settings only the LM Studio app can change" at its foot.
   const where = h('div', { class: 'card-where' }, h('span', { class: 'when' }, srv.server), gpuLine(srv, canChange, repaint));
   const parts = [h('h2', { class: 'label' }, 'Local model')];
   if (!srv.up) {
@@ -394,7 +394,7 @@ export async function modelsView(root) {
       tiles.push(statusTile('Local model server', server.up, server.up
         ? [loaded.length ? `Loaded: ${loaded.join(', ')}` : 'Nothing loaded: the next message loads the model first',
           server.ready ? 'Ready for the agents' : `The agents use ${server.wanted.join(', ')}`]
-        : ['LM Studio is closed or that machine is busy.',
+        : ['The model server is off, or that machine is busy.',
           paidOn ? 'Agents with a paid fallback keep answering.' : 'No paid fallback is switched on, so agents cannot answer.']));
     }
     // Problems get a card each; everything that is up shares one, so "all fine" is one glance.

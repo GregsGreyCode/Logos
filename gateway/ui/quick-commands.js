@@ -137,7 +137,7 @@ function listPage(body) {
     // Quick commands turned off in Settings › Permissions for every agent of the household that has the lights: the
     // household's own switch then does nothing, so it shows off and greyed, and what was chosen here is kept.
     overrule(sw, !!data.lowered, { value: data.enabled, disabled: !data.house,
-      text: 'Turned off in Settings › Permissions by whoever manages Logos, for every agent here: the agents do every request themselves until it is turned back on there. What was chosen here is kept.' });
+      text: 'Turned off in Settings › Permissions by an admin, for every agent here: the agents do every request themselves until it is turned back on there. What was chosen here is kept.' });
     if (!data.house) msg.textContent = 'Home Assistant is not on for your household, so there are no quick commands.';
     const cmds = data.commands || [];
     commands.replaceChildren(...cmds.map(commandRow),

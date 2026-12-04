@@ -1,5 +1,5 @@
-// The Lists screen (28 Nov): your personal lists (only you see them) and the shared ones (both of you, also in
-// the Home Assistant app). Everything goes through your own agent's house key (/api/v2/lists, gateway/home.py), so the
+// The Lists screen (28 Nov): your personal lists (only you see them) and the shared ones (everyone in the household;
+// also in the Home Assistant app where the lists are kept there, else Logos-kept prepared lists). Everything goes through your own agent's house key (/api/v2/lists, gateway/home.py), so the
 // house service decides exactly as it does for the agent. Add, tick, edit and remove items; make, move and delete lists.
 // A wide screen (29 Nov: "in the home page we can move widgets but not the lists yet"): each section is a board of
 // cards in columns, packed like Home's two columns, and the cards are dragged into your order by their handle (or the head
@@ -171,7 +171,7 @@ export async function listsView(root, rest, state) {
     h('h2', {}, 'New list'),
     h('label', { for: 'list-new-name', class: 'field-label' }, 'Name'), name,
     personal ? h('fieldset', { class: 'lists-kind' }, h('legend', { class: 'field-label' }, 'Who sees it'),
-      h('label', {}, mine, ' Just you'), h('label', {}, ours, ' Both of you (shared)')) : h('p', { class: 'when' }, 'Both of you will see it.'),
+      h('label', {}, mine, ' Just you'), h('label', {}, ours, ' The household (shared)')) : h('p', { class: 'when' }, 'Everyone in the household will see it.'),
     note,
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Make it'),
       h('button', { type: 'button', class: 'btn quiet', onclick: () => d.close() }, 'Cancel')));
@@ -181,8 +181,8 @@ export async function listsView(root, rest, state) {
   async function move(l) {
     const toShared = kindOf(l) === 'personal';
     const yes = await ask(toShared
-      ? { title: `Share “${l.name}”?`, text: 'Both of you will see it, here and in the Home Assistant app. Its open items go with it; ticked ones are left out.', yes: 'Share it' }
-      : { title: `Make “${l.name}” just yours?`, text: 'Only you will see it. The other person no longer will, and it leaves the Home Assistant app if it can.', yes: 'Make it mine', danger: true });
+      ? { title: `Share “${l.name}”?`, text: 'Everyone in the household will see it, here and in Home Assistant where the lists are kept there. Its open items go with it; ticked ones are left out.', yes: 'Share it' }
+      : { title: `Make “${l.name}” just yours?`, text: 'Only you will see it. The others in the household no longer will, and it leaves Home Assistant if it can.', yes: 'Make it mine', danger: true });
     if (!yes) return;
     await change('move', { name: l.name, kind: kindOf(l), to: toShared ? 'shared' : 'personal' },
       toShared ? `“${l.name}” is shared now.` : `“${l.name}” is yours now.`);
@@ -365,7 +365,7 @@ export async function listsView(root, rest, state) {
           ? emptyState({ icon: 'list', heading: 'No lists of your own yet', text: 'Games to play, books to read: lists only you see. Make one with New list, or ask your agent.' })
           : emptyState({ icon: 'lock', heading: 'No personal lists', text: 'They come with your own agent, once it works the lists.' })]));
     const shared = h('section', { class: 'lists-sec', 'aria-label': 'Shared' },
-      h('h2', { class: 'label' }, 'Shared'), h('p', { class: 'when' }, 'Both of you see these, here and in the Home Assistant app.'),
+      h('h2', { class: 'label' }, 'Shared'), h('p', { class: 'when' }, 'Everyone in the household sees these.'),
       ...(data.note ? [h('p', { class: 'when lists-note' }, data.note)] : []),
       ...(ours.length ? board('shared', ours) : [emptyState({ icon: 'people', heading: 'No shared lists', text: 'Shopping, jobs around the house: lists you both see.' })]));
     body.replaceChildren(yours, shared,

@@ -119,7 +119,7 @@ ok(st.claimed === 1 && /Added/.test(await heard.first().textContent()) && /24 re
 await heard.nth(1).locator('button', { hasText: 'Not me' }).click(); await page.waitForTimeout(600);
 ok(st.notme === 1 && /Taken out/.test(await heard.nth(1).textContent()) && /22 recordings/.test(await page.locator('.vp-counts').textContent()), '"Not me" takes one out');
 await tab(page, 'Household');
-const ppl0 = await page.locator('section[aria-label="Everyone\'s voice"]').textContent();
+const ppl0 = await page.locator('section[aria-label="People\'s voices"]').textContent();
 ok(/Alex/.test(ppl0) && /Recognising/.test(ppl0) && !/from the speaker/.test(ppl0) && !/Me/.test(ppl0), `anyone else sees only the others' names and states (${ppl0})`);
 const fits = await page.$$eval('.settings-body *', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth + 1));
 ok(fits, 'everything fits the phone\'s width');
@@ -142,7 +142,7 @@ ok((await page.locator('.settings-layout .set-row', { hasText: 'Your voice' }).l
 const act = await page.locator('.vp-status').textContent();
 ok(/Recognising you/.test(act) && /50 of the last 50 times/.test(act) && !/Learning your voice/.test(act), `recognising, with its numbers (${act})`);
 ok(await page.locator('.vp-status .vp-next').count() === 0, 'and nothing to do next');
-const ppl = await page.locator('section[aria-label="Everyone\'s voice"]').textContent();
+const ppl = await page.locator('section[aria-label="People\'s voices"]').textContent();
 ok(/Alex/.test(ppl) && /recognising/i.test(ppl) && /Sam/.test(ppl) && /learning/i.test(ppl) && /6 of the last 7/.test(ppl) && !/Me/.test(ppl), `an admin sees everyone else's state (${ppl})`);
 await page.screenshot({ path: `${OUT}/your-voice-desktop.png` });
 await page.getByRole('button', { name: 'Start learning again', exact: true }).click(); await page.waitForTimeout(400);

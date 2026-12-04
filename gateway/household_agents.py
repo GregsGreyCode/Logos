@@ -149,7 +149,7 @@ def set_up(runtime: Any, env: Mapping[str, str], hid: str, db: Any, matrix: Opti
                                                list((agent.get("matrix") or {}).get("allowed_users") or []))
             agent.setdefault("matrix", {})["home_room"] = room
             write_definition(runtime, agent, h.get("name") or hid)
-            _step(steps, "room", "ok", "Its people are invited to it in Element X")
+            _step(steps, "room", "ok", "Its people are invited to it in the Logos chat")
         except Exception as e:
             _step(steps, "room", "failed", _plain(e))
     save(steps)

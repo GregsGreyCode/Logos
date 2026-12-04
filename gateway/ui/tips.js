@@ -7,7 +7,7 @@ import { getPref, setPref } from './prefs.js';
 // Each step: a title, a line, and optionally what it is about on the page (outlined while it shows).
 export const TIPS = {
   home: [
-    { title: 'Your day at a glance', text: 'Weather, your calendar, messages and lists. Tap anything to open it. Swipe left or right to move between Home, Agents and Notifications.' },
+    { title: 'Your day at a glance', text: 'Weather, your calendar, messages and lists. Tap anything to open it. On a phone, swipe left or right to move between Home and Agents.' },
     { title: 'Make it yours', text: 'Edit lets you move the widgets (pick one up anywhere on it), remove them, or add more, like Lights. On a phone it is at the foot of Home, and a long press on any widget starts it too.', at: '.home-edit-link, .home-edit-foot' },
     { title: 'Ask your agent', text: 'Type a question here and it opens in a new chat with your agent.', at: '.home-ask' },
   ],

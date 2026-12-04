@@ -93,7 +93,7 @@ export function yourVoice(body) {
   const wakeBox = h('section', { class: 'st-block', 'aria-label': 'Wake word sensitivity', hidden: true });
 
   // Household: everyone's state, and what a voice it does not know gets.
-  const peopleBox = group('People', { label: 'Everyone\'s voice' }, loading('rows', 1));
+  const peopleBox = group('People', { label: 'People\'s voices' }, loading('rows', 1));
   const guestBox = group('Guests', { label: 'Guests' },
     setRow({ title: 'A voice it does not know', short: 'Home answers it as a guest: nothing private.', cls: 'vp-guest',
       more: 'Home answers anyone. A voice it does not recognise as someone who lives here is treated as a guest: nobody\'s private details are shared. When it cannot tell who it is, it asks.' }),
@@ -288,7 +288,7 @@ export function yourVoice(body) {
     const state = (p) => (p.state === 'active' ? 'Recognising' : 'Learning');
     peopleBox.list.replaceChildren(...(others.length ? others.map((p) => setRow({ title: p.display_name, cls: 'voiceprint-person',
       short: admin && p.labelled != null ? `${state(p)} · ${p.labelled} from the speaker · ${p.window ? `${p.hits} of the last ${p.window}` : 'not tested yet'}` : state(p) }))
-      : [setRow({ title: d ? 'No one else yet' : 'Everyone\'s voice', short: d ? 'Nobody else here has a voice print.' : 'It could not be loaded just now.', cls: 'voiceprint-person-none' })]));
+      : [setRow({ title: d ? 'No one else yet' : 'People\'s voices', short: d ? 'Nobody else here has a voice print.' : 'It could not be loaded just now.', cls: 'voiceprint-person-none' })]));
   }
 
   // The names each agent wakes to, one row an agent; your own agents' rows open their settings (to rename them).

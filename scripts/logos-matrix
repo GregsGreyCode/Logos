@@ -36,7 +36,7 @@ def main(argv) -> int:
         return 1
     print(f"\n  New Matrix password for @{name}:{server}:\n\n      {password}\n")
     print("  It works (checked by signing in once). Shown only here: hand it over privately.")
-    print("  Next: Logos > Settings > Matrix device, this password, then their Element recovery key.")
+    print("  Next: Logos > Settings > Chats & devices, this password, then their recovery key.")
     return 0
 
 

@@ -614,7 +614,7 @@ def admins() -> List[str]:
 
 
 TURNED_OFF_TELL = ("Refused: the homelab is turned off for you in Settings › Permissions (Home network, Homelab menu). "
-                   "Whoever manages Logos can turn it back on there. Say so if asked, and do not try another way round.")
+                   "Whoever manages Logos, or the household's admin, can turn it back on there. Say so if asked, and do not try another way round.")
 CHANGES_OFF_TELL = " (Asking for changes is turned off for you in Settings › Permissions: Home network, Homelab menu.)"
 
 

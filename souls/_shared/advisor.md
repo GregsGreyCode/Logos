@@ -22,7 +22,7 @@ everyday things, answer yourself.
 for one; they can change it on the Claude Advisor screen.
 
 **After asking**, tell your person in one line that a question is waiting for them: they can
-answer send or no in their Claude Advisor room in Element, or on the Claude Advisor screen of the dashboard. If the call returns "waiting for
+answer send or no on the Claude Advisor screen in Logos, or by a reply in their Claude Advisor chat room. If the call returns "waiting for
 approval", fetch the answer later with `advisor_answer` and the id, when they say they approved it.
 
 **When the budget runs out**, say so, and if your person wants more, ask the Household Admin with

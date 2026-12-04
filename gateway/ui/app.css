@@ -1346,7 +1346,7 @@ a.btn.mx-new { justify-content: center; }
 }
 @media (max-width: 599px) {
   /* Nothing may make the page wider than the phone: a wider page is shown "zoomed in" and its bottom
-     bar off-screen until you scroll (seen on Greg's Home, 21 Nov). Long words and links wrap... */
+     bar off-screen until you scroll (seen on a Home, 21 Nov). Long words and links wrap... */
   .home-title, .home-title > span, .home-meta, .done-text, .done-what, .done-pages, .done-page-head a, .done-summary,
   .card-text, .when, .none, .status, .msg, .row-main, .row-meta { overflow-wrap: anywhere; min-width: 0; }
   .home-row, .done-row, .done-msg > summary, .done-page-head { min-width: 0; }
@@ -2343,7 +2343,7 @@ html.dialog-open { overflow: hidden; }
   .chat.void > .void-ask { top: 88px; }
   .chat.void > .void-field { position: relative; inset: auto; flex: none; height: clamp(220px, 34vh, 320px); width: auto; max-width: 760px; margin: 0 40px; }
   .chat.void > .void-groups { position: static; max-height: none; overflow: visible; width: 100%; max-width: 840px;
-    margin: 8px 0 40px; padding: 0 40px; box-sizing: border-box; }   /* border-box: it overflowed by 80 px (Greg's fold, 23 Nov) */
+    margin: 8px 0 40px; padding: 0 40px; box-sizing: border-box; }   /* border-box: it overflowed by 80 px (on a foldable, 23 Nov) */
 }
 /* An invitation: Join and Decline together at its end, not one in the middle. */
 .void-invite-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
