@@ -1,3 +1,6 @@
+// One set of cards (4 Dec: "each list is its own card … a little circle that would show the owner"): the lists only
+// you see and the household's are no longer two sections but one board in your one order, and each card says whose it is
+// with a small round badge at its top left: your initial on a list only you see, a little house on the household's.
 // The Lists screen (28 Nov): your personal lists (only you see them) and the shared ones (everyone in the household;
 // also in the Home Assistant app where the lists are kept there, else Logos-kept prepared lists). Everything goes through your own agent's house key (/api/v2/lists, gateway/home.py), so the
 // house service decides exactly as it does for the agent. Add, tick, edit and remove items; make, move and delete lists.
@@ -12,8 +15,9 @@
 // Folding (4 Dec: "stop us from having to scroll up and down across giant blocks"): each list folds to its head (name,
 // how many are left, the house, the handle); which are open is yours, kept with your login ("lists_open"), so the screen
 // opens as you left it. A list never opened is folded; one just made opens ready for its first item; one opened from
-// Home is open for that visit. The little house on each list, yours or shared, puts it in your Home's Lists widget or
-// takes it out ("lists_home"; nobody chose: every shared list, no personal one), and the order here is the order there.
+// Home is open for that visit. The pin on each list, yours or the household's, keeps it in your Home's Lists widget or
+// takes it out ("lists_home"; nobody chose: every household list, no list of your own), and the order here is the
+// order there. (A pin, not a house: the house says a list is the household's.)
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, none, reveal, focusIfKeyboard, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { forget } from './cache.js';
@@ -27,6 +31,7 @@ const ROW = 4, GAP = 20;                                  // the board's rows (p
 const CONTROLS = 'button, a, input, select, textarea, label, summary, form, .list-items, .list-done';
 
 export async function listsView(root, rest, state) {
+  const me = (state && state.me) || {};
   let alive = true, data = null, shown = false;
   let goTo = null;
   try { goTo = rest && rest[0] ? decodeURIComponent(rest[0]) : null; } catch (e) { /* a mangled address: just the Lists page */ }
@@ -74,11 +79,11 @@ export async function listsView(root, rest, state) {
   const there = () => (data && !data.error && Array.isArray(data.lists) ? new Set(data.lists.map(keyOf)) : null);
   const openKeys = () => { const v = getPref(OPEN, []); return new Set(Array.isArray(v) ? v : []); };
   const isOpen = (l) => openKeys().has(keyOf(l)) || peeked.has(keyOf(l));
-  async function keepOpen(key, on) {
+  async function keepOpen(key, on, quiet = false) {
     const set = openKeys(), now = there();
     if (on) set.add(key); else { set.delete(key); peeked.delete(key); }
     const next = [...set].filter((k) => k === key || !now || now.has(k));
-    if (!(await setPref(OPEN, next))) msg.textContent = 'That could not be saved just now: this list opens as it was next time.';
+    if (!(await setPref(OPEN, next)) && !quiet) msg.textContent = 'That could not be saved just now: this list opens as it was next time.';
   }
   const homeChoices = () => { const v = getPref(ON_HOME, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
   const onHome = (l) => { const v = homeChoices()[keyOf(l)]; return typeof v === 'boolean' ? v : kindOf(l) === 'shared'; };
@@ -104,7 +109,7 @@ export async function listsView(root, rest, state) {
   const sizes = new ResizeObserver(() => requestAnimationFrame(pack));
   wide.addEventListener('change', pack);
 
-  // One place earlier or later in its section (the arrow keys on the handle); false at either end.
+  // One place earlier or later (the arrow keys on the handle); false at either end.
   function moveBy(el, by) {
     const sib = by < 0 ? el.previousElementSibling : el.nextElementSibling;
     if (!sib || !sib.classList.contains('list-card')) return false;
@@ -117,7 +122,8 @@ export async function listsView(root, rest, state) {
   }
 
   // Dragging (Home's way): the card follows the pointer and changes places with the card it is moved over, in its own
-  // section (a list goes between Yours and Shared with Share or Make mine, which ask first); the page scrolls near the
+  // board, anywhere among the others, yours and the household's alike (whose it is changes only with Share or Make
+  // mine, which ask first); the page scrolls near the
   // top or bottom. The click that ends a drag is swallowed: a drag never presses anything.
   let lifted = false;
   function drag(el, e) {
@@ -201,9 +207,9 @@ export async function listsView(root, rest, state) {
       // It opens ready for its first item (4 Dec), and stays open until you fold it.
       const key = `${shared ? 'shared' : 'personal'}/${out.list || n}`;
       const said = msg.textContent;
-      await keepOpen(key, true);
+      await keepOpen(key, true, true);
       draw();
-      msg.textContent = msg.textContent || said;
+      msg.textContent = said;
       setTimeout(() => {
         const el = body.querySelector(`.list-card[data-key="${CSS.escape(key)}"]`);
         if (!el) return;
@@ -213,8 +219,8 @@ export async function listsView(root, rest, state) {
     } },
     h('h2', {}, 'New list'),
     h('label', { for: 'list-new-name', class: 'field-label' }, 'Name'), name,
-    personal ? h('fieldset', { class: 'lists-kind' }, h('legend', { class: 'field-label' }, 'Who sees it'),
-      h('label', {}, mine, ' Just you'), h('label', {}, ours, ' The household (shared)')) : h('p', { class: 'when' }, 'Everyone in the household will see it.'),
+    personal ? h('fieldset', { class: 'lists-kind' }, h('legend', { class: 'field-label' }, 'Who is it for'),
+      h('label', {}, mine, ' Just you: only you see it'), h('label', {}, ours, ' The household: everyone sees it')) : h('p', { class: 'when' }, 'Everyone in the household will see it.'),
     note,
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Make it'),
       h('button', { type: 'button', class: 'btn quiet', onclick: () => d.close() }, 'Cancel')));
@@ -230,7 +236,12 @@ export async function listsView(root, rest, state) {
     const wasOpen = isOpen(l);
     const out = await change('move', { name: l.name, kind: kindOf(l), to: toShared ? 'shared' : 'personal' },
       toShared ? `“${l.name}” is shared now.` : `“${l.name}” is yours now.`);
-    if (out && wasOpen) { await keepOpen(`${toShared ? 'shared' : 'personal'}/${l.name}`, true); draw(); }   // it stays open where it went
+    if (out && wasOpen) {                                  // it stays open where it went
+      const said = msg.textContent;
+      await keepOpen(`${toShared ? 'shared' : 'personal'}/${l.name}`, true, true);
+      draw();
+      msg.textContent = said;
+    }
     if (out) forget(HOME_LISTS);
   }
 
@@ -377,30 +388,48 @@ export async function listsView(root, rest, state) {
         requestAnimationFrame(pack);
         keepOpen(key, on);
       } }, icon(ICONS.chevron), h('span', { class: 'list-name' }, l.name));
-    // The little house (4 Dec): this list in your Home's Lists widget, or not. Yours alone: a shared list you take off
-    // your Home stays on everyone else's; a personal list you put on is on your Home only.
+    // The pin (4 Dec): this list in your Home's Lists widget, or not. Yours alone: a household list you take off your
+    // Home stays on everyone else's; a list of your own you put on is on your Home only. Its words ("On Home" / "Not on
+    // Home") are at the foot of the open card, in its tooltip, and read out either way.
     const says = (on) => (on ? 'On Home' : 'Not on Home');
-    const house = h('button', { type: 'button', class: 'icon-btn list-home', 'aria-pressed': String(onHome(l)),
-      'aria-label': `${l.name} on Home`, title: `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`,
+    const pinWords = h('span', { class: 'list-home-words' }, says(onHome(l)));
+    const house = h('button', { type: 'button', class: 'list-home', 'aria-pressed': String(onHome(l)),
+      'aria-label': `${l.name}: ${says(onHome(l))}`, title: `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`,
       onclick: async () => {
         const on = !onHome(l);
         house.disabled = true;
         const ok = await keepOnHome(l, on);
         house.disabled = false;
         house.setAttribute('aria-pressed', String(onHome(l)));
+        house.setAttribute('aria-label', `${l.name}: ${says(onHome(l))}`);
+        pinWords.textContent = says(onHome(l));
         house.title = `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`;
         msg.textContent = !ok ? 'That could not be saved just now: try again in a moment.'
           : on ? `“${l.name}” is on your Home now, in the Lists widget.` : `“${l.name}” is off your Home now. It stays here.`;
-      } }, icon(ICONS.home));
+      } }, icon(ICONS.pin));
+    // Whose list (4 Dec): a small round badge at the card's top left, after the handle. Your initial: only you see it.
+    // A little house: the household's, everyone sees it. (Another person's initial, should a list ever be shown that
+    // is theirs: the house service gives you only your own, so today it is always yours or the household's.)
+    const theirs = personal && l.owner && l.owner !== me.username ? String(l.owner_name || l.owner) : '';
+    const whose = !personal ? 'Household: everyone sees it' : theirs ? `${theirs}’s list` : 'Yours: only you see it';
+    const person = theirs || me.display_name || me.username || '';
+    const badge = h('span', { class: `list-owner ${personal ? 'person' : 'household'}`, role: 'img', 'aria-label': whose, title: whose,
+      style: personal && !theirs && me.username ? `--owner: var(--agent-${String(me.username).replace(/[^a-z0-9_-]/gi, '')}, var(--accent))` : null },
+      personal ? (person.trim()[0] || '?').toUpperCase() : icon(ICONS.home));
+    // The head never wraps: whose it is at the top left, the name (the fold button), how many are left, the pin, and
+    // the handle outermost on the right, where a thumb holds a phone (4 Dec; one hook can put it on the left for a
+    // left-handed setting later: html.handles-left, app.css). Share / Make mine and Delete are at the foot of the open card.
+    const foot = h('div', { class: 'list-foot' }, pinWords,
+      data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
+      // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
+      personal ? h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',
+        onclick: () => remove(l) }, icon(ICONS.trash)) : null);
+    inside.append(foot);
     const el = h('section', { class: `card list-card${shownNow ? '' : ' folded'}`, 'data-key': key, 'aria-label': l.name },
-      h('div', { class: 'list-head' }, handle,
+      h('div', { class: 'list-head' }, badge,
         h('h3', {}, fold), h('span', { class: 'list-count', title: `${open.length} to do` }, String(open.length),
           h('span', { class: 'visually-hidden' }, ' to do')),
-        h('span', { class: 'list-actions' }, house,
-          data.personal ? h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine') : null,
-          // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
-          personal ? h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',
-            onclick: () => remove(l) }, icon(ICONS.trash)) : null)),
+        h('span', { class: 'list-actions' }, house), handle),
       inside);
     handle.addEventListener('keydown', (e) => {
       const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
@@ -425,22 +454,19 @@ export async function listsView(root, rest, state) {
     sizes.disconnect();                                   // the cards drawn now are watched again as they are made
     // Opened from a list on Home: that list is open for this visit, whatever was saved (and nothing saved changes).
     if (goTo) for (const l of lists) if (l.name === goTo) peeked.add(keyOf(l));
+    // One board, the lists only you see and the household's together, in your order (4 Dec; before: two sections).
     const ordered = inOrder(lists);
-    const mine = ordered.filter((l) => l.kind === 'personal'), ours = ordered.filter((l) => l.kind !== 'personal');
-    const board = (kind, items) => [h('div', { class: 'lists-board', 'data-kind': kind }, ...items.map(card))];
-    // New list on the Yours heading's row, at its right (30 Nov: not on a row of its own above).
-    const yours = h('section', { class: 'lists-sec', 'aria-label': 'Yours' },
-      h('div', { class: 'lists-sec-head' }, h('h2', { class: 'label' }, 'Yours'), newBtn), h('p', { class: 'when' }, 'Only you see these.'),
-      ...(mine.length ? board('personal', mine)
-        : [data.personal
-          // (no New list of its own here: the one above the lists does it, 29 Nov: "doesn't need two")
-          ? emptyState({ icon: 'list', heading: 'No lists of your own yet', text: 'Games to play, books to read: lists only you see. Make one with New list, or ask your agent.' })
-          : emptyState({ icon: 'lock', heading: 'No personal lists', text: 'They come with your own agent, once it works the lists.' })]));
-    const shared = h('section', { class: 'lists-sec', 'aria-label': 'Shared' },
-      h('h2', { class: 'label' }, 'Shared'), h('p', { class: 'when' }, 'Everyone in the household sees these.'),
+    const all = h('section', { class: 'lists-sec', 'aria-label': 'Your lists' },
+      h('div', { class: 'lists-sec-head' },
+        h('p', { class: 'when lists-whose' }, data.personal
+          ? 'Your initial marks a list only you see; the house marks one everyone in the household sees.'
+          : 'Everyone in the household sees these.'), newBtn),
       ...(data.note ? [h('p', { class: 'when lists-note' }, data.note)] : []),
-      ...(ours.length ? board('shared', ours) : [emptyState({ icon: 'people', heading: 'No shared lists', text: 'Shopping, jobs around the house: lists you both see.' })]));
-    body.replaceChildren(yours, shared,
+      ...(ordered.length ? [h('div', { class: 'lists-board' }, ...ordered.map(card))]
+        : [emptyState({ icon: 'list', heading: 'No lists yet', text: data.personal
+          ? 'Shopping, jobs around the house, games to play: make one with New list, for the household or just for you, or ask your agent.'
+          : 'Shopping, jobs around the house: make one with New list. Lists only you see come with your own agent, once it works the lists.' })]));
+    body.replaceChildren(all,
       h('p', { id: 'lists-move-hint', class: 'visually-hidden' }, 'Arrow keys move the list earlier or later.'),
       h('p', { id: 'lists-item-hint', class: 'visually-hidden' }, 'Up and down arrow keys move the item.'));
     requestAnimationFrame(() => {

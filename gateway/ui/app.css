@@ -3588,9 +3588,11 @@ a.skill-row:hover strong { text-decoration: underline; }
 /* The title keeps one line (2 Dec: "Video games" went onto two lines, squeezed by Share and Delete): it takes what it
    needs, and when the buttons do not fit beside it they go to their own row under it, at the right. Only a title longer
    than the whole card is cut, with an ellipsis (its full name is in the card's label). */
-.list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; row-gap: 6px; }
+.list-head { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; }
 .list-head h3 { margin: 0; min-width: 0; flex: 0 1 auto; font-size: 16px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Share / Make mine and Delete: at the foot of the open card (4 Dec), so the head stays one short row */
+.list-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 32px; padding-top: 4px; border-top: 1px solid var(--line); }
 .list-count { flex: none; min-width: 22px; padding: 0 7px; border-radius: 11px; background: var(--raised, var(--surface)); color: var(--muted);
   font-size: 12px; line-height: 20px; text-align: center; }
 .list-actions { display: flex; gap: 6px; margin-left: auto; flex: none; }
@@ -3606,11 +3608,20 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .list-toggle .list-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.list-card.folded :is(.list-move, .list-delete) { display: none; }
 @media (prefers-reduced-motion: reduce) { .list-toggle .icon { transition: none; } }
-/* The little house (4 Dec): lit when the list is in your Home's Lists widget */
-.list-home { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
-.list-home .icon { width: 18px; height: 18px; }
+/* The pin (4 Dec): lit when the list is in your Home's Lists widget; its words at the foot of the open card */
+.list-home { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; margin: -4px 0; padding: 0 6px;
+  color: var(--muted); border: 0; border-radius: 8px; background: none; font: inherit; font-size: 12px; cursor: pointer; }
+.list-home .icon { width: 18px; height: 18px; flex: none; }
+@media (min-width: 600px) { .list-home { min-width: 36px; height: 36px; margin: 0; } }
+.list-home-words { margin-right: auto; font-size: 12px; color: var(--muted); }
+.list-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Whose list (4 Dec): a small round badge at the card's top left, after the handle: an initial, or a house */
+.list-owner { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; line-height: 1; color: var(--ink); background: var(--chip, var(--raised, var(--surface))); border: 1.5px solid var(--line); }
+.list-owner.person { border-color: var(--owner, var(--accent)); background: color-mix(in srgb, var(--owner, var(--accent)) 22%, transparent); }
+.list-owner .icon { width: 14px; height: 14px; }
+.lists-sec-head > .lists-whose { margin: 0; min-width: 0; }
 .list-home[aria-pressed="true"] { color: var(--accent); }
 .list-home[aria-pressed="true"] .icon { fill: var(--accent-soft); }
 .list-delete { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
@@ -3657,7 +3668,10 @@ a.skill-row:hover strong { text-decoration: underline; }
    4 px rows, each card spanning its height and the gap), in your order; the handle drags a card or moves it by the keys.
    The handle on a phone too (2 Dec: "lists can't be re-ordered, they should be able to be"): a finger on it drags
    the card up or down the column, as the items' grips do. */
-.list-handle { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 36px; margin: -6px 0 -6px -6px;
+/* The handle is the outermost thing on the right of the head (4 Dec: where a thumb holds a phone; a desktop the same).
+   One hook puts it on the left instead, for a left-handed setting later: the class "handles-left" on <html>. */
+html.handles-left .list-head > .list-handle { order: -1; margin: -4px 0 -4px -6px; }
+.list-handle { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: -4px -6px -4px 0;
   padding: 0; border: 0; border-radius: var(--r-ctl); background: none; color: var(--muted); font-size: 18px; line-height: 1;
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; opacity: .55; }
 .list-card:hover .list-handle, .list-handle:focus-visible { opacity: 1; background: var(--chip); color: var(--ink); }
@@ -3669,7 +3683,8 @@ a.skill-row:hover strong { text-decoration: underline; }
     align-items: start; }
   .lists-board > .list-card { align-self: start; min-width: 0; }
   .lists-sec > .empty-state, .lists-sec > .lists-note { max-width: 760px; }
-  .list-handle { height: 32px; margin: -4px 0 -4px -6px; }
+  .list-handle { width: 32px; height: 32px; margin: -4px -6px -4px 0; }
+  html.handles-left .list-head > .list-handle { margin: -4px 0 -4px -6px; }
   .list-head { cursor: grab; }
   .list-head :is(button, a, input) { cursor: pointer; }
   /* New list just after the Yours heading (2 Dec: at the far right it sat ~800 px from the heading and the cards,
