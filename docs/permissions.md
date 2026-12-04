@@ -264,8 +264,10 @@ the PUT applies calendar and mail, each restarting only when its config changed)
   only, if its config changed (`permissions.apply_house`, `HouseHost.up`). It takes a few seconds; the lists
   are served by the same service and are away for those seconds. The agents keep running. Quick commands
   apply at the next command.
-- **Not yet.** Settings › Quick commands (the editor) reads the house through the agent's own login: with that
-  agent's Lights at No access it cannot list the lights to make a command from.
+- **The editor is the person's too.** Settings › Quick commands (where a command is made or changed by hand)
+  reads the lights, rooms and scenes with the screens' token as well (`FastHome.house_catalogue`,
+  `HouseCaller.screen`), so it lists them whatever the agent's own Lights or Scenes are set to. A command made
+  there is still only done while that agent's Quick commands and Lights allow it.
 
 ### Lists (done 4 Dec)
 

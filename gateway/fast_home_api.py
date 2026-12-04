@@ -224,6 +224,22 @@ class HouseCaller:
             raise HouseRefused("this agent has no house token")
         return mcp_call(self._url, tok, tool, args)
 
+    def screen(self, agent: str, tool: str, args: Mapping[str, Any]) -> Dict[str, Any]:
+        """The same call for one of Logos's own screens (Settings › Quick commands, where a person makes a command by
+        hand): with the screens' token (house_host.HouseHost.screen_token), which what Settings › Permissions lowered
+        for the agent does not bind. Not kept: it changes the moment a cell there does."""
+        from gateway import house_host
+        rt = self.runtime_of()
+        if rt is None:
+            raise HouseRefused("no runtime")
+        host = house_host.HouseHost(rt)
+        if self._url is None:
+            self._url = host.url()
+        tok = host.screen_token(agent)
+        if not tok:
+            raise HouseRefused("this agent has no house token")
+        return mcp_call(self._url, tok, tool, args)
+
 
 # ── what happened ────────────────────────────────────────────────────────────────────────────
 
@@ -337,8 +353,12 @@ class FastHome:
     def library(self, hid: str) -> fh.Library:
         return fh.Library(self.env, hid, clock=self.clock)
 
-    def catalogue(self, agent: str, speaker: str = "") -> fh.Catalogue:
-        cat = fh.Catalogue.build(self.call(agent, "fast_index", {"speaker": speaker} if speaker else {}), self.words())
+    def catalogue(self, agent: str, speaker: str = "", screen: bool = False) -> fh.Catalogue:
+        """The house as this agent may work it. ``screen``: for a person at one of Logos's own screens (the editor in
+        Settings), asked with the screens' token, so it is what the agent's definition gives whatever Settings ›
+        Permissions lowered for the agent itself."""
+        call = getattr(self.call, "screen", self.call) if screen else self.call
+        cat = fh.Catalogue.build(call(agent, "fast_index", {"speaker": speaker} if speaker else {}), self.words())
         self._scene_words[agent] = ([fh._bare(sc.name) for sc in cat.scenes], time.monotonic())
         return cat
 
@@ -940,8 +960,8 @@ class FastHome:
         agent = self.house_agent(hid, rt)
         if agent is None:
             return None
-        try:
-            return self.catalogue(agent)
+        try:                                        # the person's own screen: not bound by the agent's lowered lights
+            return self.catalogue(agent, screen=True)
         except HouseRefused as e:
             logger.info("fast-home: settings: no catalogue from %s (%s)", agent, str(e)[:80])
             return None

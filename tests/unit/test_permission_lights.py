@@ -347,3 +347,48 @@ def test_apply_house_restarts_only_a_running_service():
         assert p.apply_house(object()) == "applied" and ups == [1]
     finally:
         real.HouseHost = old
+
+
+# ── Settings › Quick commands, the editor (the person's own screen) ────────────────────────────────────────────────
+
+def test_the_quick_commands_editor_lists_the_house_whatever_the_agents_lights_are(env, monkeypatch):
+    """A person makes a command by hand in Settings: the lights, rooms and scenes come with the screens' token, so the
+    editor still lists them with the agent's own Lights at No access (it had nothing to choose from before)."""
+    lower(env, "household", lights="none")
+    svc, ha = service(env)
+
+    class Caller:
+        def __call__(self, agent, tool, args, person=False):
+            out = hs.handle_rpc(svc, agent, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                             "params": {"name": tool, "arguments": dict(args)}}, person)
+            if out.get("error") or out["result"]["isError"]:
+                raise api.HouseRefused("refused")
+            return json.loads(out["result"]["content"][0]["text"])
+
+        def screen(self, agent, tool, args):
+            return self(agent, tool, args, person=True)
+
+    f = api.FastHome(env, caller=Caller(), words=lambda: tf.WORDS, clock=tf.Clock())
+    monkeypatch.setattr(f, "house_agent", lambda hid, rt: "household")
+    with pytest.raises(api.HouseRefused):
+        f.catalogue("household")                                   # as the agent: its lights are off
+    cat = f.house_catalogue("household", None)
+    assert cat is not None and api._targets(cat)                   # the editor: rooms and lights to choose from
+    # A caller with no screens' door (a test's plain function) is asked as before.
+    plain = api.FastHome(env, caller=lambda a, t, x: Caller()(a, t, x), words=lambda: tf.WORDS, clock=tf.Clock())
+    monkeypatch.setattr(plain, "house_agent", lambda hid, rt: "household")
+    assert plain.house_catalogue("household", None) is None
+
+
+def test_the_house_caller_asks_for_a_screen_with_the_screens_token(env, monkeypatch):
+    lower(env, "alex", lights="none")
+    seen = []
+    monkeypatch.setattr(api, "mcp_call", lambda url, tok, tool, args, timeout=5.0: seen.append((tok, tool)) or {})
+    rt = types.SimpleNamespace(env=env, secret=lambda name, key: TOKENS[name], run=lambda *a, **k: "192.0.2.1",
+                               load=lambda n: AGENTS[n])
+    caller = api.HouseCaller(lambda: rt)
+    caller("alex", "fast_index", {})
+    caller.screen("alex", "fast_index", {})
+    caller.screen("household", "fast_index", {})                   # not lowered: its own token, as ever
+    assert seen == [("tok-alex", "fast_index"), (house_host.dashboard_token(env, "alex"), "fast_index"),
+                    ("tok-house", "fast_index")]
