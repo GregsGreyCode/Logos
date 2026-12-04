@@ -117,6 +117,66 @@ def chat_id(matrix: Any, ids: Mapping[str, str], username: str) -> str:
         return ""
 
 
+def admin_ids(matrix: Any, ids: Mapping[str, str], admins: Iterable[str]) -> Dict[str, str]:
+    """``{username: Matrix ID}`` of the household admins who have a chat account."""
+    return {u: cid for u in admins if (cid := chat_id(matrix, ids, u))}
+
+
+#: What the room's rules should be, as told to a person's own chat (:func:`desired`): it applies them as :func:`plan`
+#: does, where the household agent cannot (a group a person made, room version 12: the creator outranks all).
+RULES = {"admin_level": ADMIN_LEVEL, "at_most": {k: ADMIN_LEVEL for k in ALLOWED}, "kept_above": list(KEPT_ABOVE),
+         "events": "raised", "defaults": dict(DEFAULTS)}
+
+
+def desired(runtime: Any, hid: str, username: str, env: Optional[Mapping[str, str]] = None, matrix: Any = None,
+            who: Optional[Tuple[Iterable[str], Iterable[str]]] = None) -> Dict[str, Any]:
+    """Blocking, read only. What Logos wants in household ``hid``'s group, for the chat of ``username`` (a member of
+    that household: else :class:`PermissionError`) to apply with its own login when it has the power there and the
+    household agent has not (gateway/households_api.py, GET …/room-levels; chat-mx.js). The same people as
+    :func:`reconcile` gives :data:`ADMIN_LEVEL`. ``LookupError``: no such household, or it has no group chat.
+
+    ``{household, room_id, agent_id, want: {users: {Matrix ID: 50}, rules}, missing: [usernames without a chat
+    account]}``."""
+    from gateway import households as hh
+    from gateway import matrix_host as mh
+    env = env if env is not None else runtime.env
+    agents: Dict[str, dict] = {}
+    for n in runtime.defined():
+        try:
+            agents[n] = runtime.load(n)
+        except Exception:
+            continue
+    data = hh.current(env, agents)
+    homes = hh.homes_of(data, agents)
+    if not username or (homes or {}).get(str(username).lower()) != hid:
+        raise PermissionError("only for the people of this household")
+    if not any(isinstance(h, dict) and h.get("id") == hid for h in (data or {}).get("households") or []):
+        raise LookupError("no such household")
+    name = next((h.get("agent") for h in data["households"] if h.get("id") == hid), None) \
+        or hh.household_agents(agents).get(hid)
+    agent = agents.get(name or "")
+    room = ((agent or {}).get("matrix") or {}).get("home_room")
+    if not agent or not room or not mh.uses_matrix(agent):
+        raise LookupError("this household has no group chat")
+    if matrix is None:
+        matrix = mh.MatrixHost(runtime)
+    managers, active = accounts() if who is None else (list(who[0]), list(who[1]))
+    admins = wanted(data, homes, hid, managers, active)
+    people = admin_ids(matrix, hh.person_matrix_ids(env), admins)
+    agent_id = matrix.user_id(f"{name}-agent")
+    return {"household": hid, "room_id": str(room), "agent_id": agent_id,
+            "want": {"users": {cid: ADMIN_LEVEL for cid in people.values() if cid != agent_id}, "rules": RULES},
+            "missing": [u for u in admins if u not in people]}
+
+
+def names_of(runtime: Any, ids_: Iterable[str], env: Optional[Mapping[str, str]] = None) -> List[str]:
+    """Usernames for Matrix IDs (for the audit log: never an ID): a person's from People, else the ID's local part."""
+    from gateway import households as hh
+    env = env if env is not None else runtime.env
+    by_id = {v: k for k, v in hh.person_matrix_ids(env).items()}
+    return [by_id.get(i) or i.lstrip("@").split(":", 1)[0].lower() for i in ids_]
+
+
 # ── doing it ────────────────────────────────────────────────────────────────────────────────
 
 def apply_room(matrix: Any, token: str, agent_id: str, room: str, people: Mapping[str, str],
@@ -198,7 +258,7 @@ def reconcile(runtime: Any, env: Optional[Mapping[str, str]] = None, matrix: Any
             agent_id, token = login(name)
             if not token:
                 raise RuntimeError("the household agent has no chat login")
-            people = {u: cid for u in entry["admins"] if (cid := chat_id(matrix, ids, u))}
+            people = admin_ids(matrix, ids, entry["admins"])
             res = apply_room(matrix, token, agent_id, str(room), people, {v: k for k, v in ids.items()})
             entry.update(res, state=res.get("state") or ("changed" if res["changed"] else "ok"),
                          missing=[u for u in entry["admins"] if u not in people])
@@ -265,4 +325,4 @@ async def on_startup(app: Any) -> None:
 
 
 __all__ = ["ADMIN_LEVEL", "plan", "apply_room", "reconcile", "reconcile_quietly", "schedule", "on_startup",
-           "chat_id", "wanted", "accounts"]
+           "chat_id", "wanted", "accounts", "admin_ids", "desired", "names_of", "RULES"]

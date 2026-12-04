@@ -34,7 +34,7 @@ FAKE = {
   '/api/v2/home': {'me': 'greg', 'agent': {'name': 'greg', 'display_name': "Greg's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
     'today': _home_today()},
   '/api/v2/noticeboard': {'waiting': [], 'log': []},
-  '/api/v2/agents': {'agents': [{**AG('household', 'Household agent', '@household-agent:test'), 'home_room': '!group:test'}, AG('greg', "Greg's agent", '@greg-agent:test')], 'others': [AG('bere', "Béré's agent", '@bere-agent:test')]},
+  '/api/v2/agents': {'agents': [{**AG('household', 'Household agent', '@household-agent:test'), 'home_room': '!group:test', 'household_id': 'household'}, AG('greg', "Greg's agent", '@greg-agent:test')], 'others': [AG('bere', "Béré's agent", '@bere-agent:test')]},
   '/api/v2/activity': {'working': [], 'model_up': True},
   '/api/v2/agents/identity-resets': {'resets': []},
   '/api/v2/notifications': {'items': [], 'seen_until': 0},
@@ -865,6 +865,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/me/visibility':                 # its words name the household agent (visibility_facts.named)
             v = FAKE[p]
             return self.send(200, json.dumps({**v, **_vf_facts.named(v['columns'], v['rows'], self.hh_name() or 'Household agent')}).encode(), 'application/json')
+        if p == '/api/v2/households/household/room-levels':       # what Logos wants in the household's group (4 Dec)
+            ROOM_LEVELS['asked'] += 1
+            return self.send(200, json.dumps(ROOM_LEVELS_WANT).encode(), 'application/json')
+        if p == '/__room_levels': return self.send(200, json.dumps(ROOM_LEVELS).encode(), 'application/json')
         if p in FAKE: return self.send(200, json.dumps(FAKE[p]).encode(), 'application/json')
         if p.startswith('/api/'): return self.send(200, b'{}', 'application/json')
         base, rest = (UI, p[4:]) if p.startswith('/ui/') else (ASSETS, p[8:]) if p.startswith('/static/') else (None, None)
@@ -874,6 +878,11 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, open(f, 'rb').read(), ct)
         self.send(404, b'', 'text/plain')
     def do_POST(self):
+        if self.path.split('?')[0] == '/api/v2/households/household/room-levels/applied':
+            n = int(self.headers.get('Content-Length') or 0); ROOM_LEVELS['applied'].append(json.loads(self.rfile.read(n) or b'{}'))
+            return self.send(200, b'{"ok": true}', 'application/json')
+        if self.path == '/__room_levels_reset':
+            ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/auth/reset/check' and body.get('token') != 'GOODRESET': return self.send(410, json.dumps({'error': 'reset_unusable', 'message': 'This link cannot be used.'}).encode(), 'application/json')
@@ -955,4 +964,10 @@ class H(http.server.BaseHTTPRequestHandler):
             pending = bool(set(body) - {'display_name', 'speaker_name', 'speaker_think', 'confirm'})   # speaker_think: read per turn
             return self.send(200, json.dumps({**out, 'pending': pending, 'changed': sorted(body), 'warnings': []}).encode(), 'application/json')
         self.send(200, b'{"routines": {}}', 'application/json')
+# The household's group levels (gateway/household_room_power.desired): Greg and Béré its household admins.
+ROOM_LEVELS_WANT = {'household': 'household', 'room_id': '!group:test', 'agent_id': '@household-agent:test',
+                    'want': {'users': {'@greg:test': 50, '@bere:test': 50}, 'rules': {'admin_level': 50, 'at_most': {'kick': 50, 'invite': 50},
+                             'kept_above': ['ban', 'redact', 'state_default'], 'events': 'raised',
+                             'defaults': {'kick': 50, 'ban': 50, 'redact': 50, 'invite': 0, 'state_default': 50, 'events_default': 0, 'users_default': 0}}}}
+ROOM_LEVELS = {'asked': 0, 'applied': []}
 http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[2])), H).serve_forever()

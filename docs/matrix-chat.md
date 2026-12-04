@@ -122,7 +122,16 @@ already exist.
   Other groups (made with "+ New group") are as their maker set them. A household group made by a person instead
   (as a first household's may have been, by hand) has that person as its maker: in room version 12 the maker outranks
   everyone and the agent has only the default level, so the agent can change nothing there and nothing is tried
-  (state "agent has no power here"); its maker can remove anyone already.
+  (state "agent has no power here"); its maker can remove anyone already. Such a group is brought up to date from the
+  Logos chat instead, with the login of whoever opens it there and has the power (its maker in version 12, or someone
+  at the level that changes `m.room.power_levels`): `syncHouseholdLevels` in `chat-mx.js` asks the gateway what Logos
+  wants (`GET /api/v2/households/{id}/room-levels`, members of that household only, read only:
+  `household_room_power.desired`, the same people and rules as above) and, if the room differs, sends one
+  `m.room.power_levels` merged into the current one (household admins to 50, 50 taken from people no longer admins,
+  `kick`/`invite` at most 50, `ban`/`redact`/`state_default`/events up to 100; nobody above 50 lowered, the creators,
+  the agent and the sender never touched). The panel says "Household admins can now remove people here", and the
+  audit log gets the same records by username (`POST …/room-levels/applied`, `via: chat`). Only a household agent's
+  home room, once per change; a refusal is logged in the browser console and not tried again.
 
 ## The house speaker in the chat (V1.3, 27 Nov 2026)
 

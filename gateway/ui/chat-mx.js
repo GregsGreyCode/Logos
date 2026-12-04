@@ -88,6 +88,84 @@ export function mayRemove(room, me, userId) {
   const mine = powerOf(room, me);
   return mine >= Number(pl.kick ?? 50) && powerOf(room, userId) < mine;
 }
+// The household's group as Logos wants it (4 Dec, gateway/household_room_power.py): its household admins at 50, the
+// rules asking no more than that to remove or invite, and more for the rest. The household agent does it where it can;
+// a group a person made (room version 12: its creator outranks everyone, the agent has 0) is done from here, with the
+// login of whoever opens it and has the power: its creator, or someone at the level that changes the room's levels.
+const CREATORS_UNLISTED = new Set(['12']);
+const numOr = (v, d) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
+// What this person may do to the room's levels: null (nothing), else {top, creators} (top: their level, creators: ids
+// never touched).
+export function levelsPower(room, me) {
+  const create = room?.currentState?.getStateEvents?.('m.room.create', '');
+  const cc = create?.getContent?.() || {};
+  const creators = new Set([create?.getSender?.(), ...(Array.isArray(cc.additional_creators) ? cc.additional_creators : [])].filter(Boolean));
+  if (CREATORS_UNLISTED.has(String(cc.room_version || '1')) && creators.has(me)) return { top: Infinity, creators };
+  const pl = room?.currentState?.getStateEvents?.('m.room.power_levels', '')?.getContent?.() || {};
+  const mine = numOr((pl.users || {})[me], numOr(pl.users_default, 0));
+  const need = numOr((pl.events || {})['m.room.power_levels'], numOr(pl.state_default, 50));
+  return mine >= need ? { top: mine, creators } : null;
+}
+// As household_room_power.plan: the new content (or null when all is right), who was raised to 50, who went back,
+// and which rules changed. Never lowers anyone above 50, never touches the creators, the agent or yourself.
+export function levelsPlan(content, want, power, keep) {
+  const R = want.rules || {};
+  const lvl = numOr(R.admin_level, 50), D = R.defaults || {};
+  if (!(power && power.top > lvl)) return null;
+  const top = Math.min(power.top, 100);
+  const keepers = new Set([...(power.creators || []), ...(keep || [])]);
+  const wanted = want.users || {};
+  const users = { ...(content.users || {}) };
+  const dflt = numOr(content.users_default, 0);
+  const added = Object.keys(wanted).filter((u) => !keepers.has(u) && numOr(users[u], dflt) < lvl).sort();
+  const removed = Object.keys(users).filter((u) => !keepers.has(u) && !(u in wanted) && numOr(users[u], dflt) === lvl).sort();
+  for (const u of added) users[u] = lvl;
+  for (const u of removed) delete users[u];
+  const rules = {};
+  for (const [k, at] of Object.entries(R.at_most || {})) if (numOr(content[k], numOr(D[k], 50)) > at) rules[k] = at;
+  for (const k of R.kept_above || []) if (numOr(content[k], numOr(D[k], 50)) <= lvl) rules[k] = top;
+  const next = { ...content, ...rules };
+  if (R.events === 'raised') {
+    const ev = { ...(content.events || {}) };
+    const raised = Object.keys(ev).filter((e) => numOr(ev[e], 0) > 0 && numOr(ev[e], 0) <= lvl);
+    for (const e of raised) { ev[e] = top; rules[`events.${e}`] = top; }
+    if (raised.length) next.events = ev;
+  }
+  if (added.length || removed.length) next.users = users;
+  if (!added.length && !removed.length && !Object.keys(rules).length) return null;
+  return { content: next, added, removed, rules };
+}
+const levelsTried = new Set();                 // once per change: a refusal is not tried again (this session)
+// Opening a household's group: bring its levels to what Logos wants, quietly, if this person can and something differs.
+// Never in a room that is not a household's group (its household agent's home room). Returns a line to show, or ''.
+export async function syncHouseholdLevels(c, room, agents) {
+  const me = c.getUserId();
+  const hhAgent = (agents || []).find((a) => a.household && a.household_id && a.home_room && a.home_room === room?.roomId);
+  if (!hhAgent) return '';
+  const power = levelsPower(room, me);
+  if (!power) return '';
+  const got = await getJSON(`/api/v2/households/${encodeURIComponent(hhAgent.household_id)}/room-levels`).catch(() => null);
+  if (!got || got.room_id !== room.roomId || !got.want) return '';
+  const content = room.currentState.getStateEvents('m.room.power_levels', '')?.getContent?.() || {};
+  const plan = levelsPlan(content, got.want, power, [got.agent_id, hhAgent.matrix_id, me]);
+  if (!plan) return '';
+  const key = `${room.roomId}|${JSON.stringify(plan.content)}`;
+  let tried = [];
+  try { tried = JSON.parse(sessionStorage.getItem('logos.levels.tried') || '[]'); } catch (e) { /* none */ }
+  if (levelsTried.has(key) || tried.includes(key)) return '';
+  levelsTried.add(key);
+  try { sessionStorage.setItem('logos.levels.tried', JSON.stringify([...tried, key].slice(-20))); } catch (e) { /* private mode */ }
+  try {
+    await c.sendStateEvent(room.roomId, 'm.room.power_levels', plan.content, '');
+  } catch (err) {
+    console.warn('Household group levels not changed: the server said no', err?.errcode || err?.httpStatus || err?.message);
+    return '';
+  }
+  api(`/api/v2/households/${encodeURIComponent(hhAgent.household_id)}/room-levels/applied`,
+    { method: 'POST', body: { set: plan.added, unset: plan.removed, rules: plan.rules } }).catch(() => {});
+  return plan.added.length ? 'Household admins can now remove people here.' : '';
+}
+
 // An agent this room is set up for (its home room, or it made the room, as the household agent made the household's
 // group): its reminders and the household's messages go there, so it is taken out only with a clear yes.
 export function roomNeeds(room, agents, userId) {
@@ -1363,6 +1441,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         mayRemove(room, me, mb.userId) ? h('button', { type: 'button', class: 'btn quiet small danger-text group-remove',
           'aria-label': `Remove ${mb.name}`, onclick: (e) => removeOne(mb, e.currentTarget) }, 'Remove') : null)));
     drawMembers();
+    // The household's group: its household admins' levels, from your login when you have the power and the agent not.
+    syncHouseholdLevels(c, room, allAgents).then((line) => {
+      if (!line || !alive) return;
+      groupNote.textContent = line; drawMembers();
+    }).catch(() => {});
     // Who reads what (household admin, 4 Dec): an agent here sees only what asks it; the rest is for the people.
     const askNote = h('p', { class: 'when group-ask-note' }, 'An agent answers only a message that asks it: type @ and pick it (or turn on its "@" chip above the box), '
       + 'or reply to one of its messages. It does not see the others.');

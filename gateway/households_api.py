@@ -8,6 +8,12 @@
 * ``PUT    /api/v2/households/{id}/admins/{username}`` {on}   make a member its household admin, or no longer
   (docs/roles.md)
 
+For the people of a household (not admin only):
+
+* ``GET    /api/v2/households/{id}/room-levels``   what Logos wants in the household's group (its household admins at
+  50, gateway/household_room_power.py), for a member's own chat to apply where the household agent cannot
+* ``POST   /api/v2/households/{id}/room-levels/applied`` {set, unset, rules}   that chat did: the audit log, by name
+
 The data model is :mod:`gateway.households`. A change of who is where is applied to the calendars at
 once, in the background (the calendar server's links and the calendar service's walls); nothing else
 is restarted.
@@ -17,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from aiohttp import web
@@ -372,6 +379,62 @@ async def handle_agent(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "agent": name}, status=202)
 
 
+# ── the household's group, from a member's own chat (chat-mx.js) ────────────────────────────────────────
+
+async def _member_levels(request: web.Request) -> Tuple[Optional[web.Response], Dict[str, Any]]:
+    from gateway import household_room_power as hrp
+    from gateway.dashboard_api import _user
+    user = _user(request)
+    rt = _runtime(request.app)
+    if not user.get("username") or rt is None:
+        return _refuse("Not available here.", 404), {}
+    try:
+        got = await asyncio.to_thread(hrp.desired, rt, request.match_info["hid"], user["username"],
+                                      None, request.app.get("household_room_matrix"))
+    except PermissionError:
+        return _refuse("Only for the people of this household.", 403), {}
+    except LookupError as e:
+        return _refuse(str(e).capitalize() + ".", 404), {}
+    except Exception as e:
+        logger.warning("household room levels: not worked out: %s", str(e).splitlines()[0][:200] if str(e) else e)
+        return _refuse("Could not work it out just now.", 503), {}
+    return None, got
+
+
+async def handle_room_levels(request: web.Request) -> web.Response:
+    """GET /api/v2/households/{id}/room-levels: for a member of that household only. Read only: nothing is changed
+    here; the member's chat compares and, if it has the power and something differs, sends the change itself."""
+    refused, got = await _member_levels(request)
+    return refused or web.json_response({k: got[k] for k in ("household", "room_id", "agent_id", "want")})
+
+
+async def handle_room_levels_applied(request: web.Request) -> web.Response:
+    """POST /api/v2/households/{id}/room-levels/applied {set: [Matrix IDs], unset: [Matrix IDs], rules: {name: level}}:
+    a member's chat changed the group's levels. Logged by username only; only IDs Logos wanted (set) or that were at
+    50 (unset) are named."""
+    from gateway import household_room_power as hrp
+    refused, got = await _member_levels(request)
+    if refused:
+        return refused
+    b = await _body(request)
+    ids = lambda k: [str(x) for x in (b.get(k) or [])[:50] if isinstance(x, str) and re.fullmatch(r"@[^:\s]{1,255}:[^\s]{1,255}", x)]  # noqa: E731
+    want = got["want"]["users"]
+    set_ = [i for i in ids("set") if i in want]
+    unset = [i for i in ids("unset") if i not in want and i != got["agent_id"]]
+    rules = {str(k)[:80]: int(v) for k, v in (b.get("rules") or {}).items()
+             if isinstance(v, int) and not isinstance(v, bool) and re.fullmatch(r"[\w.]{1,80}", str(k))} \
+        if isinstance(b.get("rules"), dict) else {}
+    hid = got["household"]
+    rt = _runtime(request.app)
+    for u in await asyncio.to_thread(hrp.names_of, rt, set_):
+        _audit(request, "household_room_admin_level_set", household=hid, username=u, level=hrp.ADMIN_LEVEL, via="chat")
+    for u in await asyncio.to_thread(hrp.names_of, rt, unset):
+        _audit(request, "household_room_admin_level_unset", household=hid, username=u, via="chat")
+    if rules:
+        _audit(request, "household_room_rules_set", household=hid, rules=rules, via="chat")
+    return web.json_response({"ok": True, "logged": len(set_) + len(unset) + (1 if rules else 0)})
+
+
 def register(app: web.Application) -> None:
     from gateway.auth.middleware import require_admin, require_csrf
     admin = lambda h: require_admin("households")(require_csrf(h))        # noqa: E731
@@ -380,6 +443,8 @@ def register(app: web.Application) -> None:
     app.router.add_put(PATH + "/people/{username}", admin(handle_move))
     app.router.add_put(PATH + "/{hid}/admins/{username}", admin(handle_admin))
     app.router.add_post(PATH + "/{hid}/agent", admin(handle_agent))
+    app.router.add_get(PATH + "/{hid}/room-levels", handle_room_levels)                      # members, not admin
+    app.router.add_post(PATH + "/{hid}/room-levels/applied", require_csrf(handle_room_levels_applied))
     app.router.add_patch(PATH + "/{hid}", admin(handle_patch))
     app.router.add_delete(PATH + "/{hid}", admin(handle_delete))
     from gateway import household_room_power as hrp

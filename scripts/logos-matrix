@@ -56,7 +56,9 @@ def household_levels(apply: bool) -> int:
             report.append({"household": hid, "state": "read", "agent_level": level, "room_version": version,
                            "made_by": "the household agent" if maker == agent_id else maker.lstrip("@").split(":", 1)[0],
                            "levels": {u.lstrip("@").split(":", 1)[0]: v for u, v in sorted(users.items()) if u != agent_id},
-                           **{k: content.get(k, hrp.DEFAULTS[k]) for k in ("kick", "invite", "ban", "redact", "state_default")}})
+                           **{k: content.get(k, hrp.DEFAULTS[k]) for k in ("kick", "invite", "ban", "redact", "state_default")},
+                           **({"detail": "the agent cannot change this group: its maker's Logos chat brings it up to date"
+                                         " when they open the group"} if not isinstance(level, str) and hrp._num(level, 0) <= hrp.ADMIN_LEVEL else {})})
     for r in report:
         print(f"{r['household']}: {r['state']}")
         for k in ("admins", "set", "unset", "missing", "made_by", "room_version", "agent_level", "levels", "kick", "invite", "ban", "redact",

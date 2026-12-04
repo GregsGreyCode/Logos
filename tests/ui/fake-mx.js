@@ -16,12 +16,18 @@ const NAMES = { [ME]: 'Greg', [BERE]: 'Béré', [HH]: HH_NAME, [GA]: 'Greg agent
 const PL = { '!group:test': { users: { '@household-agent:test': 100, '@greg:test': 50 }, users_default: 0, kick: 50 } };
 const CREATOR = { '!group:test': '@household-agent:test' };
 try { Object.assign(PL, JSON.parse(localStorage.getItem('fake.pl') || '{}')); } catch (e) {}
+// Who made a room and its version (household group levels, 4 Dec): localStorage 'fake.create' = {"<room id>": {"sender":
+// "@greg:test", "room_version": "12"}}. Version 12: the creator outranks everyone and is not in "users".
+const CREATE = {};
+try { Object.assign(CREATE, JSON.parse(localStorage.getItem('fake.create') || '{}')); } catch (e) {}
+for (const [id, c] of Object.entries(CREATE)) if (c.sender) CREATOR[id] = c.sender;
 function mkRoom(id, name, members, events, mine = 'join') {
   const pl = () => PL[id] || { users: { [members[0]]: 100 } };
   const mems = members.map((u) => ({ userId: u, name: NAMES[u], membership: 'join', roomId: id,
-    get powerLevel() { const p = pl(); return Number((p.users || {})[u] ?? p.users_default ?? 0); } }));
+    get powerLevel() { const p = pl(); if ((CREATE[id] || {}).room_version === '12' && CREATOR[id] === u) return Infinity;
+      return Number((p.users || {})[u] ?? p.users_default ?? 0); } }));
   const state = { getStateEvents: (type) => (type === 'm.room.power_levels' ? { getContent: () => pl() }
-    : type === 'm.room.create' ? { getSender: () => CREATOR[id] || members[0] } : null) };
+    : type === 'm.room.create' ? { getSender: () => CREATOR[id] || members[0], getContent: () => ({ room_version: (CREATE[id] || {}).room_version || '10' }) } : null) };
   return { roomId: id, name, currentState: state, hasEncryptionStateEvent: () => true, getMyMembership: () => mine, getMember: (u) => mems.find((m) => m.userId === u) || null, getMembers: () => mems,
     getJoinedMemberCount: () => mems.length, getLastActiveTimestamp: () => Date.now(), getLiveTimeline: () => ({ getEvents: () => events }),
     findEventById: (x) => events.find((e) => e.id === x), getEventReadUpTo: () => (id === D ? events[events.length - 1].id : null), getThreads: () => [], getTypingMembers: () => [], events };
@@ -39,7 +45,7 @@ const dev = [new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'hi' }, ME, 
 dev.push(new Ev(D, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: dev[0].id, key: '✅' } }, GA, 3));
 const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BERE, HH], gev), mkRoom('!inv:test', 'Holiday planning', [BERE, HH], [], 'invite')];
 const emit = (name, ...a) => (handlers.get(name) || []).forEach((f) => f(...a));
-window.__mx = { sent: [] };
+window.__mx = { sent: [], stateFails: localStorage.getItem('fake.stateFails') === '1' };
 // Tests may add more group chats before the page draws: localStorage 'fake.groups' = N.
 try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BERE, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BERE, 60 + i)])); } } catch (e) {}
 window.__mx.addEvent = (roomId, content, sender) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
@@ -105,6 +111,9 @@ const client = {
   // Remove: the member leaves the room (as the server's kick does); window.__mx.kickFails: the server says no.
   kick: async (id, u) => { if (window.__mx.kickFails) { const e = new Error('You do not have permission'); e.errcode = 'M_FORBIDDEN'; e.httpStatus = 403; throw e; }
     (window.__mx.kicked ||= []).push([id, u]); const m = client.getRoom(id)?.getMember(u); if (m) m.membership = 'leave'; return {}; },
+  // The room's levels changed (household group levels): kept as the room's new state; window.__mx.stateFails: the server says no.
+  sendStateEvent: async (id, type, content, key) => { window.__mx.stateTries = (window.__mx.stateTries || 0) + 1; if (window.__mx.stateFails) { const e = new Error('You do not have permission'); e.errcode = 'M_FORBIDDEN'; e.httpStatus = 403; throw e; }
+    (window.__mx.state ||= []).push([id, type, JSON.parse(JSON.stringify(content)), key]); if (type === 'm.room.power_levels') PL[id] = JSON.parse(JSON.stringify(content)); return { event_id: '$state' }; },
   mxcUrlToHttp: (mxc) => (window.__mx.blobs || {})[mxc] || null,
   getAccessToken: () => 'tok',
   fetchRoomEvent: async (roomId, id) => { const f = window.__mx.far[id]; if (!f) throw new Error('M_NOT_FOUND'); f.asked += 1;

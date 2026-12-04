@@ -29,6 +29,7 @@ from aiohttp import web
 
 import gateway.auth.db as auth_db
 from gateway import agent_chat
+from gateway import households
 from gateway.auth import rbac
 from gateway.agent_links import AgentLinkError
 from gateway.hermes_client import HermesError
@@ -633,6 +634,8 @@ async def handle_agents(request: web.Request) -> web.Response:
             "shared": owners is None or len(owners) > 1,
             # The household agent (role household): the screens name it by display_name, never a fixed word (4 Dec)
             "household": definition.get("role") == "household",
+            # Which household (for its group's levels, chat-mx.js: GET /api/v2/households/<id>/room-levels)
+            "household_id": households.agent_home(definition),
             "model": str((definition.get("model") or {}).get("default") or ""),
             "voice": bool(definition.get("voice")),
             "model_up": await model_server_up(request, definition),
