@@ -9,6 +9,7 @@ written here is shown in these words instead of the commit titles. How to add on
 
 ## 2026-12-04
 
+- Calendar can be its own app on your phone: open your Logos address with /calendar on the end in Chrome and choose Install
 - Email: send a reply your agent drafted from Settings › Email › Drafts to send. Only you can send; there is an Undo for a few seconds
 - Switches and plugs: tick the ones Logos may turn on and off in Settings › Switches and plugs, then just ask
 - Settings › Permissions: whoever manages Logos can choose who may see and change each calendar, and turn down what each agent may do

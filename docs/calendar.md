@@ -381,6 +381,44 @@ After that, `scripts/logos-deploy` keeps the server up to date.
    household's other people's calendars (`view-<name>`) you want.
 5. They now appear in the phone's calendar app next to any other accounts.
 
+## The Calendar as its own app (4 Dec)
+
+The Calendar can be installed on a phone as an app of its own, beside Logos: its own name ("Calendar"), its own
+icon, and it opens straight on the Calendar. It is not a second app: `/calendar` serves the one dashboard page
+(`gateway/calendar_app.py` changes only the manifest link, the touch icon and where it starts), with the same
+sign-in and the same service worker, so every other screen is a tap away and nothing is kept twice.
+
+| | Logos | Calendar |
+|---|---|---|
+| Address | `/` | `/calendar` |
+| Manifest | `/static/manifest.webmanifest` | `/static/calendar.webmanifest` |
+| `id` | (none: its start address) | `/calendar` |
+| `start_url` | `/#/chat` | `/calendar` (the page then shows `#/calendar`) |
+| `scope` | `/` | `/calendar` |
+| Icons | `icon-192.png`, `icon-512.png`, `logo.svg` | `calendar-192.png`, `calendar-512.png`, `calendar.svg` |
+
+- **Why that scope keeps the rest of Logos in the app.** Every screen is behind the `#` of the page's address
+  (`/calendar#/home`, `/calendar#/chat/…`), so moving about never leaves `/calendar` and the installed app never shows
+  a browser bar. Signing in again is inside it too: an expired session at `/calendar` goes to `/calendar/login`
+  (the same sign-in page), which returns to `/calendar`.
+- **Two apps on one address.** They are told apart by `id`, and a page offers the app whose manifest it links, so
+  `/` installs Logos and `/calendar` installs the Calendar. The Calendar's scope lies inside Logos's (web.dev advises
+  separate paths where possible; Logos lives at `/`, so it cannot be avoided without moving Logos). The one effect:
+  a link to `/calendar…` opened from elsewhere may open in either installed app.
+- **Installing it.** On the phone, in Chrome (not inside the Logos app), open `https://<your Logos address>/calendar`.
+  The Calendar screen shows "Calendar as its own app" with an Install button when Chrome offers one, and otherwise
+  the way: Chrome's menu › Add to Home screen › Install. "Not now" puts the offer away on that device.
+- **App drawer or only a shortcut.** Chrome on Android makes a real app (a WebAPK: in the app drawer, in Settings ›
+  Apps) when the page is on HTTPS with a valid certificate and its manifest has a name, a start address, a
+  standalone display and 192 and 512 px PNG icons; both manifests have all of that. Chrome has its own Google
+  service build the app, and if that fails it quietly adds a plain home screen shortcut instead (a Chrome badge on
+  the icon, nothing in the app drawer). A Chromium developer has said that service cannot build an app for an
+  address the internet cannot reach, which a Tailscale-only address is. If "Install" gives only a shortcut on such
+  an address, that is the reason, and nothing in Logos can change it; the address would have to be reachable from
+  the internet (for its manifest and icons at least) at the moment of installing.
+- **Notifications** are as before: a tapped one comes forward in whichever Logos window is open, else opens Logos.
+- The main app's manifest also has a **Calendar shortcut** (long-press the Logos icon).
+
 ## Moving events in from Google (story C2)
 
 1. Export each Google calendar from Google Calendar on the web: Settings → Import & export → Export. This gives one `.ics` file per calendar.

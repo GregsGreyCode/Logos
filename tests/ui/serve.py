@@ -680,8 +680,12 @@ class H(http.server.BaseHTTPRequestHandler):
         _fresh()
         FAKE['/api/v2/home']['today'] = _home_today()
         p = self.path.split('?')[0]
-        if p == '/':
+        if p in ('/', '/calendar'):
             html = open(os.path.join(REPO, 'gateway/html/app.html')).read()
+            if p == '/calendar':                    # the Calendar app's entry, made as the real server makes it
+                sys.path.insert(0, REPO) if REPO not in sys.path else None
+                from gateway.calendar_app import calendar_entry_html
+                html = calendar_entry_html(html)
             html = html.replace('<head>', '<head><script type="importmap">{"imports": {"/ui/mx.js": "/ui/__fake-mx.js", "@matrix-org/matrix-sdk-crypto-wasm": "/ui/vendor/matrix/crypto/index.mjs"}}</script>', 1)
             return self.send(200, html.encode(), 'text/html')
         if p == '/sw.js': return self.send(200, open(os.path.join(UI, 'sw.js'), 'rb').read(), 'text/javascript')
@@ -694,6 +698,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
         if p in ('/login', '/setup'): return self.send(200, open(os.path.join(REPO, f'gateway/html{p}.html'), 'rb').read(), 'text/html')
+        if p == '/calendar/login': return self.send(200, open(os.path.join(REPO, 'gateway/html/login.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
         # The names every screen gets without the People screen (people_api.handle_names, 4 Dec).
