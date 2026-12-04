@@ -88,7 +88,8 @@ function peopleGroup(d) {
   // has everyone in the household (household_agents.py:55-57); a personal agent's room only its person (people.py:182-183).
   rows.push(row('people-speaker', { title: 'What you ask Home at the speaker', short: 'Your words and its answer go in Home’s chat, which they read',
     more: 'With your name when your voice is recognised. What you ask your own agent there goes in your own chat with it.' }));
-  // Chats with an agent you share: a web chat is only the person who had it (dashboard_api.py:69-92); its scheduled
+  // Chats with an agent you share: a web chat is only the person who had it (dashboard_api.py:69-92), and only they can
+  // stop a reply in it (http_api.py _handle_chat_cancel: the run's starter, and may_use); its scheduled
   // jobs and shared room: its Matrix room has everyone it serves (household_agents.py:55-57).
   const shared = (d.agents || []).filter((a) => a.shared_with === null || (a.shared_with || []).length);
   rows.push(row('people-chats', { title: 'Your chats with a shared agent', short: 'Only you see your conversations',
@@ -140,8 +141,11 @@ function agentsGroup(d) {
 function leavesGroup(d) {
   const rows = [];
   // Local models only: BRAIN_STAYS_LOCAL (model_gateway.py:57-62), local_only_problems refuses fallbacks, paid providers
-  // and keys (69-89), checked at every start (agent_runtime.py:1950) and save (agent_settings_api.py:432).
-  rows.push(row('out-models', { title: 'Your agent’s thinking', short: 'On the AI computer the household set up; paid cloud AI is refused' }));
+  // and keys, and a model server at a public address (model_server_problem: loopback, LAN, link-local or tailnet
+  // 100.64/10 only, a name only if it resolves to those), checked at every start (agent_runtime.py up:
+  // require_local_only) and save (agent_settings_api.py: require_local_only).
+  rows.push(row('out-models', { title: 'Your agent’s thinking', short: 'On the AI computer the household set up; paid cloud AI is refused',
+    more: 'That computer must be this machine or on the home network or tailnet: a model server at an internet address is refused.' }));
   // Claude Advisor: an agent opts in (advisor_host.py:51-53, never Home); only the question you approved word for word
   // (advisor_service.py:337 hash), screened (228-252), with a fixed system prompt (66), goes to Anthropic (586-627);
   // a "research" question lets Claude search the web on Anthropic's side (596).
@@ -151,10 +155,13 @@ function leavesGroup(d) {
     more: 'Nothing else from your agent is attached. For a research question Claude may search the web itself. A question with a private name or a date of birth is refused, not sent.' }));
   // Web searches: through the web reader (web_service.py:1-14) to search engines (web_host.py:95-100); a search with a
   // private name, address, number or key is refused (web_service.py:342-394); names: home-names.txt, the agents' and
-  // people's names, brain people pages (web_host.py:403-413). Household words are not in it (household_words.py).
+  // people's names, brain people pages, and the private Household words (web_host.py private_names, household_names:
+  // saved words but common English/French ones; names known automatically from people, agents, birthdays and
+  // anniversaries, not calendar places; a name that is also a word only with its capital). Applied when the reader
+  // is (re)started (web_host.py up), and by the Advisor (advisor_host.py up) and skills (skills_library.py privacy_filter).
   // Sites a person allowed their agent: a direct route, not through the reader (network_approvals.py:1-25).
   rows.push(row('out-web', { title: 'Web searches', short: 'The words go to search engines; private names are refused',
-    more: 'Through the web reader: a search with a household name, an email address, a phone or account number is not sent. Sites you allowed your agent are reached directly.' }));
+    more: 'Through the web reader: a search with a household name (Household words included), an email address, a phone or account number is not sent. Sites you allowed your agent are reached directly.' }));
   // Email: read from Gmail (IMAP, read only: mail_service.py:494-566) or Outlook (Graph: 66-71); drafts there only
   // where switched on (mail_connect.py:15-17; mail_service.py:535-536, 327-351); never sent (no SMTP, no Mail.Send, 311-313).
   rows.push(row('out-mail', { title: 'Email', short: 'Read from your provider; nothing is ever sent',
@@ -167,10 +174,14 @@ function leavesGroup(d) {
     value: d.alerts ? (priv ? 'Private' : 'Who wrote') : null,
     keep: priv ? 'Private hides names in chat alerts; calendar, timer and reminder alerts still show their titles.' : null,
     more: 'The push service carries them sealed. What your lock screen shows is set in Settings › Notifications.' }));
-  // Also: the weather (Open-Meteo, a rounded place: web_service.py:121-125, home.py:775-807), the app's fonts
-  // (html/app.html:12-13: Google Fonts), updates (scripts/logos-deploy:226 git fetch).
-  rows.push(row('out-other', { title: 'Small things', short: 'The weather, the app’s fonts and updates',
-    more: 'The weather is asked for a rounded place. The app’s fonts come from Google, which sees your device’s address. Updates are fetched from where Logos is published.' }));
+  // Also: the weather (Open-Meteo, a rounded place: web_service.py:121-125, home.py:775-807), updates
+  // (scripts/logos-deploy:226 git fetch). The app's fonts and the login/setup pages' Alpine are Logos's own copies
+  // (html/app.html: /ui/vendor/fonts/fonts.css; html/login.html, html/setup.html: /ui/vendor/alpine); no served page,
+  // style or script loads from another host (tests/unit/test_no_external_loads.py). Brains synced to phones for
+  // Obsidian: Syncthing with global discovery, relays and NAT traversal off, local discovery on (scripts/logos-sync
+  // OPTIONS, applied by up and private; docs/brain-sync.md), so notes go only between the machine and the phone.
+  rows.push(row('out-other', { title: 'Small things', short: 'The weather and updates',
+    more: 'The weather is asked for a rounded place. Updates are fetched from where Logos is published. The app’s fonts and code are its own copies: opening Logos, or its sign-in page, asks no other site for anything. Notes synced to a phone go straight between this machine and the phone, never through outside servers.' }));
   return group('What leaves this machine', { cls: 'wsw-leaves' }, ...rows);
 }
 

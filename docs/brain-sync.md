@@ -16,8 +16,13 @@ scripts/logos-sync status         # every folder, who it is shared with, connect
 ```
 
 Syncthing 2.1.7, host networking, GUI bound to `127.0.0.1:8384`, files owned by the sandbox user.
-Usage reporting and crash reporting are off. Global discovery and relays are on, so a device can
-sync away from home; traffic is encrypted between devices either way.
+Usage reporting and crash reporting are off. So are global discovery, relays and NAT traversal
+(`scripts/logos-sync private` applies them to a Syncthing set up before 4 Dec): nothing about the
+brains, not even the server's device ID or address, goes to Syncthing's public servers, and no
+traffic goes through a stranger's relay. Local discovery stays on, so a device at home finds the
+server by itself. To sync away from home, the device needs the tailnet (Tailscale) and the
+server's tailnet address: in the device's Syncthing, edit the server device and set its addresses
+to `tcp://<server's tailnet address>:22000, dynamic`.
 
 ## Each device
 

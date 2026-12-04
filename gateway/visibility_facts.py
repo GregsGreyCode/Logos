@@ -76,7 +76,8 @@ NOT_ABOUT_YOU = {
 
 ADMIN_CANNOT: List[Dict[str, str]] = [
     # agent_chat.py:170-171 may_use (no admin case); dashboard_api.py:95-113 (_visible_agents, _agent_or_404),
-    # 69-92 visible_conversation (a web chat is only the person who had it); http_api.py:437 (POST /chat: may_use).
+    # 69-92 visible_conversation (a web chat is only the person who had it); http_api.py (POST /chat: may_use;
+    # POST /chat/{id}/cancel, _handle_chat_cancel: only the person who started that reply, and may_use).
     {"id": "chats", "title": "Your chats with your agent", "short": "Chats go by who uses the agent: no exception for them",
      "more": "In an agent you share, each person sees only their own conversations."},
     # dashboard_api.py:1222 (_brain → _agent_or_404); vault_files.py:13-14, 440-442.

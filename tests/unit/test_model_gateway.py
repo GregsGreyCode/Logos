@@ -263,6 +263,10 @@ class TestFallbacks:
         assert mg.budget_ids(cfg) == ["budget-greg"]
 
 
+def _no_dns(name, port):
+    raise AssertionError(f"looked up {name}: an address or a local name needs no lookup")
+
+
 class TestBrainStaysLocal:
     def test_every_kind_of_way_out_is_refused(self):
         assert mg.BRAIN_STAYS_LOCAL is True
@@ -280,6 +284,37 @@ class TestBrainStaysLocal:
             assert words in problems, words
             with pytest.raises(ValueError, match="brain stays local"):
                 mg.build_config({"greg": definition}, {"greg": "k"}, {"anthropic": "ANTHROPIC_API_KEY"})
+
+    def test_the_model_server_must_be_in_the_house(self):
+        """model.base_url: this machine, the LAN or the tailnet; a public address is refused (privacy audit, 4 Dec)."""
+        for fine in ("http://127.0.0.1:1234/v1", "http://localhost:1234", "http://10.0.0.5:1234/v1",
+                     "http://192.168.50.20:1234/v1", "http://172.17.0.1:8094", "http://100.101.102.103:1234/v1",
+                     "http://169.254.1.2:1234", "http://[::1]:1234", "http://[fd7a:115c:a1e0::1]:1234",
+                     "http://lmstudio:1234/v1", "http://gpu.local:1234", "http://host.docker.internal:1234",
+                     "http://box.home.arpa:1234/v1", "", None):
+            assert mg.model_server_problem(fine, resolve=_no_dns) is None, fine
+            assert mg.local_only_problems("greg", agent(base_url=fine)) == [] or fine in ("", None), fine
+        for public in ("http://8.8.8.8:1234/v1", "https://1.1.1.1/v1", "http://[2001:4860:4860::8888]:1234",
+                       "http://[::ffff:8.8.8.8]:1234", "http://100.128.0.1:1234"):
+            problem = mg.model_server_problem(public, resolve=_no_dns)
+            assert problem and "public address" in problem, public
+            assert "public address" in " ".join(mg.local_only_problems("greg", agent(base_url=public)))
+            with pytest.raises(ValueError, match="brain stays local.*public address"):
+                mg.require_local_only("greg", agent(base_url=public))
+
+    def test_a_name_is_checked_by_what_it_resolves_to(self):
+        table = {"gpu.tail1234.ts.net": ["100.90.1.2"], "models.example.org": ["93.184.216.35", "10.0.0.1"],
+                 "lan.example.org": ["192.168.50.5", "fd00::5"], "api.example.com": ["93.184.216.34"]}
+
+        def resolve(name, port):
+            if name not in table:
+                raise OSError("no such name")
+            return [(0, 0, 0, "", (a, 0)) for a in table[name]]
+        assert mg.model_server_problem("http://gpu.tail1234.ts.net:1234/v1", resolve=resolve) is None
+        assert mg.model_server_problem("http://lan.example.org:1234", resolve=resolve) is None
+        assert "public address (93.184.216.35)" in mg.model_server_problem("https://models.example.org/v1", resolve=resolve)
+        assert "public address" in mg.model_server_problem("https://api.example.com/v1", resolve=resolve)
+        assert "could not be looked up" in mg.model_server_problem("http://nowhere.example.net:1234", resolve=resolve)
 
     def test_tool_credentials_are_not_model_keys(self):
         assert mg.local_only_problems("greg", {**agent(), "providers": ["github"]}) == []

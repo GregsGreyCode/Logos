@@ -90,6 +90,43 @@ def test_private_names_file_and_own_names():
     assert set(wh.own_names(agents)) == {"greg", "Greg"}
 
 
+def test_household_words_join_the_private_names_but_not_ordinary_words(tmp_path):
+    """Settings › Household words (privacy audit, 4 Dec): the private names among them are refused in searches;
+    common words, "heard as" spellings, calendar places and names the household left out are not."""
+    from gateway import household_words as hw
+
+    class RT:
+        env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
+    hw.save(hw.path(RT.env), [
+        {"word": "Zoé", "heard_as": ["Zoey", "Joey"]},           # a name: private; what STT writes instead: not
+        {"word": "Biscuit", "heard_as": ["biscuits"]},           # the dog: an everyday word, so not blocked
+        {"word": "Home", "heard_as": []},                         # an agent called Home
+        {"word": "Kerbridge Farm", "heard_as": ["Curb Ridge"]},   # a private place of their own
+    ], excluded=["Ottilie"])
+    auto = [{"name": "Wren", "from": "agent"}, {"name": "Grace", "from": "person"}, {"name": "Maelis", "from": "birthday"},
+            {"name": "Ottilie", "from": "birthday"}, {"name": "Tamsin", "from": "anniversary"},
+            {"name": "Paris", "from": "place"}, {"name": "Brockwell", "from": "place"}]
+    names, exact = wh.household_names(RT(), gather=lambda rt: auto)
+    assert set(names) == {"Zoé", "Kerbridge Farm", "Maelis", "Tamsin"}
+    assert exact == ["Wren", "Grace"]                             # names that are also words (a bird): capital only
+    f = ws.Filter(names, exact)
+    for private in ("zoe's school", "Kerbridge Farm opening hours", "Wren birthday present", "Grace Hopper's sister Grace"):
+        with pytest.raises(ws.Refused):
+            f.check(private)
+    for ordinary in ("dog biscuits recipe", "home insurance", "Zoey Deutch films", "Joey Tribbiani", "Paris weather",
+                     "Brockwell lido", "grace period meaning", "wren nest box", "curb ridge"):
+        f.check(ordinary)
+
+
+def test_household_words_trouble_leaves_the_rest(tmp_path):
+    class RT:
+        env = {"HOME": str(tmp_path)}
+
+    def broken(rt):
+        raise RuntimeError("calendar down")
+    assert wh.household_names(RT(), gather=broken) == ([], [])
+
+
 def test_plus_names_are_private_and_shared():
     text = "+Juniper\n+=Rose\nSchool Road\n=Bill\n+ Juniper\n"
     names, exact = wh.parse_names(text)

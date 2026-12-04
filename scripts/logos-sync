@@ -7,11 +7,16 @@ Usage:
   scripts/logos-sync add <agent> <device-id> <label> allow a device and share this brain with it
   scripts/logos-sync remove <agent> <device-id>      stop sharing this brain with a device
   scripts/logos-sync down <agent>                    stop sharing this brain (files and pairing are kept)
+  scripts/logos-sync private                         (re)apply the settings below to a running Syncthing
 
 One container (`logos-sync`) serves every shared brain, so the server has one device ID and a
 phone pairs with it once. Each brain is its own folder (`brain-<agent>`) and is shared only with
 the devices added to it: a device never sees a brain it was not given. Obsidian opens each
 folder as a normal vault. The web GUI is bound to 127.0.0.1 only.
+
+Nothing goes through anyone else's servers (privacy audit, 4 Dec): global discovery, relays and NAT
+traversal are off, as are usage and crash reports. Devices find the server by local discovery on the
+home network, or by its address (LAN or tailnet) entered on the device: docs/brain-sync.md.
 """
 import json, subprocess, sys, time, urllib.request, urllib.error
 
@@ -21,6 +26,11 @@ GUI = "http://127.0.0.1:8384"
 NAME = "logos-sync"                # the container and its config volume
 ROOT = "/var/syncthing/brains"
 IGNORES = [".git", ".obsidian/workspace*.json", "(?d).DS_Store", "(?d)Thumbs.db"]
+# No announcing to Syncthing's global discovery servers (they would learn this server's device ID and
+# addresses), no relays (traffic through strangers' servers), no UPnP/NAT-PMP port opening on the router.
+# Local discovery stays: phones at home find the server by themselves.
+OPTIONS = {"urAccepted": -1, "crashReportingEnabled": False, "globalAnnounceEnabled": False,
+           "relaysEnabled": False, "natEnabled": False, "localAnnounceEnabled": True}
 
 
 def sh(cmd, check=True):
@@ -116,7 +126,7 @@ def up(agent):
     if agent not in have or not running:
         run(sorted(set(have) | {agent}))
     status = wait()
-    api("/rest/config/options", "PATCH", {"urAccepted": -1, "crashReportingEnabled": False})
+    private()
     keep = {f"brain-{a}" for a in mounted()}
     for f in api("/rest/config/folders"):              # drop Syncthing's default folder
         if f["id"] not in keep:
@@ -126,9 +136,35 @@ def up(agent):
     print(f"{agent}: syncing. This server's device ID:\n  {status['myID']}")
 
 
+def needs_change(options):
+    """The OPTIONS this Syncthing does not have yet."""
+    return {k: v for k, v in OPTIONS.items() if options.get(k) != v}
+
+
+def private():
+    """Apply OPTIONS; restart the container when Syncthing says a change needs it. True when anything changed."""
+    change = needs_change(api("/rest/config/options"))
+    if not change:
+        return False
+    api("/rest/config/options", "PATCH", change)
+    if (api("/rest/config/restart-required") or {}).get("requiresRestart"):
+        sh(["docker", "restart", NAME])
+        wait()
+    print("Syncthing: global discovery, relays and NAT traversal off; local discovery on")
+    return True
+
+
+def privacy_line(options):
+    on = [what for key, what in (("globalAnnounceEnabled", "global discovery"), ("relaysEnabled", "relays"),
+                                 ("natEnabled", "NAT traversal")) if options.get(key)]
+    return ("private: no global discovery, relays or NAT traversal" if not on
+            else f"NOT private: {', '.join(on)} on (run scripts/logos-sync private)")
+
+
 def status(agent=None):
     st = wait()
     print("device ID:", st["myID"])
+    print(privacy_line(api("/rest/config/options")))
     conns = api("/rest/system/connections")["connections"]
     names = {d["deviceID"]: d.get("name") or "?" for d in api("/rest/config/devices")}
     for did, c in conns.items():
@@ -193,6 +229,11 @@ def main(a):
     if len(a) >= 5 and a[1] == "add": return add(a[2], a[3], " ".join(a[4:]))
     if len(a) >= 4 and a[1] == "remove": return remove(a[2], a[3])
     if len(a) >= 3 and a[1] == "down": return down(a[2])
+    if len(a) >= 2 and a[1] == "private":
+        wait()
+        if not private():
+            print("Syncthing: already private (no global discovery, relays or NAT traversal)")
+        return 0
     print(__doc__); return 2
 
 

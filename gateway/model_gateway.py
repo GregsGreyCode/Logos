@@ -25,8 +25,11 @@ Like :mod:`gateway.agent_runtime`, this module imports nothing from the rest of
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
+import socket
+import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -66,6 +69,59 @@ MODEL_PROVIDER_PROFILES = {"anthropic", "openai", "openrouter", "gemini", "googl
                            "deepseek", "mistral", "groq", "together", "fireworks"}
 
 
+#: Addresses a model server may have: this machine, the LAN, link-local, the tailnet (CGNAT 100.64/10).
+_TAILNET = ipaddress.ip_network("100.64.0.0/10")
+#: Names that never resolve on the public internet.
+_LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".localhost")
+
+
+def _private_ip(ip: Any) -> bool:
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or ip.is_link_local or ip.is_private or (ip.version == 4 and ip in _TAILNET)
+
+
+def model_server_problem(base_url: Any, resolve=socket.getaddrinfo) -> Optional[str]:
+    """Why ``model.base_url`` is not a model server in the house (None when it is).
+
+    Every request carries the agent's memories, so the model server must be this machine, the
+    LAN or the tailnet: a loopback, private, link-local or 100.64/10 address, a name that cannot be
+    public (one word, ``.local``, ``.lan``, ``.internal``...), or a name that resolves only to such
+    addresses. A public address (a cloud model API, someone's server online) is refused, as paid
+    cloud models are.
+    """
+    text = str(base_url or "").strip()
+    if not text:
+        return None                      # no direct model server (the gateway or guard is used)
+    host = urllib.parse.urlsplit(text if "//" in text else "//" + text).hostname or ""
+    if not host:
+        return f"model.base_url {text!r} has no address"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if _private_ip(ip):
+            return None
+        return (f"model.base_url points at {host}, a public address: the model server must be on this "
+                "machine, the home network or the tailnet")
+    name = host.lower().rstrip(".")
+    if "." not in name or name == "localhost" or name.endswith(_LOCAL_SUFFIXES):
+        return None
+    try:
+        found = {a[4][0] for a in resolve(name, None)}
+    except (OSError, UnicodeError):
+        found = set()
+    if not found:
+        return (f"model.base_url names {host}, which could not be looked up to check it is in the house; "
+                "use the model server's local or tailnet address")
+    public = sorted(a for a in found if not _private_ip(ipaddress.ip_address(a.split("%", 1)[0])))
+    if public:
+        return (f"model.base_url names {host}, which is a public address ({public[0]}): the model server "
+                "must be on this machine, the home network or the tailnet")
+    return None
+
+
 def local_only_problems(name: str, agent: Mapping[str, Any]) -> List[str]:
     """Why this agent definition would let a request leave the house (empty when it would not)."""
     model = agent.get("model") or {}
@@ -80,6 +136,9 @@ def local_only_problems(name: str, agent: Mapping[str, Any]) -> List[str]:
         problems.append("providers attaches a model provider key to the sandbox: " + ", ".join(model_keys))
     if str(model.get("provider") or "") not in LOCAL_ONLY_PROVIDERS:
         problems.append(f"model.provider is {model.get('provider')!r}, not a local model server")
+    where = model_server_problem(model.get("base_url"))
+    if where:
+        problems.append(where)
     for job in ("consolidation", "digest"):
         cfg = agent.get(job) or {}
         if cfg.get("provider") and str(cfg["provider"]) not in LOCAL_ONLY_PROVIDERS:

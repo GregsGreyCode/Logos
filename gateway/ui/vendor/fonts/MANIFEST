@@ -1,0 +1,14 @@
+# Inter, Space Grotesk, JetBrains Mono, Nunito: the variable woff2 files (latin + latin-ext) Google Fonts
+# served for app.html's old link (css2 API, Dec 2026). SIL Open Font License 1.1: OFL-*.txt.
+34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956  ./inter-latin-ext.woff2
+3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62  ./inter-latin.woff2
+db5ff4db83e580426280e9337a58dc57d3a83784a1b03ad80914651594441d52  ./jetbrains-mono-latin-ext.woff2
+83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be  ./jetbrains-mono-latin.woff2
+2c8d792869818ecb253a46bc3c63c7013df7aac2f69291c3c85e5cdc94160960  ./nunito-latin-ext.woff2
+ba344451eab25b217a165363b1982048a5e5830a0daf36577973955a04cac793  ./nunito-latin.woff2
+952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166  ./space-grotesk-latin-ext.woff2
+0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d  ./space-grotesk-latin.woff2
+5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57  ./OFL-inter.txt
+b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d  ./OFL-jetbrains-mono.txt
+580df76c95a1ec5ab878ceb25bb3d85c6a076804e9c970c8c6972aea775fdf65  ./OFL-nunito.txt
+564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72  ./OFL-space-grotesk.txt

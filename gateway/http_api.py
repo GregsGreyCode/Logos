@@ -346,14 +346,31 @@ async def _handle_chat_cancel(request: web.Request) -> web.Response:
     """POST /chat/{task_id}/cancel — stop an in-flight chat turn.
 
     ``task_id`` is the hermes run id sent to the browser as ``task_started``.
+
+    Only the person whose web chat it is may stop it: the rule for seeing that chat
+    (dashboard_api.visible_conversation: a web chat is only the person who had it, no admin case)
+    and for using its agent (agent_chat.may_use, no admin case either). Anyone else, an admin
+    included, gets the same 404 as for a run that does not exist.
     """
     task_id = request.match_info["task_id"]
     links = request.app.get("agent_links")
-    agent_name = (request.app.get("chat_runs") or {}).get(task_id)
+    run = (request.app.get("chat_runs") or {}).get(task_id)
     if links is None:
         return _no_agents_running_response()
-    if not agent_name:
-        return web.json_response({"error": "not_found", "message": "No such running reply."}, status=404)
+    not_found = web.json_response({"error": "not_found", "message": "No such running reply."}, status=404)
+    if not run:
+        return not_found
+    agent_name, started_by = run
+    caller = request.get("current_user") or {}
+    if not started_by or (caller.get("sub") or caller.get("id") or "") != started_by:
+        return not_found
+    from gateway import agent_chat as _agent_chat
+    try:
+        _definition = await asyncio.to_thread(links.runtime.load, agent_name)
+    except Exception:
+        return not_found
+    if not _agent_chat.may_use(_agent_chat.owners_of(_definition), _agent_chat.username_of(caller, auth_db)):
+        return not_found
     from gateway.agent_links import AgentLinkError as _AgentLinkError
     from gateway.hermes_client import HermesError as _HermesError
     try:
@@ -468,12 +485,13 @@ async def _handle_chat(request: web.Request) -> web.StreamResponse:
     runs: dict = request.app["chat_runs"]
     started: list = []
 
+    _started_by = _auth_user.get("sub") or _auth_user.get("id") or ""
+
     def _remember(run_id: str) -> None:
         started.append(run_id)
-        runs[run_id] = agent_name
+        runs[run_id] = (agent_name, _started_by)       # who may stop it: _handle_chat_cancel
 
-    hermes_session = _agent_chat.session_id_for(
-        _auth_user.get("sub") or _auth_user.get("id") or "", str(session_id))
+    hermes_session = _agent_chat.session_id_for(_started_by, str(session_id))
 
     beat = asyncio.ensure_future(_agent_chat.keep_alive(resp.write))
     try:

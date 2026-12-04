@@ -1,0 +1,4 @@
+# alpinejs 3.17.6 (MIT, LICENSE.md): dist/cdn.min.js from the npm tarball, served to the login and setup pages
+# npm tarball integrity sha512-cUjW/G/rjIUy9o/XKnwHFOeQ3+k00p4gs+coaKMxA68Zhs3ZNpMsjTANA0ibsY3hP+9ZnvGVumQzsO1SUQeTRA==
+ec12bbfe1107631b4947819a300ba3a10d648ce440902b66e791f97c044c23fe  ./alpine-3.17.6.min.js
+08b7502da6e7aa1d0bbdc97d220fbf669b9366c61bd0f072238283c89bc4773a  ./LICENSE.md

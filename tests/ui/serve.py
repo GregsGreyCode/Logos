@@ -569,7 +569,6 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/':
             html = open(os.path.join(REPO, 'gateway/html/app.html')).read()
             html = html.replace('<head>', '<head><script type="importmap">{"imports": {"/ui/mx.js": "/ui/__fake-mx.js", "@matrix-org/matrix-sdk-crypto-wasm": "/ui/vendor/matrix/crypto/index.mjs"}}</script>', 1)
-            html = re.sub(r'<link[^>]*fonts\.googleapis[^>]*>', '', html)
             return self.send(200, html.encode(), 'text/html')
         if p == '/sw.js': return self.send(200, open(os.path.join(UI, 'sw.js'), 'rb').read(), 'text/javascript')
         if p == "/ui/__fake-mx.js": return self.send(200, open(os.path.join(HERE, 'fake-mx.js'), 'rb').read(), 'text/javascript')
@@ -579,6 +578,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/calendar' and any(os.path.exists(os.path.join(d, 'slow-calendar')) for d in (HERE, os.environ.get('OUT', HERE))): import time as _t; _t.sleep(1.6)
         if p == '/api/v2/speaker/sample': return self.send(200, SAMPLE, 'audio/wav')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
+        if p in ('/login', '/setup'): return self.send(200, open(os.path.join(REPO, f'gateway/html{p}.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
         if p == '/api/v2/calendar/types':

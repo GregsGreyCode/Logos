@@ -197,6 +197,48 @@ def shared_names(text: str) -> List[str]:
     return out
 
 
+#: Names known automatically (Settings › Household words) that are private: a person's, an agent's or the name it
+#: wakes to, whose birthday or anniversary. Not "place": a calendar's places are mostly towns, shops and venues
+#: ("Paris", "Tesco"), which ordinary searches need; a private address is caught by the postcode pattern and
+#: home-names.txt (the household's own list of private places).
+PRIVATE_NAME_FROM = ("person", "agent", "birthday", "anniversary")
+
+
+def household_names(runtime: Any, gather: Optional[Any] = None) -> Tuple[List[str], List[str]]:
+    """The private names among Settings › Household words: ``(names, capital_only)`` for the web reader's filter.
+
+    * Saved words: a word the household typed in is a name speech-to-text gets wrong (a person, a pet, a place
+      of their own), so it is private, unless it is a common English or French word ("Home", "Rose"), which
+      must not block ordinary searches. Their "heard as" are what speech-to-text writes instead: ordinary
+      words, never private.
+    * Names known automatically, from :data:`PRIVATE_NAME_FROM` only, without those the household left out. A
+      name that is also a common word (a person called Grace) counts only with its capital, as ``=Rose`` in
+      home-names.txt.
+
+    Blocking (it reads the calendars, as Settings does); ([], []) on any trouble."""
+    from gateway import household_words as hw
+    names: List[str] = []
+    exact: List[str] = []
+    try:
+        env = getattr(runtime, "env", None) or os.environ
+        file = hw.path(env)
+        for e in hw.load(file):
+            if not hw.is_common(e["word"]):
+                names.append(e["word"])
+        excluded = {hw._key(x) for x in hw.load_excluded(file)}
+        if gather is None:
+            from gateway import household_words_api as hwa
+            gather = hwa.gather
+        for rec in gather(runtime):
+            name = str(rec.get("name") or "")
+            if rec.get("from") not in PRIVATE_NAME_FROM or not name or hw._key(name) in excluded:
+                continue
+            (exact if hw.is_common(name) else names).append(name)
+    except Exception as e:
+        print(f"web reader: the household words could not be read ({type(e).__name__})")
+    return names, exact
+
+
 def own_names(agents: Mapping[str, Mapping[str, Any]]) -> List[str]:
     """The agents' names and the people they belong to: "greg", "Greg", "Béré", "household" is not one."""
     out = []
@@ -410,7 +452,8 @@ class WebHost:
             except Exception:
                 continue
             names += [p["title"] for p in listing.get("pages") or [] if p.get("folder") == "people"]
-        return names, exact
+        more, more_exact = household_names(self.rt)
+        return names + more, exact + more_exact
 
     def running(self) -> bool:
         return self._running(READER)
