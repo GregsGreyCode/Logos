@@ -408,3 +408,26 @@ def test_a_recording_in_logos_keeps_its_agents_name_quiet(tmp_path):
     assert wake.quiet(path, "bere", now=1008) and not wake.quiet(path, "bere", now=1006 + wake_host.QUIET_AFTER_S + 1)
     assert not wake.quiet(str(tmp_path / "missing.json"), "bere")
     assert wake.QUIET_FILE == wake_host.QUIET_FILE
+
+
+def test_test_mode_file_and_stretches(tmp_path):
+    """Test mode: on only while test.json's time is ahead; sound is cut into stretches, clicks dropped."""
+    import json as _json
+    from gateway import wake as w
+    f = tmp_path / "test.json"
+    assert w.test_mode(str(f)) == {}
+    f.write_text(_json.dumps({"until": 2000, "gain": True}))
+    assert w.test_mode(str(f), now=1999)["gain"] is True
+    assert w.test_mode(str(f), now=2001) == {}
+    cuts, rate, n = w.Utterances(), 16000, 1024
+    quiet, loud = [0.0] * n, [0.1] * n
+    out, t = [], 0.0
+    plan = [(quiet, -70)] * 10 + [(loud, -20)] * 12 + [(quiet, -70)] * 14 + [(loud, -20)] * 1 + [(quiet, -70)] * 14
+    for samples, level in plan:
+        got = cuts.feed(samples, rate, t, level, -60.0)
+        if got:
+            out.append(got)
+        t += n / rate
+    assert len(out) == 1                                   # the 64 ms click is not a stretch
+    assert 0.6 < out[0]["s"] < 0.9 and out[0]["loud"] == -20
+    assert sum(len(a) for a in out[0]["audio"]) > 12 * n   # with the lead-in before it

@@ -45,6 +45,8 @@ EVENTS_FILE = "events.json"      # near-misses and detections, levels only (gate
 KEEP_EVENTS = 500
 EVENTS_S = 30 * 86400
 RETRY_S = 10.0                   # a name heard this soon after a "maybe" for it: the first try was missed
+TEST_FILE = "test.json"          # {"until": epoch s, "gain": bool?}: test mode, see Utterances
+TEST_LOG = "test.jsonl"
 QUIET_FILE = "quiet.json"        # gateway/wake_host.py set_quiet: agents to ignore for now
 KEEP_HEARD = 10
 HEARD_S = 60                 # older detections are dropped from heard.json
@@ -257,6 +259,57 @@ def note_event(path: str, row: Mapping, now: Optional[float] = None) -> None:
     os.replace(tmp, path)
 
 
+def test_mode(path: str, now: Optional[float] = None) -> dict:
+    """The test file's contents while its ``until`` is still ahead, else {}."""
+    data = read_json(path)
+    try:
+        until = float(data.get("until", 0))
+    except (TypeError, ValueError):
+        until = 0.0
+    return data if (time.time() if now is None else now) < until else {}
+
+
+class Utterances:
+    """Test mode (Greg, 4 Dec: "we need to know what it thinks it's hearing"): cuts the stream into stretches of sound.
+
+    While ``test.json`` beside names.json has an ``until`` still ahead, a name wakes nothing (no Detection is sent, so
+    no request is made) and each stretch of sound is written to ``test.jsonl``: how long, how loud against the room,
+    the words speech-to-text heard in it, and which spotter heard which name. This is the one time words are
+    written down; whoever turns the test on deletes the file after. A stretch starts when a chunk is ``OVER_DB``
+    above the room and ends after ``END_S`` without one."""
+
+    OVER_DB, MIN_DB, END_S, MIN_S, MAX_S, PRE_S = 10.0, -55.0, 0.7, 0.2, 5.0, 0.3
+
+    def __init__(self) -> None:
+        self.pre: list = []
+        self.cur: Optional[dict] = None
+
+    def feed(self, samples, rate: int, t: float, level: float, room: float) -> Optional[dict]:
+        """One chunk in; a finished stretch out ({"start", "s", "loud", "room", "audio"}), or None."""
+        loud = level >= max(room + self.OVER_DB, self.MIN_DB)
+        if self.cur is None:
+            if not loud:
+                self.pre.append(samples)
+                while sum(len(a) for a in self.pre[1:]) >= self.PRE_S * rate:
+                    self.pre.pop(0)
+                return None
+            self.cur = {"start": t, "last": t, "loud": level, "room": room, "audio": self.pre + [samples]}
+            self.pre = []
+            return None
+        cur = self.cur
+        cur["audio"].append(samples)
+        if loud:
+            cur["last"], cur["loud"] = t, max(cur["loud"], level)
+        if t - cur["last"] < self.END_S and t - cur["start"] < self.MAX_S:
+            return None
+        self.cur = None
+        spoken = cur["last"] - cur["start"] + len(samples) / rate
+        if spoken < self.MIN_S:
+            return None
+        return {"start": cur["start"], "s": round(spoken, 2), "loud": round(cur["loud"], 1),
+                "room": round(cur["room"], 1), "audio": cur["audio"]}
+
+
 def pcm_to_float(audio: bytes) -> "array.array":
     samples = array.array("h")
     samples.frombytes(audio[: len(audio) // 2 * 2])
@@ -406,6 +459,8 @@ def info_event(phrases: Sequence[Mapping]):
 def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events_path: str = ""):
     quiet_path = quiet_path or os.path.join(os.path.dirname(heard_path), QUIET_FILE)
     events_path = events_path or os.path.join(os.path.dirname(heard_path), EVENTS_FILE)
+    test_path = os.path.join(os.path.dirname(heard_path), TEST_FILE)
+    test_log = os.path.join(os.path.dirname(heard_path), TEST_LOG)
     maybes: dict = {}                 # phrase id -> when the second check last turned it down (monotonic)
 
     # Named note, not event: inside handle_event(self, event) the Wyoming event hides a function called event, and
@@ -440,6 +495,38 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             self.recent: list = []    # the last CHECK_S of audio (after the gain), for the second check
             self.recent_n = 0
             self.lquiet_until = 0.0
+            self.test: dict = {}      # test mode (see Utterances): on while test.json says so
+            self.test_checked = 0.0
+            self.cuts = Utterances()
+            self.hits: list = []      # (stream s, phrase id, "first" | "willing") while testing
+
+        def _testing(self, gain_default: bool) -> bool:
+            now = time.monotonic()
+            if now - self.test_checked >= 1.0:
+                self.test_checked, was = now, bool(self.test)
+                self.test = test_mode(test_path)
+                if bool(self.test) != was:
+                    print(f"wake words: test mode {'on: names wake nothing' if self.test else 'off'}", flush=True)
+                self.gain.on = bool(self.test.get("gain", gain_default)) if self.test else gain_default
+            return bool(self.test)
+
+        async def _report(self, cut: dict, rate: int) -> None:
+            """One stretch of sound in test mode: what speech-to-text heard in it, and what the spotters did."""
+            words = await check(spotter.check_address, float_to_pcm([x for a in cut["audio"] for x in a]), rate,
+                                timeout=8.0) if spotter.check_address else None
+            hits = [h for h in self.hits if h[0] >= cut["start"] - 0.5]
+            self.hits = []
+            first = sorted({h[1] for h in hits if h[2] == "first"})
+            willing = sorted({h[1] for h in hits if h[2] == "willing"})
+            by_words = [pid for pid in willing if words and says_name(words, self.listen[pid]["phrase"])]
+            row = {"at": time.strftime("%H:%M:%S"), "s": cut["s"], "loud": cut["loud"], "room": cut["room"],
+                   "raise": bool(self.gain.on), "heard": words, "first": first, "willing": willing,
+                   "wake": (first or by_words or [None])[0]}
+            try:
+                with open(test_log, "a") as f:
+                    f.write(json.dumps(row) + "\n")
+            except OSError as e:
+                print(f"wake words: could not write {TEST_LOG}: {e}", flush=True)
 
         def _start(self) -> None:
             spotter.refresh()
@@ -464,6 +551,9 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             now = time.monotonic()
             self.quiet_until = self.lquiet_until = now + QUIET_S
             self.detected = True
+            if self.test:                     # test mode: noted, nothing woken
+                self.hits.append((self.samples / rate, pid, "first"))
+                return
             at_ms = int(self.samples * 1000 / rate)
             recheck = how.startswith("second check")
             note("recheck" if recheck else "detect", pid, self.gain)
@@ -505,7 +595,14 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 rate = chunk.rate or self.rate
                 t = self.samples / rate
                 self.samples += len(chunk.audio) // 2
-                audio = self.gain(pcm_to_float(chunk.audio), rate, t)
+                raw = pcm_to_float(chunk.audio)
+                testing = self._testing(os.environ.get("WAKE_GAIN", "0") == "1")
+                audio = self.gain(raw, rate, t)
+                if testing:
+                    cut = self.cuts.feed(raw, rate, t, Gain.level(raw), self.gain.numbers()["room"])
+                    if cut is not None:
+                        import asyncio
+                        asyncio.ensure_future(self._report(cut, rate))
                 self.stream.accept_waveform(rate, audio)
                 sure = False
                 while self.kws.is_ready(self.stream):
@@ -535,6 +632,9 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                         continue
                     if len(spell(p["phrase"]).split()) == len(name_words(p["phrase"])):
                         continue              # a bare name ("Finn") wakes only when the first spotter is sure
+                    if testing:               # the stretch's own words decide, in _report
+                        self.hits.append((self.samples / rate, pid, "willing"))
+                        continue
                     self.lquiet_until = time.monotonic() + QUIET_S
                     started = time.monotonic()
                     words = await check(spotter.check_address, float_to_pcm([x for a in self.recent for x in a]), rate)
