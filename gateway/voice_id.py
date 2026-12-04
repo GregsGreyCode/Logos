@@ -50,7 +50,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from gateway import stt_host
 from gateway.auth import rbac
@@ -244,32 +244,54 @@ def _owners(definition: Mapping[str, Any]) -> Optional[List[str]]:
 
 
 def personal(definition: Mapping[str, Any]) -> Optional[List[str]]:
-    """The owners of a personal agent (Juno); None for Home and any agent for everyone."""
+    """The owners of a personal agent (Juno); None for the household agent and any agent for everyone."""
     owners = _owners(definition)
     if owners is None or (definition or {}).get("role") == "household":
         return None
     return owners
 
 
-def refusal(definition: Mapping[str, Any], who: Optional[Who]) -> Optional[str]:
+def household_name(runtime: Any, spoken: bool = True) -> str:
+    """Blocking: what the house speaker's household agent is called out loud (its speaker name, else its display
+    name; ``spoken`` False: its display name, for written words), as renamed in Agents › Settings: read now, so a
+    rename is heard at once; "" when there is none."""
+    try:
+        from gateway import households as hh, speaker_button
+        defs = {}
+        for n in runtime.defined():
+            try:
+                defs[n] = runtime.load(n)
+            except Exception:
+                continue
+        by = hh.household_agents(defs)
+        hid = speaker_button.speaker_household_of(runtime, runtime.env) or hh.FIRST
+        a = defs.get(by.get(hid) or next(iter(by.values()), "")) or {}
+        return " ".join(str((a.get("speaker_name") if spoken else "") or a.get("display_name") or "").split())
+    except Exception:
+        return ""
+
+
+def refusal(definition: Mapping[str, Any], who: Optional[Who], home: str = "") -> Optional[str]:
     """What a personal agent says instead of answering someone who is not its person; None to answer.
-    Home (and any agent for everyone) answers anyone; so does a personal agent while no owner's print is
-    ACTIVE (it is still learning their voice: nothing private is said, D2)."""
+    The household agent (and any agent for everyone) answers anyone; so does a personal agent while no owner's print
+    is ACTIVE (it is still learning their voice: nothing private is said, D2). ``home``: the household agent's name
+    (:func:`household_name`), whom the refusal points to."""
     owners = personal(definition)
     if owners is None:
         return None
     if who is not None and who.known and who.username in owners:
         return None
     names = " or ".join(display_name(o) for o in owners) or "my person"
+    helps = f"{home or 'The household agent'} can help you."
     if who is not None and who.known:                 # someone else of the house, recognised (ACTIVE)
-        return f"Sorry {who.name}, I only answer {names}. Home can help you."
+        return f"Sorry {who.name}, I only answer {names}. {helps}"
     if who is None or not set(owners) & set(who.active):
         return None                                   # still learning: answered, without private details
     if who.state == vp.UNSURE and who.short:
         return "Sorry, that was too short for me to tell who it was. Could you say it again, in a few more words?"
     if who.state == vp.UNSURE:
         return "Sorry, I couldn't tell who that was. Could you say it again?"
-    return f"Sorry, I only answer {names}. Home can help you."
+    return f"Sorry, I only answer {names}. {helps}"
 
 
 def learning_line(definition: Mapping[str, Any], who: Optional[Who]) -> str:
@@ -475,7 +497,7 @@ def _alerts(path: Path) -> List[dict]:
 
 
 TOLD = {vp.ACTIVE: ("The house speaker now recognises your voice",
-                    "Your own agent at the speaker now answers only you, and Home knows when it is you."),
+                    "Your own agent at the speaker now answers only you, and {home} knows when it is you."),
         vp.LEARNING: ("The house speaker is learning your voice again",
                       "It was not recognising you well enough, so it stopped checking for now. Keep using it as usual.")}
 
@@ -495,14 +517,22 @@ def record_alert(username: str, state: str, now: Optional[float] = None, env: Op
     return item
 
 
-def notifications_for(username: str, now: Optional[float] = None, env: Optional[Mapping[str, str]] = None) -> List[dict]:
-    """Items for GET /api/v2/notifications: your voice print switched on, or back to learning."""
+def told(state: str, home: str = "") -> Tuple[str, str]:
+    """TOLD's title and text, the household agent by its name (``home``; "" for "the household agent")."""
+    title, text = TOLD[state]
+    return title, text.replace("{home}", home or "the household agent")
+
+
+def notifications_for(username: str, now: Optional[float] = None, env: Optional[Mapping[str, str]] = None,
+                      home: str = "") -> List[dict]:
+    """Items for GET /api/v2/notifications: your voice print switched on, or back to learning. ``home``: your
+    household agent's display name, read at the request (a rename shows at once)."""
     now = time.time() if now is None else now
     out = []
     for a in _alerts(_alerts_path(env)):
         if a.get("user") != username or now - float(a.get("ts") or 0) >= ALERTS_KEEP_S or a.get("state") not in TOLD:
             continue
-        title, text = TOLD[a["state"]]
+        title, text = told(a["state"], home)
         out.append({"id": a["id"], "kind": "voiceprint", "type": "update", "ts": a["ts"], "title": title, "text": text,
                     "link": "#/settings/voice"})
     return out
@@ -518,7 +548,14 @@ async def _tell(app: Any, username: str, state: str) -> None:
         from gateway import push
         if not hasattr(app, "get"):
             return
-        title, text = TOLD[state]
+        home = ""
+        try:
+            from gateway import agent_chat
+            rt = agent_chat.runtime_of(app.get("sandbox_backend"))
+            home = await asyncio.to_thread(household_name, rt, False) if rt is not None else ""
+        except Exception:
+            pass
+        title, text = told(state, home)
         message = {"title": title, "body": text, "link": "#/settings/voice", "room": "voiceprint"}
         await push.send_to(app, username, "voice", message)
     except Exception as e:

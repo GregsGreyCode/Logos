@@ -47,8 +47,9 @@ for (const mob of [true, false]) {
   if (!mob) {
     await page.screenshot({ path: `${OUT}/who-list-desktop.png` });
     const heads = await page.$$eval('.wsw-grid thead th[data-col]', (ths) => ths.map((t) => [t.dataset.col, t.querySelector('.wsw-col-who').textContent]));
-    ok(JSON.stringify(heads) === JSON.stringify([['household', 'Béré'], ['agents', "Béré's agent"], ['home', 'Household agent'], ['hh_admin', 'Béré'], ['logos', 'You']]),
+    ok(JSON.stringify(heads) === JSON.stringify([['household', 'Béré'], ['agents', "Béré's agent"], ['home', 'Your household’s agent'], ['hh_admin', 'Béré'], ['logos', 'You']]),
       `${size}: the columns by name (${heads.map((x) => x[1]).join(' | ')})`);
+    ok(await page.locator('.wsw-grid thead th[data-col="home"] .wsw-col-title').textContent() === 'Household agent', `${size}: the household agent's column is titled by its name`);
     const cell = (r, c) => text(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"] .wsw-short`);
     ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'busy times only' && await cell('calendar', 'agents') === 'read in full',
       `${size}: your own calendar: your household see and change it, Home busy times only, their agents read it in full`);
@@ -104,7 +105,7 @@ for (const mob of [true, false]) {
   } else {
     const pick = (name) => tap(page.locator('.wsw-pick', { hasText: new RegExp(`^${name}$`) }));
     const tabs = await page.$$eval('.wsw-pick', (bs) => bs.map((b) => b.textContent));
-    ok(JSON.stringify(tabs) === JSON.stringify(['Household', 'Agents', 'Home', 'Admin', 'Logos']), `${size}: Who: ${tabs.join(' · ')}`);
+    ok(JSON.stringify(tabs) === JSON.stringify(['Household', 'Agents', 'Household agent', 'Admin', 'Logos']), `${size}: Who: ${tabs.join(' · ')}`);
     ok(await page.locator('.wsw-pick[aria-selected="true"]').textContent() === 'Household' && /Béré/.test(await text('.wsw-pick-who')), `${size}: Household first, by name`);
     const what = (r) => text(`.wsw-list .wsw-item[data-row="${r}"] .wsw-item-what .wsw-short`);
     ok(await what('calendar') === 'see and change' && await what('email') === '✗', `${size}: your things and what they see`);
@@ -123,8 +124,8 @@ for (const mob of [true, false]) {
     await pick('Household');
     ok(/Football: Béré · Gym: only you/.test(await text('.wsw-list .wsw-item[data-row="private_cals"]')), `${size}: your own calendars and with whom`);
     await page.screenshot({ path: `${OUT}/who-phone-household.png` });
-    await pick('Home');
-    ok(await what('calendar') === 'busy times only' && /Household agent/.test(await text('.wsw-pick-who')), `${size}: Home picked: busy times only`);
+    await pick('Household agent');
+    ok(await what('calendar') === 'busy times only' && /Your household’s agent/.test(await text('.wsw-pick-who')), `${size}: the household agent picked, by its name: busy times only`);
     const item = page.locator('.wsw-list .wsw-item[data-row="calendar"]');
     await tap(item);
     ok(await item.getAttribute('aria-expanded') === 'true' && /only when you are busy/.test(await text('.wsw-list .wsw-li:has(.wsw-item[data-row="calendar"]) .wsw-detail')),

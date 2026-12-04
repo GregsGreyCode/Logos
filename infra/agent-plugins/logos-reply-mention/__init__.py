@@ -1,4 +1,4 @@
-"""A reply to the agent's own message, or "@Home" typed by hand, counts as an @mention (household admin, 4 Dec).
+"""A reply to the agent's own message, or "@Nova" (its name) typed by hand, counts as an @mention (household admin, 4 Dec).
 
 With ``matrix.require_mention: true`` hermes' Matrix adapter answers a group room only when the message
 names the agent: ``m.mentions.user_ids`` (MSC3952), a ``matrix.to`` pill, or the agent's user id or
@@ -14,7 +14,7 @@ is passed on as mentioned. Whose the replied-to event is comes from hermes' reco
 Answers are remembered, bounded. Anything that fails leaves the message as it was: not mentioned.
 A reply to someone else's message (a person's, another agent's) is not a mention.
 
-Its name typed after an @ counts too ("@Home, lights off"), for a name typed in full rather than picked
+Its name typed after an @ counts too ("@Nova, lights off"), for a name typed in full rather than picked
 from Element X's list (which makes a pill, already a mention) or from the Logos web chat: the names
 Logos gives in ``LOGOS_MENTION_NAMES`` (what Logos calls it, its wake name) and its Matrix display
 name, read from the server (so a rename counts at once), without the robot. Only with the @: the bare

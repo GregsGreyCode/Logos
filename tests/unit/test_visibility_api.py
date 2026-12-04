@@ -112,7 +112,8 @@ def test_an_admin_gets_their_own_facts_too_never_anyone_elses(api):
     assert d["calendar"]["mine"][0]["shared_with"] == ["Bob"]
     assert api["asked"] == {"boxes": ["ann"], "types": ["ann"]}
     assert "bob@mail.example" not in json.dumps(d) and "Football" not in json.dumps(d)
-    assert d["columns"] == visibility_facts.COLUMNS
+    assert d["columns"] == visibility_facts.named(visibility_facts.COLUMNS, [], "Household agent")["columns"]
+    named = lambda t: visibility_facts._named(t, "Household agent")                # noqa: E731
     assert [r["id"] for r in d["rows"]] == [r["id"] for r in visibility_facts.ROWS]
     for r, mine in zip(visibility_facts.ROWS, d["rows"]):
         assert set(mine["cells"]) == {c["id"] for c in visibility_facts.COLUMNS}
@@ -121,7 +122,7 @@ def test_an_admin_gets_their_own_facts_too_never_anyone_elses(api):
                 assert col in visibility_facts.CONFIG_CELLS.get(r["id"], []), (r["id"], col)
                 assert set(c) == {"short", "full", "source", "link"} and c["link"].startswith("#/"), (r["id"], col)
             else:
-                assert c == {"short": r["cells"][col]["short"], "full": r["cells"][col]["full"]}, (r["id"], col)
+                assert c == {"short": named(r["cells"][col]["short"]), "full": named(r["cells"][col]["full"])}, (r["id"], col)
     cells = {r["id"]: r["cells"] for r in d["rows"]}
     assert cells["calendar"]["agents"]["short"] == "read in full"            # from calendars_for
     assert cells["calendar"]["home"]["short"] == "busy times only"
@@ -294,7 +295,7 @@ def test_making_someone_household_admin_changes_the_admin_column(tmp_path):
                    "people": {}})
     c = _cells(_setup(tmp_path)[0])
     assert c["calendar"]["hh_admin"]["short"] == "see and change" and c["calendar"]["hh_admin"]["full"].startswith("Bob:")
-    assert c["speaker"]["hh_admin"]["short"] == "what you ask Home"
+    assert c["speaker"]["hh_admin"]["short"] == "what you ask {home}"
     assert c["calendar"]["logos"]["short"] == "✗"                           # Cat still manages Logos, from outside
 
 
@@ -373,7 +374,32 @@ def test_what_you_say_at_the_speaker_follows_your_private_requests_switch(tmp_pa
     owners = {n: a["owners"] for n, a in agents.items()}
     on = _cells(live.Setup("ann", agents, owners, rt.env, NAMES, ["cat"], True, True))["speaker"]
     off = _cells(live.Setup("ann", agents, owners, rt.env, NAMES, ["cat"], True, False))["speaker"]
-    assert on["household"]["short"] == off["household"]["short"] == "what you ask Home"
+    assert on["household"]["short"] == off["household"]["short"] == "what you ask {home}"
     assert "Not your private requests" in on["household"]["full"] and on["household"]["link"] == "#/settings/speaker"
     assert "is off" in off["household"]["full"] and "Not your private requests" not in off["household"]["full"]
     assert "your own chat with it" in on["home"]["full"] and "switch in Settings › Speaker is off" in off["home"]["full"]
+
+
+def test_the_household_agent_is_called_by_its_own_name(api, monkeypatch):
+    """Renamed (Agents › Settings), the household agent is named by its new name at the next load: the column's
+    title, its picker and every sentence; never "Home" for it, and no ``{home}`` left over."""
+    monkeypatch.setitem(AGENTS["household"], "display_name", "Nova")
+    for who in ("admin", "member"):
+        code, d = api["call"](api[who])
+        assert code == 200
+        home = next(c for c in d["columns"] if c["id"] == "home")
+        assert home["title"] == "Nova" and home["pick"] == "Nova" and home["who"] == "Nova, the household agent"
+        words = json.dumps({"c": d["columns"], "r": d["rows"]}, ensure_ascii=False)
+        assert "{home}" not in words
+        assert not re.findall(r"(?<!on )\bHome\b", words), who       # "on Home" is the Home screen
+        cells = {r["id"]: r["cells"] for r in d["rows"]}
+        assert cells["email"]["home"]["full"] == "Nova never reads your email."
+        assert "Nova’s chat" in cells["speaker"]["household"]["full"] or "Nova" in cells["speaker"]["household"]["full"]
+
+
+def test_named_without_a_household_agent():
+    rows = [{"id": "x", "cells": {"home": {"short": "✗", "full": "{home} never reads your email."}}}]
+    got = visibility_facts.named(visibility_facts.COLUMNS, rows, "")
+    assert next(c for c in got["columns"] if c["id"] == "home")["title"] == "The household agent"
+    assert got["rows"][0]["cells"]["home"]["full"] == "The household agent never reads your email."
+    assert rows[0]["cells"]["home"]["full"].startswith("{home}")                 # the table itself is left as it was

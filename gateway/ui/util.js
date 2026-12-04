@@ -10,6 +10,27 @@ export function agentLabel(name) {
   return [h('span', { class: 'name-full' }, name), h('span', { class: 'name-short', 'aria-hidden': 'true' }, shortName(name))];
 }
 
+// The household agent by its own name (4 Dec: the household calls it by the name it was given in Agents › Settings,
+// never a fixed "Home"): its display name from /api/v2/agents (`household: true`), asked at most every 30 s.
+// householdAgentName() resolves to it ('' when there is none); hhName() is a word for a sentence drawn at once, "the
+// household agent" (or "The ..." with cap) until the name is in.
+let hhAsked = null, hhAt = 0;
+export function householdAgentName() {
+  if (!hhAsked || Date.now() - hhAt > 30000) {
+    hhAt = Date.now();
+    hhAsked = getJSON('/api/v2/agents').then((d) => {
+      const a = (d.agents || []).find((x) => x.household);         // yours: the one of your household
+      return a ? String(a.display_name || '') : '';
+    }).catch(() => { hhAsked = null; return ''; });
+  }
+  return hhAsked;
+}
+export function hhName(cap = false) {
+  const el = h('span', { class: 'hh-agent-name' }, cap ? 'The household agent' : 'the household agent');
+  householdAgentName().then((n) => { if (n) el.textContent = n; });
+  return el;
+}
+
 // SVG icons (h() makes HTML elements, which cannot draw SVG).
 export function icon(paths) {
   const ns = 'http://www.w3.org/2000/svg';

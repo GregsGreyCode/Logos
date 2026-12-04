@@ -6,7 +6,7 @@
 // row does not apply to you. (4 Dec: the advice under the table, What leaves this machine and The Logos machine itself, is gone.) Each statement with
 // its evidence beside it in this file (file:line, under gateway/ unless another folder is named).
 // A desktop (the page 720 px or wider): a grid, rows your things, columns who could see them; a cell or a row's title
-// opens its full sentence(s) under the row. Narrower: a "Who" picker (Household · Agents · Home · Admin · Logos) over a
+// opens its full sentence(s) under the row. Narrower: a "Who" picker (Household · Agents · the household agent by its name · Admin · Logos) over a
 // list of your things and what that one sees, each opening its full sentence.
 import { h, getJSON, loading, emptyState } from './util.js';
 import { setRow, intro, group, blocks, slot, openRow } from './setting.js';
@@ -42,7 +42,7 @@ function columnNames(d) {
   return {
     household: !hh.walls && (hh.others || []).length ? 'Everyone with an account here' : names(hh.others) || 'Nobody else yet',
     agents: names(d.others_agents) || 'None yet',
-    home: home ? home.display_name : 'Home',
+    home: home ? 'Your household’s agent' : 'The household agent',   // the column's title is its name (visibility_facts.named)
     hh_admin: hhAdmin || 'Whoever manages Logos',
     logos: youAnd(d.you_manage, logos) || 'Whoever manages Logos',
   };

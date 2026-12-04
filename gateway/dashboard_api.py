@@ -627,6 +627,8 @@ async def handle_agents(request: web.Request) -> web.Response:
             # F12: stopped on purpose (it stays stopped), and whether this person may stop or start it
             "stopped": name in stopped, "can_power": may_power(owners, user, households_api.agent_household(where, name)),
             "shared": owners is None or len(owners) > 1,
+            # The household agent (role household): the screens name it by display_name, never a fixed word (4 Dec)
+            "household": definition.get("role") == "household",
             "model": str((definition.get("model") or {}).get("default") or ""),
             "voice": bool(definition.get("voice")),
             # The vault's name in Obsidian on the phones, for "Open in Obsidian" links. Syncthing
@@ -2419,7 +2421,9 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
         items.extend(await asyncio.to_thread(impostor.notifications_for, user["username"], now))
         # Your voice print switched on (the speaker recognises you now), or went back to learning (voice_id.py, VO.3).
         from gateway import voice_id
-        items.extend(await asyncio.to_thread(voice_id.notifications_for, user["username"], now))
+        home = next((str(a["definition"].get("display_name") or n) for n, a in agents.items()
+                     if a["definition"].get("role") == "household"), "")
+        items.extend(await asyncio.to_thread(voice_id.notifications_for, user["username"], now, None, home))
         # Whoever manages Logos changed what one of your agents may do (gateway/permission_notices.py).
         from gateway import permission_notices
         items.extend(await asyncio.to_thread(permission_notices.notifications_for, user["username"], now,

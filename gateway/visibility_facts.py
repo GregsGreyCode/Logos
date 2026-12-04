@@ -4,7 +4,7 @@ table: a row for each of your things, a column for each kind of someone who coul
 under gateway/ unless another folder is named). When the code changes, change the cell. A cell nothing in the code
 backs yet is ``UNKNOWN`` ("—"): the page says so rather than guess.
 
-Columns (``COLUMNS``): the other people of your household, their agents, Home (the household agent), your household's
+Columns (``COLUMNS``): the other people of your household, their agents, the household agent (``{home}`` in the words: its own name, see :func:`named`), your household's
 admin, whoever manages Logos (docs/roles.md). An admin cell that comes from an admin capability names it
 (gateway/auth/rbac.py ``ADMIN``); tests/unit/test_visibility_api.py fails when the registry gains a capability that
 touches another person and this table neither says it nor sets it aside in ``NOT_ABOUT_YOU``, and when a "household"
@@ -17,7 +17,7 @@ from typing import Any, Dict, List
 COLUMNS: List[Dict[str, str]] = [
     {"id": "household", "title": "Your household", "pick": "Household", "who": "the other people in your household"},
     {"id": "agents", "title": "Their agents", "pick": "Agents", "who": "the agents of the other people in your household"},
-    {"id": "home", "title": "Home", "pick": "Home", "who": "Home, the household agent"},
+    {"id": "home", "title": "{home}", "pick": "{home}", "who": "{home}, the household agent"},
     {"id": "hh_admin", "title": "Household admin", "pick": "Admin", "who": "your household’s admin"},
     {"id": "logos", "title": "Manages Logos", "pick": "Logos", "who": "whoever manages Logos"},
 ]
@@ -117,8 +117,8 @@ _NOT_AGENTS_CHATS = cell(NO, "Other people’s agents never see your chats: each
                           "agent_runtime.py:6-9, 475-477, 495-500 (each agent mounts only its own home and brain volumes); "
                           "people.py:182-183 (its room: only its person); infra/agent-image/policy.yaml:55-60 and "
                           "noticeboard.py:1-24 (the only channel between agents)")
-_NOT_HOME_CHATS = cell(NO, "Home never sees your chats with your own agent: it has only its own volumes. What you say to Home "
-                           "itself is in Home’s chat (see What you say at the speaker).",
+_NOT_HOME_CHATS = cell(NO, "{home} never sees your chats with your own agent: it has only its own volumes. What you say to {home} "
+                           "itself is in {home}’s chat (see What you say at the speaker).",
                        "agent_runtime.py:6-9, 475-477, 495-500 (own volumes only); people.py:182-183")
 _NOT_BRAIN = cell(NO, "Your agent’s notes and files are in its own brain volume, which no other agent has: there is no "
                       "brain another agent can open.",
@@ -142,9 +142,9 @@ _SHARED_CALS_MEMBER = cell("see and change", "Like everyone in your household: t
 _SHARED_CALS_LOGOS = cell("only if in your household", "There is no admin case for calendars: whoever manages Logos sees your "
                                                        "household’s calendars only if they are in it.",
                           "calendar_host.py:627-644 editor_calendars, may_see 318-326; no admin case in calendar_service.py")
-_SPEAKER_HOME_USERS = cell("if they use Home", "What you ask Home at the speaker goes in Home’s chat: they read it if they use "
-                                               "Home, like anyone in your household. No admin case. Once the speaker knows "
-                                               "your voice, your private requests go to your own chat with Home instead "
+_SPEAKER_HOME_USERS = cell("if they use {home}", "What you ask {home} at the speaker goes in {home}’s chat: they read it if they use "
+                                               "{home}, like anyone in your household. No admin case. Once the speaker knows "
+                                               "your voice, your private requests go to your own chat with {home} instead "
                                                "(Settings › Speaker; on unless you switch it off).",
                            "infra/agent-plugins/logos-speaker-chat/__init__.py (ask_route); speaker_private.py route; "
                            "agent_chat.py:170-171 may_use")
@@ -178,7 +178,7 @@ ROWS: List[Dict[str, Any]] = [
                           "mail_connect.py:249, 303, 349, 382, 396, 416 (always the signed-in person)"),
         "agents": cell(NO, "Agents of people in your household never get your email: only your own agent reads it.",
                        "mail_host.py:55-57 (one agent, its own person); mail_service.py:1-4 (agents only, their own person)"),
-        "home": cell(NO, "Home never reads your email.", "mail_host.py:50-64, mail_service.py:831-834"),
+        "home": cell(NO, "{home} never reads your email.", "mail_host.py:50-64, mail_service.py:831-834"),
         "hh_admin": _MAIL_COUNT, "logos": _MAIL_COUNT}},
     {"id": "calendar", "title": "Your own calendar", "absent": "no_calendar", "absent_say": "No calendar of yours here", "cells": {
         "household": cell("see and change", "Everyone in your household sees your own calendar in full and can change it: on "
@@ -193,7 +193,7 @@ ROWS: List[Dict[str, Any]] = [
                        "calendar_host.py:464 _calendars_for, the loop at 490-493, may_see 318-326; calendar_service.py:"
                        "1188-1199 (titles, places, notes), 1108-1113 (never changed: they ask your agent through the "
                        "noticeboard)"),
-        "home": cell("busy times only", "Home sees only when you are busy on your own calendar: no titles, and all-day and free "
+        "home": cell("busy times only", "{home} sees only when you are busy on your own calendar: no titles, and all-day and free "
                                         "events are left out.",
                      "calendar_service.py:1224-1226, 1236-1244 (all-day and free events dropped)"),
         "hh_admin": _OWN_CAL_AS_MEMBER, "logos": _OWN_CAL_LOGOS}},
@@ -205,7 +205,7 @@ ROWS: List[Dict[str, Any]] = [
                           "else's phone); home.py:417-418 (only you rename it or change who has access)"),
         "agents": cell("only if shared", "Only if you shared that calendar with the person “and their agent”.",
                        "calendar_host.py:479-486, 437-442"),
-        "home": cell(NO, "Home never sees the calendars you add, not even busy times.",
+        "home": cell(NO, "{home} never sees the calendars you add, not even busy times.",
                      "calendar_service.py:1224-1226 (busy times of your own calendar only)"),
         "hh_admin": _CALS_IF_SHARED, "logos": _CALS_IF_SHARED}},
     {"id": "shared_cals", "title": "Household and Other calendars", "cells": {
@@ -213,7 +213,7 @@ ROWS: List[Dict[str, Any]] = [
                           "calendar_host.py:351-355, 469-471, 616, 637 (every member's keys and agents)"),
         "agents": cell("change with OK", "Their agents see them; changing an event someone else added needs that person’s OK.",
                        "calendar_host.py:469-471; calendar_service.py:238-246, 1143-1160"),
-        "home": cell("in full", "Home sees the Household and Other calendars in full.", "calendar_host.py:351-355, 616"),
+        "home": cell("in full", "{home} sees the Household and Other calendars in full.", "calendar_host.py:351-355, 616"),
         "hh_admin": _SHARED_CALS_MEMBER, "logos": _SHARED_CALS_LOGOS}},
     {"id": "lists", "title": "Lists", "cells": {
         "household": cell("shared lists only", "Shared lists are the household’s; your own lists are only you and your agent.",
@@ -233,18 +233,18 @@ ROWS: List[Dict[str, Any]] = [
         "agents": cell(NO, "Never your voice print. Once your voice is recognised, another person’s agent you wake is "
                            "refused before it is reached, so it is not told who you are.",
                        "voice_id.py:254-272 refusal (\"Sorry …, I only answer …\"); voice_converse.py:918-921"),
-        "home": cell("your name if it’s you", "Never the print itself: when it recognises your voice, Home is told your name "
+        "home": cell("your name if it’s you", "Never the print itself: when it recognises your voice, {home} is told your name "
                                               "with what you said.",
                      "voice_id.py:212-238 (says, tagged: \"[Speaker: name]\"); voice_converse.py:990-994"),
         "hh_admin": _VOICE_FIGURES, "logos": _VOICE_FIGURES}},
     {"id": "recordings", "title": "Voice recordings", "cells": {
         "household": _RECORDINGS, "agents": _RECORDINGS, "home": _RECORDINGS, "hh_admin": _RECORDINGS, "logos": _RECORDINGS}},
     {"id": "speaker", "title": "What you say at the speaker", "cells": {
-        "household": cell("what you ask Home", "What you ask Home at the speaker (your words and its full answer, with your name "
-                                               "when your voice is recognised) goes in Home’s chat, which everyone in your "
+        "household": cell("what you ask {home}", "What you ask {home} at the speaker (your words and its full answer, with your name "
+                                               "when your voice is recognised) goes in {home}’s chat, which everyone in your "
                                                "household reads. Once the speaker knows your voice, your private requests "
                                                "(your email, reminders, energy budget, a private calendar) go to your own "
-                                               "chat with Home instead, unless you switch that off in Settings › Speaker. "
+                                               "chat with {home} instead, unless you switch that off in Settings › Speaker. "
                                                "What you ask your own agent there goes in your own chat with it.",
                           "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19, ask_route; speaker_private.py route; "
                           "speaker_privacy.py Watch.personal; household_agents.py:55-57 (Home's room has everyone in the "
@@ -253,13 +253,13 @@ ROWS: List[Dict[str, Any]] = [
                                               "voice is recognised it refuses you before the agent is reached; while its "
                                               "person’s voice print is still learning, it gets your words without your name.",
                        "voice_id.py:254-272 refusal; voice_converse.py:736-737 (the agent called answers), 918-921"),
-        "home": cell("what you ask it", "What you ask Home at the speaker, and its answer, go in Home’s chat with your "
+        "home": cell("what you ask it", "What you ask {home} at the speaker, and its answer, go in {home}’s chat with your "
                                         "household, or your private requests in your own chat with it.",
                      "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19; speaker_private.py"),
         "hh_admin": _SPEAKER_HOME_USERS, "logos": _SPEAKER_HOME_USERS}},
     {"id": "advisor", "title": "Claude Advisor", "absent": "advisor_off", "absent_say": "Off for you", "cells": {
         "household": _ADVISOR_YOURS, "agents": _ADVISOR_YOURS,
-        "home": cell(NO, "Home never uses Claude Advisor, and your questions and its answers are yours alone.",
+        "home": cell(NO, "{home} never uses Claude Advisor, and your questions and its answers are yours alone.",
                      "advisor_host.py:51-53 (an agent opts in, never Home); dashboard_api.py:2039-2051"),
         "hh_admin": _ADVISOR_FIGURES, "logos": _ADVISOR_FIGURES}},
     {"id": "settings", "title": "Your agent’s settings", "cells": {
@@ -287,7 +287,7 @@ ROWS: List[Dict[str, Any]] = [
                                              "households’ agents never find them.",
                        "skills_library.py:967-1010 (search and take: the shared library only, the agent's household's: "
                        "Scope), 17-25 (shared only with Share, after a privacy filter)"),
-        "home": cell("only ones you share", "Like any agent, Home finds only skills a person shared to the library.",
+        "home": cell("only ones you share", "Like any agent, {home} finds only skills a person shared to the library.",
                      "skills_library.py:795-845; permissions.py _skills_take 1275-1294"), "hh_admin": _SKILLS, "logos": _SKILLS}},
     {"id": "energy", "title": "Energy budget", "cells": {
         "household": _ENERGY_ADDER,
@@ -295,7 +295,7 @@ ROWS: List[Dict[str, Any]] = [
                                       "energy budget’s counts without event names.",
                        "calendar_service.py:1966-1971 _seen_people, 2112-2164 energy_load (titles only for its own "
                        "person, 2156-2161; off: only that it is off, 2134-2137)"),
-        "home": cell("counts only", "Home gets your energy budget’s counts (outings this week, rest days, free evenings) "
+        "home": cell("counts only", "{home} gets your energy budget’s counts (outings this week, rest days, free evenings) "
                                     "without event names.",
                      "calendar_service.py _seen_people 1857-1862, energy 2003-2051, titles only to your own agent 2052-2056"),
         "hh_admin": _ENERGY_ADDER, "logos": _ENERGY_ADDER}},
@@ -387,3 +387,32 @@ def page_rows(capabilities: Dict[str, str]) -> List[Dict[str, Any]]:
             cells[col] = {k: v for k, v in c.items() if k not in ("code", "capability")}
         out.append({**{k: v for k, v in r.items() if k != "cells"}, "cells": cells})
     return out
+
+
+# The household agent is called by its own name (4 Dec: renamed in Agents › Settings, e.g. "Nova"): the words above say
+# ``{home}`` where they name it, and the page gets them with its display name in place (gateway/visibility_api.py, at
+# each request, so a rename shows at once). ``{home}`` never means the Home screen: that one is written "Home".
+HOME = "{home}"
+NO_HOME_NAME = "the household agent"
+
+
+def _named(text: Any, name: str) -> Any:
+    if not isinstance(text, str) or HOME not in text:
+        return text
+    out = text.replace(HOME, name)
+    return out[:1].upper() + out[1:] if text.startswith(HOME) else out
+
+
+def named(columns: List[Dict[str, str]], rows: List[Dict[str, Any]], name: str = "") -> Dict[str, Any]:
+    """COLUMNS and the page's rows with ``{home}`` replaced by the household agent's name (``name``; "" or None: none
+    is known, so "the household agent")."""
+    name = " ".join(str(name or "").split()) or NO_HOME_NAME
+    cols = []
+    for c in columns:
+        c = {k: _named(v, name) for k, v in c.items()}
+        if c.get("id") == "home" and "household" in name.lower():
+            c["who"] = NO_HOME_NAME                   # not "Household agent, the household agent"
+        cols.append(c)
+    out_rows = [{**r, "cells": {col: {k: _named(v, name) for k, v in cell.items()} for col, cell in r["cells"].items()}}
+                for r in rows]
+    return {"columns": cols, "rows": out_rows}

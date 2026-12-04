@@ -577,7 +577,7 @@ answer, e.g. `en_GB-northern_english_male-medium for household: 42 characters in
 ### Who is speaking (voice prints, VO.1, VO.2 and VO.3)
 
 Logos learns to tell who is speaking at the speaker from their voice. Once it is sure (VO.3, below),
-Home answers for that person ("what's on today?" is their day, "add milk" is from them), and a
+the household agent answers for that person ("what's on today?" is their day, "add milk" is from them), and a
 personal agent (Alex's Juno, later Robin's) answers only its own person and politely says no to anyone
 else. Until then it is **learning**: nothing is enforced.
 
@@ -652,7 +652,7 @@ recognising whose voice it is until the agent is sure, with enough recordings, t
     reference voices.
 
   What fails is **held back**: listed in Settings for 30 minutes with "That was me", counted, and
-  never a miss. Through Home ("Hey Home"), a command is added only when it is already a clear match for
+  never a miss. Through the household agent ("Hey Home" by default), a command is added only when it is already a clear match for
   exactly one person (well above their strictness, two seconds or more, clean), and never as a label.
   Each sample keeps when it was heard, the seconds of speech, the loudness and how clean (a hint of the
   distance); 60 are kept, a near copy from the same day is not added, and when full the most alike

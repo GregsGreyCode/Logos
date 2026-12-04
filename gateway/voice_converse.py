@@ -918,6 +918,9 @@ async def handle_converse(request: "Any") -> "Any":
             return answer("refused", impostor.refusal(voice_id.display_name(suspect)), "refused")
     learn["who"] = who
     refused = voice_id.refusal(definition, who)
+    if refused and "household agent can help" in refused:     # pointed to the household agent: by its name, read now
+        home = await asyncio.to_thread(voice_id.household_name, links.runtime)
+        refused = voice_id.refusal(definition, who, home)
     if refused:
         return answer("refused", refused, "refused")
 

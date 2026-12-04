@@ -1,7 +1,7 @@
 // Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below:
 // Look, Your account, Notifications, Chats & devices, Permissions, Updates and the rest; some only for whoever
 // manages Logos). Each section is its own address (#/settings/devices…), so it can be linked to.
-import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord } from './util.js';
+import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
@@ -616,7 +616,7 @@ function notifications(state, focus = '') {
   // or which chat on the lock screen). Messages are end-to-end encrypted: an alert never has a person's words, only an agent's first words.
   // What your lock screen shows is privacy: the short line says it for the choice made, always in view.
   const cNote = savedNote();
-  const SAYS = { who: 'Shows who wrote, or the group, and for an agent\'s reply its first words: "Household agent · The green bin goes out tonight". A person\'s message says only "New message".',
+  const SAYS = { who: h('span', {}, 'Shows who wrote, or the group, and for an agent\'s reply its first words: "', hhName(true), ' · The green bin goes out tonight". A person\'s message says only "New message".'),
     private: 'Shows only "Logos · New message", or for other alerts only what kind they are ("A reminder", "A timer is done", "Something on the noticeboard"), with no name or group on your lock screen, and no event, timer or notice title. Tapping it opens the whole of it in Logos.' };
   const LOCK = { who: 'Lock screen: who wrote, and an agent’s first words.', private: 'Lock screen: only “Logos · New message”, “A reminder” and the like.' };
   const privacy = setRow({ title: 'What an alert shows', short: LOCK[getPref('alerts', 'who')] || LOCK.who, more: optionWords({ 'who wrote it': SAYS.who, nothing: SAYS.private }),

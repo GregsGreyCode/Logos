@@ -7,7 +7,9 @@ class Ev {
   getSender() { return this.s; } getTs() { return this.ts; } isRedacted() { return false; } isEncrypted() { return false; }
   isDecryptionFailure() { return false; } getRoomId() { return this.room; } getSenderKey() { return 'own'; }
 }
-const NAMES = { [ME]: 'Greg', [BERE]: 'Béré', [HH]: 'Household agent', [GA]: 'Greg agent' };
+// The household agent renamed (checks/household_agent_name.mjs): the cookie fake_hh_name, as the rename sets its Matrix name.
+const HH_NAME = decodeURIComponent((document.cookie.match(/(?:^|;\s*)fake_hh_name=([^;]+)/) || [])[1] || '') || 'Household agent';
+const NAMES = { [ME]: 'Greg', [BERE]: 'Béré', [HH]: HH_NAME, [GA]: 'Greg agent' };
 // Power levels (group Remove, 4 Dec): localStorage 'fake.pl' = {"<room id>": {"users": {...}, "kick": 50}} before the page
 // draws; by default the Household Group was made by the household agent (100) and you are a moderator there (50).
 // Members' powerLevel is worked out as the library does (users, else users_default).

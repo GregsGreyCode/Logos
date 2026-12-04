@@ -23,7 +23,7 @@ import gateway.auth.db as auth_db
 from gateway.auth import rbac
 from gateway import agent_chat
 from gateway import visibility_live
-from gateway.visibility_facts import COLUMNS, page_rows
+from gateway.visibility_facts import COLUMNS, named, page_rows
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,17 @@ def _speaker_private(me: Mapping[str, Any]) -> Optional[bool]:
         return speaker_private.wanted(prefs_of(str(me["id"]))) if me.get("id") else None
     except Exception:
         return None
+
+
+def home_name(setup: Any, defs: Mapping[str, Mapping[str, Any]]) -> str:
+    """The display name of your household's agent ("" when there is none)."""
+    try:
+        if setup is not None:
+            n = setup.home()
+            return setup.label(n) if n else ""
+    except Exception:
+        pass
+    return next((str(a.get("display_name") or n) for n, a in sorted(defs.items()) if a.get("role") == "household"), "")
 
 
 def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins: List[str],
@@ -153,6 +164,8 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
             out["rows"] = visibility_live.apply(out["rows"], visibility_live.live_cells(setup))
         except Exception as e:
             logger.info("visibility: the configuration could not be read (%s)", type(e).__name__)
+    # The household agent by its own name (its display name, read now: a rename shows at the next load).
+    out.update(named(out["columns"], out["rows"], home_name(setup, defs)))
     # Claude Advisor: whether one of your agents may ask it for you (advisor_host.uses_advisor, person == you, and its
     # "Ask Claude" not at No access in Settings › Permissions).
     try:

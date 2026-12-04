@@ -1,6 +1,6 @@
 // Settings › Your voice (Voice VO.2, VO.3; laid out again 3 Dec: "just text galore with no structure").
 // About 25 seconds of reading (the recorder stops by itself at 45 s) makes a voice print, so the house speaker can tell
-// who is speaking (Home answers for you; your own agent answers only you). Logos keeps numbers describing the voice,
+// who is speaking (the household agent, by its own name, answers for you; your own agent answers only you). Logos keeps numbers describing the voice,
 // never the recording. The page:
 //   - a status card on top: Not set up / Learning (a ring: how far it is from switching on) / Recognising you, with the
 //     one next thing to do as its button; under it the privacy line, always in view, and "How it works ›" (a sheet
@@ -9,7 +9,7 @@
 //     Voice print (record, its quality, test it, start learning again, delete), Learning (what the speaker heard,
 //     "That was me" / "Not me", and Help the speaker learn: voice-learn.js), Wake words (the names each agent wakes
 //     to; an admin also their sensitivity) and Household (everyone's state; what a guest gets).
-import { h, api, getJSON, loading, ask, sheet } from './util.js';
+import { h, api, getJSON, loading, ask, sheet, hhName } from './util.js';
 import { setRow, group, actionRow, openRow, button, blocks, tabs, PANEL_MEDIA } from './setting.js';
 import { createRecorder } from './voice.js';
 import { voiceLearn } from './voice-learn.js';
@@ -95,10 +95,10 @@ export function yourVoice(body) {
   // Household: everyone's state, and what a voice it does not know gets.
   const peopleBox = group('People', { label: 'People\'s voices' }, loading('rows', 1));
   const guestBox = group('Guests', { label: 'Guests' },
-    setRow({ title: 'A voice it does not know', short: 'Home answers it as a guest: nothing private.', cls: 'vp-guest',
-      more: 'Home answers anyone. A voice it does not recognise as someone who lives here is treated as a guest: nobody\'s private details are shared. When it cannot tell who it is, it asks.' }),
+    setRow({ title: 'A voice it does not know', short: h('span', {}, hhName(true), ' answers it as a guest: nothing private.'), cls: 'vp-guest',
+      more: h('p', {}, hhName(true), ' answers anyone. A voice it does not recognise as someone who lives here is treated as a guest: nobody\'s private details are shared. When it cannot tell who it is, it asks.') }),
     setRow({ title: 'Your own agent', short: 'Once it knows your voice, it answers only you.', cls: 'vp-guest',
-      more: 'Once your voice print is recognising you, your own agent at the speaker answers only you: anyone else gets a polite no and is pointed to Home. While it is still learning, it answers whoever says its name, and says nothing private out loud.' }));
+      more: h('p', {}, 'Once your voice print is recognising you, your own agent at the speaker answers only you: anyone else gets a polite no and is pointed to ', hhName(), '. While it is still learning, it answers whoever says its name, and says nothing private out loud.') }));
 
   const parts = tabs({ label: 'Your voice', parts: [
     { id: 'print', name: 'Voice print', kids: [printGroup, testBox, deleteBox] },
@@ -133,14 +133,14 @@ export function yourVoice(body) {
   function howWords() {
     const r = rulesOf;
     return [
-      h('p', {}, 'Logos learns to tell who is speaking at the house speaker from their voice. Once it is sure it is you, Home answers for you ("what\'s on today?" is your day), and your own agent answers only you.'),
+      h('p', {}, 'Logos learns to tell who is speaking at the house speaker from their voice. Once it is sure it is you, ', hhName(), ' answers for you ("what\'s on today?" is your day), and your own agent answers only you.'),
       h('p', {}, 'Logos keeps numbers that describe your voice (a voice print), never the recording. Only you can see, change or delete yours. It is a strong hint, not a lock: a recording of your voice could fool it.'),
       h('h3', { class: 'vp-how-h' }, 'Learning'),
       h('p', {}, 'Just use the speaker as usual: every time you call your own agent by its name it learns a little more, from different distances and days. '
         + 'Until it switches on, your agent answers anyone who says its name, and nothing private is said out loud. It tells you when it switches on.'),
       h('p', {}, `It switches on with ${r.samples} recordings from the speaker on ${r.days} different days, recognising you in ${Math.round(r.rate * 100)}% of the last ${r.window}, and never taking anyone else for you.`),
       h('h3', { class: 'vp-how-h' }, 'Recognising you'),
-      h('p', {}, 'Your own agent answers only you at the speaker, and Home knows it is you who asked. If it gets worse, it goes back to learning and tells you.'),
+      h('p', {}, 'Your own agent answers only you at the speaker, and ', hhName(), ' knows it is you who asked. If it gets worse, it goes back to learning and tells you.'),
       h('h3', { class: 'vp-how-h' }, 'Helping it'),
       h('p', {}, 'Recording again in a different room or from further away helps. Under Learning, "That was me" and "Not me" put right what the speaker heard in the last 30 minutes.')];
   }
@@ -162,7 +162,7 @@ export function yourVoice(body) {
         ? setRow({ title: 'Recognising you', cls: 'vp-state voiceprint-state vp-active',
           short: pr.window ? `Recognised you ${pr.hits} of the last ${times(pr.window)} at the speaker.` : 'The house speaker knows your voice.',
           more: [`The house speaker knows your voice: ${lastN} at the speaker.`,
-            'Your own agent answers only you there, and Home knows it is you who asked. If it gets worse, it goes back to learning and tells you.'] })
+            h('p', {}, 'Your own agent answers only you there, and ', hhName(), ' knows it is you who asked. If it gets worse, it goes back to learning and tells you.')] })
         : setRow({ title: 'Learning your voice', cls: 'vp-state voiceprint-state vp-learning',
           short: 'Keep talking to the speaker: call your agent by its name.',
           keep: 'Until it switches on, your agent answers anyone, and nothing private is said out loud.',

@@ -166,12 +166,13 @@ def test_a_personal_agent_answers_only_its_people(db):
     greg = vi.Who(vp.ME, "greg", "Greg", 0.8, **both)
     bere = vi.Who(vp.ME, "bere", "Béré", 0.8, **both)
     assert vi.refusal(finn, greg) is None
-    assert vi.refusal(finn, bere) == "Sorry Béré, I only answer Greg. Home can help you."
+    assert vi.refusal(finn, bere, "Nova") == "Sorry Béré, I only answer Greg. Nova can help you."     # the household agent, by name
+    assert vi.refusal(finn, bere) == "Sorry Béré, I only answer Greg. The household agent can help you."
     unsure = vi.refusal(finn, vi.Who(vp.UNSURE, **both))
     assert "couldn't tell" in unsure and "say it again" in unsure and "only answer" not in unsure
     short = vi.refusal(finn, vi.Who(vp.UNSURE, short=True, **both))
     assert "too short" in short and "only answer" not in short
-    assert vi.refusal(finn, vi.Who(vp.OTHER, **both)) == "Sorry, I only answer Greg. Home can help you."
+    assert vi.refusal(finn, vi.Who(vp.OTHER, **both), "Nova") == "Sorry, I only answer Greg. Nova can help you."
     # While Greg's print is still learning (or he has none), Finn answers, and says nothing private aloud.
     learning = vi.Who(vp.UNSURE, enrolled=("greg",), active=())
     assert vi.refusal(finn, learning) is None and vi.refusal(finn, None) is None
@@ -388,7 +389,27 @@ def test_it_switches_on_after_enough_good_commands_over_days_and_tells_the_perso
     asyncio.run(vi._tell({}, "greg", vp.ACTIVE))
     items = vi.notifications_for("greg")
     assert items and items[0]["kind"] == "voiceprint" and "recognises your voice" in items[0]["title"]
+    assert "the household agent knows" in items[0]["text"]
+    assert "and Nova knows when it is you" in vi.notifications_for("greg", home="Nova")[0]["text"]   # renamed: its name
     assert vi.notifications_for("bere") == []
+
+
+def test_the_household_agents_name_is_read_from_its_definition(tmp_path):
+    class Rt:
+        env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config")}
+        defs = {"household": {"role": "household", "display_name": "Nova", "speaker_name": "Juno"},
+                "finn": {"owners": ["greg"], "display_name": "Finn"}}
+        def defined(self):
+            return sorted(self.defs)
+        def load(self, n):
+            return dict(self.defs[n])
+    rt = Rt()
+    assert vi.household_name(rt) == "Juno" and vi.household_name(rt, spoken=False) == "Nova"
+    rt.defs["household"]["display_name"] = "Alba"                     # renamed: read at once, nothing kept
+    del rt.defs["household"]["speaker_name"]
+    assert vi.household_name(rt) == "Alba"
+    del rt.defs["household"]
+    assert vi.household_name(rt) == ""
 
 
 def test_a_second_voice_saying_the_name_again_and_again_does_not_get_in(db):

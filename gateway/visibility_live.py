@@ -235,12 +235,12 @@ def own_calendar(s: Setup) -> Dict[str, Cell]:
     if home:
         r, base = access(s.agent_cals(home), s.me), access(s.agent_cals(home, False), s.me)
         hw = {**aw, "none": NO}
-        hs = {**asent, "busy": "Home sees only when you are busy on your own calendar: no titles, and all-day and free "
+        hs = {**asent, "busy": "{home} sees only when you are busy on your own calendar: no titles, and all-day and free "
                                "events are left out.",
-              "none": "Home gets nothing of your own calendar, not even busy times" + (
+              "none": "{home} gets nothing of your own calendar, not even busy times" + (
                   ": lowered in Settings › Permissions." if base != r else ": you are not among its people’s busy times "
                                                                             "(its definition’s calendar.free_busy).")}
-        out["home"] = _cell(hw[r], hs[r] if r == "busy" or r == "none" else f"Home: {asent[r]}",
+        out["home"] = _cell(hw[r], hs[r] if r == "busy" or r == "none" else f"{{home}}: {asent[r]}",
                             _perm_link([home], "calendar.people_read"), CAL_CODE)
     return out
 
@@ -296,8 +296,8 @@ def added_calendars(s: Setup) -> Dict[str, Cell]:
         got = s.agent_cals(home)
         seen = [names[k] for k in names if access(got, k) != "none"]
         out["home"] = _cell(f"{len(seen)} of {len(names)}" if seen else NO,
-                            ("Home sees " + _names(seen) + ".") if seen else
-                            "Home never sees the calendars you add, not even busy times.", link, code)
+                            ("{home} sees " + _names(seen) + ".") if seen else
+                            "{home} never sees the calendars you add, not even busy times.", link, code)
     return out
 
 
@@ -328,7 +328,7 @@ def shared_calendars(s: Setup) -> Dict[str, Cell]:
     if home:
         r = access(s.agent_cals(home), "household")
         hw = {**aw, "full": "in full", "none": NO}
-        out["home"] = _cell(hw[r], "Home: " + {**asent, "full": "it sees the Household and Other calendars in full."}[r]
+        out["home"] = _cell(hw[r], "{home}: " + {**asent, "full": "it sees the Household and Other calendars in full."}[r]
                             + (" Lowered in Settings › Permissions." if r != access(s.agent_cals(home, False), "household") else ""),
                             _perm_link([home], "calendar.household_read"), CAL_CODE)
     return out
@@ -419,15 +419,15 @@ def speaker(s: Setup) -> Dict[str, Cell]:
     owners = s.owners.get(home)
     code = "infra/agent-plugins/logos-speaker-chat; agent_chat.may_use on Home's owners; speaker_private.route"
     private = {True: " Not your private requests once the speaker knows your voice (your email, reminders, energy budget, "
-                     "a private calendar): those go to your own chat with Home, as your switch in Settings › Speaker says.",
+                     "a private calendar): those go to your own chat with {home}, as your switch in Settings › Speaker says.",
                False: " Your private requests too: your switch in Settings › Speaker (private requests to your own chat "
-                      "with Home) is off.",
+                      "with {home}) is off.",
                None: ""}[s.speaker_private]
-    words = {True: "what you ask Home", False: NO}
-    sent = {True: "they use Home, so they read its chat: what you ask Home at the speaker (your words and its full "
+    words = {True: "what you ask {home}", False: NO}
+    sent = {True: "they use {home}, so they read its chat: what you ask {home} at the speaker (your words and its full "
                   "answer, with your name when your voice is recognised)." + private + " What you ask your own agent "
                   "there goes in your own chat with it.",
-            False: "they do not use Home, so they do not read its chat; what you ask your own agent there goes in your "
+            False: "they do not use {home}, so they do not read its chat; what you ask your own agent there goes in your "
                    "own chat with it."}
     out = {}
     link = "#/settings/speaker" if s.speaker_private is not None else "#/settings/households"
@@ -435,7 +435,7 @@ def speaker(s: Setup) -> Dict[str, Cell]:
         c = _people_summary(s, people, {p: may_use(owners, p) for p in people}, words, sent, link, code)
         if c:
             out[col] = c
-    out["home"] = _cell("what you ask it", "What you ask Home at the speaker, and its answer, go in its chat with your "
+    out["home"] = _cell("what you ask it", "What you ask {home} at the speaker, and its answer, go in its chat with your "
                         "household" + {True: ", or your private requests (once it knows your voice) in your own chat with it.",
                                        False: ", your private requests too (your switch in Settings › Speaker is off).",
                                        None: ", or your private requests in your own chat with it (Settings › Speaker)."}[
@@ -488,8 +488,8 @@ def energy(s: Setup) -> Dict[str, Cell]:
     if home:
         r = access(s.agent_cals(home), s.me) in ("read", "busy")
         out["home"] = _cell("counts only" if r else NO,
-                            (f"Home gets your energy budget’s counts{later} (outings this week, rest days, free evenings) "
-                             "without event names.") if r else "Home gets nothing of your budget: it does not see your calendar.",
+                            (f"{{home}} gets your energy budget’s counts{later} (outings this week, rest days, free evenings) "
+                             "without event names.") if r else "{home} gets nothing of your budget: it does not see your calendar.",
                             link, code)
     return out
 

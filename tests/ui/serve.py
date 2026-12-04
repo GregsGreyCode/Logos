@@ -1,5 +1,5 @@
 # Screen checks (tests/ui/run.sh): the full dashboard (gateway/html/app.html + gateway/ui) with fake API data like prod on 22 Nov.
-import http.server, sys, os, json, mimetypes, datetime, re
+import http.server, sys, os, json, mimetypes, datetime, re, urllib.parse
 REPO, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 UI, ASSETS = os.path.join(REPO, 'gateway/ui'), os.path.join(REPO, 'assets')
 today = datetime.date.today(); tom = today + datetime.timedelta(days=1)
@@ -28,7 +28,7 @@ def _fresh():
     FAKE['/api/v2/home']['today'] = _home_today()
     for _job in (EXTRA.get('/api/v2/agents/greg/status') or {}).get('jobs', []):
         if _job.get('name') == 'daily-question': _job['next_run'] = datetime.datetime.combine(tom, datetime.time(10)).astimezone().isoformat()
-AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household'}
+AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household', 'household': n == 'household'}
 FAKE = {
   '/api/v2/me': {'username': 'greg', 'display_name': 'Greg', 'role': 'admin', 'admins': ['Greg'], 'matrix_id': '@greg:test', 'look': 'default', 'prefs': {'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'agents', 'chat', 'notifications', 'routines'], 'lists_open': ['personal/Video games', 'shared/Shopping list', 'shared/To do']}, 'agent_colours': {'greg': '#6d74ff', 'household': '#5fd49a', 'bere': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
   '/api/v2/home': {'me': 'greg', 'agent': {'name': 'greg', 'display_name': "Greg's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
@@ -728,7 +728,14 @@ CAL_HOST_ENV = {'LOGOS_CALENDAR_HOST': 'calendar.example.org'}
 
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    # The household agent renamed (4 Dec, checks/household_agent_name.mjs): a check sets the cookie fake_hh_name=Nova and
+    # every answer names it so, as the real server does once the registry has the new display name.
+    def hh_name(self):
+        m = re.search(r'(?:^|;\s*)fake_hh_name=([^;]+)', self.headers.get('Cookie') or '')
+        return urllib.parse.unquote(m.group(1)) if m else ''
     def send(self, code, body, ctype):
+        if self.hh_name() and ctype == 'application/json' and isinstance(body, bytes):
+            body = body.replace(b'Household agent', self.hh_name().encode())
         self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         _fresh()
@@ -816,6 +823,9 @@ class H(http.server.BaseHTTPRequestHandler):
             q = dict(x.split('=', 1) for x in (self.path.split('?', 1)[1].split('&') if '?' in self.path else []) if '=' in x)
             days = max(1, min(30, int(q.get('days') or 3)))
             return self.send(200, json.dumps(_timeline(m.group(1), *TIMELINES[m.group(1)], days=days)).encode(), 'application/json')
+        if p == '/api/v2/me/visibility':                 # its words name the household agent (visibility_facts.named)
+            v = FAKE[p]
+            return self.send(200, json.dumps({**v, **_vf_facts.named(v['columns'], v['rows'], self.hh_name() or 'Household agent')}).encode(), 'application/json')
         if p in FAKE: return self.send(200, json.dumps(FAKE[p]).encode(), 'application/json')
         if p.startswith('/api/'): return self.send(200, b'{}', 'application/json')
         base, rest = (UI, p[4:]) if p.startswith('/ui/') else (ASSETS, p[8:]) if p.startswith('/static/') else (None, None)

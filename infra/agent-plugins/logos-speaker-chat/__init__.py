@@ -6,7 +6,7 @@ exchange used to live only there: the people's Matrix room never saw it, and "I'
 our chat" was not true.
 
 As such a turn finishes, this posts it in the agent's main Matrix room (``MATRIX_HOME_ROOM``, where its
-scheduled messages go; for Home, the household's shared room), through the agent's own Matrix client,
+scheduled messages go; for the household agent, the household's shared room), through the agent's own Matrix client,
 so it is end-to-end encrypted like any of its replies:
 
     🔊 Heard at the house speaker:
