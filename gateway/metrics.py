@@ -7,7 +7,8 @@ people who run Prometheus or Grafana at home; the widget is for everyone else.
 - **Off by default.** Whoever manages Logos turns it on in Settings › Metrics, which shows a token once.
   Logos keeps only the token's hash (``~/.config/logos/metrics.json``, owner-only). Prometheus sends it as
   ``Authorization: Bearer …`` (its ``authorization`` setting). Off, or a wrong token: the page does not exist (404).
-- **Numbers only.** Agent names, counts, times and 0/1 states: never a message, a person, a room or a key.
+- **Numbers only.** Agent names, counts, times and 0/1 states: never a message, a person, a room or a key. A
+  scheduled job is named only when Logos installs it; a routine someone asked for is ``routine-<8 hex>`` (job_label).
   The widgets' own failures (``logos_widget_needs``) come from their last copy: this never calls a service.
 """
 from __future__ import annotations
@@ -129,9 +130,29 @@ def esc(v: Any) -> str:
     return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
 
+def job_label(agent: str, name: str, key: str) -> str:
+    """A scheduled job's ``job`` label (4 Dec): the name of a job Logos itself installs (the briefing, the brain's
+    commit: dashboard_api.MANAGED), else ``routine-`` and eight hex digits keyed by this install's own secret — the
+    same every time, so its history in Prometheus holds, but saying nothing of what the routine is for. The same rule
+    as the Activity timeline (run_timeline.view: a routine someone asked for is not named to whoever manages Logos)."""
+    from gateway.dashboard_api import MANAGED
+    if name in MANAGED:
+        return name
+    return "routine-" + hmac.new(key.encode(), f"{agent}\0{name}".encode(), hashlib.sha256).hexdigest()[:8]
+
+
+def label_key(path: Optional[Path] = None) -> str:
+    """This install's secret for the routines' labels (job_label), made once and kept with the metrics settings."""
+    conf = load(path)
+    if not conf.get("label_key"):
+        conf["label_key"] = secrets.token_hex(16)
+        save(conf, path)
+    return str(conf["label_key"])
+
+
 def render(rows: List[dict], model: Optional[bool], needs: Mapping[str, bool], version: Mapping[str, Any],
            vaults: Optional[Mapping[str, Optional[Mapping[str, int]]]] = None, guard: Optional[Mapping[str, Any]] = None,
-           extra: Optional[Mapping[str, Any]] = None) -> str:
+           extra: Optional[Mapping[str, Any]] = None, key: str = "") -> str:
     out: List[str] = []
 
     def metric(name: str, kind: str, help_: str, samples: List[tuple]) -> None:
@@ -174,7 +195,8 @@ def render(rows: List[dict], model: Optional[bool], needs: Mapping[str, bool], v
     metric("logos_vault_oldest_file_timestamp_seconds", "gauge", "When the oldest vault file was kept (0: none).", [({"agent": a}, st.get("oldest", 0)) for a, st in v.items()])
     metric("logos_vault_newest_file_timestamp_seconds", "gauge", "When the newest vault file was kept (0: none).", [({"agent": a}, st.get("newest", 0)) for a, st in v.items()])
     x = extra or {}
-    jobs = [(a, name, j) for a, js in (x.get("jobs") or {}).items() for name, j in sorted((js or {}).items())]
+    key = key or secrets.token_hex(16)                           # no kept key: labels that hold for this page only
+    jobs = sorted((a, job_label(a, name, key), j) for a, js in (x.get("jobs") or {}).items() for name, j in (js or {}).items())
     metric("logos_job_last_run_timestamp_seconds", "gauge", "When the agent's scheduled job last ran.", [({"agent": a, "job": n}, j["last"]) for a, n, j in jobs])
     metric("logos_job_last_success_timestamp_seconds", "gauge", "When the job last finished without error (0: not in the history kept).", [({"agent": a, "job": n}, j["ok"]) for a, n, j in jobs])
     metric("logos_job_last_run_failed", "gauge", "1 when the job's latest run failed or was missed.", [({"agent": a, "job": n}, j["failed"]) for a, n, j in jobs])
@@ -250,7 +272,8 @@ async def handle_metrics(request: web.Request) -> web.Response:
     vaults = {r["agent"]: await asyncio.to_thread(vault_stats.read, runtime, r["agent"]) for r in rows} if runtime is not None else {}
     guard = await guard_health(runtime) if runtime is not None else None
     extra = await gather_extra(request.app, runtime, rows)
-    body = render(rows, model, needs, dashboard_api.version(), vaults, guard, extra)
+    key = await asyncio.to_thread(label_key, request.app["metrics_path"])
+    body = render(rows, model, needs, dashboard_api.version(), vaults, guard, extra, key)
     voice = request.app.get("voice_stats")                    # the house speaker's answer times (voice_converse)
     if voice is not None:
         body += voice.render()

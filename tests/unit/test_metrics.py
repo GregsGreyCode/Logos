@@ -280,6 +280,23 @@ def test_jobs_script_reads_hermes_history_and_the_numbers_render(tmp_path):
     assert f'logos_job_failures_24h{{agent="{a}",job="brain-commit"}} 0' in text
 
 
+def test_a_routine_someone_asked_for_is_never_named_in_the_metrics(tmp_path):
+    """4 Dec: as on the Activity timeline, only Logos's own jobs are named; a person's routine gets a steady code."""
+    a = ROWS[0]["agent"]
+    one = {"last": 5, "ok": 5, "failed": 0, "runs24": 1, "fail24": 0}
+    jobs = {"jobs": {a: {"dentist-reminder-for-sam": one, "morning-briefing": one}}}
+    key = metrics.label_key(tmp_path / "m.json")
+    assert key == metrics.label_key(tmp_path / "m.json")                    # made once, kept
+    text = metrics.render(ROWS, None, {}, {}, None, None, jobs, key)
+    assert "dentist" not in text and "for-sam" not in text
+    assert f'logos_job_runs_24h{{agent="{a}",job="morning-briefing"}} 1' in text
+    code = metrics.job_label(a, "dentist-reminder-for-sam", key)
+    assert code.startswith("routine-") and len(code) == 16 and f'job="{code}"' in text
+    assert text == metrics.render(ROWS, None, {}, {}, None, None, jobs, key)  # the same code every time
+    assert metrics.job_label("other", "dentist-reminder-for-sam", key) != code
+    assert "dentist" not in metrics.render(ROWS, None, {}, {}, None, None, jobs)   # no key: still not named
+
+
 def test_brain_sync_and_noticeboard_numbers_and_the_helpers_are_read_only():
     from gateway import agent_stats
     assert agent_stats.parse_brain("pages 5\nkb 780\nlast_commit 1795460408\nconflicts 0\n") == {"pages": 5, "kb": 780, "last_commit": 1795460408, "conflicts": 0}

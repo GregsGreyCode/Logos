@@ -52,9 +52,11 @@ ADMIN_CAN: List[Dict[str, str]] = [
     {"id": "skills", "capability": "agents_all", "title": "Your agent’s skills",
      "short": "Their names and short descriptions, not the skills themselves",
      "more": "A skill itself opens only for the agent’s own people."},
-    # metrics — metrics.py:279-292 (an admin switches it on and has the token), 176-182 (each agent's scheduled jobs by name).
-    {"id": "metrics", "capability": "metrics", "title": "Scheduled jobs, with Metrics on", "short": "Their names and how often they ran",
-     "more": "Settings › Metrics gives a monitoring tool numbers about each agent, its scheduled jobs labelled by name."},
+    # metrics — metrics.py:302-327 (an admin switches it on and has the token); job_label (133-141): a routine someone
+    # asked for is "routine-<8 hex>", only Logos's own jobs by name (dashboard_api.py MANAGED), as run_timeline.py:356-358.
+    {"id": "metrics", "capability": "metrics", "title": "Scheduled jobs, with Metrics on", "short": "How often they ran, not what your routines are",
+     "more": "Settings › Metrics gives a monitoring tool numbers about each agent: how often its scheduled jobs ran. "
+             "Your own routines are labelled by a code, not their names."},
     # advisor_budgets — dashboard_api.py:2027-2041 handle_advisor: ?person= for an admin gets advisor_figures only
     # (2012-2024: budget, counts, cost, budget asks; no question, answer or note); the "everyone" budgets
     # (advisor_service.py:737: figures and asks). Approving stays the person's own (dashboard_api.py:2061).
