@@ -98,6 +98,7 @@ for (const phone of [true, false]) {
   ok(/Share “Books”\?/.test(await page.locator('.ask-panel h2').textContent()), `${n}: sharing asks first`);
   await confirm();
   ok(await whose('Books') === OURS, `${n}: Books is shared now`);
+  ok(await card('Books').locator('.list-home').getAttribute('aria-pressed') === 'false', `${n}: and still off your Home: the pin goes with the list (4 Dec)`);
   // A shared one made yours, asked first (in red)
   await tap(card('To do').locator('.list-move')); await page.waitForTimeout(400);
   ok(await page.locator('.ask-panel button.danger[type="submit"]').count() === 1, `${n}: making a shared list yours asks first, in red`);
@@ -105,6 +106,7 @@ for (const phone of [true, false]) {
   ok(await whose('To do') === MINE && /“To do” is yours now/.test(await page.locator('.lists-msg').textContent())
     && await page.locator('.list-card[aria-label="To do"]').count() === 1,
     `${n}: To do is yours, and only yours: no copy is left behind`);
+  ok(await card('To do').locator('.list-home').getAttribute('aria-pressed') === 'true', `${n}: and still on your Home, as it was when shared`);
   // Cancel keeps it; Delete asks, then deletes
   await tap(card('Video games').locator('.list-delete')); await page.waitForTimeout(400);
   await page.locator('.ask-panel button.quiet').click(); await page.waitForTimeout(400);

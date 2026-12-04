@@ -255,12 +255,23 @@ export async function listsView(root, rest, state) {
       ? { title: `Share “${l.name}”?`, text: `${cap(them())} will see it too, here and in Home Assistant. Its open items go with it; ticked ones are left out.`, yes: 'Share it' }
       : { title: `Make “${l.name}” just yours?`, text: 'Only you will see it. The others in the household no longer will: it leaves Home Assistant.', yes: 'Make it mine', danger: true });
     if (!yes) return;
-    const wasOpen = isOpen(l);
+    const wasOpen = isOpen(l), wasHome = onHome(l), oldKey = keyOf(l);
     const out = await change('move', { name: l.name, kind: kindOf(l), to: toShared ? 'shared' : 'personal' },
       toShared ? `“${l.name}” is shared now.` : `“${l.name}” is yours now.`);
     if (out && wasOpen) {                                  // it stays open where it went
       const said = msg.textContent;
       await keepOpen(`${toShared ? 'shared' : 'personal'}/${l.name}`, true, true);
+      draw();
+      msg.textContent = said;
+    }
+    // The pin goes with the list (4 Dec: "B"): on or off your Home as it was, whichever side it is on now. Only a
+    // press of the pin changes that. (For the others in the household a list newly shared is as any shared one: on.)
+    if (out) {
+      const next = { ...homeChoices() };
+      delete next[oldKey];
+      next[`${toShared ? 'shared' : 'personal'}/${l.name}`] = wasHome;
+      const said = msg.textContent;
+      await setPref(ON_HOME, next);
       draw();
       msg.textContent = said;
     }
