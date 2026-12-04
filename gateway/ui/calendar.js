@@ -301,6 +301,20 @@ function placeOf(loc, plain = false) {
 export function directionsTo(loc) {
   return String(loc || '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,·-]+|[\s,·-]+$/g, '').trim();
 }
+// The Directions link (an agent's request, 3 Dec): for an event with a time still to come, Google Maps opens set to
+// "Arrive by" that time, so it says when to leave. Maps' documented link (api=1) has no time, so this is the form its
+// own pages use: 6e1 is arrive by, 8j the time on the clock there, written as if it were UTC (seen to work on Maps'
+// web pages, 4 Dec). All day, already started or no clock time: the plain documented link. None without a place.
+export function directionsLink(e, now = new Date()) {
+  const dest = directionsTo(e && e.location);
+  if (!dest) return null;
+  const plain = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`;
+  const m = !e.all_day && String(e.start || '').match(/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/);
+  if (!m) return plain;
+  const [y, mo, d, hh, mm] = m.slice(1).map(Number);
+  if (new Date(y, mo - 1, d, hh, mm) <= now) return plain;
+  return `https://www.google.com/maps/dir//${encodeURIComponent(dest)}/data=!4m5!4m4!2m3!6e1!7e2!8j${Date.UTC(y, mo - 1, d, hh, mm) / 1000}`;
+}
 
 // Each range asked for once at a time: what the screen shows and what it fetches ahead share one call.
 const inflight = new Map();
@@ -1146,10 +1160,10 @@ export async function calendarView(root, rest, state) {
     }
     // Directions (an agent's request, 30 Nov): Google Maps to the place, in a new tab (on a phone, the Maps app). Only a
     // link the person taps; nothing goes to Google from here.
-    const dest = directionsTo(e.location);
-    if (dest && !e.busy) {
-      btns.push(h('a', { class: 'btn quiet cal-directions', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`,
-        target: '_blank', rel: 'noopener' }, 'Directions'));
+    // Before a timed event, Maps opens on "Arrive by" its start (3 Dec).
+    const route = e.busy ? null : directionsLink(e);
+    if (route) {
+      btns.push(h('a', { class: 'btn quiet cal-directions', href: route, target: '_blank', rel: 'noopener' }, 'Directions'));
     }
     if (!e.busy) btns.push(h('button', { type: 'button', class: 'btn quiet', onclick: (ev) => shareEvent(e, msg, ev.currentTarget.parentNode) }, 'Share'));
     if (!canChange(e) && !e.busy && data.agent && !(data.can_change || []).length) {

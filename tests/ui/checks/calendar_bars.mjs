@@ -99,15 +99,19 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
     if (mobile) await ev.tap(); else await ev.click();
     await page.waitForTimeout(400);
   };
+  // A timed event still to come: Maps set to arrive by its start (its clock time written as UTC seconds). All day: the plain link.
   const MAPS = 'https://www.google.com/maps/dir/?api=1&destination=';
-  for (const [dayKey, text, dest] of [[D(1), 'Dentist', '12 High Street'], [D(8), 'Work trip', '1 Example Street, Exampleton'], [D(5), 'Weekend away', 'Sampleville'], [D(1), 'Standup', null]]) {
+  const arrive = (dest, dayKey, hh, mm) => { const [y, m, d] = dayKey.split('-').map(Number);
+    return `https://www.google.com/maps/dir//${encodeURIComponent(dest)}/data=!4m5!4m4!2m3!6e1!7e2!8j${Date.UTC(y, m - 1, d, hh, mm) / 1000}`; };
+  for (const [dayKey, text, dest, at] of [[D(1), 'Dentist', '12 High Street', [10, 30]], [D(8), 'Work trip', '1 Example Street, Exampleton', [18, 0]], [D(5), 'Weekend away', 'Sampleville', null], [D(1), 'Standup', null]]) {
     await openEvent(dayKey, text);
     const a = page.locator('.cal-panel a.cal-directions');
     if (!dest) { ok(await page.locator('.cal-panel:not(.cal-day-popup)').count() === 1 && await a.count() === 0, `${name}: no Directions for "${text}", which has no place`); }
     else {
       const got = await a.evaluate((el) => ({ href: el.getAttribute('href'), target: el.target, rel: el.rel, text: el.innerText.trim(), h: el.getBoundingClientRect().height })).catch(() => null);
-      ok(!!got && got.href === MAPS + encodeURIComponent(dest) && got.target === '_blank' && got.rel.includes('noopener') && got.text === 'Directions',
-        `${name}: "${text}" has Directions to "${dest}" in a new tab (${got && got.href})`);
+      const want = at ? arrive(dest, dayKey, ...at) : MAPS + encodeURIComponent(dest);
+      ok(!!got && got.href === want && got.target === '_blank' && got.rel.includes('noopener') && got.text === 'Directions',
+        `${name}: "${text}" has Directions to "${dest}"${at ? `, arriving by ${at.join(':').replace(/:0$/, ':00')}` : ' (all day: no time)'}, in a new tab (${got && got.href})`);
       if (mobile) ok(got && got.h >= 43.5, `${name}: Directions is a 44 px target (${got && got.h})`);
       if (text === 'Dentist') await page.screenshot({ path: `${OUT}/${mobile ? '' : 'desk/'}calendar-directions-${name.replace(' ', '-')}.png` });
     }
