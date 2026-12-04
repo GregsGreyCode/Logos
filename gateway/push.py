@@ -213,13 +213,39 @@ def from_agent(notification: Dict[str, Any]) -> bool:
     return "-agent:" in str(notification.get("sender") or "")
 
 
+# Private alerts (Settings › Notifications › What an alert shows: Nothing): every kind says only "Logos" and what kind
+# of thing it is, never a title, a name, a group or an agent. The whole of it shows once the alert is tapped.
+PRIVATE_WORDS = {
+    "agent_messages": "New message", "people_messages": "New message", "speaker_chat": "New message",
+    "calendar_alerts": "A reminder", "timers": "A timer is done",
+    "requests": "Something needs you", "network": "Something needs you",
+    "speaker": "A safety alert", "permissions": "A change to your agent", "voice": "About your voice print",
+}
+PRIVATE_DEFAULT = "Something on the noticeboard"
+PRIVATE_KEEP = ("link", "room", "clear", "unread", "event")       # where a tap goes, and what to clear: never shown
+
+
+def private_message(group: str, message: Mapping[str, Any]) -> Dict[str, Any]:
+    """``message`` as a private alert: only "Logos" and the kind's words (PRIVATE_WORDS); a tap still opens it."""
+    if message.get("clear"):
+        return {k: message[k] for k in PRIVATE_KEEP if k in message}
+    out = {k: message[k] for k in PRIVATE_KEEP if k in message}
+    out.update(title="Logos", body=PRIVATE_WORDS.get(str(group or ""), PRIVATE_DEFAULT))
+    return out
+
+
 async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) -> int:
     """A phone alert of kind ``group`` (notify_prefs.GROUPS) to each of the person's devices, unless they made
-    that kind quiet or off, or paused alerts. Returns how many were sent; the caller handles errors."""
+    that kind quiet or off, or paused alerts. Returns how many were sent; the caller handles errors.
+
+    The one way every kind of alert but a chat message reaches a phone: a person with private alerts
+    (alerts_private) gets only "Logos" and the kind's words (private_message), whatever the caller wrote."""
     from gateway import notify_prefs
     store, session = app.get("push_store"), app.get("push_session")
     if store is None or session is None or not notify_prefs.wants_push(username, group):
         return 0
+    if alerts_private(username):
+        message = private_message(group, message)
     key, sent = store.vapid_key(), 0
     for d in store.devices(username):
         sub = store.get(d["pushkey"])

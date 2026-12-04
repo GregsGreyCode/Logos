@@ -515,8 +515,8 @@ function notifications(state, focus = '') {
   // What your lock screen shows is privacy: the short line says it for the choice made, always in view.
   const cNote = savedNote();
   const SAYS = { who: 'Shows who wrote, or the group, and for an agent\'s reply its first words: "Household agent · The green bin goes out tonight". A person\'s message says only "New message".',
-    private: 'Shows only "Logos · New message", with no name or group on your lock screen.' };
-  const LOCK = { who: 'Lock screen: who wrote, and an agent’s first words.', private: 'Lock screen: only “Logos · New message”.' };
+    private: 'Shows only "Logos · New message", or for other alerts only what kind they are ("A reminder", "A timer is done", "Something on the noticeboard"), with no name or group on your lock screen, and no event, timer or notice title. Tapping it opens the whole of it in Logos.' };
+  const LOCK = { who: 'Lock screen: who wrote, and an agent’s first words.', private: 'Lock screen: only “Logos · New message”, “A reminder” and the like.' };
   const privacy = setRow({ title: 'What an alert shows', short: LOCK[getPref('alerts', 'who')] || LOCK.who, more: optionWords({ 'who wrote it': SAYS.who, nothing: SAYS.private }),
     cls: 'notify-privacy',
     control: choice({ name: 'alerts', label: 'What an alert shows', value: getPref('alerts', 'who'),

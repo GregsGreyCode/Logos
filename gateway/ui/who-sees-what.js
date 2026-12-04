@@ -166,14 +166,15 @@ function leavesGroup(d) {
   // where switched on (mail_connect.py:15-17; mail_service.py:535-536, 327-351); never sent (no SMTP, no Mail.Send, 311-313).
   rows.push(row('out-mail', { title: 'Email', short: 'Read from your provider; nothing is ever sent',
     more: 'Drafts are saved in your mailbox only where you allowed it.' }));
-  // Phone alerts: Web Push, encrypted (push.py:136-165) through the browser's push service; private mode drops names in
-  // chat alerts (push.py:191-192) — but calendar, timer and noticeboard alerts send their titles in every mode
-  // (calendar_alerts.py:77-95, 179; timers_api.py:468-470; notify_watch.py:218-223).
+  // Phone alerts: Web Push, encrypted (push.py:160-172) through the browser's push service. Private mode: a chat alert
+  // is "Logos · New message" (push.py:191-192, handle_notify); every other kind goes through push.send_to, which keeps
+  // only "Logos" and the kind's words (push.py:216-248 PRIVATE_WORDS, private_message), whatever the sender wrote
+  // (calendar_alerts.py, timers_api.py, notify_watch.py, permission_notices.py …; tests/unit/test_push.py).
   const priv = d.alerts && d.alerts.private;
   rows.push(row('out-alerts', { title: 'Phone alerts', short: 'Encrypted, through your browser’s push service',
     value: d.alerts ? (priv ? 'Private' : 'Who wrote') : null,
-    keep: priv ? 'Private hides names in chat alerts; calendar, timer and reminder alerts still show their titles.' : null,
-    more: 'The push service carries them sealed. What your lock screen shows is set in Settings › Notifications.' }));
+    keep: priv ? 'Private: your lock screen shows only “Logos” and the kind of alert (“New message”, “A reminder”, “A timer is done”), never a name, a group or a title.' : null,
+    more: 'The push service carries them sealed. What your lock screen shows is set in Settings › Notifications: who wrote and event, timer and notice titles, or, private, only what kind of alert it is.' }));
   // Also: the weather (Open-Meteo, a rounded place: web_service.py:121-125, home.py:775-807), updates
   // (scripts/logos-deploy:226 git fetch). The app's fonts and the login/setup pages' Alpine are Logos's own copies
   // (html/app.html: /ui/vendor/fonts/fonts.css; html/login.html, html/setup.html: /ui/vendor/alpine); no served page,

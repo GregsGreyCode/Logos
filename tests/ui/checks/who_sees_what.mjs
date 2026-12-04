@@ -45,7 +45,7 @@ for (const mob of [true, false]) {
   ok(/Learning/.test(people), `${size}: your voice print's state`);
   ok(/Email connected/.test(await text('.wsw-agents')), `${size}: your email connected`);
   const leaves = await text('.wsw-leaves');
-  ok(/On for you/.test(leaves) && /Private/.test(leaves) && /still show their titles/.test(leaves), `${size}: Advisor on, private alerts, and what they still show`);
+  ok(/On for you/.test(leaves) && /Private/.test(leaves) && /never a name, a group or a title/.test(leaves), `${size}: Advisor on, private alerts, and that they show no title`);
   const machine = await text('.wsw-machine');
   ok(/can technically read what is stored on it/.test(machine) && /does not encrypt them at rest/.test(machine), `${size}: the honest server note, in view`);
   // ⓘ opens the more (a sheet's place on a phone; the side panel on a desktop).

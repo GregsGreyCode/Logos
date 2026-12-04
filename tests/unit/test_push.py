@@ -251,3 +251,54 @@ def test_the_senders_note_is_kept_for_its_own_messages_only(app, monkeypatch):
     status, out, bad = asyncio.run(run())
     assert status == 200 and out == {"kept": 1} and bad == 400
     assert app["push_mentions"].get("$x") == ("bere", "greg")
+
+
+# ── private alerts: every kind, through the one choke point (send_to) ────────────────────────
+
+def test_private_alerts_carry_no_user_text_for_any_kind(monkeypatch):
+    """Settings › Notifications promises "no name or group on your lock screen": no kind may carry a title."""
+    from pathlib import Path
+    from gateway import notify_prefs
+    secret = "Dentist with Sam at Hillcrest"
+    sent = []
+
+    class Store:
+        def vapid_key(self):
+            return None
+
+        def devices(self, who):
+            return [{"pushkey": "k"}]
+
+        def get(self, key):
+            return {"pushkey": key}
+
+    async def fake_send(session, sub, message, key):
+        sent.append(message)
+        return 201
+    monkeypatch.setattr(push, "send", fake_send)
+    monkeypatch.setattr(push, "alerts_private", lambda who: True)
+    monkeypatch.setattr(notify_prefs, "wants_push", lambda who, group: True)
+    app = {"push_store": Store(), "push_session": object()}
+    kinds = [g["id"] for g in notify_prefs.GROUPS] + ["widget:nas"]
+    for kind in kinds:
+        asyncio.run(push.send_to(app, "alex", kind, {"title": secret, "body": f"{secret} soon", "link": "#/noticeboard",
+                                                     "room": "timer-1", "agent": secret, "name": secret}))
+    assert len(sent) == len(kinds)
+    for m in sent:
+        assert secret not in json.dumps(m)
+        assert m["title"] == "Logos" and m["body"] and m["link"] == "#/noticeboard" and m["room"] == "timer-1"
+    assert {m["body"] for m in sent} >= {"A reminder", "A timer is done", "Something on the noticeboard", "New message"}
+    # Not private: as the caller wrote it.
+    sent.clear()
+    monkeypatch.setattr(push, "alerts_private", lambda who: False)
+    asyncio.run(push.send_to(app, "alex", "timers", {"title": secret, "body": "x"}))
+    assert sent[0]["title"] == secret
+    # A clear stays a clear.
+    assert push.private_message("timers", {"clear": "timer-1"}) == {"clear": "timer-1"}
+    # Nothing else sends a Web Push past send_to (handle_notify and the test push are in push.py and private already).
+    root = Path(push.__file__).resolve().parent
+    for f in root.rglob("*.py"):
+        if f.name == "push.py":
+            continue
+        text = f.read_text(encoding="utf-8")
+        assert "push.send(" not in text and "push_session" not in text, f"{f.name} sends past push.send_to"
