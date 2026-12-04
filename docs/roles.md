@@ -2,10 +2,10 @@
 
 Logos has two admin roles, and everyone else is a member:
 
-- **Whoever manages Logos** (the *Logos admin*: the `admin` role). Runs the whole install: updates, models,
-  people, households. They are also the household admin of every household, without being listed as one.
+- **Whoever manages Logos** (the *Logos admin*: the `admin` role). Runs the whole install: models,
+  people, households, going back a version. They are also the household admin of every household, without being listed as one.
 - **Your household's admin** (a *household admin*). Manages one household: its agents, what they may do,
-  its speaker. A Logos admin makes a member of a household its household admin in Settings › Households
+  its speaker. Any household's admin can also install a Logos update (4 Dec). A Logos admin makes a member of a household its household admin in Settings › Households
   (the "Household admin" switch under each person) or on their page in People; a household admin can make another
   person of their own household one there too (4 Dec). Whoever manages Logos makes someone a Logos admin, or an
   ordinary member again, on their page in People (never the last Logos admin; docs/people.md). A household can have none, one or several; a household
@@ -34,8 +34,15 @@ pages mostly show what the server says each person may do on that page (`admin`,
 
 Each capability is tagged with where it applies:
 
-- **logos**: the whole install: updates, models, metrics, the servers widgets, people and households.
+- **logos**: the whole install: models, metrics, the servers widgets, people and households, going back a version.
   Whoever manages Logos only. A household admin is refused every one of them.
+- **admins**: something for the whole install that any admin may do: whoever manages Logos, and a household admin
+  of any household on it. One capability so far, `updates` (4 Dec): see what is new in Settings › Updates, press
+  *Update now*, follow the steps and see the result, and be reminded when an update is ready. An update restarts
+  agents in every household (the page says which, and for how long, before the button is pressed); who pressed it
+  is kept with the update ("Started by"). A household admin does not get *Go back*, nor the update's log (it names
+  paths and services), nor the text of an error: those are `updates_back`, a logos capability. `GET /api/v2/me`
+  lists the admins capabilities with each household in `household_capabilities`.
 - **household**: something done for one household's people and agents: permissions, the speaker button,
   voice tuning, every agent's pages. Whoever manages Logos, for every household; a household admin, for
   their own household only.
@@ -43,6 +50,7 @@ Each capability is tagged with where it applies:
 | | Whoever manages Logos | Household admin of A | Member |
 |---|---|---|---|
 | logos capabilities | yes | no | no |
+| admins capabilities (`updates`) | yes | yes | no |
 | household capabilities, on household A's agents and people | yes | yes | no |
 | household capabilities, on household B's | yes | no | no |
 | on an agent of no household, or of people in different households | yes | no | no |
@@ -91,7 +99,8 @@ member of a household can be made its admin; moving them out of the household (o
 
 | Capability | Scope | What it allows | Routes that refuse a user | Checked in |
 |---|---|---|---|---|
-| `updates` | logos | Install Logos updates, go back a version, and be reminded when one is ready. | `GET /api/v2/updates`<br>`GET /api/v2/updates/back`<br>`POST /api/v2/updates` | `dashboard_api.py`, `updates.py` |
+| `updates` | admins | See what is new, install Logos updates, follow one as it runs, and be reminded when one is ready. | `GET /api/v2/updates`<br>`POST /api/v2/updates` | `dashboard_api.py`, `updates.py` |
+| `updates_back` | logos | Go back to an earlier version of Logos, and read an update's full log. | `GET /api/v2/updates/back` (and `POST /api/v2/updates` with `to`, `GET /api/v2/updates` leaves out `back` and `output`) | `updates.py` |
 | `people` | logos | Invite, set up, remove and restore people; see invitations, sign-in emails and the people audit log. | `POST /api/v2/people`<br>`GET /api/v2/people/audit`<br>`POST /api/v2/people/{username}/invite`<br>`DELETE /api/v2/people/{username}/invite`<br>`POST /api/v2/people/{username}/setup`<br>`POST /api/v2/people/{username}/remove`<br>`POST /api/v2/people/{username}/restore`<br>`POST /users` | `http_api.py`, `people_api.py` |
 | `households` | logos | Create, change and delete households, move people between them, set up a household agent, and make a member their household's admin. | `GET /api/v2/households`<br>`POST /api/v2/households`<br>`PUT /api/v2/households/people/{username}`<br>`PUT /api/v2/households/{hid}/admins/{username}`<br>`POST /api/v2/households/{hid}/agent`<br>`PATCH /api/v2/households/{hid}`<br>`DELETE /api/v2/households/{hid}` | `households_api.py` |
 | `roles` | logos | Make someone a Logos admin (they manage Logos) or an ordinary member; never the last Logos admin an ordinary member. | `PUT /api/v2/people/{username}/role` | `people_api.py` |

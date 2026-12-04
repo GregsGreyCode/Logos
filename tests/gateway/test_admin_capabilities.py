@@ -57,7 +57,7 @@ def test_the_registry_is_well_formed():
     assert rbac.ADMIN, "no admin capabilities"
     for name, cap in rbac.ADMIN.items():
         assert cap.name == name and re.fullmatch(r"[a-z_]+", name)
-        assert cap.scope in (rbac.LOGOS, rbac.HOUSEHOLD), name
+        assert cap.scope in (rbac.LOGOS, rbac.HOUSEHOLD, rbac.ADMINS), name
         assert cap.description and "\n" not in cap.description, name
         for route in cap.routes:
             assert re.fullmatch(r"(GET|POST|PUT|PATCH|DELETE) /\S+", route), route
@@ -275,7 +275,15 @@ def test_the_two_roles_and_their_scopes(two):
         assert not rbac.is_admin_anywhere(ANN, cap) and rbac.is_admin(GREG, cap)
     assert not rbac.is_admin(ANN) and rbac.is_admin(GREG)                     # "Manages Logos": Greg alone
     assert rbac.admin_capabilities(ANN) == [] and rbac.admin_capabilities(GREG) == list(rbac.ADMIN)
-    assert rbac.household_capabilities(ANN) == {"household": hcaps}
+    acaps = [n for n, c in rbac.ADMIN.items() if c.scope == rbac.ADMINS]
+    assert acaps == ["updates"]
+    for cap in acaps:                                 # any household's admin, whatever household is named; no member
+        for hid in (None, "household", "rivers"):
+            assert rbac.is_admin(ANN, cap, household=hid) and rbac.is_admin(SAM, cap, household=hid), (cap, hid)
+            assert not rbac.is_admin(BOB, cap, household=hid) and not rbac.is_admin(TOM, cap, household=hid)
+        assert rbac.is_admin(GREG, cap) and rbac.is_admin_anywhere(ANN, cap) and not rbac.is_admin_anywhere(BOB, cap)
+    with_admins = [n for n, c in rbac.ADMIN.items() if c.scope in (rbac.HOUSEHOLD, rbac.ADMINS)]
+    assert rbac.household_capabilities(ANN) == {"household": with_admins}
     assert rbac.household_capabilities(GREG) == {} and rbac.household_capabilities(BOB) == {}
     assert rbac.admin_households(GREG) is None and rbac.admin_households(ANN) == ["household"]
     with pytest.raises(ValueError):
@@ -286,7 +294,8 @@ def test_me_says_both_roles(two):
     from gateway import dashboard_api as d
     out = d._admin_roles(ANN)
     assert out == {"logos_admin": False, "household_admin": [{"id": "household", "name": "Household"}],
-                   "household_capabilities": {"household": [n for n, c in rbac.ADMIN.items() if c.scope == rbac.HOUSEHOLD]}}
+                   "household_capabilities": {"household": [n for n, c in rbac.ADMIN.items()
+                                                            if c.scope in (rbac.HOUSEHOLD, rbac.ADMINS)]}}
     assert d._admin_roles(GREG) == {"logos_admin": True, "household_admin": [], "household_capabilities": {}}
     assert d._admin_roles(BOB) == {"logos_admin": False, "household_admin": [], "household_capabilities": {}}
 
@@ -971,3 +980,87 @@ def test_no_wipe_route_for_anyone(app):
     """4 Dec: "Remove all accounts and start again" is gone: no route, no capability, for admins too."""
     assert not any("/api/setup/wipe" in k for k in _routes(app))
     assert "setup_wipe" not in rbac.ADMIN
+
+
+# Updates (4 Dec: "household admins should be able to update Logos"): any admin installs what is waiting; going back a
+# version and the update's log stay with whoever manages Logos.
+
+@pytest.fixture
+def upd(two, monkeypatch):
+    """gateway/updates.py with nothing real behind it: no systemd, no git, no logos-deploy."""
+    from gateway import updates as u
+    started = []
+    monkeypatch.setattr(u, "unit_active", lambda: False)
+    monkeypatch.setattr(u, "read_status", lambda: {"state": "failed", "before": "1111111", "after": "2222222",
+                                                   "by": "Ann", "error": "git: /home/someone/logos is dirty"})
+    monkeypatch.setattr(u, "read_output", lambda: ["Updating 1111111..2222222", "  /home/someone/logos/x"])
+    monkeypatch.setattr(u, "read_history", lambda limit=5: [{"state": "done", "finished": "2026-12-01T10:00:00Z",
+                                                            "before": "1111111", "after": "2222222", "by": "Ann"}])
+    monkeypatch.setattr(u, "check_plan", lambda to=None: {"before": "2222222", "after": "3333333",
+                                                          "commits": [{"sha": "3333333", "subject": "x"}],
+                                                          "plan": {"dashboard": True, "agents": ["ann", "sam"]}})
+    monkeypatch.setattr(u, "back_options", lambda history, status, cache=None: {"1111111": {"ok": True}})
+    monkeypatch.setattr(u, "back_plan", lambda to: {"after": to, "commits": [], "plan": {}})
+    monkeypatch.setattr(u, "start", lambda to=None, by="": started.append((to, by)) or None)
+    routes = [("GET", "/api/v2/updates", u.handle_get), ("GET", "/api/v2/updates/back", u.handle_back),
+              ("POST", "/api/v2/updates", u.handle_start)]
+    return types.SimpleNamespace(routes=routes, started=started, u=u)
+
+
+def test_any_admin_updates_logos_and_a_member_never(upd):
+    go = lambda user, method, path, body=None: hit(upd.routes, user, method, path, body)
+    for user in (BOB, TOM):                                    # members: every updates route refuses
+        assert go(user, "GET", "/api/v2/updates?check=1")[0] == 403
+        assert go(user, "GET", "/api/v2/updates/back?to=1111111")[0] == 403
+        assert go(user, "POST", "/api/v2/updates")[0] == 403
+    assert upd.started == []
+    for user in (ANN, SAM):                                    # a household admin of either household
+        s, d = go(user, "GET", "/api/v2/updates?check=1")
+        assert s == 200 and d["plan"]["commits"] and d["plan"]["plan"]["agents"] == ["ann", "sam"]   # what restarts
+        assert d["history"][0]["by"] == "Ann" and d["status"]["state"] == "failed" and d["status"]["by"] == "Ann"
+        assert d["output"] == [] and "back" not in d and d["can_go_back"] is False     # no log, no going back
+        assert "/home" not in json.dumps(d) and "manages Logos" in d["status"]["error"]
+        assert go(user, "GET", "/api/v2/updates/back?to=1111111")[0] == 403
+        s, d = go(user, "POST", "/api/v2/updates", {"to": "1111111"})
+        assert s == 403 and "manages Logos" in d["error"]
+    assert upd.started == []
+    assert go(ANN, "POST", "/api/v2/updates") == (200, {"started": True})
+    assert go(SAM, "POST", "/api/v2/updates", {}) == (200, {"started": True})
+    assert upd.started == [(None, "Ann"), (None, "Sam")]       # who pressed it goes with the update
+    # whoever manages Logos: everything, as before
+    s, d = go(GREG, "GET", "/api/v2/updates?check=1")
+    assert s == 200 and d["output"] and d["back"] == {"1111111": {"ok": True}} and d["can_go_back"] is True
+    assert d["status"]["error"].startswith("git:")
+    assert go(GREG, "GET", "/api/v2/updates/back?to=1111111")[0] == 200
+    assert go(GREG, "POST", "/api/v2/updates", {"to": "1111111"})[0] == 200
+    assert upd.started[-1] == ("1111111", "Greg")
+
+
+def test_who_started_an_update_is_kept_with_it(upd):
+    u = upd.u
+    assert u.by_name({"display_name": "Sam\nRivers", "username": "sam"}) == "Sam Rivers"
+    assert u.by_name({"username": "sam"}) == "sam" and u.by_name(None) == "" and len(u.by_name({"username": "x" * 200})) == 60
+    assert "--setenv=LOGOS_DEPLOY_BY=Sam Rivers" in u.start_argv(None, "Sam Rivers")
+    assert not [a for a in u.start_argv() if "LOGOS_DEPLOY_BY" in a]
+    assert rbac.ADMIN["updates"].scope == rbac.ADMINS and rbac.ADMIN["updates_back"].scope == rbac.LOGOS
+
+
+def test_logos_deploy_records_who_started_it(tmp_path, monkeypatch):
+    import importlib.machinery, importlib.util
+    loader = importlib.machinery.SourceFileLoader("logos_deploy_by", str(ROOT / "scripts" / "logos-deploy"))
+    spec = importlib.util.spec_from_loader("logos_deploy_by", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(mod, "STATUS", tmp_path / "deploy-status.json")
+    monkeypatch.setattr(mod, "HISTORY", tmp_path / "deploy-history.jsonl")
+    monkeypatch.setenv("LOGOS_DEPLOY_BY", "Sam")
+    mod.write_status(state="running", step=0)
+    mod.remember(state="done", started="a", finished="b", before="1", after="2")
+    assert json.loads((tmp_path / "deploy-status.json").read_text())["by"] == "Sam"
+    assert json.loads((tmp_path / "deploy-history.jsonl").read_text())["by"] == "Sam"
+    monkeypatch.delenv("LOGOS_DEPLOY_BY")                       # from a terminal: no name, as before
+    mod.write_status(state="done")
+    mod.remember(state="done", started="a", finished="b", before="2", after="3")
+    assert "by" not in json.loads((tmp_path / "deploy-status.json").read_text())
+    assert "by" not in json.loads((tmp_path / "deploy-history.jsonl").read_text().splitlines()[-1])

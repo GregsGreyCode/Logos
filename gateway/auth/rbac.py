@@ -21,6 +21,8 @@ Each capability has a ``scope``:
   gateway/households.py, made so by whoever manages Logos): each check passes
   ``household=`` the household of the agent, person or thing acted on, worked
   out on the server.
+* ``"admins"``: something for the whole install that any admin may do: whoever manages Logos, and a household admin
+  of any household on it (4 Dec: installing a Logos update). No household to pass; a member is refused.
 """
 
 import json
@@ -69,20 +71,26 @@ def get_permissions(role: str) -> list[str]:
 
 LOGOS = "logos"            # the whole install
 HOUSEHOLD = "household"    # one household's people and agents
+ADMINS = "admins"          # the whole install, by any admin: whoever manages Logos, or any household's admin
 
 
 @dataclass(frozen=True)
 class Capability:
     name: str
-    scope: str                          # LOGOS or HOUSEHOLD
+    scope: str                          # LOGOS, HOUSEHOLD or ADMINS
     description: str                    # one plain line, for docs/roles.md and the UI
     routes: Tuple[str, ...] = ()        # "METHOD /path" that refuse anyone without it (tested)
     permission: Optional[str] = None    # an older ROLE_PERMISSIONS name it is checked as, if any
 
 
 _CAPS = (
-    Capability("updates", LOGOS, "Install Logos updates, go back a version, and be reminded when one is ready.",
-               ("GET /api/v2/updates", "GET /api/v2/updates/back", "POST /api/v2/updates")),
+    # 4 Dec: "household admins should be able to update Logos". Any admin installs what is waiting; going back a
+    # version and the update's own log stay with whoever manages Logos (updates_back).
+    Capability("updates", ADMINS, "See what is new, install Logos updates, follow one as it runs, and be reminded "
+               "when one is ready.",
+               ("GET /api/v2/updates", "POST /api/v2/updates")),
+    Capability("updates_back", LOGOS, "Go back to an earlier version of Logos, and read an update's full log.",
+               ("GET /api/v2/updates/back",)),
     Capability("people", LOGOS, "Invite, set up, remove and restore people; see invitations, sign-in emails and the "
                "people audit log.",
                ("POST /api/v2/people", "GET /api/v2/people/audit", "POST /api/v2/people/{username}/invite",
@@ -210,6 +218,8 @@ def is_admin(user: Any, capability: Optional[str] = None, household: Optional[st
 
     * No capability: whether they manage Logos (to show "Manages Logos" next to someone).
     * A ``logos`` capability: only whoever manages Logos.
+    * An ``admins`` capability: whoever manages Logos, or a household admin of any household (``household`` is not
+      looked at).
     * A ``household`` capability: whoever manages Logos, or a household admin of ``household``, the household of the
       agent, person or thing being acted on, worked out on the server (never what the browser said alone). With no
       household given, only whoever manages Logos.
@@ -219,6 +229,8 @@ def is_admin(user: Any, capability: Optional[str] = None, household: Optional[st
         raise KeyError(f"unknown admin capability: {capability}")
     if is_logos_admin(user):
         return True
+    if capability is not None and ADMIN[capability].scope == ADMINS:
+        return bool(household_admin_of(user))
     if capability is None or ADMIN[capability].scope != HOUSEHOLD or not household:
         return False
     return str(household) in household_admin_of(user)
@@ -231,19 +243,22 @@ def is_admin_anywhere(user: Any, capability: str) -> bool:
         raise KeyError(f"unknown admin capability: {capability}")
     if is_logos_admin(user):
         return True
-    return ADMIN[capability].scope == HOUSEHOLD and bool(household_admin_of(user))
+    return ADMIN[capability].scope in (HOUSEHOLD, ADMINS) and bool(household_admin_of(user))
 
 
 def admin_capabilities(user: Any) -> list[str]:
     """The capability names this user has everywhere (for GET /api/v2/me), in registry order: every one for whoever
-    manages Logos, none for anyone else (a household admin's are in :func:`household_capabilities`)."""
-    return [name for name in ADMIN if is_admin(user, name)]
+    manages Logos, none for anyone else (a household admin's are in :func:`household_capabilities`, the ``admins``
+    ones too: the dashboard reads "has any of these" as "manages Logos")."""
+    return list(ADMIN) if is_logos_admin(user) else []
 
 
 def household_capabilities(user: Any) -> Dict[str, List[str]]:
     """``{household id: [capability, ...]}`` for a household admin (GET /api/v2/me); empty for anyone else, and for
-    whoever manages Logos (who has every one everywhere)."""
-    return {hid: [name for name, c in ADMIN.items() if c.scope == HOUSEHOLD] for hid in household_admin_of(user)}
+    whoever manages Logos (who has every one everywhere). The ``admins`` capabilities (any household's admin has
+    them) are listed with each household."""
+    return {hid: [name for name, c in ADMIN.items() if c.scope in (HOUSEHOLD, ADMINS)]
+            for hid in household_admin_of(user)}
 
 
 _UNSET = object()
@@ -288,7 +303,7 @@ def require_admin(capability: str, *, status: int = 403, body: object = _UNSET,
             from aiohttp import web
             user = (who or _signed_in)(request)
             if cap.scope != HOUSEHOLD:
-                ok = is_admin(user, capability)
+                ok = is_admin(user, capability)                 # logos: who manages Logos; admins: any admin
             elif is_logos_admin(user):
                 ok = True
             elif household is not None:

@@ -163,8 +163,15 @@ def now():
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def started_by():
+    """Who pressed "Update now" on the Updates screen (gateway/updates.py sets it); None from a terminal."""
+    return (os.environ.get("LOGOS_DEPLOY_BY") or "").strip()[:60] or None
+
+
 def write_status(**fields):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if started_by():
+        fields.setdefault("by", started_by())
     tmp = STATUS.with_suffix(".tmp")
     tmp.write_text(json.dumps(fields))
     tmp.replace(STATUS)
@@ -174,7 +181,8 @@ def remember(**fields):
     """Add a finished deploy to HISTORY (never fails a deploy)."""
     try:
         with HISTORY.open("a") as f:
-            f.write(json.dumps({k: fields.get(k) for k in ("state", "started", "finished", "before", "after")}) + "\n")
+            f.write(json.dumps({**{k: fields.get(k) for k in ("state", "started", "finished", "before", "after")},
+                                **({"by": started_by()} if started_by() else {})}) + "\n")
     except OSError:
         pass
 

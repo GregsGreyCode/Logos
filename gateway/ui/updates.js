@@ -1,8 +1,10 @@
-// Updates screen (admins): what is new on the branch this machine follows (main or v2), and "Update now".
+// Updates screen (any admin: whoever manages Logos, or a household's admin; 4 Dec): what is new on the branch this machine follows (main or v2), and "Update now".
 // The update runs as its own job on the server (scripts/logos-deploy), so it carries on
 // while it restarts this dashboard; this screen keeps asking how it is going.
 // Laid out like the rest of Settings (F45; 30 Nov: "the update section looks awful"): one status line
 // with one button, then small lists — what is new, what will restart, the steps, the last update, recent ones.
+// Going back a version and the log are for whoever manages Logos only: the server leaves them out for a household
+// admin (no `back`, no `output`, `can_go_back: false`), so those rows are not drawn.
 import { h, api, getJSON, icon, ICONS, dialog, can } from './util.js';
 import { blocks } from './setting.js';
 
@@ -74,7 +76,7 @@ function splitStep(s) {
 export async function updatesView(root, _args, state, embedded = false) {
   if (!can('updates')) {
     root.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'Updates'),
-      h('p', {}, 'Only someone who manages Logos can update it.')));
+      h('p', {}, 'Only an admin can update Logos: whoever manages it, or a household admin.')));
     return null;
   }
   let alive = true;
@@ -227,7 +229,7 @@ export async function updatesView(root, _args, state, embedded = false) {
       kind = 'wait'; title = `${plural(commits.length, 'change')} waiting`; sub = `Now running ${version(d)}`; btn = updateNow();
     } else if (s.state === 'problems' || s.state === 'failed') {
       kind = 'bad'; title = s.state === 'failed' ? 'Last update failed' : 'Last update had problems';
-      sub = `${version(d)} · the log below says what went wrong`; btn = checkAgain();
+      sub = `${version(d)} · ${d.can_go_back === false ? 'whoever manages Logos can read what went wrong' : 'the log below says what went wrong'}`; btn = checkAgain();
     } else {
       title = 'Up to date'; sub = version(d); btn = checkAgain();
     }
@@ -271,7 +273,9 @@ export async function updatesView(root, _args, state, embedded = false) {
     if (p.package) r.push(line({ glyph: 'file', name: 'Logos itself is reinstalled', value: 'a minute or so' }));
     for (const a of p.agents || []) r.push(line({ glyph: 'agents', name: names[a] || a, value: 'about a minute without replies' }));
     r.push(line({ glyph: 'gear', name: 'Background services', value: 'only those that changed' }));
-    restartBox.replaceChildren(...group('What will restart', r, [], 'Brains, memory and Matrix logins are kept.'));
+    // An update is for the whole of Logos: it restarts these for everyone, in every household (said to whoever presses it).
+    const all = (p.agents || []).length ? `Each agent listed stops answering for about a minute, for everyone who uses it, in every household. ` : '';
+    restartBox.replaceChildren(...group('What will restart', r, [], `${all}Brains, memory and Matrix logins are kept.`));
   }
 
   function renderSteps(d) {
@@ -306,6 +310,7 @@ export async function updatesView(root, _args, state, embedded = false) {
         rows.push(line({ glyph: 'update', name: 'Changed',
           value: s.before === s.after ? 'nothing new' : `${short(s.before)} → ${short(s.after)}`, cls: 'upd-span' }));
       }
+      if (s.by) rows.push(line({ glyph: 'people', name: 'Started by', value: s.by, cls: 'upd-by' }));
     }
     const err = s && s.error && !d.running ? h('p', { class: 'notice upd-error st-content' }, s.error) : '';
     setLog([s && s.before && s.after && s.before !== s.after ? `Version ${short(s.before)} → ${short(s.after)}` : '', ...(d.output || [])].filter(Boolean).join('\n'));
@@ -324,7 +329,7 @@ export async function updatesView(root, _args, state, embedded = false) {
       const at = x.finished || x.started;
       const [ctrl, why] = backControl(back[x.after], x.after, 'Go back');
       const row = line({ mark: dot(kind), name: absolute(at), value: [h('span', { class: 'upd-from' }, `${short(x.before)} → `), short(x.after)],
-        title: x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded', cls: `upd-past${ctrl ? ' upd-backable' : ''}`, control: ctrl || null });
+        title: `${x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded'}${x.by ? ` · started by ${x.by}` : ''}`, cls: `upd-past${ctrl ? ' upd-backable' : ''}`, control: ctrl || null });
       if (why) row.append(why);          // the reason, under the row, on a tap
       return [row];
     })));

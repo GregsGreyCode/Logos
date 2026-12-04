@@ -4,6 +4,14 @@ Settings › Logos › **Updates** (whoever manages Logos). The work is done by 
 the screen shows what it would do and starts it as its own job, so it carries on while it restarts
 the dashboard.
 
+**Who can update (4 Dec).** Any admin: whoever manages Logos, and a household admin of any household
+(the `updates` capability, docs/roles.md). They see what is new and what will restart, press **Update now**,
+follow the steps and see how it ended. An update is for the whole of Logos: the agents listed stop answering
+for about a minute for everyone, in every household, and the page says so above the button. Who pressed it is
+kept with the update ("Started by" under Last update, and on hover in Recent updates; an update run from a
+terminal has no name). **Go back**, the **Log** and the text of an error are for whoever manages Logos only
+(`updates_back`): a household admin is told an update had problems and who can read why.
+
 ## Going back to an earlier version
 
 Under **Recent updates**, an earlier version has a **Go back** button. After an update with problems

@@ -5,7 +5,10 @@ unit, so it carries on while it restarts this dashboard. The screen then reads t
 progress the script writes to ``~/.logos/deploy-status.json`` and its output in
 ``~/.logos/deploy-output.txt``.
 
-Admins only: an update restarts agents and runs code from the repository.
+Admins only: an update restarts agents and runs code from the repository. Any admin installs what is waiting
+(4 Dec: whoever manages Logos, and a household admin of any household: the ``updates`` capability); going back a
+version and the update's own log (paths, service names) are whoever manages Logos's alone (``updates_back``).
+Who pressed the button is kept with the update (``by``: deploy-status.json and deploy-history.jsonl).
 
 Going back (30 Nov): each recent update, and the version before a problem update, can be gone
 back to with ``logos-deploy --to <commit>``, but never past a bigger change (a migration, a new
@@ -77,7 +80,7 @@ def read_history(limit: int = HISTORY_SHOWN) -> List[Dict[str, Any]]:
             except ValueError:
                 continue
             if isinstance(row, dict):
-                out.append({k: row.get(k) for k in ("state", "started", "finished", "before", "after")})
+                out.append({k: row.get(k) for k in ("state", "started", "finished", "before", "after", "by")})
     except OSError:
         pass
     if not out:
@@ -182,12 +185,20 @@ def back_options(history: List[Dict[str, Any]], status: Optional[Dict[str, Any]]
     return out
 
 
-def start_argv(to: Optional[str] = None) -> List[str]:
-    """The transient unit that runs the update, outliving a restart of this service."""
+def by_name(user: Any) -> str:
+    """Who pressed the button, as the screen names them: their display name (else username), one short line."""
+    user = user if isinstance(user, dict) else {}
+    name = str(user.get("display_name") or user.get("username") or "")
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", name).strip()[:60]
+
+
+def start_argv(to: Optional[str] = None, by: str = "") -> List[str]:
+    """The transient unit that runs the update, outliving a restart of this service. ``by``: who started it, which
+    logos-deploy keeps with the update's status and history (LOGOS_DEPLOY_BY)."""
     return ["systemd-run", "--user", f"--unit={UNIT}", "--collect", "--quiet",
             f"--working-directory={REPO}",
             f"--setenv=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}",
-            "--setenv=PYTHONUNBUFFERED=1",
+            "--setenv=PYTHONUNBUFFERED=1", *([f"--setenv=LOGOS_DEPLOY_BY={by}"] if by else []),
             f"--property=StandardOutput=truncate:{OUTPUT}", "--property=StandardError=inherit",
             sys.executable, str(SCRIPT), "--yes", *(["--to", to] if to else [])]
 
@@ -208,9 +219,9 @@ def back_plan(to: str) -> Dict[str, Any]:
     return plan
 
 
-def start(to: Optional[str] = None) -> Optional[str]:
-    """Start the update (or, with ``to``, go back to that commit). Returns an error message, or None
-    when it started."""
+def start(to: Optional[str] = None, by: str = "") -> Optional[str]:
+    """Start the update (or, with ``to``, go back to that commit), started by ``by``. Returns an error message,
+    or None when it started."""
     if unit_active():
         return "An update is already running."
     if to:
@@ -219,7 +230,7 @@ def start(to: Optional[str] = None) -> Optional[str]:
             return plan["refused"]
         to = plan["after"]                               # the full commit id, as checked
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    r = _run(start_argv(to), timeout=20)
+    r = _run(start_argv(to, by), timeout=20)
     if r.returncode != 0:
         return (r.stderr or r.stdout or "systemd-run failed").strip()
     return None
@@ -230,9 +241,15 @@ async def handle_get(request: web.Request) -> web.Response:
     """GET /api/v2/updates[?check=1] — progress of the last update, and with ``check`` the
     plan for the next one (cached for a minute; checking runs ``git fetch``)."""
     running = await asyncio.to_thread(unit_active)
+    # Going back and the log are whoever manages Logos's (updates_back); any other admin gets the rest.
+    full = rbac.is_admin(rbac._signed_in(request), "updates_back")
     out: Dict[str, Any] = {"running": running, "status": await asyncio.to_thread(read_status),
-                           "output": await asyncio.to_thread(read_output),
-                           "history": await asyncio.to_thread(read_history)}
+                           "output": await asyncio.to_thread(read_output) if full else [],
+                           "history": await asyncio.to_thread(read_history), "can_go_back": full}
+    if not full and isinstance(out["status"], dict) and out["status"].get("error"):
+        # what went wrong can quote a command or a path: they are told that it did, and who can read why
+        out["status"] = {**out["status"], "error": "The update did not finish cleanly. Whoever manages Logos can read "
+                                                    "why in the log."}
     if request.query.get("check") and not running:
         loop = asyncio.get_running_loop()
         cached = request.app.get("updates_plan")
@@ -240,12 +257,13 @@ async def handle_get(request: web.Request) -> web.Response:
             cached = (loop.time(), await asyncio.to_thread(check_plan))
             request.app["updates_plan"] = cached
         out["plan"] = cached[1]
-        cache = request.app.setdefault("updates_back", {})
-        out["back"] = await asyncio.to_thread(back_options, out["history"], out["status"], cache)
+        if full:
+            cache = request.app.setdefault("updates_back", {})
+            out["back"] = await asyncio.to_thread(back_options, out["history"], out["status"], cache)
     return web.json_response(out)
 
 
-@rbac.require_admin("updates")
+@rbac.require_admin("updates_back")
 async def handle_back(request: web.Request) -> web.Response:
     """GET /api/v2/updates/back?to=<commit> — what going back there would undo and restart (the confirm
     sheet), or why it cannot."""
@@ -268,12 +286,15 @@ async def handle_start(request: web.Request) -> web.Response:
         to = body.get("to") if isinstance(body, dict) else None
         if to is not None and not isinstance(to, str):
             return web.json_response({"error": "That is not a version Logos knows."}, status=400)
-    error = await asyncio.to_thread(start, to or None)
+    user = rbac._signed_in(request)
+    if to and not rbac.is_admin(user, "updates_back"):         # going back: whoever manages Logos only
+        return web.json_response({"error": "Only someone who manages Logos can go back to an earlier version."},
+                                 status=403)
+    error = await asyncio.to_thread(start, to or None, by_name(user))
     if error:
         return web.json_response({"error": error}, status=409)
     request.app.pop("updates_plan", None)
-    logger.info("updates: %s by %s", f"going back to {to}" if to else "started",
-                (request.get("current_user") or {}).get("username"))
+    logger.info("updates: %s by %s", f"going back to {to}" if to else "started", user.get("username"))
     return web.json_response({"started": True})
 
 
