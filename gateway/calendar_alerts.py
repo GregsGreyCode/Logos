@@ -6,15 +6,17 @@ reminder set ten minutes ahead never rang (2 Dec). So Logos sends them itself, a
 Logos app, and no longer writes a VALARM (calendar_service).
 
 Every ``CHECK_SECONDS`` each person with phone alerts on is looked at with their own calendar key (exactly the
-calendars they can read), today and tomorrow, repeating events included. An alert is theirs when it is in:
+calendars they can read), from yesterday to a week ahead (an alert may be set up to a week before: 4 Dec, one set
+two days ahead never rang when only today and tomorrow were read), repeating events included. An alert is theirs when it is in:
 
 * their own calendar (``personal``), whoever put it there (Sam may add a reminder to Alex's calendar: it rings Alex);
 * ``household``: everyone of the household, always (2 Dec: a household event means both of us are going);
 * ``other``: the people marked as going (``who``), or everyone of the household when no one is.
 
 Another person's calendar, birthdays and anniversaries never alert from here. Each alert is sent once (what was sent
-is kept in ``calendar-alerts.json`` beside ``push.db``), and one missed by more than ``LATE_SECONDS`` (Logos was
-down) is dropped rather than sent late. Muting is the person's: Settings › Notifications, "Event alerts and
+is kept in ``calendar-alerts.json`` beside ``push.db``), and one missed (Logos was down) by more than ``late_allowed``
+is dropped rather than sent late: ``LATE_SECONDS``, or a quarter of its lead when that is longer (an alert two days
+ahead may still come a few hours late; one ten minutes ahead may not). Muting is the person's: Settings › Notifications, "Event alerts and
 reminders".
 """
 from __future__ import annotations
@@ -29,14 +31,26 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from gateway import calendar_service
+
 logger = logging.getLogger(__name__)
 
 CHECK_SECONDS = 30
 LATE_SECONDS = 15 * 60
+MAX_LEAD_SECONDS = calendar_service.MAX_ALERT * 60     # the longest alert an event may have (a week)
 KEEP_SECONDS = 3 * 86400
 GROUP = "calendar_alerts"                  # notify_prefs.GROUPS
 ALERTING = ("personal", "household", "other")
 SHARED = ("household", "other")
+
+
+def late_allowed(minutes: int) -> float:
+    """How late an alert set this many minutes before may still be sent (Logos was down): 15 minutes, or a quarter of
+    the lead when that is longer, so it still comes well before the event."""
+    return max(LATE_SECONDS, minutes * 60 / 4)
+
+
+MAX_LATE_SECONDS = late_allowed(calendar_service.MAX_ALERT)
 
 
 def _local(start: str, all_day: bool, tz: Any) -> Optional[dt.datetime]:
@@ -50,7 +64,7 @@ def _local(start: str, all_day: bool, tz: Any) -> Optional[dt.datetime]:
 
 def due(events: List[Mapping[str, Any]], username: str, since: float, now: float, tz: Any
         ) -> List[Tuple[str, Mapping[str, Any], dt.datetime]]:
-    """(key, event, its start) for each alert of this person's whose time is in (since, now], at most LATE_SECONDS ago."""
+    """(key, event, its start) for each alert of this person's whose time is in (since, now], at most late_allowed ago."""
     out = []
     for ev in events:
         if ev.get("alert") is None or ev.get("busy"):
@@ -69,7 +83,7 @@ def due(events: List[Mapping[str, Any]], username: str, since: float, now: float
         if start is None or minutes < 0:
             continue
         at = start.timestamp() - minutes * 60
-        if since < at <= now and now - at <= LATE_SECONDS:
+        if since < at <= now and now - at <= late_allowed(minutes):
             out.append((f"{ev.get('id')}|{ev.get('start')}|{minutes}", ev, start))
     return out
 
@@ -84,8 +98,11 @@ def message(ev: Mapping[str, Any], start: dt.datetime, now: float) -> Dict[str, 
     else:
         mins = max(0, round((start.timestamp() - now) / 60))
         at = f"{start:%H:%M}"
+        left = (start.date() - dt.datetime.fromtimestamp(now, start.tzinfo).date()).days
         if ev.get("reminder"):
             body = f"Reminder · {at}"
+        elif left >= 1 and mins >= 12 * 60:          # days ahead (4 Dec): the day, not "In 48 hours"
+            body = f"Tomorrow at {at}" if left == 1 else f"{start:%a} {start.day} {start:%b} at {at}"
         elif mins <= 0:
             body = f"Starting now ({at})"
         elif mins < 60 or mins % 60:
@@ -131,7 +148,8 @@ def save(app: Any) -> None:
 
 def events_for(runtime: Any, agents: Mapping[str, Mapping[str, Any]], username: str, now: float
                ) -> Tuple[List[Dict[str, Any]], Any]:
-    """Blocking: the person's events today and tomorrow, with their own key, and their time zone."""
+    """Blocking: the person's events from yesterday (a reminder just before midnight, sent a little late) to a week
+    and a day ahead (the longest alert), with their own key, and their time zone."""
     from gateway import home
     name = home.own_agent(agents, username)
     if not name:
@@ -143,8 +161,9 @@ def events_for(runtime: Any, agents: Mapping[str, Mapping[str, Any]], username: 
     except Exception:
         tz = ZoneInfo("UTC")
     today = home.today_in(tzname, now)
-    out = home.calendar_range(runtime, name, definition, username, today.isoformat(),
-                              (today + dt.timedelta(days=1)).isoformat())
+    last = today + dt.timedelta(days=MAX_LEAD_SECONDS // 86400 + 1)
+    out = home.calendar_range(runtime, name, definition, username, (today - dt.timedelta(days=1)).isoformat(),
+                              last.isoformat())
     return ([] if out.get("error") else list(out.get("events") or [])), tz
 
 
@@ -159,7 +178,7 @@ async def check_once(app: Any, now: Optional[float] = None) -> int:
         return 0
     now = now or time.time()
     st = state(app, now)
-    since, sent = max(st["last"], now - LATE_SECONDS), 0
+    since, sent = max(st["last"], now - MAX_LATE_SECONDS), 0
     for username in await asyncio.to_thread(store.usernames):
         row = await asyncio.to_thread(auth_db.get_user_by_username, username)
         if not row or row.get("status") not in (None, "active"):
