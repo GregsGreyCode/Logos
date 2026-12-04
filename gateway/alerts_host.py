@@ -22,7 +22,7 @@ import json
 import os
 import secrets
 from pathlib import Path
-from typing import Any, Dict, Mapping
+from typing import Any, Dict, Mapping, Optional
 
 CONTAINER = "logos-alerts"
 VOLUME = "logos-alerts"
@@ -72,6 +72,30 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
     return {"ingest_token": ingest, "agents": {n: {"token": tokens[n]} for n in sorted(agents)}}
 
 
+def table_alerts_off(env: Optional[Mapping[str, str]]) -> list:
+    """The agents whose "Homelab alerts" the household admin turned off (Settings › Permissions; [] with none, or when
+    the tables cannot be read). This file is also loaded by path, so gateway/permission_table.py is found beside it
+    when ``gateway`` is not importable."""
+    if env is None:
+        return []
+    try:
+        try:
+            from gateway import permission_table as pt
+        except ImportError:
+            import importlib.util
+            import sys
+            pt = sys.modules.get("logos_permission_table")
+            if pt is None:
+                spec = importlib.util.spec_from_file_location("logos_permission_table",
+                                                              Path(__file__).with_name("permission_table.py"))
+                pt = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = pt
+                spec.loader.exec_module(pt)
+        return pt.alerts_off(env)
+    except Exception:
+        return []
+
+
 class AlertsHost:
     """``runtime`` is an :class:`~gateway.agent_runtime.AgentRuntime`."""
 
@@ -119,6 +143,7 @@ class AlertsHost:
         bind = self.ingest_bind()
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE + bind).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
+            self.write_permissions()
             return False
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
             self.rt.run(["docker", "volume", "create", VOLUME])
@@ -140,10 +165,28 @@ class AlertsHost:
         for _ in range(30):
             try:
                 self.rt.runner.http(f"http://{self.bind_address()}:{PORT}/health", timeout=3)
+                self.write_permissions()
                 return True
             except Exception:
                 self.rt.runner.sleep(1)
         raise TimeoutError("the alerts service did not start; see: docker logs " + CONTAINER)
+
+    def write_permissions(self, force: bool = False) -> bool:
+        """Tell the running service which agents' alerts are turned off (Settings › Permissions): a file apart from the
+        config, read at each call, so a change needs no restart and the config stays what it was. At a start it is
+        written only when something is turned off (no table: nothing is written); ``force`` writes it whatever it
+        holds, as a change on the page does (so turning one back on empties it). True when written."""
+        if not self.running():
+            return False
+        using = self.agents()
+        off = [n for n in table_alerts_off(getattr(self.rt, "env", None)) if n in using]
+        if not off and not force:
+            return False
+        self.rt.run(["docker", "run", "--rm", "-i", "--network", "none", "-v", f"{VOLUME}:/v", "alpine:3", "sh", "-c",
+                     "cat > /v/permissions.json.new && chown 1000:1000 /v/permissions.json.new && "
+                     "chmod 0600 /v/permissions.json.new && mv /v/permissions.json.new /v/permissions.json"],
+                    input=json.dumps({"off": off}))
+        return True
 
     def down(self) -> None:
         self.rt.run(["docker", "rm", "-f", CONTAINER], check=False)

@@ -58,7 +58,7 @@ _PERM_AGENTS = {
            'advisor': {'enabled': True, 'person': 'greg'}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
   'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['greg', 'bere'], 'noticeboard': True, 'speaker_name': 'Home',
                 'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo']},
-                'homelab_alerts': {'enabled': True}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
+                'homelab_alerts': {'enabled': True}, 'homelab': {'enabled': True, 'changes': True}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
   'bere': {'display_name': "Béré's agent", 'owners': ['bere'], 'noticeboard': True, 'web': {'enabled': True},
            'house': {'enabled': True, 'domains': ['light', 'scene']}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
 }

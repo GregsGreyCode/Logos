@@ -19,7 +19,8 @@ The speaker asks :func:`speaker_off` at each turn and each time an agent wants t
 reads :func:`speaker_levels` when it writes the wake words. The web reader's config takes :func:`web_off`
 (gateway/web_host.py); the agents' timer tool asks :func:`timers_off` at each call (gateway/timers_api.py). The noticeboard's
 config takes :func:`board_off` (gateway/noticeboard_host.py). The skills library asks :func:`level_of` at each
-search and take (gateway/skills_library.py).
+search and take (gateway/skills_library.py), and the homelab gate at each call (gateway/homelab_gate.py). The
+alerts service is given :func:`alerts_off` in a file beside its config (gateway/alerts_host.py), read at each call.
 """
 from __future__ import annotations
 
@@ -178,6 +179,12 @@ def level_of(env: Mapping[str, str], agent: str, cell: str) -> str:
         return str((overrides(env).get(agent) or {}).get(cell) or "")
     except Exception:
         return ""
+
+
+def alerts_off(env: Mapping[str, str]) -> List[str]:
+    """The agents whose "Homelab alerts" is at No access (gateway/alerts_host.py writes them beside the alerts
+    service's config; that service then refuses their two tools)."""
+    return sorted(name for name, cells in overrides(env).items() if cells.get("network.alerts") == "none")
 
 
 def timers_off(env: Mapping[str, str], agent: str) -> bool:

@@ -199,7 +199,7 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 4. **Speaker** (done 4 Dec).
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
 6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers (done 4 Dec), agent-to-agent (done 4 Dec),
-   skills (done 4 Dec), home network, model.
+   skills (done 4 Dec), home network (done 4 Dec), model.
 
 What every area shares:
 
@@ -294,6 +294,24 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 - **What stays.** Its own skills, and copies it already took from the library (they are its own).
   Settings › Skills is the people's own screen and is untouched.
 - **Applies** at once: asked at each call, nothing restarts.
+
+#### Home network (done 4 Dec)
+
+Only the household agent has anything here; a person's agent never has the homelab or its alerts.
+
+| Cell | Levels offered | Enforced as |
+|---|---|---|
+| Homelab menu | No access, Read, Suggest (up to the definition's: Suggest only with `homelab.changes: true`) | By Logos's homelab gate, which asks `permission_table.level_of` at each call (`homelab_gate.handle_gate`). No access: 403 `turned_off` for the menu and for every action, with words that name Settings › Permissions. Read: the call is handled as if the definition had no `changes`, so a change is refused (`read_only`) before any admin is asked |
+| Homelab alerts | No access, Read | By the alerts service. Logos writes the agents turned off to `permissions.json` beside the service's config (`AlertsHost.write_permissions`, from `permission_table.alerts_off`); the service reads it at each call (`Service.turned_off`), offers no tools and refuses `recent_alerts` and `alert_history` with words that name Settings › Permissions |
+| Home network and devices | fixed (No access) | No sandbox has a route to any home address: the network policy, proven within boundary.yaml at every start. Nothing to lower, and nothing here could raise it |
+
+- **Why a file and not the config, for the alerts.** The alerts service also takes in what the homelab
+  posts. Restarting it to change a permission could miss an alert, so its config is never touched: the
+  file is read at each call and nothing restarts. No table means no file is written at all.
+- **What stays.** The admins still get every alert and notice on their phones. A change the agent asked
+  for before it was lowered still waits for an admin's Approve or Deny (their own action). The Home
+  screen's widgets are the people's own and were never the agent's.
+- **Applies** at once, nothing restarts.
 
 ### Email (done 4 Dec)
 

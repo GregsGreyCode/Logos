@@ -61,3 +61,8 @@ curl -fsS --max-time 10 http://192.0.2.20:8103/ingest/notice \
 ```
 
 Check: `curl http://172.17.0.1:8102/health` on the machine; `docker logs logos-alerts` shows each post.
+
+**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn the household agent's reading of
+the alerts off there (Home network, "Homelab alerts"; docs/permissions.md). Logos writes `permissions.json`
+beside the service's config and the service reads it at each call: nothing restarts, so nothing the homelab
+posts is missed, and the admins still get every alert on their phones.

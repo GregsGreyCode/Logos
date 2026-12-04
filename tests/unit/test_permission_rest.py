@@ -10,7 +10,10 @@ Agent-to-agent: each kind of message an agent sends on the noticeboard, on or of
 turned off for the sender (``no_send`` in its config). Answering what it was asked always stays.
 
 Skills: searching and taking from the household's library on or off, asked by Logos at each call
-(gateway/skills_library.handle_agent). Its own skills and sharing are not editable, and say why."""
+(gateway/skills_library.handle_agent). Its own skills and sharing are not editable, and say why.
+
+Home network (the household agent only): the homelab menu (No access, or Read: no requests for a change), asked by
+Logos's gate at each call; the homelab's alerts, refused by the alerts service from a file it reads at each call."""
 import asyncio
 import json
 import types
@@ -21,6 +24,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import dashboard_api as d
 from gateway import permission_table as pt, permissions as p
+from gateway import alerts_host as ah, alerts_service as als, homelab_gate as hg
 from gateway import noticeboard as nb, noticeboard_host as nh
 from gateway import skills_library as sl
 from gateway import timers_api
@@ -197,6 +201,8 @@ def test_only_the_services_that_hold_a_changed_cell_are_applied(monkeypatch):
     assert sorted(done) == ["house", "mail"]
     done.clear()
     assert p.apply_services(object(), {"agents.requests"}) == "applied" and done == ["board"]
+    done.clear()
+    assert p.apply_services(object(), {"network.alerts", "network.homelab"}) == "applied" and done == ["alerts"]
     done.clear()
     assert p.apply_services(object(), {"lights.quick"}) == "applied" and done == []          # asked at each command
     assert p.apply_services(object(), {"speaker.say"}) == "applied" and done == ["speaker"]
@@ -386,3 +392,142 @@ def test_skills_cells_and_put(put, env):
     assert put({"agent": "alex", "cell": "skills.share", "level": "tell"})[0] == 400
     assert put({"agent": "alex", "cell": "skills.library", "level": "none"}, role="user")[0] == 403
     assert p.service_of("skills.library") == ""
+
+
+# ── Home network ────────────────────────────────────────────────────────────────────────────────────────────────
+
+MENU = {"live": False, "approvers": [], "actions": {
+    "disk": {"id": "disk", "label": "Disk space", "kind": "read", "about": "", "method": "GET", "url": "http://homelab.invalid/disk"},
+    "restart": {"id": "restart", "label": "Restart the media server", "kind": "change", "about": "", "method": "POST",
+                "url": "http://homelab.invalid/restart"}}}
+
+
+@pytest.fixture
+def gate(monkeypatch, env):
+    runtime = types.SimpleNamespace(defined=lambda: list(AGENTS), load=lambda n: AGENTS[n], env=env)
+    monkeypatch.setattr(hg, "_runtime", lambda app: runtime)
+    monkeypatch.setattr(hg, "valid", lambda agent, token, env=None: token == "t-" + agent)
+    monkeypatch.setattr(hg, "load_menu", lambda env: MENU)
+    monkeypatch.setattr(hg, "admins", lambda: ["robin"])
+    monkeypatch.setattr(hg, "_audit", lambda *a, **k: None)
+    alerted = []
+
+    async def alert(app, req):
+        alerted.append(req)
+        return 1
+    monkeypatch.setattr(hg, "alert", alert)
+
+    def run(op, action=None, agent="household"):
+        async def go():
+            app = web.Application()
+            app.router.add_post(hg.PATH, hg.handle_gate)
+            async with TestClient(TestServer(app)) as c:
+                r = await c.post(hg.PATH, json={"agent": agent, "token": "t-" + agent, "op": op, "action": action})
+                return r.status, await r.json()
+        return asyncio.run(go())
+    run.alerted = alerted
+    return run
+
+
+def test_the_homelab_gate_asks_the_table_at_each_call(gate, env):
+    s, out = gate("menu")
+    assert s == 200 and out["may_change"] is True and [a["id"] for a in out["actions"]] == ["disk", "restart"]     # no table: as before
+    # Read: the menu says read only, and a change is refused before any admin is asked.
+    pt.save(env, "household", {"agents": {"household": {"network.homelab": "read"}}})
+    s, out = gate("menu")
+    assert s == 200 and out["may_change"] is False and "read only" in out["actions"][1]["note"]
+    s, out = gate("run", "restart")
+    assert out["done"] is False and out["reason"] == "read_only" and "Settings › Permissions" in out["tell"] and gate.alerted == []
+    assert gate("run", "disk")[1]["reason"] == "practice"                                # reading still goes (practice mode here)
+    # No access: nothing of the menu, nothing run, and the words say where.
+    pt.save(env, "household", {"agents": {"household": {"network.homelab": "none"}}})
+    for op, action in (("menu", None), ("run", "disk"), ("run", "restart")):
+        s, out = gate(op, action)
+        assert s == 403 and out["error"] == "turned_off" and "Settings › Permissions" in out["tell"] and "actions" not in out
+    assert gate.alerted == []
+    # Back: from the next call, and a change asks an admin again.
+    pt.save(env, "household", {"agents": {}})
+    s, out = gate("run", "restart")
+    assert out.get("asked") is True and len(gate.alerted) == 1
+    assert gate("menu", agent="alex")[0] == 403                                          # never a person's agent, as ever
+
+
+def test_the_alerts_service_refuses_from_a_file_read_at_each_call(tmp_path):
+    off = tmp_path / "permissions.json"
+    svc = als.Service(als.Store(str(tmp_path / "alerts.db")), {"household": {"token": "th"}}, "ingest", log=lambda m: None,
+                      off_file=str(off))
+    rpc = lambda method, **params: als.handle_rpc(svc, "household", {"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+    assert [t["name"] for t in rpc("tools/list")["result"]["tools"]] == ["recent_alerts", "alert_history"]      # no file
+    assert rpc("tools/call", name="recent_alerts")["result"]["isError"] is False
+    off.write_text(json.dumps({"off": ["household"]}))                                     # no restart: the next call
+    assert rpc("tools/list")["result"]["tools"] == []
+    for tool in ("recent_alerts", "alert_history"):
+        out = rpc("tools/call", name=tool)["result"]
+        assert out["isError"] and "Settings › Permissions" in out["content"][0]["text"] and "firing_now" not in out["content"][0]["text"]
+    off.write_text(json.dumps({"off": []}))
+    assert rpc("tools/call", name="recent_alerts")["result"]["isError"] is False
+    off.write_text("{not json")                                                            # unreadable: nothing is turned off
+    assert rpc("tools/call", name="recent_alerts")["result"]["isError"] is False
+    assert als.Service(None, {}, "x").turned_off("household") is False                     # no file given (as before)
+
+
+class FakeRt:
+    def __init__(self, env, running=True):
+        self.env, self.is_running, self.calls = env, running, []
+        self.runner = types.SimpleNamespace(run=lambda argv: types.SimpleNamespace(returncode=0), http=lambda url, timeout=3: "",
+                                            sleep=lambda s: None)
+
+    def defined(self):
+        return list(AGENTS)
+
+    def load(self, name):
+        return AGENTS[name]
+
+    def run(self, argv, check=True, input=None):
+        self.calls.append((argv, input))
+        return (ah.CONTAINER if self.is_running else "") if argv[:2] == ["docker", "ps"] else ""
+
+
+def test_the_alerts_config_never_changes_and_the_file_is_written_only_when_needed(env):
+    using = {n: a for n, a in AGENTS.items() if ah.uses_alerts(a)}
+    assert sorted(using) == ["household"]
+    before = dump(ah.service_config(using, {"household": "th"}, "ingest"))
+    pt.save(env, "household", {"agents": {"household": {"network.alerts": "none"}, "alex": {"network.alerts": "none"}}})
+    assert dump(ah.service_config(using, {"household": "th"}, "ingest")) == before          # the config is not where it lives
+    assert ah.table_alerts_off(env) == ["alex", "household"] and ah.table_alerts_off(None) == []
+    rt = FakeRt(env)
+    assert ah.AlertsHost(rt).write_permissions() is True
+    wrote = [(a, i) for a, i in rt.calls if i]
+    assert len(wrote) == 1 and json.loads(wrote[0][1]) == {"off": ["household"]} and "permissions.json" in wrote[0][0][-1]
+    # No table: nothing is written at a start; a change on the page writes it whatever it holds (to empty it).
+    pt.save(env, "household", {"agents": {}})
+    rt = FakeRt(env)
+    assert ah.AlertsHost(rt).write_permissions() is False and not [c for c in rt.calls if c[1]]
+    assert ah.AlertsHost(rt).write_permissions(force=True) is True and json.loads(rt.calls[-1][1]) == {"off": []}
+    assert ah.AlertsHost(FakeRt(env, running=False)).write_permissions(force=True) is False
+    assert "applies when it starts" in p.apply_alerts(FakeRt(env, running=False)) and p.apply_alerts(FakeRt(env)) == "applied"
+
+
+def test_network_cells_and_put(put, env):
+    g = grid(env)
+    assert ed(g, "network.homelab", "household")["options"] == ["none", "read", "suggest"]
+    assert ed(g, "network.alerts", "household")["options"] == ["none", "read"]
+    assert "nothing restarts" in ed(g, "network.homelab", "household")["applies"] and "nothing restarts" in ed(g, "network.alerts", "household")["applies"]
+    for ab in ("network.homelab", "network.alerts", "network.network"):                 # never a person's agent; never the network
+        assert g[ab]["alex"]["locked"] and "options" not in ed(g, ab, "alex")
+    assert g["network.network"]["household"]["locked"] and "options" not in ed(g, "network.network", "household")
+    g = grid(env, {"household": {"network.homelab": "read", "network.alerts": "none"}})
+    c = g["network.homelab"]["household"]
+    assert c["level"] == "read" and c["strength"] == "checked" and c["note"] == "lowered here" and ed(g, "network.homelab", "household")["default"] == "suggest"
+    c = g["network.alerts"]["household"]
+    assert c["level"] == "none" and c["strength"] == "checked" and "phones" in c["allows"]
+    assert grid(env, {"household": {"network.homelab": "none"}})["network.homelab"]["household"]["level"] == "none"
+    s, out = put({"agent": "household", "cell": "network.homelab", "level": "read"})
+    assert s == 200 and pt.load(env, "household")["agents"] == {"household": {"network.homelab": "read"}}
+    s, out = put({"changes": [{"agent": e["agent"], "cell": e["cell"], "level": e["from"]} for e in out["done"]]})
+    assert s == 200 and pt.load(env, "household")["agents"] == {}
+    assert put({"agent": "household", "cell": "network.homelab", "level": "tell"})[0] == 400      # never without an admin's yes
+    assert put({"agent": "alex", "cell": "network.homelab", "level": "read"})[0] == 400
+    assert put({"agent": "household", "cell": "network.network", "level": "read"})[0] == 400
+    assert put({"agent": "household", "cell": "network.alerts", "level": "none"}, role="user")[0] == 403
+    assert p.service_of("network.homelab") == "" and p.service_of("network.alerts") == "alerts"

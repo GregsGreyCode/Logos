@@ -120,6 +120,11 @@ function levelWords(d, ab, id) {
       suggest: 'Asks the household agent for a change to shared things; a person accepts it first.' },
     'skills.library': { none: 'It cannot search the household’s shared skills or take one. Its own skills, and copies it already took, are untouched.',
       tell: 'Searches the household’s shared skills and takes a copy that is then its own.' },
+    'network.homelab': { none: 'It cannot read the homelab’s menu or ask for anything from it.',
+      read: 'Reads from the fixed menu only; it cannot ask for a change.',
+      suggest: 'Reads from the fixed menu and asks for changes from it; an admin approves each one.' },
+    'network.alerts': { none: 'It cannot read the homelab’s alerts or the patcher’s notices. The admins still get every alert on their phones.',
+      read: 'Reads the homelab’s alerts and the patcher’s notices; it changes nothing.' },
   };
   if (REST[ab.id]) return REST[ab.id][id] || '';
   if (ab.id.startsWith('speaker.')) {

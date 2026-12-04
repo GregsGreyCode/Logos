@@ -586,6 +586,11 @@ def admins() -> List[str]:
         return []
 
 
+TURNED_OFF_TELL = ("Refused: the homelab is turned off for you in Settings › Permissions (Home network, Homelab menu). "
+                   "Whoever manages Logos can turn it back on there. Say so if asked, and do not try another way round.")
+CHANGES_OFF_TELL = " (Asking for changes is turned off for you in Settings › Permissions: Home network, Homelab menu.)"
+
+
 async def handle_gate(request: "Any") -> "Any":
     """POST /api/v2/homelab/gate {agent, token, op, action?} — from the agent's plugin."""
     import asyncio
@@ -604,12 +609,26 @@ async def handle_gate(request: "Any") -> "Any":
     if not uses_gate(agent_def):
         return web.json_response({"error": "forbidden", "tell": "You have no homelab access."}, status=403)
     env = runtime.env
+    # Settings › Permissions (4 Dec): "Homelab menu" lowered for it. Asked at each call. No access: nothing of the
+    # menu; Read: as if its definition had no ``changes`` (a change is refused before anyone is asked).
+    from gateway import permission_table
+    lowered = await asyncio.to_thread(permission_table.level_of, env, agent, "network.homelab")
+    if lowered == "none":
+        logger.info("homelab gate: %s by agent %s refused: turned off in Permissions", op[:10], agent)
+        return web.json_response({"error": "turned_off", "done": False, "reason": "turned_off", "tell": TURNED_OFF_TELL},
+                                 status=403)
+    if lowered == "read" and may_change(agent_def):
+        agent_def = {**agent_def, "homelab": {**settings(agent_def), "changes": False}}
+    else:
+        lowered = ""
     if op == "menu":
         return web.json_response(await asyncio.to_thread(menu_for, env, agent, agent_def))
     if op != "run":
         return web.json_response({"error": "bad_request", "tell": "op is menu or run."}, status=400)
     who = await asyncio.to_thread(admins)
     out, req, line = await asyncio.to_thread(act, env, agent, agent_def, body.get("action"), who)
+    if lowered and out.get("reason") == "read_only":
+        out = {**out, "tell": out["tell"] + CHANGES_OFF_TELL}
     if line:
         _audit(None, line)
     if req is not None:

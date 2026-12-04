@@ -180,9 +180,29 @@ class Store:
         return out
 
 
+# Settings › Permissions (4 Dec): what an agent is told when the household admin turned its alerts off.
+ALERTS_OFF = ("the homelab's alerts are turned off for you in Settings › Permissions (Home network, Homelab alerts). "
+              "Whoever manages Logos can turn them back on there, and still gets every alert on their phone. Say so "
+              "if asked, and do not try again.")
+
+
 class Service:
-    def __init__(self, store: Store, agents: Dict[str, Dict[str, Any]], ingest_token: str, log=print):
+    def __init__(self, store: Store, agents: Dict[str, Dict[str, Any]], ingest_token: str, log=print,
+                 off_file: Optional[str] = None):
         self.store, self.agents, self.ingest_token, self.log = store, agents, ingest_token, log
+        # A small file beside the config, written by the host (gateway/alerts_host.py) from the permissions table:
+        # {"off": [agents]}. Read at each call, so a change needs no restart (a restart would miss what the homelab
+        # posts meanwhile). No file, or one that cannot be read: nothing is turned off.
+        self.off_file = off_file
+
+    def turned_off(self, agent: str) -> bool:
+        if not self.off_file:
+            return False
+        try:
+            with open(self.off_file) as f:
+                return agent in (json.load(f).get("off") or [])
+        except (OSError, ValueError, AttributeError, TypeError):
+            return False
 
     def agent_for_token(self, token: str) -> Optional[str]:
         for name, a in self.agents.items():
@@ -219,7 +239,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": TOOLS}
+        result = {"tools": [] if svc.turned_off(agent) else TOOLS}
     elif method == "tools/call":
         params = req.get("params") or {}
         args = params.get("arguments") or {}
@@ -228,6 +248,10 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                  "alert_history": lambda: svc.store.history(args.get("days") or 7)}
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
+        if svc.turned_off(agent):
+            svc.log(f"{agent} {name} refused: turned off in Permissions")
+            return {"jsonrpc": "2.0", "id": rid,
+                    "result": {"content": [{"type": "text", "text": f"Not done: {ALERTS_OFF}"}], "isError": True}}
         try:
             payload = calls[name]()
             result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
@@ -327,7 +351,8 @@ def serve(port: int, handler) -> ThreadingHTTPServer:
 def main() -> None:
     config = json.load(open(os.environ.get("ALERTS_CONFIG", "/data/config.json")))
     store = Store(os.environ.get("ALERTS_DB", "/data/alerts.db"))
-    svc = Service(store, config["agents"], config["ingest_token"], log=lambda m: print(m, flush=True))
+    svc = Service(store, config["agents"], config["ingest_token"], log=lambda m: print(m, flush=True),
+                  off_file=os.environ.get("ALERTS_OFF_FILE", "/data/permissions.json"))
     port, ingest_port = int(os.environ.get("ALERTS_PORT", "8102")), int(os.environ.get("ALERTS_INGEST_PORT", "8103"))
     serve(ingest_port, make_handler(svc, ingest=True))
     print(f"alerts service: {len(config['agents'])} agents, MCP on :{port}, ingest on :{ingest_port}", flush=True)

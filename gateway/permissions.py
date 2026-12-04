@@ -691,6 +691,9 @@ EDITABLE = {
     # Skills: searching and taking from the household's library, on or off, asked by Logos at each call. Its own skills
     # are files in its own sandbox (no service to refuse them); sharing is a person's action.
     "skills.library": ("none", "tell"),
+    # Home network (the household agent only): the homelab menu, asked by Logos's gate at each call (Read: no requests
+    # for a change), and the homelab's alerts, refused by the alerts service from a file read at each call.
+    "network.homelab": ("none", "read", "suggest"), "network.alerts": ("none", "read"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -726,6 +729,10 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
                                           "that service only (a few seconds). The agent is not restarted: its "
                                           "email-to-calendar job keeps running and finds nothing.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
+                   "network.homelab": "Applies at once: Logos's homelab gate checks it at each call; nothing restarts. A "
+                                      "change it already asked for still waits for an admin's Approve or Deny.",
+                   "network.alerts": "Applies at once: Logos writes a small file the alerts service reads at each "
+                                     "call; nothing restarts, so no alert from the homelab is missed.",
                    "skills.library": "Applies at once: Logos checks it each time the agent searches the library or takes "
                                      "a skill; nothing restarts.",
                    "timers.timers": "Applies at once: Logos checks it each time the agent uses its timer tool; nothing "
@@ -1369,6 +1376,16 @@ def _homelab(g: Agent, f: Facts) -> dict:
                     why="Only the household agent can be given the homelab gate.",
                     parts=[part("Never the homelab.", "locked", where + ": never given to a person's agent")])
     menu = part("Only the fixed menu the Household Admin wrote; nothing else on the machine.", "checked", where)
+    lowered = f.levels_of(g.name).get("network.homelab")
+    gate_table = "homelab gate (gateway/homelab_gate.py `handle_gate`; gateway/permission_table.py `level_of`)"
+    if homelab_gate.uses_gate(g.a) and lowered == "none":
+        return cell("none", "Cannot read the homelab's menu or ask for anything from it: the gate refuses it. Turned off "
+                    "in Settings › Permissions.", gate_table, src + "; " + TABLE, note="turned off here",
+                    parts=[part("The homelab gate refuses every call from it.", "checked", gate_table)])
+    if homelab_gate.may_change(g.a) and lowered == "read":
+        return cell("read", "Reads from the fixed menu the Household Admin wrote; a change is refused before anyone is "
+                    "asked. Lowered in Settings › Permissions.", gate_table, src + "; " + TABLE, note="lowered here",
+                    parts=[menu, part("The homelab gate refuses its requests for a change.", "checked", gate_table)])
     if homelab_gate.may_change(g.a):
         return cell("suggest", "Reads from a fixed menu the Household Admin wrote, and asks for changes from it; an admin "
                     "approves each one in Logos.", where, src, note="an admin approves",
@@ -1388,6 +1405,13 @@ def _alerts(g: Agent, f: Facts) -> dict:
         return cell("none", "Never reads the homelab's alerts.", where, g.src("role"), locked=True,
                     why="Only the household agent can read the homelab's alerts.",
                     parts=[part("Never the homelab's alerts.", "locked", where + ": never given to a person's agent")])
+    if alerts_host.uses_alerts(g.a) and f.levels_of(g.name).get("network.alerts") == "none":
+        return cell("none", "Cannot read the homelab's alerts or the patcher's notices: the alerts service refuses it. "
+                    "The admins still get every alert on their phones. Turned off in Settings › Permissions.",
+                    "homelab alerts (gateway/alerts_service.py `turned_off`, the permissions table)", src + "; " + TABLE,
+                    note="turned off here",
+                    parts=[part("The alerts service refuses its two tools.", "checked",
+                                "homelab alerts (gateway/alerts_service.py `turned_off`; gateway/alerts_host.py `write_permissions`)")])
     if alerts_host.uses_alerts(g.a):
         return cell("read", "Reads the homelab's alerts and the patcher's notices.", where, src,
                     parts=[part("Reads alerts only; changes nothing.", "checked", where)])
@@ -1514,9 +1538,9 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents", "skills")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents", "skills", "network")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
-AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents", "skills")
+AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents", "skills", "network")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:
@@ -1736,6 +1760,8 @@ def service_of(cell_id: str) -> str:
     area_id = cell_id.split(".")[0]
     if cell_id in ("calendar.from_email",) or area_id == "email":
         return "mail"
+    if cell_id == "network.alerts":
+        return "alerts"
     if cell_id == "lights.quick":
         return ""
     return {"calendar": "calendar", "lights": "house", "lists": "house", "speaker": "speaker", "web": "web",
@@ -1755,8 +1781,20 @@ def apply_board(runtime: Any) -> str:
     return "applied"
 
 
+def apply_alerts(runtime: Any) -> str:
+    """Blocking: the agents whose alerts are turned off written beside the alerts service's config
+    (gateway/alerts_host.AlertsHost.write_permissions). Nothing restarts; the service reads it at each call."""
+    from gateway.alerts_host import AlertsHost
+    alerts = AlertsHost(runtime)
+    if not alerts.running():
+        return "no alerts service here: it applies when it starts"
+    alerts.write_permissions(force=True)
+    return "applied"
+
+
 # The services' apply functions, by service_of's names.
-APPLY = {"calendar": apply_calendar, "mail": apply_mail, "house": apply_house, "web": apply_web, "board": apply_board}
+APPLY = {"calendar": apply_calendar, "mail": apply_mail, "house": apply_house, "web": apply_web, "board": apply_board,
+         "alerts": apply_alerts}
 
 
 def apply_services(runtime: Any, cells: Optional[Any] = None) -> str:

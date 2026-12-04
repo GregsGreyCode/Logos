@@ -309,6 +309,11 @@ await reset();
   await lower('skills', 'skills.library', 'greg', ['none', 'tell'], /each time the agent searches the library or takes a skill; nothing restarts/, /own skills.*untouched/, { back: 'tell' });
   await fixed('skills', 'skills.own', 'greg', /Not changeable here: .*inside its sandbox/s);
   await fixed('skills', 'skills.share', 'greg', /Only a person shares a skill/);
+  // Home network: the household agent's homelab menu (to Read: no requests for a change) and its alerts; never the network itself.
+  await lower('network', 'network.homelab', 'household', ['none', 'read', 'suggest'], /homelab gate checks it at each call; nothing restarts/, /cannot ask for a change/, { to: 'read', back: 'suggest' });
+  await lower('network', 'network.alerts', 'household', ['none', 'read'], /nothing restarts, so no alert from the homelab is missed/, /admins still get every alert/, { back: 'read' });
+  await fixed('network', 'network.homelab', 'greg', /Only the household agent/);
+  await fixed('network', 'network.network', 'household', /Why it is fixed/);
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

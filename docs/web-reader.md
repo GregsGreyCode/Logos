@@ -184,3 +184,7 @@ venv/bin/python -c "import sys; sys.path.insert(0,'.'); from gateway.agent_runti
 docker logs logos-reader      # who searched, how many results, what was refused (never the words)
 docker logs logos-searxng     # engine errors, e.g. Google refusing
 ```
+
+**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn an agent's web search and page
+reading off there (Websites, "Search and read the web"; docs/permissions.md). Its entry in the reader's config
+then says `"web": "none"` and the reader refuses `search_web` and `read_page`; the weather and the rest stay.

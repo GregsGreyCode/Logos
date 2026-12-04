@@ -102,3 +102,7 @@ it), never in git. `192.0.2.x` stands for homelab addresses:
   phone alert, for the reason above. A Matrix reply would need Logos to read the chat.
 - **Other agents** have no route of their own: a request through the noticeboard goes to the
   household agent's person, who can then ask in the Home chat. Is that the wanted path?
+
+**Lowered in Settings › Permissions (4 Dec).** Whoever manages Logos can lower the household agent's "Homelab
+menu" there to Read (no requests for a change) or No access (docs/permissions.md, "Home network"). The gate
+asks at each call; nothing restarts.

@@ -118,3 +118,7 @@ one that belongs to nobody, has neither the tools, the token, the rule nor the s
 
 Code: `gateway/skills_library.py`, `gateway/ui/skills.js`, `infra/agent-plugins/logos-skills-library/`; tests:
 `tests/unit/test_skills_library.py`, `tests/ui/checks/skills_library.mjs`.
+
+**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn an agent's use of the
+household's library off there (Skills, "Household skills library"; docs/permissions.md). The library refuses
+its searches and takes at each call; its own skills are untouched.
