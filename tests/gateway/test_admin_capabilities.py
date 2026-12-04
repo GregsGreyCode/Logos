@@ -570,7 +570,8 @@ def test_every_household_route_is_tested_with_its_household(app):
             h = getattr(h, "__wrapped__", None)
         how[key] = getattr(h, "admin_household", None)
     assert how == {"PUT /api/v2/permissions": "handler", "PUT /api/v2/speaker/button": "route",
-                   "POST /api/v2/voice-learn/wake/reset": "route"}
+                   "POST /api/v2/voice-learn/wake/reset": "route", "POST /api/v2/permissions/restart": "handler",
+                   "POST /api/v2/permissions/discard": "handler"}
 
 
 def test_every_logos_route_refuses_a_household_admin(app, two, monkeypatch):
@@ -623,3 +624,29 @@ def test_every_household_check_passes_its_household():
                 continue
             found.append(f"{py.relative_to(ROOT)}:{i + 1}: {line.strip()}")
     assert not found, "a household capability checked without its household (pass household=...):\n" + "\n".join(found)
+
+
+def test_restart_and_discard_its_households_admin_only(two, monkeypatch):
+    """Settings › Permissions' Restart now and Discard (8fe2156d): the household is the grid's, checked in the handler."""
+    from gateway import permission_notices as pn, permission_restart as pr
+
+    async def quiet(*a, **k):
+        return None
+    monkeypatch.setattr(pn, "tell", quiet)
+    routes = [("POST", "/api/v2/permissions/restart", pr.handle_restart),
+              ("POST", "/api/v2/permissions/discard", pr.handle_discard)]
+    items = {"permissions_apply": lambda rt: "applied"}
+    for path in ("restart", "discard"):
+        url = f"/api/v2/permissions/{path}"
+        s, _ = hit(routes, ANN, "POST", url, {"agent": "sam", "household": "rivers"}, items)
+        assert s == 403, path                                 # another household's agent
+        s, _ = hit(routes, ANN, "POST", url, {"agent": "sam"}, items)
+        assert s == 403, path                                 # not an agent of her household
+        s, _ = hit(routes, BOB, "POST", url, {"agent": "bob"}, items)
+        assert s == 403, path                                 # a plain member
+        s, _ = hit(routes, SAM, "POST", url, {"agent": "bob", "household": "household"}, items)
+        assert s == 403, path
+    # Her own household's agent with nothing waiting: allowed past the checks.
+    assert hit(routes, ANN, "POST", "/api/v2/permissions/restart", {"agent": "bob"}, items)[0] == 409
+    assert hit(routes, ANN, "POST", "/api/v2/permissions/discard", {"agent": "bob"}, items)[0] == 200
+    assert hit(routes, GREG, "POST", "/api/v2/permissions/discard", {"agent": "sam", "household": "rivers"}, items)[0] == 200

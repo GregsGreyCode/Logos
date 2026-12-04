@@ -113,7 +113,7 @@ _CAPS = (
     Capability("voice_timings", LOGOS, "See how long each step of a voice command took.",
                ("GET /api/v2/voice/timings",)),
     Capability("permissions_edit", HOUSEHOLD, "Change what each agent of the household may do in Settings › Permissions.",
-               ("PUT /api/v2/permissions",)),
+               ("PUT /api/v2/permissions", "POST /api/v2/permissions/restart", "POST /api/v2/permissions/discard")),
     Capability("speaker_button", HOUSEHOLD, "Change what the household speaker's button does.",
                ("PUT /api/v2/speaker/button",)),
     Capability("voice_tuning", HOUSEHOLD, "See the household's voice-print progress and tune or reset the speaker's wake words.",
