@@ -36,7 +36,7 @@ const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const soon = new Date(Date.now() + 40 * 60000), tmr = new Date(Date.now() + 86400000);
 const today = ymd(new Date());
 const CASES = {
-  coming: [{ start: `${ymd(soon)} ${hm(soon)}`, title: 'Call with a rather long name that will not fit on one line at all', calendar: 'household' }],
+  coming: [{ start: `${ymd(soon)} ${hm(soon)}`, title: 'Call with a rather long name that will not fit on one line at all, not even on a wide desktop Home with room to spare', calendar: 'household' }],
   tomorrow: [{ start: `${ymd(tmr)} 09:00`, title: 'Standup', calendar: 'bere' }],
   nothing: [],
 };
