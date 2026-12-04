@@ -439,17 +439,17 @@ def test_a_birthday_is_a_yearly_all_day_event_with_the_marker(bsvc):
     for year in ("2026", "2027"):
         out = bsvc.list_events("greg", f"{year}-12-03")["events"]
         assert [(e["title"], e["all_day"], e["repeats"], e.get("birthday")) for e in out] == [
-            ("Sam's birthday", True, True, "Sam")]
+            ("🎂 Sam", True, True, "Sam")]
     # The household agent sees it, and it never makes anyone busy
     assert bsvc.list_events("household", "2026-12-03")["busy"] == []
 
 
 def test_without_a_year_and_on_29_february(bsvc):
     assert bsvc.add_birthday("greg", "Alex", "06-02")["added"]["date"] == "06-02"
-    assert [e["title"] for e in bsvc.list_events("greg", "2027-06-02")["events"]] == ["Alex's birthday"]
+    assert [e["title"] for e in bsvc.list_events("greg", "2027-06-02")["events"]] == ["🎂 Alex"]
     bsvc.add_birthday("greg", "Robin", "--02-29")
-    assert [e["title"] for e in bsvc.list_events("greg", "2027-02-28")["events"]] == ["Robin's birthday"]
-    assert [e["title"] for e in bsvc.list_events("greg", "2028-02-29")["events"]] == ["Robin's birthday"]
+    assert [e["title"] for e in bsvc.list_events("greg", "2027-02-28")["events"]] == ["🎂 Robin"]
+    assert [e["title"] for e in bsvc.list_events("greg", "2028-02-29")["events"]] == ["🎂 Robin"]
     assert bsvc.list_events("greg", "2028-02-28")["events"] == []
 
 
@@ -474,7 +474,14 @@ def test_change_and_remove_a_birthday(bsvc):
     bid = bsvc.add_birthday("greg", "Sam", "1990-12-03")["added"]["id"]
     changed = bsvc.change_birthday("household", bid, date="12-04")["changed"]       # either agent of the household
     assert changed == {"id": bid, "name": "Sam", "date": "12-04", "repeats": "every year"}
-    assert [e["title"] for e in bsvc.list_events("greg", "2026-12-04")["events"]] == ["Sam's birthday"]
+    assert [e["title"] for e in bsvc.list_events("greg", "2026-12-04")["events"]] == ["🎂 Sam"]
+    # One titled the old way ("Sam's birthday", before 4 Dec) takes the new title when changed with its id alone
+    file = bid.partition("/")[2].replace("@", "%40")
+    ics, etag = bsvc.dav.cals["/household/birthdays/"][file][:2]
+    bsvc.dav.cals["/household/birthdays/"][file] = (ics.replace("SUMMARY:🎂 Sam", "SUMMARY:Sam's birthday"), etag) + tuple(bsvc.dav.cals["/household/birthdays/"][file][2:])
+    bsvc._changed("/household/birthdays/" + file) if hasattr(bsvc, "_changed") else None
+    assert bsvc.change_birthday("greg", bid)["changed"] == {"id": bid, "name": "Sam", "date": "12-04", "repeats": "every year"}
+    assert [e["title"] for e in bsvc.list_events("greg", "2026-12-04")["events"]] == ["🎂 Sam"]
     assert bsvc.change_birthday("greg", bid, name="Samuel")["changed"]["date"] == "12-04"     # the date kept
     assert [e["birthday"] for e in bsvc.list_events("greg", "2027-12-04")["events"]] == ["Samuel"]
     assert bsvc.remove_birthday("greg", bid)["removed"] == {"id": bid, "name": "Samuel"}
