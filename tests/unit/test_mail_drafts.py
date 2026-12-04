@@ -1,0 +1,279 @@
+"""E3 step 1: the agent saves a reply draft in its person's mailbox (gateway/mail_service.py mail_save_draft).
+
+Fake Outlook (Graph) and Gmail (IMAP) clients: the draft is threaded to the email it answers, never sent; only the
+agent's own person's mailboxes; only where the person switched drafts on; a read-only Outlook sign-in says to
+reconnect; at most DRAFTS_PER_DAY a day; the household's permissions table can take it away.
+"""
+import email
+import email.policy
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("logos_mail_service_drafts", REPO / "gateway" / "mail_service.py")
+ms = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = ms
+spec.loader.exec_module(ms)
+
+from tests.unit.test_mail_service import FakeBox, row  # noqa: E402
+
+G, B, G2 = "aaaa0001", "bbbb0001", "aaaa0002"
+
+
+class GraphHTTP:
+    """Microsoft's sign-in and Graph, as far as drafts go. ``grant``: the scopes the sign-in may have."""
+
+    def __init__(self, grant=("Mail.Read", "Mail.ReadWrite"), reply_status=201, header_ok=True):
+        self.calls, self.grant, self.reply_status, self.header_ok = [], grant, reply_status, header_ok
+
+    def __call__(self, method, url, headers, body=None):
+        self.calls.append((method, url, headers, body))
+        if url.endswith("/token"):
+            asked = dict(x.split("=", 1) for x in body.decode().split("&"))["scope"]
+            if any(s not in self.grant for s in asked.replace("+", " ").split() if s.startswith("Mail.")):
+                return 400, json.dumps({"error": "invalid_grant", "error_description": "AADSTS65001"}).encode()
+            return 200, json.dumps({"access_token": "W" if "ReadWrite" in asked else "R", "refresh_token": "R2",
+                                    "expires_in": 3600}).encode()
+        if url.endswith("/createReply") or url.endswith("/createReplyAll"):
+            sent = json.loads(body or b"{}")
+            if sent and not self.header_ok:
+                return 400, b'{"error": {"code": "ErrorInvalidProperty"}}'
+            if self.reply_status != 201:
+                return self.reply_status, b"{}"
+            to = [{"emailAddress": {"address": "clerk@council.example"}}]
+            cc = [{"emailAddress": {"address": "ana@example.com"}}] if url.endswith("All") else []
+            return 201, json.dumps({"id": "DRAFT/1=", "subject": "RE: Giving notice", "toRecipients": to,
+                                    "ccRecipients": cc, "webLink": "https://outlook.live.com/owa/?ItemID=DRAFT"}).encode()
+        if method == "PATCH":
+            return 200, json.dumps({"id": "DRAFT/1=", "subject": json.loads(body).get("subject") or "RE: Giving notice",
+                                    "webLink": "https://outlook.live.com/owa/?ItemID=DRAFT"}).encode()
+        return 404, b"{}"
+
+
+class DraftIMAP:
+    """Gmail over IMAP: the original's headers, and Drafts."""
+
+    def __init__(self, orig: bytes):
+        self.orig, self.appended, self.selected, self.commands = orig, [], [], []
+
+    def login(self, user, pw):
+        return "OK", [b""]
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Drafts) "/" "[Gmail]/Brouillons"',
+                      b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"']
+
+    def select(self, box, readonly=False):
+        assert readonly                                      # the original is only looked at
+        self.selected.append(box)
+        return "OK", [b"1"]
+
+    def uid(self, cmd, *args):
+        self.commands.append((cmd,) + args)
+        assert cmd == "FETCH" and "BODY.PEEK[HEADER.FIELDS" in args[1]     # never marks it read
+        return "OK", [(b"21 (UID 21 BODY[HEADER.FIELDS ...] {100}", self.orig), b")"]
+
+    def append(self, folder, flags, when, message):
+        self.appended.append((folder, flags, message))
+        return "OK", [b"[APPENDUID 1 9] done"]
+
+    def logout(self):
+        pass
+
+
+def original() -> bytes:
+    m = email.message.EmailMessage()
+    m["From"] = "Lea <lea@example.fr>"; m["To"] = "robin@gmail.example, sam@example.com"; m["Cc"] = "ana@example.com"
+    m["Subject"] = "Repas Noël"; m["Message-ID"] = "<abc@example.fr>"; m["References"] = "<older@example.fr>"
+    m.set_content("x")
+    return m.as_bytes()
+
+
+@pytest.fixture
+def svc(tmp_path):
+    store = ms.Store(str(tmp_path / "mail.db"))
+    http = GraphHTTP()
+    outlook = ms.Outlook({"client_id": "cid"}, lambda: "R1", lambda t: None, http=http)
+    imap = DraftIMAP(original())
+    gmail = ms.Gmail({"address": "robin@gmail.example", "app_password": "x"}, connect=lambda: imap)
+    s = ms.Service(store, {"alex": {"token": "tg", "person": "alex"}, "robin": {"token": "tb", "person": "robin"}},
+                   {G: {"client": outlook, "person": "alex", "kind": "outlook", "address": "alex@hotmail.example",
+                        "exclude": [], "drafts": True, "write": True},
+                    B: {"client": gmail, "person": "robin", "kind": "gmail", "address": "robin@gmail.example",
+                        "exclude": [], "drafts": True, "write": True}},
+                   log=lambda m: None)
+    store.put([{**row("o:2", thread="registry", frm="clerk@council.example", subject="Giving notice",
+                      body="Could you bring both passports?"), "person": "alex", "box": G},
+               {**row("o:9", folder="sent", thread="registry", frm="alex@hotmail.example", subject="Re: Giving notice",
+                      to="clerk@council.example", hours=5), "person": "alex", "box": G},
+               {**row("g:inbox:21", thread="99", frm="lea@example.fr", subject="Repas Noël", to="robin@gmail.example"),
+                "person": "robin", "box": B}])
+    s.http, s.imap = http, imap
+    return s
+
+
+def test_outlook_draft_is_a_threaded_reply_saved_never_sent(svc):
+    out = svc.mail_save_draft("alex", f"{G}:o:2", "Hi,\nYes, both passports. <b>Thanks</b>\nAlex")
+    assert out["saved"] is True and out["sent"] is False and "NOT sent" in out["note"]
+    assert out["inbox"] == "alex@hotmail.example" and out["to"] == "clerk@council.example"
+    assert out["open"].startswith("https://outlook.live.com/")
+    graph = [(m, u, b) for m, u, h, b in svc.http.calls if not u.endswith("/token")]
+    assert [m for m, _, _ in graph] == ["POST", "PATCH"]
+    assert graph[0][1].endswith("/me/messages/2/createReply")           # a reply to that email: same conversation
+    assert json.loads(graph[0][2])["message"]["internetMessageHeaders"] == [{"name": "X-Logos-Draft", "value": "1"}]
+    patch = json.loads(graph[1][2])
+    assert graph[1][1].endswith("/me/messages/DRAFT%2F1%3D")
+    assert patch == {"body": {"contentType": "HTML",
+                              "content": "<div>Hi,<br>\nYes, both passports. &lt;b&gt;Thanks&lt;/b&gt;<br>\nAlex</div>"}}
+    tokens = [b.decode() for m, u, h, b in svc.http.calls if u.endswith("/token")]
+    assert len(tokens) == 1 and "Mail.ReadWrite" in tokens[0]          # write scope only to save the draft
+    assert not any(re.search(r"/send|sendmail", u, re.I) for _, u, _, _ in svc.http.calls)
+
+
+def test_a_reply_to_their_own_email_answers_the_last_one_they_received(svc):
+    svc.mail_save_draft("alex", f"{G}:o:9", "Done.")
+    assert any(u.endswith("/me/messages/2/createReply") for _, u, _, _ in svc.http.calls)
+
+
+def test_reply_all_and_subject_only_when_asked(svc):
+    out = svc.mail_save_draft("alex", f"{G}:o:2", "Yes.", subject="Passports\r\nBcc: x@evil.example", reply_all=True)
+    urls = [u for _, u, _, _ in svc.http.calls]
+    assert any(u.endswith("/createReplyAll") for u in urls) and out["cc"] == "ana@example.com"
+    patch = json.loads([b for m, u, h, b in svc.http.calls if m == "PATCH"][0])
+    assert patch["subject"] == "Passports Bcc: x@evil.example"              # one line: nothing slips into headers
+
+
+def test_outlook_without_the_mark_still_saves(svc):
+    svc.http.header_ok = False
+    assert svc.mail_save_draft("alex", f"{G}:o:2", "Yes.")["saved"]
+    posts = [json.loads(b or b"{}") for m, u, h, b in svc.http.calls if u.endswith("/createReply")]
+    assert posts[-1] == {}
+
+
+def test_gmail_draft_is_appended_to_drafts_threaded_and_flagged(svc):
+    out = svc.mail_save_draft("robin", f"{B}:g:inbox:21", "Coucou Lea,\nOui pour le 24 !\nRobin", reply_all=True)
+    (folder, flags, raw), = svc.imap.appended
+    assert folder == '"[Gmail]/Brouillons"' and flags == "(\\Draft)"
+    m = email.message_from_bytes(raw, policy=email.policy.default)
+    assert m["In-Reply-To"] == "<abc@example.fr>" and m["References"] == "<older@example.fr> <abc@example.fr>"
+    assert m["From"] == "robin@gmail.example" and m["To"] == "lea@example.fr"
+    assert m["Cc"] == "sam@example.com, ana@example.com"                 # everyone else, never Robin herself
+    assert m["Subject"] == "Re: Repas Noël" and m["X-Logos-Draft"] == "1"
+    assert "Oui pour le 24" in m.get_payload(decode=True).decode() and "x" != m.get_payload(decode=True).decode().strip()
+    assert out["open"].endswith("#drafts") and out["sent"] is False
+
+
+def test_gmail_answers_the_sender_only_by_default(svc):
+    svc.mail_save_draft("robin", f"{B}:g:inbox:21", "Oui !")
+    m = email.message_from_bytes(svc.imap.appended[0][2])
+    assert m["To"] == "lea@example.fr" and m["Cc"] is None
+
+
+def test_gmail_refuses_when_the_email_moved(svc):
+    svc.imap.orig = original().replace(b"lea@example.fr", b"someone@else.example")
+    with pytest.raises(ms.Refused, match="no longer where it was"):
+        svc.mail_save_draft("robin", f"{B}:g:inbox:21", "Oui !")
+    assert svc.imap.appended == []
+
+
+def test_only_its_own_persons_mailboxes(svc):
+    for mid in (f"{B}:g:inbox:21", "g:inbox:21"):
+        with pytest.raises(ms.Refused, match="no email with that id"):
+            svc.mail_save_draft("alex", mid, "Hello")
+    assert svc.imap.appended == []
+
+
+def test_the_switch_off_refuses(svc):
+    svc.mailboxes[G]["drafts"] = False
+    with pytest.raises(ms.Refused, match="has not let you save drafts in alex@hotmail.example"):
+        svc.mail_save_draft("alex", f"{G}:o:2", "Hello")
+    assert svc.drafts_state("alex", G) == "off"
+    assert "Saving drafts in this inbox is off" in svc.mail_thread("alex", f"{G}:o:2")["note"]
+    assert not [u for _, u, _, _ in svc.http.calls if "graph" in u]
+
+
+def test_a_read_only_sign_in_says_reconnect(svc):
+    svc.mailboxes[G]["write"] = False
+    with pytest.raises(ms.Refused, match="connected read-only: reconnect it in Settings › Email"):
+        svc.mail_save_draft("alex", f"{G}:o:2", "Hello")
+    th = svc.mail_thread("alex", f"{G}:o:2")
+    assert th["drafts_here"] == "reconnect" and th["reply_to_id"] == f"{G}:o:2"
+    # A sign-in marked able to write that Microsoft refuses Mail.ReadWrite for: the same answer, reading unchanged.
+    svc.mailboxes[G]["write"] = True
+    svc.http.grant = ("Mail.Read",)
+    with pytest.raises(ms.Refused, match="connected read-only"):
+        svc.mail_save_draft("alex", f"{G}:o:2", "Hello")
+    client = svc.mailboxes[G]["client"]
+    assert client.token() == "R"                                         # reading keeps working
+
+
+def test_mail_thread_says_drafts_are_on(svc):
+    th = svc.mail_thread("alex", f"{G}:o:9")
+    assert th["drafts_here"] == "on" and "mail_save_draft" in th["note"] and th["reply_to_id"] == f"{G}:o:2"
+
+
+def test_daily_limit_and_size(svc):
+    with pytest.raises(ms.Refused, match="no text"):
+        svc.mail_save_draft("alex", f"{G}:o:2", "   ")
+    with pytest.raises(ms.Refused, match="too long"):
+        svc.mail_save_draft("alex", f"{G}:o:2", "x" * (ms.DRAFT_MAX + 1))
+    for _ in range(ms.DRAFTS_PER_DAY):
+        svc.mail_save_draft("alex", f"{G}:o:2", "Yes.")
+    with pytest.raises(ms.Refused, match="the most in a day"):
+        svc.mail_save_draft("alex", f"{G}:o:2", "Yes.")
+    assert svc.mail_save_draft("robin", f"{B}:g:inbox:21", "Oui")["saved"]       # per agent
+    assert svc.store.query("SELECT COUNT(*) AS n FROM drafts_saved", ())[0]["n"] == ms.DRAFTS_PER_DAY + 1
+
+
+def test_the_permissions_table_takes_it_away(svc):
+    svc.agents["alex"]["drafts"] = "suggest"
+    with pytest.raises(ms.Refused, match="permissions do not let you save drafts"):
+        svc.mail_save_draft("alex", f"{G}:o:2", "Hello")
+    assert svc.mail_thread("alex", f"{G}:o:2")["drafts_here"] == "suggest"
+    svc.agents["alex"]["drafts"] = "none"
+    assert "do not write or offer one" in svc.mail_thread("alex", f"{G}:o:2")["note"]
+
+
+def test_over_rpc(svc):
+    r = ms.handle_rpc(svc, "alex", {"id": 1, "method": "tools/call", "params": {
+        "name": "mail_save_draft", "arguments": {"id": f"{G}:o:2", "body": "Yes."}}})["result"]
+    assert not r["isError"] and json.loads(r["content"][0]["text"])["saved"] is True
+    tool = next(t for t in ms.TOOLS if t["name"] == "mail_save_draft")
+    assert tool["inputSchema"]["required"] == ["id", "body"]
+    assert set(tool["inputSchema"]["properties"]) == {"id", "body", "subject", "reply_all"}    # no free To or Cc
+
+
+def test_the_service_has_no_way_to_send():
+    src = (REPO / "gateway" / "mail_service.py").read_text()
+    assert "import smtplib" not in src and "SMTP(" not in src and "SMTP_SSL" not in src
+    assert "sendMail" not in src and 'messages.send' not in src and '"/send"' not in src and "/send'" not in src
+    names = [t["name"] for t in ms.TOOLS]
+    assert not [n for n in names if "send" in n or "delete" in n or "move" in n]
+    # Graph requests that change anything go through Outlook._write, which only takes /me/messages/ and never /send.
+    box = ms.Outlook({"client_id": "cid"}, lambda: "R1", lambda t: None, http=GraphHTTP())
+    with pytest.raises(ms.Refused, match="only saves drafts"):
+        box._write("POST", ms.GRAPH + "/me/messages/X/send", {})
+    with pytest.raises(ms.Refused, match="only saves drafts"):
+        box._write("POST", ms.GRAPH + "/me/sendMail", {})
+    for scope in (ms.SCOPES, ms.WRITE_SCOPES):
+        assert "Send" not in scope
+
+
+def test_build_reads_the_switch_and_the_scope(tmp_path):
+    cfg = {"agents": {"alex": {"token": "t", "person": "alex"}},
+           "mailboxes": {G: {"kind": "outlook", "person": "alex", "address": "g@hotmail.example", "client_id": "c",
+                             "refresh_token": "r", "drafts": True},
+                         G2: {"kind": "outlook", "person": "alex", "address": "h@hotmail.example", "client_id": "c",
+                              "refresh_token": "r", "scope": "https://graph.microsoft.com/Mail.ReadWrite"},
+                         B: {"kind": "gmail", "person": "alex", "address": "g@gmail.example", "app_password": "x",
+                             "drafts": True}}}
+    s = ms.build(cfg, str(tmp_path))
+    assert (s.mailboxes[G]["drafts"], s.mailboxes[G]["write"]) == (True, False)       # connected before 4 Dec
+    assert (s.mailboxes[G2]["drafts"], s.mailboxes[G2]["write"]) == (False, True)
+    assert (s.mailboxes[B]["drafts"], s.mailboxes[B]["write"]) == (True, True)
+    assert [s.drafts_state("alex", b) for b in (G, G2, B)] == ["reconnect", "off", "on"]

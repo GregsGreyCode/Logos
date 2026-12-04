@@ -102,6 +102,37 @@ def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_nothing_ever_sen
             assert level(g, ability, agent) == "none" and g[ability][agent]["locked"]
 
 
+def test_save_drafts_follows_each_mailboxs_switch_and_the_table(env, tmp_path):
+    """E3 step 1: Act and tell where its person switched drafts on (a login that may write); Suggest (chat only) when
+    off or connected read-only; the household admin can lower it, and the mail service is given that."""
+    folder = tmp_path / "config" / "logos" / "mail" / "alex"
+    folder.mkdir(parents=True)
+    write = lambda bid, box: (folder / f"{bid}.json").write_text(json.dumps(box))
+    write("aaaa0001", {"kind": "outlook", "address": "a@hotmail.example", "client_id": "c", "refresh_token": "r",
+                       "drafts": True})                                          # connected before 4 Dec: read only
+    g, _ = grid(env)
+    c = g["email.draft"]["alex"]
+    assert c["level"] == "suggest" and "reconnect 1 mailbox" in c["note"] and c["strength"] == "setting"
+    write("bbbb0001", {"kind": "gmail", "address": "a@gmail.example", "app_password": "x", "drafts": True})
+    g, out = grid(env)
+    c = g["email.draft"]["alex"]
+    assert c["level"] == "tell" and c["note"] == "drafts on in 1 of 2 mailboxes" and c["strength"] == "told"
+    assert {pt["strength"] for pt in c["parts"]} == {"checked", "setting", "locked", "told"}
+    assert c["edit"]["options"] == ["none", "suggest", "tell"] and "mail service" in c["edit"]["applies"]
+    assert next(ab["name"] for a in out["areas"] for ab in a["abilities"] if ab["id"] == "email.draft") == \
+        "Save drafts in the mailbox"
+    assert level(g, "email.draft", "household") == "none" and g["email.draft"]["household"]["locked"]
+    assert "options" not in (g["email.draft"]["household"].get("edit") or {})
+    # Lowered in the table: the grid shows it, and the mail service's config carries it.
+    low = p.derive(AGENTS, sorted(AGENTS), env, levels={"alex": {"email.draft": "none"}})
+    cell = {ab["id"]: ab["cells"] for a in low["areas"] for ab in a["abilities"]}["email.draft"]["alex"]
+    assert cell["level"] == "none" and cell["edit"]["changed"] and cell["edit"]["default"] == "tell"
+    cfg = mail_host.service_config({"alex": ALEX}, {"alex": "t"}, {}, {"alex": {"email.draft": "none"}})
+    assert cfg["agents"]["alex"]["drafts"] == "none"
+    for ability in ("email.send", "email.delete"):
+        assert level(g, ability, "alex") == "none" and g[ability]["alex"]["locked"]
+
+
 def test_a_connected_mailbox_shows(env, tmp_path):
     box = tmp_path / "config" / "logos" / "mail" / "alex" / "aaaa0001.json"
     box.parent.mkdir(parents=True)

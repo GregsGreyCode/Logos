@@ -43,7 +43,7 @@ await reset();
 {
   const { ctx, page, errs } = await open(false);
   await goto(page);
-  ok(/You can lower the calendar permissions/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(/You can lower the calendar permissions and email drafts/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
   ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="web"] .perm-can-tag').count() === 0,
     'desktop: the Calendar header says "can change", the others do not');
   await openArea(page, 'calendar');

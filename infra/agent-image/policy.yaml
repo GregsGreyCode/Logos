@@ -299,7 +299,8 @@ network_policies:
 
   mail:                            # the person's own email, through the Logos mail service
                                    # (gateway/mail_service.py). Inspected as MCP: the handshake, the
-                                   # tool list and the read tools. logos-agent fills in the address,
+                                   # tool list, the read tools and mail_save_draft (a reply saved in
+                                   # Drafts, never sent: E3 step 1). logos-agent fills in the address,
                                    # or removes this rule for an agent without mail.
     endpoints:
       - host: 192.0.2.1
@@ -317,7 +318,7 @@ network_policies:
           - allow:
               method: tools/call
               tool:
-                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread, mail_for_calendar, mail_calendar_done]
+                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread, mail_for_calendar, mail_calendar_done, mail_save_draft]
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

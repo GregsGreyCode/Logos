@@ -28,7 +28,8 @@ if str(REPO) not in sys.path:
 from gateway import mail_host  # noqa: E402
 
 LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
-SCOPES = "offline_access User.Read Mail.Read"          # read only: nothing here sends, deletes or moves mail
+# Read, and save reply drafts (E3 step 1): never Mail.Send. The same as gateway/mail_connect.py.
+SCOPES = "offline_access User.Read Mail.Read Mail.ReadWrite"
 NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 
@@ -65,7 +66,7 @@ def connect_outlook(person, address, client_id):
             with urllib.request.urlopen(me, timeout=30) as r:
                 count = json.load(r).get("totalItemCount")
             box = save(person, {"kind": "outlook", "address": address, "client_id": client_id,
-                                "refresh_token": tok["refresh_token"]})
+                                "refresh_token": tok["refresh_token"], "scope": str(tok.get("scope") or "")})
             print(f"Connected: {count} emails in the Inbox. Saved as mailbox {box['id']} (only you can read it).")
             return box
         if tok.get("error") == "authorization_pending":

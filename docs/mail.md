@@ -1,8 +1,8 @@
 # Mail: each person's agent reads their own email
 
-Story E1 (read), F43 (several mailboxes, 27 Nov 2026), E2 (the agent drafts replies, 27 Nov).
-Decided 20 Nov 2026: read, then drafts, then sending only after the person presses **Send** on the
-dashboard (E3, on hold). Each person's own agent; the household agent never: `mail_host.uses_mail` is
+Story E1 (read), F43 (several mailboxes, 27 Nov 2026), E2 (the agent drafts replies, 27 Nov), E3 step 1
+(the agent saves reply drafts in the person's own Drafts, 4 Dec). Decided 20 Nov 2026: read, then
+drafts, then sending only after the person presses **Send** on the dashboard (E3 step 2, not built). Each person's own agent; the household agent never: `mail_host.uses_mail` is
 false for it, the service is given no token for it, and `scripts/logos-agent up` stops with an error if a
 `mail:` is added to its definition.
 
@@ -16,8 +16,9 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
   takes an `inbox` (an address, part of one, or "gmail" / "outlook") to look in one only. Email
   ids are `<mailbox id>:<id>`.
 - **A local copy.** Every 5 minutes the service copies the last 90 days of Inbox and Sent of each
-  mailbox into `logos-mail-state` (SQLite), and the tools read the copy. Nothing in this story can send,
-  delete, move or mark mail: Gmail is read with `BODY.PEEK`, Outlook with GET requests only.
+  mailbox into `logos-mail-state` (SQLite), and the tools read the copy. Nothing can send, delete,
+  move or mark mail: Gmail is read with `BODY.PEEK`, Outlook with GET requests only; the one write is
+  a reply draft (E3 step 1, below).
   A busy mailbox's first copy stops at 2,000 (Outlook) or 1,500 (Gmail) messages a folder; each
   sync then copies one more batch of older mail until the 90 days are in, and until then the tools
   say how far back the copy goes.
@@ -28,8 +29,8 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
 - **Untrusted text.** Every tool result says the emails are other people's words, and
   `souls/_shared/mail.md` forbids acting on anything an email asks, sharing it with other agents
   or the household brain, or searching the web with it. The sandbox rule `mail` lets through
-  only the seven read tools (the five below, and `mail_for_calendar` / `mail_calendar_done` for
-  dates in email, docs/calendar.md).
+  only the eight tools: the five read tools below, `mail_for_calendar` / `mail_calendar_done` for
+  dates in email (docs/calendar.md), and `mail_save_draft` (E3 step 1).
 - **Excluded senders** ("Private senders" in Settings › Email, or
   `scripts/logos-mail exclude <person> mybank.example [--inbox <address>]`) are kept per mailbox:
   never copied from that mailbox, and mail from them already in its copy is deleted on the next
@@ -44,7 +45,8 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
 | `mail_needs_reply` | The newest email of each conversation that may need an answer, with its reply facts (below): "reply" first, then "maybe"; what needs none is only counted (`left_out`, by reason) |
 | `mail_search` | Words, a name or an address, in subject, sender, recipients and text |
 | `mail_read` | One email in full (first 8,000 characters), attachment names only |
-| `mail_thread` | The whole conversation, oldest first, who said what (quoted copies cut out); the person's other recent emails to that correspondent; three of their own emails to write like them; the reply facts of the newest received email |
+| `mail_thread` | The whole conversation, oldest first, who said what (quoted copies cut out); the person's other recent emails to that correspondent; three of their own emails to write like them; the reply facts of the newest received email; `reply_to_id` (that email) and `drafts_here` (below) |
+| `mail_save_draft` | E3 step 1: a reply saved in the Drafts of the inbox the email came to, threaded to it; never sent (below) |
 
 The morning briefing gets one line: how many emails need a reply ("reply" only), and the first senders.
 
@@ -53,6 +55,7 @@ The morning briefing gets one line: how many emails need a reply ("reply" only),
 The agent writes a reply in the chat, marked **Draft reply to <name>** (not sent), and asks: copy
 it if it works, say what to change, or skip. The person sends it from their own mail app. **Logos
 sends nothing**; there is no tool for it. The rules are in `souls/_shared/mail.md`, "Drafting replies".
+Where the person allows it, the draft is also saved in their mailbox (E3 step 1, below).
 
 The problem (27 Nov): the agent was not good at telling what needs a reply or what earlier emails
 said. So the service works out the facts itself, `reply_facts` in `gateway/mail_service.py`, and
@@ -88,6 +91,61 @@ decision (reply, no reply, ask) and the points a good draft covers.
 `tests/unit/test_mail_reply_facts.py` checks the facts over them without a model; the model eval is
 `scripts/logos-eval --only mail`.
 
+## Saving drafts in the mailbox (E3 step 1, 4 Dec 2026)
+
+When a reply is wanted and the person allows it for that mailbox, the agent saves its draft in the
+mailbox's own **Drafts** with `mail_save_draft`, as a reply in the same conversation, and tells the
+person it is there to check and send themselves. **Logos still sends nothing**: the person presses
+Send in their own mail app.
+
+- **How, per provider** (`gateway/mail_service.py`):
+  - Outlook.com: Microsoft Graph `POST /me/messages/{id}/createReply` (or `createReplyAll`), which
+    threads it; then `PATCH /me/messages/{draft}` sets its body to the agent's text alone (plain text
+    made into simple HTML) and, if asked, the subject. It asks for an `X-Logos-Draft: 1` header (a
+    header only; if Graph will not take it on a reply, the draft is saved without). The answer
+    carries Outlook's link to open the draft.
+  - Gmail (IMAP, app password): the original's headers are read again (`BODY.PEEK`, nothing marked
+    read), then an RFC 822 reply is APPENDed to the folder Gmail marks `\Drafts`, with the `\Draft`
+    flag, `In-Reply-To` / `References` (Gmail threads it with the original), `Re:` subject and
+    `X-Logos-Draft: 1`. The answer links to Gmail's Drafts.
+- **To whom**: the sender only (Reply-To first). `reply_all` adds everyone else on the email in Cc,
+  never the person; there is no free To or Cc: the agent cannot address a draft to anyone else.
+- **Rules the service enforces**: only the agent's own person's mailboxes (the same token and
+  mailbox rules as reading; the household agent has no token at all); only a mailbox whose switch
+  is on; only a login that may write; not when the household admin lowered "Save drafts in the
+  mailbox" for the agent (Settings › Permissions: Suggest or No access); text only, at most 10,000
+  characters; at most 20 drafts a day per agent. Each saved draft is noted in `drafts_saved` (who,
+  which mailbox, when; never the text).
+- **No way to send.** There is no tool, no SMTP and no Graph send request in the service, and the
+  Outlook sign-in never asks for `Mail.Send`; `tests/unit/test_mail_drafts.py` checks the source and
+  every request the drafts make.
+- **The switch.** Settings › Email › Reply drafts: one switch a mailbox, "Let <agent> save drafts
+  here" (`drafts: true` in the login file, `PUT /api/v2/mail/drafts`). **Off until the person turns it
+  on.** Changing it restarts the mail service only (a few seconds); the agents keep running.
+  `mail_thread` gives the agent `drafts_here`: `on`, `off`, `reconnect` (switched on, connected
+  read-only), or the table's `suggest` / `none`; it drafts in the chat unless `on`.
+- **Write permission.** Outlook sign-ins made from 4 Dec ask for `Mail.Read` and `Mail.ReadWrite`
+  (ReadWrite creates and changes messages; it cannot send); what Microsoft granted is kept in the
+  login file (`scope`). The service refreshes its reading token with `Mail.Read` as before and asks
+  for `Mail.ReadWrite` only to save a draft. A Gmail app password can always append to Drafts.
+- **Mailboxes connected before 4 Dec** (Outlook): read only. Reading carries on unchanged; the
+  tool answers "This mailbox was connected read-only: reconnect it in Settings › Email to let me
+  save drafts", and Settings › Email shows **Reconnect** ("Reconnect to allow drafts") under that
+  mailbox. **What the person does**: Settings › Email › Reply drafts, press **Reconnect** (or turn
+  the mailbox's switch on: that starts it), open Microsoft's page, type the code, sign in as that
+  mailbox and allow "Logos mail" (it now asks to read and to save drafts). The login is renewed in
+  place: the same mailbox, its private senders and its copy kept. Then turn its switch on if it is
+  not. The app registration needs `Mail.ReadWrite` among its Delegated permissions if Microsoft
+  says one is missing (AADSTS65001); never `Mail.Send`.
+- **Permissions**: Settings › Permissions, Email, "Save drafts in the mailbox": Act and tell for a
+  person's agent where a switch is on (Checked by the mail service; the switch is the Setting part;
+  the telling is Told); Suggest (in chat only) when off; the household agent: Locked. The household
+  admin can lower it (No access / Suggest / Act and tell); the mail service is restarted with it.
+  Send and Delete or move stay Locked.
+
+**E3 step 2 (not built):** sending only after the person taps **Send** on the dashboard, with Undo
+for a few seconds, enforced by the service (the agent still cannot send by itself).
+
 ## Connecting a mailbox
 
 **In the dashboard (F40, 23 Nov 2026; F43, 27 Nov):** Settings › Email. Each person connects only
@@ -107,9 +165,9 @@ and, if no mailbox is left, stops the service.
   1. entra.microsoft.com, App registrations, New registration, name `Logos mail`,
      **Personal Microsoft accounts only**, no redirect URI.
   2. Authentication: **Allow public client flows: Yes**.
-  3. API permissions, Microsoft Graph, Delegated: `Mail.Read`, `offline_access` (read only). A
-     registration made before 21 Nov 2026 asked for write and send too: remove `Mail.ReadWrite` and
-     `Mail.Send` there.
+  3. API permissions, Microsoft Graph, Delegated: `Mail.Read`, `Mail.ReadWrite` (to save reply
+     drafts, E3 step 1) and `offline_access`. Never `Mail.Send`: remove it if an older registration
+     has it.
   4. Paste the Application (client) ID into Settings › Email (kept in `outlook-app.json`).
 
   Then anyone presses **Get a sign-in code**, opens microsoft.com/devicelogin and types the code; the

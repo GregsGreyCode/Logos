@@ -71,6 +71,11 @@ const words = (text) => String(text || '').split(/`([^`]+)`/).map((part, i) => (
 
 // What each level means for one cell, in the change sheet.
 function levelWords(d, ab, id) {
+  if (ab.id === 'email.draft') {
+    const E = { none: 'No drafts at all, not even in the chat.', suggest: 'Drafts in the chat only, for its person to copy.',
+      tell: 'Saves drafts in its person’s Drafts where they allow it, then says so. Never sends.' };
+    return E[id] || '';
+  }
   const change = /_write$/.test(ab.id);
   const W = ab.id === 'calendar.types'
     ? { none: 'It cannot make or change them; its person still can, on the Calendar.', tell: 'Makes or changes its person’s event types when asked, then says what it did.' }
@@ -301,10 +306,10 @@ const scaleMore = (d) => [
   'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
-  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars here: the calendar service then enforces it. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
+  h('p', {}, 'Whoever manages Logos can lower an agent’s calendars and its email drafts here: the calendar or mail service then enforces it. Nothing here gives an agent more than its definition does. The other areas follow, one at a time.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions; the other areas are read only for now.'
-  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions.');
+const keepLine = (d) => (d.editable ? 'You can lower the calendar permissions and email drafts; the other areas are read only for now.'
+  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: whoever manages Logos can lower the calendar permissions and email drafts.');
 
 export function permissionsPage(body) {
   let alive = true;

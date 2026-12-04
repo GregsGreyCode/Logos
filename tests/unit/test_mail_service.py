@@ -134,7 +134,7 @@ def test_a_second_sync_starts_where_the_last_one_ended(svc):
 def test_rpc_tools_and_errors(svc):
     names = [t["name"] for t in ms.handle_rpc(svc, "greg", {"id": 1, "method": "tools/list"})["result"]["tools"]]
     assert names == ["mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
-                     "mail_calendar_done"]
+                     "mail_calendar_done", "mail_save_draft"]
     r = ms.handle_rpc(svc, "greg", {"id": 2, "method": "tools/call",
                                     "params": {"name": "mail_read", "arguments": {"id": "nope"}}})["result"]
     assert r["isError"] and r["content"][0]["text"].startswith("Not done:")

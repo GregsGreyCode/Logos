@@ -15,6 +15,8 @@ per person, ``<person>.json``; it is moved into the folder the first time it is 
 The service (``gateway/mail_service.py``, container ``logos-mail``) gets those files as one
 read-only config, keeps its copy of the mail and Microsoft's rotating token in the
 ``logos-mail-state`` volume, and answers the agents on the Docker bridge (MCP, one token per agent).
+A login may also carry ``drafts: true`` (E3 step 1: the person's "Let <agent> save drafts here" switch) and,
+for Outlook, the ``scope`` Microsoft granted (Mail.ReadWrite: drafts can be saved; :func:`may_write`).
 An agent definition opts in with ``mail: {enabled: true, person: greg}``. The household agent never reads
 email: ``uses_mail`` is false for it whatever its definition says, the service is given no token for it (and
 refuses one marked household), and ``scripts/logos-agent up`` stops with an error if a ``mail:`` is added to it.
@@ -162,7 +164,7 @@ def save_box(env: Mapping[str, str], person: str, box: dict) -> dict:
     if box.get("id") and not old:
         raise MailError("no such mailbox")
     if old:
-        for keep in ("exclude", "added", "carried_over"):
+        for keep in ("exclude", "added", "carried_over", "drafts"):
             if keep in old and keep not in box:
                 box[keep] = old[keep]
         box["id"] = old["id"]
@@ -192,6 +194,23 @@ def usable(box: Mapping[str, Any]) -> bool:
     return False
 
 
+def may_write(box: Mapping[str, Any]) -> bool:
+    """Whether a mailbox's login can save a draft (E3 step 1): Gmail's app password always can (IMAP APPEND); an
+    Outlook sign-in only when Microsoft granted Mail.ReadWrite (``scope``, kept by sign-ins made from 4 Dec 2026).
+    The same rule as gateway/mail_service.py ``may_write``, which is what enforces it."""
+    if box.get("kind") == "gmail":
+        return True
+    return box.get("kind") == "outlook" and "mail.readwrite" in str(box.get("scope") or "").lower()
+
+
+def drafts_state(box: Mapping[str, Any]) -> str:
+    """``on`` (the person let their agent save drafts here and the login may), ``reconnect`` (let, but connected
+    read-only) or ``off``."""
+    if box.get("drafts") is not True:
+        return "off"
+    return "on" if may_write(box) else "reconnect"
+
+
 def mailboxes(env: Mapping[str, str], people) -> Dict[str, dict]:
     """The connected mailboxes of these people, by mailbox id, each with its ``person``."""
     out = {}
@@ -203,10 +222,27 @@ def mailboxes(env: Mapping[str, str], people) -> Dict[str, dict]:
 
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
-                   boxes: Mapping[str, dict]) -> dict:
-    return {"agents": {n: {"token": tokens[n], "person": person_of(a), "role": a.get("role") or "person"}
-                       for n, a in sorted(agents.items()) if uses_mail(a)},           # never the household agent
-            "mailboxes": dict(sorted(boxes.items()))}
+                   boxes: Mapping[str, dict], levels: Optional[Mapping[str, Mapping[str, str]]] = None) -> dict:
+    """``levels``: the household permissions tables' overrides (gateway/permission_table.py); an agent whose
+    ``email.draft`` is lowered there gets it as ``drafts`` (``suggest`` or ``none``), and the service refuses its drafts."""
+    out = {"agents": {}, "mailboxes": dict(sorted(boxes.items()))}
+    for n, a in sorted(agents.items()):
+        if not uses_mail(a):                                                        # never the household agent
+            continue
+        out["agents"][n] = {"token": tokens[n], "person": person_of(a), "role": a.get("role") or "person"}
+        lowered = ((levels or {}).get(n) or {}).get("email.draft")
+        if lowered in ("none", "suggest"):
+            out["agents"][n]["drafts"] = lowered
+    return out
+
+
+def draft_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
+    """The permissions tables' overrides, for the mail service (none when they cannot be read)."""
+    try:
+        from gateway import permission_table
+        return permission_table.overrides(env)
+    except Exception:
+        return {}
 
 
 class MailHost:
@@ -253,7 +289,7 @@ class MailHost:
             if self.running():
                 self.down()
             return False
-        config = json.dumps(service_config(agents, tokens, boxes), indent=1, sort_keys=True, ensure_ascii=False)
+        config = json.dumps(service_config(agents, tokens, boxes, draft_levels(self.rt.env)), indent=1, sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
             return False

@@ -9,7 +9,12 @@ ever sent back to the browser but the address. Connecting a mailbox that is alre
 * Gmail: an app password, checked with a real (read-only) sign-in before it is kept.
 * Outlook.com / Hotmail: Microsoft's device sign-in with ONE Logos app registration for the whole
   install (its Application ID is set once by whoever manages Logos, in outlook-app.json). The page shows
-  the code; this server waits for the sign-in in the background.
+  the code; this server waits for the sign-in in the background. What Microsoft granted is kept with the
+  login (``scope``): a sign-in from before 4 Dec 2026 was read only, and saving drafts needs it renewed.
+
+E3 step 1: each mailbox has a switch, "Let <agent> save drafts here" (``drafts`` in its login file, off until the
+person turns it on: PUT /api/v2/mail/drafts). Turning it on for an Outlook mailbox connected read-only answers
+``needs_reconnect``, and the page starts Microsoft's sign-in again; the switch stays on through it.
 """
 from __future__ import annotations
 
@@ -33,7 +38,9 @@ from gateway import mail_host
 logger = logging.getLogger(__name__)
 
 LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
-SCOPES = "offline_access User.Read Mail.Read"          # read only: nothing here sends, deletes or moves mail
+# Reading, and (E3 step 1, 4 Dec) saving reply drafts: Mail.ReadWrite creates and changes messages but cannot send
+# (that is Mail.Send, never asked for). Mail.Read stays in the list: the service refreshes its reading token with it.
+SCOPES = "offline_access User.Read Mail.Read Mail.ReadWrite"
 APP_FILE = "outlook-app.json"
 GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 ADDRESS = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
@@ -127,7 +134,8 @@ MS_ERRORS = {
     "AADSTS7000218": "The app does not allow sign-in with a code yet: in Entra, Authentication, set \"Allow public "
                      "client flows\" to Yes and Save.",
     "AADSTS90002": "Microsoft could not find that account type. Make the app \"Personal Microsoft accounts only\".",
-    "AADSTS65001": "The app is missing a permission: add Microsoft Graph, Delegated, Mail.Read and offline_access.",
+    "AADSTS65001": "The app is missing a permission: add Microsoft Graph, Delegated, Mail.Read, Mail.ReadWrite and "
+                   "offline_access (never Mail.Send).",
 }
 
 
@@ -217,6 +225,17 @@ def _health(rt) -> Dict[str, dict]:
         return {}
 
 
+def _agent_name(rt, agent: Optional[str]) -> str:
+    """What the person calls their agent ("Let Quill save drafts here")."""
+    if not agent or rt is None:
+        return ""
+    try:
+        a = rt.load(agent)
+        return str(a.get("speaker_name") or a.get("display_name") or agent)
+    except Exception:
+        return agent
+
+
 def _user(request):
     from gateway.dashboard_api import _user as u
     return u(request)
@@ -233,8 +252,12 @@ async def handle_get(request: web.Request) -> web.Response:
     health = await asyncio.to_thread(_health, rt) if have and rt is not None else {}
     out: Dict[str, Any] = {
         "agent": agent, "outlook_ready": bool(outlook_app(env)), "is_admin": user.get("role") == "admin",
+        "agent_name": _agent_name(rt, agent),
         "mailboxes": [{"id": b["id"], "kind": b.get("kind"), "address": b.get("address"),
-                       "exclude": b.get("exclude") or [], "health": health.get(b["id"])} for b in have],
+                       "exclude": b.get("exclude") or [], "health": health.get(b["id"]),
+                       # E3 step 1: the switch, and whether the login may save drafts (else: reconnect)
+                       "drafts": b.get("drafts") is True, "can_draft": mail_host.may_write(b),
+                       "drafts_state": mail_host.drafts_state(b)} for b in have],
         "signin": {k: flow[k] for k in ("state", "code", "url", "expires", "error") if k in flow} if flow else None,
         "calendar": None,
     }
@@ -297,9 +320,13 @@ async def _outlook_flow(app: web.Application, request: web.Request, person: str,
             address = await asyncio.to_thread(outlook_address, tok["access_token"])
         except Exception:
             address = ""
-        box = await asyncio.to_thread(save_box, _env(request), person,
-                                      {"kind": "outlook", "address": address or flow.get("address") or "",
-                                       "client_id": client_id, "refresh_token": tok["refresh_token"]})
+        login = {"kind": "outlook", "address": address or flow.get("address") or "",
+                 "client_id": client_id, "refresh_token": tok["refresh_token"], "scope": str(tok.get("scope") or "")}
+        # Reconnecting one mailbox (to allow drafts): its login is renewed in place, unless another account signed in.
+        again = flow.get("box") and await asyncio.to_thread(_pick, _env(request), person, flow["box"])
+        if again and again.get("kind") == "outlook" and (not address or address.lower() == str(again.get("address") or "").lower()):
+            login.update(id=again["id"], address=address or again.get("address") or "")
+        box = await asyncio.to_thread(save_box, _env(request), person, login)
         await _restart(request, box["id"], True)
         flow.update(state="connected", address=address, id=box["id"])
         logger.info("mail: %s connected an Outlook mailbox", person)
@@ -311,7 +338,8 @@ async def _outlook_flow(app: web.Application, request: web.Request, person: str,
 
 
 async def handle_outlook(request: web.Request) -> web.Response:
-    """POST /api/v2/mail/outlook: start Microsoft's sign-in; the page shows the code and asks how it goes."""
+    """POST /api/v2/mail/outlook [{box}]: start Microsoft's sign-in; the page shows the code and asks how it goes.
+    With ``box``: reconnecting that mailbox (its login renewed, its switch and private senders kept)."""
     person = _user(request)["username"]
     env = _env(request)
     client_id = outlook_app(env)
@@ -327,6 +355,9 @@ async def handle_outlook(request: web.Request) -> web.Response:
         return _refused(e, 502)
     flows[person] = {"state": "waiting", "code": start["user_code"], "url": start["verification_uri"],
                      "expires": time.time() + int(start.get("expires_in", 900))}
+    again = str((await _body(request)).get("box") or "")         # reconnecting this mailbox (E3 step 1)
+    if mail_host.BOX_ID.match(again):
+        flows[person]["box"] = again
     flows[person]["task"] = asyncio.ensure_future(_outlook_flow(request.app, request, person, client_id, start))
     return web.json_response({k: v for k, v in flows[person].items() if k != "task"})
 
@@ -372,6 +403,27 @@ async def handle_exclude(request: web.Request) -> web.Response:
     return web.json_response({"exclude": box["exclude"], "id": box["id"]})
 
 
+async def handle_drafts(request: web.Request) -> web.Response:
+    """PUT /api/v2/mail/drafts {box, on}: let your agent save reply drafts in that mailbox's Drafts (E3 step 1), or
+    no longer. The mail service restarts with it (a few seconds; the agents keep running). ``needs_reconnect``: an
+    Outlook mailbox connected read-only, which must be signed in again before drafts can be saved."""
+    person = _user(request)["username"]
+    env = _env(request)
+    b = await _body(request)
+    if not isinstance(b.get("on"), bool):
+        return _refused(Refused("Say on or off."))
+    box = await asyncio.to_thread(_pick, env, person, str(b.get("box") or ""))
+    if not box:
+        return _refused(Refused("Connect a mailbox first." if not boxes(env, person) else "Which mailbox? Reload the page."), 409)
+    box["drafts"] = b["on"]
+    await asyncio.to_thread(save_box, env, person, box)
+    await _restart(request, box["id"], False)
+    logger.info("mail: %s turned reply drafts %s for a mailbox", person, "on" if b["on"] else "off")
+    return web.json_response({"id": box["id"], "drafts": box["drafts"], "can_draft": mail_host.may_write(box),
+                              "drafts_state": mail_host.drafts_state(box),
+                              "needs_reconnect": bool(b["on"]) and not mail_host.may_write(box)})
+
+
 async def handle_outlook_app(request: web.Request) -> web.Response:
     """PUT /api/v2/mail/outlook-app {client_id}: the Logos app registration, once, by whoever manages Logos."""
     if _user(request).get("role") != "admin":
@@ -394,5 +446,6 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/mail/gmail", require_csrf(handle_gmail))
     app.router.add_post("/api/v2/mail/outlook", require_csrf(handle_outlook))
     app.router.add_post("/api/v2/mail/exclude", require_csrf(handle_exclude))
+    app.router.add_put("/api/v2/mail/drafts", require_csrf(handle_drafts))
     app.router.add_put("/api/v2/mail/outlook-app", require_csrf(handle_outlook_app))
     app.router.add_delete("/api/v2/mail", require_csrf(handle_disconnect))

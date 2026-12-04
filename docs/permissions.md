@@ -93,8 +93,8 @@ household agent can differ; both are given where they do.
 | Row | Strength |
 | --- | --- |
 | Email: Read | Checked (its person's mailboxes only). Household agent: Locked (no token, `up` refuses a `mail:` on it). Off: Setting. |
-| Email: Draft replies | Locked (no tool can save or send). Household agent: Locked. |
-| Email: Send; Delete or move | Locked (read-only logins). |
+| Email: Save drafts in the mailbox | Act and tell where its person switched "Let <agent> save drafts here" on for a mailbox that may be written: Told (only its person's mailboxes, the switch: Checked by the mail service; the switch itself: Setting; never sends: Locked; says it saved one: Told). Off, or connected read-only: Suggest, in chat only (Setting). Household agent: Locked. |
+| Email: Send; Delete or move | Locked (no tool or code in the mail service sends, deletes or moves; Outlook sign-ins never get Mail.Send). |
 | Calendar: Own, read | Checked. |
 | Calendar: Own, change | Told: the write is Checked (own calendar only; never changes a repeating series), but "only when asked", "waits for its person's yes" and "says what it did" are Told. |
 | Calendar: Household / Other, read | Checked (own household only). |
@@ -143,7 +143,7 @@ and the grid does not, the test fails.
 
 | Area | Abilities | Enforced by | Decided by |
 | --- | --- | --- | --- |
-| Email | Read; Draft replies (Suggest, in chat only); Send and Delete or move (fixed: none) | mail service (`gateway/mail_service.py`), sandbox rule `mail`; read-only logins (Outlook Mail.Read, Gmail read without marking) | `mail.enabled`, `mail.person`, the mailboxes in Settings › Email; the household's `email` add-on |
+| Email | Read; Save drafts in the mailbox (Act and tell where the person's switch is on, else Suggest, in chat only); Send and Delete or move (fixed: none) | mail service (`gateway/mail_service.py`, `mail_save_draft`), sandbox rule `mail`; no code that sends | `mail.enabled`, `mail.person`, the mailboxes in Settings › Email; the household's `email` add-on |
 | Calendar | Own, Household, Other: read and change; people's own calendars; changing them (fixed: only through their agent and their yes); suggestions from email | calendar service (`_full` on every change), sandbox rule `calendar`; the calendar rules (`souls/_shared/calendar.md`) say when to tell and when to wait for a yes | `calendar.enabled`, `calendar.person`, `calendar.free_busy`, the household it is in; `mail.calendar` and the `drafts` add-on |
 | Lights & scenes | Lights, Scenes, Quick commands | house service (non-admin Home Assistant login), sandbox rules `house` and `fast_home` | `house.enabled`, `house.domains`, `house.exclude`; the `house` add-on |
 | Switches & devices | Switches and fans; locks, alarms, heating, covers, cameras (both fixed: none) | house service (`SUPPORTED_DOMAINS`, `NEVER`) | not a setting |
@@ -174,7 +174,7 @@ All but one were fixed the same day:
   to one another person added until that person OKs it through the noticeboard. Unstamped events
   (added before 3 Dec, or on a phone) are changed directly. "Says what it did afterwards" is still Told.
 - **Mail tools** (fixed). `docs/mail.md` now says the `mail` rule lets through seven read tools,
-  including `mail_for_calendar` and `mail_calendar_done`.
+  including `mail_for_calendar` and `mail_calendar_done` (eight since E3 step 1: `mail_save_draft`).
 - **Calendar tools** (fixed). The `calendar` rule's comment (policy.yaml and boundary.yaml) said "six
   tools"; it lists 23.
 - **The `changes` rule** (fixed). The rendered rule allowed only `GET /changes/**`, so the changes
@@ -196,7 +196,7 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 2. Lights & scenes.
 3. Lists.
 4. Speaker.
-5. Email.
+5. Email: "Save drafts in the mailbox" (done 4 Dec, with E3 step 1); the email-to-calendar job still to come.
 6. The rest (websites, skills, agent-to-agent, timers, home network, model).
 
 What every area shares:
@@ -224,6 +224,15 @@ What every area shares:
 - **The page.** An editable cell has a dashed border and a pencil ("can change" on its area's header). It
   opens a form sheet (`formSheet` in util.js) with the levels it may take, Save in view (across the top on
   a phone), and "Discard changes?" when closed unsaved. Saving shows a toast with Undo.
+
+### Email drafts (done 4 Dec, E3 step 1)
+
+| Cell | Levels offered | Enforced by the mail service as |
+|---|---|---|
+| Save drafts in the mailbox | No access, Suggest, Act and tell (up to the definition's: Act and tell only where a mailbox switch is on) | Suggest or No access: `drafts` of that agent in the mail service's config (`mail_host.service_config`), and `mail_save_draft` refuses. No access also tells the agent (through `mail_thread`) to write no draft in the chat: that part is only Told |
+
+Changing it rewrites the mail service's config and restarts that service only (`permissions.apply_mail`;
+the PUT applies calendar and mail, each restarting only when its config changed).
 
 ### Calendars (done 4 Dec)
 
@@ -269,7 +278,7 @@ What every area shares:
   - The household agent's cells need both its people, or whoever manages Logos.
   - Every change goes in the audit log and applies at the agent's next restart, as on its Settings page.
 - **The first new abilities: email drafts and sending (E3).**
-  - Email gets "Draft replies: Suggest (kept as a real draft in the mailbox)" and "Send: Suggest (a
-    person presses Send)". Both need write scopes on the mailbox logins, so this is the first time the
-    lock on Send would move, and only to Suggest.
+  - Email "Save drafts in the mailbox" is built (E3 step 1, 4 Dec, above and docs/mail.md). "Send:
+    Suggest (a person presses Send)" is step 2, not built: the first time the lock on Send would move,
+    and only to Suggest.
   - They are added as new rows of the table from the start, not as new definition keys.

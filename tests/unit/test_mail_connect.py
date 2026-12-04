@@ -94,6 +94,7 @@ def client(tmp_path, monkeypatch):
         app.router.add_get("/m", mc.handle_get)
         app.router.add_post("/m/gmail", mc.handle_gmail)
         app.router.add_post("/m/exclude", mc.handle_exclude)
+        app.router.add_put("/m/drafts", mc.handle_drafts)
         app.router.add_put("/m/app", mc.handle_outlook_app)
         app.router.add_delete("/m", mc.handle_disconnect)
         return app
@@ -116,7 +117,8 @@ def test_connect_gmail_then_status_never_returns_the_password(client):
     bid = out["id"]
     assert s == 200 and out == {"connected": True, "inbox": 42, "id": bid} and restarts == [(bid, False)]
     s, out = call(app, "GET", "/m")
-    assert out["mailboxes"] == [{"id": bid, "kind": "gmail", "address": "g@x.example", "exclude": [], "health": None}]
+    assert out["mailboxes"] == [{"id": bid, "kind": "gmail", "address": "g@x.example", "exclude": [], "health": None,
+                                 "drafts": False, "can_draft": True, "drafts_state": "off"}]
     assert "abcdefghijklmnop" not in str(out)
 
 
@@ -208,3 +210,33 @@ def test_status_has_the_calendar_switch_once_mail_is_connected(client, monkeypat
     assert out["agent"] == "greg-agent" and out["value"] is False and out["apply"] == {"state": "idle"}
     views.clear()                                                             # an agent without their calendar
     assert call(app, "GET", "/m")[1]["calendar"] is None
+
+
+def test_the_drafts_switch_and_a_read_only_outlook_sign_in(client):
+    """E3 step 1: drafts are off until the person turns them on, per mailbox. An Outlook sign-in from before 4 Dec has
+    no Mail.ReadWrite: turning drafts on there says to reconnect, and the switch stays on through the reconnect."""
+    from gateway import mail_host
+    app, env, who, restarts = client
+    gm = call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})[1]["id"]
+    ol = mc.save_box(env, "greg", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c",
+                                   "refresh_token": "r"})["id"]
+    by = {b["id"]: b for b in call(app, "GET", "/m")[1]["mailboxes"]}
+    assert (by[gm]["drafts"], by[gm]["can_draft"]) == (False, True)
+    assert (by[ol]["drafts"], by[ol]["can_draft"], by[ol]["drafts_state"]) == (False, False, "off")
+    assert call(app, "PUT", "/m/drafts", {"box": gm, "on": "yes"})[0] == 400
+    s, out = call(app, "PUT", "/m/drafts", {"box": gm, "on": True})
+    assert s == 200 and out["drafts_state"] == "on" and not out["needs_reconnect"] and restarts[-1] == (gm, False)
+    s, out = call(app, "PUT", "/m/drafts", {"box": ol, "on": True})
+    assert out["needs_reconnect"] and out["drafts_state"] == "reconnect"
+    # Reconnected (a new sign-in for the same address): Mail.ReadWrite granted, the switch kept.
+    mc.save_box(env, "greg", {"kind": "outlook", "address": "G@hotmail.example", "client_id": "c", "refresh_token": "r2",
+                              "scope": "openid Mail.Read Mail.ReadWrite User.Read"})
+    by = {b["id"]: b for b in call(app, "GET", "/m")[1]["mailboxes"]}
+    assert by[ol]["drafts_state"] == "on" and len(by) == 2
+    who["username"] = "robin"
+    assert call(app, "PUT", "/m/drafts", {"box": gm, "on": False})[0] == 409           # not theirs
+    assert mail_host.box_of(env, "greg", gm)["drafts"] is True
+
+
+def test_new_outlook_sign_ins_ask_to_save_drafts_never_to_send():
+    assert "Mail.ReadWrite" in mc.SCOPES and "Mail.Read" in mc.SCOPES.split() and "Send" not in mc.SCOPES

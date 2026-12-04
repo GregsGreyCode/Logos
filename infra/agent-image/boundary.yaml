@@ -247,7 +247,7 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  mail:                            # the person's own email, through the Logos mail service: read tools only
+  mail:                            # the person's own email, through the Logos mail service: read tools, and saving a reply draft (never sending)
     endpoints:
       - host: 192.0.2.1
         port: 8099
@@ -264,7 +264,7 @@ network_policies:
           - allow:
               method: tools/call
               tool:
-                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread, mail_for_calendar, mail_calendar_done]
+                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread, mail_for_calendar, mail_calendar_done, mail_save_draft]
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

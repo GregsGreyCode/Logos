@@ -1,7 +1,8 @@
 """Settings › Permissions: what each agent may read and do, ability by ability, worked out from the rules in force
 (stage 1, 3 Dec). Stage 2 (4 Dec): the household admin may lower cells, area by area, calendars first; the household's
 permissions table (gateway/permission_table.py) keeps what they chose, and the service enforces it (for calendars:
-gateway/calendar_host.apply_levels, in what the calendar service is given). Every other area stays read only.
+gateway/calendar_host.apply_levels, in what the calendar service is given; for "Save drafts in the mailbox", the mail
+service: gateway/mail_host.service_config). Every other area stays read only.
 
 The grid is computed from the same functions and settings the services use (``uses_mail``, ``calendars_for``,
 ``house_service`` domains, ``web_host``, ...), with each agent's definition loaded exactly as ``logos-agent up`` loads it
@@ -227,16 +228,18 @@ def _owners(a: Mapping[str, Any]) -> List[str]:
 # ── Email ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 MAIL_SERVICE = "mail service (gateway/mail_service.py), sandbox rule `mail`"
-NO_SEND = ("Logos holds only read-only logins to the mailboxes (Outlook: Mail.Read; Gmail: read without marking). "
-           "Nothing in Logos can send, delete or move email.")
+NO_SEND = ("The mail service has no way to send: no tool and no code for it (no SMTP, no Graph send request), and Outlook "
+           "sign-ins never get Mail.Send. Nothing in Logos can send, delete or move email.")
 email = area("email", "Email")
 
 
 NO_HOUSEHOLD_MAIL = "It is shared by everyone in the household, so it never reads anyone's email."
 HOUSEHOLD_MAIL_WHERE = ("no mail token and no `mail` sandbox rule for it (`mail_host.uses_mail`); the mail service refuses "
                         "one marked household; `logos-agent up` stops if a `mail:` is added to it")
-READ_ONLY_LOGINS = part("Only reads: it can never send, delete, move or mark email.", "locked",
-                        "read-only mailbox logins (Outlook Mail.Read; Gmail read without marking)")
+READ_ONLY_LOGINS = part("It can never send, delete, move or mark email.", "locked",
+                        "the mail service has no tool or code for it (it reads with Outlook Mail.Read and Gmail "
+                        "BODY.PEEK); the sandbox rule `mail` lets through its tools only")
+DRAFT_SWITCH = "the switch \"Let <agent> save drafts here\" of each mailbox, Settings › Email"
 
 
 @email("read", "Read")
@@ -260,8 +263,11 @@ def _email_read(g: Agent, f: Facts) -> dict:
                             MAIL_SERVICE + " (its own token)"), READ_ONLY_LOGINS])
 
 
-@email("draft", "Draft replies")
+@email("draft", "Save drafts in the mailbox")
 def _email_draft(g: Agent, f: Facts) -> dict:
+    """E3 step 1 (4 Dec): Act and tell where its person switched drafts on for a mailbox whose login may save them;
+    else Suggest (drafts in the chat only). The household admin may lower it (``email.draft`` in the table): the mail
+    service then refuses its drafts (``drafts`` in its config, gateway/mail_host.service_config)."""
     from gateway import mail_host
     if kind_of(g.a) == "household":
         return cell("none", "Cannot draft replies: it reads no email.", MAIL_SERVICE + " (never the household agent)",
@@ -270,22 +276,50 @@ def _email_draft(g: Agent, f: Facts) -> dict:
     if not mail_host.uses_mail(g.a):
         return cell("none", "Cannot draft replies: it reads no email.", MAIL_SERVICE, g.src("mail.enabled"),
                     parts=[setting_off(g, "No email: its definition does not switch mail on.", "mail.enabled")])
-    return cell("suggest", "Writes a reply in the chat for its person to copy into their own mail app; Logos keeps "
-                "and sends nothing.", MAIL_SERVICE + " (the reply's facts) and the mail rules (souls/_shared/mail.md)",
-                g.src("mail.enabled"), note="in chat only",
-                parts=[part("The reply stays in the chat: Logos keeps and sends nothing.", "locked",
-                            "read-only mailbox logins: there is no tool to save or send a draft")])
+    boxes = f.mailboxes(mail_host.person_of(g.a))
+    states = [mail_host.drafts_state(b) for b in boxes]
+    on, waiting = states.count("on"), states.count("reconnect")
+    lowered = f.levels_of(g.name).get("email.draft")
+    src = g.src("mail.enabled") + "; " + DRAFT_SWITCH + (f"; {TABLE}" if lowered else "")
+    never_sends = part("Saved drafts wait for its person, who sends them: Logos can never send.", "locked",
+                       MAIL_SERVICE + ": no tool or code that sends; Outlook sign-ins never get Mail.Send")
+    if lowered == "none":
+        return cell("none", "Does not draft replies, not even in the chat.", MAIL_SERVICE + " and the mail rules",
+                    src, note="lowered here",
+                    parts=[part("Cannot save a draft in any mailbox.", "checked", MAIL_SERVICE + " (the permissions table)"),
+                           part("Writes no draft in the chat either.", "told", "what `mail_thread` tells it (souls/_shared/mail.md)")])
+    chat = part("Its reply drafts stay in the chat, for its person to copy into their own mail app.", "checked",
+                MAIL_SERVICE + (" (the permissions table)" if lowered == "suggest" else
+                                " (each mailbox's switch, and a login that may save drafts)"))
+    if lowered == "suggest" or not on:
+        why = ("in chat only: lowered here" if lowered == "suggest" else
+               f"in chat only: reconnect {waiting} mailbox{'es' if waiting > 1 else ''} to allow drafts" if waiting else
+               "in chat only")
+        parts = [chat] if lowered == "suggest" else [
+            chat, part("Saves drafts only where its person turns on \"Let <agent> save drafts here\".", "setting", DRAFT_SWITCH)]
+        return cell("suggest", "Writes a reply in the chat for its person to copy into their own mail app; Logos keeps "
+                    "and sends nothing.", MAIL_SERVICE + " (the reply's facts) and the mail rules (souls/_shared/mail.md)",
+                    src, note=why, parts=parts)
+    return cell("tell", "Saves the replies it writes in its person's Drafts (threaded to the email), then says so; its "
+                "person checks and sends them. Never sends, and never in anyone else's mailbox.",
+                MAIL_SERVICE + " (`mail_save_draft`: its own token, its person's mailboxes, at most "
+                "20 a day)", src,
+                note=f"drafts on in {on} of {len(boxes)} mailboxes" if len(boxes) > 1 else "drafts on",
+                parts=[part("Only in its person's own mailboxes where they switched drafts on.", "checked",
+                            MAIL_SERVICE + " (its own token; each mailbox's switch)"),
+                       part("Only while its person keeps \"Let <agent> save drafts here\" on.", "setting", DRAFT_SWITCH),
+                       never_sends, told_tell("the mail rules (souls/_shared/mail.md, \"Drafting replies\")")])
 
 
 @email("send", "Send")
 def _email_send(g: Agent, f: Facts) -> dict:
-    return cell("none", "Cannot send email.", MAIL_SERVICE + ": read-only logins", "not built yet (story E3)",
-                locked=True, why=NO_SEND, parts=[READ_ONLY_LOGINS])
+    return cell("none", "Cannot send email.", MAIL_SERVICE + ": no tool or code that sends",
+                "not built yet (E3 step 2: the person taps Send)", locked=True, why=NO_SEND, parts=[READ_ONLY_LOGINS])
 
 
 @email("delete", "Delete or move")
 def _email_delete(g: Agent, f: Facts) -> dict:
-    return cell("none", "Cannot delete, move or mark email.", MAIL_SERVICE + ": read-only logins", "not built",
+    return cell("none", "Cannot delete, move or mark email.", MAIL_SERVICE + ": no tool or code for it", "not built",
                 locked=True, why=NO_SEND, parts=[READ_ONLY_LOGINS])
 
 
@@ -587,6 +621,9 @@ EDITABLE = {
     "calendar.people_read": ("none", "read"),
     "calendar.types": ("none", "tell"),
     "calendar.shared_types": ("none", "tell"),
+    # E3 step 1 (4 Dec): the mail service refuses a lowered agent's drafts in the mailbox; at No access the agent is
+    # also told to write none in the chat (that part only told).
+    "email.draft": ("none", "suggest", "tell"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -601,6 +638,8 @@ NOT_YET = {
 APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
            "seconds); the agents keep running.")
 APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts."}
+APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's settings and restarts that service only "
+                            "(a few seconds); the agents keep running."}
 
 
 # ── Lights & scenes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -1133,7 +1172,7 @@ def _options(cell_id: str, base: str, g: Agent, f: Facts) -> List[str]:
     """The levels the household admin may set a cell to: those of :data:`EDITABLE` up to the definition's own level
     (the ceiling); Suggest only for an agent with a person of its own (whose drafts the person adds)."""
     out = [lv for lv in EDITABLE[cell_id] if RANK[lv] <= RANK[base]]
-    if "suggest" in out:
+    if "suggest" in out and cell_id.startswith("calendar."):
         c = _calendars(g, f, base=True)
         if not (c and c.get("person")):
             out.remove("suggest")
@@ -1151,7 +1190,8 @@ def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict
     if len(opts) < 2:
         return {"reason": "Nothing to lower: its definition gives it no access here, and nothing here can give more "
                           "than its definition does."}
-    return {"options": opts, "default": base, "changed": overridden, "applies": APPLIES_AT_CALL.get(cell_id, APPLIES)}
+    return {"options": opts, "default": base, "changed": overridden,
+            "applies": APPLIES_AT_CALL.get(cell_id) or APPLIES_BY_AREA.get(cell_id.split(".")[0], APPLIES)}
 
 
 def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mapping[str, str],
@@ -1188,7 +1228,7 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar",)
+EDITABLE_AREAS = ("calendar", "email")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
 AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email")
 
@@ -1355,8 +1395,25 @@ def apply_calendar(runtime: Any) -> str:
     return "applied"
 
 
+def apply_mail(runtime: Any) -> str:
+    """Blocking: the mail service's config written again (the agents' ``drafts`` from the tables), that service alone
+    restarted when it changed (gateway/mail_host.MailHost.up). The agents are not touched."""
+    from gateway.mail_host import MailHost
+    mail = MailHost(runtime)
+    if not mail.running():
+        return "no mail service here: it applies when it starts"
+    mail.up()
+    return "applied"
+
+
+def apply_services(runtime: Any) -> str:
+    """Blocking: every service that enforces the tables (calendar, mail); each restarts only if its config changed."""
+    done = [apply_calendar(runtime), apply_mail(runtime)]
+    return "applied" if "applied" in done else done[0]
+
+
 def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], body: Mapping[str, Any],
-           apply: Callable[[Any], str] = apply_calendar) -> Dict[str, Any]:
+           apply: Callable[[Any], str] = apply_services) -> Dict[str, Any]:
     """Blocking: one change (or several) by the household admin: checked, saved in the household's table with a line in
     its log each, then applied by the service. When applying fails, the table is put back as it was."""
     from gateway import permission_table as pt
@@ -1379,7 +1436,7 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
         applied = apply(runtime)
     except Exception as e:
         pt.save(runtime.env, hid, before)
-        raise RuntimeError(f"the calendar service could not take it: {type(e).__name__}") from e
+        raise RuntimeError(f"the service could not take it: {type(e).__name__}") from e
     out = view(runtime, listed, user, hid)
     out["done"] = done
     out["applied"] = applied
@@ -1425,7 +1482,7 @@ async def handle_put(request: Any) -> Any:
     if not isinstance(body, dict):
         return web.json_response({"error": "bad_request", "message": "Send {agent, cell, level}."}, status=400)
     listed = await asyncio.to_thread(agent_chat.sync_definitions, runtime, d.auth_db)
-    apply = request.app.get("permissions_apply") or apply_calendar
+    apply = request.app.get("permissions_apply") or apply_services
     async with people_api._lock(request.app):
         try:
             out = await asyncio.to_thread(change, runtime, listed, user, body, apply)

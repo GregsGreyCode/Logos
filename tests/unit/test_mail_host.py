@@ -105,6 +105,18 @@ def test_the_household_agent_never_reads_email_even_with_a_mail_block():
     assert list(cfg["agents"]) == ["greg"]                                       # no token for it
 
 
+def test_the_permissions_table_lowers_drafts_for_the_service():
+    """E3 step 1: a lowered "Save drafts" cell (gateway/permission_table.py) reaches the mail service as ``drafts``."""
+    agents = {"alex": {"mail": {"enabled": True, "person": "alex"}}, "robin": {"mail": {"enabled": True, "person": "robin"}}}
+    cfg = mh.service_config(agents, {"alex": "ta", "robin": "tr"}, {},
+                            {"alex": {"email.draft": "suggest", "calendar.own_write": "none"}, "robin": {"email.draft": "tell"}})
+    assert cfg["agents"]["alex"]["drafts"] == "suggest" and "drafts" not in cfg["agents"]["robin"]
+    assert mh.drafts_state({"kind": "gmail", "drafts": True}) == "on"
+    assert mh.drafts_state({"kind": "outlook", "drafts": True}) == "reconnect"
+    assert mh.drafts_state({"kind": "outlook", "drafts": True, "scope": "Mail.ReadWrite"}) == "on"
+    assert mh.drafts_state({"kind": "outlook", "scope": "Mail.ReadWrite"}) == "off"
+
+
 def test_up_gives_the_household_agent_no_mail_token(tmp_path):
     env = write_box(tmp_path, "greg", {"kind": "gmail", "address": "g@gmail.example", "app_password": "pw"})
     agents = {**AGENTS, "household": {"role": "household", "mail": {"enabled": True, "person": "greg"}}}
