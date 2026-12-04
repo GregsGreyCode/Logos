@@ -62,6 +62,7 @@ fetches them and checks the pin.
 | Seconds of work per minute of audio | 3.3 to 3.9 | 7.5 to 10.3 |
 | Word error, English / French / long mixed | 1 % / 1 % / 3 % | 1.5 % / 1 % / 16 % |
 | Memory at most (the 3.7-minute note) | 1.25 GB | 0.85 GB |
+| On the server (4 cores), seconds per minute | 4.0 to 4.3 | 15 to 19 |
 
 The long mixed recording shows what the pieces give: Whisper decided on English for the whole
 note and lost the French part; Parakeet hears each piece in its own language. On these clean
@@ -111,8 +112,8 @@ that file to go back to the yaml setting.
 
 - One recording at a time; a second waits its turn.
 - 100 MB per recording, read up to two hours. The web chat records up to 30 minutes (about 7 MB at 32 kbit/s).
-- Runs on the processor. With Parakeet a recording takes about a sixteenth of its length on the dev
-  machine; Whisper took about a seventh.
+- Runs on the processor. On the server (4 cores) Parakeet takes about 4 seconds per minute of audio
+  (a fifteenth of its length; 30 minutes in about 2 minutes); Whisper small took 15 to 19.
 
 ## In web chat
 
