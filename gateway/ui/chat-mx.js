@@ -1095,11 +1095,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   async function jumpTo(id) {
     const found = await findBack(id);
     if (!alive) return;
-    // Its address loses ?event=, so a later visit (the tab's memory, a reload) opens the chat as usual.
+    // Its address loses ?event=, so a later visit (a reload) opens the chat as usual.
     try {
       const plain = location.hash.split('?')[0];
       history.replaceState(history.state, '', plain);
-      sessionStorage.setItem('logos.last.chat', plain);
     } catch (e) { /* no history */ }
     const ev = found ? room.findEventById(id) : null;
     if (ev && !group && !threadId && ev.threadRootId && ev.threadRootId !== id) {

@@ -207,7 +207,6 @@ async function route() {
   // A chat's ?beside=… (the second chat beside it on a wide screen, 28 Nov) is not part of the path.
   const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
   const mine = ++visit;
-  try { sessionStorage.setItem(`logos.last.${name}`, location.hash); } catch (e) { /* private window: no memory */ }
   dropSheet();
   tips.hide();
   leaveSubpage();                        // a sub-page's back arrow leaves the top bar with it
@@ -435,17 +434,9 @@ document.addEventListener('visibilitychange', activity);
 window.addEventListener('online', activity);
 window.addEventListener('pageshow', (e) => { if (e.persisted) activity(); });
 window.addEventListener('hashchange', route);
-// The menu remembers where you were in each section (23 Nov: going back and forth between menus on a desktop was poor):
-// from Brain, Agents takes you back into the chat you left; pressing the section you are already in goes to its start.
-document.addEventListener('click', (e) => {
-  const a = e.target.closest('.nav-links a[data-view]');
-  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-  const here = location.hash.split('/')[1] || 'home';
-  if (a.dataset.view === here) return;                              // the same section: its start (the link itself)
-  let last = null;
-  try { last = sessionStorage.getItem(`logos.last.${a.dataset.view}`); } catch (err) { /* none */ }
-  if (last && last.startsWith(`#/${a.dataset.view}/`) && last !== a.getAttribute('href')) { e.preventDefault(); location.hash = last; }
-});
+// A menu item always opens the top of its section (4 Dec: People took the admin back to the last person he had
+// opened). The 23 Nov memory (each section reopening its last sub-page) is gone: the menus, the phone's bottom bar
+// and its sheet are plain links to the section's start. Back still steps through where you were.
 
 // Phone (21 Nov; 22 Nov: smoother): swipe between Home and Agents, the first two tabs (only while Agents is the
 // second tab: F51 lets each person choose, 30 Nov). Notifications

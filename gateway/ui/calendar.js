@@ -553,7 +553,6 @@ export async function calendarView(root, rest, state) {
   const keepAddress = () => {
     const want = `#/calendar/${view}/${day}`;
     if (location.hash !== want) history.replaceState(null, '', want);
-    try { sessionStorage.setItem('logos.last.calendar', want); } catch (e) { /* fine */ }
   };
 
   // What the arrows step by, for their labels: "Previous month", "Next 4 weeks", "Next 3 months".
