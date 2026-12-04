@@ -20,6 +20,7 @@ import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
 import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
+import { outboxGroup } from './mail-outbox.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
 import * as notices from './notices.js';
@@ -725,7 +726,7 @@ function email(body) {
       keep: 'It never sends, deletes or moves mail. No other agent sees it.',
       more: ['Your agent can read your email to tell you what needs a reply and find things for you. '
         + 'It can never send, delete or move mail, and no other agent can see it.',
-      'If you let it (Reply drafts, below), a reply it writes for you waits in your Drafts for you to check and send yourself.',
+      'If you let it (Reply drafts, below), a reply it writes for you waits in your Drafts for you to check and send yourself: here (Drafts to send) or in your own mail app. Only you can send.',
       'Private senders (a bank, a doctor) are never shown to it. Disconnecting removes its copy of your mail.'] }), ...box.nodes, msg));
   const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -799,6 +800,7 @@ function email(body) {
     box.fill(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many, !!d.drafts_lowered)),
       actionRow({ title: 'Another mailbox', short: 'Gmail or Outlook, mixed.', label: 'Add', btnCls: 'mail-more', btnAttrs: { 'aria-label': 'Add another mailbox' },
         onClick: () => { adding = true; msg.textContent = ''; choose(d, true); } })),
+    outboxGroup(d, { reconnect: (m) => reconnect(d, m, true) }),      // E3 step 2: the drafts waiting for you to send
     draftsGroup(d, boxes),
     d.calendar ? calendarGroup(d.calendar) : '');
     if (shown) {
@@ -841,13 +843,14 @@ function email(body) {
     msg.textContent = on ? `Drafts on for ${m.address || 'this mailbox'}.` : `Drafts off for ${m.address || 'this mailbox'}: they stay in the chat.`;
     load();
   }
-  // Microsoft's sign-in again for this mailbox, now asking to save drafts too (never to send); its login is renewed in place.
-  async function reconnect(d, m) {
+  // Microsoft's sign-in again for this mailbox, now asking to save drafts too; its login is renewed in place.
+  // `send` (E3 step 2, "Reconnect to allow sending"): it asks to send as well, which only your own Send ever uses.
+  async function reconnect(d, m, send = false) {
     if (!d.outlook_ready) { msg.textContent = 'Outlook is not set up on this Logos any more: ask whoever manages it.'; return; }
     msg.textContent = 'Asking Microsoft for a code…';
-    const r = await api('/api/v2/mail/outlook', { method: 'POST', body: { box: m.id } }).catch(() => null);
+    const r = await api('/api/v2/mail/outlook', { method: 'POST', body: send ? { box: m.id, send: true } : { box: m.id } }).catch(() => null);
     if (!r || !r.ok) { msg.textContent = r ? await errOf(r) : 'Logos did not answer.'; return; }
-    msg.textContent = `Sign in as ${m.address || 'that mailbox'} to allow drafts.`;
+    msg.textContent = `Sign in as ${m.address || 'that mailbox'} to allow ${send ? 'sending' : 'drafts'}.`;
     load();
   }
 
@@ -905,7 +908,8 @@ function email(body) {
       step(1, h('strong', {}, 'Open Microsoft\'s sign-in page'), h('p', {}, ext(s.url, s.url.replace(/^https:\/\//, '')))),
       step(2, h('strong', {}, 'Type this code'), h('p', { class: 'mail-code' }, s.code),
         navigator.clipboard ? h('button', { type: 'button', class: 'btn quiet small', onclick: async () => { try { await navigator.clipboard.writeText(s.code); msg.textContent = 'Code copied.'; } catch (e) { /* type it */ } } }, 'Copy the code') : ''),
-      step(3, h('strong', {}, 'Sign in and allow "Logos mail"'), h('p', { class: 'when' }, 'It asks to read your mail and to save reply drafts, never to send. This page carries on by itself.'))),
+      step(3, h('strong', {}, 'Sign in and allow "Logos mail"'), h('p', { class: 'when' }, s.send ? 'It asks to read your mail, save reply drafts and send. Logos sends only what you send yourself from this page; your agent never can. This page carries on by itself.'
+          : 'It asks to read your mail and to save reply drafts, never to send. This page carries on by itself.'))),
     h('p', { class: 'when' }, 'Waiting for you to sign in…'));
     timer = setTimeout(async () => {
       const r = await getJSON('/api/v2/mail').catch(() => null);
@@ -924,7 +928,7 @@ function email(body) {
         step(1, h('strong', {}, 'Register the app'), h('p', { class: 'when' }, 'At ', ext('https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade', 'Entra › App registrations'),
           ', sign in with your Microsoft account, then New registration: name "Logos mail", account type "Personal Microsoft accounts only", no redirect URI. Register.')),
         step(2, h('strong', {}, 'Allow sign-in with a code'), h('p', { class: 'when' }, 'Authentication › "Allow public client flows": Yes › Save.')),
-        step(3, h('strong', {}, 'Mail permissions'), h('p', { class: 'when' }, 'API permissions › Add a permission › Microsoft Graph › Delegated: Mail.Read, Mail.ReadWrite (to save reply drafts) and offline_access (User.Read is there already). Never Mail.Send.')),
+        step(3, h('strong', {}, 'Mail permissions'), h('p', { class: 'when' }, 'API permissions › Add a permission › Microsoft Graph › Delegated: Mail.Read, Mail.ReadWrite (to save reply drafts) and offline_access (User.Read is there already). Mail.Send only if people are to send their drafts from Logos: each then reconnects their mailbox to allow it.')),
         step(4, h('strong', {}, 'Paste the Application (client) ID'), h('p', { class: 'when' }, 'From the app\'s Overview page.'),
           // Typed in a form sheet, its Save always in view (3 Dec).
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn mail-app-open', onclick: () => {

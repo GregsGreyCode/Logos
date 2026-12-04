@@ -2265,6 +2265,21 @@ html.dialog-open { overflow: hidden; }
 .mail-code { font: 600 1.6rem/1.2 ui-monospace, monospace; letter-spacing: .12em; margin: 4px 0 8px; }
 .mail-choose .btn { flex: 1; }
 .mail-card { display: grid; gap: 0; padding-bottom: 6px; }
+/* E3 step 2: "Drafts to send" and one draft in its sheet (mail-outbox.js). */
+.mail-outbox-slot:empty { display: none; }
+.mail-outbox-row.bad .st-short { color: var(--danger, #b3261e); }
+.mail-draft { display: grid; gap: 8px; min-width: 0; }
+.mail-draft-line { margin: 0; overflow-wrap: anywhere; }
+.mail-draft-label { font-weight: 600; margin-top: 4px; }
+.mail-draft input[type="text"], .mail-draft textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); }
+.mail-draft input[type="text"]:disabled, .mail-draft textarea:disabled { opacity: .6; }
+.mail-draft textarea { min-height: 9em; resize: vertical; }
+.mail-draft-outside { margin: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--danger, #b3261e); overflow-wrap: anywhere; }
+.mail-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.mail-draft-actions .btn { min-height: 44px; }
+.mail-draft-actions .mail-draft-discard { margin-right: auto; }
+.mail-draft-msg:empty { display: none; }
 .mail-who { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 12px; }
 .mail-who .status { margin-top: 7px; flex: none; }
 .mail-who strong { overflow-wrap: anywhere; }

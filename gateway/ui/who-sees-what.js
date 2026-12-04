@@ -222,9 +222,10 @@ function leavesGroup(d) {
   rows.push(row('out-web', { title: 'Web searches', short: 'The words go to search engines; private names are refused',
     more: 'Through the web reader: a search with a household name (Household words included), an email address, a phone or account number is not sent. Sites you allowed your agent are reached directly.' }));
   // Email: read from Gmail (IMAP, read only: mail_service.py:494-566) or Outlook (Graph: 66-71); drafts there only
-  // where switched on (mail_connect.py:15-17; mail_service.py:535-536, 327-351); never sent (no SMTP, no Mail.Send, 311-313).
-  rows.push(row('out-mail', { title: 'Email', short: 'Read from your provider; nothing is ever sent',
-    more: 'Drafts are saved in your mailbox only where you allowed it.' }));
+  // where switched on (mail_connect.py, mail_service.py save_draft); no agent can send: only your own Send on a draft
+  // (E3 step 2: mail_service.py /drafts takes a person's own screens only).
+  rows.push(row('out-mail', { title: 'Email', short: 'Read from your provider; only you can send',
+    more: 'Drafts are saved in your mailbox only where you allowed it. Nothing is sent unless you press Send on a draft yourself; your agent never can.' }));
   // Phone alerts: Web Push, encrypted (push.py:160-172) through the browser's push service. Private mode: a chat alert
   // is "Logos · New message" (push.py:191-192, handle_notify); every other kind goes through push.send_to, which keeps
   // only "Logos" and the kind's words (push.py:216-248 PRIVATE_WORDS, private_message), whatever the sender wrote
