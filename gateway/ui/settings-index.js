@@ -127,6 +127,8 @@ export const ROWS = [
   {"p":"permissions","t":"Delete or move","g":"Email","v":"p","x":1},
   {"p":"permissions","t":"Own calendar: read","g":"Calendar","v":"p","x":1},
   {"p":"permissions","t":"Own calendar: change","g":"Calendar","v":"p","x":1},
+  {"p":"permissions","t":"Make and change event types","g":"Calendar","s":"its own person's only","v":"p","x":1},
+  {"p":"permissions","t":"Event types shared with its person","g":"Calendar","v":"p","x":1},
   {"p":"permissions","t":"Household: read","g":"Calendar","v":"p","x":1},
   {"p":"permissions","t":"Household: change","g":"Calendar","s":"others' events: their OK","v":"p","x":1},
   {"p":"permissions","t":"Other: read","g":"Calendar","v":"p","x":1},

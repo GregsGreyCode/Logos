@@ -150,6 +150,41 @@ edit and delete event types. An event type is one of these further calendars, ma
 - The owner's own agent sees and changes it, as above; no other agent does, and it counts in no energy budget.
 - Each change restarts the calendar service (a few seconds) so the new access applies at once.
 
+**Agents make and change event types** (4 Dec: "if a user can create a calendar event type then so should the agents
+on behalf of users"). A person's own agent has `add_calendar` (a name, a colour if wanted, and `access`: who else of
+the household has it, one level per person, `none`, `person` or `with_agent`; nobody else unless the person says) and
+`change_calendar` (a new name, colour, or the levels of the people named, for a type its person made). They are tools of the agent's `logos-prefs` plugin, not of the calendar service (which runs in a
+container and cannot write the file on the host): the plugin posts to `POST /api/v2/agent-prefs/calendar-type` on the
+dashboard (sandbox rule `agent_prefs`), signed with the agent's own token, and Logos runs exactly the Calendar screen's
+Add and Edit with the agent's person as the user (`gateway/agent_prefs.py` `calendar_type`, then
+`home.calendar_type_save`): same keys, colour, name and household-only rules, the same lock. The answer comes once the
+restarted calendar service answers again, so the agent adds events to the new key in the same turn.
+- Only for the agent's own person (`owners` and `calendar.person` both that person); only types that person made are
+  changed. The household agent has no such tool and is refused.
+- At most 5 new types a day per agent (`~/.config/logos/calendar-extra-agents.json`).
+- The household admin can turn it off per agent in Settings › Permissions (Calendar, "Make and change event types").
+- Deleting stays on the Calendar screen (its events are moved or deleted, asked each time): the agent points its person
+  to the ⚙.
+- Each change is in the audit log and the gateway log by its key, never its name.
+
+**Shared "and their agent"** (4 Dec). In the Add and Edit pop-up each other person of the household has one row and one
+choice: "No access", "<Name> and their agent" or "<Name>" (someone with no agent of their own: "No access" or
+"<Name>"). In `calendar-extra.json`: `shared_with` (everyone with access) and `agents_too` (those of them whose agent
+has it too). With their agent, that person's own agent gets the calendar in `full` from the calendar service: it
+adds, changes and cancels its events for its person, as the person can; it never renames, shares or deletes it (only
+the owner does, on the Calendar screen; `empty_calendar` needs the owner's own key). Its label in `list_calendars`
+says whose private calendar it is and that it is for its person only, never to be mentioned to anyone else, other
+agents or at the speaker (calendar tools are private at the speaker for a person's agent: gateway/speaker_privacy.py).
+No other agent gets it, and the household agent never does, not even as busy time.
+- A new type starts with No access for everyone: the owner picks who; picking someone offers "and their agent"
+  first. An agent's `add_calendar` gives each person named the level its person says (`with_agent` when they just
+  name the person).
+- A type shared before 4 Dec (no `agents_too`) is read as people only: nothing was widened.
+- A change that does not say keeps the choice for those who still have access; only the owner (or their own agent,
+  when they ask) changes it.
+- Settings › Permissions, Calendar, "Event types shared with its person": Act and tell where an owner chose it, No
+  access otherwise; the household admin can turn it off per agent (the calendar service is then not given them).
+
 **Agent rules** live in `souls/_shared/calendar.md`:
 - Your own person's requests go straight in.
 - Anything another agent proposes waits for your person's yes.

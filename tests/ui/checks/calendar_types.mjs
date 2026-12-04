@@ -31,15 +31,24 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(/none yet/.test(await page.locator('.cal-types-panel').textContent()), `${n}: nothing of yours to delete yet`);
   await part('add');
   ok(await page.locator('.cal-types-panel h3').allTextContents().then((t) => t.join()) === 'Add a new event type' && await page.locator('.cal-colour-row').count() === 0, `${n}: Add shows only the add part`);
-  const people = await page.locator('#cal-type-name').locator('xpath=ancestor::div[2]').locator('.cal-type-person').evaluateAll((ls) => ls.map((l) => [l.textContent.trim(), l.querySelector('input').checked, l.querySelector('input').disabled]));
-  ok(JSON.stringify(people) === JSON.stringify([['Greg (you)', true, true], ['Béré', false, false]]), `${n}: add lists the household's people, you ticked (${JSON.stringify(people)})`);
+  const rows = page.locator('.cal-types-panel .cal-type-person-row');
+  const people = await rows.evaluateAll((rs) => rs.map((r) => [r.querySelector('label').textContent.trim(), r.querySelector('select').value,
+    [...r.querySelectorAll('option')].map((o) => o.textContent).join('|'), r.querySelector('label').htmlFor === r.querySelector('select').id]));
+  ok(people.length === 5 && people.every((p) => p[1] === 'none' && p[3]), `${n}: one row per other person, each No access to start, its name labelling its choice (${JSON.stringify(people.map((p) => p[0]))})`);
+  ok(people[0][2] === 'No access|Béré and their agent|Béré', `${n}: three choices, "and their agent" first after No access (${people[0][2]})`);
+  ok(people.find((p) => p[0] === 'Jo')[2] === 'No access|Jo', `${n}: someone with no agent of their own: No access or their name`);
+  ok(/You, always/.test(await page.locator('.cal-type-access').textContent()), `${n}: you always have it`);
+  const tidy = await rows.evaluateAll((rs) => rs.every((r, i) => { const a = r.getBoundingClientRect(); const s = r.querySelector('select').getBoundingClientRect();
+    const b = rs[i + 1] && rs[i + 1].getBoundingClientRect(); return s.right <= innerWidth && s.height >= 40 && (!b || b.top >= a.bottom - 1); }));
+  ok(tidy, `${n}: with five other people the rows stay one under the other, inside the screen, big enough to tap`);
+  await page.screenshot({ path: `${OUT}/calendar-types-people-${n}.png` });
 
   // Add: just mine by default.
   await page.locator('#cal-type-name').fill('Travel');
   await page.locator('#cal-type-colour').evaluate((i) => { i.value = '#00aa55'; });
   await page.locator('#cal-type-add').click(); await page.waitForTimeout(900);
   let sent = await posts(page);
-  ok(JSON.stringify(sent[0]) === JSON.stringify(['save', { name: 'Travel', colour: '#00aa55', shared_with: [] }]), `${n}: added as just yours (${JSON.stringify(sent[0])})`);
+  ok(JSON.stringify(sent[0]) === JSON.stringify(['save', { name: 'Travel', colour: '#00aa55', shared_with: [], agents_too: [] }]), `${n}: added as just yours (${JSON.stringify(sent[0])})`);
   ok((await chips(page)).includes('Travel'), `${n}: its chip is on the calendar (${await chips(page)})`);
   ok(await page.locator('.cal-legend .cal-chip', { hasText: 'Travel' }).locator('.dot').evaluate((d) => getComputedStyle(d).backgroundColor) === 'rgb(0, 170, 85)', `${n}: in its colour`);
   await page.screenshot({ path: `${OUT}/calendar-types-${n}.png` });
@@ -51,10 +60,12 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(await own.count() === 1 && await page.locator('.cal-colour-list .cal-type-edit').count() === 1, `${n}: only the one you added can be edited beyond its colour`);
   await own.locator('.cal-type-edit').click(); await page.waitForTimeout(200);
   await own.locator('input[type="text"]').fill('Trips');
-  await own.locator('.cal-type-person', { hasText: 'Béré' }).locator('input').check();
+  const pick = own.locator('.cal-type-level[data-person="bere"]');
+  ok(await pick.inputValue() === 'none', `${n}: editing shows each person as they are`);
+  await pick.selectOption('person');
   await own.locator('button', { hasText: 'Save' }).click(); await page.waitForTimeout(900);
   sent = await posts(page);
-  ok(sent[1][0] === 'save' && sent[1][1].name === 'Trips' && JSON.stringify(sent[1][1].shared_with) === '["bere"]' && /^travel-/.test(sent[1][1].key), `${n}: renamed and shared (${JSON.stringify(sent[1])})`);
+  ok(sent[1][0] === 'save' && sent[1][1].name === 'Trips' && JSON.stringify(sent[1][1].shared_with) === '["bere"]' && JSON.stringify(sent[1][1].agents_too) === '[]' && /^travel-/.test(sent[1][1].key), `${n}: renamed and shared (${JSON.stringify(sent[1])})`);
   ok((await chips(page)).includes('Trips') && !(await chips(page)).includes('Travel'), `${n}: the chip has its new name`);
   await page.screenshot({ path: `${OUT}/calendar-types-edit-${n}.png` });
 
@@ -76,7 +87,21 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
 
   // Delete with its events.
   await part('add');
-  await page.locator('#cal-type-name').fill('Sport'); await page.locator('#cal-type-add').click(); await page.waitForTimeout(900);
+  await page.locator('#cal-type-name').fill('Sport');
+  await page.locator('.cal-types-panel .cal-type-level[data-person="bere"]').selectOption('agent');
+  await page.locator('.cal-types-panel .cal-type-level[data-person="jo"]').selectOption('person');
+  await page.screenshot({ path: `${OUT}/calendar-types-agent-${n}.png` });
+  await page.locator('#cal-type-add').click(); await page.waitForTimeout(900);
+  sent = await posts(page);
+  ok(JSON.stringify(sent[sent.length - 1][1].agents_too) === '["bere"]' && JSON.stringify(sent[sent.length - 1][1].shared_with) === '["bere","jo"]', `${n}: sent with Béré's agent, Jo alone (${JSON.stringify(sent[sent.length - 1][1])})`);
+  await part('edit');
+  const sportPick = page.locator('.cal-colour-list .cal-type-own');
+  await sportPick.locator('.cal-type-edit').click(); await page.waitForTimeout(200);
+  ok(await sportPick.locator('.cal-type-level[data-person="bere"]').inputValue() === 'agent' && await sportPick.locator('.cal-type-level[data-person="jo"]').inputValue() === 'person', `${n}: editing shows its current choices`);
+  await sportPick.locator('.cal-type-level[data-person="bere"]').selectOption('person');
+  await sportPick.locator('button', { hasText: 'Save' }).click(); await page.waitForTimeout(900);
+  sent = await posts(page);
+  ok(JSON.stringify(sent[sent.length - 1][1].agents_too) === '[]' && JSON.stringify(sent[sent.length - 1][1].shared_with) === '["bere","jo"]', `${n}: changed to Béré only`);
   await part('delete');
   await page.locator('.cal-type-del').click(); await page.waitForTimeout(500);
   await page.locator('.cal-type-gone').click(); await page.waitForTimeout(900);

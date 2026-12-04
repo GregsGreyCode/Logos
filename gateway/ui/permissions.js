@@ -72,7 +72,11 @@ const words = (text) => String(text || '').split(/`([^`]+)`/).map((part, i) => (
 // What each level means for one cell, in the change sheet.
 function levelWords(d, ab, id) {
   const change = /_write$/.test(ab.id);
-  const W = change
+  const W = ab.id === 'calendar.types'
+    ? { none: 'It cannot make or change them; its person still can, on the Calendar.', tell: 'Makes or changes its person’s event types when asked, then says what it did.' }
+    : ab.id === 'calendar.shared_types'
+    ? { none: 'Not given to it, even where the owner chose “and their agent”.', tell: 'Changes their events for its person, as the owner allowed.' }
+    : change
     ? { none: 'Look only: it cannot change anything there, nor suggest.', suggest: 'Drafts only: its person adds or discards each one on the Calendar.',
       tell: 'Changes it, then says what it did.' }
     : { none: 'Not given to it at all.', read: ab.id === 'calendar.people_read' ? 'Sees them (or when they are busy).' : 'Sees everything in it.' };

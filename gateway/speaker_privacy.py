@@ -44,6 +44,8 @@ SHARED_CALENDAR_TOOLS = frozenset({
     "list_calendars", "add_birthday", "change_birthday", "remove_birthday",
     "add_anniversary", "change_anniversary", "remove_anniversary",
 })
+#: A person's own event types (gateway/agent_prefs.py, the logos-prefs plugin): their private further calendars.
+EVENT_TYPE_TOOLS = frozenset({"add_calendar", "change_calendar"})
 #: A person's agent's memory of its person.
 PERSONAL_MEMORY_TOOLS = frozenset({"session_search", "vault_search"})
 FILE_TOOLS = frozenset({"read_file", "search_files"})
@@ -69,7 +71,7 @@ def private_tool(name: str, definition: Mapping[str, Any], preview: str = "") ->
         return False
     if name.startswith(CALENDAR_PREFIX):
         return name[len(CALENDAR_PREFIX):] not in SHARED_CALENDAR_TOOLS
-    if name in PERSONAL_MEMORY_TOOLS:
+    if name in PERSONAL_MEMORY_TOOLS or name in EVENT_TYPE_TOOLS:
         return True
     if name in FILE_TOOLS:
         p = str(preview or "").lower()

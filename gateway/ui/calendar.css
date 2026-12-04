@@ -378,6 +378,10 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .cal-type-access { border: 0; padding: 0; margin: 8px 0; display: grid; gap: 2px; }
 .cal-type-access legend { padding: 0; color: var(--muted); font-size: 13px; }
 .cal-type-person { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.cal-type-access .cal-type-you { margin: 2px 0 4px; }
+.cal-type-person-row { display: grid; grid-template-columns: minmax(0, 8em) minmax(0, 1fr); align-items: center; gap: 4px 12px; }
+.cal-type-person-row .cal-type-person { min-height: 44px; overflow-wrap: anywhere; }
+.cal-types-panel select.cal-type-level { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .cal-type-form { display: grid; gap: 8px; margin: 4px 0 10px; padding: 10px 12px; border: 1px solid var(--line, var(--chip)); border-radius: 10px; }
 
 /* Draft events (C6): above the calendar, one card each, Add and Discard; what was added on its own and the trusted

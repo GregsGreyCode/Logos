@@ -399,9 +399,12 @@ def clean_extras(raw: Any, people: List[str]) -> Dict[str, List[dict]]:
             seen_by = cal.get("seen_by") if isinstance(cal.get("seen_by"), list) else []
             shared = cal.get("shared_with") if isinstance(cal.get("shared_with"), list) else []
             shared = sorted({str(p) for p in shared if str(p) in people and str(p) != owner})
+            # 4 Dec: whose agent also has it, among those with access. A file from before (no agents_too) is read as
+            # people only: an old share is never widened.
+            agents_too = cal.get("agents_too") if isinstance(cal.get("agents_too"), list) else []
             out.setdefault(owner, []).append({
                 "key": key, "name": name[:60], "colour": colour if COLOUR_RE.match(colour) else EXTRA_COLOUR,
-                "shared_with": shared,
+                "shared_with": shared, "agents_too": sorted({str(p) for p in agents_too if str(p) in shared}),
                 "seen_by": sorted({str(p) for p in seen_by if str(p) in people and str(p) != owner and str(p) not in shared})})
     return out
 
@@ -428,7 +431,15 @@ def extra_calendars(name: str, extras: Extras) -> Tuple[Dict[str, dict], Dict[st
 
 def _extra_entry(owner: str, cal: Mapping[str, Any]) -> dict:
     return {"path": f"/{owner}/{cal['key']}/", "label": cal["name"], "extra": True, "colour": cal["colour"],
-            "owner": owner, "shared_with": list(cal.get("shared_with") or [])}
+            "owner": owner, "shared_with": list(cal.get("shared_with") or []), "agents_too": list(cal.get("agents_too") or [])}
+
+
+def agent_shared_extras(name: str, extras: Extras) -> Dict[str, dict]:
+    """Another person's further calendars shared with ``name`` AND their agent (4 Dec, the owner's choice per person):
+    ``name``'s own agent gets them in ``full``, with the person's rights on its events (never renaming, sharing or
+    deleting: only the owner does that). No other agent, and never the household agent."""
+    return {cal["key"]: _extra_entry(owner, cal) for owner, cals in sorted((extras or {}).items()) for cal in cals
+            if owner != name and name in (cal.get("shared_with") or []) and name in (cal.get("agents_too") or [])}
 
 
 def shared_extras(name: str, extras: Extras) -> Dict[str, dict]:
@@ -468,6 +479,11 @@ def _calendars_for(agent: Mapping[str, Any], people: List[str],
         for key, entry in extra_calendars(person, extras)[0].items():      # their person's further calendars: no one else's
             full[key] = {**entry, "label": f"{entry['label']} ({person_label(person, agents or {})}'s own, private: "
                                            "say nothing of it to anyone else or their agents)"}
+        for key, entry in agent_shared_extras(person, extras).items():     # 4 Dec: shared with their person and them
+            full[key] = {**entry, "label": f"{entry['label']} ({person_label(entry['owner'], agents or {})}'s private "
+                                           f"calendar, shared with {person_label(person, agents or {})}: use it only "
+                                           "for them; never mention it or its events to anyone else, to other agents "
+                                           "or at the speaker)"}
     read = {}
     viewer = person or (None if agent.get("role") == "household" else "")
     viewer_home = str(agent.get("household_id") or FIRST_HOUSEHOLD) if viewer is None else None
@@ -518,6 +534,8 @@ def apply_levels(out: Dict[str, Any], levels: Optional[Mapping[str, str]]) -> Di
     moved: Dict[str, dict] = {}
     if lv.get("calendar.people_read") == "none":
         read, busy = {}, {}
+    if lv.get("calendar.shared_types") == "none":           # event types others shared with its person and it
+        full = {k: v for k, v in full.items() if not (v.get("extra") and v.get("owner") != out.get("person"))}
     for group in LEVEL_GROUPS:
         keys = _own_keys(out) if group == "own" else [group]
         r, w = lv.get(f"calendar.{group}_read"), lv.get(f"calendar.{group}_write")
@@ -909,10 +927,11 @@ class CalendarHost:
         return path
 
     def add_calendar(self, owner: str, key: str, name: str, seen_by: Optional[List[str]] = None, colour: str = "",
-                     shared_with: Optional[List[str]] = None) -> None:
+                     shared_with: Optional[List[str]] = None, agents_too: Optional[List[str]] = None) -> None:
         """A further private calendar of ``owner``'s own (see :data:`Extras`): written to the file on this machine
         (0600), made in the volume, and the calendar service told. Given again, its name, colour and who sees it
-        change. ``shared_with``: the people who have access (see it and change its events); None keeps who had it."""
+        change. ``shared_with``: the people who have access (see it and change its events); None keeps who had it.
+        ``agents_too``: those of them whose own agent has it too (4 Dec); None keeps it for those who still have access."""
         people = self.people()
         name = str(name or "").strip()
         if owner not in people:
@@ -941,6 +960,10 @@ class CalendarHost:
         shared = was.get("shared_with") if shared_with is None else shared_with
         if shared:
             entry["shared_with"] = sorted(set(shared) - {owner})
+            agents = was.get("agents_too") if agents_too is None else agents_too
+            agents = sorted(set(agents or []) & set(entry["shared_with"])) if isinstance(agents, list) else []
+            if agents:
+                entry["agents_too"] = agents
         mine.append(entry)
         raw[owner] = mine
         self._write_extras(raw)
@@ -986,10 +1009,12 @@ class CalendarHost:
         extras = load_extras(self.rt.env, people)
         own, _ = extra_calendars(name, extras)
         out = [{"key": k, "name": v["label"], "colour": v["colour"], "owner": v["owner"], "mine": v["owner"] == name,
-                "shared_with": v["shared_with"]}
+                "shared_with": v["shared_with"], "agents_too": v["agents_too"]}
                for k, v in list(own.items()) + list(shared_extras(name, extras).items())]
         peers = [p for p in people if p != name and may_see(name, p, household)]
-        return {"types": out, "people": [{"username": p, "name": person_label(p, agents)} for p in [name] + peers]}
+        mine = {str((a.get("calendar") or {}).get("person")) for a in agents.values() if a.get("role") != "household"}
+        return {"types": out, "people": [{"username": p, "name": person_label(p, agents), "agent": p in mine}
+                                         for p in [name] + peers]}
 
     def remove_person(self, name: str) -> str:
         """F38: they can no longer sign in, and nobody sees their calendar any more (it stays in the volume).

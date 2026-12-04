@@ -387,6 +387,81 @@ def _cal_own_write(g: Agent, f: Facts) -> dict:
                        told_tell(f"the calendar rules ({CAL_RULES})")])
 
 
+TYPES_WHERE = "Logos (gateway/agent_prefs.py `calendar_type`, the agent's own token), sandbox rule `agent_prefs`"
+TYPES_WHY = ("Event types are a person's own further calendars: the household agent belongs to no one person, never "
+             "sees them, and has no tool to make one.")
+
+
+@calendar("types", "Make and change event types")
+def _cal_types(g: Agent, f: Facts) -> dict:
+    """Event types (4 Dec): a person's own agent makes and changes its person's further calendars, as the Calendar
+    screen's Add and Edit (gateway/agent_prefs.py, tools add_calendar and change_calendar in the logos-prefs plugin)."""
+    from gateway import agent_prefs as ap, calendar_host as ch
+    if kind_of(g.a) == "household":
+        return cell("none", "Cannot make or change event types: they are a person's own.", TYPES_WHERE, "the code",
+                    locked=True, why=TYPES_WHY,
+                    parts=[part("No tool for it, and its sandbox cannot reach the path.", "locked",
+                                "the logos-prefs plugin and the `agent_prefs` sandbox rule, only for one person's own "
+                                "agent (`agent_prefs.uses_prefs`)"),
+                           part("Logos refuses it too.", "checked", TYPES_WHERE)])
+    person = ap.person_of(g.a)
+    src = g.src("owners", "calendar.person")
+    if not (ap.uses_prefs(g.a) and ch.uses_calendar(g.a) and (g.a.get("calendar") or {}).get("person") == person):
+        return cell("none", "Cannot make or change event types: it has no person's own calendar.", TYPES_WHERE, src,
+                    parts=[setting_off(g, "It is not one person's own agent with their calendar.", "owners",
+                                       "calendar.person")])
+    if (f.levels.get(g.name) or {}).get("calendar.types") == "none":
+        return cell("none", "Cannot make or change event types: turned off in Settings › Permissions. Its person still "
+                    "can, on the Calendar screen.", TYPES_WHERE, TABLE, note="turned off here",
+                    parts=[part("Logos refuses every add or change it asks for.", "checked", TYPES_WHERE)])
+    return cell("tell", f"Makes a new event type for its person (a further calendar of their own) or changes one its "
+                f"person made, exactly as the Calendar screen's Add and Edit, then says what it did. At most "
+                f"{ap.TYPES_PER_DAY} new ones a day; deleting one stays on the Calendar screen.",
+                f"{TYPES_WHERE}; the calendar rules ({CAL_RULES})", src, note="its own person's only",
+                parts=[part("Only for its own person, and changes only the ones that person made.", "checked", TYPES_WHERE),
+                       part("Access only for the people of its person's household (their agents only where its "
+                            "person chose so); never the household agent.", "checked", TYPES_WHERE + "; " + CAL_SERVICE),
+                       part(f"At most {ap.TYPES_PER_DAY} new ones a day; it cannot delete one.", "checked", TYPES_WHERE)],
+                gaps=[part("Makes one only when its person asks, shares it only with whom they say, and says what it "
+                           "did afterwards.", "told", f"the calendar rules ({CAL_RULES})")])
+
+
+@calendar("shared_types", "Event types shared with its person")
+def _cal_shared_types(g: Agent, f: Facts) -> dict:
+    """4 Dec: an event type another person shared with its person "and their agent" (the owner's choice, person by
+    person, on the Calendar screen): the calendar service gives the agent that calendar in ``full``."""
+    from gateway import calendar_host as ch
+    if kind_of(g.a) == "household":
+        return cell("none", "Never sees anyone's event types, not even as busy time.", CAL_SERVICE, "the code",
+                    locked=True, why=TYPES_WHY,
+                    parts=[part("The calendar service is never given anyone's event types for it.", "checked",
+                                CAL_SERVICE + " (`calendars_for`)")])
+    person = (g.a.get("calendar") or {}).get("person")
+    if not (ch.uses_calendar(g.a) and person):
+        return _cal_none(g, "anyone's event types")
+    extras = ch.load_extras(f.env, f.people())
+    try:
+        c = ch.calendars_for(g.a, f.people(), f.agents, f.homes, extras, f.levels_of(g.name))
+    except ch.CalendarError:
+        c = {"full": {}}
+    shared = [k for k, v in c.get("full", {}).items() if v.get("extra") and v.get("owner") != person]
+    owner_choice = part("Only the event types whose owner chose “and their agent” for its person.", "setting",
+                        "the owner's choice on the Calendar screen (⚙, `agents_too` in calendar-extra.json)")
+    if not shared:
+        if (f.levels.get(g.name) or {}).get("calendar.shared_types") == "none":
+            return _cal_off("the event types shared with its person")
+        return cell("none", "No one has shared an event type with its person and their agent.", CAL_SERVICE,
+                    "the owners' choices on the Calendar screen", parts=[owner_choice])
+    n = len(shared)
+    return cell("tell", "Adds, changes and cancels events in the event types others shared with its person and their "
+                "agent, for its person only; never renames, shares or deletes them, and never mentions them to anyone "
+                "else.", CAL_SERVICE + " (`_full`)", "the owners' choices on the Calendar screen",
+                note=f"{n} shared", parts=[part("Only those calendars, and only their events.", "checked", CAL_CHECKED),
+                                           owner_choice],
+                gaps=[part("Says nothing of them to anyone else, other agents or at the speaker.", "told",
+                           f"the calendar rules ({CAL_RULES})")])
+
+
 def _shared(key: str, label: str, write: bool):
     def fn(g: Agent, f: Facts) -> dict:
         c = _calendars(g, f)
@@ -510,6 +585,8 @@ EDITABLE = {
     "calendar.other_read": ("none", "read"),
     "calendar.other_write": ("none", "suggest", "tell"),
     "calendar.people_read": ("none", "read"),
+    "calendar.types": ("none", "tell"),
+    "calendar.shared_types": ("none", "tell"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -523,6 +600,7 @@ NOT_YET = {
 }
 APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
            "seconds); the agents keep running.")
+APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts."}
 
 
 # ── Lights & scenes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -1073,7 +1151,7 @@ def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict
     if len(opts) < 2:
         return {"reason": "Nothing to lower: its definition gives it no access here, and nothing here can give more "
                           "than its definition does."}
-    return {"options": opts, "default": base, "changed": overridden, "applies": APPLIES}
+    return {"options": opts, "default": base, "changed": overridden, "applies": APPLIES_AT_CALL.get(cell_id, APPLIES)}
 
 
 def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mapping[str, str],

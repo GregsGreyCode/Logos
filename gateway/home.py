@@ -381,7 +381,9 @@ def calendar_types(runtime: Any, username: str) -> Dict[str, Any]:
 
 
 def calendar_type_save(runtime: Any, username: str, body: Mapping[str, Any]) -> Dict[str, Any]:
-    """Add one (no ``key``) or change one's name and who has access (``key``): ``{name, colour?, shared_with: [..]}``."""
+    """Add one (no ``key``) or change one's name and who has access (``key``): ``{name, colour?, shared_with: [..],
+    agents_too?: [..]}``. ``agents_too`` (4 Dec): those with access whose own agent has it too; left out, a change keeps
+    it as it was for those who still have access, and a new one has none."""
     from gateway import calendar_host
     name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()
     colour = str(body.get("colour") or "")
@@ -393,6 +395,9 @@ def calendar_type_save(runtime: Any, username: str, body: Mapping[str, Any]) -> 
         return {"error": "refused", "message": "That is not a colour."}
     if shared is not None and (not isinstance(shared, list) or not all(isinstance(p, str) for p in shared)):
         return {"error": "refused", "message": "That is not who has access."}
+    agents_too = body.get("agents_too")
+    if agents_too is not None and (not isinstance(agents_too, list) or not all(isinstance(p, str) for p in agents_too)):
+        return {"error": "refused", "message": "That is not whose agents have access."}
     try:
         host = calendar_host.CalendarHost(runtime)
         have = host.types_for(username)
@@ -401,6 +406,10 @@ def calendar_type_save(runtime: Any, username: str, body: Mapping[str, Any]) -> 
             return {"error": "no_calendar", "message": "You have no calendar here."}
         if shared is not None and set(shared) - allowed:
             return {"error": "refused", "message": "Access is for the people of your household."}
+        if agents_too is not None and set(agents_too) - allowed:
+            return {"error": "refused", "message": "Access is for the people of your household."}
+        if agents_too is not None and set(agents_too) - {p["username"] for p in have["people"] if p.get("agent", True)}:
+            return {"error": "refused", "message": "Only someone with an agent of their own can share it with their agent."}
         mine = {t["key"]: t for t in have["types"] if t["mine"]}
         taken = {t["name"].lower() for t in have["types"] if t["key"] != key} | {"household", "other", "birthdays", "anniversaries"}
         if name.lower() in taken:
@@ -411,7 +420,8 @@ def calendar_type_save(runtime: Any, username: str, body: Mapping[str, Any]) -> 
             return {"error": "refused", "message": f"{MAX_TYPES} of your own at most."}
         key = key or host.new_key(name)
         host.add_calendar(username, key, name, colour=colour.lower(),
-                          shared_with=None if shared is None else [p for p in shared if p != username])
+                          shared_with=None if shared is None else [p for p in shared if p != username],
+                          agents_too=None if agents_too is None else [p for p in agents_too if p != username])
         _calendar_back(host, username)
         return {"key": key, **host.types_for(username)}
     except calendar_host.CalendarError as e:

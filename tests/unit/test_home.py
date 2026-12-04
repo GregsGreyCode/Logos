@@ -724,7 +724,8 @@ class _TypesHost:
     def types_for(self, name):
         return {"types": [{**t, "mine": t["owner"] == name} for t in self.kept.values() if name == t["owner"] or name in t["shared_with"]],
                 "people": [{"username": p, "name": p.title()} for p in [name] + [q for q in ("bere", "greg") if q != name]]}
-    def add_calendar(self, owner, key, name, seen_by=None, colour="", shared_with=None):
+    def add_calendar(self, owner, key, name, seen_by=None, colour="", shared_with=None, agents_too=None):
+        self.calls.append(("agents_too", key, agents_too))
         was = self.kept.get(key, {})
         self.kept[key] = {"key": key, "name": name, "colour": colour or was.get("colour") or "#e11d48", "owner": owner,
                           "shared_with": was.get("shared_with", []) if shared_with is None else shared_with}
@@ -764,6 +765,12 @@ def test_event_types_are_added_changed_and_deleted_only_by_the_person_who_made_t
     assert home.calendar_type_delete(rt, "sam", {"key": "trips-ab12", "events": "delete"}, post=post)["error"] == "no_calendar"
     assert home.calendar_type_delete(rt, "greg", {"key": "trips-ab12", "events": "delete"}, post=post)["message"].startswith("Only the person")
     assert home.calendar_type_delete(rt, "bere", {"key": "trips-ab12", "events": "count"}, post=post) == {"calendar": "trips-ab12", "events": 2}
+    assert [c[2] for c in _TypesHost.calls] == [None, None, None]        # the screen sent no agents_too: kept
+    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "agents_too": ["sam"]})["error"] == "refused"
+    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "agents_too": "greg"})["error"] == "refused"
+    home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "shared_with": ["greg"], "agents_too": ["greg", "bere"]})
+    assert _TypesHost.calls[-1] == ("agents_too", "trips-ab12", ["greg"])
+    _TypesHost.calls.clear()
     assert "trips-ab12" in _TypesHost.kept and _TypesHost.calls == []
     out = home.calendar_type_delete(rt, "bere", {"key": "trips-ab12", "events": "move", "to": "household"}, post=post)
     assert seen[-1] == ("tok-edit-bere", "empty_calendar", {"calendar": "trips-ab12", "to": "household"})

@@ -2302,7 +2302,9 @@ REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yea
 
 TOOLS = [
     {"name": "list_calendars",
-     "description": "Which calendars you can use, and whether you may change them or only see busy times.",
+     "description": ("Which calendars you can use, and whether you may change them or only see busy times. Your "
+                     "person's own event types (further calendars of theirs, e.g. 'Training') are here too: call it "
+                     "before looking for a calendar anywhere else."),
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_events",
      "description": ("Events between two dates (repeating events included), with their ids. Where you may only "
@@ -2313,7 +2315,8 @@ TOOLS = [
          "end": {"type": "string", "description": "Last day (included) or end time. Default: the start day."}},
          "required": ["start"]}},
     {"name": "add_event",
-     "description": ("Add an event to a calendar you may change ('personal', 'household' or 'other'). With `repeat` "
+     "description": ("Add an event to a calendar you may change ('personal', 'household', 'other', or one of your "
+                     "person's event types from list_calendars). With `repeat` "
                      "it repeats (daily, weekly, monthly or yearly)."),
      "inputSchema": {"type": "object", "properties": {
          "calendar": {"type": "string", "description": "A calendar from list_calendars that you may change."},

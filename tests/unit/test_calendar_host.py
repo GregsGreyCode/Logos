@@ -310,7 +310,7 @@ def test_a_persons_further_calendar_is_theirs_and_seen_only_by_those_it_names():
     # sees it on the Calendar screen and Home and never changes it; Robin's agent, the household agent and Sam: nothing.
     people = ["alex", "robin", "sam"]
     extras = ch.clean_extras({"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin", "nobody", "alex"]}]}, people)
-    assert extras == {"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin"], "shared_with": []}]}
+    assert extras == {"alex": [{"key": "training", "name": "Training", "colour": "#0ea5e9", "seen_by": ["robin"], "shared_with": [], "agents_too": []}]}
     toks = {"alex": "ta", "robin": "tr", "household": "th"}
     keys = {p: "k" + p for p in people}
     cfg = ch.service_config(EXTRA_AGENTS, toks, people, "pw", keys, None, keys, extras)["agents"]
@@ -406,14 +406,14 @@ class _TypesHost(ch.CalendarHost):
 
 def test_event_types_are_added_changed_listed_and_removed_in_the_file(tmp_path):
     host = _TypesHost({"XDG_CONFIG_HOME": str(tmp_path)})
-    assert host.types_for("alex") == {"types": [], "people": [{"username": "alex", "name": "Alex"}, {"username": "robin", "name": "Robin"}]}
+    assert host.types_for("alex") == {"types": [], "people": [{"username": "alex", "name": "Alex", "agent": True}, {"username": "robin", "name": "Robin", "agent": True}]}
     key = host.new_key("Été à Rome!")
     assert key[:-4] == "t-rome-" and len(key) == 11 and ch.NAME_RE.match(key)
     assert host.new_key("123") .startswith("type-") and host.new_key("") .startswith("type-")
     host.add_calendar("alex", key, "Trips", colour="#00aa55", shared_with=["robin"])
     assert oct(ch.extras_file(host.rt.env).stat().st_mode & 0o777) == "0o600" and host.ups == 1
     mine = host.types_for("alex")["types"]
-    assert mine == [{"key": key, "name": "Trips", "colour": "#00aa55", "owner": "alex", "mine": True, "shared_with": ["robin"]}]
+    assert mine == [{"key": key, "name": "Trips", "colour": "#00aa55", "owner": "alex", "mine": True, "shared_with": ["robin"], "agents_too": []}]
     theirs = host.types_for("robin")["types"]
     assert theirs[0]["mine"] is False and theirs[0]["owner"] == "alex" and host.types_for("sam")["types"] == []
     # renamed: its colour and who has access stay unless given

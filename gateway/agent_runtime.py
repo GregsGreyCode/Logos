@@ -1578,8 +1578,8 @@ class AgentRuntime:
         else:
             rules.pop("fast_home", None)
         ap = _sibling("agent_prefs")
-        if ap.uses_prefs(agent) and "agent_prefs" in rules:      # its person's morning: that one path only
-            point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH)])
+        if ap.uses_prefs(agent) and "agent_prefs" in rules:      # its person's morning and event types: those two paths only
+            point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH), ("POST", ap.CAL_PATH)])
         else:
             rules.pop("agent_prefs", None)
         hg = _sibling("homelab_gate")

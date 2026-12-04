@@ -609,12 +609,23 @@ export async function calendarView(root, rest, state) {
     const addBox = h('div', {}), editBox = h('div', { class: 'cal-colour-list' }), delBox = h('div', {});
     const nameOf = (c) => ((palNow || pal)[c.key] || {}).name || c.name;
     const mineOf = (key) => ((types && types.types) || []).find((t) => t.key === key && t.mine) || null;
-    // Who has access: everyone in your household, you ticked and fixed.
-    const accessList = (id, chosen) => h('fieldset', { class: 'cal-type-access' }, h('legend', {}, 'Who has access'),
-      ...((types && types.people) || []).map((p, i) => h('label', { class: 'cal-type-person' },
-        h('input', { type: 'checkbox', name: id, value: p.username, checked: i === 0 || chosen.includes(p.username) ? '' : null, disabled: i === 0 ? '' : null }),
-        h('span', {}, i === 0 ? `${p.name} (you)` : p.name))));
-    const chosenIn = (box) => [...box.querySelectorAll('.cal-type-access input:checked:not(:disabled)')].map((i) => i.value);
+    // Who has access (4 Dec): one row per other person of your household, each with one choice: No access, <Name>
+    // and their agent (their own agent has it too, for them only), or <Name>. A new type starts with no one; picking
+    // someone lands first on "and their agent". Someone with no agent of their own: No access or <Name>. Editing shows
+    // each person as they are (an old share is the person only). You always have it.
+    const accessList = (id, chosen, agentsToo = []) => h('fieldset', { class: 'cal-type-access' }, h('legend', {}, 'Who has access'),
+      h('p', { class: 'when cal-type-you' }, 'You, always.'),
+      ...((types && types.people) || []).slice(1).map((p) => {
+        const now = !chosen.includes(p.username) ? 'none' : agentsToo.includes(p.username) && p.agent !== false ? 'agent' : 'person';
+        const sid = `${id}-${p.username}`;
+        const opt = (value, text) => h('option', { value, selected: now === value ? '' : null }, text);
+        const pick = h('select', { id: sid, class: 'cal-type-level', 'data-person': p.username },
+          opt('none', 'No access'), p.agent === false ? null : opt('agent', `${p.name} and their agent`), opt('person', p.name));
+        return h('div', { class: 'cal-type-person-row' }, h('label', { class: 'cal-type-person', for: sid }, p.name), pick);
+      }));
+    const levelsIn = (box) => [...box.querySelectorAll('.cal-type-level')].map((s) => [s.dataset.person, s.value]);
+    const chosenIn = (box) => levelsIn(box).filter(([, v]) => v !== 'none').map(([u]) => u);
+    const agentsIn = (box) => levelsIn(box).filter(([, v]) => v === 'agent').map(([u]) => u);
     // One change sent; the pop-up and the calendar behind it are drawn again from what the server then says.
     async function send(what, body, done) {
       if (busy) return null;
@@ -639,7 +650,7 @@ export async function calendarView(root, rest, state) {
       const go = h('button', { type: 'button', class: 'btn', id: 'cal-type-add' }, 'Add');
       go.addEventListener('click', async () => {
         if (!name.value.trim()) { msg.textContent = 'Give it a name.'; name.focus(); return; }
-        const r = await send('save', { name: name.value.trim(), colour: colour.value.toLowerCase(), shared_with: chosenIn(addBox) }, `${name.value.trim()} is added.`);
+        const r = await send('save', { name: name.value.trim(), colour: colour.value.toLowerCase(), shared_with: chosenIn(addBox), agents_too: agentsIn(addBox) }, `${name.value.trim()} is added.`);
         if (r && r.key && own[r.key]) { delete own[r.key]; save({ ...own }); }
       });
       addBox.replaceChildren(h('div', { class: 'cal-type-line' }, colour, h('label', { class: 'visually-hidden', for: 'cal-type-name' }, 'Its name'), name), access, h('div', { class: 'row' }, go));
@@ -661,10 +672,10 @@ export async function calendarView(root, rest, state) {
           const go = h('button', { type: 'button', class: 'btn' }, 'Save');
           go.addEventListener('click', async () => {
             if (!name.value.trim()) { msg.textContent = 'Give it a name.'; name.focus(); return; }
-            if (await send('save', { key: c.key, name: name.value.trim(), shared_with: chosenIn(wrap) }, `${name.value.trim()} is saved.`)) editing = '';
+            if (await send('save', { key: c.key, name: name.value.trim(), shared_with: chosenIn(wrap), agents_too: agentsIn(wrap) }, `${name.value.trim()} is saved.`)) editing = '';
             drawEdit();
           });
-          wrap.append(h('div', { class: 'cal-type-form' }, name, accessList(`cal-type-${c.key}`, t.shared_with || []), h('div', { class: 'row' }, go)));
+          wrap.append(h('div', { class: 'cal-type-form' }, name, accessList(`cal-type-${c.key}`, t.shared_with || [], t.agents_too || []), h('div', { class: 'row' }, go)));
         }
         return wrap;
       }));

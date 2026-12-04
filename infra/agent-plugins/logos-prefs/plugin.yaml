@@ -1,11 +1,15 @@
 name: logos-prefs
-label: Logos agents read and set when their person's morning starts
+label: Logos agents read and set their person's own settings (morning, event types)
 kind: standalone
-version: 1.0.0
+version: 1.1.0
 description: >
-  A person's own agent can read and set when that person's morning starts (tool my_morning), when they
+  A person's own agent can read and set when that person's mornings start (tool my_morning), when they
   say so in the chat ("my mornings start at 8"). Logos uses it to end "Pause phone alerts until tomorrow
-  morning" and as the earliest time for a birthday alert. Shared agents do not have it.
+  morning" and as the earliest time for a birthday alert. It can also make and change its person's own
+  event types, further calendars beside their own (tools add_calendar and change_calendar), exactly as the
+  Calendar screen does. Shared agents do not have it.
 author: Logos
 provides_tools:
   - my_morning
+  - add_calendar
+  - change_calendar

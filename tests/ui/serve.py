@@ -285,18 +285,20 @@ def calendar_range(q):
 # made-up events today, so deleting it has something to move or delete; TYPE_POSTS is what the page sent.
 TYPES, TYPE_POSTS = [], []
 def types_out():
-    return {'types': [{k: t[k] for k in ('key', 'name', 'colour', 'shared_with')} | {'owner': 'greg', 'mine': True} for t in TYPES],
-            'people': [{'username': 'greg', 'name': 'Greg'}, {'username': 'bere', 'name': 'Béré'}]}
+    return {'types': [{k: t[k] for k in ('key', 'name', 'colour', 'shared_with', 'agents_too')} | {'owner': 'greg', 'mine': True} for t in TYPES],
+            'people': [{'username': 'greg', 'name': 'Greg', 'agent': True}, {'username': 'bere', 'name': 'Béré', 'agent': True},
+                       {'username': 'sam', 'name': 'Sam', 'agent': True}, {'username': 'jo', 'name': 'Jo', 'agent': False},
+                       {'username': 'robin', 'name': 'Robin', 'agent': True}, {'username': 'alexandra', 'name': 'Alexandra', 'agent': True}]}
 def types_change(what, b):
     TYPE_POSTS.append([what, b])
     if what == 'save':
         name = str(b.get('name') or '').strip()
         if any(t['name'].lower() == name.lower() and t['key'] != b.get('key') for t in TYPES): return 400, {'error': 'refused', 'message': f'There is already one called {name}.'}
         if b.get('key'):
-            t = next(t for t in TYPES if t['key'] == b['key']); t.update(name=name, shared_with=b.get('shared_with', t['shared_with']))
+            t = next(t for t in TYPES if t['key'] == b['key']); t.update(name=name, shared_with=b.get('shared_with', t['shared_with']), agents_too=b.get('agents_too', t['agents_too']))
             return 200, {'key': t['key'], **types_out()}
         key = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') + '-ab12'
-        TYPES.append({'key': key, 'name': name, 'colour': b.get('colour') or '#e11d48', 'shared_with': b.get('shared_with') or [],
+        TYPES.append({'key': key, 'name': name, 'colour': b.get('colour') or '#e11d48', 'shared_with': b.get('shared_with') or [], 'agents_too': b.get('agents_too') or [],
                       'events': [{'id': f'{key}/{i}.ics', 'calendar': key, 'title': f'{name} thing {i}', 'start': f'{d} 1{i}:00', 'end': f'{d} 1{i}:30', 'all_day': False,
                                   'location': '', 'notes': '', 'repeats': False} for i in (1, 2)]})
         return 200, {'key': key, **types_out()}
