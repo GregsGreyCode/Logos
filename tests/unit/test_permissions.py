@@ -166,10 +166,11 @@ def test_house_lights_lists_and_the_devices_no_one_gets(env):
     assert level(g, "lists.household", "alex") == "tell" and level(g, "lists.personal", "alex") == "tell"
     assert level(g, "lists.personal", "household") == "none" and g["lists.personal"]["household"]["locked"]
     for agent in AGENTS:
-        assert g["devices.switches"][agent]["locked"] and g["devices.never"][agent]["locked"]
+        assert g["devices.never"][agent]["locked"] and not g["devices.switches"][agent].get("locked")
+        assert level(g, "devices.switches", agent) == "none"       # none of these definitions gives it `switch`
         assert "lock" in g["devices.never"][agent]["lock_reason"]
     # A domain the house service does not support: not given (logos-agent up stops), never an error.
-    odd = {**AGENTS, "sam": {**SAM, "house": {"enabled": True, "domains": ["switch"]}}}
+    odd = {**AGENTS, "sam": {**SAM, "house": {"enabled": True, "domains": ["fan"]}}}
     assert level(grid(env, odd)[0], "lights.lights", "sam") == "none"
 
 

@@ -109,6 +109,12 @@ function levelWords(d, ab, id) {
       : { none: 'No quick commands: everything goes to the agent itself, which takes a little longer.', tell: 'Short commands (“kitchen off”) are done at once by Logos, with Undo.' };
     return L[id] || '';
   }
+  if (ab.id === 'devices.switches') {
+    const S = { none: 'It cannot see or switch any switch or plug.',
+      read: 'Sees the chosen switches and plugs and which are on, and can say so; it cannot switch any.',
+      tell: 'Turns the chosen switches and plugs on and off when asked, then says what it did. Which ones: Settings › Switches and plugs.' };
+    return S[id] || '';
+  }
   if (ab.id.startsWith('lists.')) {
     const own = ab.id === 'lists.personal';
     const L = { none: own ? 'It cannot see or change its person’s own lists. They still have them on the Lists screen.'

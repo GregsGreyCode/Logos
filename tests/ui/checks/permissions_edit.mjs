@@ -44,8 +44,8 @@ await reset();
   const { ctx, page, errs } = await open(false);
   await goto(page);
   ok(/You can lower the cells marked “can change”; the others are fixed/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
-  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="devices"] .perm-can-tag').count() === 0,
-    'desktop: the Calendar header says "can change", the others do not');
+  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="devices"] .perm-can-tag').count() === 1,
+    'desktop: the Calendar header says "can change", and Switches & devices since its switches cell can (4 Dec)');
   await openArea(page, 'calendar');
   await openArea(page, 'devices');
   const cell = (a, ab) => page.locator(`.perm-cell[data-agent="${a}"][data-ability="${ab}"]`);
@@ -114,7 +114,8 @@ await reset();
   await openArea(page, 'lights');
   await openArea(page, 'devices');
   ok(await cell('greg', 'lights.lights').evaluate((e) => e.classList.contains('perm-can'))
-    && !(await cell('greg', 'devices.switches').evaluate((e) => e.classList.contains('perm-can'))), 'desktop: Lights is marked; Switches and fans stays fixed');
+    && await cell('greg', 'devices.switches').evaluate((e) => e.classList.contains('perm-can'))
+    && !(await cell('greg', 'devices.never').evaluate((e) => e.classList.contains('perm-can'))), 'desktop: Lights is marked, and Switches and plugs (4 Dec); the never-list stays fixed');
   await cell('greg', 'lights.lights').click();
   await page.waitForTimeout(250);
   await page.locator('.st-panel .perm-change').click();

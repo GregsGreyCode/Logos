@@ -90,7 +90,7 @@ def test_the_lights_cells_offer_only_lower_levels_up_to_the_definition(env):
     area = next(a for a in p.derive(AGENTS, sorted(AGENTS), env)["areas"] if a["id"] == "lights")
     assert area["editable"]
     # Switches and the never-list stay locked, not editable.
-    assert "edit" not in g["devices.switches"]["alex"] and "edit" not in g["devices.never"]["alex"]
+    assert "options" not in g["devices.switches"]["alex"]["edit"] and "edit" not in g["devices.never"]["alex"]
 
 
 def test_a_lowered_cell_says_so_and_what_goes_with_it(env):

@@ -675,6 +675,9 @@ EDITABLE = {
     "lights.lights": ("none", "read", "tell"),
     "lights.scenes": ("none", "tell"),
     "lights.quick": ("none", "tell"),
+    # Switches and plugs (4 Dec): the house service refuses a lowered agent. Read is looking only (which are on). Which
+    # switches there are for any agent at all is the admin's ticked list (Settings › Switches and plugs), not this cell.
+    "devices.switches": ("none", "read", "tell"),
     # Lists (4 Dec): the house service refuses a lowered agent, each kind on its own. Read is looking only (what is on
     # the lists); Act and tell is adding, ticking, changing, removing and making lists, as its definition gives.
     "lists.household": ("none", "read", "tell"),
@@ -767,6 +770,9 @@ APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's 
                             "(a few seconds); the agents keep running.",
                    "lights": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                              "only (a few seconds); the agents keep running.",
+                   "devices": "Applies at once: Logos rewrites the house service's settings and restarts that service "
+                              "only (a few seconds); the agents keep running. Which switches and plugs there are for "
+                              "any agent is chosen in Settings › Switches and plugs, not here.",
                    "lists": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                             "only (a few seconds); the agents keep running, and the Lists screen stays the person's.",
                    "web": "Applies at once: Logos rewrites the web reader's settings and restarts that service only (a "
@@ -875,14 +881,44 @@ def _quick(g: Agent, f: Facts) -> dict:
 devices = area("devices", "Switches & devices")
 
 
-@devices("switches", "Switches and fans")
+SWITCHES_PLACE = "Settings › Switches and plugs"
+
+
+@devices("switches", "Switches and plugs")
 def _switches(g: Agent, f: Facts) -> dict:
-    from gateway import house_service
-    return cell("none", "Cannot see or switch switches, plugs or fans.", HOUSE_SERVICE + " (`SUPPORTED_DOMAINS`)",
-                "the house service's code", locked=True,
-                why="The house service offers only " + ", ".join(house_service.SUPPORTED_DOMAINS) +
-                ": no setting adds another kind of device.",
-                parts=[part("Never switches, plugs or fans.", "checked", HOUSE_SERVICE + " (`SUPPORTED_DOMAINS`)")])
+    """On and off, and only the switches the household's admin ticked (gateway/house_host.ticked_switches): the
+    house service holds that list and this cell's level."""
+    from gateway import house_host
+    d = _domains(g)
+    src = g.src("house.enabled", "house.domains") + f"; {SWITCHES_PLACE}"
+    if not d or "switch" not in d:
+        return cell("none", "Cannot see or switch switches or plugs.", HOUSE_SERVICE, g.src("house.enabled", "house.domains"),
+                    parts=[setting_off(g, "`switch` is not among the house domains it is given.",
+                                       "house.enabled", "house.domains")])
+    lowered = (f.levels.get(g.name) or {}).get("devices.switches")
+    if lowered == "none":
+        return cell("none", "Cannot see or switch switches or plugs. Turned off in Settings › Permissions.",
+                    HOUSE_SERVICE + " (refused)", TABLE, note="turned off here",
+                    parts=[part("The house service refuses it, and says where that is set.", "checked", HOUSE_CHECKED)])
+    if lowered == "read":
+        return cell("read", "Sees the chosen switches and plugs and which are on, and can say so. It cannot switch "
+                    "any: set in Settings › Permissions.", HOUSE_SERVICE + " (`list_switches` only)", TABLE,
+                    note="look only",
+                    parts=[part("Looks only: the house service refuses every switch it tries.", "checked", HOUSE_CHECKED)])
+    try:
+        n = len(house_host.ticked_switches(f.env))
+    except Exception:
+        n = 0
+    chosen = ("none is chosen yet, so it can switch nothing" if not n else
+              "1 is chosen" if n == 1 else f"{n} are chosen")
+    return cell("tell", "Turns on and off the switches and plugs the Household Admin chose, when asked, and says what "
+                f"it did ({chosen}). Never any other switch, and never fans.",
+                HOUSE_SERVICE + " (a non-admin Home Assistant login; the chosen switches only)", src,
+                note=f"{n} chosen",
+                parts=[part(f"Only the switches and plugs ticked in {SWITCHES_PLACE}, on and off only.", "checked",
+                            HOUSE_SERVICE + " (`switches`: the ticked list, held by the service)"),
+                       part(f"Which ones is the Household Admin's choice, in {SWITCHES_PLACE}.", "setting", SWITCHES_PLACE),
+                       part("Only when asked.", "told", "the agent's own instructions (its soul)"), told_tell()])
 
 
 @devices("never", "Locks, alarms, heating, covers, cameras")
@@ -1596,9 +1632,11 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents", "skills", "network", "model")
+EDITABLE_AREAS = ("calendar", "email", "lights", "devices", "lists", "speaker", "web", "timers", "agents", "skills", "network",
+                  "model")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
-AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents", "skills", "network", "model")
+AREA_ORDER = ("calendar", "lights", "devices", "lists", "speaker", "email", "web", "timers", "agents", "skills", "network",
+              "model")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:
@@ -1864,7 +1902,7 @@ def service_of(cell_id: str) -> str:
         return "advisor"
     if cell_id == "lights.quick":
         return ""
-    return {"calendar": "calendar", "lights": "house", "lists": "house", "speaker": "speaker", "web": "web",
+    return {"calendar": "calendar", "lights": "house", "devices": "house", "lists": "house", "speaker": "speaker", "web": "web",
             "agents": "board"}.get(area_id, "")
 
 
