@@ -12,8 +12,8 @@ Standard library only: the screen checks' fake server reads it too. A line's cap
 from typing import Dict, List
 
 ADMIN_CAN: List[Dict[str, str]] = [
-    # agents_all — agent_settings_api.py:68 (may_use … or is_admin agents_all); settings_view returns the soul, its
-    # history and the changes (326); may_power (647): stop and start. Every save and stop/start: tell_people (465) →
+    # agents_all — agent_settings_api.py:72 (may_use … or is_admin agents_all); settings_view returns the soul, its
+    # history and the changes (330); may_power (651): stop and start. Every save and stop/start: tell_people (469) →
     # agent_settings.py:255 log_change (who, when, which kinds) and permission_notices.py:107 agent_change (each of its
     # people but whoever did it).
     {"id": "settings", "capability": "agents_all", "title": "Your agent’s settings",
@@ -57,9 +57,9 @@ ADMIN_CAN: List[Dict[str, str]] = [
     {"id": "metrics", "capability": "metrics", "title": "Scheduled jobs, with Metrics on", "short": "How often they ran, not what your routines are",
      "more": "Settings › Metrics gives a monitoring tool numbers about each agent: how often its scheduled jobs ran. "
              "Your own routines are labelled by a code, not their names."},
-    # advisor_budgets — dashboard_api.py:2027-2041 handle_advisor: ?person= for an admin gets advisor_figures only
-    # (2012-2024: budget, counts, cost, budget asks; no question, answer or note); the "everyone" budgets
-    # (advisor_service.py:737: figures and asks). Approving stays the person's own (dashboard_api.py:2061).
+    # advisor_budgets — dashboard_api.py:2054-2068 handle_advisor: ?person= for an admin gets advisor_figures only
+    # (2039-2051: budget, counts, cost, budget asks; no question, answer or note); the "everyone" budgets
+    # (advisor_service.py:737: figures and asks). Approving stays the person's own (dashboard_api.py:2088).
     {"id": "advisor", "capability": "advisor_budgets", "when": "advisor", "title": "Your Claude Advisor spending",
      "short": "What it cost and how many questions, not the questions or answers",
      "more": "The Advisor page shows them your budget and spending, and lets them raise or reset it. Your questions and "
