@@ -36,7 +36,7 @@ import shutil
 import tarfile
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 import yaml
 
@@ -606,6 +606,7 @@ class People:
                                 "agent": username if agent else None, "removed_at": now, "removed_by": by,
                                 "delete_after": now + GRAVE_DAYS * 86400, "household": bool(person.get("household")),
                                 "matrix_id": person.get("matrix_id") or "", "files": {}, "notes": []}
+        meta["household_agents"] = self.household_agents_of(username)     # before they leave its owners
         self.graveyard.make(username)
         if agent:
             self.rt.down(username)
@@ -641,13 +642,49 @@ class People:
             meta["notes"].append(f"mail: {_plain(e)}")
         self._write_meta(username, meta)
         meta["notes"] += self.refresh_services()
-        if meta["household"] and "household" in self.rt.defined() and self.rt.phase("household") == "Ready":
-            try:
-                self.rt.up("household", load_model=False)
-            except Exception as e:
-                meta["notes"].append(f"household agent: {_plain(e)}")
+        meta["notes"] += self._restart_household_agents(meta["household_agents"])
         self._write_meta(username, meta)
         return meta
+
+    def household_agents_of(self, username: str) -> List[str]:
+        """The household agents this person belongs to (F50: several households): every household agent with them among
+        its owners, and their household's agent in the households file. The first household's first."""
+        from gateway import households as hh
+        username = str(username).lower()
+        out: List[str] = []
+        agents: Dict[str, dict] = {}
+        for name in self.rt.defined():
+            try:
+                agents[name] = self.rt.load(name)
+            except Exception:
+                continue
+        for name, a in sorted(agents.items(), key=lambda kv: (kv[0] != hh.FIRST, kv[0])):
+            if hh.agent_home(a) and username in [str(o).lower() for o in a.get("owners") or []]:
+                out.append(name)
+        try:
+            hid = (hh.homes(self.rt.env, agents) or {}).get(username)
+        except Exception:
+            hid = None
+        if hid:
+            name = hh.household_agents(agents).get(hid) or hh.agent_name(hid)
+            if name in agents and name not in out:
+                out.append(name)
+        return out
+
+    def _restart_household_agents(self, names: Sequence[str]) -> List[str]:
+        """Restart (without the model) each of these household agents that runs here, so it takes in who its people
+        are now. Returns what could not be done."""
+        notes = []
+        defined = set(self.rt.defined())
+        for name in names:
+            if name not in defined or self.rt.phase(name) != "Ready":
+                continue
+            try:
+                if self.rt.up(name, load_model=False) != 0:
+                    notes.append(f"{name}: did not come back; see Agents")
+            except Exception as e:
+                notes.append(f"{name}: {_plain(e)}")
+        return notes
 
     def _write_meta(self, username: str, meta: Mapping[str, Any]) -> None:
         self.graveyard.write(username, "meta.json", json.dumps(meta, indent=1, sort_keys=True).encode())
@@ -711,11 +748,10 @@ class People:
                     notes.append("their agent did not start; see Agents")
             except Exception as e:
                 notes.append(f"agent: {_plain(e)}")
-            if meta.get("household") and "household" in self.rt.defined() and self.rt.phase("household") == "Ready":
-                try:
-                    self.rt.up("household", load_model=False)
-                except Exception as e:
-                    notes.append(f"household agent: {_plain(e)}")
+        # Every household agent they were one of (a removal from before F50 recorded only the first's), and the one of
+        # the household they are in now (they stay in the households file while removed).
+        was = list(meta.get("household_agents") or (["household"] if meta.get("household") else []))
+        notes += self._restart_household_agents(was + [n for n in self.household_agents_of(username) if n not in was])
         self.graveyard.forget(username)
         return {"username": username, "notes": notes}
 

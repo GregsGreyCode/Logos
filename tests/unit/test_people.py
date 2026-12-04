@@ -349,6 +349,41 @@ def test_remove_keeps_a_backup_then_restore_brings_everything_back(world):
     assert world["cal"].restored == ["ann:$2b$12$hash"] and not grave.exists()
 
 
+def test_remove_and_restore_restart_every_household_agent_of_theirs(world):
+    """Two households (F50): someone in the second household's agent, removed and restored, restarts that agent (not
+    only the first household's)."""
+    from gateway import households as hh
+    rt, mgr, repo = world["rt"], world["mgr"], world["repo"]
+    (repo / "agents" / "household-rivers.yaml").write_text(yaml.safe_dump(
+        {**HOUSEHOLD, "name": "household-rivers", "household_id": "rivers", "owners": ["greg"]}))
+    hh.write(world["env"], {"households": [{"id": "household", "name": "Household", "agent": "household", "addons": {}},
+                                           {"id": "rivers", "name": "The Rivers", "agent": "household-rivers", "addons": {}}],
+                            "people": {"ann": "rivers"}})
+    add_ann(world, {**OPTS, "household": False})
+    assert "ann" in rt.load("household-rivers")["owners"] and "ann" not in rt.load("household")["owners"]
+    assert mgr.household_agents_of("ann") == ["household-rivers"]
+    rt.phases_["household-rivers"] = "Ready"
+    rt.ups.clear()
+    meta = mgr.remove("ann", "usr_admin")
+    assert meta["household_agents"] == ["household-rivers"]
+    assert rt.ups == ["household-rivers"]                       # not the first household's agent
+    rt.ups.clear()
+    mgr.restore("ann")
+    assert rt.ups == ["ann", "household-rivers"]
+
+
+def test_a_removal_from_before_restores_into_the_first_household_agent(world):
+    rt, mgr = world["rt"], world["mgr"]
+    add_ann(world)
+    meta = mgr.remove("ann", "usr_admin")
+    assert meta["household_agents"] == ["household"]
+    meta.pop("household_agents")                                # as written before several households
+    mgr._write_meta("ann", meta)
+    rt.ups.clear()
+    mgr.restore("ann")
+    assert rt.ups == ["ann", "household"]
+
+
 def test_after_30_days_everything_is_deleted(world):
     rt, mgr, clock = world["rt"], world["mgr"], world["clock"]
     add_ann(world)

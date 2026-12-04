@@ -66,10 +66,12 @@ defined in the repo (set up by hand, removed by hand). Then, in the background:
   their definition moves there too;
 - their calendar login is removed and nobody sees their calendar any more (it stays in the calendar volume);
 - their mailbox login is deleted (they connect it again after a restore);
-- the shared services forget their agent's keys, and the household agent is restarted without them.
+- the shared services forget their agent's keys, and the household agent of each household they belong to (with several
+  households: every household agent that has them among its people) is restarted without them (the list is kept with
+  the archives).
 
 For **30 days** their page has **Restore**: volumes, definition, calendar login and account (with the password they had)
-come back, the agent is started and the household agent told. After 30 days Logos deletes everything for good, checking
+come back, the agent is started and each household agent they were one of (and that of the household they are in now) told. After 30 days Logos deletes everything for good, checking
 every hour: the archives, their calendar, their dashboard account, and it closes their chat account and their agent's.
 
 Until then their chat account stays open: they can still read rooms they are in (the household room) but no agent answers
