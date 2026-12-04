@@ -20,8 +20,11 @@ through the official SDK) and returns the answer to the agent as reference mater
     its person, who may answer **send**, **no**, or **send haiku|sonnet|opus** there. Only that
     person's own Matrix account is listened to; every other sender is ignored.
   * A3: an agent (or the person, on the dashboard) can ask the admin for more budget. The admin
-    answers **raise N**, **reset** or **no** in their advisor room or on the dashboard; only the
-    admin can change a limit, and every change is logged.
+    answers **raise N**, **reset** or **no** in their advisor room or on the dashboard, and every
+    change is logged. Who may change a limit (4 Dec): in Matrix, only the configured admin; on the
+    dashboard, whoever the dashboard checked (``checked``: whoever manages Logos, or a household admin
+    for a person of their own household, gateway/dashboard_api.py ``_advisor_admin``). Only the
+    dashboard holds the token for the ``/approvals/*`` paths, so the dashboard is where that check is made.
 
 Run:  python advisor_service.py   (config from $ADVISOR_CONFIG, state in $ADVISOR_STATE, key in env)
 """
@@ -40,6 +43,7 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +59,8 @@ WAIT_SECONDS = 240                 # hermes waits 300 s for an MCP call; leave r
 EXPIRE_SECONDS = 24 * 3600
 KEEP_DAYS = 180
 DEFAULT_BUDGET = 20.0
+# Who the dashboard checked before it passed a budget change on (Service.change_budget), as the log says it.
+CHECKED = {"logos": "whoever manages Logos", "household": "their household admin"}
 MODELS = {                         # $ per million tokens (in, out); web search only on Sonnet and Opus
     "haiku": {"id": "claude-haiku-5-5", "in": 0.10, "out": 0.50, "search": False},
     "sonnet": {"id": "claude-sonnet-5-5", "in": 2.0, "out": 10.0, "search": True},
@@ -402,11 +408,17 @@ class Service:
             sql, args = sql + " AND person = ?", (person,)
         return self.ledger.query(sql + " ORDER BY created", args)
 
-    def change_budget(self, admin: str, person: str, action: str, dollars: Any = 0) -> dict:
-        """The admin raises (adds N dollars to this month's limit), resets (spent goes back to zero:
-        the limit becomes spent plus the default) or declines. Closes the person's open request."""
-        if not self.admin or admin != self.admin:
-            raise Refused("only the admin can change a budget.")
+    def change_budget(self, admin: str, person: str, action: str, dollars: Any = 0, checked: str = "") -> dict:
+        """Whoever manages budgets raises (adds N dollars to this month's limit), resets (spent goes back to zero:
+        the limit becomes spent plus the default) or declines. Closes the person's open request.
+
+        ``admin``: who is changing it. Allowed: the configured admin (Matrix, or a dashboard from before 4 Dec), or
+        anyone the dashboard checked (``checked``: "logos", whoever manages Logos; "household", a household admin of
+        the person's household): only the dashboard holds the token for this, and it checks advisor_budgets for the
+        person's household before it passes a change on (gateway/dashboard_api.py handle_advisor_budget)."""
+        admin = str(admin or "").strip().lower()
+        if not admin or not ((checked in CHECKED) or (self.admin and admin == self.admin)):
+            raise Refused("only whoever manages Logos, or the person's household admin, can change a budget.")
         if person not in {a["person"] for a in self.agents.values()}:
             raise Refused("no such person.")
         b = self.budget(person)
@@ -432,7 +444,7 @@ class Service:
         self.ledger.run("INSERT INTO budget_requests (id, person, reason, status, created, decided, decided_by, "
                         "change, month) VALUES (?, ?, '', 'change', ?, ?, ?, ?, ?)",
                         ("c" + secrets.token_hex(3), person, now(), now(), admin, change, month()))
-        self.log(f"budget for {person} {change} by {admin}")
+        self.log(f"budget for {person} {change} by {admin}" + (f" ({CHECKED[checked]})" if checked in CHECKED else ""))
         self._notify()
         return {"person": person, "change": change, "budget": self.budget(person)}
 
@@ -728,15 +740,19 @@ def make_handler(svc: Service):
                 return self._send(200, {"status": "ok", "key": svc.ask_claude is not None})
             if self.path.startswith("/approvals/") and hmac.compare_digest(self._token().encode(),
                                                                             svc.dashboard_token.encode()):
-                person = self.path.split("/")[2]
+                url = urlsplit(self.path)
+                person = url.path.split("/")[2]
+                # ?everyone=1 (4 Dec): the dashboard asks for every person's figures for someone who manages budgets,
+                # and keeps only those they may see; without it, as before, only the configured admin gets them.
+                people = sorted({a["person"] for a in svc.agents.values()})
+                wanted = parse_qs(url.query).get("everyone") == ["1"] or person == svc.admin
                 return self._send(200, {"pending": svc.pending(person), "history": svc.history(person),
                                         "budget": svc.budget(person), "key": svc.ask_claude is not None,
                                         "budget_requests": svc.budget_requests(person),
                                         "budget_log": svc.budget_log(person),
                                         "admin": svc.admin,
                                         "everyone": ({p: {"budget": svc.budget(p), "requests": svc.budget_requests(p)}
-                                                      for p in sorted({a["person"] for a in svc.agents.values()})}
-                                                     if person == svc.admin else None)})
+                                                      for p in people} if wanted else None)})
             self._send(404, {"error": "not found"})
 
         def do_DELETE(self):
@@ -753,7 +769,7 @@ def make_handler(svc: Service):
                         if parts[3] == "ask":
                             return self._send(200, svc.request_more_budget(parts[1], body.get("reason")))
                         return self._send(200, svc.change_budget(str(body.get("admin") or ""), parts[1], parts[3],
-                                                                 body.get("dollars") or 0))
+                                                                 body.get("dollars") or 0, str(body.get("checked") or "")))
                     person, rid, action = parts[1], parts[2], parts[3]
                     out = svc.decide(person, rid, action == "send", str(body.get("approver") or person),
                                      str(body.get("model") or ""), background=True)

@@ -2085,6 +2085,14 @@ async def _advisor_admin(request: web.Request, user: Mapping[str, Any], person: 
     return rbac.is_admin(user, "advisor_budgets", household=households_api.person_household(where, person))
 
 
+async def _advisor_budget_ok(request: web.Request, user: Mapping[str, Any], person: str) -> bool:
+    """Whether this person may change ``person``'s budget (4 Dec): whoever manages Logos, anyone's; a household admin,
+    the people of their own household but not their own (that goes to whoever manages Logos, as a member's does)."""
+    if rbac.is_logos_admin(user):
+        return True
+    return person != user.get("username") and await _advisor_admin(request, user, person)
+
+
 def advisor_figures(body: Mapping[str, Any]) -> Dict[str, Any]:
     """Another person's Advisor, as whoever manages budgets sees it (4 Dec): the figures only — the budget, how many
     questions are waiting and how they went, what they cost, and the budget asks (written to the admin). Never a
@@ -2111,10 +2119,17 @@ async def handle_advisor(request: web.Request) -> web.Response:
     host, token = _advisor(request)
     if host is None:
         return web.json_response({"error": "no_backend"}, status=503)
-    status, body = await asyncio.to_thread(_advisor_call, host, token, "GET", f"/approvals/{person}")
+    # Your own page, for someone who manages budgets (4 Dec): everyone's figures, kept to the people you may change.
+    manages = person == user["username"] and rbac.is_admin_anywhere(user, "advisor_budgets")
+    status, body = await asyncio.to_thread(_advisor_call, host, token, "GET",
+                                           f"/approvals/{person}" + ("?everyone=1" if manages else ""))
     if status == 200:
         if person != user["username"]:
             body = advisor_figures(body)
+        everyone = body.get("everyone") if manages else None
+        if isinstance(everyone, dict):
+            everyone = {p: v for p, v in everyone.items() if await _advisor_budget_ok(request, user, p)}
+        body["everyone"] = everyone or None
         body["can_approve"] = person == user["username"]
         body["person"] = person
     return web.json_response(body, status=status)
@@ -2142,8 +2157,9 @@ async def handle_advisor_decide(request: web.Request) -> web.Response:
 
 async def handle_advisor_budget(request: web.Request) -> web.Response:
     """POST /api/v2/advisor-budget/ask {reason}: the signed-in person asks the admin for more.
-    POST /api/v2/advisor-budget/{person}/{raise|reset|no} {dollars}: the admin answers (the advisor
-    itself checks that the signed-in user is its admin)."""
+    POST /api/v2/advisor-budget/{person}/{raise|reset|no} {dollars}: whoever manages budgets answers (4 Dec):
+    whoever manages Logos for anyone, a household admin for the people of their own household (not themselves). The
+    advisor takes the change from the dashboard with who made it and what was checked (advisor_service.change_budget)."""
     user = _user(request)
     try:
         body = await request.json()
@@ -2159,10 +2175,11 @@ async def handle_advisor_budget(request: web.Request) -> web.Response:
                                               f"/approvals/{user['username']}/budget/ask",
                                               {"reason": str(body.get("reason") or "")})
     elif action in ("raise", "reset", "no") and person:
-        if not await _advisor_admin(request, user, person):
+        if not await _advisor_budget_ok(request, user, person):
             return web.json_response({"error": "forbidden"}, status=403)
         status, out = await asyncio.to_thread(_advisor_call, host, token, "POST", f"/approvals/{person}/budget/{action}",
-                                              {"admin": user["username"], "dollars": body.get("dollars") or 0})
+                                              {"admin": user["username"], "dollars": body.get("dollars") or 0,
+                                               "checked": "logos" if rbac.is_logos_admin(user) else "household"})
     else:
         return web.json_response({"error": "not_found"}, status=404)
     logger.info("advisor budget %s %s by %s: %s", action, person, user["username"], status)

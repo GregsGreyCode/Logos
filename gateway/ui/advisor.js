@@ -49,7 +49,7 @@ function budgetBox(d, refresh) {
     } }, reason, h('button', { type: 'submit', class: 'btn ghost' }, 'Ask the Household Admin for more'), msg));
   }
   if (d.everyone) {
-    out.push(h('h2', { class: 'label' }, 'Everyone\'s budget'));
+    out.push(h('h2', { class: 'label' }, 'Budgets you look after'));   // 4 Dec: a household admin sees their household's
     for (const [person, info] of Object.entries(d.everyone)) {
       const name = NAMES[person] || person;               // their name, not their login (21 Nov)
       const b = info.budget;

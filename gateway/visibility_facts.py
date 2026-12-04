@@ -59,9 +59,10 @@ _ADVISOR_YOURS = cell(NO, "Your questions to Claude Advisor and its answers are 
                       "2088 (approving stays the person's own)")
 _ADVISOR_FIGURES = cell("figures only", "The Advisor page shows them your budget and spending, and lets them raise or reset "
                                         "it. Your questions and Claude’s answers are yours alone, and only you approve what is sent.",
-                        "dashboard_api.py:2054-2068 handle_advisor: ?person= for an admin gets advisor_figures only "
-                        "(2039-2051); the everyone budgets (advisor_service.py:737: figures and asks); approving stays the "
-                        "person's own (dashboard_api.py:2088)", "advisor_budgets")
+                        "dashboard_api.py handle_advisor: ?person= for an admin gets advisor_figures only; the budgets "
+                        "they look after (advisor_service.py ?everyone=1: figures and asks, kept to the people "
+                        "_advisor_budget_ok allows); raise or reset: handle_advisor_budget, then advisor_service.py "
+                        "change_budget (checked); approving stays the person's own (handle_advisor_decide)", "advisor_budgets")
 _SETTINGS = cell("see and change", "Your agent’s settings page is open to them as it is to you: its name, model and "
                                    "instructions; they can stop and start it. You are told when someone else changes it, stops "
                                    "it or starts it (what kind of change, not the words), and its settings page lists who "

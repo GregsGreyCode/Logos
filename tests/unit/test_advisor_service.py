@@ -269,3 +269,40 @@ def test_a_bare_no_from_the_admin_answers_the_budget_request(mx):
     mx.ask_advisor("greg", QUESTION, "writing")
     assert "Both a question and a budget request" in mx.on_message("greg", "@greg:home", "no")
     assert len(mx.pending("greg")) == 1 and mx.budget_requests("bere")              # neither was touched
+
+
+def test_a_budget_change_the_dashboard_checked_is_taken_with_who_made_it(svc):
+    """4 Dec: the dashboard checks advisor_budgets (whoever manages Logos, or a household admin of the person's
+    household) and passes the change on with ``checked``; without it only the configured admin may (svc has none)."""
+    with pytest.raises(adv.Refused):
+        svc.change_budget("ann", "bere", "raise", 5)                     # not checked, and not the configured admin
+    with pytest.raises(adv.Refused):
+        svc.change_budget("ann", "bere", "raise", 5, checked="anyone")   # an unknown kind of check
+    with pytest.raises(adv.Refused):
+        svc.change_budget("", "bere", "raise", 5, checked="household")   # nobody named
+    out = svc.change_budget("ann", "bere", "raise", 5, checked="household")
+    assert out["budget"]["limit_usd"] == 25.0
+    assert [r["decided_by"] for r in svc.budget_log("bere") if r["status"] == "change"] == ["ann"]
+    assert svc.change_budget("greg", "bere", "reset", checked="logos")["change"].startswith("reset")
+
+
+def test_the_dashboard_asks_for_everyones_figures(svc):
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), adv.make_handler(svc))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def call(path, body=None):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
+                                     method="POST" if body is not None else "GET",
+                                     headers={"Authorization": "Bearer dash", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read())
+    try:
+        assert call("/approvals/bere")["everyone"] is None
+        assert set(call("/approvals/bere?everyone=1")["everyone"]) == {"greg", "bere"}
+        out = call("/approvals/greg/budget/raise", {"admin": "ann", "dollars": 3, "checked": "household"})
+        assert out["budget"]["limit_usd"] == 23.0
+    finally:
+        server.shutdown()

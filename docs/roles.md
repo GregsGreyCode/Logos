@@ -70,7 +70,7 @@ Each capability is tagged with where it applies:
 | `skills_unshare_any` | `skills_library.py` | The household of the agent the skill was shared from. |
 | `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
 | `sites_all` | `network_api.py` | The agent's household, as above. |
-| `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is. (The advisor service itself still lets only its configured admin change a budget.) |
+| `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is; a household admin's own budget is whoever manages Logos's. The advisor service takes the change from the dashboard with who made it and what was checked (docs/advisor.md). |
 | `people_view` | `people_api.py` | The list: the people of the households the person manages, and those households' agents (in the handler). A person's page: that person's household (`_person_household`). |
 
 `gateway/households.py` (`agent_household`, `Where`) works these out; `households_api.where_for(app, user)` loads

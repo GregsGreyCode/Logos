@@ -16,8 +16,8 @@ for the purpose, that passed the filter, and that its person approved word for w
    the reason and rewrites it.
 3. **The person approves** on the dashboard's **Advisor** screen: the exact text, the model
    (Haiku 5.5, Sonnet 5.5, Opus 5.5), the most it can cost and the budget left. Send or Decline.
-   Only the person the question belongs to can decide. Whoever manages budgets (`advisor_budgets`: the
-   Household Admin, or a household admin for their household) sees another person's Advisor as figures
+   Only the person the question belongs to can decide. Whoever manages budgets (`advisor_budgets`: whoever
+   manages Logos, or a household admin for their household) sees another person's Advisor as figures
    only: the budget, counts, cost and budget asks, never the questions or answers.
 4. **Claude answers** (official Anthropic SDK 2.5.0, one Messages call, the fixed system prompt
    "You are helping someone at home. Answer the question; you do not know who they are.", web
@@ -45,10 +45,19 @@ Every request, its approver, model, answer and cost stays in the log for 180 day
 person's Claude Advisor screen, asks the admin (`advisor: {admin: true}`, the Household Admin). They answer **raise 10**
 (any amount up to $200), **reset** (this month's spending counts from zero again) or **no** (a bare
 "no" goes to the budget request only when no question of their own is also waiting), in their
-Claude Advisor room. The admin part of their Claude Advisor screen has fixed buttons: **Raise $10**,
-**Reset** and **Decline**; any other amount goes by Matrix reply. Only the one admin set with
-`advisor: {admin: true}` in an agent definition can change a limit (the advisor refuses anyone else,
-even another household admin who can see the figures); every change is in the budget log. The default goes back to $20 on the 1st.
+Claude Advisor room. The "Budgets you look after" part of the Claude Advisor screen has fixed buttons: **Raise $10**,
+**Reset** and **Decline**; any other amount goes by Matrix reply. Every change is in the budget log, with who made it.
+The default goes back to $20 on the 1st.
+
+**Who may change a budget (4 Dec).** On the dashboard: whoever manages Logos, for anyone (their own too); a household
+admin, for the people of their own household, but not their own budget (that goes to whoever manages Logos, as a
+member's ask does). The dashboard checks this (`advisor_budgets` for the person's household, `dashboard_api.py`
+`_advisor_budget_ok`) and passes the change to the advisor with who made it and what was checked (`checked`:
+`logos` or `household`); only the dashboard holds the advisor's dashboard token, so that is the one door. The
+advisor's log line says "by sam (their household admin)". The screen lists only the budgets the signed-in person may
+change (the dashboard asks the advisor for everyone's figures with `?everyone=1` and keeps theirs). In Matrix, only
+the one admin set with `advisor: {admin: true}` in an agent definition answers **raise**, **reset** or **no**, as
+before; the budget asks are posted in that admin's room.
 
 ## Approving from Matrix (A2)
 

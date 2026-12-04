@@ -88,5 +88,5 @@ def test_budget_asks_are_your_own_and_changes_are_admin_only(api):
     assert go("u-bere", "POST", "/api/v2/advisor-budget/bere/raise", {"dollars": 50})[0] == 403   # not her own
     n = len(calls)
     assert go("u-greg", "POST", "/api/v2/advisor-budget/bere/raise", {"dollars": 10})[0] == 200
-    assert calls[n][:3] == ("POST", "/approvals/bere/budget/raise", {"admin": "greg", "dollars": 10})
+    assert calls[n][:3] == ("POST", "/approvals/bere/budget/raise", {"admin": "greg", "dollars": 10, "checked": "logos"})
     assert go("u-greg", "POST", "/api/v2/advisor-budget/bere/delete", {})[0] == 404

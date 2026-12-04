@@ -538,7 +538,17 @@ def test_advisor_budgets_of_their_households_people(two, monkeypatch):
     assert log(ANN, "bob") == 200 and log(ANN, "sam") == 403 and log(ANN, "greg") == 403
     assert log(BOB, "ann") == 403 and log(SAM, "tom") == 200 and log(GREG, "sam") == 200
     assert budget(ANN, "bob") == 200 and budget(ANN, "tom") == 403 and budget(TOM, "sam") == 403
-    assert calls == ["/approvals/bob", "/approvals/tom", "/approvals/sam", "/approvals/bob/budget/raise"]
+    assert budget(ANN, "ann") == 403                     # a household admin's own budget: whoever manages Logos's
+    assert budget(GREG, "greg") == 200 and budget(SAM, "tom") == 200
+    assert calls == ["/approvals/bob", "/approvals/tom", "/approvals/sam", "/approvals/bob/budget/raise",
+                     "/approvals/greg/budget/raise", "/approvals/tom/budget/raise"]
+    # Their own page: everyone's figures (asked for with ?everyone=1), kept to the people they may change.
+    everyone = {p: {"budget": {}} for p in ("ann", "bob", "sam", "tom", "greg")}
+    monkeypatch.setattr(d, "_advisor_call", lambda host, token, method, path, body=None:
+                        (calls.append(path) or 200, {"everyone": dict(everyone)}))
+    seen = lambda user: hit(routes, user, "GET", "/api/v2/advisor")[1]["everyone"]  # noqa: E731
+    assert set(seen(ANN)) == {"bob"} and set(seen(SAM)) == {"tom"} and seen(BOB) is None
+    assert set(seen(GREG)) == set(everyone) and calls[-1] == "/approvals/greg?everyone=1"
 
 
 def test_people_screen_its_households_admin_only(two, monkeypatch):
