@@ -1,0 +1,134 @@
+"""Settings › Permissions, stage 2 (4 Dec): the household's permissions table.
+
+One small file per household, kept by Logos on this machine (never in the repository), beside the other per-household
+choices (``<LOGOS_HOME>/speaker-button/<household>.json``)::
+
+    <LOGOS_HOME>/permissions/<household id>.json      (0600, the folder 0700)
+    {"agents": {"alex": {"calendar.household_write": "suggest"}},
+     "log": [{"at": 1764849600, "by": "robin", "agent": "alex", "cell": "calendar.household_write",
+              "from": "tell", "to": "suggest"}]}
+
+``agents`` holds only overrides: a cell that is not there is exactly what the agent's definition gives it (no file at
+all: today's behaviour). A level is only ever lower than the definition's (gateway/permissions.py offers no more), so
+the table can take away, never add. ``log`` keeps the last changes (who, when, from, to), for Undo and for the page.
+
+Standard library only: gateway/calendar_host.py reads it (:func:`calendar_levels`) when it writes the calendar
+service's config, and that file is also loaded by path.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional
+
+LEVEL_IDS = ("none", "read", "suggest", "tell", "act")
+LOG_KEEP = 50
+_HID = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
+_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_CELL = re.compile(r"^[a-z_]+\.[a-z_]+$")
+
+
+def folder(env: Mapping[str, str]) -> Path:
+    return Path(env.get("LOGOS_HOME") or Path(env.get("HOME") or Path.home()) / ".logos") / "permissions"
+
+
+def _file(env: Mapping[str, str], hid: str) -> Path:
+    if not _HID.match(hid or ""):
+        raise ValueError("bad household id")
+    return folder(env) / f"{hid}.json"
+
+
+def _clean(raw: Any) -> Dict[str, Any]:
+    agents: Dict[str, Dict[str, str]] = {}
+    log: List[dict] = []
+    if isinstance(raw, dict):
+        for name, cells in (raw.get("agents") or {}).items() if isinstance(raw.get("agents"), dict) else []:
+            if _NAME.match(str(name)) and isinstance(cells, dict):
+                kept = {str(c): str(v) for c, v in cells.items() if _CELL.match(str(c)) and v in LEVEL_IDS}
+                if kept:
+                    agents[str(name)] = kept
+        log = [e for e in raw.get("log") or [] if isinstance(e, dict)][-LOG_KEEP:]
+    return {"agents": agents, "log": log}
+
+
+def load(env: Mapping[str, str], hid: str) -> Dict[str, Any]:
+    """The household's table (``{"agents": {}, "log": []}`` with none, or one that cannot be read). Never raises."""
+    try:
+        return _clean(json.loads(_file(env, hid).read_text()))
+    except (OSError, ValueError):
+        return {"agents": {}, "log": []}
+
+
+def save(env: Mapping[str, str], hid: str, data: Mapping[str, Any]) -> None:
+    """Write it whole, atomically (a temporary file, then a rename); the one before is kept as ``<hid>.json.bak``."""
+    path = _file(env, hid)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.exists():
+        shutil.copy2(path, path.with_suffix(".json.bak"))
+        os.chmod(path.with_suffix(".json.bak"), 0o600)
+    tmp = path.with_suffix(".json.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(_clean(data), f, indent=1, sort_keys=True)
+        f.write("\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def households(env: Mapping[str, str]) -> List[str]:
+    try:
+        return sorted(p.stem for p in folder(env).glob("*.json") if _HID.match(p.stem))
+    except OSError:
+        return []
+
+
+def overrides(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
+    """Every household's overrides, ``{agent: {cell: level}}`` (an agent is in one household's table)."""
+    out: Dict[str, Dict[str, str]] = {}
+    for hid in households(env):
+        for name, cells in load(env, hid)["agents"].items():
+            out.setdefault(name, {}).update(cells)
+    return out
+
+
+def calendar_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
+    """What the calendar service's config is built with (gateway/calendar_host.apply_levels): the calendar cells only.
+    A calendar that may not be read cannot be changed either."""
+    out: Dict[str, Dict[str, str]] = {}
+    for name, cells in overrides(env).items():
+        cal = {c: v for c, v in cells.items() if c.startswith("calendar.")}
+        for group in ("own", "household", "other"):
+            if cal.get(f"calendar.{group}_read") == "none":
+                cal[f"calendar.{group}_write"] = "none"
+        if cal:
+            out[name] = cal
+    return out
+
+
+def put(data: Dict[str, Any], agent: str, cell: str, level: str, base: str, by: str,
+        now: Optional[float] = None) -> Optional[dict]:
+    """Set one cell in ``data`` (a loaded table): the definition's own level (``base``) takes the override away. Returns
+    the log entry, or None when nothing changed. ``from`` is what it was before (the override, else ``base``)."""
+    if level not in LEVEL_IDS or not _NAME.match(agent or "") or not _CELL.match(cell or ""):
+        raise ValueError("bad change")
+    cells = data.setdefault("agents", {}).setdefault(agent, {})
+    was = cells.get(cell, base)
+    if was == level:
+        if not cells:
+            data["agents"].pop(agent, None)
+        return None
+    if level == base:
+        cells.pop(cell, None)
+    else:
+        cells[cell] = level
+    if not cells:
+        data["agents"].pop(agent, None)
+    entry = {"at": int(now if now is not None else time.time()), "by": by, "agent": agent, "cell": cell,
+             "from": was, "to": level}
+    data.setdefault("log", []).append(entry)
+    data["log"] = data["log"][-LOG_KEEP:]
+    return entry

@@ -441,9 +441,18 @@ def shared_extras(name: str, extras: Extras) -> Dict[str, dict]:
 
 def calendars_for(agent: Mapping[str, Any], people: List[str],
                   agents: Optional[Mapping[str, Mapping[str, Any]]] = None,
-                  household: Any = None, extras: Extras = None) -> Dict[str, dict]:
+                  household: Any = None, extras: Extras = None,
+                  levels: Optional[Mapping[str, str]] = None) -> Dict[str, dict]:
     """What one agent may see: ``full`` calendars (details, changes), ``read`` ones (the other people's,
-    in full but never changed: so it can tell when they are free) and ``busy`` ones (times only)."""
+    in full but never changed: so it can tell when they are free) and ``busy`` ones (times only).
+    ``levels``: the household's permissions table for this agent (Settings › Permissions, stage 2), laid over it by
+    :func:`apply_levels`; None or empty: exactly what the definition gives."""
+    return apply_levels(_calendars_for(agent, people, agents, household, extras), levels)
+
+
+def _calendars_for(agent: Mapping[str, Any], people: List[str],
+                   agents: Optional[Mapping[str, Mapping[str, Any]]] = None,
+                   household: Any = None, extras: Extras = None) -> Dict[str, dict]:
     cal = agent.get("calendar") or {}
     full = {}
     home = agent_home(agent, household)
@@ -477,6 +486,68 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
     if person:
         out["person"] = person                   # whose drafts it proposes (C6)
     return out
+
+
+# Settings › Permissions, stage 2 (4 Dec): the household admin may lower what an agent's definition gives it, calendar
+# by calendar (gateway/permission_table.py keeps the table; gateway/permissions.py offers only what is below the
+# definition's level). Each level is enforced here, in what the calendar service is given:
+#   No access   the calendar is not given to the agent at all;
+#   Read        it is given in ``read`` (seen in full, never changed: the service's ``_full`` refuses);
+#   Suggest     it stays in ``full`` marked ``suggest``: the service lets the agent only propose drafts
+#               (``propose_event``), which the person adds or discards on the Calendar screen with their own key;
+#   Act and tell  as the definition gives it (``full``).
+# "Own" is the person's own calendar and their further private ones; "people" the other people's own calendars
+# (``read``) and busy times (``busy``), which can only be switched off.
+LEVEL_GROUPS = ("own", "household", "other")
+
+
+def _own_keys(out: Mapping[str, Any]) -> List[str]:
+    person = out.get("person")
+    return [k for k, v in (out.get("full") or {}).items()
+            if k == "personal" or (person and v.get("extra") and v.get("owner") == person)]
+
+
+def apply_levels(out: Dict[str, Any], levels: Optional[Mapping[str, str]]) -> Dict[str, Any]:
+    """``out`` (from :func:`calendars_for`) with the permissions table's levels for one agent laid over it:
+    ``{"calendar.own_read": "none", "calendar.household_write": "suggest", ...}``. Only ever lowers: a level above what
+    is there changes nothing. Empty: ``out`` itself, untouched (the service's config byte for byte as before)."""
+    lv = {k: v for k, v in (levels or {}).items() if str(k).startswith("calendar.")}
+    if not lv:
+        return out
+    full, read, busy = dict(out.get("full") or {}), dict(out.get("read") or {}), dict(out.get("busy") or {})
+    moved: Dict[str, dict] = {}
+    if lv.get("calendar.people_read") == "none":
+        read, busy = {}, {}
+    for group in LEVEL_GROUPS:
+        keys = _own_keys(out) if group == "own" else [group]
+        r, w = lv.get(f"calendar.{group}_read"), lv.get(f"calendar.{group}_write")
+        for k in keys:
+            if k not in full:
+                continue
+            if r == "none":
+                full.pop(k)
+            elif w == "none":
+                moved[k] = full.pop(k)
+            elif w == "suggest":
+                full[k] = {**full[k], "suggest": True}
+    return {**out, "full": full, "read": {**moved, **read}, "busy": busy}
+
+
+def table_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
+    """The permissions tables' calendar levels, ``{agent: {cell: level}}`` ({} with none). This file is also loaded by
+    path (scripts/logos-calendar), so gateway/permission_table.py is found beside it when ``gateway`` is not importable."""
+    try:
+        from gateway import permission_table as pt
+    except ImportError:
+        import importlib.util
+        import sys
+        pt = sys.modules.get("logos_permission_table")
+        if pt is None:
+            spec = importlib.util.spec_from_file_location("logos_permission_table", Path(__file__).with_name("permission_table.py"))
+            pt = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = pt
+            spec.loader.exec_module(pt)
+    return pt.calendar_levels(env)
 
 
 READER = "person:"          # a person's read-only key, for the dashboard's Home
@@ -557,12 +628,15 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
 
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
                    password: str, readers: Optional[Mapping[str, str]] = None,
-                   household: Any = None, editors: Optional[Mapping[str, str]] = None, extras: Extras = None) -> dict:
+                   household: Any = None, editors: Optional[Mapping[str, str]] = None, extras: Extras = None,
+                   levels: Optional[Mapping[str, Mapping[str, str]]] = None) -> dict:
+    """``levels``: the permissions tables, ``{agent: {cell: level}}`` (gateway/permission_table.py)."""
     if household is None:
         household = household_people(agents)
     out = {"radicale": f"http://{CONTAINER}:{PORT}", "user": SERVICE_USER, "password": password,
            "agents": {n: {"token": tokens[n], "timezone": str(a.get("timezone") or "UTC"),
-                          **calendars_for(a, people, agents, household, extras)} for n, a in sorted(agents.items())}}
+                          **calendars_for(a, people, agents, household, extras, (levels or {}).get(n))}
+                      for n, a in sorted(agents.items())}}
     tz_of = {(a.get("calendar") or {}).get("person"): str(a.get("timezone") or "UTC") for a in agents.values()}
     for name, token in sorted((readers or {}).items()):
         if name in people:
@@ -743,7 +817,8 @@ class CalendarHost:
             return False
         config = json.dumps(service_config(agents, tokens, people, self._service_password,
                                            self.reader_tokens(people), household,
-                                           self.reader_tokens(people, EDITOR), load_extras(self.rt.env, people)), indent=1,
+                                           self.reader_tokens(people, EDITOR), load_extras(self.rt.env, people),
+                                           table_levels(self.rt.env)), indent=1,
                             sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self._service_running() and self._service_label() == stamp:

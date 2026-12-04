@@ -241,7 +241,9 @@ REMINDER_LENGTH = dt.timedelta(minutes=15)
 # open to every agent: nothing says whose it is.
 BY_MARK = "x-logos-by"
 HOUSEHOLD_BY = "household"
-OWNED_SHARED = ("household", "other")   # the shared calendars where whose an event is matters
+OWNED_SHARED = ("household", "other")
+# Calendars of an agent's own that Settings › Permissions may have made look-only (in ``read``, beside other people's).
+LOWERED_KEYS = ("personal", "household", "other")   # the shared calendars where whose an event is matters
 
 
 def parse_alert(value: Any) -> Optional[int]:
@@ -1093,18 +1095,32 @@ class Service:
     def tz(self, agent: str) -> ZoneInfo:
         return ZoneInfo(self.agents[agent].get("timezone") or "UTC")
 
-    def _full(self, agent: str, key: str) -> Dict[str, str]:
-        # Every change goes through here: a person's reader key (the dashboard's Home) changes nothing.
+    def _full(self, agent: str, key: str, draft: bool = False) -> Dict[str, str]:
+        # Every change goes through here: a person's reader key (the dashboard's Home) changes nothing. ``draft``: only
+        # a draft for the person to add (propose_event), which a calendar marked ``suggest`` allows (Settings ›
+        # Permissions, stage 2: the household admin set that agent to Suggest there).
         if self.agents[agent].get("read_only"):
             raise Refused("This is a read-only view of the calendars: nothing can be changed with it.")
         full = self.agents[agent].get("full") or {}
-        if key in (self.agents[agent].get("read") or {}):
-            raise Refused(f"'{key}' is someone else's calendar: you can see it but never change it. "
-                          "It needs their OK first: send their agent a question through the noticeboard with "
-                          "the whole change; their agent asks them and makes it if they agree.")
+        read = self.agents[agent].get("read") or {}
+        if key in read:
+            mine = key in LOWERED_KEYS or (read[key].get("extra") and read[key].get("owner") == self._me(agent))
+            if not mine:
+                raise Refused(f"'{key}' is someone else's calendar: you can see it but never change it. "
+                              "It needs their OK first: send their agent a question through the noticeboard with "
+                              "the whole change; their agent asks them and makes it if they agree.")
+            raise Refused(f"'{key}' is a calendar you may only look at (Settings › Permissions): you cannot change it or "
+                          "suggest changes in it. Tell your person what to change, and they change it themselves.")
         if key not in full:
             raise Refused(f"'{key}' is not a calendar you can change. Yours: {', '.join(full) or 'none'}.")
+        if full[key].get("suggest") and not draft:
+            raise Refused(f"In '{key}' you may only suggest (Settings › Permissions): use propose_event; your person adds "
+                          "or discards the draft on the Calendar screen. You cannot add, change, cancel or accept "
+                          "anything there yourself.")
         return full[key]
+
+    def _suggest_only(self, agent: str, key: str) -> bool:
+        return bool(((self.agents[agent].get("full") or {}).get(key) or {}).get("suggest"))
 
     def _target(self, agent: str, event_id: str) -> Tuple[str, str]:
         key, _, name = str(event_id or "").partition("/")
@@ -1151,7 +1167,8 @@ class Service:
         me = self._me(agent) if a.get("editor") or a.get("read_only") else None
         more = lambda v: {"extra": True, "colour": str(v.get("colour") or ""),
                           **({"mine": True} if me and v.get("owner") == me else {})} if v.get("extra") else {}
-        return {"calendars": [{"name": k, "shows": v["label"], "access": access, **more(v)} for k, v in (a.get("full") or {}).items()]
+        return {"calendars": [{"name": k, "shows": v["label"], "access": "suggest only (propose_event: your person adds it)"
+                               if v.get("suggest") else access, **more(v)} for k, v in (a.get("full") or {}).items()]
                 + [{"name": k, "shows": v["label"], "access": "read only (see, never change)", **more(v)} for k, v in (a.get("read") or {}).items()]
                 + [{"name": k, "shows": v["label"], "access": "busy times only"} for k, v in (a.get("busy") or {}).items()],
                 "timezone": a.get("timezone") or "UTC"}
@@ -1648,7 +1665,7 @@ class Service:
         """A draft for the person to confirm; straight into the calendar when it came by email from a sender they
         trust (three of their own Yes taps). Checked exactly like add_event first."""
         person = self._owner(agent)
-        self._full(agent, calendar)
+        self._full(agent, calendar, draft=True)
         self._not_birthdays(calendar)
         title = str(title or "").strip()[:MAX_TEXT]
         if not title:
@@ -1724,7 +1741,7 @@ class Service:
                         (did, person, now, calendar, title, show(s, tz), e_txt, str(location or "")[:MAX_TEXT],
                          str(notes or "")[:MAX_TEXT], str(source or "")[:200], address, tag))
         self.log(f"{agent} propose_event {did}")
-        if address and self.drafts.trusted(person, address):
+        if address and self.drafts.trusted(person, address) and not self._suggest_only(agent, calendar):
             added = self._add_draft(agent, did, automatic=True)
             return {"added": added, "automatic": True,
                     "note": (f"Added straight away: {person} trusts {address}. Tell them in one line what was "
@@ -1776,6 +1793,9 @@ class Service:
         r = self.drafts.get(person, draft_id)
         if r["status"] != "added":
             raise Refused("Only a draft that was added can be undone.")
+        key = str(r["event_id"] or "").partition("/")[0]
+        if not self.agents[agent].get("editor") and (self._suggest_only(agent, key) or key in (self.agents[agent].get("read") or {})):
+            raise Refused(f"You may not change '{key}' (Settings › Permissions): your person undoes it on the Calendar screen.")
         try:
             self.cancel_event(agent, r["event_id"])
         except Refused:

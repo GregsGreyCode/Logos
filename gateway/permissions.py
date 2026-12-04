@@ -1,5 +1,7 @@
-"""Settings › Permissions, stage 1 (3 Dec): what each agent may read and do, ability by ability, worked out from the
-rules in force. Read only: nothing here changes a rule, and no service reads this; each service still checks its own.
+"""Settings › Permissions: what each agent may read and do, ability by ability, worked out from the rules in force
+(stage 1, 3 Dec). Stage 2 (4 Dec): the household admin may lower cells, area by area, calendars first; the household's
+permissions table (gateway/permission_table.py) keeps what they chose, and the service enforces it (for calendars:
+gateway/calendar_host.apply_levels, in what the calendar service is given). Every other area stays read only.
 
 The grid is computed from the same functions and settings the services use (``uses_mail``, ``calendars_for``,
 ``house_service`` domains, ``web_host``, ...), with each agent's definition loaded exactly as ``logos-agent up`` loads it
@@ -12,9 +14,12 @@ value comes from, and, for a rule that can never be raised, the reason; and how 
 Checked, Setting, Told; the weakest of its parts). docs/permissions.md has the scale,
 the areas and the plan for stages 2 and 3.
 
-    GET /api/v2/permissions      {scale, agents, areas, admin, editable: false}
+    GET /api/v2/permissions[?household=<id>]   {scale, agents, areas, admin, editable, household, households, changes}
+    PUT /api/v2/permissions   {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
+                              (admin only) -> the new grid, with what changed (``done``) for Undo
 
-Who sees what: a person sees the agents they may use (their own and the household's); whoever manages Logos sees all.
+Who sees what: a person sees the agents they may use (their own and the household's); whoever manages Logos sees all,
+household by household when there is more than one (``household``: the one shown; ``households``: those they may pick).
 """
 
 from __future__ import annotations
@@ -91,16 +96,26 @@ class Facts:
     household agent's people), the environment (where the services' files are), and the sites each agent may reach."""
 
     def __init__(self, agents: Mapping[str, Mapping[str, Any]], env: Mapping[str, str],
-                 sites: Optional[Mapping[str, Mapping[str, Any]]] = None):
+                 sites: Optional[Mapping[str, Mapping[str, Any]]] = None,
+                 levels: Optional[Mapping[str, Mapping[str, str]]] = None):
         self.agents = agents
         self.env = env
         self.sites = sites or {}
+        self.levels = levels or {}          # the permissions table's overrides, {agent: {cell: level}}
         from gateway import households
         try:
             self.homes = households.homes(env, agents)
         except Exception:                       # a broken households file: the services refuse too; say none
             self.homes = {}
         self._mail: Dict[str, List[dict]] = {}
+
+    def levels_of(self, name: str) -> Dict[str, str]:
+        """One agent's overrides, as the calendar service gets them: a calendar not read is not changed either."""
+        lv = dict(self.levels.get(name) or {})
+        for group in ("own", "household", "other"):
+            if lv.get(f"calendar.{group}_read") == "none":
+                lv[f"calendar.{group}_write"] = "none"
+        return lv
 
     def mailboxes(self, person: str) -> List[dict]:
         if person not in self._mail:
@@ -278,16 +293,18 @@ def _email_delete(g: Agent, f: Facts) -> dict:
 
 CAL_SERVICE = "calendar service (gateway/calendar_service.py), sandbox rule `calendar`"
 CAL_RULES = "souls/_shared/calendar.md"
+TABLE = "Settings › Permissions (the household's permissions table)"
 
 
-def _calendars(g: Agent, f: Facts) -> Optional[dict]:
+def _calendars(g: Agent, f: Facts, base: bool = False) -> Optional[dict]:
     """What the calendar service is given for this agent (gateway/calendar_host.calendars_for, the function the host
-    writes the service's config with); None without the calendar; with "error" when the host would refuse it."""
+    writes the service's config with, with the household's permissions table laid over it unless ``base``); None
+    without the calendar; with "error" when the host would refuse it."""
     from gateway import calendar_host as ch
     if not ch.uses_calendar(g.a):
         return None
     try:
-        return ch.calendars_for(g.a, f.people(), f.agents, f.homes, None)
+        return ch.calendars_for(g.a, f.people(), f.agents, f.homes, None, None if base else f.levels_of(g.name))
     except ch.CalendarError as e:
         return {"error": str(e), "full": {}, "read": {}, "busy": {}}
 
@@ -299,6 +316,38 @@ def _cal_none(g: Agent, what: str, why: str = "") -> dict:
                                       "is in) decide that.", "calendar.enabled", "calendar.person")])
 
 
+def _cal_off(what: str) -> dict:
+    """Turned off in the permissions table: the calendar service is given nothing of it for this agent."""
+    return cell("none", f"Cannot see or change {what}: turned off in Settings › Permissions.",
+                CAL_SERVICE + " (not given to it)", TABLE, note="turned off here",
+                parts=[part("Not given to it at all: the calendar service has nothing of it for this agent.", "setting", TABLE)])
+
+
+def _cal_look_only(what: str) -> dict:
+    """A change cell lowered to No access while the calendar is still seen: in ``read``, refused by ``_full``."""
+    return cell("none", f"Sees {what} but cannot change it, nor suggest changes: set in Settings › Permissions.",
+                CAL_SERVICE + " (`_full`: look only)", TABLE, note="look only",
+                parts=[part("Every change, and every draft, is refused.", "checked", CAL_CHECKED + ", `_full`")])
+
+
+def _cal_suggest(what: str) -> dict:
+    """A change cell lowered to Suggest: the calendar is marked ``suggest``; only drafts."""
+    return cell("suggest", f"Proposes events in {what} as drafts; its person adds or discards each one on the Calendar "
+                "screen. It cannot add, change, cancel or accept anything there itself, and a trusted sender's events "
+                "wait as drafts too.", CAL_SERVICE + " (`_full`: `suggest`; `propose_event`)", TABLE, note="drafts only",
+                parts=[part("Only drafts: the calendar service refuses every change it tries, and its own Accept.", "checked",
+                            CAL_CHECKED + ", `_full` (`suggest`)")])
+
+
+def _where(c: Optional[dict], key: str) -> str:
+    """Where a calendar is in what the service is given: full, suggest, read or "" (not at all)."""
+    if not c:
+        return ""
+    if key in c.get("full", {}):
+        return "suggest" if c["full"][key].get("suggest") else "full"
+    return "read" if key in c.get("read", {}) else ""
+
+
 calendar = area("calendar", "Calendar")
 CAL_CHECKED = CAL_SERVICE + " (its own token)"
 
@@ -306,7 +355,9 @@ CAL_CHECKED = CAL_SERVICE + " (its own token)"
 @calendar("own_read", "Own calendar: read")
 def _cal_own_read(g: Agent, f: Facts) -> dict:
     c = _calendars(g, f)
-    if not c or "personal" not in c["full"]:
+    if not _where(c, "personal"):
+        if _where(_calendars(g, f, base=True), "personal"):
+            return _cal_off("its person's own calendar")
         return _cal_none(g, "a person's own calendar", "It has no person of its own." if c is not None else "")
     return cell("read", "Sees everything in its person's own calendar.", CAL_SERVICE,
                 g.src("calendar.enabled", "calendar.person"),
@@ -316,8 +367,15 @@ def _cal_own_read(g: Agent, f: Facts) -> dict:
 @calendar("own_write", "Own calendar: change")
 def _cal_own_write(g: Agent, f: Facts) -> dict:
     c = _calendars(g, f)
-    if not c or "personal" not in c["full"]:
+    at = _where(c, "personal")
+    if not at:
+        if _where(_calendars(g, f, base=True), "personal"):
+            return _cal_off("its person's own calendar")
         return _cal_none(g, "a person's own calendar")
+    if at == "read":
+        return _cal_look_only("its person's own calendar")
+    if at == "suggest":
+        return _cal_suggest("its person's own calendar")
     return cell("tell", "Adds, moves and cancels events in its person's own calendar when they ask, then says in one line "
                 "what is there now. A change someone else proposes waits for its person's yes. It may make a repeating "
                 "event, but never change or cancel a series (that is done on the phone).",
@@ -332,13 +390,20 @@ def _cal_own_write(g: Agent, f: Facts) -> dict:
 def _shared(key: str, label: str, write: bool):
     def fn(g: Agent, f: Facts) -> dict:
         c = _calendars(g, f)
-        if not c or key not in c["full"]:
+        at = _where(c, key)
+        if not at:
+            if _where(_calendars(g, f, base=True), key):
+                return _cal_off(f"the {label} calendar")
             why = "" if c is None else (c.get("error") or "It is in no household.")
             return _cal_none(g, f"the {label} calendar", why)
         src = g.src("calendar.enabled") + "; the household it is in (Settings › Households)"
         walls = part(f"Only its own household's {label} calendar.", "checked", CAL_CHECKED)
         if not write:
             return cell("read", f"Sees everything in the {label} calendar.", CAL_SERVICE, src, parts=[walls])
+        if at == "read":
+            return _cal_look_only(f"the {label} calendar")
+        if at == "suggest":
+            return _cal_suggest(f"the {label} calendar")
         return cell("tell", f"Adds events to the {label} calendar directly, then says what it did. Changing, moving or "
                     "cancelling one another person added needs that person's OK, asked through the noticeboard: the "
                     "calendar service checks who added it (X-LOGOS-BY). Its own person's, the household agent's and "
@@ -363,10 +428,14 @@ calendar("other_write", "Other: change")(_shared("other", "Other", True))
 @calendar("people_read", "People's own calendars")
 def _cal_people(g: Agent, f: Facts) -> dict:
     c = _calendars(g, f)
-    if not c or not (c["read"] or c["busy"]):
+    people = {k: v for k, v in (c or {}).get("read", {}).items() if k not in OWN_KEYS and not v.get("extra")}
+    if not c or not (people or c["busy"]):
+        b = _calendars(g, f, base=True)
+        if b and (b["read"] or b["busy"]):
+            return _cal_off("anyone else's own calendar")
         return _cal_none(g, "anyone else's own calendar")
-    if c["read"]:
-        n = len(c["read"])
+    if people:
+        n = len(people)
         return cell("read", "Sees the own calendars of the other people in its household, to tell when they are free; "
                     "never anyone outside the household.", CAL_SERVICE + " (`may_see`: one household only)",
                     g.src("calendar.person") + "; the household's people", note=f"{n} {'person' if n == 1 else 'people'}",
@@ -377,6 +446,7 @@ def _cal_people(g: Agent, f: Facts) -> dict:
                 parts=[part("Busy times only: never what or where.", "checked", CAL_SERVICE + " (busy times only)")])
 
 
+OWN_KEYS = ("personal", "household", "other")
 PEOPLE_WHY = ("The calendar service refuses any change an agent tries in someone else's own calendar. It may only send "
               "that person's agent a question through the noticeboard; their agent makes the change if they say yes.")
 
@@ -386,7 +456,8 @@ def _cal_people_write(g: Agent, f: Facts) -> dict:
     c = _calendars(g, f)
     src = g.src("calendar.person", "noticeboard")
     refused = part("It can never make the change itself.", "checked", CAL_SERVICE + " (`_full` refuses it)")
-    if not c or not c["read"] or not g.a.get("noticeboard"):
+    people = [k for k, v in (c or {}).get("read", {}).items() if k not in OWN_KEYS and not v.get("extra")]
+    if not c or not people or not g.a.get("noticeboard"):
         return cell("none", "Cannot change anyone else's own calendar.", CAL_SERVICE + " (`_full`)", src,
                     locked=True, why=PEOPLE_WHY, parts=[refused])
     return cell("suggest", "Asks the other person's agent through the noticeboard; that person says yes or no.",
@@ -405,6 +476,19 @@ def _cal_from_email(g: Agent, f: Facts) -> dict:
     if not ar.mail_calendar(g.a):
         return cell("none", "Does not turn dates in email into calendar suggestions.", where, src,
                     parts=[setting_off(g, "The email-to-calendar job is switched off.", "mail.calendar")])
+    at = _where(_calendars(g, f), "personal")
+    if at in ("", "read"):
+        return cell("none", "Its email-to-calendar job still runs, but the calendar service refuses its drafts: it may not "
+                    "change its person's own calendar (Settings › Permissions).", where, src + "; " + TABLE,
+                    note="its drafts are refused",
+                    parts=[part("Every draft it proposes in its person's calendar is refused.", "checked",
+                                CAL_SERVICE + " (`propose_event`, `_full`)")])
+    if at == "suggest":
+        return cell("suggest", "Turns dates in its person's new email into draft events that wait for Add or Discard on the "
+                    "Calendar, even from a trusted sender: its own calendar is Suggest only.", where, src + "; " + TABLE,
+                    note="drafts only",
+                    parts=[part("Only drafts: the calendar service refuses anything else, and adds nothing by itself.",
+                                "checked", CAL_SERVICE + " (`propose_event`, `_full`: `suggest`)")])
     return cell("suggest", "Turns dates in its person's new email into draft events that wait for Add or Discard on the "
                 "Calendar. From a sender its person added three times, it adds them straight away, with Undo.",
                 where, src + "; Settings › Email", note="trusted senders: added, with Undo",
@@ -412,6 +496,33 @@ def _cal_from_email(g: Agent, f: Facts) -> dict:
                             CAL_SERVICE + " (`propose_event`, trusted senders)"),
                        part("Dates from email go in as drafts, not straight into the calendar. It could also add them "
                             "itself: it can change its person's calendar.", "told", "the job's instructions (infra/agent-jobs/mail_calendar.md)")])
+
+
+# What the household admin may change, cell by cell (stage 2): the levels a cell may take, before the ceiling (the
+# definition's own level: nothing above what calendar_host gives it) cuts them. Suggest only where the calendar
+# service has drafts: for an agent with a person of its own (drafts are its person's, added on the Calendar screen).
+# Act is never offered: "without telling" cannot be enforced by the service (the telling is only told).
+EDITABLE = {
+    "calendar.own_read": ("none", "read"),
+    "calendar.own_write": ("none", "suggest", "tell"),
+    "calendar.household_read": ("none", "read"),
+    "calendar.household_write": ("none", "suggest", "tell"),
+    "calendar.other_read": ("none", "read"),
+    "calendar.other_write": ("none", "suggest", "tell"),
+    "calendar.people_read": ("none", "read"),
+}
+# The pairs: a calendar that cannot be read cannot be changed.
+PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
+         "calendar.other_write": "calendar.other_read"}
+NOT_YET = {
+    "calendar.people_write": "Asking another person's agent goes through the noticeboard, not the calendar service: it "
+                             "comes with the Agent-to-agent area.",
+    "calendar.from_email": "The email-to-calendar job is part of the agent itself (changing it restarts the agent): it "
+                           "comes with the Email area. Lowering its own calendar to Suggest makes its drafts wait "
+                           "always.",
+}
+APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
+           "seconds); the agents keep running.")
 
 
 # ── Lights & scenes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -937,12 +1048,44 @@ def _model_advisor(g: Agent, f: Facts) -> dict:
 
 # ── the grid ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
+RANK = {lv: i for i, lv in enumerate(LEVEL_IDS)}
+
+
+def _options(cell_id: str, base: str, g: Agent, f: Facts) -> List[str]:
+    """The levels the household admin may set a cell to: those of :data:`EDITABLE` up to the definition's own level
+    (the ceiling); Suggest only for an agent with a person of its own (whose drafts the person adds)."""
+    out = [lv for lv in EDITABLE[cell_id] if RANK[lv] <= RANK[base]]
+    if "suggest" in out:
+        c = _calendars(g, f, base=True)
+        if not (c and c.get("person")):
+            out.remove("suggest")
+    return out
+
+
+def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict[str, Any]:
+    """What the page needs to offer a change of one cell: ``options`` (more than one) and the ``default``; else
+    ``reason``, why it cannot be changed here (yet)."""
+    if cell_id in NOT_YET:
+        return {"reason": NOT_YET[cell_id]}
+    if cell_id not in EDITABLE:
+        return {}
+    opts = _options(cell_id, base, g, f)
+    if len(opts) < 2:
+        return {"reason": "Nothing to lower: its definition gives it no access here, and nothing here can give more "
+                          "than its definition does."}
+    return {"options": opts, "default": base, "changed": overridden, "applies": APPLIES}
+
+
 def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mapping[str, str],
            sites: Optional[Mapping[str, Mapping[str, Any]]] = None,
-           layers: Optional[Mapping[str, Mapping[str, Any]]] = None) -> Dict[str, Any]:
+           layers: Optional[Mapping[str, Mapping[str, Any]]] = None,
+           levels: Optional[Mapping[str, Mapping[str, str]]] = None) -> Dict[str, Any]:
     """The grid for the agents in ``shown`` (names), each loaded as in ``agents`` (every agent, for the walls between
-    households). ``sites``: each agent's always-allowed site rules; ``layers``: what each definition was made of."""
-    facts = Facts(agents, env, sites)
+    households). ``sites``: each agent's always-allowed site rules; ``layers``: what each definition was made of;
+    ``levels``: the permissions table's overrides (each cell is worked out with them; its ``edit`` says what the
+    household admin could set it to, the definition's own level being the most)."""
+    facts = Facts(agents, env, sites, levels)
+    base_facts = Facts(agents, env, sites) if levels else facts
     rows = [Agent(n, agents[n], (layers or {}).get(n)) for n in shown]
     out_agents = [{"name": g.name, "display_name": str(g.a.get("display_name") or g.name), "kind": kind_of(g.a)}
                   for g in rows]
@@ -954,12 +1097,22 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
             for g in rows:
                 try:
                     cells[g.name] = ab["fn"](g, facts)
+                    if ab["id"] in EDITABLE or ab["id"] in NOT_YET:
+                        base = ab["fn"](g, base_facts)["level"] if base_facts is not facts else cells[g.name]["level"]
+                        over = ab["id"] in (facts.levels.get(g.name) or {})
+                        cells[g.name]["edit"] = _edit(ab["id"], base, g, base_facts, over)
                 except Exception as e:          # one broken setting never hides the whole page
                     cells[g.name] = cell("none", "Could not be worked out.", "", f"error: {type(e).__name__}",
                                          parts=[part("Could not be worked out.", "told", "unknown")])
             abilities.append({"id": ab["id"], "name": ab["name"], "cells": cells})
-        areas.append({"id": ar_["id"], "name": ar_["name"], "abilities": abilities})
+        areas.append({"id": ar_["id"], "name": ar_["name"], "abilities": abilities,
+                      "editable": ar_["id"] in EDITABLE_AREAS})
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
+
+
+EDITABLE_AREAS = ("calendar",)
+# The order the areas become editable in (docs/permissions.md, Stage 2).
+AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:
@@ -984,26 +1137,182 @@ def layers_of(runtime: Any, name: str) -> Dict[str, Any]:
     return out
 
 
-def gather(runtime: Any, shown: List[str]) -> Dict[str, Any]:
-    """Blocking: load every agent as `logos-agent up` does, then derive the grid for ``shown``."""
-    from gateway import network_approvals as na
+def load_agents(runtime: Any) -> Dict[str, dict]:
+    """Every agent, loaded as `logos-agent up` does (one that does not load is left out)."""
     agents = {}
     for n in runtime.defined():
         try:
             agents[n] = runtime.load(n)
         except Exception:
             continue
+    return agents
+
+
+def gather(runtime: Any, shown: List[str], agents: Optional[Dict[str, dict]] = None,
+           household: Optional[str] = None) -> Dict[str, Any]:
+    """Blocking: load every agent as `logos-agent up` does, then derive the grid for ``shown``, with the permissions
+    table of ``household`` (every household's when None)."""
+    from gateway import network_approvals as na, permission_table as pt
+    agents = agents if agents is not None else load_agents(runtime)
     shown = [n for n in shown if n in agents and agents[n].get("sandbox") is not False]
     sites = {n: na.rules_for(runtime.env, n) for n in shown}
     layers = {n: layers_of(runtime, n) for n in shown} if hasattr(runtime, "definition_path") else None
-    return derive(agents, shown, runtime.env, sites, layers)
+    levels = pt.load(runtime.env, household)["agents"] if household else pt.overrides(runtime.env)
+    return derive(agents, shown, runtime.env, sites, layers, levels)
+
+
+# ── households: which one is shown ────────────────────────────────────────────────────────────────────────────────
+
+def agent_household(env: Mapping[str, str], a: Mapping[str, Any]) -> str:
+    """The household whose table holds an agent's cells: the household agent's own, a person's agent's person's; the
+    first for one in none (an install without households is one household, the first)."""
+    from gateway import fast_home_api, households as hh
+    try:
+        return fast_home_api.household_of(env, a) or hh.FIRST
+    except Exception:
+        return hh.FIRST
+
+
+def households_for(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], username: str,
+                   admin: bool) -> Dict[str, Any]:
+    """``{"list": [{id, name}], "default": id or None}``: the households this person may look at here. Whoever manages
+    Logos manages every household on it; anyone else sees their own only."""
+    from gateway import households as hh
+    data = hh.current(env, agents)
+    if data is None:                    # no households at all: one, the first (as before F50)
+        return {"list": [{"id": hh.FIRST, "name": hh.FIRST_NAME}], "default": hh.FIRST}
+    every = [{"id": str(h["id"]), "name": str(h.get("name") or h["id"])}
+             for h in data.get("households") or [] if isinstance(h, dict) and h.get("id")]
+    mine = (hh.homes_of(data, agents) or {}).get(str(username).lower())
+    allowed = every if admin else [h for h in every if h["id"] == mine]
+    ids = [h["id"] for h in allowed]
+    default = mine if mine in ids else (ids[0] if ids else None)
+    return {"list": allowed, "default": default}
+
+
+def view(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], household: Optional[str]) -> Dict[str, Any]:
+    """Blocking: the page for this person (and household). Raises PermissionError for a household they may not see."""
+    from gateway import agent_chat, permission_table as pt
+    admin = user["role"] == "admin"
+    agents = load_agents(runtime)
+    hs = households_for(runtime.env, agents, user["username"], admin)
+    ids = [h["id"] for h in hs["list"]]
+    if household and household not in ids:
+        raise PermissionError(household)
+    hid = household or hs["default"]
+    shown = [n for n, owners in sorted(listed.items()) if admin or agent_chat.may_use(owners, user["username"])]
+    if admin and len(ids) > 1:          # one household at a time
+        shown = [n for n in shown if n in agents and agent_household(runtime.env, agents[n]) == hid]
+    out = gather(runtime, shown, agents, hid)
+    mine = {n for n, owners in listed.items() if agent_chat.may_use(owners, user["username"])}
+    order = {"person": 0, "household": 1}
+    out["agents"].sort(key=lambda a: (a["name"] not in mine, order.get(a["kind"], 2), a["display_name"].lower()))
+    for a in out["agents"]:
+        a["yours"] = a["name"] in mine
+    out["admin"] = admin
+    out["household"] = hid
+    out["households"] = hs["list"]
+    out["editable"] = admin and bool(hid) and any(
+        (c.get("edit") or {}).get("options") for ar_ in out["areas"] for ab in ar_["abilities"] for c in ab["cells"].values())
+    shown_names = {a["name"] for a in out["agents"]}
+    log = pt.load(runtime.env, hid)["log"] if hid and admin else []
+    out["changes"] = [e for e in log if e.get("agent") in shown_names][-10:][::-1]
+    return out
+
+
+# ── a change ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+class Refusal(Exception):
+    """A change that cannot be made; the message is for the household admin."""
+
+
+def plan(grid: Mapping[str, Any], changes: List[Mapping[str, Any]],
+         levels: Mapping[str, Mapping[str, str]]) -> List[Dict[str, str]]:
+    """Check the changes against the grid (every cell's ``edit``: the ceiling and the levels it may take) and add what
+    goes with them: a calendar that may not be read is not changed either, and one that may be changed is read.
+    Returns ``[{agent, cell, level, base}]`` in order. ``levels``: the table's overrides now."""
+    cells = {(ag, ab["id"]): c for ar_ in grid["areas"] for ab in ar_["abilities"] for ag, c in ab["cells"].items()}
+    names = {ag["name"]: ag["display_name"] for ag in grid["agents"]}
+    want: Dict[tuple, str] = {}
+    for ch in changes:
+        agent, cell_id, level = str(ch.get("agent") or ""), str(ch.get("cell") or ""), str(ch.get("level") or "")
+        if agent not in names:
+            raise Refusal("That agent is not in this household.")
+        c = cells.get((agent, cell_id))
+        if c is None:
+            raise Refusal("There is no such permission.")
+        edit = c.get("edit") or {}
+        if not edit.get("options"):
+            raise Refusal(edit.get("reason") or "This cannot be changed here yet.")
+        if level not in LEVEL_IDS:
+            raise Refusal("That is not a level.")
+        if level not in edit["options"]:
+            raise Refusal(f"{names[agent]} cannot be given more than its definition gives it here "
+                          f"({next(lv['name'] for lv in LEVELS if lv['id'] == edit['default'])}).")
+        want[(agent, cell_id)] = level
+
+    def now(agent: str, cell_id: str) -> str:
+        if (agent, cell_id) in want:
+            return want[(agent, cell_id)]
+        return (levels.get(agent) or {}).get(cell_id) or (cells[(agent, cell_id)].get("edit") or {}).get("default", "none")
+
+    for (agent, cell_id), level in list(want.items()):
+        for write, read in PAIRS.items():
+            if cell_id == read and level == "none" and (agent, write) in cells and now(agent, write) != "none" \
+                    and (cells[(agent, write)].get("edit") or {}).get("options"):
+                want.setdefault((agent, write), "none")
+            if cell_id == write and level != "none" and now(agent, read) == "none":
+                want.setdefault((agent, read), "read")
+    return [{"agent": a, "cell": c, "level": lv, "base": cells[(a, c)]["edit"]["default"]} for (a, c), lv in want.items()]
+
+
+def apply_calendar(runtime: Any) -> str:
+    """Blocking: the calendar service's config written again from the tables, and that service alone restarted when it
+    changed (gateway/calendar_host.CalendarHost.up). The agents are not touched."""
+    from gateway.calendar_host import CalendarHost
+    cal = CalendarHost(runtime)
+    if not cal.running():
+        return "no calendar server here: it applies when the calendar starts"
+    cal.up()
+    return "applied"
+
+
+def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], body: Mapping[str, Any],
+           apply: Callable[[Any], str] = apply_calendar) -> Dict[str, Any]:
+    """Blocking: one change (or several) by the household admin: checked, saved in the household's table with a line in
+    its log each, then applied by the service. When applying fails, the table is put back as it was."""
+    from gateway import permission_table as pt
+    household = str(body.get("household") or "") or None
+    grid = view(runtime, listed, user, household)
+    hid = grid["household"]
+    if not hid:
+        raise Refusal("This person is in no household.")
+    raw = body.get("changes") if isinstance(body.get("changes"), list) else [body]
+    if not raw or len(raw) > 40:
+        raise Refusal("Nothing to change.")
+    before = pt.load(runtime.env, hid)
+    data = pt.load(runtime.env, hid)
+    steps = plan(grid, [c for c in raw if isinstance(c, Mapping)], data["agents"])
+    done = [e for s in steps for e in [pt.put(data, s["agent"], s["cell"], s["level"], s["base"], user["username"])] if e]
+    if not done:
+        return {**grid, "done": [], "applied": "nothing changed"}
+    pt.save(runtime.env, hid, data)
+    try:
+        applied = apply(runtime)
+    except Exception as e:
+        pt.save(runtime.env, hid, before)
+        raise RuntimeError(f"the calendar service could not take it: {type(e).__name__}") from e
+    out = view(runtime, listed, user, hid)
+    out["done"] = done
+    out["applied"] = applied
+    return out
 
 
 # ── the endpoint ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def handle(request: Any) -> Any:
-    """GET /api/v2/permissions: the grid for the agents this person may see (their own and the household's; whoever
-    manages Logos: every agent shown on the dashboard)."""
+    """GET /api/v2/permissions[?household=]: the grid for the agents this person may see (their own and the household's;
+    whoever manages Logos: every agent of the household shown)."""
     from aiohttp import web
     from gateway import agent_chat
     from gateway import dashboard_api as d
@@ -1012,18 +1321,54 @@ async def handle(request: Any) -> Any:
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
     listed = await asyncio.to_thread(agent_chat.sync_definitions, runtime, d.auth_db)
-    admin = user["role"] == "admin"
-    shown = [n for n, owners in sorted(listed.items()) if admin or agent_chat.may_use(owners, user["username"])]
-    out = await asyncio.to_thread(gather, runtime, shown)
-    # Yours first, then the household's, then the rest (an admin's view).
-    mine = {n for n, owners in listed.items() if agent_chat.may_use(owners, user["username"])}
-    order = {"person": 0, "household": 1}
-    out["agents"].sort(key=lambda a: (a["name"] not in mine, order.get(a["kind"], 2), a["display_name"].lower()))
-    for a in out["agents"]:
-        a["yours"] = a["name"] in mine
-    out["admin"] = admin
+    try:
+        out = await asyncio.to_thread(view, runtime, listed, user, request.query.get("household") or None)
+    except PermissionError:
+        return web.json_response({"error": "forbidden", "message": "You do not manage that household."}, status=403)
+    return web.json_response(out)
+
+
+async def handle_put(request: Any) -> Any:
+    """PUT /api/v2/permissions: the household admin lowers (or raises back) a cell; only whoever manages Logos."""
+    from aiohttp import web
+    from gateway import agent_chat, people_api
+    from gateway import dashboard_api as d
+    user = d._user(request)
+    if user["role"] != "admin":
+        return web.json_response({"error": "forbidden", "message": "Only whoever manages Logos changes permissions."},
+                                 status=403)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"error": "bad_request", "message": "Send {agent, cell, level}."}, status=400)
+    listed = await asyncio.to_thread(agent_chat.sync_definitions, runtime, d.auth_db)
+    apply = request.app.get("permissions_apply") or apply_calendar
+    async with people_api._lock(request.app):
+        try:
+            out = await asyncio.to_thread(change, runtime, listed, user, body, apply)
+        except PermissionError:
+            return web.json_response({"error": "forbidden", "message": "You do not manage that household."}, status=403)
+        except Refusal as e:
+            return web.json_response({"error": "refused", "message": str(e)}, status=400)
+        except RuntimeError as e:
+            return web.json_response({"error": "not_applied", "message": f"Nothing was changed: {e}."}, status=502)
+    try:
+        for e in out.get("done") or []:
+            d.auth_db.write_audit_log(str(user.get("id") or ""), "permission_changed", target_type="agent",
+                                      target_id=e["agent"], metadata={"cell": e["cell"], "from": e["from"], "to": e["to"],
+                                                                      "household": out.get("household")},
+                                      ip_address=request.remote)
+    except Exception:
+        pass
     return web.json_response(out)
 
 
 def register(app: Any) -> None:
+    from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/permissions", handle)
+    app.router.add_put("/api/v2/permissions", require_csrf(handle_put))
