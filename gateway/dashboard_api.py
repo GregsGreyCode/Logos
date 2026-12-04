@@ -2036,9 +2036,25 @@ async def _advisor_admin(request: web.Request, user: Mapping[str, Any], person: 
     return rbac.is_admin(user, "advisor_budgets", household=households_api.person_household(where, person))
 
 
+def advisor_figures(body: Mapping[str, Any]) -> Dict[str, Any]:
+    """Another person's Advisor, as whoever manages budgets sees it (4 Dec): the figures only — the budget, how many
+    questions are waiting and how they went, what they cost, and the budget asks (written to the admin). Never a
+    question, an answer, a note or which agent asked: those are the person's own."""
+    history = [r for r in body.get("history") or [] if isinstance(r, Mapping)]
+    counts: Dict[str, int] = {}
+    for r in history:
+        counts[str(r.get("status") or "")] = counts.get(str(r.get("status") or ""), 0) + 1
+    return {"budget": body.get("budget"), "key": body.get("key"), "admin": body.get("admin"),
+            "waiting": len(body.get("pending") or []), "counts": counts,
+            "cost_usd": round(sum(float(r.get("cost") or 0) for r in history), 2),
+            "budget_requests": body.get("budget_requests") or [], "budget_log": body.get("budget_log") or [],
+            "pending": [], "history": [], "figures_only": True}
+
+
 async def handle_advisor(request: web.Request) -> web.Response:
     """GET /api/v2/advisor[?person=] - the signed-in person's waiting questions, log and budget.
-    Greg (admin) may also read Béré's log; approving is always the person's own."""
+    Whoever manages budgets (advisor_budgets) may ask for another person's, and gets the figures only
+    (advisor_figures): the questions and answers are the person's own. Approving is always the person's own."""
     user = _user(request)
     person = request.query.get("person") or user["username"]
     if person != user["username"] and not await _advisor_admin(request, user, person):
@@ -2048,6 +2064,8 @@ async def handle_advisor(request: web.Request) -> web.Response:
         return web.json_response({"error": "no_backend"}, status=503)
     status, body = await asyncio.to_thread(_advisor_call, host, token, "GET", f"/approvals/{person}")
     if status == 200:
+        if person != user["username"]:
+            body = advisor_figures(body)
         body["can_approve"] = person == user["username"]
         body["person"] = person
     return web.json_response(body, status=status)

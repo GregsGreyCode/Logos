@@ -100,7 +100,7 @@ member of a household can be made its admin; moving them out of the household (o
 | `skills_unshare_any` | household | Take any skill an agent of the household shared out of the skills library. | – | `skills_library.py` |
 | `agents_all` | household | Open, change, stop and start every agent of the household, read their timelines and skills, and chat with its private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
-| `advisor_budgets` | household | Read a household member's Claude Advisor log and raise or reset their budget. | – | `dashboard_api.py` |
+| `advisor_budgets` | household | See a household member's Claude Advisor spending (figures only, never questions or answers) and raise or reset their budget. | – | `dashboard_api.py` |
 | `homelab_approve` | household | Answer the household agent's homelab requests (as one of their approvers) and see the week's answers. | – | `homelab_gate.py` |
 
 ## Keeping it watertight

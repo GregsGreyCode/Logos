@@ -36,7 +36,7 @@ for (const mob of [true, false]) {
   const hhCan = await text('.wsw-household-admin-can'), logosCan = await text('.wsw-logos-admin-can');
   ok(/Béré is your household’s admin\. You manage Logos and can see this too/.test(hhCan), `${size}: says who your household's admin is, and that whoever manages Logos is one too`);
   ok(/You manage Logos/.test(logosCan), `${size}: says who manages Logos (you, here)`);
-  ok(/Your Claude Advisor log/.test(hhCan) && /What your agent may do/.test(hhCan), `${size}: the household lines under your household's admin (Advisor on for you)`);
+  ok(/Your Claude Advisor spending/.test(hhCan) && /What your agent may do/.test(hhCan), `${size}: the household lines under your household's admin (Advisor on for you)`);
   ok(/Your sign-in and household/.test(logosCan) && !/Your sign-in and household/.test(hhCan), `${size}: inviting and removing people is whoever manages Logos alone`);
   ok(/Your chats with your agent/.test(await text('.wsw-admin-cannot')) && /Your email/.test(await text('.wsw-admin-cannot')), `${size}: what they cannot do`);
   const people = await text('.wsw-people');

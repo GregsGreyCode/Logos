@@ -122,7 +122,8 @@ _CAPS = (
     Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent of the household, read their "
                "timelines and skills, and chat with its private agents."),
     Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),
-    Capability("advisor_budgets", HOUSEHOLD, "Read a household member's Claude Advisor log and raise or reset their budget."),
+    Capability("advisor_budgets", HOUSEHOLD, "See a household member's Claude Advisor spending (figures only, never "
+               "questions or answers) and raise or reset their budget."),
     Capability("homelab_approve", HOUSEHOLD, "Answer the household agent's homelab requests (as one of their approvers) "
                "and see the week's answers."),
 )

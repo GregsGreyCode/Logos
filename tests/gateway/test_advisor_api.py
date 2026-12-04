@@ -29,7 +29,13 @@ def api(monkeypatch):
     def fake_call(host, token, method, path, body=None):
         calls.append((method, path, body, token))
         if method == "GET":
-            return 200, {"pending": [], "history": [], "budget": {}, "key": True}
+            return 200, {"pending": [{"id": "r2", "agent": "finn", "question": "SECRET-Q2", "estimate_max_usd": 0.4}],
+                         "history": [{"id": "r1", "agent": "finn", "kind": "writing", "question": "SECRET-Q1",
+                                      "answer": "SECRET-A1", "note": "SECRET-N1", "status": "answered", "cost": 0.25},
+                                     {"id": "r0", "agent": "finn", "question": "SECRET-Q0", "status": "declined",
+                                      "cost": 0}],
+                         "budget": {"spent_usd": 0.25, "limit_usd": 5}, "key": True,
+                         "budget_requests": [{"reason": "a trip"}], "budget_log": []}
         return 200, {"status": "sending"}
     monkeypatch.setattr(dashboard_api, "_advisor_call", fake_call)
 
@@ -51,14 +57,19 @@ def api(monkeypatch):
     return go, calls
 
 
-def test_each_person_sees_their_own_and_greg_may_read_beres_log(api):
+def test_each_person_sees_their_own_and_the_admin_only_figures_of_others(api):
     go, calls = api
     status, body = go("u-bere", "GET", "/api/v2/advisor")
     assert status == 200 and body["person"] == "bere" and body["can_approve"] is True
     assert calls[-1][:2] == ("GET", "/approvals/bere") and calls[-1][3] == "dash-token"
     assert go("u-bere", "GET", "/api/v2/advisor?person=greg")[0] == 403        # not someone else's
-    status, body = go("u-greg", "GET", "/api/v2/advisor?person=bere")          # the admin may read it
-    assert status == 200 and body["can_approve"] is False
+    assert "SECRET-Q1" in str(body) and "SECRET-A1" in str(body)                # your own: everything
+    status, body = go("u-greg", "GET", "/api/v2/advisor?person=bere")          # the admin: figures only (4 Dec)
+    assert status == 200 and body["can_approve"] is False and body["figures_only"] is True
+    assert "SECRET" not in str(body) and "finn" not in str(body)
+    assert body["pending"] == [] and body["history"] == [] and body["waiting"] == 1
+    assert body["counts"] == {"answered": 1, "declined": 1} and body["cost_usd"] == 0.25
+    assert body["budget"] == {"spent_usd": 0.25, "limit_usd": 5} and body["budget_requests"] == [{"reason": "a trip"}]
 
 
 def test_a_decision_is_always_for_the_signed_in_person(api):

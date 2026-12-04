@@ -12,9 +12,10 @@ Standard library only: the screen checks' fake server reads it too. A line's cap
 from typing import Dict, List
 
 ADMIN_CAN: List[Dict[str, str]] = [
-    # agents_all — agent_settings_api.py:68 (may_use … or is_admin agents_all); settings_view returns the soul and its
-    # history (S.history, S.changes); may_power: stop and start. Every save and stop/start: tell_people → agent_settings
-    # log_change (who, when, which kinds) and permission_notices.agent_change (each of its people but whoever did it).
+    # agents_all — agent_settings_api.py:68 (may_use … or is_admin agents_all); settings_view returns the soul, its
+    # history and the changes (326); may_power (647): stop and start. Every save and stop/start: tell_people (465) →
+    # agent_settings.py:255 log_change (who, when, which kinds) and permission_notices.py:107 agent_change (each of its
+    # people but whoever did it).
     {"id": "settings", "capability": "agents_all", "title": "Your agent’s settings",
      "short": "Open and change them, its instructions too, and stop or start it",
      "more": "Your agent’s settings page is open to them as it is to you: its name, model and instructions. You are "
@@ -54,11 +55,13 @@ ADMIN_CAN: List[Dict[str, str]] = [
     # metrics — metrics.py:279-292 (an admin switches it on and has the token), 176-182 (each agent's scheduled jobs by name).
     {"id": "metrics", "capability": "metrics", "title": "Scheduled jobs, with Metrics on", "short": "Their names and how often they ran",
      "more": "Settings › Metrics gives a monitoring tool numbers about each agent, its scheduled jobs labelled by name."},
-    # advisor_budgets — dashboard_api.py:2017 (?person= for an admin); advisor_service.py:304-317, 729-739 (questions and
-    # answers); approving stays the person's own (dashboard_api.py:2044: the signed-in person).
-    {"id": "advisor", "capability": "advisor_budgets", "when": "advisor", "title": "Your Claude Advisor log",
-     "short": "Your questions and Claude’s answers",
-     "more": "The Advisor page lets them open your log, and raise or reset your budget. Only you approve what is sent."},
+    # advisor_budgets — dashboard_api.py:2027-2041 handle_advisor: ?person= for an admin gets advisor_figures only
+    # (2012-2024: budget, counts, cost, budget asks; no question, answer or note); the "everyone" budgets
+    # (advisor_service.py:737: figures and asks). Approving stays the person's own (dashboard_api.py:2061).
+    {"id": "advisor", "capability": "advisor_budgets", "when": "advisor", "title": "Your Claude Advisor spending",
+     "short": "What it cost and how many questions, not the questions or answers",
+     "more": "The Advisor page shows them your budget and spending, and lets them raise or reset it. Your questions and "
+             "Claude’s answers are yours alone, and only you approve what is sent."},
     # people, households — people_api.py:515-522 (invite, set up, remove, restore), 373-376 (your sign-in email);
     # households_api.py:312-319 (who is in which household).
     {"id": "people", "capability": "people", "title": "Your sign-in and household",
