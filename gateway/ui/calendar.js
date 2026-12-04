@@ -557,8 +557,12 @@ export async function calendarView(root, rest, state) {
     try {
       const f = getComputedStyle(titleText), c = (holdWidth.c ||= document.createElement('canvas').getContext('2d'));
       c.font = `${f.fontWeight} ${f.fontSize} ${f.fontFamily}`;
+      // Every year alike (4 Dec): its digits as the font's widest digit, so a font whose digits differ in width
+      // (CI's) does not move the arrows a few pixels from 2026 to 2027.
+      const digit = [...'0123456789'].reduce((w, x) => (c.measureText(x).width > c.measureText(w).width ? x : w), '0');
       const widest = view === 'month' ? Math.max(...Array.from({ length: 12 }, (_, m) =>
-        c.measureText(new Date(d.getFullYear(), m, 1).toLocaleDateString([], { month: 'long', year: 'numeric' })).width)) : 0;
+        c.measureText(new Date(d.getFullYear(), m, 1).toLocaleDateString([], { month: 'long', year: 'numeric' })
+          .replace(/\d/g, digit)).width)) : 0;
       titleText.style.minWidth = widest ? `${Math.ceil(widest) + 2}px` : '';
     } catch (e) { /* no canvas: as it is */ }
     for (const [btn, word] of [[prev, 'Previous'], [next, 'Next']]) { btn.setAttribute('aria-label', `${word} ${unit()}`); btn.title = `${word} ${unit()}`; }
