@@ -46,11 +46,12 @@ const SECTIONS = [
   { id: 'words', name: 'Household words', icon: 'chat', group: 'Voice and home' },     // names speech-to-text gets wrong (28 Nov)
   { id: 'quick', name: 'Quick commands', icon: 'bulb', group: 'Voice and home' },     // lights at once, with undo (1 Dec)
   { id: 'switches', name: 'Switches and plugs', icon: 'plug', group: 'Voice and home', admin: 'house_switches' },   // which ones Logos may switch (4 Dec)
-  { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: 'households' },   // F50: who is in which household
+  // Logos (4 Dec: no Help group): What's new and Tips for everyone, then the admin pages.
+  { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
+  { id: 'tips', name: 'Tips', icon: 'bulb', group: 'Logos' },
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
+  { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: 'households' },   // F50: who is in which household
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
-  { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Help' },     // what changed in Logos, for everyone (1 Dec)
-  { id: 'tips', name: 'Tips', icon: 'bulb', group: 'Help' },
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
@@ -1530,7 +1531,6 @@ function index(state, id, extra = {}) {
     group('Logos', [...shown('Logos').map(sectionRow),
       ...ELSEWHERE.filter((e) => admin || (e.href === '#/people' && can('people_view')))     // a household admin: People (4 Dec)
         .map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' }))]),
-    group('Help', shown('Help').map(sectionRow)),
     h('p', { class: 'none set-nomatch', hidden: true }, 'No setting matches.'),
     h('section', { class: 'set-group set-end' },
       h('button', { type: 'button', class: 'set-row set-danger', onclick: () => { const b = document.querySelector('.logout-btn'); if (b) b.click(); } },

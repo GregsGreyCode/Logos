@@ -68,7 +68,7 @@ for (const phone of [true, false]) {
   await search.fill('email'); await page.waitForTimeout(200);
   visible = await page.$$eval('.set-index .set-row', (els) => els.filter((e) => !e.hidden && e.offsetParent).map((e) => e.querySelector('.set-name').textContent));
   ok(JSON.stringify(visible) === JSON.stringify(['Email']), `${n}: and by its name (${visible})`);
-  ok(await page.locator('section[aria-label="Help"]').isHidden(), `${n}: groups with nothing found fold away`);
+  ok(await page.locator('section[aria-label="Voice and home"]').isHidden(), `${n}: groups with nothing found fold away`);
   await search.fill('zzz'); await page.waitForTimeout(200);
   ok(await page.locator('.set-nomatch').isVisible(), `${n}: nothing found says so`);
   await search.fill('email'); await search.press('Enter'); await page.waitForTimeout(1200);

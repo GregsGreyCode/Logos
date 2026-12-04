@@ -277,6 +277,7 @@ table.plain td { vertical-align: top; }
 }
 .upd-note:empty { display: none; }
 .upd-note { margin: 0; padding: 0 12px; }
+.upd-whatsnew { margin: 0; }
 .upd-refused, .upd-error { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .upd-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
 .upd-dot.ok { background: var(--ok); }

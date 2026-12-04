@@ -254,7 +254,9 @@ export async function updatesView(root, _args, state, embedded = false) {
         backRow),
       // Why this machine cannot update is a warning: it stays in view.
       p && p.refused && !d.running ? h('p', { class: 'notice upd-refused st-content' }, p.refused) : '',
-      note);
+      note,
+      // What changed for everyone is its own page (Settings › What's new), not in here (4 Dec).
+      h('p', { class: 'when upd-whatsnew st-content' }, h('a', { href: '#/settings/whatsnew' }, "See what's new")));
   }
 
   function renderNew(d) {

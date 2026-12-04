@@ -36,6 +36,8 @@ for (const size of SIZES) {
   ok(await status(page) === 'Up to date', `${tag} up to date: one clear line`);
   ok(/^Logos abc1234 · /.test(await sub(page)), `${tag}: with the running version (${await sub(page)})`);
   ok(await page.locator('.upd-status .btn').innerText() === 'Check again' && await page.locator('.upd-status .btn.quiet').count() === 1, `${tag}: one quiet "Check again"`);
+  // What's new is its own page for everyone (4 Dec): a small link to it here.
+  ok(await page.locator('.upd-whatsnew a[href="#/settings/whatsnew"]', { hasText: "See what's new" }).isVisible(), `${tag}: a small "See what's new" link`);
   const text = await page.locator('.upd').innerText();
   const titles = await page.$$eval('.upd [title]', (els) => els.map((e) => e.title).join(' '));
   ok(!/1970/.test(text + titles), `${tag}: no date in 1970 (${await page.locator('.upd-result .set-value').innerText()} / ${await page.locator('.upd-result .set-value').getAttribute('title')})`);

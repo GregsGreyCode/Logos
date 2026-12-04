@@ -12,7 +12,15 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings`); await page.waitForTimeout(2500);
 await page.screenshot({ path: `${OUT}/settings-phone.png`, fullPage: true });
 const groups = await page.$$eval('.set-group-title', (els) => els.map((e) => e.textContent));
-ok(JSON.stringify(groups) === JSON.stringify(['You', 'Connected', 'Voice and home', 'Agents', 'Logos', 'Help']), `grouped: ${groups.join(', ')}`);
+ok(JSON.stringify(groups) === JSON.stringify(['You', 'Connected', 'Voice and home', 'Agents', 'Logos']), `grouped, no Help group (4 Dec): ${groups.join(', ')}`);
+// The Logos group (4 Dec, the household admin's): What's new and Tips first, then the admin pages.
+const groupRows = (p, title) => p.$$eval('.set-index .set-group', (gs, t) => {
+  const g = gs.find((x) => (x.querySelector('.set-group-title') || {}).textContent === t);
+  return g ? [...g.querySelectorAll('a.set-row:not(.set-elsewhere) .set-name')].map((e) => e.textContent) : [];
+}, title);
+const LOGOS = ["What's new", 'Tips', 'Updates', 'Households', 'Metrics'];
+const logosOrder = await groupRows(page, 'Logos');
+ok(JSON.stringify(logosOrder) === JSON.stringify(LOGOS), `the Logos group in order, for an admin (${logosOrder.join(', ')})`);
 ok(await page.locator('.set-profile', { hasText: 'Greg' }).count() === 1, 'your name and initial at the top');
 const look = await page.locator('.set-row', { hasText: 'Appearance' }).locator('.set-value').textContent();
 ok(/^(Glass|HUD|Warm) · (Dark|Light|Auto)$/.test(look), `each row says what it is set to (Appearance: ${look})`);
@@ -50,4 +58,24 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/chat`);
 ok(await page.locator('.settings-body section[aria-label="Look"]').count() === 1, 'an old link (#/settings/chat) still lands on Appearance');
 await page.screenshot({ path: `${OUT}/settings-desktop.png` });
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
+await page.close();
+
+// A member, phone and desktop: the Logos group still shows, with What's new and Tips only.
+for (const [tag, vp] of [['phone', { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true }], ['desktop', { viewport: { width: 1440, height: 900 } }]]) {
+  const ctx = await browser.newContext(vp);
+  const p = await ctx.newPage(); const e = []; p.on('pageerror', (x) => e.push(x.message));
+  await p.route('**/api/v2/me', async (r) => {
+    const me = await (await r.fetch()).json();
+    me.role = 'member'; me.admin_capabilities = []; me.household_capabilities = {};
+    r.fulfill({ json: me });
+  });
+  await p.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings`); await p.waitForTimeout(2500);
+  const gs = await p.$$eval('.set-index .set-group-title', (els) => els.map((x) => x.textContent));
+  ok(gs.includes('Logos') && !gs.includes('Help'), `member, ${tag}: a Logos group, no Help (${gs.join(', ')})`);
+  const rows = await groupRows(p, 'Logos');
+  ok(JSON.stringify(rows) === JSON.stringify(["What's new", 'Tips']), `member, ${tag}: Logos holds What's new and Tips (${rows.join(', ')})`);
+  await p.screenshot({ path: `${OUT}/settings-member-${tag}.png`, fullPage: tag === 'phone' });
+  ok(e.length === 0, `member, ${tag}: no page errors ${e.join('|')}`);
+  await ctx.close();
+}
 await browser.close();
