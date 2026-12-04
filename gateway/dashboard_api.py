@@ -2607,7 +2607,8 @@ async def handle_calendar_drafts(request: web.Request) -> web.Response:
 
 
 async def handle_home_lights(request: web.Request) -> web.Response:
-    """GET /api/v2/home/lights — rooms and how many lights are on; POST {targets, on} switches them.
+    """GET /api/v2/home/lights — rooms and how many lights are on; POST {targets, on, brightness?, rgb? | kelvin?}
+    switches them (a colour or white only reaches the lights that can take it).
     Through the house service as the household agent (or your own), with its limits."""
     from gateway import home
     user = _user(request)
@@ -2626,9 +2627,18 @@ async def handle_home_lights(request: web.Request) -> web.Response:
                 raise ValueError
             if level is not None and (isinstance(level, bool) or not isinstance(level, int) or not 1 <= level <= 100):
                 raise ValueError
-        except (ValueError, KeyError, TypeError):
+            # A colour (three 0-255) or a white (kelvin, 2000 warm to 6500 cool), with on: true, never both (4 Dec).
+            rgb, kelvin = body.get("rgb"), body.get("kelvin")
+            if rgb is not None and not (isinstance(rgb, list) and len(rgb) == 3 and all(
+                    isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= 255 for c in rgb)):
+                raise ValueError
+            if kelvin is not None and (isinstance(kelvin, bool) or not isinstance(kelvin, int) or not 2000 <= kelvin <= 6500):
+                raise ValueError
+            if (rgb is not None or kelvin is not None) and (on is not True or (rgb is not None and kelvin is not None)):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
             return web.json_response({"error": "bad_request"}, status=400)
-        out = await asyncio.to_thread(home.set_lights, runtime, name, targets, on, None, level)
+        out = await asyncio.to_thread(home.set_lights, runtime, name, targets, on, None, level, rgb, kelvin)
         if out.get("error"):
             return web.json_response(out, status=502)
     return web.json_response(await asyncio.to_thread(home.lights, runtime, name))

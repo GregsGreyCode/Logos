@@ -126,6 +126,41 @@ def test_lights_go_through_the_shared_agent_and_list_rooms_only(monkeypatch):
     assert home.lights(object(), "greg", post=post) == {"error": "no_house"}
 
 
+def test_lights_say_which_rooms_take_a_colour_and_send_one(monkeypatch):
+    from gateway import house_host
+
+    class Host:
+        def __init__(self, rt): pass
+        def token_for(self, name): return "tok"
+        def url(self): return "http://house/mcp"
+    monkeypatch.setattr(house_host, "HouseHost", Host)
+    calls = []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        calls.append(req["params"]["arguments"])
+        if req["params"]["name"] == "list_lights":
+            return tool({"rooms": [
+                {"room": "Lounge", "kind": "room", "on": "1 of 3", "lights": [
+                    {"name": "Strip", "state": "off", "can": "colour"},
+                    {"name": "Ceiling", "state": "on", "brightness": 40, "kelvin": 2700, "can": "white"},
+                    {"name": "Lamp", "state": "on", "brightness": 40}]},
+                {"room": "Hall", "kind": "room", "on": "1 of 1", "lights": [{"name": "Bulb", "state": "on", "brightness": 50}]},
+                {"room": "Office", "kind": "room", "on": "1 of 1", "lights": [
+                    {"name": "Desk", "state": "on", "brightness": 50, "rgb": [255, 0, 0], "can": "colour"}]}]})
+        return tool({"done": "on"})
+    rooms = {r["room"]: r for r in home.lights(object(), "household", post=post)["rooms"]}
+    assert rooms["Lounge"]["can"] == "colour" and rooms["Lounge"]["now"] == {"kelvin": 2700}
+    assert rooms["Lounge"]["lights"] == [{"name": "Strip", "can": "colour", "on": False},
+                                         {"name": "Ceiling", "can": "white", "on": True, "kelvin": 2700}]
+    assert "can" not in rooms["Hall"] and "lights" not in rooms["Hall"]
+    assert rooms["Office"]["now"] == {"rgb": [255, 0, 0]}
+    home.set_lights(object(), "household", ["Office"], True, post=post, rgb=[0, 0, 255])
+    assert calls[-1] == {"targets": ["Office"], "on": True, "rgb": [0, 0, 255], "able_only": True}
+    home.set_lights(object(), "household", ["Lounge"], True, post=post, kelvin=4000)
+    assert calls[-1] == {"targets": ["Lounge"], "on": True, "kelvin": 4000, "able_only": True}
+
+
 def test_the_shared_lists_are_read_live_and_ticked_off_or_put_back(monkeypatch):
     from gateway import house_host
 

@@ -179,6 +179,85 @@ def test_a_home_assistant_scene_that_sets_anything_but_allowed_lights_is_never_o
     assert svc.activate_scene("household", "Evening")["activated"]["scene"] == "Evening"
 
 
+# Colour on Home's Lights widget (4 Dec): what each light can take, and a colour reaching only the lights that can.
+COLOUR_STATES = [
+    light("light.den_colour", "Den Strip", supported_color_modes=["xy", "color_temp"], rgb_color=[255, 0, 0]),
+    light("light.den_white", "Den Ceiling", supported_color_modes=["color_temp"]),
+    light("light.den_plain", "Den Lamp", supported_color_modes=["brightness"]),
+    light("light.den_old", "Den Bulb"),                                          # says nothing: plain
+    light("light.porch", "Porch", supported_color_modes=["hs"]),
+    {"entity_id": "lock.front_door", "state": "locked", "attributes": {"friendly_name": "Front door"}},
+]
+
+
+class AreaHA(FakeHA):
+    """Home Assistant with areas: the Den holds the four den lights."""
+    def __init__(self, states=COLOUR_STATES):
+        super().__init__(states)
+        self.ws = lambda url, token, types: [
+            [{"area_id": "den", "name": "Den"}],
+            [{"entity_id": e, "area_id": "den", "device_id": None} for e in
+             ("light.den_colour", "light.den_white", "light.den_plain", "light.den_old")],
+            []]
+
+
+def colour_service(exclude=()):
+    fake = AreaHA()
+    svc = hs.Service(hs.HomeAssistant("http://192.0.2.10", "ha-token", http=fake, ws=fake.ws),
+                     {"household": {"token": "tok", "domains": ["light"], "exclude": list(exclude)}},
+                     log=lambda m: None, sleep=lambda s: None)
+    return svc, fake
+
+
+def test_each_light_says_whether_it_takes_a_colour_or_whites():
+    assert [hs.light_can(s) for s in COLOUR_STATES[:5]] == ["colour", "white", "", "", "colour"]
+    view = hs.light_view(COLOUR_STATES[0])
+    assert view["can"] == "colour" and "can" not in hs.light_view(COLOUR_STATES[2])
+    assert hs.light_view(COLOUR_STATES[1])["kelvin"] == 2700
+
+
+def test_a_colour_goes_only_to_the_colour_lights_of_a_room():
+    svc, fake = colour_service()
+    assert svc.house("household").areas                                  # the Den is an area
+    svc.set_lights("household", ["Den"], True, rgb=[0, 128, 255], able_only=True)
+    assert fake.services()[-1] == ("light/turn_on", {"entity_id": ["light.den_colour"], "rgb_color": [0, 128, 255]})
+    svc.set_lights("household", ["Den"], True, kelvin=2700, able_only=True)
+    assert fake.services()[-1] == ("light/turn_on", {"entity_id": ["light.den_colour", "light.den_white"],
+                                                     "color_temp_kelvin": 2700})
+    svc.set_lights("household", ["Den Ceiling"], True, kelvin=6500, able_only=True)
+    assert fake.services()[-1][1]["entity_id"] == ["light.den_white"]
+    # An agent (no able_only) still sends to the whole room, as before.
+    svc.set_lights("household", ["Den"], True, kelvin=3000)
+    assert len(fake.services()[-1][1]["entity_id"]) == 4
+    # Switching or dimming is untouched by able_only.
+    svc.set_lights("household", ["Den"], True, brightness=40, able_only=True)
+    assert len(fake.services()[-1][1]["entity_id"]) == 4
+
+
+def test_a_colour_for_lights_that_cannot_take_it_is_refused_and_sends_nothing():
+    svc, fake = colour_service()
+    for target, args, why in ((["Den Lamp"], {"rgb": [255, 0, 0]}, "change colour"),
+                              (["Den Ceiling"], {"rgb": [255, 0, 0]}, "change colour"),
+                              (["Den Bulb"], {"kelvin": 3000}, "their white")):
+        with pytest.raises(hs.Refused, match=why):
+            svc.set_lights("household", target, True, able_only=True, **args)
+    with pytest.raises(hs.Refused, match="0 to 255"):
+        svc.set_lights("household", ["Den Strip"], True, rgb=[256, 0, 0], able_only=True)
+    assert fake.services() == []
+
+
+def test_colour_never_reaches_excluded_or_never_allowed_things():
+    svc, fake = colour_service(exclude=["light.den_colour"])
+    with pytest.raises(hs.Refused, match="change colour"):
+        svc.set_lights("household", ["Den"], True, rgb=[255, 0, 0], able_only=True)   # its one colour light is excluded
+    with pytest.raises(hs.Refused, match="no light or room"):
+        svc.set_lights("household", ["Front door"], True, rgb=[255, 0, 0], able_only=True)
+    out = hs.handle_rpc(svc, "household", {"id": 1, "method": "tools/call", "params": {"name": "set_lights", "arguments": {
+        "targets": ["Porch"], "on": True, "rgb": [1, 2, 3], "able_only": True}}})
+    assert not out["result"].get("isError")
+    assert fake.services() == [("light/turn_on", {"entity_id": ["light.porch"], "rgb_color": [1, 2, 3]})]
+
+
 def test_set_lights_reports_unreachable_lights():
     svc, _ = service()
     out = svc.set_lights("household", ["TV Gradient"], True)

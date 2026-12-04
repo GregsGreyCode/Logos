@@ -671,9 +671,23 @@ def entry(raw: Any) -> Dict[str, str]:
     return out
 
 
+# Home Assistant's colour modes (supported_color_modes): any of these is a light that takes a colour; one with
+# only color_temp takes whites (a warm-to-cool temperature); onoff/brightness take neither (Home's Lights widget, 4 Dec).
+COLOUR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
+
+
+def light_can(s: Dict[str, Any]) -> str:
+    """"colour", "white" (colour temperature only) or "" (on/off and brightness only)."""
+    modes = set((s.get("attributes") or {}).get("supported_color_modes") or [])
+    return "colour" if modes & COLOUR_MODES else "white" if "color_temp" in modes else ""
+
+
 def light_view(s: Dict[str, Any]) -> Dict[str, Any]:
     a = s.get("attributes") or {}
     out: Dict[str, Any] = {"name": House.name(s), "state": s.get("state")}
+    can = light_can(s)
+    if can:
+        out["can"] = can
     if s.get("state") == "on":
         if a.get("brightness") is not None:
             out["brightness"] = round(int(a["brightness"]) * 100 / 255)
@@ -740,15 +754,27 @@ class Service:
         return out
 
     def set_lights(self, agent: str, targets: List[str], on: Any, brightness: Any = None, kelvin: Any = None,
-                   color: str = "", transition: Any = None, quick: bool = False, rgb: Any = None) -> Dict[str, Any]:
+                   color: str = "", transition: Any = None, quick: bool = False, rgb: Any = None,
+                   able_only: bool = False) -> Dict[str, Any]:
         """``quick`` (Logos's quick commands, gateway/fast_home.py; never in the agents' tool list): the
         same checks and the same call, but no wait for the lights to report back; the answer says what
-        each light was before (for undo) instead of what it is after."""
+        each light was before (for undo) instead of what it is after.
+        ``able_only`` (Home's Lights widget, 4 Dec): a colour or a white goes only to the lights that can take it
+        (a colour: colour lights; a white: colour and white lights); the others in a room are left as they are."""
         self._need(agent, "light")
         if not isinstance(on, bool):
             raise Refused("Say on: true or on: false.")
         h = self.house(agent)
         ids = h.resolve_lights(targets if isinstance(targets, list) else [targets])
+        if able_only and on and (kelvin not in (None, "") or color or rgb not in (None, "")):
+            want = ("colour", "white") if kelvin not in (None, "") else ("colour",)
+            leaves = {x for i in ids for x in (h._leaves(i, h.by_id) if i in h.groups else
+                                               (h.members(i) if i in h.rooms else {i}))}
+            able = [l for l in sorted(leaves) if l in h.lights and light_can(h.lights[l]) in want]
+            if not able:
+                raise Refused("None of those lights can change colour." if want == ("colour",)
+                              else "None of those lights can change their white.")
+            ids = h.together(able)
         before = [{"id": l, **{k: v for k, v in light_view(h.lights[l]).items() if k in ("state", "brightness")}}
                   for l in sorted({x for i in ids for x in (h._leaves(i, h.by_id) if i in h.groups else
                                    (h.members(i) if i in h.rooms else {i}))}) if l in h.lights]
@@ -1596,7 +1622,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "set_lights": lambda: svc.set_lights(agent, args.get("targets") or [], args.get("on"),
                                                  args.get("brightness"), args.get("kelvin"),
                                                  args.get("color") or "", args.get("transition"),
-                                                 quick=args.get("quick") is True, rgb=args.get("rgb")),
+                                                 quick=args.get("quick") is True, rgb=args.get("rgb"),
+                                                 able_only=args.get("able_only") is True),
             "fast_index": lambda: svc.fast_index(agent, str(args.get("speaker") or "")),
             "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or ""),
             "activate_scene": lambda: svc.activate_scene(agent, args.get("scene") or "", args.get("room") or "",

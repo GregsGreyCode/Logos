@@ -1936,6 +1936,29 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .home-lights-sec.busy .home-light { opacity: .7; pointer-events: none; }
 [data-anim="off"] .home-light-fill { transition: none; }
 .home-light-name { font-weight: 600; }
+/* Colour (4 Dec): a round button over the pill's right end (a sibling, so a tap on it never switches the room), filled
+   with the room's colour now; a rainbow (colour) or warm-to-cool (white) ring while it is off. 28 px, a 40 px target. */
+.home-light-cell { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.home-light.has-colour { padding-right: 46px; }
+.home-light-colour { position: absolute; top: 50%; right: 10px; width: 28px; height: 28px; margin-top: -14px; padding: 0; border-radius: 50%;
+  border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.home-light-colour::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
+.home-light-colour.colour { background: conic-gradient(#ff4d4d, #ffb000, #3ddc6a, #20c7b4, #3b6bff, #a04dff, #ff4da6, #ff4d4d); }
+.home-light-colour.white { background: linear-gradient(135deg, #ffa957, #fff4e6 55%, #eef2ff); }
+.home-light-colour:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.home-lights-sec.busy .home-light-colour { opacity: .7; pointer-events: none; }
+.home-lights.compact .home-light.has-colour { padding-right: 40px; }
+/* Compact pills are narrow: with colour buttons, each a little wider, so a room's name still fits beside its button. */
+.home-lights.compact:has(.home-light-cell) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.home-lights.compact .home-light-colour { width: 24px; height: 24px; margin-top: -12px; right: 8px; }
+.home-colour-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 10px 6px; }
+.home-colour-swatch { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 2px; min-height: 64px;
+  border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--t-sm); cursor: pointer; border-radius: var(--r-card); }
+.home-colour-dot { width: 40px; height: 40px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
+.home-colour-swatch[aria-pressed="true"] .home-colour-dot { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-text); }
+.home-colour-swatch[aria-pressed="true"] .home-colour-name { font-weight: 600; }
+.home-colour-swatch:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.home-colour-note:empty { display: none; }
 /* Home is yours to arrange (Greg, 22 Nov): Edit Home, drag by the handle, ✕ to take off, Add to put back. */
 .home-widgets { display: flex; flex-direction: column; gap: 22px; }
 .home-widget.off { display: none !important; }

@@ -67,6 +67,24 @@ tap it and the item is ticked off in Home Assistant (through the house service, 
 household agent keeps (refreshed every 15 minutes) shows instead, to read only. `GET /api/v2/home/lists`,
 `POST /api/v2/home/lists/tick {list, item, done?}`.
 
+## Lights: colour (4 Dec)
+
+A room whose lights can take a colour or a warm-to-cool white has a small round button at the right end of its pill,
+filled with the colour it shows now (a rainbow ring for a colour room that is off, a warm-to-cool one for a white room).
+Rooms with only on/off and dimming lights have none. Tapping the button (never the pill: the pill still switches and
+dims) opens a sheet (from the bottom on a phone, in the middle on a desktop) of swatches: Warm, Neutral and Cool white,
+then Red, Orange, Amber, Green, Teal, Blue, Purple and Pink. A white-only room or light gets the three whites only. The
+swatch nearest the colour now is ringed. A tap sets it at once (and turns the lights on); the sheet stays open to try
+another. A colour reaches only the room's colour lights, a white its colour and white lights; the others are left as
+they are. With more than one such light the sheet also lists them, to change one alone (the whole room is chosen at
+first). There is no Undo for lights on Home (switching has none either).
+
+`GET /api/v2/home/lights` gives each room `can` (`colour` or `white`, absent for none), `lights` (the ones that can:
+`{name, can, on, rgb? | kelvin?}`) and `now` (`{rgb}` or `{kelvin}` of its first lit one). `POST /api/v2/home/lights
+{targets, on: true, rgb: [r, g, b]}` (each 0–255) or `{..., kelvin}` (2000–6500), never both, never with `on: false`:
+anything else is refused (400) before the house service is asked. The house service sends it as `light.turn_on` with
+`rgb_color` or `color_temp_kelvin` to the lights that can take it only ([house.md](house.md)).
+
 ## Starting and ending Edit
 
 **Edit** (a pencil and the word) is at the right of Home's title band, where the other screens keep their actions and

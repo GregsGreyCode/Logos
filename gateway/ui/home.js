@@ -5,7 +5,7 @@ import { swr, forget, peek, clearAll } from './cache.js';
 import { widget as homelabWidget, BAND, setupSheet } from './widgets.js';
 import { createRecorder } from './voice.js';
 import * as mx from './mx.js';
-import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS, newLineKey, isAdmin } from './util.js';
+import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS, newLineKey, isAdmin, sheet } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList, saveOwn, clonedList, PHONE_MAX, ONE_SIZE, addAskOnce } from './phone-layout.js';
 import { requestCard, typing } from './noticeboard.js';
@@ -321,15 +321,82 @@ export async function homeView(root, rest, state) {
   const lightsSec = h('section', { class: 'home-lights-sec', 'aria-label': 'Lights' },
     h('div', { class: 'home-sec-head' }, h('h2', { class: 'label' }, 'Lights'),
       h('button', { type: 'button', class: 'linkish', onclick: () => switchLights(['everything'], false) }, 'All off')), lightsBox, lightsNote);
-  async function switchLights(targets, value, brightness) {
+  // `colour`: {rgb: [r, g, b]} or {kelvin} (the colour sheet below). Answers the problem in words, or ''.
+  async function switchLights(targets, value, brightness, colour) {
     lightsNote.textContent = '';
     for (const b of lightsSec.querySelectorAll('button')) b.disabled = true;
     lightsSec.classList.add('busy');
-    const r = await api('/api/v2/home/lights', { method: 'POST', body: { targets, on: value, ...(brightness ? { brightness } : {}) } }).catch(() => null);
+    const r = await api('/api/v2/home/lights', { method: 'POST', body: { targets, on: value, ...(brightness ? { brightness } : {}), ...(colour || {}) } }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     lightsSec.classList.remove('busy');
-    if (!r || !r.ok) lightsNote.textContent = d.message || 'The lights did not answer just now.';
+    const problem = !r || !r.ok ? (d.message || 'The lights did not answer just now.') : '';
+    lightsNote.textContent = problem;
     drawLights(d.rooms ? d : await getJSON('/api/v2/home/lights').catch(() => ({})));
+    return problem;
+  }
+
+  // Colour (4 Dec): a room whose lights can take a colour or a warm-to-cool white has a small round button on its pill,
+  // showing the colour it is now; it opens a sheet of swatches (a bottom sheet on a phone). Colours reach only the lights
+  // that take one, whites the ones that take a white (the server leaves the others as they are); a white-only room or
+  // light is offered the whites alone. With more than one such light, the sheet also asks which: the room or one of them.
+  const WHITES = [{ name: 'Warm', kelvin: 2700 }, { name: 'Neutral', kelvin: 4000 }, { name: 'Cool', kelvin: 6500 }];
+  const COLOURS = [{ name: 'Red', rgb: [255, 0, 0] }, { name: 'Orange', rgb: [255, 110, 0] }, { name: 'Amber', rgb: [255, 170, 0] },
+    { name: 'Green', rgb: [0, 220, 60] }, { name: 'Teal', rgb: [0, 200, 180] }, { name: 'Blue', rgb: [0, 70, 255] },
+    { name: 'Purple', rgb: [150, 40, 255] }, { name: 'Pink', rgb: [255, 60, 170] }];
+  const WHITE_RGB = [[2000, [255, 137, 14]], [2700, [255, 169, 87]], [4000, [255, 209, 163]], [6500, [250, 250, 255]]];
+  function kelvinRgb(k) {                                     // roughly how a white looks, for the swatch and the dot
+    const at = WHITE_RGB.findIndex(([w]) => w >= k);
+    const i = at < 1 ? (at === 0 ? 1 : WHITE_RGB.length - 1) : at;
+    const [[k0, a], [k1, b]] = [WHITE_RGB[i - 1], WHITE_RGB[i]];
+    const t = Math.max(0, Math.min(1, (k - k0) / (k1 - k0)));
+    return a.map((c, n) => Math.round(c + (b[n] - c) * t));
+  }
+  const css = (rgb) => `rgb(${rgb.join(' ')})`;
+  const nowRgb = (now) => (now && now.rgb ? now.rgb : now && now.kelvin ? kelvinRgb(now.kelvin) : null);
+  // The swatch nearest what the light shows now (if near enough), to mark it.
+  function nearest(now) {
+    if (!now) return null;
+    if (now.kelvin) return WHITES.reduce((m, w) => (Math.abs(w.kelvin - now.kelvin) < Math.abs(m.kelvin - now.kelvin) ? w : m)).name;
+    const d = (a, b) => a.reduce((s, c, n) => s + (c - b[n]) ** 2, 0);
+    const best = COLOURS.reduce((m, c) => (d(c.rgb, now.rgb) < d(m.rgb, now.rgb) ? c : m));
+    return d(best.rgb, now.rgb) < 3 * 70 ** 2 ? best.name : null;
+  }
+  function colourSheet(room) {
+    const lights = room.lights || [];
+    let which = '';                                          // '' = the whole room, else one light's name
+    const note = h('p', { class: 'when home-colour-note', role: 'status' });
+    const grid = h('div', { class: 'home-colour-swatches', role: 'group', 'aria-label': 'Colours' });
+    const canOf = () => (which ? (lights.find((l) => l.name === which) || {}).can : room.can);
+    const nowOf = () => (which ? (() => { const l = lights.find((x) => x.name === which) || {}; return l.on && (l.rgb || l.kelvin) ? l : null; })() : room.on ? room.now : null);
+    const draw = () => {
+      const can = canOf(), marked = nearest(nowOf());
+      const mixed = !which && lights.some((l) => l.can !== 'colour') && can === 'colour';
+      const names = (ls) => new Intl.ListFormat('en', { type: 'conjunction' }).format(ls.map((l) => l.name));
+      note.textContent = mixed ? `Colours change ${names(lights.filter((l) => l.can === 'colour'))}; whites change ${names(lights)}.` : '';
+      grid.replaceChildren(...[...WHITES, ...(can === 'colour' ? COLOURS : [])].map((s) => h('button', {
+        type: 'button', class: `home-colour-swatch${s.kelvin ? ' white' : ''}`, 'aria-pressed': String(s.name === marked), 'data-swatch': s.name,
+        onclick: async () => {
+          for (const b of grid.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === grid.querySelector(`[data-swatch="${s.name}"]`)));
+          note.textContent = '';
+          const problem = await switchLights([which || room.room], true, null, s.kelvin ? { kelvin: s.kelvin } : { rgb: s.rgb });
+          if (problem) note.textContent = problem;
+          else {                                             // what it shows now, until the next read
+            const set = s.kelvin ? { kelvin: s.kelvin } : { rgb: s.rgb };
+            for (const l of lights) if ((!which || l.name === which) && (l.can === 'colour' || s.kelvin)) { delete l.rgb; delete l.kelvin; Object.assign(l, set, { on: true }); }
+            room.now = set; room.on = room.on || 1;
+          }
+        } },
+      h('span', { class: 'home-colour-dot', style: `background: ${css(s.kelvin ? kelvinRgb(s.kelvin) : s.rgb)}`, 'aria-hidden': 'true' }),
+      h('span', { class: 'home-colour-name' }, s.name))));
+    };
+    const pick = lights.length > 1 ? h('div', { class: 'settings-choices st-options home-colour-which', role: 'radiogroup', 'aria-label': 'Which lights' },
+      [{ name: '', label: 'The whole room', sub: room.of > lights.length ? `The ${lights.length} of its ${room.of} lights that can change` : `${lights.length} lights` }, ...lights.map((l) => ({ name: l.name, label: l.name, sub: l.can === 'colour' ? 'Colours and whites' : 'Whites' }))]
+        .map((o) => h('label', { class: 'st-option' },
+          h('input', { type: 'radio', name: 'home-colour-which', value: o.name, checked: o.name === which ? '' : null, onchange: () => { which = o.name; draw(); } }),
+          h('span', { class: 'st-option-text' }, h('strong', {}, o.label), h('span', { class: 'when block' }, o.sub)),
+          h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓')))) : null;
+    draw();
+    sheet({ title: `${room.room}: colour`, body: [grid, note, pick] });
   }
   let lightsData = null;
   // Compact: smaller pills with the room's name only (how bright still shows as the fill).
@@ -385,7 +452,13 @@ export async function homeView(root, rest, state) {
         show(pct);
         clearTimeout(tile._t); tile._t = setTimeout(() => (pct ? switchLights([r.room], true, pct) : switchLights([r.room], false)), 500);
       });
-      return tile;
+      if (r.can !== 'colour' && r.can !== 'white') return tile;
+      // The colour button: beside the pill (not in it, so a tap on it never switches the room), showing its colour now.
+      const shown = r.on ? nowRgb(r.now) : null;
+      tile.classList.add('has-colour');
+      return h('div', { class: 'home-light-cell' }, tile,
+        h('button', { type: 'button', class: `home-light-colour ${shown ? 'now' : r.can}`, 'aria-label': `${r.room} colour`, title: 'Colour',
+          style: shown ? `background: ${css(shown)}` : null, onclick: () => colourSheet(r) }));
     }));
   }
   const showLights = () => swr('/api/v2/home/lights', 0, (d) => { if (alive) drawLights(d); }, { error: 'x' });   // kept, but always asked again

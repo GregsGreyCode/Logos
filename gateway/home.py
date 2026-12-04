@@ -555,12 +555,35 @@ def lights(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
         on, _, of = str(r.get("on") or "0 of 0").partition(" of ")
         # How bright the room is: the average of its lit lights (Greg, 22 Nov: brightness from Home).
         lit = [int(l["brightness"]) for l in r.get("lights") or [] if l.get("state") == "on" and l.get("brightness") is not None]
-        rooms.append({"room": r.get("room"), "on": int(on or 0), "of": int(of or 0),
-                      "brightness": round(sum(lit) / len(lit)) if lit else None})
+        room = {"room": r.get("room"), "on": int(on or 0), "of": int(of or 0),
+                "brightness": round(sum(lit) / len(lit)) if lit else None}
+        # Colour (4 Dec): what the room's lights can take ("colour" if any takes a colour, else "white" if any takes a
+        # warm-to-cool white), the lights that can (to pick one), and the colour it shows now (the first lit one's).
+        able = [_light_colour(l) for l in r.get("lights") or [] if l.get("can") in ("colour", "white")]
+        if able:
+            room["can"] = "colour" if any(l["can"] == "colour" for l in able) else "white"
+            room["lights"] = able
+            now = next((l for l in able if l["on"] and (l.get("rgb") or l.get("kelvin"))), None)
+            if now:
+                room["now"] = {k: now[k] for k in ("rgb", "kelvin") if k in now}
+        rooms.append(room)
     return {"rooms": rooms}
 
 
-def set_lights(runtime: Any, agent: str, targets: List[str], on: bool, post=None, brightness: Optional[int] = None) -> Dict[str, Any]:
+def _light_colour(l: Mapping[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"name": str(l.get("name") or ""), "can": l.get("can"), "on": l.get("state") == "on"}
+    rgb = l.get("rgb")
+    if isinstance(rgb, list) and len(rgb) == 3:
+        out["rgb"] = [int(c) for c in rgb]
+    elif l.get("kelvin"):
+        out["kelvin"] = int(l["kelvin"])
+    return out
+
+
+def set_lights(runtime: Any, agent: str, targets: List[str], on: bool, post=None, brightness: Optional[int] = None,
+               rgb: Optional[List[int]] = None, kelvin: Optional[int] = None) -> Dict[str, Any]:
+    """``rgb`` or ``kelvin`` (Home's colour choice): only the lights that can take it change (the house service's
+    ``able_only``); the house service checks them again."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
     token = host.token_for(agent)
@@ -570,6 +593,9 @@ def set_lights(runtime: Any, agent: str, targets: List[str], on: bool, post=None
         args: Dict[str, Any] = {"targets": targets, "on": bool(on)}
         if on and brightness is not None:
             args["brightness"] = int(brightness)
+        if on and (rgb is not None or kelvin is not None):
+            args.update({"rgb": [int(c) for c in rgb]} if rgb is not None else {"kelvin": int(kelvin)})
+            args["able_only"] = True
         return rpc_result((post or _post)(host.url(), _call("set_lights", args), token))
     except Exception as e:
         return {"error": "house_unavailable", "message": str(e)[:200]}
