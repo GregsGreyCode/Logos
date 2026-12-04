@@ -433,11 +433,15 @@ def client(env, monkeypatch):
     ha, applied, asked = HA(), [], []
 
     def read_all(rt, env_, post=None):
-        svc, _ = service(env, ha)
         asked.append(1)
+        svc, _ = service(env, ha)
         return svc.all_switches()
+
+    def apply(rt):
+        applied.append(house_host.ticked_switches(env))
+        return "applied"
     monkeypatch.setattr(sw, "read_all", read_all)
-    monkeypatch.setattr(sw, "apply", lambda rt: applied.append(house_host.ticked_switches(env)) or "applied")
+    monkeypatch.setattr(sw, "apply", apply)
     monkeypatch.setattr(sw, "_runtime", lambda app: Runtime(env))
     monkeypatch.setattr(sw, "_env", lambda app: env)
     monkeypatch.setattr(api, "person_household", lambda rt, e, username: (
@@ -451,6 +455,7 @@ def client(env, monkeypatch):
                 c.session.cookie_jar.update_cookies({"csrf_token": "t"})
                 return await steps(c, {"X-CSRF-Token": "t"})
         return asyncio.run(go())
+    run.asked = asked
     return run, who, ha, applied
 
 
@@ -471,6 +476,8 @@ def test_the_admin_reads_and_saves_the_list_and_only_the_house_service_restarts(
     assert sorted(r["id"] for r in saved["switches"] if r["ticked"]) == sorted([PLUG, LAMP])
     assert house_host.ticked_switches(env) == sorted([PLUG, LAMP])
     assert applied == [sorted([PLUG, LAMP])] and again == 200                       # restarted once
+    # A Save asks the service once, before it restarts it (it is not listening for a moment after).
+    assert len(run.asked) == 3
     assert no_csrf == 403 and house_host.switch_changes(env)[0]["by"] == "alex"
     assert not switched(ha)                                                          # choosing never switches anything
 

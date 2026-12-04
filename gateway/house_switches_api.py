@@ -52,15 +52,16 @@ def apply(rt: Any) -> str:
     return permissions.apply_house(rt)
 
 
-def state(rt: Any, env: Mapping[str, str], post=None) -> Dict[str, Any]:
+def state(rt: Any, env: Mapping[str, str], post=None, got: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Blocking: what the page shows. The ticks are the saved file's (what is enforced once the service has
-    restarted), on the names and rooms the service reads from Home Assistant."""
+    restarted), on the names and rooms the service reads from Home Assistant (``got``: already read, as after a
+    Save, when the service is restarting and cannot be asked again yet)."""
     from gateway import house_host
     ticked = house_host.ticked_switches(env)
     out: Dict[str, Any] = {"switches": [], "gone": [], "ticked": len(ticked), "max": house_host.SWITCHES_MAX,
                            "ready": True}
     try:
-        got = read_all(rt, env, post)
+        got = got if got is not None else read_all(rt, env, post)
     except Exception as e:                      # no Home Assistant, the service is down, an old service: say so
         logger.info("house switches: the list could not be read (%s)", type(e).__name__)
         return {**out, "ready": False,
@@ -151,7 +152,7 @@ async def handle_put(request: Any) -> Any:
         except Exception:
             pass
         logger.info("house switches: the chosen list changed (%d chosen)", len(kept))
-    out = await asyncio.to_thread(state, rt, env)
+    out = await asyncio.to_thread(state, rt, env, None, got)       # the service is restarting: what it said a moment ago
     return web.json_response({**out, "applied": applied})
 
 
