@@ -761,8 +761,8 @@ def _quick(g: Agent, f: Facts) -> dict:
     if cells.get("lights.quick") == "none" or _lowered(f, g.name, "light") != "tell":
         why = ("" if cells.get("lights.quick") == "none" and _lowered(f, g.name, "light") == "tell"
                else " It may not switch the lights, and a quick command switches them with its own login.")
-        return cell("none", "No quick commands: everything said to it goes to the agent itself, and nothing new is "
-                    "learnt as one." + why + " Turned off in Settings › Permissions.",
+        return cell("none", "No quick commands for lights or scenes: those words go to the agent itself, and no new "
+                    "light or scene wording is learnt as one (list wordings follow the Lists cells)." + why + " Turned off in Settings › Permissions.",
                     "quick commands (gateway/fast_home_api.py: asked before each one)", TABLE, note="turned off here",
                     parts=[part("Logos does no quick command for it: it checks before each one.", "checked",
                                 "quick commands (gateway/fast_home_api.py, `off`)")])

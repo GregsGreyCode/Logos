@@ -149,7 +149,9 @@ The lists can be lowered there too, each kind on its own: Household lists and Pe
 only) or No access (docs/permissions.md, "Lists"). The house service refuses the agent; the Lists screen and
 Home's list widgets stay the person's (the same token of their own). A quick list command follows the Lists
 cells, not the Quick commands cell: it calls as the agent, so a lowered agent's is refused and the words go to
-the agent; with Quick commands off, list commands still work.
+the agent; with Quick commands off, list commands still work. Learning goes the same way (4 Dec): a new list
+wording is offered while the agent may change the shared lists, a new light or scene wording while Quick
+commands are on.
 
 **Learnt phrases (the library).** Per household, on the server only: `~/.logos/fast-home/<household>.json`
 (0600, folder 0700). The matcher's grammar is the seed; on top of it, when the agent does a home request itself

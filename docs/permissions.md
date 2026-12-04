@@ -240,7 +240,7 @@ the PUT applies calendar and mail, each restarting only when its config changed)
 |---|---|---|
 | Lights | No access, Read, Act and tell | By the house service, from the agent's `levels` in its config (`house_host.service_config`). Read: `list_lights` only; `set_lights` is refused (the quick path's too). No access: `list_lights` is refused as well |
 | Scenes | No access, Act and tell | By the house service: `list_scenes` and `activate_scene` are refused, and Logos's quick commands are given no scenes for it. A scene has nothing to look at, so there is no Read |
-| Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each light or scene command (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and nothing new is learnt as a quick command. Nothing restarts. Quick list commands follow the Lists cells instead (below) |
+| Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each light or scene command (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and no new light or scene wording is learnt as a quick command. Nothing restarts. Quick list commands, and learning a list's wording, follow the Lists cells instead (below) |
 | Switches and fans; Locks, alarms, heating, covers, cameras | not editable | fixed in the house service's code (`SUPPORTED_DOMAINS`, `NEVER`): there is nothing to lower |
 
 - **Ceilings per agent.** Up to Act and tell, for an agent whose definition gives it that kind of device
@@ -336,7 +336,12 @@ the PUT applies calendar and mail, each restarting only when its config changed)
   (`gateway/quick_lists.py`) and a remembered list command ("we're out of milk") call the house service as
   the agent, so a lowered agent's are refused there and the words go to the agent, which says why. They no
   longer follow the Quick commands cell: with Quick commands at No access a list command still works (and a
-  list change can still be undone), while no light or scene command is done and nothing new is learnt.
+  list change can still be undone), while no light or scene command is done.
+- **Learning is split by what the words are about** (4 Dec). A new wording for a list command ("we're out of
+  milk") is offered to be remembered while the agent may change the household's shared lists (Household lists
+  at Act and tell), whatever its Quick commands cell or its lights are set to; with Household lists at Read or
+  No access none is offered (`FastHome.lists_off`, `permission_table.lists_off`). A new wording for a light or
+  a scene is learnt only while Quick commands are on. A person's own lists never had remembered wordings.
 - **Applying.** As Lights: Logos writes the house service's config again and restarts that service only, if
   its config changed (`permissions.apply_house`). A few seconds; the agents keep running.
 - **Not yet.** The household agent's prepared lists (a household without Home Assistant: a read-only copy

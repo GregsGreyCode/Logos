@@ -142,6 +142,14 @@ def quick_off(env: Mapping[str, str], agent: str) -> bool:
     return cells.get("lights.quick") == "none" or cells.get("lights.lights") in ("none", "read")
 
 
+def lists_off(env: Mapping[str, str], agent: str) -> bool:
+    """The agent may not change the household's shared lists (Household lists at Read or No access): no list wording
+    is learnt as a quick command for it then (gateway/fast_home_api.py). The house service is what refuses the change
+    itself; this only keeps Logos from offering to remember words for something it would refuse."""
+    cells = overrides(env).get(agent) or {}
+    return cells.get("lists.household") in ("none", "read")
+
+
 #: The Speaker cells the household admin may turn off, and what each is called where it is checked.
 SPEAKER_CELLS = {"speaker.answers": "answers", "speaker.say": "say", "speaker.private": "private"}
 

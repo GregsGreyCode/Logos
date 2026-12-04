@@ -332,6 +332,16 @@ class FastHome:
         except Exception:                           # a table that cannot be read lowers nothing (as the services)
             return False
 
+    def lists_off(self, agent: str) -> bool:
+        """This agent may not change the household's shared lists (its Household lists lowered in Settings ›
+        Permissions): then no list wording is learnt for it. Learning is split by what the wording is about (Greg,
+        4 Dec): a list's follows the Lists cells, a light's or a scene's the Quick commands cell (:meth:`off`)."""
+        from gateway import permission_table
+        try:
+            return permission_table.lists_off(self.env, agent)
+        except Exception:
+            return False
+
     def _household_words(self) -> List[Mapping[str, Any]]:
         from gateway import household_words as hw
         return hw.load(hw.path(self.env))
@@ -794,7 +804,11 @@ class FastHome:
         phrase = " ".join(str(phrase or "").split())
         if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
             return None
-        if self.off(agent):                             # nothing is learnt for an agent with quick commands off
+        # What may be learnt goes by what the words are about (Greg, 4 Dec): a list's wording while the agent may change
+        # the shared lists, whatever its Quick commands cell says; a light's or a scene's while quick commands are on.
+        tool = str(call.get("tool") or "set_lights")
+        listish = tool in ("add_items", "remove_items")
+        if self.lists_off(agent) if listish else self.off(agent):
             return None
         if len(fh.skeleton(phrase).split()) > 8 or fh.undo_kind(phrase)[0] or MORE.search(fh.normalise(phrase)):
             return None
@@ -809,12 +823,13 @@ class FastHome:
         try:
             cat = self.catalogue(agent)
         except HouseRefused:
-            return None
+            if not listish:
+                return None
+            cat = fh.Catalogue(lights={}, targets=[])     # its lights are lowered: a list's wording needs none of them
         if fh.match(phrase, cat) is not None and not lib.blocked(fh.skeleton(phrase)):
             return None                                   # the built-in words have it already
         if fh.match_scene(phrase, cat) is not None and not lib.blocked(fh.skeleton(phrase)):
             return None                                   # a scene's own words, already
-        tool = str(call.get("tool") or "set_lights")
         if tool == "activate_scene":
             entry = scene_from_call(call, cat)
             if entry is None or not fh.learnable(phrase, [entry["names"][entry["entities"][0]], entry.get("room") or ""]):

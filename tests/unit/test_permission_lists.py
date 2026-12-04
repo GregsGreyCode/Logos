@@ -342,13 +342,39 @@ def test_quick_commands_off_leaves_the_list_commands_working(env, tmp_path):
     out = f.attempt("household", "we're out of milk", "speaker:pe1")
     assert out.handled and out.intent == "list_add" and ha.items() == ["Peas", "Eggs", "Milk"]   # the remembered one
     assert f.attempt("household", "undo", "speaker:pe1").handled and ha.items() == ["Peas", "Eggs"]
-    # Nothing new is learnt while quick commands are off, a list's phrase neither.
-    assert f.offer("household", "we need bread", {"tool": "add_items", "list": "shopping", "items": ["Bread"]}, "session:s2") == ""
+    # Learning is split by what the words are about (Greg, 4 Dec): with quick commands off a list's wording is still
+    # learnt (it follows the Lists cells), a light's is not.
+    assert f.offer("household", "we need bread", {"tool": "add_items", "list": "shopping", "items": ["Bread"]}, "session:s2")
+    assert f.offer("household", "make it cosy", {"tool": "set_lights", "lights": ["harbour"], "state": "on"}, "session:s3") == ""
     # With the lists lowered too, the remembered one goes to the agent.
     lower(env, "household", household="read")
     f2, svc, ha = fast(env, tmp_path)
     assert not f2.lists.attempt("household", "add eggs to the shopping list", "speaker:pe1").handled
     assert not f2.attempt("household", "we're out of milk", "speaker:pe1").handled and ha.calls == []
+
+
+def test_a_list_wording_is_learnt_by_the_lists_cells_and_a_lights_by_quick_commands(env, tmp_path):
+    bread = {"tool": "add_items", "list": "shopping", "items": ["Bread"]}
+    # The shared lists lowered: no list wording is offered, though quick commands are on and the lights' are as ever.
+    for level in ("read", "none"):
+        lower(env, "household", household=level)
+        f, svc, ha = fast(env, tmp_path)
+        assert pt.lists_off(env, "household") and not f.off("household")
+        assert f.offer("household", "we need bread", bread, f"session:{level}") == ""
+    # Only the person's own lists lowered: the household's shared lists, and so their wordings, are untouched.
+    lower(env, "household", household="tell")
+    lower(env, "alex", personal="none")
+    f, svc, ha = fast(env, tmp_path)
+    assert not pt.lists_off(env, "alex") and not pt.lists_off(env, "household")
+    assert f.offer("household", "we need bread", bread, "session:ok")
+    # Its lights lowered (which turns quick commands off with them): a list's wording is still learnt, and done.
+    lower(env, "household", lights="none")
+    f, svc, ha = fast(env, tmp_path)
+    assert f.off("household") and not f.lists_off("household")
+    assert f.offer("household", "we are out of butter", {"tool": "add_items", "list": "shopping", "items": ["Butter"]}, "session:b")
+    assert f.attempt("household", "yes", "speaker:pe1", offer_context="session:b").intent == "remembered"
+    out = f.attempt("household", "we are out of butter", "speaker:pe1")
+    assert out.handled and out.intent == "list_add" and ha.items() == ["Peas", "Butter"]
 
 
 # ── the change: ceilings, each kind on its own, Undo ───────────────────────────────────────────────────────────────
