@@ -258,6 +258,15 @@ What every area shares:
   Notifications: Alert by default, Quiet allowed, never Off (it is about the person's own agent); a pause
   of phone alerts holds it back like any ordinary kind. `gateway/permission_notices.py`, kept in
   `<LOGOS_HOME>/permission-notices.json` (0600, a month).
+- **A person's own switch that is overruled shows off and greyed.** Where a person has a switch of their own
+  for something a lowered cell now refuses, their page shows it off and disabled, with one line under it
+  ("Turned off in Settings › Permissions by whoever manages Logos…"), tied to the switch for a screen reader
+  (`overrule` in `gateway/ui/setting.js`, one helper). What they chose is kept and shows again once the cell
+  is raised. Today: Settings › Email "Dates from email" (`calendar.from_email` or `email.read` at No access)
+  and "Let it save drafts" (`email.draft` lowered, or `email.read` at No access); Settings › Quick commands'
+  own switch, when quick commands are off for every agent of the household that has the lights. The other
+  lowered cells have no switch of the person's own: the speaker, timers, websites, lists and skills are
+  changed in the agent's definition or not at all.
 - **Who.** Only whoever manages Logos (the admin role) changes anything, for any household on this Logos.
   Everyone else sees the page read only, with no edit marks.
 - **The page.** An editable cell has a dashed border and a pencil ("can change" on its area's header). It

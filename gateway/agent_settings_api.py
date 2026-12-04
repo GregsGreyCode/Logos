@@ -134,6 +134,18 @@ def mail_calendar_lowered(env: Mapping[str, str], name: str) -> bool:
     return cells.get("calendar.from_email") == "none" or cells.get("email.read") == "none"
 
 
+def mail_drafts_lowered(env: Mapping[str, str], name: str) -> bool:
+    """Whoever manages Logos lowered this agent's "Save drafts in the mailbox" in Settings › Permissions (to Suggest:
+    drafts in the chat only; to No access; or its reading altogether): the person's own "Let it save drafts here"
+    switches then do nothing, so Settings › Email shows them off and greyed. What they chose is kept."""
+    try:
+        from gateway import permission_table
+        cells = permission_table.overrides(env).get(name) or {}
+    except Exception:
+        return False
+    return cells.get("email.draft") in ("none", "suggest") or cells.get("email.read") == "none"
+
+
 def listing(runtime: Any, definition: Mapping[str, Any]) -> Optional[dict]:
     """LM Studio's list of models (a GET; nothing is loaded), or None when it does not answer."""
     from gateway import local_models

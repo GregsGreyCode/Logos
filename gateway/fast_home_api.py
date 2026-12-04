@@ -942,6 +942,13 @@ class FastHome:
         return {"household": hid, "enabled": lib.enabled, "commands": lib.commands(), "phrases": lib.listing(),
                 "heard": lib.heard_list(), "recent": recent, "window_s": int(fh.UNDO_WINDOW_S)}
 
+    def overruled(self, hid: str, agents: Mapping[str, Mapping[str, Any]]) -> bool:
+        """Blocking. Settings › Permissions turned quick commands off for every agent of this household that has the
+        lights: the household's own switch then does nothing, and its page shows it off and greyed (the choice kept).
+        False when even one of them still has them, or none has the lights at all."""
+        mine = [n for n, a in agents.items() if uses_fast_home(a) and household_of(self.env, a) == hid]
+        return bool(mine) and all(self.off(n) for n in mine)
+
     # heard at the speaker and not understood (Greg, 3 Dec)
 
     def not_understood(self, agent: str, words: str, definition: Optional[Mapping[str, Any]] = None) -> bool:
@@ -1280,11 +1287,20 @@ async def _mine(request: Any) -> Tuple[FastHome, str, Dict[str, str], bool]:
     return fast, hid, user, house
 
 
+async def _lowered(request: Any, fast: "FastHome", hid: str) -> bool:
+    """Quick commands overruled for the whole household in Settings › Permissions (FastHome.overruled)."""
+    from gateway.households_api import agents_of
+    try:
+        return await asyncio.to_thread(lambda: fast.overruled(hid, agents_of(_runtime(request.app))))
+    except Exception:
+        return False
+
+
 async def handle_list(request: Any) -> Any:
     from aiohttp import web
     fast, hid, _, house = await _mine(request)
     out = await asyncio.to_thread(fast.listing, hid)
-    return web.json_response({**out, "house": house})
+    return web.json_response({**out, "house": house, "lowered": await _lowered(request, fast, hid)})
 
 
 async def handle_set(request: Any) -> Any:

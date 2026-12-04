@@ -270,3 +270,9 @@
 .qc-targets .st-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
 .qc-btns { display: inline-flex; gap: 6px; align-items: center; }
 .qc-lights .st-pick-value { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A person's own switch overruled in Settings › Permissions (setting.js overrule): off and greyed, the reason under it. */
+.switch.overruled { opacity: 0.45; cursor: not-allowed; }
+.switch.overruled input { cursor: not-allowed; }
+.st-overruled { margin: 6px 0 0; color: var(--ink); opacity: 0.85; font-size: 0.9em; }
+.st-overruled[hidden] { display: none; }

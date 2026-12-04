@@ -10,7 +10,7 @@
 // phrases editable, what it does said in words (delete it to change that).
 // The same rows as every Settings page (setting.js): one line each, a switch, a value with ›, or a small button.
 import { h, api, getJSON, when, loading, emptyState, sheet, ask } from './util.js';
-import { setRow, group, button, actionRow, openRow, valueButton, toggle, choice, intro, blocks } from './setting.js';
+import { setRow, group, button, actionRow, openRow, valueButton, toggle, choice, intro, blocks, overrule } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
 const HREF = '#/settings/quick';
@@ -46,7 +46,7 @@ function listPage(body) {
   const sw = toggle({ id: 'qc-on', label: 'Quick commands', onChange: async (on, e) => {
     e.target.disabled = true;
     await change('PUT', PATH, { enabled: on }, on ? 'Quick commands are on.' : 'Quick commands are off: the agent does every request.');
-    e.target.disabled = false;
+    e.target.disabled = !!(data && data.lowered);
   } });
   const sw_ = sw.input;
   const commands = h('div', { class: 'rows qc-commands' }, loading('rows', 2));
@@ -72,7 +72,8 @@ function listPage(body) {
   async function change(method, path, payload, done) {
     msg.textContent = 'Saving…';
     const { ok, out } = await send(method, path, payload);
-    if (out.commands) { data = out; draw(); }
+    // An answer to a change is the list alone: whether the house is on, and whether Permissions overrules, stay as loaded.
+    if (out.commands) { data = { ...out, house: out.house ?? (data || {}).house, lowered: out.lowered ?? (data || {}).lowered }; draw(); }
     if (!ok) { msg.textContent = out.message || 'That did not work just now.'; return false; }
     msg.textContent = out.message || done;
     return true;
@@ -133,8 +134,10 @@ function listPage(body) {
 
   function draw() {
     if (!data || !alive) return;
-    sw_.checked = !!data.enabled;
-    sw_.disabled = !data.house;
+    // Quick commands turned off in Settings › Permissions for every agent of the household that has the lights: the
+    // household's own switch then does nothing, so it shows off and greyed, and what was chosen here is kept.
+    overrule(sw, !!data.lowered, { value: data.enabled, disabled: !data.house,
+      text: 'Turned off in Settings › Permissions by whoever manages Logos, for every agent here: the agents do every request themselves until it is turned back on there. What was chosen here is kept.' });
     if (!data.house) msg.textContent = 'Home Assistant is not on for your household, so there are no quick commands.';
     const cmds = data.commands || [];
     commands.replaceChildren(...cmds.map(commandRow),

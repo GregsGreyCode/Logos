@@ -262,6 +262,39 @@ export function toggle({ id = uid('st-switch'), label, checked = false, disabled
   return el;
 }
 
+// A person's own switch that Settings › Permissions has overruled (Greg, 4 Dec: "whatever's more clear"): it shows off
+// and greyed, with one line under it in its row saying where it was turned off. The line is tied to the switch
+// (aria-describedby) and the switch is disabled, so a screen reader says both. What the person chose (`value`) is not
+// touched: it is only not shown, and shows again once nothing overrules it. One helper for every such switch.
+//   overrule(sw, true)                          off, greyed, the line under it
+//   overrule(sw, false, { value, disabled })    as the person left it (disabled: any other reason it cannot be changed)
+// Returns whether it is overruled.
+export const OVERRULED = 'Turned off in Settings › Permissions by whoever manages Logos.';
+export function overrule(sw, on, { value = false, disabled = false, text = OVERRULED } = {}) {
+  const input = sw.input;
+  const row = sw.closest('.st-row');
+  let note = row && row.querySelector(':scope > .st-overruled');
+  const described = () => (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+  if (on) {
+    if (!note && row) { note = h('p', { class: 'st-overruled', id: uid('st-overruled') }); row.append(note); }
+    if (note) {
+      note.textContent = text; note.hidden = false;
+      input.setAttribute('aria-describedby', [...new Set([...described(), note.id])].join(' '));
+    }
+    sw.classList.add('overruled');
+    input.checked = false; input.disabled = true;
+    return true;
+  }
+  if (note) {
+    note.hidden = true; note.textContent = '';
+    const left = described().filter((id) => id !== note.id);
+    if (left.length) input.setAttribute('aria-describedby', left.join(' ')); else input.removeAttribute('aria-describedby');
+  }
+  sw.classList.remove('overruled');
+  input.checked = !!value; input.disabled = !!disabled;
+  return false;
+}
+
 // A choice of two or more: options [{ value, label, short }]. A desktop: a <select>. A phone: a button with the value,
 // opening a sheet of radios. Either way .setValue(v) changes what it shows, without onPick.
 export function choice({ name, label, options, value, onPick, id = null, disabled = false }) {

@@ -260,7 +260,12 @@ async def handle_get(request: web.Request) -> web.Response:
                        "drafts_state": mail_host.drafts_state(b)} for b in have],
         "signin": {k: flow[k] for k in ("state", "code", "url", "expires", "error") if k in flow} if flow else None,
         "calendar": None,
+        # Saving drafts lowered for the agent in Settings › Permissions: the switches show off and greyed.
+        "drafts_lowered": False,
     }
+    if agent:
+        from gateway import agent_settings_api
+        out["drafts_lowered"] = await asyncio.to_thread(agent_settings_api.mail_drafts_lowered, env, agent)
     if agent and have and rt is not None:
         # C6: "Dates from email → calendar suggestions", when the agent has this person's calendar too. Changed with
         # the agent's own settings (PUT /api/v2/agents/{agent}/settings {mail_calendar}), then applied by its restart.

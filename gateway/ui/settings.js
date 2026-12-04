@@ -21,7 +21,7 @@ import { permissionsPage, permissionsSummary } from './permissions.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
 import * as notices from './notices.js';
-import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot } from './setting.js';
+import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule } from './setting.js';
 import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
 
 // F45 (Greg, 23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
@@ -725,12 +725,12 @@ function email(body) {
 
   // The service's ISO time, as everywhere else: today the time alone, else the day and time.
   const checked = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? when(t / 1000).toLowerCase() : String(iso); };
-  function card(m, many) {
+  function card(m, many, lowered = false) {
     const hl = m.health;
     const state = !hl ? 'Starting to read it…' : hl.error ? `The last refresh failed: ${hl.error}` : hl.synced ? `Up to date, checked ${checked(hl.synced)}` : 'Copying your recent mail…';
     const name = m.address || 'Your mailbox';
     const n = m.exclude.length;
-    const dr = m.drafts_state === 'on' ? ' · drafts on' : m.drafts_state === 'reconnect' ? ' · reconnect for drafts' : '';
+    const dr = lowered ? '' : m.drafts_state === 'on' ? ' · drafts on' : m.drafts_state === 'reconnect' ? ' · reconnect for drafts' : '';
     // One line a mailbox (Greg, 3 Dec): its address and how it is doing; tapping it opens the rest.
     return openRow({ title: name, short: `${m.kind === 'gmail' ? 'Gmail' : 'Outlook.com'} · ${state}${n ? ` · ${n} private` : ''}${dr}`,
       cls: `mail-card${hl && hl.error ? ' bad' : ''}`, attrs: { 'data-box': m.id }, label: `${name}: ${state}`, onOpen: () => openBox(m.id, many) });
@@ -775,7 +775,7 @@ function email(body) {
   function connected(d, boxes) {
     const many = boxes.length > 1;
     lastBoxes = boxes;
-    box.fill(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many)),
+    box.fill(group('Mailboxes', { cls: 'mail-list' }, ...boxes.map((m) => card(m, many, !!d.drafts_lowered)),
       actionRow({ title: 'Another mailbox', short: 'Gmail or Outlook, mixed.', label: 'Add', btnCls: 'mail-more', btnAttrs: { 'aria-label': 'Add another mailbox' },
         onClick: () => { adding = true; msg.textContent = ''; choose(d, true); } })),
     draftsGroup(d, boxes),
@@ -797,8 +797,11 @@ function email(body) {
     for (const m of boxes) {
       const sw = toggle({ id: `mail-drafts-${m.id}`, label: `Let ${who} save drafts in ${m.address || 'this mailbox'}`, checked: !!m.drafts,
         onChange: (on) => setDrafts(d, m, on, sw) });
-      rows.push(setRow({ title: m.address || 'Your mailbox', labelFor: sw.input.id, short: words[m.drafts_state] || words.off,
+      rows.push(setRow({ title: m.address || 'Your mailbox', labelFor: sw.input.id, short: d.drafts_lowered ? '' : words[m.drafts_state] || words.off,
         cls: 'mail-drafts', attrs: { 'data-box': m.id }, control: sw }));
+      // Saving drafts lowered for your agent in Settings › Permissions: off and greyed, your own choice kept.
+      if (d.drafts_lowered) overrule(sw, true, { text: 'Turned off in Settings › Permissions by whoever manages Logos: '
+        + `${who} saves no drafts in your mailbox until it is turned back on there. Your own choice is kept.` });
       if (m.kind === 'outlook' && !m.can_draft) {
         rows.push(actionRow({ title: 'Reconnect to allow drafts', short: `${m.address || 'This mailbox'} was connected read-only. Reading carries on either way.`,
           label: 'Reconnect', cls: 'mail-reconnect-row', btnCls: 'mail-reconnect', btnAttrs: { 'aria-label': `Reconnect ${m.address || 'this mailbox'} to allow drafts` },
@@ -922,7 +925,7 @@ function email(body) {
   // C6 (Greg, 3 Dec): dates in new email become suggestions on your calendar, switched here instead of in the agent's
   // file. It is one of the agent's own settings (docs/agent-settings.md): saved, then the agent is recreated with it,
   // after any reply it is writing (about a minute). Drawn once and kept, so the page loading again keeps its progress.
-  let calRow = null, calSw = null, calPoll = null, calLocked = false;
+  let calRow = null, calSw = null, calPoll = null, calLocked = false, calLowered = false;
   const calNote = h('p', { class: 'when mail-cal-note', role: 'status' });
   function calendarGroup(c) {
     if (!calRow) {
@@ -936,11 +939,12 @@ function email(body) {
       if (c.apply && ['waiting', 'restarting'].includes(c.apply.state)) followCal(c.agent, c.apply);
     }
     calLocked = !!c.locked;
-    if (!calPoll) { calSw.input.checked = !!c.value; calSw.input.disabled = calLocked; }
-    // Turned off for this agent in Settings › Permissions (4 Dec): the lower of the two wins, so say it here.
-    const off = 'Turned off in Settings › Permissions by whoever manages Logos: no dates are taken from your email until it is turned back on there.';
-    if (c.lowered && c.value && !calNote.textContent) calNote.textContent = off;
-    else if (!c.lowered && calNote.textContent === off) calNote.textContent = '';
+    // Turned off for this agent in Settings › Permissions (4 Dec): the lower of the two wins, so the switch shows off
+    // and greyed with the line under it; what you chose is kept and comes back when it is turned back on there.
+    const was = calLowered;
+    calLowered = !!c.lowered;
+    if (!calPoll || calLowered || was) overrule(calSw, calLowered, { value: c.value, disabled: calLocked || !!calPoll,
+      text: 'Turned off in Settings › Permissions by whoever manages Logos: no dates are taken from your email until it is turned back on there. Your own choice is kept.' });
     return calRow;
   }
   async function setCalendar(agent, on) {
@@ -962,13 +966,13 @@ function email(body) {
       calPoll = setTimeout(() => restartCal(agent, tries + 1), 10000);
       return;
     }
-    calSw.input.disabled = false;
+    calSw.input.disabled = calLowered;
     calNote.textContent = d.error === 'stopped' ? 'Saved. Your agent is stopped: it uses this once it is started again.'
       : 'Saved. Your agent uses it when it next restarts.';
   }
   function followCal(agent, job) {
     const running = ['waiting', 'restarting'].includes(job.state);
-    calSw.input.disabled = running || calLocked;
+    calSw.input.disabled = running || calLocked || calLowered;
     calNote.textContent = running ? `Saved. Applies in about a minute: ${job.state === 'waiting' ? 'your agent finishes its reply, then restarts' : 'your agent is restarting'}.`
       : job.state === 'done' ? 'Done: your agent uses it now.' : job.state === 'failed' ? (job.message || 'The restart did not work. Your choice is saved.') : '';
     calPoll = null;
