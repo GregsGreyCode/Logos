@@ -160,7 +160,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   };
   input.addEventListener('input', grow);
   const main = group ? groupLink(agent, group) : `#/chat/${agent.name}`;
-  const crumb = threadId ? h('a', { href: main, class: 'mx-crumb' }, 'Main conversation ›') : null;
+  // In any conversation but the main one the agent's name stays on screen (an agent's request, 3 Dec: "they know which
+  // agent they're talking to"): first in the way back on a wide screen, a small line over the title on a phone.
+  const crumb = threadId ? h('a', { href: main, class: 'mx-crumb', 'aria-label': `Main conversation with ${agent.display_name}` },
+    h('span', { class: 'mx-crumb-agent' }, agent.display_name), ' · Main conversation ›') : null;
+  const threadAgent = threadId ? h('span', { class: 'mx-thread-agent' }, agent.display_name) : null;
   const convTitle = h('span', { class: 'mx-conv-title' }, isNew ? 'New conversation' : '');
   const chipsRow = h('div', { class: 'mx-chips phone-only', role: 'tablist', 'aria-label': 'Chats' });
   // Send (Greg, 23 Nov): the arrow when there is something to send; with nothing in the box and the agent working,
@@ -366,7 +370,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     h('section', { class: 'chat', 'aria-label': 'Conversation' },
       h('header', { class: `chat-head${group ? ' group-head' : ''}${headBar ? ' with-bar' : ''}${threadId ? ' thread-head' : ''}` },
         // The one agent bar (UI review, 28 Nov); inside a thread, its title with a way back.
-        headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, convTitle) : pageTitle,
+        headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
         ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
           ...(sideBits.extraTools || []), threadPill])),
       group ? null : chipsRow, log, thinkingRow, note, modelLine, replyBar, pending, form),

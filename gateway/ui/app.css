@@ -1118,6 +1118,9 @@ dialog.appearance .label { margin: 16px 0 8px; }
 /* M3: conversations as threads */
 .mx-crumb { color: var(--muted); text-decoration: none; font-size: var(--t-md); white-space: nowrap; }
 .mx-crumb:hover { color: var(--ink); }
+/* The agent's name stays in a thread's header: in the way back on a wide screen, over the title on a phone. */
+.mx-crumb-agent { color: var(--ink); font-weight: 600; }
+.mx-thread-agent { display: none; }
 .mx-conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-thread-link { align-self: flex-start; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-left: 30px;
   padding: 6px 12px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-text); text-decoration: none;
@@ -1252,6 +1255,9 @@ a.btn.mx-new { justify-content: center; }
   .mx-crumb { display: inline-flex !important; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none;
     font-size: 0; color: var(--ink); text-decoration: none; }
   .mx-crumb::before { content: "‹"; font-size: 30px; line-height: 1; }
+  .chat-head h1.mx-thread-title .mx-thread-agent { display: block; font-size: 12px; font-weight: 500; line-height: 15px; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; }
+  .chat-head h1.mx-thread-title .mx-conv-title { display: block; line-height: 20px; }
   .mx-same { display: none; }
   /* chips: long titles end in "…" */
   .mx-chip .chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
