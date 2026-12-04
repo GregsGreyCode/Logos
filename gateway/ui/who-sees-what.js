@@ -129,11 +129,13 @@ function agentsGroup(d) {
   // (mail_host.py:50-64, mail_service.py:831-834).
   rows.push(row('agents-home', { title: 'Home, the household agent', short: 'Busy times on your calendar, never your email',
     more: 'It also gets your energy budget’s counts (outings this week, rest days, free evenings) without event names. It sees the Household and Other calendars in full.' }));
-  // Other people's agents in your household: your own calendar read in full (titles, places, notes —
-  // calendar_host.py:490-493, calendar_service.py:1188-1199), never changed (1108-1113: they ask your agent through the
-  // noticeboard); your further calendars only if you ticked their agent (calendar_host.py:437-442, 482-486).
-  rows.push(row('agents-others', { title: 'Other people’s agents', short: 'Read your own calendar in full; to change it they ask yours',
-    more: 'Titles, places and notes included. A change goes through your agent, which asks you. Your added calendars only if you shared them “and their agent”. Never your email.' }));
+  // Agents of people in your household (wanted by the household admin, 4 Dec): your own calendar read in full —
+  // calendar_host.py:464 _calendars_for, the loop at 490-493 (each other person of the same household, may_see 318-326:
+  // the same household only, so agents in other households get nothing, not even busy times); titles, places, notes
+  // (calendar_service.py:1188-1199); never changed (1108-1113: they ask your agent through the noticeboard). Your further
+  // calendars only if you shared them "and their agent" (calendar_host.py:479-486, 437-442).
+  rows.push(row('agents-others', { title: 'Agents of people in your household', short: 'Read your own calendar in full; to change it they ask yours',
+    more: 'Agents of people in your household can read your own calendar in full (to tell when you’re free); to change it they ask your agent. Agents in other households see nothing of it. Your further private calendars only if you share them. Titles, places and notes included. Never your email.' }));
   return group('Agents', { cls: 'wsw-agents' }, ...rows);
 }
 
