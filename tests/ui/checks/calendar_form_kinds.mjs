@@ -114,6 +114,26 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     && (await page.locator('.cal-panel:not(.cal-day-popup) h2').first().innerText()) === 'Add an event', `${n}: back to an event, everything is there again`);
   await close();
 
+  // 0. A new start keeps the event as long as it was (Greg, 4 Dec): the last day and the end time follow.
+  await dayAdd(); await page.waitForTimeout(300);
+  const val = (id) => page.inputValue(id);
+  await page.fill('#cal-f-date', next(today, 5));
+  ok(await val('#cal-f-enddate') === next(today, 5), `${n}: one day stays one day: a later start takes the end day with it`);
+  await page.fill('#cal-f-date', next(today, 3));
+  ok(await val('#cal-f-enddate') === next(today, 3), `${n}: and an earlier start too`);
+  await page.fill('#cal-f-enddate', next(today, 5));
+  await page.fill('#cal-f-date', next(today, 1));
+  ok(await val('#cal-f-enddate') === next(today, 3), `${n}: two days longer stays two days longer (start two days earlier, end two days earlier)`);
+  await page.fill('#cal-f-from', '10:00'); await page.fill('#cal-f-to', '12:00');
+  await page.fill('#cal-f-from', '15:30');
+  ok(await val('#cal-f-to') === '17:30' && await val('#cal-f-enddate') === next(today, 3), `${n}: over several days the end time moves by as much as the start (${await val('#cal-f-to')})`);
+  await page.fill('#cal-f-to', '22:00'); await page.fill('#cal-f-from', '18:30');
+  ok(await val('#cal-f-to') === '01:00' && await val('#cal-f-enddate') === next(today, 4), `${n}: past midnight it ends the day after (${await val('#cal-f-enddate')} ${await val('#cal-f-to')})`);
+  await page.fill('#cal-f-enddate', next(today, 1)); await page.fill('#cal-f-from', '09:00'); await page.fill('#cal-f-to', '10:00');
+  await page.fill('#cal-f-from', '13:00');
+  ok(await val('#cal-f-to') === '14:00' && await val('#cal-f-enddate') === next(today, 1), `${n}: on one day an hour stays an hour`);
+  await close();
+
   // 1. A timed event over several days.
   await dayAdd(); await page.waitForTimeout(300);
   ok(await page.isVisible('#cal-f-enddate') && (await page.getAttribute('#cal-f-enddate', 'aria-label')) === 'Ends on',

@@ -179,6 +179,13 @@ export function endAfterNewStart(oldFrom, newFrom, to) {
   return `${pad(Math.floor(e / 60))}:${pad(e % 60)}`;
 }
 
+// The last day once the first day moves: as many days after it as before; the same day when there was no later one.
+export function endDayAfterNewStart(oldStart, newStart, end) {
+  if (!validDay(newStart)) return end;
+  const days = validDay(oldStart) && validDay(end) && end > oldStart ? Math.round((parse(end) - parse(oldStart)) / 864e5) : 0;
+  return iso(add(parse(newStart), days));
+}
+
 function defaultTimes(onDay, today) {
   if (onDay !== today) return ['09:00', '10:00'];
   const h0 = Math.min(new Date().getHours() + 1, 23);
@@ -1404,11 +1411,25 @@ export async function calendarView(root, rest, state) {
     // Switching kind: a timed event starts and ends on its first day unless another end day is picked.
     f.allDay.addEventListener('change', () => { if (!f.allDay.checked) f.endDate.value = f.date.value; sync(); });
     f.calendar.addEventListener('change', sync);
-    f.date.addEventListener('change', () => { if (!validDay(f.endDate.value) || f.endDate.value < f.date.value) f.endDate.value = f.date.value; repeatSay(); });
+    // A new first day moves the last day with it, so the event stays as long as it was (Greg, 4 Dec: 23rd to 25th, start moved
+    // to the 21st, ends the 23rd; one day stays one day). Typing a date fires this at each digit: every valid step moves the end.
+    let dateWas = f.date.value;
+    f.date.addEventListener('change', () => {
+      if (!validDay(f.date.value)) return;
+      f.endDate.value = endDayAfterNewStart(dateWas, f.date.value, f.endDate.value);
+      dateWas = f.date.value; repeatSay();
+    });
     let fromWas = f.from.value;
     f.from.addEventListener('change', () => {
       const sameDay = !validDay(f.endDate.value) || f.endDate.value <= f.date.value;
       if (f.from.value && f.to.value && sameDay) f.to.value = endAfterNewStart(fromWas, f.from.value, f.to.value);
+      // Ending on a later day: the end moves by as much as the start did, over midnight to the next or the previous day (4 Dec).
+      else if (f.from.value && f.to.value && fromWas) {
+        const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+        const end = mins(f.to.value) + mins(f.from.value) - mins(fromWas), over = Math.floor(end / 1440), t = end - over * 1440;
+        if (over) f.endDate.value = iso(add(parse(f.endDate.value), over));
+        f.to.value = `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
+      }
       if (f.from.value) fromWas = f.from.value;
     });
     if (part) {
