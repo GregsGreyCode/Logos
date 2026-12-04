@@ -1,3 +1,5 @@
+// (4 Dec: one board for every list, yours and the household's together, in one order; a card goes anywhere among the
+// others. Whose a list is changes only with Share and Make mine.)
 // The Lists screen on a wide screen (29 Nov: "in the home page we can move widgets but not the lists yet? when a
 // screen is wide enough every page should take advantage of it"). From 820 px each section is a board of cards in
 // columns, packed (no card over another, no hole under a short one), using the screen's width; a card is dragged into
@@ -27,10 +29,10 @@ async function watchPrefs(page) {
     r.fulfill({ json: me });
   });
 }
-const boxes = (page, kind) => page.locator(`.lists-board[data-kind="${kind}"] > .list-card`).evaluateAll((els) => els.map((e) => {
-  const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), x: Math.round(r.left), y: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) };
+const boxes = (page) => page.locator('.lists-board > .list-card').evaluateAll((els) => els.map((e) => {
+  const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), key: e.dataset.key, x: Math.round(r.left), y: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) };
 }));
-const names = async (page, kind) => (await boxes(page, kind)).map((b) => b.name);
+const names = async (page) => (await boxes(page)).map((b) => b.name);
 const overlap = (bs) => bs.some((a, i) => bs.some((c, j) => j > i && a.x < c.r && c.x < a.r && a.y < c.b && c.y < a.b));
 
 for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
@@ -48,70 +50,66 @@ for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
   // The board: the width of the screen, cards side by side
   const bodyW = await page.locator('.lists-body').evaluate((e) => e.getBoundingClientRect().width);
   ok(bodyW > 1000, `${n}: the lists use the screen's width (${Math.round(bodyW)} px, was 760)`);
-  const shared = await boxes(page, 'shared');
-  ok(shared.length === 3 && new Set(shared.map((b) => b.x)).size === 3 && shared.every((b) => Math.abs(b.y - shared[0].y) < 2),
-    `${n}: the three shared lists side by side: ${JSON.stringify(shared.map((b) => [b.x, b.y]))}`);
-  const yours = await boxes(page, 'personal');
-  ok(yours.length === 2 && yours[0].y === yours[1].y && yours[1].x > yours[0].r, `${n}: your two lists side by side`);
-  ok(!overlap(shared) && !overlap(yours), `${n}: no card over another`);
+  const all = await boxes(page);
+  ok(await page.locator('.lists-board').count() === 1 && all.length === 5, `${n}: one board with all five lists, yours and the household's`);
+  const row1 = all.filter((b) => Math.abs(b.y - all[0].y) < 2);
+  ok(row1.length >= 3 && new Set(row1.map((b) => b.x)).size === row1.length, `${n}: the lists side by side: ${JSON.stringify(all.map((b) => [b.x, b.y]))}`);
+  ok(!overlap(all), `${n}: no card over another`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: nothing spills sideways`);
   const handle = (name) => page.locator(`.list-card[aria-label="${name}"] .list-handle`);
   ok(await handle('Shopping list').isVisible() && (await handle('Shopping list').getAttribute('aria-label')) === 'Move Shopping list', `${n}: each card has a handle to move it`);
   await page.screenshot({ path: `${OUT}/lists-board-${w}.png`, fullPage: true });
 
-  // Drag by the handle: Garden (third) onto Shopping list (first)
-  const g = await handle('Garden').boundingBox(), s = (await boxes(page, 'shared'))[0];
+  // Drag by the handle: Garden (the household's, last) onto the first card (yours): anywhere on the one board
+  const g = await handle('Garden').boundingBox(), s = (await boxes(page))[0];
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await page.mouse.down();
   await page.mouse.move(g.x - 200, g.y + 20, { steps: 6 });
-  await page.mouse.move(s.x + 60, s.y + 40, { steps: 12 });
+  await page.mouse.move(s.x + 60, s.y + 20, { steps: 12 });
   ok(await page.locator('.list-card.dragging').count() === 1, `${n}: the card is picked up and follows the pointer`);
   await page.screenshot({ path: `${OUT}/lists-board-drag-${w}.png` });
   await page.mouse.up(); await page.waitForTimeout(400);
-  ok((await names(page, 'shared'))[0] === 'Garden', `${n}: dropped, Garden is first: ${await names(page, 'shared')}`);
-  ok(Array.isArray(kept) && kept.indexOf('shared/Garden') < kept.indexOf('shared/Shopping list') && kept.includes('personal/Books'),
-    `${n}: the order is saved with your login: ${JSON.stringify(kept)}`);
-  ok(await page.locator('.list-card.dragging').count() === 0 && !overlap(await boxes(page, 'shared')), `${n}: put down neatly`);
+  ok((await names(page))[0] === 'Garden', `${n}: dropped, Garden is first, before a list of your own: ${await names(page)}`);
+  ok(Array.isArray(kept) && kept[0] === 'shared/Garden' && kept.length === 5 && kept.includes('personal/Books'),
+    `${n}: the order is saved with your login, yours and the household's in one: ${JSON.stringify(kept)}`);
+  ok(await page.locator('.list-card.dragging').count() === 0 && !overlap(await boxes(page)), `${n}: put down neatly`);
+  ok(await page.locator('.list-card[aria-label="Garden"] .list-owner').getAttribute('aria-label') === 'Household: everyone sees it', `${n}: moving it does not change whose it is`);
 
-  // Drag by the card's head (a mouse): Books before Video games
-  const head = page.locator('.list-card[aria-label="Books"] .list-head h3'), hb = await head.boundingBox(), v = (await boxes(page, 'personal'))[0];
-  await page.mouse.move(hb.x + 10, hb.y + 8); await page.mouse.down();
-  await page.mouse.move(v.x + 80, v.y + 30, { steps: 12 }); await page.mouse.up(); await page.waitForTimeout(400);
-  ok(JSON.stringify(await names(page, 'personal')) === '["Books","Video games"]', `${n}: a card can be picked up by its head too`);
-  ok(JSON.stringify(kept.filter((k) => k.startsWith('personal/'))) === '["personal/Books","personal/Video games"]', `${n}: that order is saved too`);
-
-  // Never into the other section: Shared stays Shared
-  const b2 = await handle('To do').boundingBox(), y0 = (await boxes(page, 'personal'))[0];
-  await page.mouse.move(b2.x + 10, b2.y + 10); await page.mouse.down();
-  await page.mouse.move(y0.x + 60, y0.y + 40, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(400);
-  ok((await names(page, 'personal')).length === 2 && (await names(page, 'shared')).includes('To do'), `${n}: a card stays in its own section (Share and Make mine move it, asked first)`);
+  // Drag by the card's head (a mouse, on the head beside the name): Books before Video games
+  const head = page.locator('.list-card[aria-label="Books"] .list-count'), hb = await head.boundingBox();
+  const v = (await boxes(page)).find((b) => b.name === 'Video games');
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2); await page.mouse.down();
+  await page.mouse.move(v.x + 40, v.y + 20, { steps: 12 }); await page.mouse.up(); await page.waitForTimeout(400);
+  { const now = await names(page);
+    ok(now.indexOf('Books') === now.indexOf('Video games') - 1, `${n}: a card can be picked up by its head too: ${now}`);
+    ok(kept.indexOf('personal/Books') === kept.indexOf('personal/Video games') - 1, `${n}: that order is saved too`); }
 
   // The keyboard: arrows on the handle
   await handle('Shopping list').focus();
-  const before = await names(page, 'shared');
+  const before = await names(page);
   await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300);
-  const after = await names(page, 'shared');
+  const after = await names(page);
   ok(after.indexOf('Shopping list') === before.indexOf('Shopping list') + 1, `${n}: → moves it one place later: ${after}`);
   ok(await page.evaluate(() => document.activeElement?.closest('.list-card')?.getAttribute('aria-label')) === 'Shopping list', `${n}: the handle keeps the focus`);
-  ok(/Shopping list: \d of 3/.test(await page.locator('.lists-msg').textContent()), `${n}: and says where it is now: ${await page.locator('.lists-msg').textContent()}`);
+  ok(/Shopping list: \d of 5/.test(await page.locator('.lists-msg').textContent()), `${n}: and says where it is now: ${await page.locator('.lists-msg').textContent()}`);
   await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(300);
-  ok(JSON.stringify(await names(page, 'shared')) === JSON.stringify(before), `${n}: ← moves it back`);
+  ok(JSON.stringify(await names(page)) === JSON.stringify(before), `${n}: ← moves it back`);
 
   // Your order on the next visit (from your login), and on a phone
-  const order = await names(page, 'shared');
+  const order = await names(page);
   await page.reload(); await page.waitForTimeout(1500);
-  ok(JSON.stringify(await names(page, 'shared')) === JSON.stringify(order) && JSON.stringify(await names(page, 'personal')) === '["Books","Video games"]',
-    `${n}: the order is the same next time: ${await names(page, 'shared')}`);
+  ok(JSON.stringify(await names(page)) === JSON.stringify(order), `${n}: the order is the same next time: ${await names(page)}`);
   // A list that is not in your order yet (a new one) goes after the rest
   await page.request.post(`${BASE}/api/v2/lists/create`, { data: { name: 'Films', kind: 'personal' } });
   await page.reload(); await page.waitForTimeout(1500);
-  ok(JSON.stringify(await names(page, 'personal')) === '["Books","Video games","Films"]', `${n}: a new list goes after the rest`);
+  ok(JSON.stringify(await names(page)) === JSON.stringify([...order, 'Films']), `${n}: a new list goes after the rest`);
+  const order2 = [...order, 'Films'];
 
   if (w === 1440) {
     const phone = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
     await watchPrefs(phone);
     await phone.goto(`${BASE}/#/lists`); await phone.waitForTimeout(1500);
-    const pb = await boxes(phone, 'shared');
-    ok(JSON.stringify(pb.map((b) => b.name)) === JSON.stringify(order), `phone: the lists in your order: ${pb.map((b) => b.name)}`);
+    const pb = await boxes(phone);
+    ok(JSON.stringify(pb.map((b) => b.name)) === JSON.stringify(order2), `phone: the lists in your order: ${pb.map((b) => b.name)}`);
     ok(new Set(pb.map((b) => b.x)).size === 1 && pb.every((b, i) => !i || b.y > pb[i - 1].b - 1), `phone: one under the other, as before`);
     ok(await phone.locator('.list-handle').first().isVisible(), `phone: a handle on each card, to move it (2 Dec)`);
     ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `phone: nothing spills sideways`);
@@ -120,7 +118,7 @@ for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
     const fold = await browser.newPage({ viewport: { width: 884, height: 1104 }, hasTouch: true });
     await watchPrefs(fold);
     await fold.goto(`${BASE}/#/lists`); await fold.waitForTimeout(1500);
-    const fb = await boxes(fold, 'shared');
+    const fb = await boxes(fold);
     ok(new Set(fb.map((b) => b.x)).size === 2 && !overlap(fb), `foldable: the lists in two columns: ${JSON.stringify(fb.map((b) => [b.x, b.y]))}`);
     ok(await fold.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `foldable: nothing spills sideways`);
     await fold.screenshot({ path: `${OUT}/lists-board-foldable.png`, fullPage: true });

@@ -1,4 +1,6 @@
-// The Lists screen (28 Nov): your personal lists ("Yours", only you see them) and the shared ones, on a phone
+// (4 Dec: one board, no "Yours" and "Shared" sections; whose a list is is on its badge. tests/ui/checks/lists_fold.mjs
+// has the folding, the badge and the pin; here the lists are open, as someone who opened each has them.)
+// The Lists screen (28 Nov): your personal lists (only you see them) and the shared ones, on a phone
 // and a desktop. Reached from the menu (desktop), the tab bar (phone, 29 Nov) and Home's Lists label. Add, tick, edit,
 // remove items; make a list; share one, make a shared one yours, delete one (each asked first); empty states.
 // Made-up lists from serve.py (reset at the start of each size). Honours $PORT.
@@ -20,7 +22,8 @@ for (const phone of [true, false]) {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await page.request.get(`${BASE}/api/v2/lists?reset=1`);
-  const sec = (name) => page.locator(`.lists-sec[aria-label="${name}"]`);
+  const whose = (name) => page.locator(`.list-card[aria-label="${name}"] .list-owner`).getAttribute('aria-label');
+  const MINE = 'Yours: only you see it', OURS = 'Household: everyone sees it';
   const card = (name) => page.locator(`.list-card[aria-label="${name}"]`);
   const texts = async (name) => card(name).locator('.list-items').first().locator('.list-text > span:first-child').allTextContents();
   const confirm = async () => { await page.locator('.ask-panel button[type="submit"]').click(); await page.waitForTimeout(700); };
@@ -41,11 +44,11 @@ for (const phone of [true, false]) {
   }
   await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/lists'), `${n}: it opens the Lists screen`);
-  // New list on the Yours heading's row, at its right, with no row of its own above (30 Nov).
+  // New list on the row of the line that says what the badges mean, at its right, with no row of its own above (30 Nov; 4 Dec).
   {
-    const head = await sec('Yours').locator('h2.label').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
+    const head = await page.locator('.lists-sec-head .lists-whose').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
     const mid = (b) => b.y + b.height / 2;
-    ok(nb && Math.abs(mid(nb) - mid(head)) <= 4 && nb.x > head.x + head.width, `${n}: New list on the Yours row, to its right (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
+    ok(nb && nb.y < head.y + head.height && nb.y + nb.height > head.y && nb.x >= head.x + head.width - 1, `${n}: New list on the first row, to the right of the line about the badges (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
     ok(!(await page.locator('.lists-top').isVisible()), `${n}: no row above the lists while there is nothing to say`);
     const top = await page.locator(phone ? '.topbar' : '.lists-page > .page-band').boundingBox();
     ok(nb.y - (top.y + top.height) < 48, `${n}: no gap above it (${Math.round(nb.y - (top.y + top.height))} px under the ${phone ? 'top bar' : 'title band'})`);
@@ -54,10 +57,10 @@ for (const phone of [true, false]) {
   if (phone) ok((await page.locator('#screen-name').textContent()) === 'Lists', `${n}: the top bar says Lists`);
   else ok(await page.locator('.lists-page .page-band h1').textContent() === 'Lists', `${n}: the page is titled Lists`);
 
-  // Yours and Shared
-  ok(await sec('Yours').count() === 1 && await sec('Shared').count() === 1, `${n}: two sections, Yours and Shared`);
-  ok(await sec('Yours').locator('.list-card').count() === 1 && await sec('Yours').locator('.list-card[aria-label="Video games"]').count() === 1, `${n}: your own list under Yours`);
-  ok(await sec('Shared').locator('.list-card').count() === 2, `${n}: the two shared lists under Shared`);
+  // Yours and the household's, on one board
+  ok(await page.locator('.lists-board').count() === 1 && await page.locator('.lists-board > .list-card').count() === 3, `${n}: one board, three lists`);
+  ok(await whose('Video games') === MINE, `${n}: your own list says it is yours`);
+  ok(await whose('Shopping list') === OURS && await whose('To do') === OURS, `${n}: the two shared lists say they are the household's`);
   ok(JSON.stringify(await texts('Video games')) === '["Hollow Knight","Celeste"]', `${n}: open items, ticked ones folded away: ${await texts('Video games')}`);
   ok(/the farewell chapter/.test(await card('Video games').textContent()) && /Due 2026-12-01/.test(await card('Shopping list').textContent()), `${n}: details and due dates shown`);
   ok(/Ticked \(1\)/.test(await card('Video games').locator('.list-done summary').textContent()), `${n}: how many are ticked`);
@@ -88,18 +91,18 @@ for (const phone of [true, false]) {
   const dlg = page.locator('.ask-panel.lists-dialog');
   ok(await dlg.isVisible() && await dlg.locator('input[value="personal"]').isChecked(), `${n}: New list asks for a name, "Just you" chosen`);
   await dlg.locator('#list-new-name').fill('Books'); await dlg.locator('button[type="submit"]').click(); await page.waitForTimeout(900);
-  ok(await sec('Yours').locator('.list-card[aria-label="Books"]').count() === 1 && /only you see it/.test(await page.locator('.lists-msg').textContent()), `${n}: it is made, under Yours`);
+  ok(await whose('Books') === MINE && /only you see it/.test(await page.locator('.lists-msg').textContent()), `${n}: it is made, yours`);
 
   // Share it, asked first
   await tap(card('Books').locator('.list-move')); await page.waitForTimeout(400);
   ok(/Share “Books”\?/.test(await page.locator('.ask-panel h2').textContent()), `${n}: sharing asks first`);
   await confirm();
-  ok(await sec('Shared').locator('.list-card[aria-label="Books"]').count() === 1, `${n}: Books is shared now`);
+  ok(await whose('Books') === OURS, `${n}: Books is shared now`);
   // A shared one made yours, asked first (in red)
   await tap(card('To do').locator('.list-move')); await page.waitForTimeout(400);
   ok(await page.locator('.ask-panel button.danger[type="submit"]').count() === 1, `${n}: making a shared list yours asks first, in red`);
   await confirm();
-  ok(await sec('Yours').locator('.list-card[aria-label="To do"]').count() === 1 && /still in Home Assistant/.test(await page.locator('.lists-msg').textContent()),
+  ok(await whose('To do') === MINE && /still in Home Assistant/.test(await page.locator('.lists-msg').textContent()),
     `${n}: To do is yours, and it says the shared copy is still in Home Assistant`);
   // Cancel keeps it; Delete asks, then deletes
   await tap(card('Video games').locator('.list-delete')); await page.waitForTimeout(400);
@@ -119,13 +122,13 @@ for (const phone of [true, false]) {
   // Empty states
   await page.route('**/api/v2/lists', (r) => r.fulfill({ json: { personal: true, lists: [] } }));
   await page.goto(`${BASE}/#/home`); await page.goto(`${BASE}/#/lists`); await page.waitForTimeout(1200);
-  ok(await sec('Yours').locator('.empty-state').count() === 1 && await sec('Shared').locator('.empty-state').count() === 1, `${n}: empty states when there are no lists`);
-  ok(await sec('Yours').locator('.empty-state .btn').count() === 0 && await page.locator('.lists-new').isVisible(), `${n}: one way to make one, New list above (not a second in the empty state)`);
+  ok(await page.locator('.lists-sec .empty-state').count() === 1 && /No lists yet/.test(await page.locator('.lists-sec .empty-state').textContent()), `${n}: one empty state when there are no lists`);
+  ok(await page.locator('.lists-sec .empty-state .btn').count() === 0 && await page.locator('.lists-new').isVisible(), `${n}: one way to make one, New list above (not a second in the empty state)`);
   await page.screenshot({ path: `${OUT}/lists-empty-${n}.png`, fullPage: true });
   await page.unroute('**/api/v2/lists');
   await page.route('**/api/v2/lists', (r) => r.fulfill({ json: { personal: false, lists: [{ name: 'Shopping list', kind: 'shared', items: [] }] } }));
   await page.reload(); await page.waitForTimeout(1200);
-  ok(/No personal lists/.test(await sec('Yours').textContent()) && await page.locator('.list-move').count() === 0, `${n}: without your own agent, no personal lists and nothing to move`);
+  ok((await page.locator('.lists-whose').textContent()) === 'Everyone in the household sees these.' && await page.locator('.list-owner.person').count() === 0 && await page.locator('.list-move').count() === 0, `${n}: without your own agent, no personal lists and nothing to move`);
   await page.unroute('**/api/v2/lists');
   await page.route('**/api/v2/lists', (r) => r.fulfill({ json: { error: 'house_unavailable', message: 'The house service did not answer.', personal: true, lists: [] } }));
   await page.reload(); await page.waitForTimeout(1200);

@@ -23,11 +23,13 @@ async function watchPrefs(page) {
   });
   await page.route('**/api/v2/me', async (r) => {
     const res = await r.fetch(); const me = await res.json();
-    if (kept) me.prefs = { ...(me.prefs || {}), lists_order: kept };
+    // Every list open, as someone who opened each has them (4 Dec: a list never opened is folded; lists_fold.mjs).
+    me.prefs = { ...(me.prefs || {}), lists_open: [...me.prefs.lists_open, 'personal/Books', 'shared/Garden'], ...(kept ? { lists_order: kept } : {}) };
     r.fulfill({ json: me });
   });
 }
-const names = (page, kind) => page.locator(`.lists-board[data-kind="${kind}"] > .list-card`).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+// One board since 4 Dec, yours and the household's together: the names of one kind, in the board's order.
+const names = (page, kind) => page.locator(`.lists-board > .list-card[data-key^="${kind}/"]`).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
 
 async function setUp() {
   kept = null;
@@ -52,7 +54,7 @@ async function setUp() {
 
   // 1. Titles on one line, whole (no ellipsis for an ordinary name), the buttons not over them.
   const heads = await page.locator('.list-card').evaluateAll((cards) => cards.map((c) => {
-    const t = c.querySelector('.list-head h3'), lh = parseFloat(getComputedStyle(t).lineHeight) || 24;
+    const t = c.querySelector('.list-head .list-name'), lh = parseFloat(getComputedStyle(t).lineHeight) || 24;
     const tr = t.getBoundingClientRect(), a = c.querySelector('.list-actions')?.getBoundingClientRect();
     const overlaps = a && a.width ? !(a.left >= tr.right || a.top >= tr.bottom || a.bottom <= tr.top) : false;
     return { name: c.getAttribute('aria-label'), h: tr.height, lh, whole: t.scrollWidth <= t.clientWidth + 1, overlaps };
@@ -74,19 +76,19 @@ async function setUp() {
   }));
   ok(new Set(textOffs).size === 1, `${n}: and every row's words too (${[...new Set(textOffs)]})`);
 
-  // 3. New list on the Yours heading's row, just after it, in the content area.
-  const head = await page.locator('.lists-sec[aria-label="Yours"] h2.label').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
+  // 3. New list on the first row, just after the line that says what the badges mean, in the content area.
+  const head = await page.locator('.lists-sec-head .lists-whose').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
   const content = await page.locator('.lists-body').boundingBox();
   const mid = (b) => b.y + b.height / 2;
-  ok(nb && Math.abs(mid(nb) - mid(head)) <= 4, `${n}: New list on the Yours row (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
-  ok(nb.x > head.x + head.width && nb.x - (head.x + head.width) <= 48, `${n}: just after the heading (${Math.round(nb.x - head.x - head.width)} px)`);
+  ok(nb && Math.abs(mid(nb) - mid(head)) <= 4, `${n}: New list on the first row, with the line about the badges (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
+  ok(nb.x > head.x + head.width && nb.x - (head.x + head.width) <= 48, `${n}: just after that line (${Math.round(nb.x - head.x - head.width)} px)`);
   ok(nb.x >= content.x && nb.x + nb.width <= content.x + content.width, `${n}: within the content area`);
 
   // 4. The cards fill the width: three or more to a row.
   const cols = await page.locator('.lists-board').first().evaluate((b) => getComputedStyle(b).gridTemplateColumns.split(' ').length);
-  const shared = await page.locator('.lists-board[data-kind="shared"] > .list-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-  ok(cols >= 3 && shared.length === 3 && new Set(shared).size === 1, `${n}: ${cols} cards to a row, the three shared side by side`);
-  const board = await page.locator('.lists-board[data-kind="shared"]').boundingBox();
+  const tops = await page.locator('.lists-board > .list-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  ok(cols >= 3 && tops.length === 5 && new Set(tops.slice(0, cols)).size === 1, `${n}: ${cols} cards to a row, the first ${cols} side by side`);
+  const board = await page.locator('.lists-board').boundingBox();
   ok(board.width >= content.width - 2, `${n}: the board as wide as the content (${Math.round(board.width)}/${Math.round(content.width)} px)`);
   await page.screenshot({ path: `${OUT}/lists-layout-1440.png`, fullPage: true });
 
@@ -119,7 +121,7 @@ async function setUp() {
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: nothing spills sideways`);
   const hb = await page.locator('.list-card[aria-label="Shopping list"] .list-handle').boundingBox();
   ok(hb && hb.height >= 32 && hb.width >= 24, `${n}: each list has a handle big enough for a thumb (${hb && Math.round(hb.width)}×${hb && Math.round(hb.height)})`);
-  const titles = await page.locator('.list-card .list-head h3').evaluateAll((els) => els.map((t) => t.getBoundingClientRect().height <= (parseFloat(getComputedStyle(t).lineHeight) || 24) * 1.3));
+  const titles = await page.locator('.list-card .list-head .list-name').evaluateAll((els) => els.map((t) => t.getBoundingClientRect().height <= (parseFloat(getComputedStyle(t).lineHeight) || 24) * 1.3));
   ok(titles.every(Boolean), `${n}: titles on one line`);
 
   // Shopping list (first shared) dragged down past To do, with a finger.
@@ -140,8 +142,10 @@ async function setUp() {
 
   // The arrow keys on the handle, as on a desktop.
   await page.locator('.list-card[aria-label="Garden"] .list-handle').focus();
+  // Twice: on the one board Books (yours) is between them, so once goes before Books, twice before Shopping list.
   await page.keyboard.press('ArrowUp'); await page.waitForTimeout(300);
-  ok(same(await names(page, 'shared'), ['To do', 'Garden', 'Shopping list']), `${n}: ↑ moves a list one place up: ${await names(page, 'shared')}`);
+  await page.keyboard.press('ArrowUp'); await page.waitForTimeout(300);
+  ok(same(await names(page, 'shared'), ['To do', 'Garden', 'Shopping list']), `${n}: ↑ moves a list up, a place at a time: ${await names(page, 'shared')}`);
   await page.reload(); await page.waitForTimeout(1500);
   ok(same(await names(page, 'shared'), ['To do', 'Garden', 'Shopping list']), `${n}: and kept after a reload`);
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);

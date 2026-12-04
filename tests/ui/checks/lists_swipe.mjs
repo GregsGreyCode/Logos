@@ -1,5 +1,5 @@
 // Home's Lists widget on a phone, Full (4 Dec): one list at a time, a swipe left or right for the next, a dot for
-// each; it opens on the list chosen on the Lists screen (each person's own); a desktop keeps every list in view.
+// each, in the order of your Lists screen; it opens on the first; a desktop keeps every list in view.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -65,29 +65,28 @@ const swipe = async (page, dir) => {          // a finger across the list: the r
   ok(errs.length === 0, `no page errors ${errs.join('|')}`);
   await page.close();
 }
-{ // the list chosen on the Lists screen
-  const { page, errs, put } = await open({ width: 412, height: 915 }, true);
-  await page.goto(BASE + '#/lists'); await page.waitForTimeout(1500);
-  const btn = page.locator('.list-card .list-home').first();
-  const name = await btn.evaluate((b) => b.closest('.list-card').getAttribute('aria-label'));
-  ok(await page.locator('.list-card[data-key^="personal/"] .list-home').count() === 0 && await page.locator('.list-card[data-key^="shared/"] .list-home').count() > 0, 'Lists: each shared list has the Home button, your own lists do not');
-  await btn.click(); await page.waitForTimeout(500);
-  ok(put.home_list_first === name && await page.locator('.list-card .list-home[aria-pressed="true"]').count() === 1, `choosing one is kept with your login (${put.home_list_first})`);
-  ok((await page.locator('.lists-msg').innerText()).includes(name), 'and the screen says so');
-  await page.screenshot({ path: `${OUT}/lists-home-first.png` });
-  await page.locator('.list-card .list-home[aria-pressed="true"]').click(); await page.waitForTimeout(500);
-  ok(put.home_list_first === '' && await page.locator('.list-card .list-home[aria-pressed="true"]').count() === 0, 'pressed again, it is the first list as before');
-  ok(errs.length === 0, `no page errors ${errs.join('|')}`);
-  await page.close();
-  const b = await open({ width: 412, height: 915 }, true, { home_list_first: 'Packing' });
+{ // the order of the Lists screen is the order here (4 Dec; tests/ui/checks/lists_fold.mjs has the pin that chooses the lists)
+  const b = await open({ width: 412, height: 915 }, true, { lists_order: ['shared/Packing', 'shared/To-do'] });
   await b.page.goto(BASE + '#/home'); await b.page.waitForTimeout(2500);
-  ok(JSON.stringify(await inView(b.page)) === '["Packing"]', `Home opens on the chosen list (${await inView(b.page)})`);
+  ok(JSON.stringify(await inView(b.page)) === '["Packing"]', `Home opens on the first list of your Lists screen's order (${await inView(b.page)})`);
+  const dots = await b.page.$$eval('.home-lists-dots button', (els) => els.map((e) => e.getAttribute('aria-label')));
+  ok(JSON.stringify(dots) === '["Show Packing","Show To-do","Show Shopping list"]', `the dots in that order, a list not placed yet after the rest (${dots})`);
   ok(await b.page.locator('.home-lists-dots button[aria-current="true"]').getAttribute('aria-label') === 'Show Packing', 'its dot lit');
+  await swipe(b.page, 1);
+  ok(JSON.stringify(await inView(b.page)) === '["To-do"]', 'a swipe goes to the second of your order');
+  ok(b.errs.length === 0, `no page errors ${b.errs.join('|')}`);
   await b.page.close();
-  const c = await open({ width: 412, height: 915 }, true, { home_list_first: 'Gone since' });
+  // The list Home used to open on (the house, until 4 Dec) is no longer read: the first of the order.
+  const c = await open({ width: 412, height: 915 }, true, { home_list_first: 'Packing' });
   await c.page.goto(BASE + '#/home'); await c.page.waitForTimeout(2500);
-  ok(JSON.stringify(await inView(c.page)) === '["Shopping list"]', 'a chosen list that is gone or empty: the first one');
+  ok(JSON.stringify(await inView(c.page)) === '["Shopping list"]', 'the list once chosen with the house changes nothing now: the first one');
   await c.page.close();
+  // A list taken off Home with its pin is not there, on a phone or a desktop
+  const d = await open({ width: 412, height: 915 }, true, { lists_home: { 'shared/To-do': false } });
+  await d.page.goto(BASE + '#/home'); await d.page.waitForTimeout(2500);
+  const left = await d.page.$$eval('.home-lists-row .home-list-card.full', (els) => els.map((e) => e.getAttribute('aria-label')));
+  ok(JSON.stringify(left) === '["Shopping list","Packing"]', `a list taken off Home is not in the widget (${left})`);
+  await d.page.close();
 }
 { // compact on a phone, and a desktop: as before
   const a = await open({ width: 412, height: 915 }, true, { widget_sizes: { lists: 'compact' }, widget_phone: [{ id: 'lists', size: 'compact' }] });
