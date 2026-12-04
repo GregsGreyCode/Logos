@@ -118,6 +118,8 @@ function levelWords(d, ab, id) {
       suggest: 'Asks another agent a question or for a reminder; that agent’s person answers.' },
     'agents.shared_change': { none: 'It cannot ask the household agent for a change to shared things. Its person can still make the change themselves.',
       suggest: 'Asks the household agent for a change to shared things; a person accepts it first.' },
+    'skills.library': { none: 'It cannot search the household’s shared skills or take one. Its own skills, and copies it already took, are untouched.',
+      tell: 'Searches the household’s shared skills and takes a copy that is then its own.' },
   };
   if (REST[ab.id]) return REST[ab.id][id] || '';
   if (ab.id.startsWith('speaker.')) {

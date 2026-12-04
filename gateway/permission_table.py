@@ -18,7 +18,8 @@ for the house service's config (the lights, the scenes and the lists), and quick
 The speaker asks :func:`speaker_off` at each turn and each time an agent wants to speak up, and gateway/wake_host.py
 reads :func:`speaker_levels` when it writes the wake words. The web reader's config takes :func:`web_off`
 (gateway/web_host.py); the agents' timer tool asks :func:`timers_off` at each call (gateway/timers_api.py). The noticeboard's
-config takes :func:`board_off` (gateway/noticeboard_host.py).
+config takes :func:`board_off` (gateway/noticeboard_host.py). The skills library asks :func:`level_of` at each
+search and take (gateway/skills_library.py).
 """
 from __future__ import annotations
 
@@ -168,6 +169,15 @@ def board_off(env: Mapping[str, str]) -> Dict[str, List[str]]:
         if kinds:
             out[name] = kinds
     return out
+
+
+def level_of(env: Mapping[str, str], agent: str, cell: str) -> str:
+    """The level one cell was lowered to for an agent ("" when it was not). For the cells Logos's own code asks about
+    at each call. Never raises: a table that cannot be read lowers nothing."""
+    try:
+        return str((overrides(env).get(agent) or {}).get(cell) or "")
+    except Exception:
+        return ""
 
 
 def timers_off(env: Mapping[str, str], agent: str) -> bool:

@@ -688,6 +688,9 @@ EDITABLE = {
     # Agent-to-agent: each kind of message it sends, on or off; the noticeboard refuses a kind turned off for the
     # sender. Answering what it was asked is never turned off (a request would otherwise hang until it expires).
     "agents.messages": ("none", "tell"), "agents.requests": ("none", "suggest"), "agents.shared_change": ("none", "suggest"),
+    # Skills: searching and taking from the household's library, on or off, asked by Logos at each call. Its own skills
+    # are files in its own sandbox (no service to refuse them); sharing is a person's action.
+    "skills.library": ("none", "tell"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -705,6 +708,9 @@ NOT_YET = {
 }
 # Cells that are not editable here and will not be: why, in plain words (shown as "Not changeable here: ...").
 NOT_HERE = {
+    "skills.own": "Its own skills are files in its own home inside its sandbox, written by the agent software itself: no "
+                  "service of Logos stands between the agent and them, so nothing here could hold. Its people see and "
+                  "check them in Settings › Skills.",
     "calendar.people_write": "It can never make the change itself. Asking the other person's agent is a question on "
                              "the noticeboard, which cannot tell a calendar question from any other: to stop it, lower "
                              "Agent-to-agent › Questions and reminders.",
@@ -720,6 +726,8 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
                                           "that service only (a few seconds). The agent is not restarted: its "
                                           "email-to-calendar job keeps running and finds nothing.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
+                   "skills.library": "Applies at once: Logos checks it each time the agent searches the library or takes "
+                                     "a skill; nothing restarts.",
                    "timers.timers": "Applies at once: Logos checks it each time the agent uses its timer tool; nothing "
                                     "restarts. Timers already running keep running and still ring.",
                    "speaker.answers": "Applies within a few seconds: Logos takes its names out of the speaker's wake "
@@ -1245,6 +1253,13 @@ def _skills_take(g: Agent, f: Facts) -> dict:
     if not skills_library.uses_library(g.a):
         return cell("none", "Cannot search or take the household's shared skills.", where, src,
                     parts=[setting_off(g, "The skills library is switched off for it.", "skills_library")])
+    if f.levels_of(g.name).get("skills.library") == "none":
+        return cell("none", "Cannot search or take the household's shared skills: the library refuses it. Its own skills, "
+                    "and the copies it already took, are untouched. Turned off in Settings › Permissions.",
+                    "skills library (gateway/skills_library.py `handle_agent`, the permissions table)", src + "; " + TABLE,
+                    note="turned off here",
+                    parts=[part("The skills library refuses its searches and takes.", "checked",
+                                "skills library (gateway/skills_library.py `handle_agent`; gateway/permission_table.py `level_of`)")])
     return cell("tell", "Searches the household's shared skills before writing its own, and takes a copy that is then its own.",
                 where, src,
                 parts=[part("Only searches and takes copies: it can never change or share the library.", "checked", where),
@@ -1499,9 +1514,9 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents", "skills")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
-AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents")
+AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents", "skills")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:

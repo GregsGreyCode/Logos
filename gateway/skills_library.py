@@ -772,6 +772,11 @@ async def handle_unshare(request: Any) -> Any:
 
 # ── the agents ───────────────────────────────────────────────────────────────────────────────
 
+TURNED_OFF_TELL = ("The household's skills library is turned off for you in Settings › Permissions (Skills). Whoever "
+                   "manages Logos can turn it back on there. Your own skills are untouched: use them, or write your "
+                   "own. Do not try the library again.")
+
+
 async def handle_agent(request: Any) -> Any:
     """POST /api/v2/skills-library {agent, token, action: search|take, query?, id?} (the plugin's two tools)."""
     import asyncio
@@ -788,6 +793,12 @@ async def handle_agent(request: Any) -> Any:
     if runtime is None or agent not in await asyncio.to_thread(runtime.defined) \
             or not uses_library(await asyncio.to_thread(runtime.load, agent)):
         return _no(403, "forbidden")
+    from gateway import permission_table
+    table_env = runtime.env if getattr(runtime, "env", None) is not None else os.environ
+    if await asyncio.to_thread(permission_table.level_of, table_env, agent, "skills.library") == "none":
+        # Settings › Permissions (4 Dec): "Household skills library" at No access. Asked at each search and take.
+        logger.info("skills library: %s by agent %s refused: turned off in Permissions", action[:10], agent)
+        return web.json_response({"error": "turned_off", "tell": TURNED_OFF_TELL}, status=403)
     lib = _library(request)
     if action == "search":
         found = await asyncio.to_thread(lib.search, str(body.get("query") or "")[:200])

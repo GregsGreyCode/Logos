@@ -199,7 +199,7 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 4. **Speaker** (done 4 Dec).
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
 6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers (done 4 Dec), agent-to-agent (done 4 Dec),
-   skills, home network, model.
+   skills (done 4 Dec), home network, model.
 
 What every area shares:
 
@@ -282,6 +282,18 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 - **Applies** at once: Logos writes the noticeboard's config again and restarts the noticeboard only when
   the config changed (`NoticeboardHost.up`, a few seconds). Messages already sent stay. With no table the
   config is byte for byte what it was.
+
+#### Skills (done 4 Dec)
+
+| Cell | Levels offered | Enforced by Logos as |
+|---|---|---|
+| Household skills library | No access, Act and tell | No access: the library's one path for agents (`skills_library.handle_agent`) asks `permission_table.level_of` at each search and take, and answers 403 `turned_off` with words that name Settings › Permissions. Nothing is searched, nothing taken |
+| Make and use its own skills | not editable | Its own skills are files in its own home inside its sandbox, written by the agent software itself. No service of Logos stands between the agent and them, so nothing here could hold. Its people see and check them in Settings › Skills |
+| Share a skill | fixed (No access) | Only a person shares a skill, after the privacy check: an agent's token can only search and take |
+
+- **What stays.** Its own skills, and copies it already took from the library (they are its own).
+  Settings › Skills is the people's own screen and is untouched.
+- **Applies** at once: asked at each call, nothing restarts.
 
 ### Email (done 4 Dec)
 

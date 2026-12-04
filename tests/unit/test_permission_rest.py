@@ -7,7 +7,10 @@ Timers: the agent's own timer tool on or off, asked by Logos at each call (gatew
 say to the speaker, type in a chat or tap on the Timers card is theirs and never changed.
 
 Agent-to-agent: each kind of message an agent sends on the noticeboard, on or off; the noticeboard refuses a kind
-turned off for the sender (``no_send`` in its config). Answering what it was asked always stays."""
+turned off for the sender (``no_send`` in its config). Answering what it was asked always stays.
+
+Skills: searching and taking from the household's library on or off, asked by Logos at each call
+(gateway/skills_library.handle_agent). Its own skills and sharing are not editable, and say why."""
 import asyncio
 import json
 import types
@@ -19,6 +22,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from gateway import dashboard_api as d
 from gateway import permission_table as pt, permissions as p
 from gateway import noticeboard as nb, noticeboard_host as nh
+from gateway import skills_library as sl
 from gateway import timers_api
 from gateway import web_host as wh, web_service as ws
 
@@ -82,6 +86,9 @@ def put(monkeypatch, env):
         return asyncio.run(go())
     run.applied = applied
     return run
+
+
+from tests.unit.test_skills_library import SKILL, app_with  # noqa: E402,F401  (the library's app: alex, sam, household)
 
 
 def call(svc, agent, tool, args=None, search=True):
@@ -340,3 +347,42 @@ def test_put_board_cells_and_undo(put, env):
     assert s == 400 and "Questions and reminders" in out["message"]
     assert put({"agent": "alex", "cell": "agents.messages", "level": "none"}, role="user")[0] == 403
     assert p.service_of("agents.messages") == "board" and "board" in p.APPLY
+
+
+# ── Skills ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_library_refuses_a_lowered_agents_search_and_take_at_each_call(app_with, env):  # noqa: F811
+    run, lib, db = app_with
+    d.agent_chat.runtime_of(None).env = env
+    sid = lib.share(agent="alex", skill="bin-day", text=SKILL, by="alex")["id"]
+    tok = lambda a: sl.token_for(a, key=b"test-key")
+    ask = lambda a, **body: run(("POST", sl.AGENT_PATH, {"agent": a, "token": tok(a), **body}, "x"))[0]
+    assert ask("sam", action="search", query="bins")[0] == 200                      # no table: as before
+    pt.save(env, "household", {"agents": {"sam": {"skills.library": "none"}}})
+    for body in ({"action": "search", "query": "bins"}, {"action": "take", "id": sid}):
+        status, out = ask("sam", **body)
+        assert status == 403 and out["error"] == "turned_off" and "Settings › Permissions" in out["tell"] and "text" not in out
+    assert lib.entries()[0]["taken"] == []                                          # nothing was taken
+    assert ask("household", action="take", id=sid)[0] == 200                        # the other agent is untouched
+    pt.save(env, "household", {"agents": {}})
+    assert ask("sam", action="take", id=sid)[0] == 200                              # back on: from the next call
+
+
+def test_skills_cells_and_put(put, env):
+    g = grid(env)
+    assert ed(g, "skills.library", "alex")["options"] == ["none", "tell"] and "nothing restarts" in ed(g, "skills.library", "alex")["applies"]
+    assert ed(g, "skills.library", "household")["options"] == ["none", "tell"]
+    assert "options" not in ed(g, "skills.library", "sam") and ed(g, "skills.library", "sam")["reason"]     # skills_library: false
+    assert "options" not in ed(g, "skills.own", "alex") and "sandbox" in ed(g, "skills.own", "alex")["reason"]
+    assert g["skills.share"]["alex"]["locked"] and "options" not in ed(g, "skills.share", "alex")
+    c = grid(env, {"alex": {"skills.library": "none"}})["skills.library"]["alex"]
+    assert c["level"] == "none" and c["strength"] == "checked" and c["note"] == "turned off here" and "untouched" in c["allows"]
+    s, out = put({"agent": "alex", "cell": "skills.library", "level": "none"})
+    assert s == 200 and pt.load(env, "household")["agents"] == {"alex": {"skills.library": "none"}}
+    s, out = put({"changes": [{"agent": e["agent"], "cell": e["cell"], "level": e["from"]} for e in out["done"]]})
+    assert s == 200 and pt.load(env, "household")["agents"] == {}
+    assert put({"agent": "sam", "cell": "skills.library", "level": "tell"})[0] == 400
+    assert put({"agent": "alex", "cell": "skills.own", "level": "none"})[0] == 400
+    assert put({"agent": "alex", "cell": "skills.share", "level": "tell"})[0] == 400
+    assert put({"agent": "alex", "cell": "skills.library", "level": "none"}, role="user")[0] == 403
+    assert p.service_of("skills.library") == ""

@@ -305,6 +305,10 @@ await reset();
   await lower('agents', 'agents.shared_change', 'greg', ['none', 'suggest'], /noticeboard/, /person can still make the change/, { back: 'suggest' });
   await fixed('agents', 'agents.shared_change', 'household', /./);
   await fixed('calendar', 'calendar.people_write', 'greg', /Not changeable here: .*Questions and reminders/s);
+  // Skills: the household's library on or off (asked at each call); its own skills and sharing stay as they are.
+  await lower('skills', 'skills.library', 'greg', ['none', 'tell'], /each time the agent searches the library or takes a skill; nothing restarts/, /own skills.*untouched/, { back: 'tell' });
+  await fixed('skills', 'skills.own', 'greg', /Not changeable here: .*inside its sandbox/s);
+  await fixed('skills', 'skills.share', 'greg', /Only a person shares a skill/);
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
