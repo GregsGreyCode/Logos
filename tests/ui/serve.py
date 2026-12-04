@@ -151,11 +151,31 @@ def perm_put(body):
 FAKE['/api/v2/permissions'] = perm_grid()
 # Settings › Who can see what (4 Dec): the signed-in person's own setup, as gateway/visibility_api.py answers it, with
 # the real table of who can see what (gateway/visibility_facts.py COLUMNS × ROWS, standard library only).
-from gateway import visibility_facts as _vf_facts
+# The cells a setting decides come from gateway/visibility_live.py, worked out from a made-up configuration (the agents,
+# the household with Béré as its admin, Greg's two added calendars, Football shared with Béré) by the same functions the
+# services use.
+from gateway import visibility_facts as _vf_facts, visibility_live as _vf_live, households as _vf_hh, calendar_host as _vf_ch
+import tempfile as _vf_tmp
+_VF_DIR = _vf_tmp.mkdtemp(prefix='logos-ui-visibility-')
+_VF_ENV = {'HOME': _VF_DIR, 'XDG_CONFIG_HOME': os.path.join(_VF_DIR, 'config'), 'LOGOS_HOME': os.path.join(_VF_DIR, 'logos')}
+_VF_AGENTS = {
+    'greg': {'display_name': "Greg's agent", 'owners': ['greg'], 'calendar': {'enabled': True, 'person': 'greg'},
+             'mail': {'enabled': True, 'person': 'greg'}, 'advisor': {'enabled': True, 'person': 'greg'}},
+    'bere': {'display_name': "Béré's agent", 'owners': ['bere'], 'calendar': {'enabled': True, 'person': 'bere'},
+             'mail': {'enabled': True, 'person': 'bere'}},
+    'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['greg', 'bere'],
+                  'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}}}
+_vf_hh.write(_VF_ENV, {'households': [{'id': 'household', 'name': 'Home', 'agent': 'household', 'addons': {}, 'admins': ['bere']}], 'people': {}})
+os.makedirs(os.path.dirname(_vf_ch.extras_file(_VF_ENV)), exist_ok=True)
+with open(_vf_ch.extras_file(_VF_ENV), 'w') as _f:
+    json.dump({'greg': [{'key': 'football-ab12', 'name': 'Football', 'shared_with': ['bere']}, {'key': 'gym-cd34', 'name': 'Gym'}]}, _f)
+_VF_SETUP = _vf_live.Setup('greg', _VF_AGENTS, {n: a['owners'] for n, a in _VF_AGENTS.items()}, _VF_ENV,
+                           {'greg': 'Greg', 'bere': 'Béré'}, ['greg'], True)
 FAKE['/api/v2/me/visibility'] = {
     'me': {'username': 'greg', 'display_name': 'Greg', 'is_admin': True}, 'admins': ['Greg'], 'you_manage': True,
-    'columns': _vf_facts.COLUMNS, 'rows': _vf_facts.page_rows({_c: 'household' for _c in (
+    'columns': _vf_facts.COLUMNS, 'rows': _vf_live.apply(_vf_facts.page_rows({_c: 'household' for _c in (
         'permissions_edit', 'voice_tuning', 'agents_all', 'sites_all', 'advisor_budgets', 'people_view')} | {'metrics': 'logos', 'people': 'logos'}),
+        _vf_live.live_cells(_VF_SETUP)),
     'household_admins': ['Béré'], 'you_household_admin': False, 'others_agents': ["Béré's agent"],
     'agents': [{'name': 'greg', 'display_name': "Greg's agent", 'household': False, 'own': True, 'shared_with': []},
                {'name': 'household', 'display_name': 'Household agent', 'household': True, 'own': False, 'shared_with': ['Béré']}],

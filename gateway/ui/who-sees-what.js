@@ -76,11 +76,25 @@ function short(text) {
   return h('span', { class: `wsw-short ${mark}` }, text);
 }
 
+// A cell your configuration decides (gateway/visibility_live.py: source "settings"): a small mark beside its answer,
+// said in words to a screen reader, and in its full sentence where that setting is changed.
+const LIVE_SAY = 'from your current settings';
+const live = (cell) => cell && cell.source === 'settings';
+const liveMark = (cell) => (live(cell)
+  ? h('span', { class: 'wsw-live', title: `Worked out ${LIVE_SAY}` }, h('span', { 'aria-hidden': 'true' }, '●'), h('span', { class: 'visually-hidden' }, ` (${LIVE_SAY})`))
+  : null);
+const PLACES = [['#/settings/permissions', 'Settings › Permissions'], ['#/settings/households', 'Settings › Households'],
+  ['#/settings/calendar', 'Settings › Calendar'], ['#/settings/email', 'Settings › Email'], ['#/calendar', 'the Calendar’s event types'],
+  ['#/agents', 'your agent’s settings']];
+const placeOf = (link) => (PLACES.find(([p]) => link === p || link.startsWith(`${p}?`) || link.startsWith(`${p}/`)) || [null, 'where it is set'])[1];
+
 // One answer in full: who, then the sentence.
 function sentence(col, who, cell) {
   return h('div', { class: 'wsw-sentence', 'data-col': col.id },
     h('p', { class: 'wsw-sentence-who' }, h('strong', {}, col.title), who ? ` · ${who}` : '', ': ', short(cell.short)),
-    h('p', { class: 'wsw-sentence-text' }, cell.full));
+    h('p', { class: 'wsw-sentence-text' }, cell.full),
+    live(cell) ? h('p', { class: 'wsw-sentence-live' }, h('span', { class: 'wsw-live', 'aria-hidden': 'true' }, '●'),
+      ` Worked out ${LIVE_SAY}`, cell.link ? [' · ', h('a', { href: cell.link }, `Change it in ${placeOf(cell.link)}`)] : '', '.') : null);
 }
 
 // A detail place under a row: one cell's sentence, or (the row's title) all five. Each button that opens it says so.
@@ -126,7 +140,7 @@ function grid(d, ctx) {
       ...ctx.columns.map((c) => {
         const cell = r.cells[c.id];
         const b = h('button', { type: 'button', class: 'wsw-cell', 'aria-expanded': 'false', 'aria-controls': det.box.id, 'data-col': c.id,
-          'aria-label': `${r.title}, ${c.title}: ${spoken(cell.short)}. In full` }, short(cell.short));
+          'aria-label': `${r.title}, ${c.title}: ${spoken(cell.short)}${live(cell) ? `, ${LIVE_SAY}` : ''}. In full` }, short(cell.short), liveMark(cell));
         b.addEventListener('click', () => det.show(b, [c]));
         return h('td', { 'data-col': c.id }, b);
       }));
@@ -154,7 +168,7 @@ function picker(d, ctx) {
       const det = detailOf(d, ctx, r);
       const b = h('button', { type: 'button', class: 'wsw-item', 'aria-expanded': 'false', 'aria-controls': det.box.id, 'data-row': r.id },
         h('span', { class: 'wsw-item-thing' }, ...rowHead(ctx, r)), h('span', { class: 'wsw-arrow', 'aria-hidden': 'true' }, '→'),
-        h('span', { class: 'wsw-item-what' }, short(cell.short), h('span', { class: 'visually-hidden' }, ` (${spoken(cell.short)})`)));
+        h('span', { class: 'wsw-item-what' }, short(cell.short), liveMark(cell), h('span', { class: 'visually-hidden' }, ` (${spoken(cell.short)})`)));
       b.addEventListener('click', () => det.show(b, [c]));
       return h('div', { class: `wsw-li${ctx.absent[r.absent] ? ' wsw-absent' : ''}` }, b, det.box);
     }));
@@ -177,7 +191,8 @@ function table(d) {
   // content, not settings rows (.st-content: as Permissions' grid): its own buttons and picker
   return h('section', { class: 'wsw-who st-content', 'aria-label': 'Who could see your things' },
     h('h2', { class: 'st-h' }, 'Who could see your things'),
-    h('p', { class: 'when st-hnote' }, 'Tap an answer for the full sentence. “—”: not worked out yet. Whoever runs the machine itself is under The Logos machine itself, below.'),
+    h('p', { class: 'when st-hnote' }, 'Tap an answer for the full sentence. ', h('span', { class: 'wsw-live', 'aria-hidden': 'true' }, '●'),
+      ' worked out from your current settings; the rest is how Logos always works. Whoever runs the machine itself is under The Logos machine itself, below.'),
     grid(d, ctx), picker(d, ctx));
 }
 

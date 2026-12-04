@@ -117,7 +117,15 @@ def test_an_admin_gets_their_own_facts_too_never_anyone_elses(api):
     for r, mine in zip(visibility_facts.ROWS, d["rows"]):
         assert set(mine["cells"]) == {c["id"] for c in visibility_facts.COLUMNS}
         for col, c in mine["cells"].items():                       # the page gets the words, not the code references
-            assert c == {"short": r["cells"][col]["short"], "full": r["cells"][col]["full"]}, (r["id"], col)
+            if c.get("source") == "settings":                       # worked out from the configuration in force
+                assert col in visibility_facts.CONFIG_CELLS.get(r["id"], []), (r["id"], col)
+                assert set(c) == {"short", "full", "source", "link"} and c["link"].startswith("#/"), (r["id"], col)
+            else:
+                assert c == {"short": r["cells"][col]["short"], "full": r["cells"][col]["full"]}, (r["id"], col)
+    cells = {r["id"]: r["cells"] for r in d["rows"]}
+    assert cells["calendar"]["agents"]["short"] == "read in full (Bob's agent)"            # from calendars_for
+    assert cells["calendar"]["home"]["short"] == "busy times only"
+    assert cells["private_cals"]["household"]["short"] == "none added"                    # no calendars file here
 
 
 def test_signed_out_is_refused_and_no_backend_still_answers(api):
@@ -190,3 +198,154 @@ def test_your_households_admin_by_name(tmp_path, monkeypatch):
     d = visibility_api.gather(rt, {"username": "ann", "display_name": "Ann", "role": "user"}, names, ["Greg"])
     assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is True
     assert d["others_agents"] == ["Bob's agent"]                                     # their agents, by name: never Home
+
+
+# ── the cells a setting decides follow the configuration (gateway/visibility_live.py) ─────────────────────────────
+
+from gateway import visibility_live as live                                     # noqa: E402
+
+NAMES = {"ann": "Ann", "bob": "Bob", "cat": "Cat"}
+
+
+def _setup(tmp_path, me="ann", agents=None, logos=("cat",), energy=True):
+    rt = Runtime(tmp_path)
+    agents = agents or {n: dict(a) for n, a in AGENTS.items()}
+    return live.Setup(me, agents, {n: a["owners"] for n, a in agents.items()}, rt.env, NAMES, list(logos), energy), rt.env
+
+
+def _cells(s):
+    return live.live_cells(s)
+
+
+def _lower(env, agent, cell, level, hid="household"):
+    from gateway import permission_table as pt
+    data = pt.load(env, hid)
+    data["agents"].setdefault(agent, {})[cell] = level
+    pt.save(env, hid, data)
+
+
+def test_lowering_an_agent_in_permissions_changes_its_cell(tmp_path):
+    s, env = _setup(tmp_path)
+    c = _cells(s)
+    assert c["calendar"]["agents"]["short"] == "read in full (Bob's agent)"
+    assert c["calendar"]["agents"]["link"] == "#/settings/permissions?agent=bob&cell=calendar.people_read"
+    assert c["calendar"]["home"]["short"] == "busy times only"
+    assert c["shared_cals"]["agents"]["short"] == "change with OK (Bob's agent)"
+    _lower(env, "bob", "calendar.people_read", "none")
+    _lower(env, "household", "calendar.people_read", "none")
+    _lower(env, "bob", "calendar.household_write", "suggest")
+    c = _cells(_setup(tmp_path)[0])
+    assert c["calendar"]["agents"]["short"] == "nothing (Bob's agent)" and "Lowered in Settings › Permissions" in c["calendar"]["agents"]["full"]
+    assert c["calendar"]["home"]["short"] == "✗" and "lowered" in c["calendar"]["home"]["full"]
+    assert c["shared_cals"]["agents"]["short"] == "suggest only (Bob's agent)"
+    assert c["energy"]["agents"]["short"] == "nothing (Bob's agent)" and c["energy"]["home"]["short"] == "✗"
+
+
+def test_home_busy_times_follow_its_definition(tmp_path):
+    agents = {n: dict(a) for n, a in AGENTS.items()}
+    agents["household"] = {**agents["household"], "calendar": {"enabled": True, "free_busy": {"bob": "Bob"}}}
+    c = _cells(_setup(tmp_path, agents=agents)[0])
+    assert c["calendar"]["home"]["short"] == "✗" and "free_busy" in c["calendar"]["home"]["full"]
+
+
+def test_sharing_an_event_type_with_their_agent_changes_the_agents_cell(tmp_path):
+    from gateway import calendar_host as ch
+    s, env = _setup(tmp_path)
+    assert _cells(s)["private_cals"]["agents"]["short"] == "none added"
+    f = ch.extras_file(env)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"ann": [{"key": "choir-ab12", "name": "Choir", "shared_with": ["bob"]},
+                                     {"key": "gym-cd34", "name": "Gym"}]}))
+    c = _cells(_setup(tmp_path)[0])
+    assert c["private_cals"]["household"]["short"] == "1 of 2 shared" and "Choir: Bob (sees and changes it)" in c["private_cals"]["household"]["full"]
+    assert c["private_cals"]["agents"]["short"] == "✗" and c["private_cals"]["home"]["short"] == "✗"
+    f.write_text(json.dumps({"ann": [{"key": "choir-ab12", "name": "Choir", "shared_with": ["bob"], "agents_too": ["bob"]},
+                                     {"key": "gym-cd34", "name": "Gym"}]}))
+    c = _cells(_setup(tmp_path)[0])
+    assert c["private_cals"]["agents"]["short"] == "1 of 2 shared" and "Choir: Bob's agent." in c["private_cals"]["agents"]["full"]
+    assert c["private_cals"]["home"]["short"] == "✗"                       # never the household agent
+
+
+def test_making_someone_household_admin_changes_the_admin_column(tmp_path):
+    """No household admin listed: the column is whoever manages Logos (Cat, in no household: sees nothing of your
+    calendar). Bob made household admin: the column is Bob, a member, who sees and changes it."""
+    from gateway import households as hh
+    s, env = _setup(tmp_path)
+    hh.write(env, {"households": [{"id": "household", "name": "Home", "agent": "household", "addons": {}, "admins": []}],
+                   "people": {}})
+    c = _cells(_setup(tmp_path)[0])
+    assert c["calendar"]["hh_admin"]["short"] == "✗" and c["calendar"]["hh_admin"]["full"].startswith("Cat:")
+    assert c["calendar"]["logos"]["short"] == "✗" and c["speaker"]["hh_admin"]["short"] == "✗"
+    hh.write(env, {"households": [{"id": "household", "name": "Home", "agent": "household", "addons": {}, "admins": ["bob"]}],
+                   "people": {}})
+    c = _cells(_setup(tmp_path)[0])
+    assert c["calendar"]["hh_admin"]["short"] == "see and change" and c["calendar"]["hh_admin"]["full"].startswith("Bob:")
+    assert c["speaker"]["hh_admin"]["short"] == "what you ask Home"
+    assert c["calendar"]["logos"]["short"] == "✗"                           # Cat still manages Logos, from outside
+
+
+def test_turning_the_advisor_off_says_off(tmp_path, monkeypatch):
+    from gateway import agent_chat
+    s, env = _setup(tmp_path)
+    assert live.advisor_on(s) and "advisor" not in _cells(s)
+    _lower(env, "ann", "model.advisor", "none")                            # Ask Claude at No access
+    s = _setup(tmp_path)[0]
+    assert not live.advisor_on(s)
+    c = _cells(s)["advisor"]
+    assert c["hh_admin"]["short"] == c["logos"]["short"] == "✗" and "off for you" in c["hh_admin"]["full"]
+    monkeypatch.setattr(agent_chat, "sync_definitions", lambda rt, db: {n: a["owners"] for n, a in AGENTS.items()})
+    d = visibility_api.gather(Runtime(tmp_path), {"username": "ann", "display_name": "Ann", "role": "user"}, NAMES, ["Cat"], ["cat"])
+    assert d["advisor"] == {"on": False}                                    # the row then says "Off for you"
+    row = next(r for r in d["rows"] if r["id"] == "advisor")
+    assert row["absent"] == "advisor_off" and row["cells"]["hh_admin"]["source"] == "settings"
+
+
+def test_energy_off_shows_nothing_to_anyone(tmp_path):
+    c = _cells(_setup(tmp_path, energy=False)[0])["energy"]
+    assert {col: x["short"] for col, x in c.items()} == {col["id"]: "✗" for col in visibility_facts.COLUMNS}
+    c = _cells(_setup(tmp_path, energy=None)[0])["energy"]
+    assert "once you switch it on" in c["agents"]["full"]
+
+
+def test_sharing_your_agent_opens_it_to_them(tmp_path):
+    s, _ = _setup(tmp_path)
+    c = _cells(s)
+    assert c["settings"]["household"]["short"] == "✗" and c["chats"]["household"]["short"] == "✗"
+    agents = {n: dict(a) for n, a in AGENTS.items()}
+    agents["ann"] = {**agents["ann"], "owners": ["ann", "bob"]}
+    c = _cells(_setup(tmp_path, agents=agents)[0])
+    assert c["settings"]["household"]["short"] == "see and change" and "with Bob" in c["settings"]["household"]["full"]
+    assert c["chats"]["household"]["short"] == "its shared room" and c["sites"]["household"]["short"] == "see and allow"
+
+
+def test_an_agent_named_your_mail_person_is_said(tmp_path):
+    agents = {n: dict(a) for n, a in AGENTS.items()}
+    assert _cells(_setup(tmp_path)[0])["email"]["agents"]["short"] == "✗"
+    agents["bob"] = {**agents["bob"], "mail": {"enabled": True, "person": "ann"}}
+    assert _cells(_setup(tmp_path, agents=agents)[0])["email"]["agents"]["short"] == "reads it"
+
+
+def test_live_cells_are_only_config_cells_and_cover_them(tmp_path):
+    """Every cell gateway/visibility_live.py computes is listed in CONFIG_CELLS and says where it is set; with a full
+    setup (a calendar added, energy off), every CONFIG_CELLS cell is computed. may_use is agent_chat's rule."""
+    from gateway import agent_chat, calendar_host as ch
+    s, env = _setup(tmp_path, energy=False)
+    _lower(env, "ann", "model.advisor", "none")
+    f = ch.extras_file(env)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"ann": [{"key": "choir-ab12", "name": "Choir", "shared_with": ["bob"]}]}))
+    c = _cells(_setup(tmp_path, energy=False)[0])
+    got = {(r, col) for r, cells in c.items() for col in cells}
+    want = {(r, col) for r, cols in visibility_facts.CONFIG_CELLS.items() for col in cols}
+    assert got == want, (got ^ want)
+    for r, cells in c.items():
+        for col, x in cells.items():
+            assert x["source"] == "settings" and x["link"].startswith("#/") and x["code"] and x["short"] and x["full"], (r, col)
+    for owners in (None, [], ["ann"], ["bob", "ann"]):
+        for u in ("ann", "Ann ", "bob"):
+            assert live.may_use(owners, u) == agent_chat.may_use(owners, u)
+
+
+def test_no_dash_left():
+    left = [(r["id"], col) for r in visibility_facts.ROWS for col, c in r["cells"].items() if c is visibility_facts.UNKNOWN]
+    assert left == []

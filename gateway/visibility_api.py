@@ -7,7 +7,8 @@ phone alerts are set, the people of their household and who manages Logos. Never
 voice print or chats. Each part that cannot be read just now is ``None``; the page then speaks in general terms.
 
 ``columns`` / ``rows`` (gateway/visibility_facts.py): the table of who can see what about you, each cell backed by the
-code; ``others_agents``: the names of the agents of the other people of your household, for that column's heading.
+code; the cells a setting decides are worked out from the configuration in force by gateway/visibility_live.py (the
+functions that enforce it), with ``source: "settings"`` and a ``link``; ``others_agents``: the names of the agents of the other people of your household, for that column's heading.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from aiohttp import web
 import gateway.auth.db as auth_db
 from gateway.auth import rbac
 from gateway import agent_chat
+from gateway import visibility_live
 from gateway.visibility_facts import COLUMNS, page_rows
 
 logger = logging.getLogger(__name__)
@@ -33,13 +35,24 @@ def _me(request: web.Request) -> Dict[str, str]:
     return _user(request)
 
 
-def _names() -> Dict[str, str]:
+def _active() -> List[dict]:
     users, _ = auth_db.list_users(page=1, limit=100)
-    return {u["username"]: u.get("display_name") or u["username"] for u in users if u.get("status") in (None, "active")}
+    return [u for u in users if u.get("status") in (None, "active")]
 
 
-def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins: List[str]) -> Dict[str, Any]:
-    """Everything but the calendar, blocking. ``runtime`` None: only what the accounts say."""
+def _names() -> Dict[str, str]:
+    return {u["username"]: u.get("display_name") or u["username"] for u in _active()}
+
+
+def _logos_admins() -> List[str]:
+    """Whoever manages Logos, by username (the admin role: gateway/auth/rbac.py is_logos_admin)."""
+    return sorted(u["username"] for u in _active() if rbac.is_logos_admin(u))
+
+
+def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins: List[str],
+           logos_admins: Optional[List[str]] = None, energy_on: Optional[bool] = None) -> Dict[str, Any]:
+    """Everything but the calendar, blocking. ``runtime`` None: only what the accounts say. ``logos_admins``: whoever
+    manages Logos, by username; ``energy_on``: your energy budget's switch (None: not known)."""
     username = me["username"]
     who = lambda u: names.get(u, u)                                      # noqa: E731
     manages = rbac.is_admin(me)
@@ -54,6 +67,7 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
     }
     # The agents you use, from the same rule as everywhere: agent_chat.may_use.
     defs: Dict[str, dict] = {}
+    shown: Dict[str, Any] = {}
     if runtime is not None:
         try:
             shown = agent_chat.sync_definitions(runtime, auth_db)
@@ -113,10 +127,28 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
         out["voice"] = {"enrolled": mine is not None, "state": getattr(mine, "state", None) if mine is not None else None}
     except Exception as e:
         logger.info("visibility: the voice print could not be read (%s)", type(e).__name__)
-    # Claude Advisor: whether one of your agents may ask it for you (advisor_host.uses_advisor, person == you).
+    # The configuration in force: every agent as `logos-agent up` loads it, who uses each (may_use's owners), the
+    # households, the calendars people added, the permissions tables. The cells it decides are worked out from it.
+    setup = None
+    if defs:
+        try:
+            every = {}
+            for n in runtime.defined():
+                try:
+                    every[n] = defs[n] if n in defs else runtime.load(n)
+                except Exception:
+                    continue
+            setup = visibility_live.Setup(username, every, {**{n: every[n].get("owners") for n in every}, **shown},
+                                          runtime.env, names, logos_admins or [], energy_on)
+            out["rows"] = visibility_live.apply(out["rows"], visibility_live.live_cells(setup))
+        except Exception as e:
+            logger.info("visibility: the configuration could not be read (%s)", type(e).__name__)
+    # Claude Advisor: whether one of your agents may ask it for you (advisor_host.uses_advisor, person == you, and its
+    # "Ask Claude" not at No access in Settings › Permissions).
     try:
         from gateway import advisor_host
-        out["advisor"] = {"on": any(advisor_host.uses_advisor(a) and advisor_host.person_of(a) == username for a in defs.values())}
+        out["advisor"] = {"on": visibility_live.advisor_on(setup) if setup is not None else
+                          any(advisor_host.uses_advisor(a) and advisor_host.person_of(a) == username for a in defs.values())}
     except Exception as e:
         logger.info("visibility: the advisor could not be read (%s)", type(e).__name__)
     # Phone alerts: private ("Nothing but New message") or not (push.alerts_private).
@@ -148,6 +180,17 @@ def calendar_part(runtime: Any, username: str, names: Mapping[str, str]) -> Opti
     return {"has": True, "mine": mine, "shared_with_you": theirs}
 
 
+def energy_on(runtime: Any, username: str) -> Optional[bool]:
+    """Your energy budget's switch, asked of the calendar service with your own key (home.energy_call, as Settings ›
+    Calendar asks it); None when it cannot be asked."""
+    try:
+        from gateway import home
+        got = home.energy_call(runtime, username, "energy_settings", {})
+    except Exception:
+        return None
+    return None if got.get("error") or "on" not in got else bool(got["on"])
+
+
 async def handle(request: web.Request) -> web.Response:
     """GET /api/v2/me/visibility — the signed-in person's own setup, for Settings › Who can see what."""
     me = _me(request)
@@ -157,12 +200,20 @@ async def handle(request: web.Request) -> web.Response:
     from gateway.dashboard_api import _admin_names
     names = await asyncio.to_thread(_names)
     admins = await asyncio.to_thread(_admin_names)
-    out = await asyncio.to_thread(gather, runtime, me, names, admins)
+    managers = await asyncio.to_thread(_logos_admins)
+    calendar, energy = None, None
     if runtime is not None:
-        try:
-            out["calendar"] = await asyncio.wait_for(asyncio.to_thread(calendar_part, runtime, me["username"], names), CALENDAR_WAIT_S)
-        except Exception as e:
-            logger.info("visibility: the calendars could not be read (%s)", type(e).__name__)
+        cal = asyncio.to_thread(calendar_part, runtime, me["username"], names)
+        en = asyncio.to_thread(energy_on, runtime, me["username"])
+        got = await asyncio.gather(asyncio.wait_for(cal, CALENDAR_WAIT_S), asyncio.wait_for(en, CALENDAR_WAIT_S),
+                                   return_exceptions=True)
+        if isinstance(got[0], Exception):
+            logger.info("visibility: the calendars could not be read (%s)", type(got[0]).__name__)
+        else:
+            calendar = got[0]
+        energy = None if isinstance(got[1], Exception) else got[1]
+    out = await asyncio.to_thread(gather, runtime, me, names, admins, managers, energy)
+    out["calendar"] = calendar
     return web.json_response(out, headers={"Cache-Control": "no-store"})
 
 

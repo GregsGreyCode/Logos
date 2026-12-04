@@ -299,6 +299,10 @@
 .wsw-sentence-who { color: var(--muted); font-size: 0.9em; }
 .wsw-sentence-who strong { color: var(--ink); }
 .wsw-sentence-yours { margin: 0; color: var(--muted); font-size: 0.9em; }
+.wsw-live { margin-left: 5px; color: var(--accent-text, var(--accent)); font-size: 0.62em; vertical-align: 0.25em; }
+.wsw-sentence-live { margin: 4px 0 0; color: var(--muted); font-size: 0.9em; }
+.wsw-sentence-live .wsw-live { margin: 0 2px 0 0; }
+.wsw-sentence-live a { color: var(--accent-text, var(--accent)); }
 .wsw-who button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .wsw-who button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
 

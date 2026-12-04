@@ -110,6 +110,53 @@ _PEOPLE_PAGE = cell("name, agents, last sign-in", "Your page on People: your nam
                     "_person_household); plain members do not open People; the sign-in email and setup steps are "
                     "\"people\" (whoever manages Logos)", "people_view")
 
+_NOT_AGENTS_CHATS = cell(NO, "Other people’s agents never see your chats: each agent has only its own two volumes, and its chat "
+                              "with you is a room only you and it are in. They can only send your agent a message on the "
+                              "noticeboard; what it answers is up to it.",
+                          "agent_runtime.py:6-9, 475-477, 495-500 (each agent mounts only its own home and brain volumes); "
+                          "people.py:182-183 (its room: only its person); infra/agent-image/policy.yaml:55-60 and "
+                          "noticeboard.py:1-24 (the only channel between agents)")
+_NOT_HOME_CHATS = cell(NO, "Home never sees your chats with your own agent: it has only its own volumes. What you say to Home "
+                           "itself is in Home’s chat (see What you say at the speaker).",
+                       "agent_runtime.py:6-9, 475-477, 495-500 (own volumes only); people.py:182-183")
+_NOT_BRAIN = cell(NO, "Your agent’s notes and files are in its own brain volume, which no other agent has: there is no "
+                      "brain another agent can open.",
+                  "agent_runtime.py:6-9, 495-500 (logos-brain-<name> mounted only in its own sandbox); permissions.py "
+                  "_brain_own 988-993, _brain_shared 996-1030 (a person's agent only asks Home through the noticeboard)")
+_NO_PAGES = cell(NO, "Agents open no Logos page: they hold no sign-in, and their sandbox reaches Logos only on a few "
+                     "paths, each checking the agent’s own token.",
+                 "infra/agent-image/policy.yaml:339-455 (the dashboard paths an agent may call); auth/middleware.py:41-57 "
+                 "(those paths take only the agent's own token)")
+_SHARED_ONLY = cell("only if you share it", "Only people you share your agent with see this, as you do; nobody else in your "
+                                            "household does.",
+                    "agent_chat.py:170-171 may_use on its owners (agent_settings_api.py:72, dashboard_api.py:939-945, "
+                    "permissions.py:1715-1716, network_api.py:198-200)")
+_NOT_LISTS_ADMIN = cell(NO, "There is no admin exception for lists: your own lists open only for you and your own agent.",
+                        "dashboard_api.py:2769-2782 and home.py:682-695 (lists_agent: an agent whose one owner is you); "
+                        "dashboard_api.py:95-105 _visible_agents and agent_chat.py:156-171 (may_use, no admin case); "
+                        "house_service.py:961-971")
+_SHARED_CALS_MEMBER = cell("see and change", "Like everyone in your household: there is no admin case for calendars.",
+                           "calendar_host.py:627-644 editor_calendars (the household only); no admin case in "
+                           "calendar_service.py or calendar_host.py")
+_SHARED_CALS_LOGOS = cell("only if in your household", "There is no admin case for calendars: whoever manages Logos sees your "
+                                                       "household’s calendars only if they are in it.",
+                          "calendar_host.py:627-644 editor_calendars, may_see 318-326; no admin case in calendar_service.py")
+_SPEAKER_HOME_USERS = cell("if they use Home", "What you ask Home at the speaker goes in Home’s chat: they read it if they use "
+                                               "Home, like anyone in your household. No admin case.",
+                           "infra/agent-plugins/logos-speaker-chat/__init__.py:8-9, 143-146; agent_chat.py:170-171 may_use")
+_PRESENCE_HINT = cell("only a hint", "Not shown as such. But an agent asking the speaker to say something private for you is "
+                                     "told you are not home while your phone is away, and at the speaker an answer leaves out "
+                                     "private details then.",
+                      "speaker_say.py:270-276 (PRIVATE_TELL); voice_converse.py:986-991 and presence.py:104-106 "
+                      "(rule: no private details while the speaker's phone is away)")
+_SIGNIN_NOT = cell(NO, "Your sign-in email stays hidden, and nobody but whoever manages Logos removes or moves you.",
+                   "people_api.py:226-248 handle_names (username and name only), 441-444 (the email: the `people` "
+                   "capability), 577-591 (remove, restore: `people`); households_api.py:367-370 (moving: `households`)")
+_NAME_ONLY = cell("your name", "Your name, to label your calendar and to know who is speaking; never your sign-in email or when "
+                               "you last signed in.",
+                  "calendar_host.py:593-596 person_label (your calendar's label); household_agents.py:45, 63 (Home's "
+                  "owners and busy-time labels); agent_runtime.py (no email enters a sandbox)")
+
 ROWS: List[Dict[str, Any]] = [
     {"id": "chats", "title": "Chats with your agent", "cells": {
         "household": cell(NO, "Only you see your conversations. In an agent you share, everyone who uses it sees its shared "
@@ -117,11 +164,11 @@ ROWS: List[Dict[str, Any]] = [
                           "dashboard_api.py:69-92 visible_conversation (a web chat is only the person who had it); "
                           "http_api.py _handle_chat_cancel (the run's starter, and may_use); household_agents.py:55-57 (the "
                           "shared room has everyone the agent serves)"),
-        "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _CHATS_NO_ADMIN, "logos": _CHATS_NO_ADMIN}},
+        "agents": _NOT_AGENTS_CHATS, "home": _NOT_HOME_CHATS, "hh_admin": _CHATS_NO_ADMIN, "logos": _CHATS_NO_ADMIN}},
     {"id": "brain", "title": "Your agent’s notes and files", "cells": {
         "household": cell(NO, "Your agent’s brain and files open only for the people who use your agent.",
                           "dashboard_api.py:1222 (_brain → _agent_or_404); vault_files.py:13-14, 440-442"),
-        "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _BRAIN_NO_ADMIN, "logos": _BRAIN_NO_ADMIN}},
+        "agents": _NOT_BRAIN, "home": _NOT_BRAIN, "hh_admin": _BRAIN_NO_ADMIN, "logos": _BRAIN_NO_ADMIN}},
     {"id": "email", "title": "Email", "absent": "no_mailbox", "absent_say": "No mailbox connected", "cells": {
         "household": cell(NO, "Settings › Email shows each person only their own mailboxes; no page reads email.",
                           "mail_connect.py:249, 303, 349, 382, 396, 416 (always the signed-in person)"),
@@ -163,7 +210,7 @@ ROWS: List[Dict[str, Any]] = [
         "agents": cell("change with OK", "Their agents see them; changing an event someone else added needs that person’s OK.",
                        "calendar_host.py:469-471; calendar_service.py:238-246, 1143-1160"),
         "home": cell("in full", "Home sees the Household and Other calendars in full.", "calendar_host.py:351-355, 616"),
-        "hh_admin": UNKNOWN, "logos": UNKNOWN}},
+        "hh_admin": _SHARED_CALS_MEMBER, "logos": _SHARED_CALS_LOGOS}},
     {"id": "lists", "title": "Lists", "cells": {
         "household": cell("shared lists only", "Shared lists are the household’s; your own lists are only you and your agent.",
                           "house_host.py:126-133 (a personal list is an agent with exactly one owner); fast_home_api.py:"
@@ -174,12 +221,18 @@ ROWS: List[Dict[str, Any]] = [
                                            "only when it is sure the voice is yours.",
                      "house_host.py:126-133 (never the household agent); quick_lists.py:23-27 (only when the voice is "
                      "recognised for certain)"),
-        "hh_admin": UNKNOWN, "logos": UNKNOWN}},
+        "hh_admin": _NOT_LISTS_ADMIN, "logos": _NOT_LISTS_ADMIN}},
     {"id": "voice_print", "title": "Voice print", "absent": "no_voice", "absent_say": "No voice print", "cells": {
         "household": cell("name and state", "Your household sees whether your voice print is learning or on: its name and state "
                                             "only, no numbers, no recordings. People in other households do not see it.",
                           "voice_id.py _people_seen, handle_people"),
-        "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _VOICE_FIGURES, "logos": _VOICE_FIGURES}},
+        "agents": cell(NO, "Never your voice print. Once your voice is recognised, another person’s agent you wake is "
+                           "refused before it is reached, so it is not told who you are.",
+                       "voice_id.py:254-272 refusal (\"Sorry …, I only answer …\"); voice_converse.py:918-921"),
+        "home": cell("your name if it’s you", "Never the print itself: when it recognises your voice, Home is told your name "
+                                              "with what you said.",
+                     "voice_id.py:212-238 (says, tagged: \"[Speaker: name]\"); voice_converse.py:990-994"),
+        "hh_admin": _VOICE_FIGURES, "logos": _VOICE_FIGURES}},
     {"id": "recordings", "title": "Voice recordings", "cells": {
         "household": _RECORDINGS, "agents": _RECORDINGS, "home": _RECORDINGS, "hh_admin": _RECORDINGS, "logos": _RECORDINGS}},
     {"id": "speaker", "title": "What you say at the speaker", "cells": {
@@ -188,21 +241,24 @@ ROWS: List[Dict[str, Any]] = [
                                                "household reads. What you ask your own agent there goes in your own chat with it.",
                           "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19; household_agents.py:55-57 (Home's room has "
                           "everyone in the household); people.py:182-183 (a personal agent's room: only its person)"),
-        "agents": UNKNOWN,
+        "agents": cell("only if you call it", "Another person’s agent hears you only when you wake it by its name. Once your "
+                                              "voice is recognised it refuses you before the agent is reached; while its "
+                                              "person’s voice print is still learning, it gets your words without your name.",
+                       "voice_id.py:254-272 refusal; voice_converse.py:736-737 (the agent called answers), 918-921"),
         "home": cell("what you ask it", "What you ask Home at the speaker, and its answer, go in Home’s own chat.",
                      "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19"),
-        "hh_admin": UNKNOWN, "logos": UNKNOWN}},
+        "hh_admin": _SPEAKER_HOME_USERS, "logos": _SPEAKER_HOME_USERS}},
     {"id": "advisor", "title": "Claude Advisor", "absent": "advisor_off", "absent_say": "Off for you", "cells": {
         "household": _ADVISOR_YOURS, "agents": _ADVISOR_YOURS,
         "home": cell(NO, "Home never uses Claude Advisor, and your questions and its answers are yours alone.",
                      "advisor_host.py:51-53 (an agent opts in, never Home); dashboard_api.py:2039-2051"),
         "hh_admin": _ADVISOR_FIGURES, "logos": _ADVISOR_FIGURES}},
     {"id": "settings", "title": "Your agent’s settings", "cells": {
-        "household": UNKNOWN, "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _SETTINGS, "logos": _SETTINGS}},
+        "household": _SHARED_ONLY, "agents": _NO_PAGES, "home": _NO_PAGES, "hh_admin": _SETTINGS, "logos": _SETTINGS}},
     {"id": "permissions", "title": "What your agent may do", "cells": {
-        "household": UNKNOWN, "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _PERMISSIONS, "logos": _PERMISSIONS}},
+        "household": _SHARED_ONLY, "agents": _NO_PAGES, "home": _NO_PAGES, "hh_admin": _PERMISSIONS, "logos": _PERMISSIONS}},
     {"id": "activity", "title": "When your agent worked", "cells": {
-        "household": UNKNOWN, "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _ACTIVITY,
+        "household": _SHARED_ONLY, "agents": _NO_PAGES, "home": _NO_PAGES, "hh_admin": _ACTIVITY,
         "logos": cell("times, not words", "The Activity timeline shows them each run’s time, length and outcome and how many "
                                           "messages a day, without your routines’ names or links into your chats. With Settings "
                                           "› Metrics on, a monitoring tool gets how often each agent’s scheduled jobs ran; your "
@@ -210,13 +266,24 @@ ROWS: List[Dict[str, Any]] = [
                       "dashboard_api.py:914, 940-942; run_timeline.py:332-346, 356-358; metrics.py:302-327 (an admin "
                       "switches it on and has the token), job_label 133-141", "metrics")}},
     {"id": "sites", "title": "Sites your agents may reach", "cells": {
-        "household": UNKNOWN, "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _SITES, "logos": _SITES}},
+        "household": _SHARED_ONLY, "agents": _NO_PAGES, "home": _NO_PAGES, "hh_admin": _SITES, "logos": _SITES}},
     {"id": "skills", "title": "Your agent’s skills", "cells": {
-        "household": cell("can’t open them", "A skill itself opens only for your agent’s own people.",
-                          "skills_library.py:676-677 (the text: 404 unless readable, the agent's own people)"),
-        "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _SKILLS, "logos": _SKILLS}},
+        "household": cell("only ones you share", "A skill itself opens only for your agent’s own people. One you put in "
+                                                 "the shared library, with Share, everyone signed in can read.",
+                          "skills_library.py:676-677 (the text: 404 unless readable, the agent's own people), 757-765 "
+                          "(a shared skill: anyone signed in)"),
+        "agents": cell("only ones you share", "Other agents search and take only skills a person shared to the library, "
+                                             "after its privacy filter, never your agent’s own.",
+                       "skills_library.py:795-845 (search and take: the shared library only), 17-21 (shared only with "
+                       "Share, after a privacy filter)"),
+        "home": cell("only ones you share", "Like any agent, Home finds only skills a person shared to the library.",
+                     "skills_library.py:795-845; permissions.py _skills_take 1275-1294"), "hh_admin": _SKILLS, "logos": _SKILLS}},
     {"id": "energy", "title": "Energy budget", "cells": {
-        "household": _ENERGY_ADDER, "agents": UNKNOWN,
+        "household": _ENERGY_ADDER,
+        "agents": cell("counts only", "The agents of the people in your household see your own calendar, so they get your "
+                                      "energy budget’s counts without event names.",
+                       "calendar_service.py:1966-1971 _seen_people, 2112-2164 energy_load (titles only for its own "
+                       "person, 2156-2161; off: only that it is off, 2134-2137)"),
         "home": cell("counts only", "Home gets your energy budget’s counts (outings this week, rest days, free evenings) "
                                     "without event names.",
                      "calendar_service.py _seen_people 1857-1862, energy 2003-2051, titles only to your own agent 2052-2056"),
@@ -227,9 +294,9 @@ ROWS: List[Dict[str, Any]] = [
                                        "whoever manages Logos open.",
                           "people_api.py:226 handle_names (your household's people only, everyone when there are no "
                           "households; username and name, nothing else); auth/rbac.py ADMIN people_view"),
-        "agents": UNKNOWN, "home": UNKNOWN, "hh_admin": _PEOPLE_PAGE, "logos": _PEOPLE_PAGE}},
+        "agents": _NAME_ONLY, "home": _NAME_ONLY, "hh_admin": _PEOPLE_PAGE, "logos": _PEOPLE_PAGE}},
     {"id": "signin", "title": "Sign-in and household", "cells": {
-        "household": UNKNOWN, "agents": UNKNOWN, "home": UNKNOWN,
+        "household": _SIGNIN_NOT, "agents": _NO_PAGES, "home": _NO_PAGES,
         "hh_admin": cell(NO, "Only whoever manages Logos sees your sign-in email and invites, removes or moves people. Nobody "
                              "can set your password or sign in as you.",
                          "auth/rbac.py ADMIN: people and households are Logos's scope; auth/handlers.py:389 "
@@ -241,8 +308,24 @@ ROWS: List[Dict[str, Any]] = [
                       "households_api.py:312-319 (who is in which household); auth/handlers.py:389 handle_users_patch is "
                       "not registered (http_api.py:636-642)", "people")}},
     {"id": "presence", "title": "Whether you’re home", "cells": {
-        "household": _PRESENCE, "agents": _PRESENCE, "home": _PRESENCE, "hh_admin": _PRESENCE, "logos": _PRESENCE}},
+        "household": _PRESENCE, "agents": _PRESENCE_HINT, "home": _PRESENCE_HINT, "hh_admin": _PRESENCE, "logos": _PRESENCE}},
 ]
+
+# The cells a setting decides (4 Dec, later): gateway/visibility_live.py works them out for the signed-in person by calling
+# the functions that enforce them (calendar_host.calendars_for and editor_calendars, mail_host.service_config,
+# house_host.list_owner, agent_chat.may_use, advisor_host, the permissions tables, the households), and they replace the
+# general sentence above, marked "from your current settings". The cell here is what the page says when the
+# configuration cannot be read just now. Every other cell is fixed by the code it cites.
+CONFIG_CELLS: Dict[str, List[str]] = {
+    "chats": ["household"], "brain": ["household"], "settings": ["household"], "permissions": ["household"],
+    "activity": ["household"], "sites": ["household"], "skills": ["household"],
+    "email": ["agents"], "lists": ["agents"],
+    "calendar": ["household", "agents", "home", "hh_admin", "logos"],
+    "private_cals": ["household", "agents", "home", "hh_admin", "logos"],
+    "shared_cals": ["household", "agents", "home", "hh_admin", "logos"],
+    "speaker": ["household", "hh_admin", "logos"], "advisor": ["hh_admin", "logos"],
+    "energy": ["household", "agents", "home", "hh_admin", "logos"],
+}
 
 # Capabilities that never touch another person's data (the install, its servers, shared settings). Every other
 # capability in the registry must be named by an admin cell of ROWS (tests/unit/test_visibility_api.py).

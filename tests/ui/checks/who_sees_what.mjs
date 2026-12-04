@@ -5,7 +5,9 @@
 // agent, the household agent, Béré as your household's admin, You managing Logos); your own facts under a row (your
 // calendars and with whom, your mailbox, your voice print, the Advisor); an answer (or a row's title, or Enter on it)
 // opens its full sentence, aria-expanded; What leaves this machine and the honest server note always in view; linked
-// from Your account and from Permissions; no sideways scrolling, no errors.
+// from Your account and from Permissions; no sideways scrolling, no errors. The cells a setting decides (worked out by
+// gateway/visibility_live.py from serve.py's made-up configuration) carry a small "from your current settings" mark,
+// said in words, and their opened sentence links to where that setting is changed; no "—" is left.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -47,11 +49,31 @@ for (const mob of [true, false]) {
     const heads = await page.$$eval('.wsw-grid thead th[data-col]', (ths) => ths.map((t) => [t.dataset.col, t.querySelector('.wsw-col-who').textContent]));
     ok(JSON.stringify(heads) === JSON.stringify([['household', 'Béré'], ['agents', "Béré's agent"], ['home', 'Household agent'], ['hh_admin', 'Béré'], ['logos', 'You']]),
       `${size}: the columns by name (${heads.map((x) => x[1]).join(' | ')})`);
-    const cell = (r, c) => text(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"]`);
-    ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'busy times only' && await cell('calendar', 'agents') === 'read in full',
+    const cell = (r, c) => text(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"] .wsw-short`);
+    ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'busy times only' && await cell('calendar', 'agents') === "read in full (Béré's agent)",
       `${size}: your own calendar: your household see and change it, Home busy times only, their agents read it in full`);
-    ok(await cell('email', 'hh_admin') === 'mailbox count only' && await cell('chats', 'logos') === '✗' && await cell('chats', 'agents') === '—',
-      `${size}: short answers: a few words, ✗, and "—" where nothing is worked out`);
+    ok(await cell('email', 'hh_admin') === 'mailbox count only' && await cell('chats', 'logos') === '✗' && await cell('chats', 'agents') === '✗',
+      `${size}: short answers: a few words or ✗`);
+    ok(await page.locator('.wsw-grid .wsw-unknown').count() === 0, `${size}: no "—" left`);
+    // The settings mark: on the cells a setting decides, not on the others; said in words.
+    const marked = (r, c) => page.locator(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"] .wsw-live`).count();
+    ok(await marked('calendar', 'agents') === 1 && await marked('private_cals', 'household') === 1 && await marked('chats', 'household') === 1
+      && await marked('chats', 'logos') === 0 && await marked('recordings', 'home') === 0, `${size}: the settings mark on config cells only`);
+    ok(/from your current settings/.test(await page.locator('.wsw-grid tr[data-row="calendar"] td[data-col="agents"] .wsw-cell').getAttribute('aria-label'))
+      && /from your current settings/.test(await text('.wsw-grid tr[data-row="calendar"] td[data-col="agents"] .visually-hidden')), `${size}: the mark said in words`);
+    const ag = page.locator('.wsw-grid tr[data-row="calendar"] td[data-col="agents"] .wsw-cell');
+    await ag.click();
+    const agDet = page.locator('.wsw-grid tr[data-row="calendar"] + tr .wsw-detail');
+    ok(/Worked out from your current settings/.test(await agDet.innerText()) && await agDet.locator('a[href="#/settings/permissions?agent=bere&cell=calendar.people_read"]').count() === 1,
+      `${size}: an opened config cell says so and links to where it is set`);
+    await page.screenshot({ path: `${OUT}/who-live-open-desktop.png` });
+    await ag.click();
+    const pc = page.locator('.wsw-grid tr[data-row="private_cals"] td[data-col="household"] .wsw-cell');
+    ok(await text('.wsw-grid tr[data-row="private_cals"] td[data-col="household"] .wsw-short') === '1 of 2 shared', `${size}: Calendars you add: 1 of 2 shared, from the calendars file`);
+    await pc.click();
+    ok(/Football: Béré/.test(await text('.wsw-grid tr[data-row="private_cals"] + tr .wsw-detail')) && await page.locator('.wsw-grid tr[data-row="private_cals"] + tr .wsw-detail a[href="#/calendar"]').count() === 1,
+      `${size}: and says with whom, linking to the Calendar`);
+    await pc.click();
     const rows = await page.locator('.wsw-grid tr.wsw-r').count();
     ok(rows >= 15 && await page.locator('.wsw-grid td .wsw-cell').count() === rows * 5, `${size}: ${rows} rows, five answers each`);
     ok(/Football: Béré · Gym: only you/.test(await text('.wsw-grid tr[data-row="private_cals"] th')) && /1 mailbox connected/.test(await text('.wsw-grid tr[data-row="email"] th'))
@@ -75,6 +97,7 @@ for (const mob of [true, false]) {
     await page.locator('.wsw-grid tr[data-row="email"] td[data-col="logos"] .wsw-cell').click();
     ok(await page.locator('.wsw-grid .wsw-detail-row:not([hidden])').count() === 0, `${size}: the email sentence closed again`);
     await page.screenshot({ path: `${OUT}/who-grid-desktop.png` });
+    await page.screenshot({ path: `${OUT}/who-live-grid-desktop.png`, fullPage: true });
     await page.locator('.wsw-grid tr[data-row="calendar"] .wsw-rowbtn').click();
     ok(await page.locator('.wsw-grid tr[data-row="calendar"] + tr .wsw-detail').isVisible(), `${size}: a row opened`);
     await page.screenshot({ path: `${OUT}/who-grid-row-open-desktop.png` });
@@ -85,6 +108,19 @@ for (const mob of [true, false]) {
     ok(await page.locator('.wsw-pick[aria-selected="true"]').textContent() === 'Household' && /Béré/.test(await text('.wsw-pick-who')), `${size}: Household first, by name`);
     const what = (r) => text(`.wsw-list .wsw-item[data-row="${r}"] .wsw-item-what .wsw-short`);
     ok(await what('calendar') === 'see and change' && await what('email') === '✗', `${size}: your things and what they see`);
+    ok(await page.locator('.wsw-list .wsw-unknown').count() === 0, `${size}: no "—" left`);
+    await pick('Agents');
+    ok(await what('calendar') === "read in full (Béré's agent)" && await page.locator('.wsw-list .wsw-item[data-row="calendar"] .wsw-live').count() === 1
+      && await page.locator('.wsw-list .wsw-item[data-row="recordings"] .wsw-live').count() === 0, `${size}: Agents picked: the settings mark on config answers only`);
+    await page.screenshot({ path: `${OUT}/who-live-phone-agents.png` });
+    const agItem = page.locator('.wsw-list .wsw-item[data-row="calendar"]');
+    await tap(agItem);
+    const agBox = '.wsw-list .wsw-li:has(.wsw-item[data-row="calendar"]) .wsw-detail';
+    ok(/Worked out from your current settings/.test(await text(agBox)) && await page.locator(`${agBox} a[href^="#/settings/permissions"]`).count() === 1,
+      `${size}: an opened config answer links to where it is set`);
+    await page.screenshot({ path: `${OUT}/who-live-phone-agents-open.png` });
+    await tap(agItem);
+    await pick('Household');
     ok(/Football: Béré · Gym: only you/.test(await text('.wsw-list .wsw-item[data-row="private_cals"]')), `${size}: your own calendars and with whom`);
     await page.screenshot({ path: `${OUT}/who-phone-household.png` });
     await pick('Home');
@@ -108,6 +144,7 @@ for (const mob of [true, false]) {
   ok(/can technically read what is stored on it/.test(machine) && /does not encrypt them at rest/.test(machine), `${size}: the honest server note, in view`);
   ok(!/Element/.test(await text('.settings-body')), `${size}: no Element X wording`);
   if (mob) await page.screenshot({ path: `${OUT}/who-phone-full.png`, fullPage: true });
+  if (mob) { await page.goto(`${BASE}/#/settings/privacy`); await page.waitForSelector('.wsw-who'); await page.waitForTimeout(300); await page.screenshot({ path: `${OUT}/who-live-phone-grid.png` }); }
   ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, `${size}: no sideways scrolling`);
   // Linked from Your account and from Permissions.
   await page.goto(`${BASE}/#/settings/account`);
