@@ -84,6 +84,12 @@
 mark.file-hit { background: var(--accent-soft); color: var(--accent-text); border-radius: 3px; padding: 0 2px; font-weight: 600; }
 @media (max-width: 599px) {
   .vault-types, .vault-exts { margin: 0 -16px; padding-left: 16px; padding-right: 16px; scroll-padding-left: 16px; }
+  /* Each type a tile of the same width, its count and size under its name: the row shows two and a half and the
+     rest scroll in, the same in every look (sized by their words, a wider font once put Spreadsheets wholly past
+     the edge in paper and pop while glass showed a sliver of it). */
+  .vault-type { width: 8.5rem; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0;
+    padding: 4px 12px; line-height: 1.25; }
+  .vault-type > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .vault-sort { min-height: var(--ctl); }
 }
 @media (min-width: 1000px) {
