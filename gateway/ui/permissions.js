@@ -170,7 +170,7 @@ function detailLines(d, area, ab, agent, cell, { change = null } = {}) {
   } else if (edit.reason) {
     foot = h('p', { class: 'when perm-d-fixed' }, 'Not changeable here: ', ...words(edit.reason));
   } else {
-    foot = h('p', { class: 'when perm-d-fixed' }, 'Not changeable here yet.');
+    foot = h('p', { class: 'when perm-d-fixed' }, cell.locked ? 'Not changeable here: it is a fixed rule.' : 'Not changeable here.');
   }
   return [
     h('p', { class: 'perm-d-level' }, h('span', { class: `perm-level perm-${cell.level}` }, levelName(d, cell)),

@@ -600,3 +600,16 @@ def test_model_cells_and_put(put, env):
     assert put({"agent": "alex", "cell": "model.paid", "level": "act"})[0] == 400              # the brain stays local
     assert put({"agent": "alex", "cell": "model.local", "level": "none"})[0] == 400
     assert put({"agent": "alex", "cell": "model.advisor", "level": "none"}, role="user")[0] == 403
+
+
+def test_every_cell_is_editable_or_fixed_or_says_why(env):
+    """Stage 2 is complete: every cell can be lowered, is a fixed rule with its reason, or says why not here."""
+    assert list(p.NOT_YET) == ["speaker.guests"]                                          # waits for voice prints
+    for levels in (None, {"alex": {"agents.requests": "none", "agents.shared_change": "none"}}):
+        g = grid(env, levels)
+        for ab, by_agent in g.items():
+            for agent, c in by_agent.items():
+                e = c.get("edit") or {}
+                assert e.get("options") or e.get("reason") or (c.get("locked") and c.get("lock_reason")) \
+                    or (ab == "speaker.guests" and c["level"] == "none"), (ab, agent)
+    assert set(p.EDITABLE_AREAS) == {a.split(".")[0] for a in p.EDITABLE} == set(p.AREA_ORDER)

@@ -4,7 +4,9 @@
 It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 Dec, below) whoever manages
 Logos can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker, its email
 (reading, drafts, dates from email) and its web search on the page, and the calendar, house or mail service,
-the web reader (or Logos itself, for the speaker) enforces them. The other cells are read only, and each says why.
+the web reader (or Logos itself, for the speaker) enforces them. Since the rest of stage 2 (4 Dec) the same goes
+for its timers, what it sends other agents, the household's skills library, the homelab menu and alerts, and
+Ask Claude. The other cells are read only, and each says why.
 
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard. This is the same `owners` rule the rest of the dashboard uses
@@ -189,17 +191,43 @@ All but one were fixed the same day:
   are refused, and boundary.yaml's unused `anthropic` rule is gone.
 - **A stray key** (fixed). `agents/bere.yaml` had a `calendar: true` under `advisor:` that nothing read.
 
-## Stage 2: editable, area by area (4 Dec)
+## Stage 2: editable, area by area (done 4 Dec)
 
-The household admin approved stage 2 on 4 Dec. The grid becomes editable one area at a time, in this order:
+The household admin approved stage 2 on 4 Dec. The grid became editable one area at a time, in this order,
+and every area is now done:
 
 1. **Calendars** (done 4 Dec).
 2. **Lights & scenes** (done 4 Dec).
 3. **Lists** (done 4 Dec).
 4. **Speaker** (done 4 Dec).
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
-6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers (done 4 Dec), agent-to-agent (done 4 Dec),
-   skills (done 4 Dec), home network (done 4 Dec), model (done 4 Dec).
+6. **The rest** (done 4 Dec), one sub-area at a time: websites, timers, agent-to-agent, skills, home
+   network, model.
+
+Every cell of the grid is now one of three things: it can be lowered (a pencil), it is a fixed rule (a lock,
+with its reason), or it says in its details why it cannot be changed here.
+
+### What is still not editable, and why
+
+- **Fixed rules** (locked, never a setting): sending or deleting email; switches, locks, alarms, heating,
+  covers and cameras; the home network and its devices; a paid model as an agent's brain ("the brain stays
+  local"); sharing a skill; and, for the household agent, reading email or web pages, the advisor and a
+  person's own calendar. Nothing on this page can raise them.
+- **Inside the agent's own sandbox** (no service of Logos stands between the agent and it, and changing it
+  would mean making the agent again): its own brain, its own skills, the local model it thinks with.
+- **Sandbox network rules, chosen by its people**: the sites an agent may always reach, and asking for a new
+  one. Its people decide those in Settings › Sites and Notifications; a change is a change of the sandbox's
+  rules.
+- **Follows another cell**: "Change people's calendars" and a person's agent's "Household's brain" go through
+  the noticeboard, which cannot tell them from any other question. They follow Agent-to-agent › Questions
+  and reminders (and Ask for a shared change).
+- **Waits for something else**: "Speaks to guests" (a voice print is not learnt for everyone yet: stage 3
+  of the speaker's plan). Household lists where the agent only reads a prepared copy (no Home Assistant).
+- **Never above the definition.** A cell at No access in the agent's definition has nothing to lower; giving
+  an agent a new ability is done in its definition, and restarts it.
+- **Only told, never checked**: "Act and tell" versus "Act" (the telling afterwards) cannot be checked by a
+  service, so Act is never offered; and an agent's own instructions are not rewritten when a cell is
+  lowered. The service refuses, and the refusal tells the agent where it was turned off.
 
 What every area shares:
 
@@ -207,8 +235,8 @@ What every area shares:
   `<LOGOS_HOME>/permissions/<household id>.json` (0600, folder 0700), beside
   `speaker-button/<household>.json`. It holds only overrides, `{"agents": {agent: {cell: level}}}`, and a
   log of the last 50 changes, `{at, by, agent, cell, from, to}`. A cell that is not in it is what the agent's
-  definition gives. No file at all is exactly the behaviour before stage 2: the calendar service's config is
-  byte for byte the same (a unit test pins this). It is written atomically (a temporary file, then a
+  definition gives. No file at all is exactly the behaviour before stage 2: each service's config is
+  byte for byte the same (unit tests pin this, per service). It is written atomically (a temporary file, then a
   rename) and the one before is kept as `<household>.json.bak`. Setting a cell back to its definition's
   level removes the override. `gateway/permission_table.py`.
 - **Ceilings.** A cell can only be lowered. The most it may be set to is the level the agent's definition
@@ -516,6 +544,10 @@ takes a few seconds, and no agent is restarted.
 - **Not yet.** Birthdays and Anniversaries are not in the grid and stay as they are.
 
 ## Stage 2 (as first planned, 3 Dec) and stage 3
+
+Stage 2 was built differently from this first plan (above): the table holds only what was lowered, and each
+service is given it, or asked, instead of every service reading one table. What follows is kept as the record
+of the plan, and for stage 3.
 
 - **Stage 2: one table every service checks.**
   - Each area's levels move into one permissions table on the machine, next to the agents' settings.

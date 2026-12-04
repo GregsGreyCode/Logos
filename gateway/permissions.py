@@ -3,7 +3,10 @@
 permissions table (gateway/permission_table.py) keeps what they chose, and the service enforces it (for calendars:
 gateway/calendar_host.apply_levels, in what the calendar service is given; for Email (reading, "Save drafts in the
 mailbox") and the Calendar's "Suggestions from email", the mail service: gateway/mail_host.service_config; the lights,
-scenes and lists, the house service; the speaker, Logos itself). Every other area stays read only.
+scenes and lists, the house service; the speaker, Logos itself). The rest, one cell at a time: web search (the web
+reader), timers, the skills library and the homelab menu (Logos itself, at each call), what it sends other agents (the
+noticeboard), the homelab's alerts and Ask Claude (a file their service reads at each call). Every other cell is a fixed
+rule or says why it cannot be changed here (``NOT_HERE``); docs/permissions.md, "What is still not editable, and why".
 
 The grid is computed from the same functions and settings the services use (``uses_mail``, ``calendars_for``,
 ``house_service`` domains, ``web_host``, ...), with each agent's definition loaded exactly as ``logos-agent up`` loads it
@@ -712,8 +715,14 @@ NOT_YET = {
                       "not learnt for everyone yet: until then it would turn the household away too. To stop it "
                       "answering anyone, lower Answers at the speaker.",
 }
-# Cells that are not editable here and will not be: why, in plain words (shown as "Not changeable here: ...").
+# Cells that are not editable here and will not be: why, in plain words (shown as "Not changeable here: ..."). A cell
+# with a fixed rule (``locked``) says its own reason ("Why it is fixed") and needs none here.
 NOT_HERE = {
+    "brain.own": "Its own brain is a volume mounted in its own sandbox, read and written by the agent itself: no service "
+                 "of Logos stands between the agent and it, and taking it away would mean making the agent again.",
+    "brain.shared": "For a person's agent this goes through the noticeboard: lower Agent-to-agent › Questions and "
+                    "reminders and Ask for a shared change. For the household agent it is its own brain, mounted in its "
+                    "own sandbox.",
     "model.local": "The local model is the agent's brain: without it the agent does not run at all, so there is nothing "
                    "to lower. Which model it is, is in its definition, and changing that restarts the agent.",
     "skills.own": "Its own skills are files in its own home inside its sandbox, written by the agent software itself: no "
