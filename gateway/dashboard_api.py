@@ -195,6 +195,37 @@ def _place_ok(value: Any) -> bool:
 BAND_WIDGETS = {"marquee"}           # the widgets in Home's title band, not on the board (widgets.js BAND)
 
 
+def _list_key(k: Any) -> bool:
+    """A list as the Lists screen names it: "personal/<name>" or "shared/<name>"."""
+    return isinstance(k, str) and k.partition("/")[0] in ("personal", "shared") and 0 < len(k.partition("/")[2]) <= 200
+
+
+def lists_on_home(prefs: Mapping[str, Any], kind: str, name: str) -> bool:
+    """Whether this list is in the person's Home widget: what they chose on the Lists screen (the pin on each list), else
+    as Home always was: every shared list, no personal one."""
+    chosen = prefs.get("lists_home")
+    said = chosen.get(f"{kind}/{name}") if isinstance(chosen, dict) else None
+    return said if isinstance(said, bool) else kind == "shared"
+
+
+def home_lists_of(prefs: Mapping[str, Any], shared: List[Mapping[str, Any]], personal: List[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Home's Lists for one person: the lists they keep on Home, in the order of their Lists screen (``lists_order``;
+    a list not placed yet after the rest, shared before personal, as given). ``offered``: how many lists there are to
+    choose from, so an empty widget can say "choose" and not "there are none"."""
+    rows = [{**l, "kind": "shared"} for l in shared] + [{**l, "kind": "personal"} for l in personal]
+    order = prefs.get("lists_order")
+    at = {k: i for i, k in enumerate(order if isinstance(order, list) else [])}
+    key = lambda l: f"{l['kind']}/{l.get('name')}"
+    kept = [l for l in rows if lists_on_home(prefs, l["kind"], str(l.get("name") or ""))]
+    kept = [l for _, l in sorted(enumerate(kept), key=lambda x: (at.get(key(x[1]), len(at) + x[0])))]
+    return {"lists": kept, "offered": len(rows)}
+
+
+def wants_personal_on_home(prefs: Mapping[str, Any]) -> bool:
+    chosen = prefs.get("lists_home")
+    return isinstance(chosen, dict) and any(v is True and str(k).startswith("personal/") for k, v in chosen.items())
+
+
 def _pref_ok(key: str, value: Any) -> bool:
     if key == "widgets":
         from gateway.widgets import KINDS          # F42: the homelab widgets too
@@ -255,8 +286,19 @@ def _pref_ok(key: str, value: Any) -> bool:
         return (isinstance(value, list) and len(value) <= MAX_LISTS_ORDER and len(set(value)) == len(value)
                 and all(isinstance(k, str) and k.partition("/")[0] in ("personal", "shared") and 0 < len(k.partition("/")[2]) <= 200
                         for k in value))
+    if key == "lists_home":
+        # Which lists are in your Home's Lists widget (4 Dec, the pin on each list): {"<kind>/<name>": true or
+        # false}, only the ones you chose; a list not in it follows the default (lists_on_home: shared yes, personal no)
+        return (isinstance(value, dict) and len(value) <= MAX_LISTS_ORDER
+                and all(_list_key(k) and isinstance(v, bool) for k, v in value.items()))
+    if key == "lists_open":
+        # The lists open on the Lists screen (4 Dec: each one folds to its head; the screen opens as you left it): the
+        # keys of the open ones, each once. A list not in it is folded, so a list never touched starts folded.
+        return (isinstance(value, list) and len(value) <= MAX_LISTS_ORDER and len(set(map(str, value))) == len(value)
+                and all(_list_key(k) for k in value))
     if key == "home_list_first":
-        # The list Home's Lists widget opens on, on a phone where it shows one list at a time (4 Dec): its name, or ""
+        # Until 4 Dec: the list Home's widget opened on. No longer read (Home opens on the first list of your order);
+        # still accepted so a page loaded before the update can save it without an error.
         return isinstance(value, str) and len(value) <= 200
     if key == "calendar_colours":
         # Your own colour for each calendar (29 Nov): {calendar key: "#rrggbb"}; only your screen changes
@@ -2730,16 +2772,34 @@ def _prepared_lists():
 
 
 async def handle_home_lists(request: web.Request) -> web.Response:
-    """GET /api/v2/home/lists — the shared lists as they are now, in Home Assistant."""
+    """GET /api/v2/home/lists — the lists this person keeps on Home, as they are now, in the order of their Lists
+    screen (4 Dec; before: every shared list). The shared ones are read as before (the household's agent, in Home
+    Assistant, or the ones Logos keeps). A personal list is read only when its owner chose it for Home, and only
+    through their own agent's house key, exactly as the Lists screen reads it: the house service gives a personal list
+    to its owner's agent and to nobody else, so it can reach no one else's Home. Each list says its ``kind``."""
     from gateway import home
     user = _user(request)
+    prefs = await asyncio.to_thread(prefs_of, user["id"])
     agents = await _visible_agents(request, user["username"])
     name = home.house_agent(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if not name or runtime is None:
         prepared = await asyncio.to_thread(_prepared_lists().get, runtime, user["username"], False)   # F50
-        return web.json_response(prepared or {"error": "no_house"})
-    return web.json_response(await asyncio.to_thread(home.lists, runtime, name))
+        if not prepared or prepared.get("error") or not isinstance(prepared.get("lists"), list):
+            return web.json_response(prepared or {"error": "no_house"})
+        return web.json_response({**prepared, **home_lists_of(prefs, prepared["lists"], [])})
+    out = await asyncio.to_thread(home.lists, runtime, name)
+    if out.get("error") or not isinstance(out.get("lists"), list):
+        return web.json_response(out)
+    mine: List[Dict[str, Any]] = []
+    if wants_personal_on_home(prefs):
+        own, personal = home.lists_agent(agents, user["username"])
+        if own and personal:
+            got = await asyncio.to_thread(home.all_lists, runtime, own)
+            mine = [{"name": l["name"], "id": l.get("id", ""),
+                     "items": [{k: i.get(k, "") for k in ("text", "due", "details")} for i in l.get("items") or [] if not i.get("done")]}
+                    for l in got.get("lists") or [] if l.get("kind") == "personal"]
+    return web.json_response({**out, **home_lists_of(prefs, out["lists"], mine)})
 
 
 async def handle_home_lists_tick(request: web.Request) -> web.Response:
