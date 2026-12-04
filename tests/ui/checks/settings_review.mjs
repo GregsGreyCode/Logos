@@ -64,7 +64,7 @@ for (const phone of [true, false]) {
   const search = page.locator('.set-search input');
   await search.fill('dark'); await page.waitForTimeout(200);
   let visible = await page.$$eval('.set-index .set-row', (els) => els.filter((e) => !e.hidden && e.offsetParent).map((e) => e.querySelector('.set-name').textContent));
-  ok(JSON.stringify(visible) === JSON.stringify(['Look']), `${n}: search finds a row by its value ("dark": ${visible})`);
+  ok(JSON.stringify(visible) === JSON.stringify(['Appearance']), `${n}: search finds a row by its value ("dark": ${visible})`);
   await search.fill('email'); await page.waitForTimeout(200);
   visible = await page.$$eval('.set-index .set-row', (els) => els.filter((e) => !e.hidden && e.offsetParent).map((e) => e.querySelector('.set-name').textContent));
   ok(JSON.stringify(visible) === JSON.stringify(['Email']), `${n}: and by its name (${visible})`);

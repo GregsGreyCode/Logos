@@ -6,8 +6,8 @@ print's state, their own further calendars and with whom each is shared, whether
 phone alerts are set, the people of their household and who manages Logos. Never anyone else's email, calendar,
 voice print or chats. Each part that cannot be read just now is ``None``; the page then speaks in general terms.
 
-``ADMIN_CAN`` / ``ADMIN_CANNOT`` (gateway/visibility_facts.py): what whoever manages Logos can and cannot do about
-another person, each backed by the code.
+``columns`` / ``rows`` (gateway/visibility_facts.py): the table of who can see what about you, each cell backed by the
+code; ``others_agents``: the names of the agents of the other people of your household, for that column's heading.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from aiohttp import web
 import gateway.auth.db as auth_db
 from gateway.auth import rbac
 from gateway import agent_chat
-from gateway.visibility_facts import ADMIN_CAN, ADMIN_CANNOT
+from gateway.visibility_facts import COLUMNS, page_rows
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +46,11 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
     out: Dict[str, Any] = {
         "me": {"username": username, "display_name": me.get("display_name") or username, "is_admin": manages},
         "admins": admins, "you_manage": manages,
-        # only the lines whose capability the registry still has (gateway/auth/rbac.py ADMIN), each with its scope:
-        # "household" (your household's admin too) or "logos" (whoever manages Logos alone; docs/roles.md)
-        "admin_can": [{**r, "scope": rbac.ADMIN[r["capability"]].scope} for r in ADMIN_CAN if r.get("capability") in rbac.ADMIN],
-        "admin_cannot": ADMIN_CANNOT,
+        # the table; an admin cell whose capability the registry (gateway/auth/rbac.py ADMIN) no longer has is "—"
+        "columns": COLUMNS, "rows": page_rows({n: c.scope for n, c in rbac.ADMIN.items()}),
         # your household's own household admins (households.py admins_of), by name; whoever manages Logos is one too
         "household_admins": [], "you_household_admin": False,
-        "agents": None, "household": None, "email": None, "voice": None, "advisor": None, "alerts": None, "calendar": None,
+        "agents": None, "others_agents": None, "household": None, "email": None, "voice": None, "advisor": None, "alerts": None, "calendar": None,
     }
     # The agents you use, from the same rule as everywhere: agent_chat.may_use.
     defs: Dict[str, dict] = {}
@@ -90,6 +88,11 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
                 out["you_household_admin"] = username.lower() in admins
             else:
                 out["household"] = {"name": "", "others": [], "walls": True}
+            # The other people's own agents (one owner, not Home), by name: the "Their agents" column's heading.
+            others = set(out["household"]["others"])
+            out["others_agents"] = sorted(str(a.get("display_name") or n) for n, a in defs.items()
+                                          if a.get("role") not in ("household", "test") and len(shown.get(n) or []) == 1
+                                          and shown[n][0] != username.lower() and who(shown[n][0]) in others)
         except Exception as e:
             logger.info("visibility: the household could not be read (%s)", type(e).__name__)
     # Your email: how many mailboxes, of which kinds (your own data; the addresses stay on Settings › Email).

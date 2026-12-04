@@ -163,6 +163,6 @@ export function adopt(me) {
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }
   // Warm & personal gives each login one of its two colours, blue or amber, from the login's letters, so two people
-  // on one screen usually differ; a colour the person picks in Settings › Look still wins.
+  // on one screen usually differ; a colour the person picks in Settings › Appearance still wins.
   if (me && me.username) root.dataset.person = [...me.username].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 ? 'blue' : 'amber';
 }

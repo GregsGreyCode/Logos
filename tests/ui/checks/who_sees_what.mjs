@@ -1,9 +1,11 @@
-// Settings › Who can see what (4 Dec): what others can see about you, from your own setup (/api/v2/me/visibility, as
-// serve.py answers it with the real table of what whoever manages Logos can do, gateway/visibility_facts.py).
-// Phone (412) and desktop (1440): in the You group of the list; the intro with More ›; the groups (whoever manages
-// Logos can / cannot, People in your household, Agents, What leaves this machine, The Logos machine itself); the
-// personalised bits (your household's people, your calendars and with whom, email, voice print, Advisor, alerts); the
-// honest server note always in view; ⓘ opens a row's more; linked from Your account and from Permissions; no errors.
+// Settings › Who can see what (4 Dec: a table): what others can see about you, from your own setup (/api/v2/me/visibility,
+// as serve.py answers it with the real table, gateway/visibility_facts.py COLUMNS × ROWS).
+// Phone (412) and desktop (1440): in the You group of the list, under Quick commands and above Tips; a desktop draws the
+// grid (your things × who), a phone the "Who" picker over a list; the columns named from your own data (Béré, her
+// agent, the household agent, Béré as your household's admin, You managing Logos); your own facts under a row (your
+// calendars and with whom, your mailbox, your voice print, the Advisor); an answer (or a row's title, or Enter on it)
+// opens its full sentence, aria-expanded; What leaves this machine and the honest server note always in view; linked
+// from Your account and from Permissions; no sideways scrolling, no errors.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -17,55 +19,122 @@ for (const mob of [true, false]) {
   const ctx = await browser.newContext({ viewport: mob ? { width: 412, height: 915 } : { width: 1440, height: 900 }, isMobile: mob, hasTouch: mob });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  // In the list, in the You group.
-  await page.goto(`${BASE}/#/settings`);
+  const tap = (loc) => (mob ? loc.tap() : loc.click());
+  // In the list, in the You group, under Quick commands and above Tips.
+  await page.goto(`${BASE}/#/settings${mob ? '' : '/privacy'}`);
   await page.waitForSelector('.set-index', { timeout: 10000 }).catch(() => {});
-  const inYou = await page.$$eval('.set-index .set-group', (gs) => {
-    const you = gs.find((g) => (g.querySelector('.set-group-title') || {}).textContent === 'You');
-    return !!you && [...you.querySelectorAll('.set-row')].some((r) => r.getAttribute('href') === '#/settings/privacy');
+  await page.waitForTimeout(400);
+  const you = await page.$$eval('.set-index .set-group', (gs) => {
+    const g = gs.find((x) => (x.querySelector('.set-group-title') || {}).textContent === 'You');
+    return g ? [...g.querySelectorAll('a.set-row')].map((r) => r.getAttribute('href')) : [];
   });
-  ok(inYou, `${size}: "Who can see what" in the You group of Settings`);
+  const at = you.indexOf('#/settings/privacy');
+  ok(at > 0 && you[at - 1] === '#/settings/quick' && you[at + 1] === '#/settings/tips', `${size}: "Who can see what" in the You group, under Quick commands, above Tips (${at})`);
+  if (mob) {
+    await page.locator('a.set-row[href="#/settings/privacy"]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}/who-list-phone.png` });
+  }
   await page.goto(`${BASE}/#/settings/privacy`);
-  await page.waitForSelector('.wsw-admin-can', { timeout: 10000 }).catch(() => {});
+  await page.waitForSelector('.wsw-who', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(300);
-  const heads = await page.$$eval('.settings-body .st-group > h2.st-h', (els) => els.map((e) => e.textContent));
-  ok(['Your household’s admin can see', 'Only whoever manages Logos can see', '…and neither can', 'People in your household', 'Agents',
-    'What leaves this machine', 'The Logos machine itself'].every((x) => heads.includes(x)), `${size}: the groups (${heads.join(' | ')})`);
-  const text = (sel) => page.locator(sel).innerText().catch(() => '');
-  // The two roles (docs/roles.md): your household's admin (Béré, here) and whoever manages Logos (you, here).
-  const hhCan = await text('.wsw-household-admin-can'), logosCan = await text('.wsw-logos-admin-can');
-  ok(/Béré is your household’s admin\. You manage Logos and can see this too/.test(hhCan), `${size}: says who your household's admin is, and that whoever manages Logos is one too`);
-  ok(/You manage Logos/.test(logosCan), `${size}: says who manages Logos (you, here)`);
-  ok(/Your Claude Advisor spending/.test(hhCan) && /What your agent may do/.test(hhCan), `${size}: the household lines under your household's admin (Advisor on for you)`);
-  ok(/Your sign-in and household/.test(logosCan) && !/Your sign-in and household/.test(hhCan), `${size}: inviting and removing people is whoever manages Logos alone`);
-  ok(/Your chats with your agent/.test(await text('.wsw-admin-cannot')) && /Your email/.test(await text('.wsw-admin-cannot')), `${size}: what they cannot do`);
-  const people = await text('.wsw-people');
-  ok(/you and Béré/.test(people), `${size}: your household's people by name`);
-  ok(/Football/.test(people) && /Shared with Béré/.test(people) && /Gym/.test(people) && /Only you/.test(people), `${size}: your own calendars and with whom each is shared`);
-  ok(/Learning/.test(people), `${size}: your voice print's state`);
-  ok(/Email connected/.test(await text('.wsw-agents')), `${size}: your email connected`);
+  const grid = page.locator('.wsw-grid'), picks = page.locator('.wsw-picks');
+  ok(mob ? (!(await grid.isVisible()) && await picks.isVisible()) : (await grid.isVisible() && !(await picks.isVisible())),
+    `${size}: ${mob ? 'the Who picker, not the grid' : 'the grid, not the picker'}`);
+  const text = (sel) => page.locator(sel).first().innerText().catch(() => '');
+  if (!mob) {
+    await page.screenshot({ path: `${OUT}/who-list-desktop.png` });
+    const heads = await page.$$eval('.wsw-grid thead th[data-col]', (ths) => ths.map((t) => [t.dataset.col, t.querySelector('.wsw-col-who').textContent]));
+    ok(JSON.stringify(heads) === JSON.stringify([['household', 'Béré'], ['agents', "Béré's agent"], ['home', 'Household agent'], ['hh_admin', 'Béré'], ['logos', 'You']]),
+      `${size}: the columns by name (${heads.map((x) => x[1]).join(' | ')})`);
+    const cell = (r, c) => text(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"]`);
+    ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'busy times only' && await cell('calendar', 'agents') === 'read in full',
+      `${size}: your own calendar: your household see and change it, Home busy times only, their agents read it in full`);
+    ok(await cell('email', 'hh_admin') === 'mailbox count only' && await cell('chats', 'logos') === '✗' && await cell('chats', 'agents') === '—',
+      `${size}: short answers: a few words, ✗, and "—" where nothing is worked out`);
+    const rows = await page.locator('.wsw-grid tr.wsw-r').count();
+    ok(rows >= 15 && await page.locator('.wsw-grid td .wsw-cell').count() === rows * 5, `${size}: ${rows} rows, five answers each`);
+    ok(/Football: Béré · Gym: only you/.test(await text('.wsw-grid tr[data-row="private_cals"] th')) && /1 mailbox connected/.test(await text('.wsw-grid tr[data-row="email"] th'))
+      && /Learning/.test(await text('.wsw-grid tr[data-row="voice_print"] th')) && /On for you/.test(await text('.wsw-grid tr[data-row="advisor"] th')),
+    `${size}: your own facts under the rows (your calendars and with whom, your mailbox, voice print, Advisor)`);
+    // A cell opens its sentence; again closes it; Enter on a focused cell opens it too; a row's title opens all five.
+    const c = page.locator('.wsw-grid tr[data-row="calendar"] td[data-col="home"] .wsw-cell');
+    await c.click();
+    const det = page.locator('.wsw-grid tr[data-row="calendar"] + tr .wsw-detail');
+    ok(await c.getAttribute('aria-expanded') === 'true' && await det.isVisible() && /only when you are busy/.test(await det.innerText()), `${size}: a cell opens its full sentence (aria-expanded)`);
+    await page.screenshot({ path: `${OUT}/who-grid-open-desktop.png` });
+    await c.click();
+    ok(await c.getAttribute('aria-expanded') === 'false' && !(await det.isVisible()), `${size}: and closes it again`);
+    const k = page.locator('.wsw-grid tr[data-row="email"] td[data-col="logos"] .wsw-cell');
+    await k.focus(); await page.keyboard.press('Enter');
+    ok(await k.getAttribute('aria-expanded') === 'true' && /never their addresses/.test(await text('.wsw-grid tr[data-row="email"] + tr .wsw-detail')), `${size}: from the keyboard too`);
+    await page.locator('.wsw-grid tr[data-row="voice_print"] .wsw-rowbtn').click();
+    ok(await page.locator('.wsw-grid tr[data-row="voice_print"] + tr .wsw-sentence').count() === 5, `${size}: a row's title opens all five`);
+    await page.locator('.wsw-grid tr[data-row="voice_print"] .wsw-rowbtn').click();
+    ok(await page.locator('.wsw-grid tr[data-row="voice_print"] + tr .wsw-detail').isHidden(), `${size}: and closes them`);
+    await page.locator('.wsw-grid tr[data-row="email"] td[data-col="logos"] .wsw-cell').click();
+    ok(await page.locator('.wsw-grid .wsw-detail-row:not([hidden])').count() === 0, `${size}: the email sentence closed again`);
+    await page.screenshot({ path: `${OUT}/who-grid-desktop.png` });
+    await page.locator('.wsw-grid tr[data-row="calendar"] .wsw-rowbtn').click();
+    ok(await page.locator('.wsw-grid tr[data-row="calendar"] + tr .wsw-detail').isVisible(), `${size}: a row opened`);
+    await page.screenshot({ path: `${OUT}/who-grid-row-open-desktop.png` });
+  } else {
+    const pick = (name) => tap(page.locator('.wsw-pick', { hasText: new RegExp(`^${name}$`) }));
+    const tabs = await page.$$eval('.wsw-pick', (bs) => bs.map((b) => b.textContent));
+    ok(JSON.stringify(tabs) === JSON.stringify(['Household', 'Agents', 'Home', 'Admin', 'Logos']), `${size}: Who: ${tabs.join(' · ')}`);
+    ok(await page.locator('.wsw-pick[aria-selected="true"]').textContent() === 'Household' && /Béré/.test(await text('.wsw-pick-who')), `${size}: Household first, by name`);
+    const what = (r) => text(`.wsw-list .wsw-item[data-row="${r}"] .wsw-item-what .wsw-short`);
+    ok(await what('calendar') === 'see and change' && await what('email') === '✗', `${size}: your things and what they see`);
+    ok(/Football: Béré · Gym: only you/.test(await text('.wsw-list .wsw-item[data-row="private_cals"]')), `${size}: your own calendars and with whom`);
+    await page.screenshot({ path: `${OUT}/who-phone-household.png` });
+    await pick('Home');
+    ok(await what('calendar') === 'busy times only' && /Household agent/.test(await text('.wsw-pick-who')), `${size}: Home picked: busy times only`);
+    const item = page.locator('.wsw-list .wsw-item[data-row="calendar"]');
+    await tap(item);
+    ok(await item.getAttribute('aria-expanded') === 'true' && /only when you are busy/.test(await text('.wsw-list .wsw-li:has(.wsw-item[data-row="calendar"]) .wsw-detail')),
+      `${size}: tapping one opens its sentence`);
+    await page.screenshot({ path: `${OUT}/who-phone-home-open.png` });
+    await pick('Admin');
+    ok(await what('email') === 'mailbox count only' && /Béré/.test(await text('.wsw-pick-who')), `${size}: Admin picked: your household's admin, by name`);
+    await page.screenshot({ path: `${OUT}/who-phone-admin.png` });
+    await pick('Logos');
+    ok(/You/.test(await text('.wsw-pick-who')) && await what('signin') === 'sign-in email', `${size}: Logos picked: you manage Logos`);
+    await page.locator('.wsw-pick[aria-selected="true"]').focus(); await page.keyboard.press('ArrowLeft');
+    ok(await page.locator('.wsw-pick[aria-selected="true"]').textContent() === 'Admin', `${size}: the arrow keys move along the picker`);
+  }
   const leaves = await text('.wsw-leaves');
-  ok(/On for you/.test(leaves) && /Private/.test(leaves) && /never a name, a group or a title/.test(leaves), `${size}: Advisor on, private alerts, and that they show no title`);
+  ok(/On for you/.test(leaves) && /Private/.test(leaves) && /never a name, a group or a title/.test(leaves), `${size}: What leaves this machine: Advisor on, private alerts, and that they show no title`);
   const machine = await text('.wsw-machine');
   ok(/can technically read what is stored on it/.test(machine) && /does not encrypt them at rest/.test(machine), `${size}: the honest server note, in view`);
-  // ⓘ opens the more (a sheet's place on a phone; the side panel on a desktop).
-  const info = page.locator('[data-wsw="agents-others"] .st-info');
-  await info.click();
-  await page.waitForTimeout(200);
-  const shown = mob ? await page.locator('[data-wsw="agents-others"] .st-more').isVisible()
-    : /Titles, places and notes/.test(await page.locator('.st-panel, .st-side').first().innerText().catch(() => ''));
-  ok(shown, `${size}: ⓘ shows the longer words`);
-  await page.screenshot({ path: `${OUT}/who-sees-what-${size}.png`, fullPage: true });
+  ok(!/Element/.test(await text('.settings-body')), `${size}: no Element X wording`);
+  if (mob) await page.screenshot({ path: `${OUT}/who-phone-full.png`, fullPage: true });
   ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, `${size}: no sideways scrolling`);
   // Linked from Your account and from Permissions.
   await page.goto(`${BASE}/#/settings/account`);
   await page.waitForSelector('.wsw-link', { timeout: 5000 }).catch(() => {});
-  ok(await page.locator('.wsw-link a[href="#/settings/privacy"]').count() === 1, `${size}: linked from Your account`);
+  ok(await page.locator('.wsw-link a[href="#/settings/privacy"], a.wsw-link[href="#/settings/privacy"]').count() === 1, `${size}: linked from Your account`);
   await page.goto(`${BASE}/#/settings/permissions`);
   await page.waitForSelector('.st-intro .st-more-btn', { timeout: 10000 }).catch(() => {});
   await page.locator('.st-intro .st-more-btn').first().click().catch(() => {});
   ok(await page.locator('.st-intro a[href="#/settings/privacy"]').count() === 1, `${size}: linked from Permissions (its More ›)`);
   ok(errs.length === 0, `${size}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+
+// Another look: the grid in Terminal HUD and the picker in Paper & ink, light.
+for (const [look, theme, mob] of [['hud', 'dark', false], ['paper', 'light', true]]) {
+  const ctx = await browser.newContext({ viewport: mob ? { width: 412, height: 915 } : { width: 1440, height: 900 }, isMobile: mob, hasTouch: mob });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/#/settings/privacy`);
+  await page.waitForSelector('.wsw-who', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.mode = t; d.dataset.theme = t; }, [look, theme]);
+  const on = await page.evaluate(() => [document.documentElement.dataset.look, document.documentElement.dataset.theme]);
+  if (mob) { await page.locator('.wsw-pick', { hasText: /^Agents$/ }).tap(); await page.locator('.wsw-item[data-row="calendar"]').tap(); }
+  else await page.locator('.wsw-grid tr[data-row="lists"] td[data-col="home"] .wsw-cell').click();
+  if (!mob) await page.locator('.wsw-grid tr[data-row="calendar"]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/who-${look}-${mob ? 'phone' : 'desktop'}.png` });
+  ok(await page.locator(mob ? '.wsw-list' : '.wsw-grid').isVisible(), `${look} (${on.join(' ')}): the ${mob ? 'list' : 'grid'} drawn`);
   await ctx.close();
 }
 await browser.close();

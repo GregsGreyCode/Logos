@@ -150,12 +150,13 @@ def perm_put(body):
     return 200, {**out, 'done': done, 'applied': 'applied'}
 FAKE['/api/v2/permissions'] = perm_grid()
 # Settings › Who can see what (4 Dec): the signed-in person's own setup, as gateway/visibility_api.py answers it, with
-# the real table of what whoever manages Logos can and cannot do (gateway/visibility_facts.py, standard library only).
+# the real table of who can see what (gateway/visibility_facts.py COLUMNS × ROWS, standard library only).
 from gateway import visibility_facts as _vf_facts
 FAKE['/api/v2/me/visibility'] = {
     'me': {'username': 'greg', 'display_name': 'Greg', 'is_admin': True}, 'admins': ['Greg'], 'you_manage': True,
-    'admin_can': [{**_r, 'scope': 'logos' if _r['capability'] in ('metrics', 'people') else 'household'} for _r in _vf_facts.ADMIN_CAN],
-    'admin_cannot': _vf_facts.ADMIN_CANNOT, 'household_admins': ['Béré'], 'you_household_admin': False,
+    'columns': _vf_facts.COLUMNS, 'rows': _vf_facts.page_rows({_c: 'household' for _c in (
+        'permissions_edit', 'voice_tuning', 'agents_all', 'sites_all', 'advisor_budgets', 'people_view')} | {'metrics': 'logos', 'people': 'logos'}),
+    'household_admins': ['Béré'], 'you_household_admin': False, 'others_agents': ["Béré's agent"],
     'agents': [{'name': 'greg', 'display_name': "Greg's agent", 'household': False, 'own': True, 'shared_with': []},
                {'name': 'household', 'display_name': 'Household agent', 'household': True, 'own': False, 'shared_with': ['Béré']}],
     'household': {'name': 'Home', 'others': ['Béré'], 'walls': True},

@@ -12,7 +12,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/look`); await page.waitForTimeout(2200);
 const names = await page.locator('.look-option, [name="look"]').count();
 const text = await page.locator('#view').innerText();
-ok(text.includes('Paper & ink') && text.includes('Sorbet pop'), 'Settings › Look offers Paper & ink and Sorbet pop');
+ok(text.includes('Paper & ink') && text.includes('Sorbet pop'), 'Settings › Appearance offers Paper & ink and Sorbet pop');
 await page.getByText('Sorbet pop', { exact: true }).click(); await page.waitForTimeout(600);
 ok(await page.evaluate(() => document.documentElement.dataset.look) === 'pop', 'choosing Sorbet pop applies it');
 const grounds = {};

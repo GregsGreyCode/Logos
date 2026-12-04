@@ -5,7 +5,7 @@
 // then each look × mode is put on the page and the visible buttons, links, fields, radios, switches, tabs and headings
 // are listed by a stable key (aria-label, text, id, name, title or class). Anything shown in glass dark and not in another
 // look (display none, no size, visibility hidden, outside the page, cut off by a parent, or covered by something else) is
-// a FAIL, but for the few in ALLOW. Each look is also picked once with the real control, Settings › Look, as Greg did.
+// a FAIL, but for the few in ALLOW. Each look is also picked once with the real control, Settings › Appearance, as Greg did.
 // Visible buttons with nothing visible in them (no words, no picture) fail too: `.btn .icon { display: none }` once
 // left an empty circle.
 import { createRequire } from 'module';
@@ -34,7 +34,7 @@ const PREP = { 'settings/permissions#open': async (page) => { await page.locator
 // In the page: every visible interactive element and heading, by key → how many; why the others are not seen.
 function snapshot() {
   const SEL = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=radio], [role=switch], [role=tab], [role=button], [role=checkbox], [role=menuitem], h1, h2, h3, h4, h5, h6';
-  // Numbers change by themselves, and a row may name the look in use (Settings › Look: "Glass · Dark"): neither is part of the key.
+  // Numbers change by themselves, and a row may name the look in use (Settings › Appearance: "Glass · Dark"): neither is part of the key.
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().replace(/\d+/g, '#')
     .replace(/Calm glass|Terminal HUD|Warm & personal|Paper & ink|Sorbet pop|(glass|hud|warm|paper|pop|dark|light|auto)\b/gi, '~').slice(0, 48);
   const vw = document.documentElement.clientWidth, vh = innerHeight;
@@ -149,14 +149,14 @@ async function runViewport(vpName, viewport) {
     ok(!lost.length, `${vpName} ${route}: everything shown in glass dark is shown in every look${lost.length ? ' — ' + lost.join(' | ') : ''}`);
     if (lost.length) problems.push(`${vpName} ${route}`);
   }
-  // The real control, as Greg did: Settings › Look, each look picked (and each of its modes), and nothing on that page or
+  // The real control, as Greg did: Settings › Appearance, each look picked (and each of its modes), and nothing on that page or
   // on Home is lost against glass dark.
   const real = {};
   for (const route of ['settings/appearance', 'home']) { await visit(page, route); await setLook(page, BASE_LOOK); real[route] = await page.evaluate(snapshot); }
   for (const [look, theme] of LOOKS) {
     await visit(page, 'settings/appearance');
     const offered = await page.locator(`.look-option.look-${look}`).click({ timeout: 3000 }).then(() => true, () => false);
-    ok(offered, `${vpName}: Settings › Look offers ${look} to pick`);
+    ok(offered, `${vpName}: Settings › Appearance offers ${look} to pick`);
     if (!offered) continue;
     await page.waitForTimeout(300);
     const modes = await page.locator('[data-choice="mode"]').count();
@@ -168,13 +168,13 @@ async function runViewport(vpName, viewport) {
     await page.waitForTimeout(200);
     if (process.env.DEBUG) console.log('#', look, theme, modes, await page.evaluate(() => document.querySelector('[data-choice="mode"]')?.outerHTML.slice(0, 120)));
     const on = await page.evaluate(() => [document.documentElement.dataset.look, document.documentElement.dataset.theme]);
-    ok(on[0] === look && on[1] === theme, `${vpName}: Settings › Look picks ${look} ${theme} (${on.join(' ')})`);
+    ok(on[0] === look && on[1] === theme, `${vpName}: Settings › Appearance picks ${look} ${theme} (${on.join(' ')})`);
     for (const route of ['settings/appearance', 'home']) {
       if (route !== 'settings/appearance') await visit(page, route);
       else await page.evaluate(() => window.scrollTo(0, 0));
       const snap = await page.evaluate(snapshot);
       // Home: glass dark again on the same screen at once, as what came and went by itself (a message arriving) is not the
-      // look's doing. Not on Settings › Look, where the page's own state of the pick (.look-mode.single) is what is tested.
+      // look's doing. Not on Settings › Appearance, where the page's own state of the pick (.look-mode.single) is what is tested.
       let now = real[route];
       if (route === 'home') { await setLook(page, BASE_LOOK); now = await page.evaluate(snapshot); await setLook(page, [look, theme]); }
       const miss = Object.entries(real[route].seen).filter(([k, n]) => (now.seen[k] || 0) >= n && (snap.seen[k] || 0) < n && !allowed(route, k, look));

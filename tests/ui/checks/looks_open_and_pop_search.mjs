@@ -1,4 +1,4 @@
-// 30 Nov: the Look page's colours are in view (3 Dec: rows, each opening its swatches), and in Sorbet pop the
+// 30 Nov: the Appearance page's colours are in view (3 Dec: rows, each opening its swatches), and in Sorbet pop the
 // search boxes look like the look's other boxes: Settings' search is one outlined pill (no box inside it), the Brain's search
 // has the same thick outline and fill as the rest.
 import { createRequire } from 'module';
@@ -15,7 +15,7 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
     await page.goto(`${BASE}#/settings/appearance`); await page.waitForTimeout(1800);
     // 3 Dec (Greg: rows of one shape): the colours are rows like every setting, in view on both, each opening its swatches.
     const rows = await page.locator('.colours-group .colour-row').count();
-    if (mode === 'light') ok(rows >= 3 && await page.locator('.colours-group').isVisible(), `${n}: the colours are rows in view on the Look page (${rows})`);
+    if (mode === 'light') ok(rows >= 3 && await page.locator('.colours-group').isVisible(), `${n}: the colours are rows in view on the Appearance page (${rows})`);
     if (!mob) {
       const inner = await page.locator('.set-search input').evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth));
       const outer = await page.locator('.set-search').evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth));

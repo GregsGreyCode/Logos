@@ -1,6 +1,6 @@
 """Settings › Who can see what: GET /api/v2/me/visibility (gateway/visibility_api.py) answers with the signed-in
-person's own setup only, the same for an admin, and the table of what whoever manages Logos can do
-(gateway/visibility_facts.py) is well formed and backed by a code reference."""
+person's own setup only, the same for an admin, and the table of who can see what (gateway/visibility_facts.py: rows ×
+columns) is well formed, every cell backed by a code reference."""
 
 from __future__ import annotations
 
@@ -112,11 +112,12 @@ def test_an_admin_gets_their_own_facts_too_never_anyone_elses(api):
     assert d["calendar"]["mine"][0]["shared_with"] == ["Bob"]
     assert api["asked"] == {"boxes": ["ann"], "types": ["ann"]}
     assert "bob@mail.example" not in json.dumps(d) and "Football" not in json.dumps(d)
-    assert [{k: v for k, v in r.items() if k != "scope"} for r in d["admin_can"]] == visibility_facts.ADMIN_CAN
-    assert d["admin_cannot"] == visibility_facts.ADMIN_CANNOT
-    from gateway.auth import rbac
-    assert all(r["scope"] == rbac.ADMIN[r["capability"]].scope for r in d["admin_can"])         # the two roles, from the registry
-    assert {r["id"] for r in d["admin_can"] if r["scope"] == "logos"} == {"metrics", "people"}
+    assert d["columns"] == visibility_facts.COLUMNS
+    assert [r["id"] for r in d["rows"]] == [r["id"] for r in visibility_facts.ROWS]
+    for r, mine in zip(visibility_facts.ROWS, d["rows"]):
+        assert set(mine["cells"]) == {c["id"] for c in visibility_facts.COLUMNS}
+        for col, c in mine["cells"].items():                       # the page gets the words, not the code references
+            assert c == {"short": r["cells"][col]["short"], "full": r["cells"][col]["full"]}, (r["id"], col)
 
 
 def test_signed_out_is_refused_and_no_backend_still_answers(api):
@@ -125,32 +126,52 @@ def test_signed_out_is_refused_and_no_backend_still_answers(api):
     assert code == 200 and d["agents"] is None and d["calendar"] is None and d["admins"] == ["Ann"]
 
 
-def test_the_admin_table_is_short_and_every_line_cites_the_code():
-    src = (Path(visibility_facts.__file__)).read_text()
-    for table in (visibility_facts.ADMIN_CAN, visibility_facts.ADMIN_CANNOT):
-        ids = [r["id"] for r in table]
-        assert len(ids) == len(set(ids))
-        for r in table:
-            assert r["title"] and r["short"] and len(r["short"]) <= 90 and len(r["short"].split()) <= 15, r
-            # the comment just above the entry names a file and line
-            before = src[:src.index(f'"id": "{r["id"]}"')].rstrip().splitlines()
-            comments = []
-            for line in reversed(before[:-1] if before[-1].strip().startswith("{") else before):
-                if not line.strip().startswith("#"):
-                    break
-                comments.append(line)
-            assert any(re.search(r"\w+\.py:\d+", c) for c in comments), r["id"]
+def test_every_cell_is_short_and_cites_the_code():
+    cols = [c["id"] for c in visibility_facts.COLUMNS]
+    ids = [r["id"] for r in visibility_facts.ROWS]
+    assert len(ids) == len(set(ids)) and len(cols) == len(set(cols)) == 5
+    for r in visibility_facts.ROWS:
+        assert r["title"] and len(r["title"]) <= 32, r["id"]
+        assert list(r["cells"]) == cols, r["id"]                    # every row has every column, in order
+        for col, c in r["cells"].items():
+            if c is visibility_facts.UNKNOWN:
+                continue
+            assert c["short"] and len(c["short"]) <= 28 and len(c["short"].split()) <= 5, (r["id"], col, c["short"])
+            assert c["full"] and c["full"].endswith((".", "”")), (r["id"], col)
+            assert re.search(r"[\w/-]+\.py(:\d+| \w+)", c["code"]), (r["id"], col)     # a file and a line or a function
+        if r.get("absent"):
+            assert r["absent"] in {"no_mailbox", "no_calendar", "no_voice", "advisor_off"} and r["absent_say"], r["id"]
+
+
+def test_no_element_x_wording():
+    text = json.dumps({"c": visibility_facts.COLUMNS, "r": visibility_facts.ROWS}, ensure_ascii=False)
+    assert "Element" not in text
 
 
 def test_every_admin_capability_is_said_or_set_aside():
-    """The page's admin lines come from the registry: each names a capability it has, and every capability in the
-    registry is either said on the page or set aside as not about another person's data."""
+    """The page's admin cells come from the registry: each names a capability it has, and every capability in the
+    registry is either said in an admin cell or set aside as not about another person's data. Your household's admin's
+    column rests only on capabilities a household admin has (scope "household", docs/roles.md)."""
     from gateway.auth import rbac
-    said = {r["capability"] for r in visibility_facts.ADMIN_CAN}
+    said = set()
+    for r in visibility_facts.ROWS:
+        for col, c in r["cells"].items():
+            if c.get("capability"):
+                assert col in ("hh_admin", "logos"), (r["id"], col)
+                said.add(c["capability"])
+                if col == "hh_admin":
+                    assert rbac.ADMIN[c["capability"]].scope == "household", (r["id"], c["capability"])
     aside = set(visibility_facts.NOT_ABOUT_YOU)
     assert said <= set(rbac.ADMIN), said - set(rbac.ADMIN)
     assert not said & aside
     assert set(rbac.ADMIN) <= said | aside, set(rbac.ADMIN) - said - aside
+
+
+def test_a_capability_gone_from_the_registry_is_a_dash():
+    rows = visibility_facts.page_rows({"agents_all": "household"})
+    settings = next(r for r in rows if r["id"] == "settings")["cells"]
+    mail = next(r for r in rows if r["id"] == "email")["cells"]
+    assert settings["hh_admin"]["short"] == "see and change" and mail["hh_admin"]["short"] == "—"
 
 
 def test_your_households_admin_by_name(tmp_path, monkeypatch):
@@ -168,3 +189,4 @@ def test_your_households_admin_by_name(tmp_path, monkeypatch):
     assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is False
     d = visibility_api.gather(rt, {"username": "ann", "display_name": "Ann", "role": "user"}, names, ["Greg"])
     assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is True
+    assert d["others_agents"] == ["Bob's agent"]                                     # their agents, by name: never Home

@@ -20,7 +20,7 @@ written here is shown in these words instead of the commit titles. How to add on
 - The house speaker can pause, carry on, skip and stop what it's playing straight away
 - Calendar on a phone: Add is now a round button in the bottom corner; Directions opens maps set to arrive by the start time
 - Chat: the agent's name stays at the top of every conversation
-- Settings › Look: choosing Terminal HUD no longer hides the other looks
+- Settings › Appearance: choosing Terminal HUD no longer hides the other looks
 - Notifications: tapping an agent's reply opens the chat right at that message
 - Settings › Permissions: reading email, and turning dates in email into calendar suggestions, can be switched off for each agent
 - Quick commands: a newly learnt wording goes with the right thing, and list commands with the right list

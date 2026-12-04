@@ -628,7 +628,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
 
   // M2: with this browser connected as your Matrix device, chat is your Element room itself.
   if (matrixMode) {
-    // No View menu (23 Nov: it made no sense here): whether the panel stays open is in Settings › Look,
+    // No View menu (23 Nov: it made no sense here): whether the panel stays open is in Settings › Appearance,
     // and Chats in the header shows or hides it.
     const sideTop = h('div', { class: 'side-top' });
     const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList };

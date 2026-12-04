@@ -42,7 +42,7 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   got = await search('never sends');                     // Email's explanation (was "read only" until drafts, 4 Dec)
   ok(got.some(([t]) => t === 'Email'), `${n}: a page found by its explanation's words (${got.map((x) => x[0]).join(' | ')})`);
   got = await search('color');
-  ok(got.some(([t, p]) => p.startsWith('Look ›') && t === 'Primary and glow'), `${n}: by a synonym (color: ${got.slice(0, 3).map((x) => x[1]).join(' | ')})`);
+  ok(got.some(([t, p]) => p.startsWith('Appearance ›') && t === 'Primary and glow'), `${n}: by a synonym (color: ${got.slice(0, 3).map((x) => x[1]).join(' | ')})`);
   got = await search('ntext');
   ok(!got.some(([t]) => t === 'Context window'), `${n}: words match at their start, not in the middle`);
   got = await search('zzqq');

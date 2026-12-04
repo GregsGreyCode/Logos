@@ -271,7 +271,8 @@ for (const [W, H] of [[1920, 1080], [2560, 1440]]) {
     ok(a.far <= 560, `${name}: every control near its words (${a.far} px${a.farRow ? `, "${a.farRow}"` : ''})`);
     ok(a.gaps.length <= 1, `${name}: the same space between its blocks (${JSON.stringify(a.gaps)})`);
     ok(a.wide <= 0, `${name}: no sideways scrolling (${a.wide})`);
-    ok(a.panel && a.panel.width >= 200 && a.panel.left >= a.right, `${name}: the side panel beside the blocks (${JSON.stringify(a.panel)}, blocks end at ${a.right})`);
+    // Who can see what (4 Dec): no side panel; its table takes the width and opens each answer in place.
+    if (href !== '#/settings/privacy') ok(a.panel && a.panel.width >= 200 && a.panel.left >= a.right, `${name}: the side panel beside the blocks (${JSON.stringify(a.panel)}, blocks end at ${a.right})`);
     ok(errs.length === 0, `${name}: no errors${errs.length ? `: ${errs[0]}` : ''}`);
     await ctx.close();
   }

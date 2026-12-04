@@ -30,16 +30,16 @@ import { entries as searchEntries, search as searchRows, open as openFound, reve
 // arrow), on a wider screen the list stays on the left beside the page.
 // One name each (28 Nov): the row's name is its page's title.
 const SECTIONS = [
-  { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec), under Your account
-  { id: 'appearance', name: 'Look', icon: 'palette', group: 'You' },
   { id: 'home', name: 'Home', icon: 'home', group: 'You' },               // the phone's layout (28 Nov)
+  { id: 'appearance', name: 'Appearance', icon: 'palette', group: 'You' },
   { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
   { id: 'email', name: 'Email', icon: 'mail', group: 'You' },
   { id: 'calendar', name: 'Calendar', icon: 'calendar', group: 'You' },     // F52: the energy budget
-  { id: 'speaker', name: 'Speaker', icon: 'speaker', group: 'You' },
   { id: 'voice', name: 'Your voice', icon: 'mic', group: 'You' },
+  { id: 'speaker', name: 'Speaker', icon: 'speaker', group: 'You' },
   { id: 'words', name: 'Household words', icon: 'chat', group: 'You' },     // names speech-to-text gets wrong (28 Nov)
   { id: 'quick', name: 'Quick commands', icon: 'bulb', group: 'You' },     // lights at once, with undo (1 Dec)
+  { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec): a table, under Quick commands
   { id: 'tips', name: 'Tips', icon: 'bulb', group: 'You' },
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'This device' },
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
@@ -1509,8 +1509,9 @@ export async function settingsView(root, [section, sub], state) {
       h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, sec.name))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
     // The longer words of the row pointed at or focused, beside the page (setting.js).
+    // Not on Who can see what (4 Dec): its table takes the width, and opens its sentences in place.
     const layout = page.querySelector('.settings-layout');
-    layout.append(sidePanel(body, layout));
+    if (id !== 'privacy') layout.append(sidePanel(body, layout));
   }
   root.replaceChildren(page);
   try {

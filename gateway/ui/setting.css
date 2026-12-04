@@ -276,3 +276,67 @@
 .switch.overruled input { cursor: not-allowed; }
 .st-overruled { margin: 6px 0 0; color: var(--ink); opacity: 0.85; font-size: 0.9em; }
 .st-overruled[hidden] { display: none; }
+
+/* Settings › Who can see what (4 Dec, who-sees-what.js): a table of your things × who could see them. The page takes the
+   width (no side panel); from 720 px a grid, narrower a "Who" picker over a list. A tapped answer opens its sentence. */
+.settings-body.wsw-body { max-width: 1120px; }
+.wsw-value { white-space: nowrap; }
+.wsw-who { container: wsw / inline-size; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wsw-who > .st-hnote { margin: 0 0 6px; color: var(--muted); }
+.wsw-short { display: inline; }
+.wsw-yes { color: var(--ok); font-weight: 700; }
+.wsw-no { color: var(--muted); font-weight: 700; }
+.wsw-unknown { color: var(--muted); }
+.wsw-words { color: var(--ink); }
+.wsw-thing { display: block; font-weight: 600; color: var(--ink); }
+.wsw-yours { display: block; margin-top: 2px; color: var(--muted); font-size: 0.86em; font-weight: 400; line-height: 1.35; }
+.wsw-not-yours { font-style: italic; }
+.wsw-absent .wsw-short { opacity: 0.7; }
+.wsw-detail { padding: 10px 12px; border-left: 3px solid var(--accent-text, var(--accent)); border-radius: 6px; background: var(--surface);
+  line-height: 1.5; display: flex; flex-direction: column; gap: 8px; }
+.wsw-detail[hidden], .wsw-detail-row[hidden] { display: none; }
+.wsw-sentence p { margin: 0; }
+.wsw-sentence-who { color: var(--muted); font-size: 0.9em; }
+.wsw-sentence-who strong { color: var(--ink); }
+.wsw-sentence-yours { margin: 0; color: var(--muted); font-size: 0.9em; }
+.wsw-who button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wsw-who button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
+
+/* the grid */
+.wsw-grid-wrap { display: none; }
+.wsw-grid { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+.wsw-grid th, .wsw-grid td { padding: 0; border-top: 1px solid var(--line); vertical-align: top; text-align: left; }
+.wsw-grid thead th { border-top: 0; padding: 0 8px 8px; vertical-align: bottom; font-weight: 400; }
+.wsw-grid thead th.wsw-corner { width: 23%; }
+.wsw-col-title { display: block; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.wsw-col-who { display: block; margin-top: 2px; color: var(--ink); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.wsw-rowbtn, .wsw-cell { display: block; width: 100%; min-height: 48px; padding: 10px 8px; border: 0; background: none; text-align: left; line-height: 1.3; }
+.wsw-rowbtn { padding-left: 4px; }
+.wsw-cell .wsw-yes, .wsw-cell .wsw-no { font-size: 1.1em; }
+.wsw-rowbtn:hover, .wsw-cell:hover { background: var(--accent-soft); border-radius: 6px; }
+.wsw-rowbtn[aria-expanded="true"], .wsw-cell[aria-expanded="true"] { background: var(--accent-soft); border-radius: 6px; box-shadow: inset 0 -2px 0 var(--accent-text, var(--accent)); }
+.wsw-grid tr.wsw-r:hover > * { background: color-mix(in srgb, var(--accent-soft) 35%, transparent); }
+.wsw-detail-row > td { border-top: 0; padding: 0 0 12px; }
+
+/* the picker and its list */
+.wsw-phone { display: flex; flex-direction: column; gap: 10px; }
+.wsw-picks { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); }
+.wsw-pick { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 6px; border: 0; border-radius: calc(var(--r-ctl) - 3px); background: none;
+  color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsw-who .wsw-pick[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text, var(--ink)); box-shadow: inset 0 0 0 1px var(--accent-text, var(--accent)); }
+.wsw-pick-who { margin: 0; color: var(--muted); }
+.wsw-pick-who strong { color: var(--ink); }
+.wsw-list { display: flex; flex-direction: column; }
+.wsw-li { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-bottom: 0; }
+.wsw-li > .wsw-detail { margin-bottom: 10px; }
+.wsw-item { display: grid; grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1fr); align-items: start; gap: 8px; width: 100%; min-height: 52px;
+  padding: 12px 4px; border: 0; background: none; text-align: left; line-height: 1.3; }
+.wsw-item[aria-expanded="true"] { background: var(--accent-soft); border-radius: 6px; }
+.wsw-arrow { color: var(--muted); }
+.wsw-item-what { text-align: right; }
+.wsw-item-what .wsw-yes, .wsw-item-what .wsw-no { font-size: 1.1em; }
+
+@container wsw (min-width: 720px) {
+  .wsw-grid-wrap { display: block; }
+  .wsw-phone { display: none; }
+}
