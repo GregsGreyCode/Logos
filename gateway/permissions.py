@@ -666,8 +666,8 @@ EDITABLE = {
     # also told to write none in the chat (that part only told).
     "email.draft": ("none", "suggest", "tell"),
     # Email, the rest (4 Dec): the mail service refuses a lowered agent. Reading is on or off (every tool refused; its
-    # drafts and its dates from email go with it). Suggestions from email is on or off too: the agent's job keeps
-    # firing (changing that would restart the agent), but the mail service gives it no email.
+    # drafts and its dates from email go with it). Suggestions from email is on or off too: the mail service gives it
+    # no email at once; the agent's job stops with its next restart (the restart flow, permission_table.shape).
     "email.read": ("none", "read"),
     "calendar.from_email": ("none", "suggest"),
     # Lights & scenes (4 Dec): the house service refuses a lowered agent. Read is looking only (which lights are on);
@@ -742,8 +742,8 @@ APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and 
            "seconds); the agents keep running.")
 APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts.",
                    "calendar.from_email": "Applies at once: Logos rewrites the mail service's settings and restarts "
-                                          "that service only (a few seconds). The agent is not restarted: its "
-                                          "email-to-calendar job keeps running and finds nothing.",
+                                          "that service only (a few seconds). The agent is not restarted: until it "
+                                          "is, its email-to-calendar job keeps running and finds nothing.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
                    "network.homelab": "Applies at once: Logos's homelab gate checks it at each call; nothing restarts. A "
                                       "change it already asked for still waits for an admin's Approve or Deny.",
@@ -1507,9 +1507,29 @@ def _options(cell_id: str, base: str, g: Agent, f: Facts) -> List[str]:
     return out
 
 
+def restart_kind(cell_id: str) -> str:
+    """How a change of this cell reaches the agent: "needs" (nothing changes until it restarts), "follows" (a service
+    refuses at once; the tools it is shown and its routines follow when it restarts) or "" (at once, all of it)."""
+    from gateway import permission_table as pt
+    return "needs" if cell_id in pt.SANDBOX_ONLY else "follows" if cell_id in pt.SANDBOX_CELLS else ""
+
+
+def applies_words(cell_id: str, shown: str) -> str:
+    """The line under the levels in a cell's form: "Applies at once…" or "Needs <agent> to restart…"."""
+    kind = restart_kind(cell_id)
+    if kind == "needs":
+        return (f"Needs {shown} to restart: saved here as waiting, and nothing changes until you press Restart now at "
+                "the top of this page.")
+    at_once = APPLIES_AT_CALL.get(cell_id) or APPLIES_BY_AREA.get(cell_id.split(".")[0], APPLIES)
+    if kind == "follows":
+        return (f"{at_once} What {shown} is shown of its tools, and its routines, follow when it restarts: the page "
+                "says so at the top, with Restart now.")
+    return at_once
+
+
 def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict[str, Any]:
     """What the page needs to offer a change of one cell: ``options`` (more than one) and the ``default``; else
-    ``reason``, why it cannot be changed here (yet)."""
+    ``reason``, why it cannot be changed here (yet). ``restart``: :func:`restart_kind`."""
     if cell_id == "speaker.guests" and base == "none":
         return {}                               # a person's agent: fixed (locked), or not on the speaker at all
     if cell_id in NOT_YET:
@@ -1525,18 +1545,21 @@ def _edit(cell_id: str, base: str, g: Agent, f: Facts, overridden: bool) -> Dict
     if len(opts) < 2:
         return {"reason": "Nothing to lower: its definition gives it no access here, and nothing here can give more "
                           "than its definition does."}
-    return {"options": opts, "default": base, "changed": overridden,
-            "applies": APPLIES_AT_CALL.get(cell_id) or APPLIES_BY_AREA.get(cell_id.split(".")[0], APPLIES)}
+    return {"options": opts, "default": base, "changed": overridden, "restart": restart_kind(cell_id),
+            "applies": applies_words(cell_id, str(g.a.get("display_name") or g.name))}
 
 
 def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mapping[str, str],
            sites: Optional[Mapping[str, Mapping[str, Any]]] = None,
            layers: Optional[Mapping[str, Mapping[str, Any]]] = None,
-           levels: Optional[Mapping[str, Mapping[str, str]]] = None) -> Dict[str, Any]:
+           levels: Optional[Mapping[str, Mapping[str, str]]] = None,
+           waiting: Optional[Mapping[str, List[Mapping[str, str]]]] = None) -> Dict[str, Any]:
     """The grid for the agents in ``shown`` (names), each loaded as in ``agents`` (every agent, for the walls between
     households). ``sites``: each agent's always-allowed site rules; ``layers``: what each definition was made of;
-    ``levels``: the permissions table's overrides (each cell is worked out with them; its ``edit`` says what the
-    household admin could set it to, the definition's own level being the most)."""
+    ``levels``: the permissions table's overrides in force (each cell is worked out with them; its ``edit`` says what the
+    household admin could set it to, the definition's own level being the most). ``waiting``: each agent's changes that
+    wait for it to restart (gateway/permission_table.waiting): such a cell carries ``waiting: {kind, to}``, the level it
+    shows staying the one in force."""
     facts = Facts(agents, env, sites, levels)
     base_facts = Facts(agents, env, sites) if levels else facts
     rows = [Agent(n, agents[n], (layers or {}).get(n)) for n in shown]
@@ -1554,6 +1577,10 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
                         base = ab["fn"](g, base_facts)["level"] if base_facts is not facts else cells[g.name]["level"]
                         over = ab["id"] in (facts.levels.get(g.name) or {})
                         cells[g.name]["edit"] = _edit(ab["id"], base, g, base_facts, over)
+                        w = next((w for w in (waiting or {}).get(g.name) or [] if w["cell"] == ab["id"]), None)
+                        if w:
+                            cells[g.name]["waiting"] = {"kind": w["kind"], "to": w["to"] or base,
+                                                        "from": w["from"] or base}
                 except Exception as e:          # one broken setting never hides the whole page
                     cells[g.name] = cell("none", "Could not be worked out.", "", f"error: {type(e).__name__}",
                                          parts=[part("Could not be worked out.", "told", "unknown")])
@@ -1610,8 +1637,22 @@ def gather(runtime: Any, shown: List[str], agents: Optional[Dict[str, dict]] = N
     shown = [n for n in shown if n in agents and agents[n].get("sandbox") is not False]
     sites = {n: na.rules_for(runtime.env, n) for n in shown}
     layers = {n: layers_of(runtime, n) for n in shown} if hasattr(runtime, "definition_path") else None
-    levels = pt.load(runtime.env, household)["agents"] if household else pt.overrides(runtime.env)
-    return derive(agents, shown, runtime.env, sites, layers, levels)
+    tables = [pt.load(runtime.env, h) for h in ([household] if household else pt.households(runtime.env))]
+    levels: Dict[str, Dict[str, str]] = {}
+    waiting: Dict[str, List[Dict[str, str]]] = {}
+    for data in tables:
+        for name, cells in pt.in_force(data).items():
+            levels.setdefault(name, {}).update(cells)
+        for name in shown:
+            w = pt.waiting(data, name, role_of(agents[name]))
+            if w:
+                waiting[name] = w
+    return derive(agents, shown, runtime.env, sites, layers, levels, waiting)
+
+
+def role_of(a: Mapping[str, Any]) -> str:
+    """"household" or "person": whose agent it is, as gateway/permission_table.shape asks."""
+    return "household" if kind_of(a) == "household" else "person"
 
 
 # ── households: which one is shown ────────────────────────────────────────────────────────────────────────────────
@@ -1681,6 +1722,21 @@ def view(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], house
     shown_names = {a["name"] for a in out["agents"]}
     log = pt.load(runtime.env, hid)["log"] if hid and admin else []
     out["changes"] = [e for e in log if e.get("agent") in shown_names][-10:][::-1]
+    out["waiting"] = waiting_of(out) if admin else []
+    return out
+
+
+def waiting_of(grid: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The banner's facts, one entry for each agent with changes that wait for it to restart: ``{agent, display_name,
+    changes: [{cell, name, from, to, kind}]}``. ``from``: the level its sandbox was built with (what Discard goes back
+    to); ``to``: the level chosen; ``kind``: "follows" (a service holds it already) or "level" (not in force yet)."""
+    out = []
+    for a in grid["agents"]:
+        changes = [{"cell": ab["id"], "name": f"{ar_['name']} › {ab['name']}", **w}
+                   for ar_ in grid["areas"] for ab in ar_["abilities"]
+                   for c in [ab["cells"].get(a["name"]) or {}] for w in [c.get("waiting")] if w]
+        if changes:
+            out.append({"agent": a["name"], "display_name": a["display_name"], "changes": changes})
     return out
 
 
@@ -1887,8 +1943,12 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
         pt.save(runtime.env, hid, before)
         raise RuntimeError(f"the service could not take it: {type(e).__name__}") from e
     out = view(runtime, listed, user, hid)
+    still = {(w["agent"], c["cell"]): c["kind"] for w in out.get("waiting") or [] for c in w["changes"]}
+    for e in done:                              # "level": not in force until it restarts; "follows": its sandbox follows
+        if (e["agent"], e["cell"]) in still:
+            e["waits"] = still[(e["agent"], e["cell"])]
     out["done"] = done
-    out["applied"] = applied
+    out["applied"] = "waiting" if done and all(e.get("waits") == "level" for e in done) else applied
     return out
 
 

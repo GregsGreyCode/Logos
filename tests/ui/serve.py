@@ -74,11 +74,14 @@ _PERM_ENV = {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _NOWHERE, 'LOGOS_HOME': _tempf
 _PERM_SHOWN = {'household': ['greg', 'household', 'bere'], 'rivers': ['sam']}
 def perm_grid(hid='household'):
     hid = hid if hid in _PERM_SHOWN else 'household'
+    data = _pt.load(_PERM_ENV, hid)
+    waiting = {n: w for n in _PERM_SHOWN[hid] for w in [_pt.waiting(data, n, _perm.role_of(_PERM_AGENTS[n]))] if w}
     out = _perm.derive(_PERM_AGENTS, _PERM_SHOWN[hid], _PERM_ENV, {'greg': {'logos_net_example_org_443': {}}},
-                       levels=_pt.load(_PERM_ENV, hid)['agents'])
+                       levels=_pt.in_force(data), waiting=waiting)
     for _a in out['agents']: _a['yours'] = _a['name'] in ('greg', 'household')
     out.update(admin=True, household=hid, households=[{'id': 'household', 'name': 'Household'}],
-               changes=_pt.load(_PERM_ENV, hid)['log'][-10:][::-1])
+               changes=data['log'][-10:][::-1])
+    out['waiting'] = _perm.waiting_of(out)      # the restart flow (4 Dec): what waits for each agent to restart
     out['editable'] = any((c.get('edit') or {}).get('options') for ar in out['areas'] for ab in ar['abilities'] for c in ab['cells'].values())
     return out
 def perm_put(body):
@@ -93,7 +96,11 @@ def perm_put(body):
         return 400, {'error': 'refused', 'message': str(e)}
     done = [e for s in steps for e in [_pt.put(data, s['agent'], s['cell'], s['level'], s['base'], 'greg')] if e]
     _pt.save(_PERM_ENV, hid, data)
-    return 200, {**perm_grid(hid), 'done': done, 'applied': 'applied'}
+    out = perm_grid(hid)
+    still = {(w['agent'], c['cell']): c['kind'] for w in out['waiting'] for c in w['changes']}
+    for e in done:
+        if (e['agent'], e['cell']) in still: e['waits'] = still[(e['agent'], e['cell'])]
+    return 200, {**out, 'done': done, 'applied': 'applied'}
 FAKE['/api/v2/permissions'] = perm_grid()
 # Settings › Who can see what (4 Dec): the signed-in person's own setup, as gateway/visibility_api.py answers it, with
 # the real table of what whoever manages Logos can and cannot do (gateway/visibility_facts.py, standard library only).

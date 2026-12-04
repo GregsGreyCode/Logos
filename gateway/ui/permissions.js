@@ -11,6 +11,9 @@
 // have such cells and closes the rest; a search result or a link to a cell (?cell=calendar.own_write) opens its area.
 // Whoever manages Logos, or someone who sees more than one household (a household admin of another), picks one at the top
 // (?household=…); a household admin is shown only the households they are in or manage.
+// The restart flow (4 Dec): a service refuses a lowered agent at once, but the tools the agent is shown and its
+// routines only change when it restarts. Such a cell carries a mark ("restart": its level is the one in force, the
+// mark says its sandbox has not caught up), and its form says "Applies at once" or "Needs <agent> to restart".
 // A desktop: one grid per area (abilities down, agents across), each cell its level and mark; a cell opens its details
 // in the side panel beside the page (a sheet where there is none). A phone: one agent at a time (a switch at the top),
 // its abilities as rows, each with its level and mark, opening the same details in a sheet.
@@ -45,6 +48,12 @@ const strengthOf = (d, id) => (d.strengths || []).find((s) => s.id === id) || { 
 const levelById = (d, id) => (d.scale.find((s) => s.id === id) || {}).name || id;
 const levelName = (d, cell) => levelById(d, cell.level);
 const canEdit = (d, cell) => !!(d.editable && cell.edit && (cell.edit.options || []).length > 1);
+// A change of this cell waits for the agent to restart: in words, for the cell's label and its details.
+const waitWords = (d, cell, agent) => (!cell.waiting ? ''
+  : cell.waiting.kind === 'level' ? `Waiting for ${agent.display_name} to restart: ${levelById(d, cell.waiting.to)} once it does.`
+    : `In force now. The tools ${agent.display_name} is shown and its routines follow once it restarts.`);
+const waitMark = (cell) => (cell.waiting ? h('span', { class: 'perm-wait-mark', 'data-waiting': cell.waiting.kind },
+  icon(ICONS.clock), h('span', {}, cell.waiting.kind === 'level' ? 'waits for restart' : 'restart to finish')) : '');
 
 // The mark for how strongly a cell holds: its icon, and its name as a tooltip (the cell's own label says it in words).
 function strMark(d, id, { words = false } = {}) {
@@ -179,6 +188,7 @@ function detailLines(d, area, ab, agent, cell, { change = null } = {}) {
       cell.locked ? h('span', { class: 'perm-d-locked' }, 'Fixed rule') : ''),
     h('p', {}, ...words(cell.allows)),
     cell.note ? h('p', { class: 'when' }, cell.note.charAt(0).toUpperCase() + cell.note.slice(1), '.') : '',
+    cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
     h('section', { class: 'perm-d-parts', 'aria-label': 'How strongly it holds' },
       h('h3', {}, 'How strongly it holds'),
       h('p', { class: 'when' }, (cell.parts || []).length > 1 ? `${s.name} overall: as strong as its weakest part.` : `${s.name}: ${s.short}`),
@@ -212,25 +222,27 @@ function details(ctx, area, ab, agent, cell) {
 function editSheet(ctx, area, ab, agent, cell, withDetails) {
   const { d } = ctx;
   const edit = cell.edit;
+  // What is chosen: the level in force, or the one that waits for a restart (not in force yet).
+  const chosen = cell.waiting && cell.waiting.kind === 'level' ? cell.waiting.to : cell.level;
   const list = h('div', { class: 'settings-choices st-options perm-choices', role: 'radiogroup', 'aria-label': `${ab.name}: level` },
     ...edit.options.map((id) => h('label', { class: 'st-option', 'data-level': id },
-      h('input', { type: 'radio', name: 'perm-level', value: id, checked: id === cell.level ? '' : null }),
+      h('input', { type: 'radio', name: 'perm-level', value: id, checked: id === chosen ? '' : null }),
       h('span', { class: 'st-option-text' }, h('strong', {}, levelById(d, id), id === edit.default ? h('span', { class: 'when perm-default' }, ' · its definition’s') : ''),
         h('span', { class: 'when block' }, levelWords(d, ab, id))),
       h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
-  const body = [list, h('p', { class: 'when perm-applies' }, edit.applies || ''),
+  const body = [list, h('p', { class: `when perm-applies${edit.restart ? ' perm-applies-restart' : ''}`, 'data-restart': edit.restart || 'no' }, edit.applies || ''),
     withDetails ? h('div', { class: 'perm-details perm-edit-details' }, ...detailLines(d, area, ab, agent, cell)) : null];
   formSheet({ title: `${agent.display_name}: ${ab.name}`, cls: 'perm-edit-sheet', body, label: `${agent.display_name}: ${area.name} · ${ab.name}`,
     focus: list.querySelector('input:checked') || list.querySelector('input'),
     onSave: async () => {
       const level = (list.querySelector('input:checked') || {}).value;
-      if (!level || level === cell.level) return true;
-      return ctx.save([{ agent: agent.name, cell: ab.id, level }], `${agent.display_name}, ${ab.name}: now ${levelById(d, level)}.`);
+      if (!level || level === chosen) return true;
+      return ctx.save([{ agent: agent.name, cell: ab.id, level }], `${agent.display_name}, ${ab.name}: now ${levelById(d, level)}.`, true, agent);
     } });
 }
 
 // One cell's words: the level, the note that goes with it ("in chat only"), how strongly it holds, whether it can change.
-const cellWords = (d, cell) => `${levelName(d, cell)}${cell.note ? ` (${cell.note})` : ''}; ${strengthOf(d, cell.strength).name}`
+const cellWords = (d, cell) => `${levelName(d, cell)}${cell.note ? ` (${cell.note})` : ''}; ${strengthOf(d, cell.strength).name}${cell.waiting ? '; waiting for a restart' : ''}`
   + `${cell.locked ? ', fixed rule' : ''}${canEdit(d, cell) ? ', can be changed' : ''}`;
 
 // The filter's empty page.
@@ -285,12 +297,12 @@ function grids(ctx) {
           ...d.agents.map((a) => {
             const cell = ab.cells[a.name];
             const can = canEdit(d, cell);
-            const btn = h('button', { type: 'button', class: `perm-cell perm-${cell.level}${cell.locked ? ' perm-locked' : ''}${matches(cell) ? '' : ' perm-dim'}${can ? ' perm-can' : ''}${cell.edit && cell.edit.changed ? ' perm-changed' : ''}`,
+            const btn = h('button', { type: 'button', class: `perm-cell perm-${cell.level}${cell.locked ? ' perm-locked' : ''}${matches(cell) ? '' : ' perm-dim'}${can ? ' perm-can' : ''}${cell.edit && cell.edit.changed ? ' perm-changed' : ''}${cell.waiting ? ' perm-waiting' : ''}`,
               'aria-label': `${a.display_name}, ${area.name} ${ab.name}: ${cellWords(d, cell)}`,
               'aria-haspopup': 'dialog', 'data-agent': a.name, 'data-ability': ab.id, 'data-strength': cell.strength },
             h('span', { class: 'perm-level-name' }, levelName(d, cell)), strMark(d, cell.strength),
             can ? h('span', { class: 'perm-can-mark', title: 'Can be changed', 'aria-hidden': 'true' }, icon(ICONS.pencil)) : '',
-            cell.note ? h('span', { class: 'perm-note' }, cell.note) : '');
+            cell.note ? h('span', { class: 'perm-note' }, cell.note) : '', waitMark(cell));
             btn.addEventListener('click', () => {
               for (const c of document.querySelectorAll('.perm-cell.perm-current')) c.classList.remove('perm-current');
               btn.classList.add('perm-current');
@@ -329,7 +341,8 @@ function rows(ctx) {
       btn.prepend(strMark(d, cell.strength));
       btn.dataset.ability = ab.id;
       btn.dataset.strength = cell.strength;
-      return setRow({ title: ab.name, short: cell.note, control: btn, cls: `perm-row${cell.locked ? ' perm-locked' : ''}${can ? ' perm-can-row' : ''}` });
+      if (cell.waiting) btn.dataset.waiting = cell.waiting.kind;
+      return setRow({ title: ab.name, short: [cell.note, cell.waiting ? (cell.waiting.kind === 'level' ? 'waits for restart' : 'restart to finish') : ''].filter(Boolean).join(' · '), control: btn, cls: `perm-row${cell.locked ? ' perm-locked' : ''}${can ? ' perm-can-row' : ''}${cell.waiting ? ' perm-waiting-row' : ''}` });
     }))];
   }));
 }
@@ -407,6 +420,7 @@ export function permissionsPage(body) {
   body.replaceChildren(blocks({ cls: 'permissions-page', attrs: { 'aria-label': 'Permissions' } }, ...top.nodes, ...pickHousehold.nodes, ...tools.nodes, ...box.nodes, ...recent.nodes), toast);
   const ctx = { d: null, redraw: () => {}, save: null };
 
+
   function say(text, undo) {
     clearTimeout(toastTimer);
     const kids = [h('span', {}, text)];
@@ -425,7 +439,7 @@ export function permissionsPage(body) {
   }
 
   // A change (or an Undo): sent, then the page drawn again from the answer. True when saved; else what went wrong.
-  ctx.save = async (changes, text, offerUndo = true) => {
+  ctx.save = async (changes, text, offerUndo = true, agent = null) => {
     let r;
     try {
       r = await api(PATH, { method: 'PUT', body: { household: ctx.d.household, changes, ...(offerUndo ? {} : { undo: true }) } });   // an Undo is told to the agent's people as "put back"
@@ -436,6 +450,13 @@ export function permissionsPage(body) {
     ctx.d = out;
     draw();
     const done = out.done || [];
+    // What it means for the agent itself: said in the toast, and the banner at the top has Restart now.
+    const waits = done.filter((e) => e.waits).map((e) => e.waits);
+    const who = agent ? agent.display_name : 'the agent';
+    if (waits.length && offerUndo) {
+      text += waits.every((k) => k === 'level') ? ` Not in force yet: it waits for ${who} to restart.`
+        : ` In force now; its tools and routines follow when ${who} restarts.`;
+    }
     say(done.length > 1 && offerUndo ? `${text} (with ${done.length - 1} more that go with it)` : text,
       offerUndo && done.length ? done.map((e) => ({ agent: e.agent, cell: e.cell, level: e.from })) : null);
     return true;

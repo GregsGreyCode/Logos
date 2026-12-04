@@ -96,3 +96,14 @@
 @media (max-width: 599px) { .perm-toast { bottom: calc(12px + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); } }
 .perm-toast[hidden] { display: none; }
 .perm-toast .perm-undo { color: var(--accent-text, var(--accent)); font-weight: 700; min-height: 32px; }
+
+/* The restart flow (4 Dec): a cell whose change waits for its agent to restart, and the banner that says so. */
+.perm-wait-mark { flex-basis: 100%; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1.2; font-weight: 600; color: var(--warn-ink); }
+.perm-wait-mark .icon, .perm-d-wait .icon { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.perm-cell.perm-waiting { border-style: solid; border-color: var(--warn-ink); }
+.perm-d-wait { display: flex; gap: 6px; align-items: baseline; margin: 6px 0; padding: 8px 10px; border: 1px solid var(--warn-ink); border-radius: 8px; font-size: 13px; }
+.perm-applies-restart { font-weight: 600; color: var(--text); }
+.perm-restart-banner .perm-wait-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.perm-restart-banner .apply-banner-main { flex-wrap: wrap; }
+.perm-restart-banner .apply-status { flex-basis: 220px; }
+.perm-restart-banner { position: static; }

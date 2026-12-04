@@ -12,6 +12,19 @@ choices (``<LOGOS_HOME>/speaker-button/<household>.json``)::
 all: today's behaviour). A level is only ever lower than the definition's (gateway/permissions.py offers no more), so
 the table can take away, never add. ``log`` keeps the last changes (who, when, from, to), for Undo and for the page.
 
+The restart flow (4 Dec, docs/permissions.md "Restart flow"). Some of what a lowered cell means is in the agent's own
+sandbox: the tools it is shown and the jobs it runs (:func:`shape`). The sandbox only changes when the agent is set up
+again, so the file also keeps what each agent's sandbox was last built with::
+
+    "sandbox": {"alex": {"email.read": "none"}}        (only there once something was built lowered)
+
+``agents`` is what whoever manages Logos chose; ``sandbox`` is what the agent's sandbox has. Where the two differ in a
+way that changes the sandbox, the change *waits for a restart* (:func:`waiting`). A service still refuses from the
+moment of the change: that is the hard rule, the sandbox only follows. A cell nothing but the sandbox holds
+(:data:`SANDBOX_ONLY`) is in force only once built (:func:`in_force`). ``logos-agent up`` builds the sandbox as it was
+(:func:`sandbox_levels`); only Restart now on the Permissions page takes what waits (``up --permissions-waiting``, then
+:func:`note_built`).
+
 Standard library only: gateway/calendar_host.py reads it (:func:`calendar_levels`) when it writes the calendar
 service's config, and that file is also loaded by path. gateway/house_host.py reads :func:`house_levels` the same way
 for the house service's config (the lights, the scenes and the lists), and quick commands ask :func:`quick_off`.
@@ -52,6 +65,7 @@ def _file(env: Mapping[str, str], hid: str) -> Path:
 
 def _clean(raw: Any) -> Dict[str, Any]:
     agents: Dict[str, Dict[str, str]] = {}
+    built: Dict[str, Dict[str, str]] = {}
     log: List[dict] = []
     if isinstance(raw, dict):
         for name, cells in (raw.get("agents") or {}).items() if isinstance(raw.get("agents"), dict) else []:
@@ -60,7 +74,13 @@ def _clean(raw: Any) -> Dict[str, Any]:
                 if kept:
                     agents[str(name)] = kept
         log = [e for e in raw.get("log") or [] if isinstance(e, dict)][-LOG_KEEP:]
-    return {"agents": agents, "log": log}
+        for name, cells in (raw.get("sandbox") or {}).items() if isinstance(raw.get("sandbox"), dict) else []:
+            if _NAME.match(str(name)) and isinstance(cells, dict):
+                kept = {str(c): str(v) for c, v in _sandbox_part(cells).items() if v in LEVEL_IDS}
+                if kept:
+                    built[str(name)] = kept
+    # "sandbox" is only there once an agent was built lowered: a table nobody restarted from is as before.
+    return {"agents": agents, "log": log, **({"sandbox": built} if built else {})}
 
 
 def load(env: Mapping[str, str], hid: str) -> Dict[str, Any]:
@@ -260,3 +280,151 @@ def put(data: Dict[str, Any], agent: str, cell: str, level: str, base: str, by: 
     data.setdefault("log", []).append(entry)
     data["log"] = data["log"][-LOG_KEEP:]
     return entry
+
+
+# ── what waits for a restart: the agent's own sandbox ─────────────────────────────────────────────────────────────
+# The one place that says what a lowered cell changes inside the agent's sandbox. gateway/agent_runtime.py builds from
+# it (config_text: the tools; ensure_jobs: the jobs), the Permissions page counts with it what waits for a restart.
+# Nothing here is the guarantee: each service refuses a lowered agent at every call, whatever its sandbox shows.
+
+#: ``(cell, the levels it holds at, MCP server, its tools or "*" for all of them)``: tools the agent is no longer shown.
+#: The names are the services' own (unit tests check each one exists there).
+TOOLS_OFF = (
+    ("email.read", ("none",), "mail", "*"),
+    ("email.draft", ("none", "suggest"), "mail", ("mail_save_draft",)),
+    ("calendar.from_email", ("none",), "mail", ("mail_for_calendar", "mail_calendar_done")),
+    ("web.search", ("none",), "logos_web", ("search_web", "read_page")),
+    ("lights.lights", ("none",), "house", ("list_lights", "set_lights", "list_scenes", "activate_scene")),
+    ("lights.lights", ("read",), "house", ("set_lights", "list_scenes", "activate_scene")),
+    ("lights.scenes", ("none",), "house", ("list_scenes", "activate_scene")),
+    ("network.alerts", ("none",), "homelab_alerts", "*"),
+    ("model.advisor", ("none",), "advisor", ("ask_advisor", "request_more_budget")),
+)
+#: The list tools serve both kinds of list (shared and personal), so they only go when both kinds are lowered.
+LIST_READ_TOOLS = ("list_items",)
+LIST_WRITE_TOOLS = ("add_items", "create_list", "change_item", "move_item", "tick_items", "remove_items", "move_list",
+                    "delete_list")
+#: ``(cell, levels, Logos plugin)``: a plugin that is nothing but the tools of that cell.
+PLUGINS_OFF = (
+    ("network.homelab", ("none",), "logos-homelab"),
+    ("skills.library", ("none",), "logos-skills-library"),
+    ("speaker.say", ("none",), "logos-speaker-say"),
+)
+#: The routines: ``(managed job, cell, the levels at which the job is not installed, whose agent: "person",
+#: "household" or "" for both)``. A job is left out while any of its cells is at such a level, and comes back with the
+#: restart after the cell is raised. Only jobs that could do nothing but be refused are here: the briefing still has
+#: the weather without a calendar, and the noticeboard check must go on answering what the agent was asked.
+JOB_CELLS = (
+    ("mail-calendar", "email.read", ("none",), ""),
+    ("mail-calendar", "calendar.from_email", ("none",), ""),
+    ("plan-kinds", "calendar.own_read", ("none",), "person"),
+    ("plan-kinds", "calendar.own_write", ("none",), "person"),
+    ("plan-kinds", "calendar.household_read", ("none",), "household"),
+    ("plan-kinds", "calendar.household_write", ("none",), "household"),
+    ("lists-mirror", "lists.household", ("none",), "household"),
+)
+#: Cells nothing but the agent's own sandbox would hold (no service of Logos to refuse at each call): a change of one
+#: is not in force at all until the agent restarts (kind "level"; :func:`in_force`). None today: every cell that can
+#: be lowered is refused by a service or by Logos from the moment of the change, and only its sandbox follows.
+SANDBOX_ONLY: tuple = ()
+SANDBOX_CELLS = tuple(sorted({r[0] for r in TOOLS_OFF + PLUGINS_OFF} | {r[1] for r in JOB_CELLS}
+                             | {"lists.household", "lists.personal"}))
+
+
+def shape(levels: Optional[Mapping[str, str]], role: str = "person") -> Dict[str, Any]:
+    """What an agent's sandbox is built with for these lowered cells (``{cell: level}``; a cell not there is as its
+    definition gives it). ``role``: "household" for the household agent. ``{"servers": [MCP servers left out],
+    "tools": {server: [tools not shown]}, "plugins": [Logos plugins left out], "jobs": [managed jobs not installed]}``,
+    every list sorted (and every one empty with nothing lowered: the sandbox exactly as before)."""
+    lv = {c: v for c, v in (levels or {}).items() if v in LEVEL_IDS}
+    servers, tools = set(), {}
+    for cell, at, server, names in TOOLS_OFF:
+        if lv.get(cell) in at:
+            if names == "*":
+                servers.add(server)
+            else:
+                tools.setdefault(server, set()).update(names)
+    shared = lv.get("lists.household")
+    own = "none" if role == "household" else lv.get("lists.personal")       # the household agent has no person
+    if shared in ("none", "read") and own in ("none", "read"):
+        gone = LIST_WRITE_TOOLS + (LIST_READ_TOOLS if shared == own == "none" else ())
+        tools.setdefault("house", set()).update(gone)
+    return {"servers": sorted(servers),
+            "tools": {s: sorted(t) for s, t in sorted(tools.items()) if s not in servers},
+            "plugins": sorted({p for cell, at, p in PLUGINS_OFF if lv.get(cell) in at}),
+            "jobs": sorted({job for job, cell, at, whose in JOB_CELLS if lv.get(cell) in at and whose in ("", role)})}
+
+
+def _sandbox_part(cells: Optional[Mapping[str, str]]) -> Dict[str, str]:
+    return {c: v for c, v in (cells or {}).items() if c in SANDBOX_CELLS or c in SANDBOX_ONLY}
+
+
+def waiting(data: Mapping[str, Any], agent: str, role: str = "person") -> List[Dict[str, str]]:
+    """The changes of one agent that wait for it to restart, ``[{"cell", "from", "to", "kind"}]``: the cells chosen
+    (``agents``) that differ from what its sandbox was built with (``sandbox``) in a way that changes the sandbox.
+    ``from`` and ``to`` are levels, "" for "as its definition gives it". ``kind``: "level" for a cell only the sandbox
+    holds (nothing is in force yet), "follows" where a service already refuses and the tools and jobs only follow."""
+    want = _sandbox_part((data.get("agents") or {}).get(agent))
+    have = _sandbox_part((data.get("sandbox") or {}).get(agent))
+    if shape(want, role) == shape(have, role) and all(want.get(c) == have.get(c) for c in SANDBOX_ONLY):
+        return []
+    out = []
+    for cell in sorted(set(want) | set(have)):
+        a, b = have.get(cell, ""), want.get(cell, "")
+        if a == b:
+            continue
+        # This cell counts when taking it alone changes the sandbox, from either side.
+        one = {**have, cell: b} if b else {c: v for c, v in have.items() if c != cell}
+        other = {**want, cell: a} if a else {c: v for c, v in want.items() if c != cell}
+        if cell in SANDBOX_ONLY or shape(one, role) != shape(have, role) or shape(other, role) != shape(want, role):
+            out.append({"cell": cell, "from": a, "to": b, "kind": "level" if cell in SANDBOX_ONLY else "follows"})
+    return out
+
+
+def in_force(data: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
+    """The overrides in force, ``{agent: {cell: level}}``: what was chosen, but a cell only the sandbox holds
+    (:data:`SANDBOX_ONLY`) as the sandbox was last built."""
+    out: Dict[str, Dict[str, str]] = {}
+    built = data.get("sandbox") or {}
+    for name in set(data.get("agents") or {}) | set(built):
+        cells = {c: v for c, v in ((data.get("agents") or {}).get(name) or {}).items() if c not in SANDBOX_ONLY}
+        cells.update({c: v for c, v in (built.get(name) or {}).items() if c in SANDBOX_ONLY})
+        if cells:
+            out[name] = cells
+    return out
+
+
+def sandbox_levels(env: Mapping[str, str], agent: str, take_waiting: bool = False) -> Dict[str, str]:
+    """The lowered cells one agent's sandbox is built with (for :func:`shape`): what it was last built with, so
+    setting it up again changes nothing by itself; with ``take_waiting`` (Restart now on the Permissions page) what
+    was chosen. Never raises: a table that cannot be read builds the sandbox as its definition says."""
+    try:
+        out: Dict[str, str] = {}
+        for hid in households(env):
+            data = load(env, hid)
+            out.update(_sandbox_part((data.get("agents" if take_waiting else "sandbox") or {}).get(agent)))
+        return out
+    except Exception:
+        return {}
+
+
+def note_built(env: Mapping[str, str], agent: str) -> List[Dict[str, str]]:
+    """Called by ``up --permissions-waiting`` once the sandbox is Ready: it now has what was chosen, so nothing waits.
+    Returns what was waiting (``[{"cell", "from", "to"}]``, whatever the kind)."""
+    moved: List[Dict[str, str]] = []
+    for hid in households(env):
+        data = load(env, hid)
+        want = _sandbox_part((data.get("agents") or {}).get(agent))
+        have = _sandbox_part((data.get("sandbox") or {}).get(agent))
+        if want == have:
+            continue
+        moved += [{"cell": c, "from": have.get(c, ""), "to": want.get(c, "")}
+                  for c in sorted(set(want) | set(have)) if want.get(c, "") != have.get(c, "")]
+        built = dict(data.get("sandbox") or {})
+        if want:
+            built[agent] = want
+        else:
+            built.pop(agent, None)
+        save(env, hid, {**data, "sandbox": built})
+    return moved
+
