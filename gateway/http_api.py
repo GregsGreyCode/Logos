@@ -631,6 +631,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _whats_new.register(app)
     from gateway import mail_connect as _mail_connect   # F40: connect your own mailbox from Settings › Email
     _mail_connect.register(app)
+    import mimetypes as _mt
+    _mt.add_type("font/woff2", ".woff2")                # the self-hosted fonts (ui/vendor/fonts); some systems lack it
     app.router.add_static("/ui", str(Path(__file__).parent / "ui"), show_index=False)
 
     async def _handle_sw(request):
