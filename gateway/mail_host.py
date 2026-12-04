@@ -203,6 +203,37 @@ def may_write(box: Mapping[str, Any]) -> bool:
     return box.get("kind") == "outlook" and "mail.readwrite" in str(box.get("scope") or "").lower()
 
 
+def may_send(box: Mapping[str, Any]) -> bool:
+    """Whether a mailbox's login can send what its person sends from Logos (E3 step 2): Gmail's app password can
+    (SMTP); an Outlook sign-in only when Microsoft granted Mail.Send ("Reconnect to allow sending"). The same rule
+    as gateway/mail_service.py ``may_send``, which is what enforces it. Never an agent: only the person's Send."""
+    if box.get("kind") == "gmail":
+        return True
+    return box.get("kind") == "outlook" and "mail.send" in str(box.get("scope") or "").lower()
+
+
+def person_token(env: Mapping[str, str], person: str) -> str:
+    """The token Logos's own screens use at the mail service for one signed-in person's drafts (E3 step 2: open,
+    change, discard, Send). Made from Logos's own key, which never enters a sandbox, so no agent can work it out,
+    and the service refuses every agent token there. "" when there is no key (then nothing can be sent)."""
+    import hmac
+    try:
+        from gateway import alert_text
+        return hmac.new(alert_text.key(env), f"mail-person:{person}".encode(), hashlib.sha256).hexdigest()
+    except (RuntimeError, OSError):
+        return ""
+
+
+def people_tokens(env: Mapping[str, str], boxes: Mapping[str, dict]) -> Dict[str, str]:
+    """``people`` of the service's config: each person with a connected mailbox -> their :func:`person_token`."""
+    out = {}
+    for person in sorted({str(b.get("person") or "") for b in boxes.values()}):
+        token = person_token(env, person) if person else ""
+        if token:
+            out[person] = token
+    return out
+
+
 def drafts_state(box: Mapping[str, Any]) -> str:
     """``on`` (the person let their agent save drafts here and the login may), ``reconnect`` (let, but connected
     read-only) or ``off``."""
@@ -297,7 +328,11 @@ class MailHost:
             if self.running():
                 self.down()
             return False
-        config = json.dumps(service_config(agents, tokens, boxes, draft_levels(self.rt.env)), indent=1, sort_keys=True, ensure_ascii=False)
+        settings = service_config(agents, tokens, boxes, draft_levels(self.rt.env))
+        people = people_tokens(self.rt.env, boxes)           # E3 step 2: Logos's own screens, one token a person
+        if people:
+            settings["people"] = people
+        config = json.dumps(settings, indent=1, sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
             return False

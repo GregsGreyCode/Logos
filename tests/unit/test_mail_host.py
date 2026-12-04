@@ -149,3 +149,26 @@ def test_forget_token_takes_only_a_mailbox_id(tmp_path):
     for bad in ("greg", "../x", "0a1b2c3d; rm -rf /"):
         with pytest.raises(mh.MailError):
             host.forget_token(bad)
+
+
+# ── E3 step 2: the person's own token for sending their drafts ──────────────────────────────────
+
+def test_each_person_with_a_mailbox_gets_their_own_screen_token(tmp_path):
+    env = write_box(tmp_path, "greg", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "cid",
+                                       "refresh_token": "R"})
+    rt = FakeRuntime(env, AGENTS, HOMES)
+    assert mh.MailHost(rt).up() is True
+    cfg = json.loads([i for i in rt.inputs if i][0])
+    token = mh.person_token(env, "greg")
+    assert cfg["people"] == {"greg": token}                       # bere has no mailbox: no token for her
+    assert len(token) == 64 and token != mh.person_token(env, "bere") and token == mh.person_token(env, "greg")
+    assert token not in ("tg", "tb") and not any(token in part for c in rt.calls for part in c)   # never on a command line
+    # service_config itself is unchanged (pinned elsewhere byte for byte): the people are added by up().
+    assert "people" not in mh.service_config({"greg": AGENTS["greg"]}, {"greg": "tg"}, {})
+
+
+def test_may_send_gmail_always_outlook_only_with_mail_send():
+    assert mh.may_send({"kind": "gmail"})
+    assert not mh.may_send({"kind": "outlook", "scope": "Mail.Read Mail.ReadWrite"})
+    assert mh.may_send({"kind": "outlook", "scope": "https://graph.microsoft.com/Mail.Send offline_access"})
+    assert not mh.may_send({"kind": "other", "scope": "Mail.Send"})

@@ -248,13 +248,12 @@ def test_over_rpc(svc):
     assert set(tool["inputSchema"]["properties"]) == {"id", "body", "subject", "reply_all"}    # no free To or Cc
 
 
-def test_the_service_has_no_way_to_send():
-    src = (REPO / "gateway" / "mail_service.py").read_text()
-    assert "import smtplib" not in src and "SMTP(" not in src and "SMTP_SSL" not in src
-    assert "sendMail" not in src and 'messages.send' not in src and '"/send"' not in src and "/send'" not in src
+def test_no_agent_has_a_way_to_send():
+    """Since E3 step 2 a person can send a draft from their own Logos screen (tests/unit/test_mail_send.py); nothing
+    an agent can call sends, deletes or moves, and saving a draft still cannot reach a send request."""
     names = [t["name"] for t in ms.TOOLS]
     assert not [n for n in names if "send" in n or "delete" in n or "move" in n]
-    # Graph requests that change anything go through Outlook._write, which only takes /me/messages/ and never /send.
+    # Graph requests that change a draft go through Outlook._write, which only takes /me/messages/ and never /send.
     box = ms.Outlook({"client_id": "cid"}, lambda: "R1", lambda t: None, http=GraphHTTP())
     with pytest.raises(ms.Refused, match="only saves drafts"):
         box._write("POST", ms.GRAPH + "/me/messages/X/send", {})
