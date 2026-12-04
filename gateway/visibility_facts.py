@@ -64,6 +64,12 @@ ADMIN_CAN: List[Dict[str, str]] = [
      "short": "What it cost and how many questions, not the questions or answers",
      "more": "The Advisor page shows them your budget and spending, and lets them raise or reset it. Your questions and "
              "Claude’s answers are yours alone, and only you approve what is sent."},
+    # people_view — people_api.py:167-172 handle_people (the household's people and agents) and 413 handle_person
+    # (215 _person_household): your name, the agents you use, when you last signed in, and your page's who-can-see-what.
+    # Plain members do not open People (4 Dec); the sign-in email and setup steps are "people" (whoever manages Logos).
+    {"id": "people_page", "capability": "people_view", "title": "Your page on People",
+     "short": "Your name, the agents you use and when you last signed in",
+     "more": "Not your sign-in email, and nothing of what you say to your agents."},
     # people, households — people_api.py:515-522 (invite, set up, remove, restore), 373-376 (your sign-in email);
     # households_api.py:312-319 (who is in which household).
     {"id": "people", "capability": "people", "title": "Your sign-in and household",

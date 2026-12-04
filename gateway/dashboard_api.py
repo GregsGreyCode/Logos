@@ -2635,6 +2635,28 @@ async def handle_my_energy(request: web.Request) -> web.Response:
     return web.json_response(out, status=_energy_status(out))
 
 
+async def handle_email_updates(request: web.Request) -> web.Response:
+    """GET /api/v2/me/calendar-email-updates — Settings › Email, "Update events when a later email changes them" (4 Dec):
+    ``{on}``, off unless you switched it on. PUT {on: bool} — only you, with your own key; the calendar service keeps it
+    and enforces it (a change from a later email otherwise waits as a suggestion on the Calendar screen)."""
+    from gateway import home
+    user = _user(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "calendar_unavailable"}, status=503)
+    if request.method == "GET":
+        out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "email_updates", {})
+        return web.json_response(out, status=_energy_status(out))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+        return web.json_response({"error": "bad_request", "message": "Send {on: true} or {on: false}."}, status=400)
+    out = await asyncio.to_thread(home.energy_call, runtime, user["username"], "set_email_updates", {"on": body["on"]})
+    return web.json_response(out, status=_energy_status(out))
+
+
 async def handle_calendar_drafts(request: web.Request) -> web.Response:
     """GET /api/v2/calendar/drafts — draft events waiting for you (C6), those added on their own this week, and the
     senders you trust. POST /api/v2/calendar/drafts/{id}/{accept|discard|undo} {calendar?}, and
@@ -2903,6 +2925,8 @@ def register(app: web.Application) -> None:
     app.router.add_put("/api/v2/me/prefs", require_csrf(handle_set_prefs))
     app.router.add_get("/api/v2/me/energy", handle_my_energy)                            # F52
     app.router.add_put("/api/v2/me/energy", require_csrf(handle_my_energy))
+    app.router.add_get("/api/v2/me/calendar-email-updates", handle_email_updates)       # 4 Dec
+    app.router.add_put("/api/v2/me/calendar-email-updates", require_csrf(handle_email_updates))
     app.router.add_put("/api/v2/agents/{name}/colour", require_csrf(handle_agent_colour))
     app.router.add_get("/api/v2/agents", handle_agents)
     app.router.add_get("/api/v2/agents/{name}/conversations", handle_conversations)

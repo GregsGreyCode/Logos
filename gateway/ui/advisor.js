@@ -75,7 +75,7 @@ function budgetBox(d, refresh) {
 let NAMES = {};
 export async function advisorView(root) {
   let alive = true;
-  const names = getJSON('/api/v2/people').then((d) => { NAMES = Object.fromEntries((d.people || []).map((p) => [p.username, p.display_name])); }).catch(() => {});
+  const names = getJSON('/api/v2/me/people').then((d) => { NAMES = Object.fromEntries((d.people || []).map((p) => [p.username, p.display_name])); }).catch(() => {});
   let timer = null;
   root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Claude Advisor', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
   async function paint() {

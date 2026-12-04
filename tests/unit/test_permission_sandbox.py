@@ -155,7 +155,7 @@ def test_routines_stop_and_come_back_at_once_without_a_restart(repo, monkeypatch
     # Nothing lowered: nothing is touched, nothing is written.
     assert r.sync_permission_jobs("alpha") == {"paused": [], "back": []}
     assert not any("cron remove" in c[-1] or "cron create" in c[-1] for c in runner.calls) and pt.households(env) == []
-    # Suggestions from email lowered: its routine is removed now; the tools still wait for a restart.
+    # Calendar events from email lowered: its routine is removed now; the tools still wait for a restart.
     pt.save(env, "home", {"agents": {"alpha": {"calendar.from_email": "none", "calendar.own_read": "none"}}, "log": []})
     assert {w["cell"]: w["kind"] for w in pt.waiting(pt.load(env, "home"), "alpha")} == {
         "calendar.from_email": "follows", "calendar.own_read": "routine"}

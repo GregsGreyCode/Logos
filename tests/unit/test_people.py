@@ -456,7 +456,10 @@ def test_only_an_admin_invites_and_csrf_is_checked(api):
     assert call("POST", "/api/v2/people", body, csrf=False)[0] == 403
     assert call("POST", "/api/v2/people", body, who=None)[0] == 401
     assert call("GET", "/api/v2/people/audit", who=api["member"])[0] == 403
-    assert call("GET", "/api/v2/people/ann", who=api["member"])[0] == 404          # not yours, not an admin
+    assert call("GET", "/api/v2/people/ann", who=api["member"])[0] == 403          # the People screen: admins only (4 Dec)
+    assert call("GET", "/api/v2/people/bere", who=api["member"])[0] == 403         # their own page too
+    assert call("GET", "/api/v2/people", who=api["member"])[0] == 403
+    assert call("GET", "/api/v2/people", who=None)[0] == 401
     assert call("POST", "/api/v2/people/ann/remove", {"confirm": "ann"}, who=api["member"])[0] == 403
 
 
@@ -516,21 +519,38 @@ def test_a_removed_person_is_signed_out_at_once_and_can_be_restored(api):
     token = invite(api)[1]["token"]
     call("POST", "/auth/invite/accept", {"token": token, "password": "a long password"}, who=None, csrf=False)
     ann = auth_db.get_user_by_username("ann")
-    assert call("GET", "/api/v2/people/ann", who=ann)[0] == 200                       # their own page
+    assert call("GET", "/api/v2/me/people", who=ann)[0] == 200                       # signed in
+    assert call("GET", "/api/v2/people/ann", who=ann)[0] == 403                       # no People page, not even their own
     code, page, _ = call("GET", "/api/v2/people/ann")
     assert page["removable"] is True and page["visibility"]["own_agent"] == "ann"
     assert call("GET", "/api/v2/people/greg")[1]["removable"] is False              # yourself
     assert call("POST", "/api/v2/people/ann/remove", {"confirm": "nope"})[0] == 400
     assert call("POST", "/api/v2/people/ann/remove", {"confirm": "ann"})[0] == 202
-    assert call("GET", "/api/v2/people/ann", who=ann)[0] == 401                       # their session stops now
+    assert call("GET", "/api/v2/me/people", who=ann)[0] == 401                       # their session stops now
     code, listing, _ = call("GET", "/api/v2/people")
     assert [p["username"] for p in listing["removed"]] == ["ann"]
     assert "ann" not in [p["username"] for p in listing["people"]]
     assert call("GET", "/api/v2/people/ann")[1]["removed"]["by"] == "Greg"
     assert call("POST", "/api/v2/people/ann/restore", {})[0] == 202
-    assert call("GET", "/api/v2/people/ann", who=ann)[0] == 200
+    assert call("GET", "/api/v2/me/people", who=ann)[0] == 200
     actions = [a["action"] for a in call("GET", "/api/v2/people/audit")[1]["actions"]]
     assert actions[:4] == ["person_restored", "person_removed", "invite_accepted", "person_invited"]
+
+
+def test_members_get_names_only_of_their_household(api, monkeypatch):
+    """GET /api/v2/me/people (4 Dec): what a member's screens need (names for chat invites, the feed, the Advisor),
+    nothing of the People screen; whoever manages Logos gets everyone."""
+    call = api["call"]
+    assert call("GET", "/api/v2/me/people", who=None)[0] == 401
+    auth_db.create_user("c@example.org", "cleo", "x", display_name="Cléo")
+    monkeypatch.setattr(people_api, "_homes", lambda runtime, agents: None)
+    code, out, _ = call("GET", "/api/v2/me/people", who=api["member"])
+    assert code == 200 and out["people"][0] == {"username": "bere", "display_name": "Béré", "is_you": True}
+    assert {p["username"] for p in out["people"]} == {"bere", "greg", "cleo"}          # no households: everyone
+    assert all(set(p) == {"username", "display_name", "is_you"} for p in out["people"])
+    monkeypatch.setattr(people_api, "_homes", lambda runtime, agents: {"bere": "h1", "greg": "h1", "cleo": "h2"})
+    assert {p["username"] for p in call("GET", "/api/v2/me/people", who=api["member"])[1]["people"]} == {"bere", "greg"}
+    assert {p["username"] for p in call("GET", "/api/v2/me/people")[1]["people"]} == {"bere", "greg", "cleo"}
 
 
 def test_the_invite_page_keeps_the_secret_out_of_addresses(api):

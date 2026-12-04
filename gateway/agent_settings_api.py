@@ -115,7 +115,7 @@ def mail_calendar_person(definition: Mapping[str, Any]) -> str:
 
 
 def mail_calendar_view(runtime: Any, name: str) -> Optional[dict]:
-    """The "Dates from email" switch for one agent, or None when it does not apply. Blocking."""
+    """The "Calendar events from email" switch for one agent, or None when it does not apply. Blocking."""
     from gateway import agent_runtime as ar
     agent, plain = runtime.load(name), runtime.load(name, settings=False)
     person = mail_calendar_person(agent)
@@ -128,8 +128,8 @@ def mail_calendar_view(runtime: Any, name: str) -> Optional[dict]:
 
 
 def mail_calendar_lowered(env: Mapping[str, str], name: str) -> bool:
-    """Whoever manages Logos turned this agent's dates from email off in Settings › Permissions ("Suggestions from
-    email", or its reading altogether): the lower of the two wins, so this switch then does nothing until it is turned
+    """Whoever manages Logos turned this agent's calendar events from email off in Settings › Permissions (its Calendar
+    cell, or its reading altogether): the lower of the two wins, so this switch then does nothing until it is turned
     back on there. The page says so beside the switch."""
     try:
         from gateway import permission_table
@@ -408,7 +408,7 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
         if not admin and by.strip().lower() != person.strip().lower():
             raise S.Invalid("Only the person whose email it is, or your household's admin, can change this.")
         if not isinstance(body["mail_calendar"], bool):
-            raise S.Invalid("Dates from email is on or off.")
+            raise S.Invalid("Calendar events from email is on or off.")
         if body["mail_calendar"] == bool((plain.get("mail") or {}).get("calendar")):
             new.pop("mail", None)
         else:

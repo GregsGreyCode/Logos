@@ -52,6 +52,8 @@ Each capability is tagged with where it applies:
   do. He cannot open Ann's agent in the first household: it is "not found" for him, as for any member.
 - Sam can change The Rivers' speaker button (the household is his own, from the server, never from the page).
   He cannot reset the speaker's wake words: the speaker belongs to the first household.
+- Sam opens the People screen and sees The Rivers' people and agents only, and their pages (not Ann's: "forbidden").
+  A plain member such as Tom does not open People at all (4 Dec).
 - Sam cannot invite or remove anyone, create a household, or make Tom a household admin: those are logos
   capabilities (`people`, `households`). Inviting and removing people in one's own household is a possible
   next step, not done: it touches sign-in accounts, which are for the whole install.
@@ -68,6 +70,7 @@ Each capability is tagged with where it applies:
 | `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
 | `sites_all` | `network_api.py` | The agent's household, as above. |
 | `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is. (The advisor service itself still lets only its configured admin change a budget.) |
+| `people_view` | `people_api.py` | The list: the people of the households the person manages, and those households' agents (in the handler). A person's page: that person's household (`_person_household`). |
 | `homelab_approve` | `homelab_gate.py` | The household of the agent that asked. (The approvers asked are still whoever manages Logos.) |
 
 `gateway/households.py` (`agent_household`, `Where`) works these out; `households_api.where_for(app, user)` loads
@@ -86,7 +89,7 @@ member of a household can be made its admin; moving them out of the household (o
 |---|---|---|---|---|
 | `updates` | logos | Install Logos updates, go back a version, and be reminded when one is ready. | `GET /api/v2/updates`<br>`GET /api/v2/updates/back`<br>`POST /api/v2/updates` | `dashboard_api.py`, `updates.py` |
 | `setup_wipe` | logos | Wipe this Logos's setup and run it again. | `POST /api/setup/wipe` | `http_api.py` |
-| `people` | logos | Invite, set up, remove and restore people; see invitations and the people audit log. | `POST /api/v2/people`<br>`GET /api/v2/people/audit`<br>`POST /api/v2/people/{username}/invite`<br>`DELETE /api/v2/people/{username}/invite`<br>`POST /api/v2/people/{username}/setup`<br>`POST /api/v2/people/{username}/remove`<br>`POST /api/v2/people/{username}/restore`<br>`POST /users` | `http_api.py`, `people_api.py` |
+| `people` | logos | Invite, set up, remove and restore people; see invitations, sign-in emails and the people audit log. | `POST /api/v2/people`<br>`GET /api/v2/people/audit`<br>`POST /api/v2/people/{username}/invite`<br>`DELETE /api/v2/people/{username}/invite`<br>`POST /api/v2/people/{username}/setup`<br>`POST /api/v2/people/{username}/remove`<br>`POST /api/v2/people/{username}/restore`<br>`POST /users` | `http_api.py`, `people_api.py` |
 | `households` | logos | Create, change and delete households, move people between them, set up a household agent, and make a member their household's admin. | `GET /api/v2/households`<br>`POST /api/v2/households`<br>`PUT /api/v2/households/people/{username}`<br>`PUT /api/v2/households/{hid}/admins/{username}`<br>`POST /api/v2/households/{hid}/agent`<br>`PATCH /api/v2/households/{hid}`<br>`DELETE /api/v2/households/{hid}` | `households_api.py` |
 | `metrics` | logos | Switch the Prometheus /metrics page on or off and make its token. | `GET /api/v2/metrics`<br>`PUT /api/v2/metrics` | `metrics.py` |
 | `models` | logos | Reload or unload models on the model server, set its hardware, and see every agent's model spend and the power cost. | `POST /api/v2/models/local/{action}`<br>`GET /api/v2/models/local-cost`<br>`PUT /api/v2/models/local-cost` | `dashboard_api.py`, `local_cost.py` |
@@ -101,6 +104,7 @@ member of a household can be made its admin; moving them out of the household (o
 | `agents_all` | household | Open, change, stop and start every agent of the household, read their timelines and skills, and chat with its private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
 | `advisor_budgets` | household | See a household member's Claude Advisor spending (figures only, never questions or answers) and raise or reset their budget. | – | `dashboard_api.py` |
+| `people_view` | household | Open the People screen for the household: its people, the agents they use, and each one's page. | `GET /api/v2/people`<br>`GET /api/v2/people/{username}` | `people_api.py` |
 | `homelab_approve` | household | Answer the household agent's homelab requests (as one of their approvers) and see the week's answers. | – | `homelab_gate.py` |
 
 ## Keeping it watertight

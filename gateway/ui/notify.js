@@ -112,7 +112,7 @@ export async function feed() {
     getJSON('/api/v2/noticeboard').catch(() => ({ waiting: [], log: [] })),
     getJSON('/api/v2/agents').then((d) => d.agents || []).catch(() => []),
     getJSON('/api/v2/advisor').catch(() => null),                 // not set up: nothing from it
-    getJSON('/api/v2/people').catch(() => ({ people: [] })),
+    getJSON('/api/v2/me/people').catch(() => ({ people: [] })),
   ]);
   const nameOf = Object.fromEntries((people.people || []).map((p) => [p.username, p.display_name]));
   const agentName = Object.fromEntries(agents.map((a) => [a.name, a.display_name]));

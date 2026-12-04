@@ -9,7 +9,7 @@ const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const ITEM = { id: 'permissions:1:0', kind: 'permissions', type: 'update', ts: Date.now() / 1000 - 60,
   title: "Robin changed what Greg's agent may do",
-  text: 'Email › Read, from Read to No access. Email › Save drafts in the mailbox, from Suggest to No access. Calendar › Suggestions from email, from Suggest to No access. You can see it in Settings › Permissions.',
+  text: 'Email › Read, from Read to No access. Email › Save drafts in the mailbox, from Suggest to No access. Calendar › Calendar events from email, from Suggest to No access. You can see it in Settings › Permissions.',
   link: '#/settings/permissions?cell=email.read&agent=greg' };
 
 for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true, 'phone']]) {

@@ -19,7 +19,7 @@ import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
-import { h, api, getJSON, ask, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, householdAdminOf, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
+import { h, api, getJSON, ask, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, can, householdAdminOf, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -392,6 +392,8 @@ notices.setCorner();                   // your corner for the page's messages, n
 import('./whats-new.js').then((w) => w.start()).catch(() => {});
 const shown = state.me.display_name || state.me.username;
 if (isAdmin()) for (const el of document.querySelectorAll('.admin-only')) el.hidden = false;
+// People: a household admin opens it too, for their own household (people_view, 4 Dec).
+else if (can('people_view')) for (const el of document.querySelectorAll('.admin-only[data-view="people"]')) el.hidden = false;
 // F51: your own bottom bar, now that your choice (and whether you manage Logos) is known; again when Settings changes it.
 drawTabs(isAdmin());
 rememberTabs(isAdmin());

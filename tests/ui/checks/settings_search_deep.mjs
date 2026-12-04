@@ -1,7 +1,7 @@
 // Settings search finds rows inside the pages, not just the pages (3 Dec: "That's not right"). At a desktop and
-// a phone: a row two levels deep (Email › Dates from email) and three (an agent's own page › Context window), whatever
+// a phone: a row two levels deep (Email › Calendar events from email) and three (an agent's own page › Context window), whatever
 // the case and accents, by word starts and a synonym; a result shows its path, opens its page scrolled to the row,
-// highlighted for a moment. And the Email page's "Dates from email" switch (C6): saved as the agent's setting, then
+// highlighted for a moment. And the Email page's "Calendar events from email" switch (C6): saved as the agent's setting, then
 // the agent restarted, "about a minute".
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -36,7 +36,7 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
 
   // Two levels: a row on a page.
   let got = await search('DÂTES from Email');
-  ok(got.length && got[0][0] === 'Dates from email' && got[0][1] === 'Email › Dates from email', `${n}: a row inside a page, any case and accents, with its path (${JSON.stringify(got[0])})`);
+  ok(got.length && got[0][0] === 'Calendar events from email' && got[0][1] === 'Email › Calendar events from email', `${n}: a row inside a page, any case and accents, with its path (${JSON.stringify(got[0])})`);
   ok(await page.locator('.set-hits h2', { hasText: 'In the pages' }).isVisible(), `${n}: under "In the pages"`);
   await page.screenshot({ path: `${OUT}/settings-search-${n}.png` });
   got = await search('never sends');                     // Email's explanation (was "read only" until drafts, 4 Dec)
@@ -65,12 +65,12 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
 
   // Two levels, from the search to the Email page, and the switch there.
   got = await search('calendar suggestions email');
-  const mailHit = got.find(([t]) => t === 'Dates from email');
+  const mailHit = got.find(([t]) => t === 'Calendar events from email');
   ok(!!mailHit, `${n}: the switch found by its words (${got.map((x) => x[1]).slice(0, 3).join(' | ')})`);
-  await tap(page.locator('.set-hit', { hasText: 'Email › Dates from email' }));
+  await tap(page.locator('.set-hit', { hasText: 'Email › Calendar events from email' }));
   await page.waitForSelector('.mail-calendar.st-found', { timeout: 5000 }).catch(() => {});
   ok(page.url().endsWith('#/settings/email') && await page.locator('.mail-calendar.st-found').count() === 1 && await inView('.mail-calendar'),
-    `${n}: Email opens at "Dates from email", highlighted`);
+    `${n}: Email opens at "Calendar events from email", highlighted`);
   await page.screenshot({ path: `${OUT}/email-dates-switch-${n}.png` });
   const sw = page.locator('#mail-calendar');
   ok(await sw.isVisible() && !(await sw.isChecked()), `${n}: a switch, off as the agent's file says`);

@@ -1,4 +1,4 @@
-"""infra/agent-jobs/mail_calendar.md: what the dates-from-email job is told about its last message.
+"""infra/agent-jobs/mail_calendar.md: what the calendar-events-from-email job is told about its last message.
 
 4 Dec: a run that only saved drafts ended with 165 words in the person's chat: the model's working notes, with the
 person named in the third person, then the same facts again. hermes delivers a job's last message as written, so

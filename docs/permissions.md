@@ -3,7 +3,7 @@
 **Settings › Permissions** shows, for every agent you may see, what it may read and do in each area of Logos.
 It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 Dec, below) whoever manages
 Logos, or a household admin for their own household (`permissions_edit`), can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker, its email
-(reading, drafts, dates from email) and its web search on the page, and the calendar, house or mail service,
+(reading, drafts, calendar events from email) and its web search on the page, and the calendar, house or mail service,
 the web reader (or Logos itself, for the speaker) enforces them. Since the rest of stage 2 (4 Dec) the same goes
 for its timers, what it sends other agents, the household's skills library, the homelab menu and alerts, and
 Ask Claude. The other cells are read only, and each says why.
@@ -105,7 +105,7 @@ household agent can differ; both are given where they do.
 | Calendar: Household / Other, change | Told: adding is Checked; changing or cancelling another person's event waits for their OK, Checked by the calendar service from who added it (unstamped events, added before 3 Dec or on a phone, are not covered); "says what it did afterwards" is Told. |
 | Calendar: People's own calendars | Checked (one household; busy times only for the household agent). |
 | Calendar: Change people's calendars | Told: the agent itself is refused (Checked), but the other agent changing it only on its person's yes is Told. With no noticeboard: Checked. |
-| Calendar: Suggestions from email | Told: drafts and trusted senders are Checked, but using drafts rather than adding directly is the job's instruction. Turned off in Settings › Permissions: Checked (the mail service gives the job no email). |
+| Calendar: Calendar events from email | Told: drafts, trusted senders and changes to events already there (only with the person's "Update events when a later email changes them") are Checked, but using drafts rather than adding directly is the job's instruction. Turned off in Settings › Permissions: Checked (the mail service gives the job no email). |
 | Lights; Scenes | Told: the domains and `exclude` are Checked; "only when asked" and "says what it did" are Told. Lowered in Settings › Permissions (Read, No access): Checked, the house service refuses. |
 | Quick commands | Checked (no model: Logos does it, lights and scenes, with Undo). Turned off in Settings › Permissions: Checked, Logos asks before each one. A quick list command follows the Lists cells. |
 | Switches and fans; Locks, alarms, heating, covers, cameras | Checked (the house service's supported domains and never-list). |
@@ -201,7 +201,7 @@ and every area is now done:
 2. **Lights & scenes** (done 4 Dec).
 3. **Lists** (done 4 Dec).
 4. **Speaker** (done 4 Dec).
-5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
+5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the calendar events from email.
 6. **The rest** (done 4 Dec), one sub-area at a time: websites, timers, agent-to-agent, skills, home
    network, model.
 
@@ -268,7 +268,7 @@ What every area shares:
   for something a lowered cell now refuses, their page shows it off and disabled, with one line under it
   ("Turned off in Settings › Permissions by an admin…"), tied to the switch for a screen reader
   (`overrule` in `gateway/ui/setting.js`, one helper). What they chose is kept and shows again once the cell
-  is raised. Today: Settings › Email "Dates from email" (`calendar.from_email` or `email.read` at No access)
+  is raised. Today: Settings › Email "Calendar events from email" (`calendar.from_email` or `email.read` at No access)
   and "Let it save drafts" (`email.draft` lowered, or `email.read` at No access); Settings › Quick commands'
   own switch, when quick commands are off for every agent of the household that has the lights. The other
   lowered cells have no switch of the person's own: the speaker, timers, websites, lists and skills are
@@ -293,7 +293,7 @@ the agent's definition is a later, separate piece.
 2. *At once too (the household admin, later on 4 Dec):* a routine the cell leaves with nothing to do stops.
    Logos removes that job from the running agent, without setting it up again
    (`agent_runtime.sync_permission_jobs`: `hermes cron remove`), and creates it again the moment the cell is
-   raised back. The toast and the notification say so: "Its routine for dates from email stopped at once."
+   raised back. The toast and the notification say so: "Its routine for calendar events from email stopped at once."
    Only when the agent is not running does a routine wait, like a tool, for its next restart.
 3. *When the agent restarts:* the tools it is shown follow. Until then the agent still sees a tool that will
    only be refused.
@@ -311,7 +311,7 @@ routines) and tells the page what waits.
 |---|---|---|
 | Email › Read | No access | every mail tool (the `mail` server is left out); the `mail-calendar` routine |
 | Email › Save drafts in the mailbox | Suggest or No access | `mail_save_draft` |
-| Calendar › Suggestions from email | No access | `mail_for_calendar`, `mail_calendar_done`; the `mail-calendar` routine |
+| Calendar › Calendar events from email | No access | `mail_for_calendar`, `mail_calendar_done`; the `mail-calendar` routine |
 | Websites › Search and read the web | No access | `search_web`, `read_page` (the weather and the homelab's notes stay) |
 | Lights & scenes › Lights | Read | `set_lights`, `list_scenes`, `activate_scene` |
 | Lights & scenes › Lights | No access | those and `list_lights` |
@@ -519,7 +519,7 @@ Only the household agent has anything here; a person's agent never has the homel
 | Cell | Levels offered | Enforced by the mail service as |
 |---|---|---|
 | Read | No access, Read | No access: `read: none` for that agent in the mail service's config (`mail_host.service_config`); every one of its email tools is refused before it does anything (`Service.guard`), with words that name Settings › Permissions |
-| Suggestions from email (shown in the Calendar area, `calendar.from_email`) | No access, Suggest | No access: `calendar: none` in the same config; `mail_for_calendar` gives it no email (a peek says nothing waits, a full call an empty list and why), and `mail_calendar_done` marks nothing |
+| Calendar events from email (shown in the Calendar area, `calendar.from_email`) | No access, Suggest | No access: `calendar: none` in the same config; `mail_for_calendar` gives it no email (a peek says nothing waits, a full call an empty list and why), and `mail_calendar_done` marks nothing |
 | Save drafts in the mailbox | No access, Suggest, Act and tell (up to the definition's: Act and tell only where a mailbox switch is on) | Suggest or No access: `drafts` of that agent in the mail service's config (`mail_host.service_config`), and `mail_save_draft` refuses. No access also tells the agent (through `mail_thread`) to write no draft in the chat: that part is only Told |
 
 Changing any of the three rewrites the mail service's config and restarts that service only
@@ -527,11 +527,11 @@ Changing any of the three rewrites the mail service's config and restarts that s
 takes a few seconds, and no agent is restarted.
 
 - **Ceilings per agent.** Read: an agent whose definition gives it its person's email (`mail.enabled`,
-  `mail.person`). Suggestions from email: one whose email-to-calendar job is on (below). The household agent
+  `mail.person`). Calendar events from email: one whose email-to-calendar job is on (below). The household agent
   never reads email (fixed in the code, a6d2ad94: no token, the service refuses one marked household): it has
   nothing to lower, and neither has an agent without email.
 - **What needs what.** Email that may not be read is neither drafted from nor looked at for dates: lowering
-  Read to No access takes "Save drafts in the mailbox" and "Suggestions from email" to No access in the same
+  Read to No access takes "Save drafts in the mailbox" and "Calendar events from email" to No access in the same
   change (one Undo for all three), and raising either of them brings Read back. Drafts or suggestions can be
   turned off alone. The mail service holds the same rule itself: with `read: none` everything is refused,
   whatever the other two say (`mail_host.service_config` also writes them as `none`).
@@ -543,7 +543,7 @@ takes a few seconds, and no agent is restarted.
   now at each of its calls and when the mail service starts (`Service._calendar_skip`). Email that came
   meanwhile is never looked at for dates once it is turned on again (to within the job's quarter of an hour),
   as when it was first switched on.
-- **Two switches, the lower wins.** The person's own switch in Settings › Email ("Dates from email",
+- **Two switches, the lower wins.** The person's own switch in Settings › Email ("Calendar events from email",
   `mail: {calendar}` in the agent's settings, applied by a restart of the agent) decides whether the job
   exists at all. The cell here can only take away from that: its ceiling is Suggest while that switch is on,
   and with the switch off there is nothing to lower. With the switch on and the cell at No access, Settings ›
@@ -684,7 +684,7 @@ takes a few seconds, and no agent is restarted.
 | Other: read / change | as Own | the same, for `other` |
 | People's own calendars | No access, Read | No access: no other person's calendar and no busy times (`read` and `busy` emptied) |
 | Change people's calendars | not editable | the agent can never make the change itself; asking is a question on the noticeboard, so it follows Agent-to-agent › Questions and reminders (below, "The rest") |
-| Suggestions from email | No access, Suggest | by the mail service, not the calendar service: see Email above (`calendar.from_email`). With its own calendar at Suggest its drafts always wait, Checked |
+| Calendar events from email | No access, Suggest | by the mail service, not the calendar service: see Email above (`calendar.from_email`). With its own calendar at Suggest its drafts always wait, Checked |
 
 - **Ceilings per agent.** A person's agent: up to Act and tell for its own calendar, Household and Other;
   up to Read for the people's calendars. The household agent never has a person's own calendar

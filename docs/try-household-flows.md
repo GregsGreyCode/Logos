@@ -61,7 +61,7 @@ side by side and check back once.
 Today it is switched on for one person only. To try it for the second (here Sam):
 
 1. Sam's mailbox must be connected (Settings › Email shows it).
-2. Signed in as Sam, turn on **Settings › Email › Dates from email** (shown when the agent also has
+2. Signed in as Sam, turn on **Settings › Email › Calendar events from email** (shown when the agent also has
    `calendar: {enabled: true, person: <sam>}`, which person agents already do); the agent restarts by itself, about a
    minute. (By hand instead: `calendar: true` under `mail:` in Sam's agent definition, then
    `scripts/logos-agent up <sam's agent>`.) Agents › Sam's agent › Routines shows

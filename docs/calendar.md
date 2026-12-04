@@ -219,7 +219,17 @@ added: the agent saves it with `propose_event` as a **draft** and tells its pers
 - **Where they wait:** above the calendar on the Calendar screen, each with **Add** and **Discard**; or the person
   answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits.
 - **The same thing, told again:** a second proposal for something already waiting, added or discarded makes
-  nothing new: the waiting draft or the event is brought up to date, and the answer names the one it was taken for.
+  nothing new: the waiting draft is brought up to date, and the answer names the one it was taken for.
+- **A change to an event already in the calendar** (4 Dec): when a later proposal (a later email) gives an event that
+  is already in the calendar another time or place, the event is changed only if the person switched on **Settings ›
+  Email › Update events when a later email changes them** (off unless they do; kept by the calendar service in its
+  `email_updates` table, changed only with their editor key, `PUT /api/v2/me/calendar-email-updates`). Off, the change
+  becomes a suggestion (a draft with `replaces`: the event's id, and `was`: its old time and place): the Calendar
+  screen shows it under "To change?" with **Change it** and **Discard**, and Notifications as "Calendar change". One
+  per event: a newer change brings it up to date; a change that was discarded is not asked about again. Accepting a
+  change is not an Add (it never counts towards trusting a sender) and cannot be undone with Undo; discarding one does
+  not reset the sender's count. On, the service changes the event itself and the agent tells the person in one line.
+  The calendar service enforces this, whatever the agent is told.
   "The same thing" is the same title, or every naming word of one title among the other's (two at least), on the
   same day or, from the same sender, within a week. Two titles that each have a naming word of their own are two
   things, even from one sender on one day (two certificates' deadlines), and each gets its own draft.
@@ -233,16 +243,16 @@ added: the agent saves it with `propose_event` as a **draft** and tells its pers
 - Open drafts are put away after 30 days or once their day has passed.
 
 **From email** (`mail: {calendar: true}` on an agent that reads its person's mail and has their calendar; the person,
-or the Household Admin, can switch it in **Settings › Email › Dates from email**, which saves it as one of the agent's
+or the Household Admin, can switch it in **Settings › Email › Calendar events from email**, which saves it as one of the agent's
 dashboard settings (docs/agent-settings.md) and restarts the agent, about a minute; the YAML stays the default): the
 `mail-calendar` job checks every 15 minutes, without the model, whether new emails wait (`mail_for_calendar` with
 `peek`). Only then the model reads them (`mail_for_calendar`, at most 8 at a time), proposes a draft per real date,
 marks them done (`mail_calendar_done`) and almost always stays silent: drafts are not messaged (each waits in
 Notifications and on the Calendar screen). Only what was added straight away, or an event already in the calendar that
-was changed, is told in the chat, one short line each, written to the person. The job's last message is delivered as
+was changed (only with "Update events when a later email changes them" on), is told in the chat, one short line each, written to the person. The job's last message is delivered as
 written, so its instruction (`infra/agent-jobs/mail_calendar.md`) forbids working notes in it. Only mail that arrives
 after it is switched on is ever read for this. A failed run is retried every half hour until the mail is marked done.
-Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Suggestions from email",
+Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Calendar events from email",
 4 Dec) without a restart: the job still checks, the mail service tells it nothing waits, and email that comes
 meanwhile is never looked at later. The lower of that cell and the Settings › Email switch wins.
 

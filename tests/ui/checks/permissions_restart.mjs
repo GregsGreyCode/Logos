@@ -65,7 +65,7 @@ for (const phone of [false, true]) {
   if (!phone) await page.locator('.perm-change').click();
   const applies = page.locator('.perm-edit-sheet .perm-applies');
   const said = await applies.innerText();
-  ok(/^Applies at once/.test(said) && /follow at its next restart, whatever it is for/.test(said) && /routine for dates from email stops at once/.test(said) && /Greg's agent/.test(said) && await applies.getAttribute('data-restart') === 'follows',
+  ok(/^Applies at once/.test(said) && /follow at its next restart, whatever it is for/.test(said) && /routine for calendar events from email stops at once/.test(said) && /Greg's agent/.test(said) && await applies.getAttribute('data-restart') === 'follows',
     `${name}: the form says it applies at once and that Greg's agent must restart for its tools, its routine stopping at once ("${said.slice(0, 60)}…")`);
   await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
   await page.locator('.perm-edit-sheet .fs-save').click();
@@ -80,7 +80,7 @@ for (const phone of [false, true]) {
     `${name}: and lists each change, in the page's words`);
   const note = await banner.locator('.apply-note').innerText();
   ok(/Nothing restarts because of this page until you press it/.test(note) && /next restart for any other reason/.test(note), `${name}: it says nothing restarts by itself, what a restart costs, and that any restart takes them`);
-  ok(/Its routine for dates from email stopped at once\./.test(toast), `${name}: and the toast says its routine stopped at once`);
+  ok(/Its routine for calendar events from email stopped at once\./.test(toast), `${name}: and the toast says its routine stopped at once`);
   ok(await banner.locator('.perm-restart-now').isVisible() && await banner.locator('.perm-restart-discard').isVisible() && await banner.locator('.perm-restart-idle').count() === 0,
     `${name}: Restart now and Discard are offered (not "when idle" yet)`);
   ok(await inView(page, `${BANNER} .perm-restart-now`) && await inView(page, `${BANNER} .perm-restart-discard`) && !(await sideways(page)), `${name}: both buttons are on screen, nothing sideways`);

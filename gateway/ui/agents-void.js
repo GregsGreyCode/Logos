@@ -319,7 +319,7 @@ export async function voidView(root, agents, others = []) {
     const c = await mx.get();
     const me = c.getUserId();
     const server = me.split(':').slice(1).join(':');
-    const people = ((await getJSON('/api/v2/people').catch(() => ({ people: [] }))).people || []).filter((p) => !p.is_you);
+    const people = ((await getJSON('/api/v2/me/people').catch(() => ({ people: [] }))).people || []).filter((p) => !p.is_you);
     const name = h('input', { id: 'ng-name', type: 'text', placeholder: 'e.g. Holiday planning', maxlength: '60', autocomplete: 'off' });
     const tick = (id, label, sub, checked) => h('label', { class: 'ng-pick' },
       h('input', { type: 'checkbox', value: id, checked: checked ? '' : null }), h('span', {}, label, sub ? h('small', { class: 'when' }, ` ${sub}`) : null));

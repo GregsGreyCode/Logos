@@ -196,7 +196,7 @@ def test_microsoft_codes_in_plain_words():
 
 
 def test_status_has_the_calendar_switch_once_mail_is_connected(client, monkeypatch):
-    """C6: "Dates from email" on the person's own Email page, only with a mailbox and an agent that has their calendar."""
+    """C6: "Calendar events from email" on the person's own Email page, only with a mailbox and an agent that has their calendar."""
     from gateway import agent_settings_api as asa
     app, env, who, _ = client
     monkeypatch.setattr(mc, "_runtime", lambda r: object())

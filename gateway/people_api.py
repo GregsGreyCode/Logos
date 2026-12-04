@@ -148,18 +148,28 @@ def _household_admin_names(runtime: Any) -> Dict[str, List[str]]:
 
 
 async def handle_people(request: web.Request) -> web.Response:
-    """GET /api/v2/people — who can sign in, and which agents each person can use. An admin also sees
-    the people invited and removed, and what this Logos can set up for a new person."""
+    """GET /api/v2/people — the People screen (4 Dec: never for a plain member, who gets the names they need from
+    GET /api/v2/me/people): who can sign in and which agents each person can use. Whoever manages Logos sees everyone,
+    the people invited and removed, and what this Logos can set up for a new person; a household admin
+    (``people_view``) the people of their own households and those households' agents, nothing else."""
     me = _me(request)
-    is_admin = rbac.is_admin(me, "people")
+    is_admin = rbac.is_admin(me, "people")          # whoever manages Logos: invite, remove, restore
     runtime = _runtime(request)
     shown: Dict[str, Any] = {}
     names: Dict[str, str] = {}
+    defs: Dict[str, Any] = {}
     if runtime is not None:
         shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
         for name in shown:
-            names[name] = str((await asyncio.to_thread(runtime.load, name)).get("display_name") or name)
+            defs[name] = await asyncio.to_thread(runtime.load, name)
+            names[name] = str(defs[name].get("display_name") or name)
     users, _total = auth_db.list_users(page=1, limit=100)
+    scope = rbac.admin_households(me)               # None: every household (whoever manages Logos)
+    if scope is not None:
+        from gateway import households as hh
+        homes = await asyncio.to_thread(_homes, runtime, defs) or {}
+        users = [u for u in users if homes.get(str(u["username"]).lower()) in scope]
+        shown = {n: o for n, o in shown.items() if hh.agent_household(defs.get(n), homes) in scope}
     hh_admin = await asyncio.to_thread(_household_admin_names, runtime)
     graves = {}
     if is_admin and runtime is not None:
@@ -200,6 +210,42 @@ async def handle_people(request: web.Request) -> web.Response:
         out["removed"] = sorted(removed, key=lambda p: p["display_name"].lower())
         out["offers"] = await asyncio.to_thread(mgr.offers) if mgr else None
     return web.json_response(out)
+
+
+async def _person_household(request: web.Request) -> Optional[str]:
+    """The household of the person a request is about (``{username}``), from the server's own households file."""
+    runtime = _runtime(request)
+    defs: Dict[str, Any] = {}
+    if runtime is not None:
+        for n in await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db):
+            defs[n] = await asyncio.to_thread(runtime.load, n)
+    homes = await asyncio.to_thread(_homes, runtime, defs)
+    return (homes or {}).get(str(request.match_info.get("username") or "").lower())
+
+
+async def handle_names(request: web.Request) -> web.Response:
+    """GET /api/v2/me/people — the names everyone's screens need without the People screen (4 Dec): ``{people:
+    [{username, display_name, is_you}]}``, people who can sign in. Whoever manages Logos gets everyone; anyone else the
+    people of their own household (everyone when there are no households). Nothing else: no agents, roles or state."""
+    me = _me(request)
+    runtime = _runtime(request)
+    users, _total = auth_db.list_users(page=1, limit=100)
+    active = [u for u in users if u.get("status") in (None, "active")]
+    if not rbac.is_logos_admin(me):
+        agents: Dict[str, Any] = {}
+        if runtime is not None:
+            shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
+            for n in shown:
+                agents[n] = await asyncio.to_thread(runtime.load, n)
+        homes = await asyncio.to_thread(_homes, runtime, agents)
+        if homes is not None:
+            mine = homes.get(str(me["username"]).lower())
+            active = [u for u in active if u["id"] == me["id"]
+                      or (mine is not None and homes.get(str(u["username"]).lower()) == mine)]
+    people = [{"username": u["username"], "display_name": u.get("display_name") or u["username"],
+               "is_you": u["id"] == me["id"]} for u in active]
+    people.sort(key=lambda p: (not p["is_you"], p["display_name"].lower()))
+    return web.json_response({"people": people})
 
 
 # ── inviting ───────────────────────────────────────────────────────────────────────────────────
@@ -365,12 +411,12 @@ async def handle_invite_page(request: web.Request) -> web.Response:
 # ── one person ─────────────────────────────────────────────────────────────────────────────────
 
 async def handle_person(request: web.Request) -> web.Response:
-    """GET /api/v2/people/{username} — an admin, or the person themselves: their account, what was set
-    up, and who can see what."""
+    """GET /api/v2/people/{username} — whoever manages Logos, or a household admin of that person's household
+    (``people_view``, the household worked out here: :func:`_person_household`): their account, the agents they use,
+    and who can see what. Not a plain member, not even for themselves (4 Dec): theirs is Settings › Who can see what.
+    The setup steps, sign-in email, invitation and removal are whoever manages Logos's alone."""
     me = _me(request)
     username = request.match_info["username"]
-    if not rbac.is_admin(me, "people") and me["username"] != username:
-        raise web.HTTPNotFound(text='{"error":"not_found"}', content_type=JSON_ONLY)
     user = _target(username)
     runtime = _runtime(request)
     agents: Dict[str, Any] = {}
@@ -533,10 +579,11 @@ async def _startup(app: web.Application) -> None:
 def register(app: web.Application) -> None:
     admin = lambda h: require_admin("people")(require_csrf(h))        # noqa: E731
     admin_get = require_admin("people")
-    app.router.add_get("/api/v2/people", handle_people)
+    app.router.add_get("/api/v2/people", require_admin("people_view")(handle_people))     # household: in the handler
+    app.router.add_get("/api/v2/me/people", handle_names)
     app.router.add_post("/api/v2/people", admin(handle_invite))
     app.router.add_get("/api/v2/people/audit", admin_get(handle_audit))
-    app.router.add_get("/api/v2/people/{username}", handle_person)
+    app.router.add_get("/api/v2/people/{username}", require_admin("people_view", household=_person_household)(handle_person))
     app.router.add_post("/api/v2/people/{username}/invite", admin(handle_renew))
     app.router.add_delete("/api/v2/people/{username}/invite", admin(handle_cancel))
     app.router.add_post("/api/v2/people/{username}/setup", admin(handle_retry))

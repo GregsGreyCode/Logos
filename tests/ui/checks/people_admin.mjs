@@ -90,5 +90,40 @@ await page.goto("about:blank"); await page.goto(`${BASE}/invite#NOTVALID`); awai
 ok(await page.locator('#gone').isVisible(), 'a used or wrong link says it cannot be used');
 await page.close();
 
+// A member (4 Dec): People is whoever manages Logos alone. The list, a page and even their own page say so, and the
+// screen never asks the server for /api/v2/people (it refuses members); the names other screens need come from /me/people.
+page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+page.on('pageerror', (e) => errs.push(e.message));
+const asked = [];
+page.on('request', (r) => { if (/\/api\/v2\/people(\/|$)/.test(new URL(r.url()).pathname)) asked.push(r.url()); });
+await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Greg'],
+  admin_capabilities: [], logos_admin: false, household_admin: [], household_capabilities: {}, prefs: {}, version: {} } }));
+for (const hash of ['#/people', '#/people/greg', '#/people/ann']) {
+  await page.goto('about:blank'); await page.goto(`${BASE}/${hash}`); await page.waitForTimeout(1500);
+  const text = await page.locator('main, body').first().textContent();
+  ok(/Only your household’s admin sees People/.test(text) && /Ask Greg/.test(text), `member on ${hash}: only the household's admin`);
+  ok(await page.locator('.people-list, .person-page .card, .people-add').count() === 0, `member on ${hash}: no list, no page`);
+}
+ok(asked.length === 0, `a member's screen never asks for /api/v2/people ${asked.join(' ')}`);
+await page.screenshot({ path: `${OUT}/people-member-phone.png` });
+await page.close();
+
+// A household admin (4 Dec): People opens, with what the server gives them (their household's people and agents);
+// no inviting, no Invited or Removed, no admin actions: those stay whoever manages Logos's.
+page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('pageerror', (e) => errs.push(e.message));
+await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Greg'],
+  admin_capabilities: [], logos_admin: false, household_admin: [{ id: 'household', name: 'Household' }],
+  household_capabilities: { household: ['permissions_edit', 'people_view'] }, prefs: {}, version: {} } }));
+await page.route('**/api/v2/people', (r) => r.fulfill({ json: { is_admin: false, agents: [{ name: 'ann', display_name: "Ann's agent" }],
+  people: [{ username: 'ann', display_name: 'Ann', is_you: true, is_admin: false, household_admin: ['Household'], agents: { ann: true } },
+           { username: 'bob', display_name: 'Bob', is_you: false, is_admin: false, household_admin: [], agents: { ann: false } }] } }));
+await page.goto(`${BASE}/#/people`); await page.waitForTimeout(1500);
+ok(await page.locator('section[aria-label="People"] .set-row').count() === 2, 'household admin: their household\'s people');
+ok(await page.locator('section[aria-label="People"] a.set-row[href="#/people/bob"]').count() === 1, 'household admin: each opens its page');
+ok(await page.locator('.people-add-btn').count() === 0 && await page.locator('section[aria-label="Invited"]').count() === 0, 'household admin: no inviting');
+ok(await page.locator('nav a[href="#/people"]:visible, .side-nav a[href="#/people"]:visible').count() >= 1, 'household admin: People is in the menu');
+await page.close();
+
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

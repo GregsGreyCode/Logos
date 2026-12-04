@@ -29,7 +29,7 @@ when the household admin lowered the agent's "Save drafts" permission (the agent
 ``suggest`` or ``none``), at most DRAFTS_PER_DAY a day. The person sends it themselves.
 
 Permissions stage 2, Email (4 Dec): the household admin may also turn an agent's reading off (the agent's
-``read: none``: every tool is refused, :meth:`Service.guard`) or only its dates from email (``calendar:
+``read: none``: every tool is refused, :meth:`Service.guard`) or only its calendar events from email (``calendar:
 none``: ``mail_for_calendar`` gives it no email, and what came meanwhile is never shown later). Both are
 refusals of this service, not instructions to the model.
 
@@ -92,7 +92,7 @@ class Refused(Exception):
 READ_OFF = ("Reading your person's email is turned off for you in Settings › Permissions (Email). You cannot look at, "
             "search or draft email. Whoever manages Logos can turn it back on there. Tell your person so if they ask "
             "about their email; do not try again.")
-CALENDAR_OFF = ("Dates from email are turned off for you in Settings › Permissions (Suggestions from email): there is "
+CALENDAR_OFF = ("Calendar events from email are turned off for you in Settings › Permissions (Calendar): there is "
                 "no email to look at for dates, and none that came meanwhile will be shown later. Propose nothing and "
                 "say nothing about it unless asked.")
 
@@ -835,7 +835,7 @@ class Service:
         self.adopt()
         # E3 step 1: the drafts each agent saved (when, where; never their text), for the daily limit.
         self.store.execute("CREATE TABLE IF NOT EXISTS drafts_saved (agent TEXT, box TEXT, at TEXT, reply_to TEXT)")
-        for n in sorted(self.agents):                   # dates from email turned off: nothing from now on is kept for it
+        for n in sorted(self.agents):                   # calendar events from email turned off: nothing from now on is kept for it
             if self.calendar_off(n):
                 self._calendar_skip(n)
 
@@ -894,12 +894,12 @@ class Service:
         return str(self.agents[agent].get("read") or "") == "none"
 
     def calendar_off(self, agent: str) -> bool:
-        """Dates from email turned off for this agent (cell ``calendar.from_email`` at No access, as ``calendar:
+        """Calendar events from email turned off for this agent (cell ``calendar.from_email`` at No access, as ``calendar:
         none``), or its reading altogether: ``mail_for_calendar`` gives it no email."""
         return self.read_off(agent) or str(self.agents[agent].get("calendar") or "") == "none"
 
     def _calendar_skip(self, agent: str) -> None:
-        """While dates from email are off, the marker moves to now: email that came meanwhile is never looked at for
+        """While calendar events from email are off, the marker moves to now: email that came meanwhile is never looked at for
         dates once it is turned on again (as when it was first switched on: no looking back)."""
         person = self.agents[agent].get("person") or ""
         if person and self.store.meta("person:" + person, "calendar_since"):

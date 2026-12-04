@@ -1,7 +1,7 @@
 // Settings › Email, when whoever manages Logos lowered the agent in Settings › Permissions (4 Dec; Greg: "whatever's more
 // clear"): a person's own switch that is overruled shows OFF and greyed, with a line under it saying where it was turned
 // off; the line is tied to the switch for a screen reader, and what the person chose is kept (it shows again once it is
-// turned back on there). "Dates from email" and "Let it save drafts" both; not lowered: as the person left them, no line.
+// turned back on there). "Calendar events from email" and "Let it save drafts" both; not lowered: as the person left them, no line.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -34,7 +34,7 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
     await page.goto(`${BASE}/#/settings/email`);
     await page.waitForSelector('.mail-calendar-group', { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(500);
-    for (const [id, what] of [['mail-calendar', 'Dates from email'], ['mail-drafts-aaaa0001', 'Save drafts']]) {
+    for (const [id, what] of [['mail-calendar', 'Calendar events from email'], ['mail-drafts-aaaa0001', 'Save drafts']]) {
       const r = await seen(page, id);
       if (lowered) {
         ok(r && r.on === false && r.disabled && r.grey, `${n}: ${what}: the switch shows off and greyed (${JSON.stringify(r && { on: r.on, disabled: r.disabled, grey: r.grey })})`);

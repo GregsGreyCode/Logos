@@ -173,7 +173,7 @@ export async function agentSettingsView(root, name) {
   // The kind of change only, never the new text (gateway/agent_settings.py changes). Its other people are told too
   // (permission_notices.agent_change).
   const WHAT = { soul: 'Instructions', model: 'Model', display_name: 'Name', speaker_name: 'Name at the speaker',
-    voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Dates from email' };
+    voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Calendar events from email' };
   const changeText = (r) => (r.action === 'stop' ? 'Stopped' : r.action === 'start' ? 'Started'
     : [...new Set((r.what || []).map((k) => WHAT[k] || 'Settings'))].join(', ') || 'Settings');
   const changeMeta = (r) => [when(r.ts), r.by_name || r.by ? `by ${r.by_name || r.by}` : ''].filter(Boolean).join(' · ');

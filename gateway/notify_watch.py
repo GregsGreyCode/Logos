@@ -110,9 +110,11 @@ def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], us
         shown.append(x)
         key = f"draft:{x.get('id')}"
         source = " · from an email" if x.get("sender") or x.get("source") == "email" else ""
+        change = bool(x.get("replaces"))           # a later email changes an event already there (4 Dec)
         items.append({"id": key, "kind": "calendar_draft", "type": "needs", "ts": seen(key) or now,
-                      "title": f"Calendar suggestion: {x.get('title') or 'an event'}",
-                      "text": f"{_when(str(x.get('start') or ''))}{source}. Add or Discard it on the Calendar.",
+                      "title": f"Calendar {'change' if change else 'suggestion'}: {x.get('title') or 'an event'}",
+                      "text": (f"{'Now ' if change else ''}{_when(str(x.get('start') or ''))}{source}. "
+                               f"{'Accept' if change else 'Add'} or Discard it on the Calendar."),
                       "link": "#/calendar/drafts"})   # opens the drafts panel (calendar session, 30 Nov)
     name = home.own_agent(agents, username)
     if not name:

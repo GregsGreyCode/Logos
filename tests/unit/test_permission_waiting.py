@@ -214,7 +214,7 @@ def test_the_grid_marks_what_waits_and_each_form_says_which_kind_it_is(env):
     assert mail["edit"]["restart"] == "follows"
     assert mail["edit"]["applies"].startswith("Applies at once") and "at its next restart" in mail["edit"]["applies"]
     assert "Alex's agent" in mail["edit"]["applies"] and "Restart now" in mail["edit"]["applies"]
-    assert "routine for dates from email stops at once" in mail["edit"]["applies"]
+    assert "routine for calendar events from email stops at once" in mail["edit"]["applies"]
     # A cell that only a routine hangs on: at once, all of it, and no talk of a restart.
     own = g["calendar.own_read"]["alex"]["edit"]["applies"]
     assert "routine for kinds of plan stops at once" in own and "restart now" not in own.lower()

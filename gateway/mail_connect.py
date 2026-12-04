@@ -268,7 +268,7 @@ async def handle_get(request: web.Request) -> web.Response:
         from gateway import agent_settings_api
         out["drafts_lowered"] = await asyncio.to_thread(agent_settings_api.mail_drafts_lowered, env, agent)
     if agent and have and rt is not None:
-        # C6: "Dates from email → calendar suggestions", when the agent has this person's calendar too. Changed with
+        # C6: "Calendar events from email", when the agent has this person's calendar too. Changed with
         # the agent's own settings (PUT /api/v2/agents/{agent}/settings {mail_calendar}), then applied by its restart.
         from gateway import agent_settings_api as asa
         try:

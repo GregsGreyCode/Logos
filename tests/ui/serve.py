@@ -655,6 +655,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if p in ('/login', '/setup'): return self.send(200, open(os.path.join(REPO, f'gateway/html{p}.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
+        # The names every screen gets without the People screen (people_api.handle_names, 4 Dec).
+        if p == '/api/v2/me/people': return self.send(200, json.dumps({'people': [{k: q.get(k) for k in ('username', 'display_name', 'is_you')}
+            for q in EXTRA.get('/api/v2/people', {}).get('people', [])]}).encode(), 'application/json')
         if p == '/api/v2/calendar/types':
             if 'reset=1' in self.path: TYPES.clear(); TYPE_POSTS.clear()
             if 'posts=1' in self.path: return self.send(200, json.dumps(TYPE_POSTS).encode(), 'application/json')

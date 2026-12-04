@@ -86,7 +86,8 @@ _CAPS = (
                ("GET /api/v2/updates", "GET /api/v2/updates/back", "POST /api/v2/updates")),
     Capability("setup_wipe", LOGOS, "Wipe this Logos's setup and run it again.",
                ("POST /api/setup/wipe",), permission="manage_platform"),
-    Capability("people", LOGOS, "Invite, set up, remove and restore people; see invitations and the people audit log.",
+    Capability("people", LOGOS, "Invite, set up, remove and restore people; see invitations, sign-in emails and the "
+               "people audit log.",
                ("POST /api/v2/people", "GET /api/v2/people/audit", "POST /api/v2/people/{username}/invite",
                 "DELETE /api/v2/people/{username}/invite", "POST /api/v2/people/{username}/setup",
                 "POST /api/v2/people/{username}/remove", "POST /api/v2/people/{username}/restore", "POST /users"),
@@ -124,6 +125,9 @@ _CAPS = (
     Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),
     Capability("advisor_budgets", HOUSEHOLD, "See a household member's Claude Advisor spending (figures only, never "
                "questions or answers) and raise or reset their budget."),
+    Capability("people_view", HOUSEHOLD, "Open the People screen for the household: its people, the agents they use, "
+               "and each one's page.",
+               ("GET /api/v2/people", "GET /api/v2/people/{username}")),
     Capability("homelab_approve", HOUSEHOLD, "Answer the household agent's homelab requests (as one of their approvers) "
                "and see the week's answers."),
 )

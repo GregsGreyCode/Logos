@@ -65,7 +65,7 @@ def told(env, person):
 
 
 def test_the_agents_person_is_told_once_for_a_save_with_what_goes_with_it(api, env):
-    """Reading email taken away takes drafts and dates from email with it: three cells, one notification."""
+    """Reading email taken away takes drafts and calendar events from email with it: three cells, one notification."""
     s, out = api({"agent": "alex", "cell": "email.read", "level": "none"})
     assert s == 200 and len(out["done"]) == 3
     mine = told(env, "alex")

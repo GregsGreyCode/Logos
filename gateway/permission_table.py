@@ -147,7 +147,7 @@ def calendar_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
     A calendar that may not be read cannot be changed either."""
     out: Dict[str, Dict[str, str]] = {}
     for name, cells in overrides(env).items():
-        # (not "Suggestions from email": the mail service holds that one, gateway/mail_host.service_config)
+        # (not "Calendar events from email": the mail service holds that one, gateway/mail_host.service_config)
         cal = {c: v for c, v in cells.items() if c.startswith("calendar.") and c != "calendar.from_email"}
         for group in ("own", "household", "other"):
             if cal.get(f"calendar.{group}_read") == "none":
@@ -352,7 +352,7 @@ SANDBOX_CELLS = tuple(sorted({r[0] for r in TOOLS_OFF + PLUGINS_OFF} | {r[1] for
 
 _JOB_CELL_IDS = frozenset(r[1] for r in JOB_CELLS)
 #: What each such routine is called on the page and in a notification.
-JOB_NAMES = {"mail-calendar": "dates from email", "plan-kinds": "kinds of plan", "lists-mirror": "the lists' copy in its brain"}
+JOB_NAMES = {"mail-calendar": "calendar events from email", "plan-kinds": "kinds of plan", "lists-mirror": "the lists' copy in its brain"}
 
 
 def _job_part(cells: Optional[Mapping[str, str]]) -> Dict[str, str]:

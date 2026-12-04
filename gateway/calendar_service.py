@@ -44,7 +44,7 @@ from collections import OrderedDict
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -647,9 +647,16 @@ class Drafts:
             CREATE TABLE IF NOT EXISTS senders (person TEXT, address TEXT, yes INTEGER DEFAULT 0,
                 trusted INTEGER DEFAULT 0, since REAL, PRIMARY KEY (person, address));
             CREATE TABLE IF NOT EXISTS energy (person TEXT PRIMARY KEY, settings TEXT, changed REAL, by TEXT,
-                suggestion TEXT);""")
-        if "energy" not in {r[1] for r in self.db.execute("PRAGMA table_info(drafts)")}:
+                suggestion TEXT);
+            CREATE TABLE IF NOT EXISTS email_updates (person TEXT PRIMARY KEY, auto INTEGER DEFAULT 0, changed REAL);""")
+        have = {r[1] for r in self.db.execute("PRAGMA table_info(drafts)")}
+        if "energy" not in have:
             self.db.execute("ALTER TABLE drafts ADD COLUMN energy TEXT DEFAULT ''")    # F52: what the draft takes
+        # 4 Dec: a draft that changes an event already in the calendar (``replaces``: its id; ``was``: its old
+        # start, end and place as JSON; ``of_draft``: the draft it was added from, kept in step when accepted).
+        for col in ("replaces", "was", "of_draft"):
+            if col not in have:
+                self.db.execute(f"ALTER TABLE drafts ADD COLUMN {col} TEXT DEFAULT ''")
         self.db.commit()
 
     def run(self, sql: str, args: tuple = ()) -> List[sqlite3.Row]:
@@ -685,6 +692,16 @@ class Drafts:
 
     def forget(self, person: str, address: str) -> None:
         self.run("UPDATE senders SET yes = 0, trusted = 0, since = NULL WHERE person = ? AND address = ?", (person, address))
+
+    def auto_update(self, person: str) -> bool:
+        """Whether a later email may change this person's events already in the calendar without asking (Settings ›
+        Email, "Update events when a later email changes them"). Off unless they switched it on (4 Dec)."""
+        rows = self.run("SELECT auto FROM email_updates WHERE person = ?", (person,))
+        return bool(rows and rows[0]["auto"])
+
+    def set_auto_update(self, person: str, on: bool, now: float) -> None:
+        self.run("INSERT INTO email_updates (person, auto, changed) VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE "
+                 "SET auto = excluded.auto, changed = excluded.changed", (person, 1 if on else 0, now))
 
 
 def sender_address(text: Any) -> str:
@@ -1660,12 +1677,49 @@ class Service:
             out["day"] = f"{d:%A} {d.day} {d:%B}"
         except ValueError:
             pass
-        for k in ("location", "notes", "source", "sender", "event_id", "energy"):
+        for k in ("location", "notes", "source", "sender", "event_id", "energy", "replaces"):
             if r[k]:
                 out[k] = r[k]
+        if r["was"]:
+            try:
+                out["was"] = json.loads(r["was"])
+            except ValueError:
+                pass
         if r["automatic"]:
             out["automatic"] = True
         return out
+
+    def _change_draft(self, agent: str, person: str, tz: ZoneInfo, event_id: str, of_draft: str, calendar: str,
+                      title: str, when: str, end: str, loc: str, was: Mapping[str, Any], source: str, address: str,
+                      tag: str) -> Dict[str, Any]:
+        """A later email changes an event already in the calendar, and the person did not let such changes in
+        without asking (4 Dec): the change waits as a suggestion, accepted or discarded like a new one. One per
+        event: a newer change brings it up to date; the same change discarded is not asked about again."""
+        mine = self.drafts.run("SELECT * FROM drafts WHERE person = ? AND replaces = ? AND status IN ('open', 'discarded') "
+                               "ORDER BY created DESC", (person, event_id))
+        for r in mine:
+            if r["status"] == "discarded" and r["start"] == when and (r["end_"] or "") == end and (r["location"] or "") == loc:
+                return {"already": self._draft_out(r, tz),
+                        "note": "Your person discarded this change already; nothing new was made. Do not change the "
+                                "event yourself."}
+        waiting = [r for r in mine if r["status"] == "open"]
+        if waiting:
+            did = waiting[0]["id"]
+            self.drafts.run("UPDATE drafts SET start = ?, end_ = ?, location = ?, source = ?, sender = ? WHERE id = ?",
+                            (when, end, loc, source[:200], address, did))
+        else:
+            did = uuid.uuid4().hex[:10]
+            self.drafts.run("INSERT INTO drafts (id, person, created, calendar, title, start, end_, location, notes, source, "
+                            "sender, status, energy, replaces, was, of_draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, "
+                            "'open', ?, ?, ?, ?)",
+                            (did, person, self.clock().timestamp(), calendar, title, when, end, loc, source[:200], address,
+                             tag, event_id, json.dumps({k: str(was.get(k) or "") for k in ("start", "end", "location")}),
+                             of_draft))
+        self.log(f"{agent} propose_event {did} (a change, waiting)")
+        return {"draft": self._draft_out(self.drafts.get(person, did), tz),
+                "note": ("This is in the calendar already. Your person changes such events only when they say so, so "
+                         "the new time waits as a suggestion on their Calendar screen. Do not change the event yourself "
+                         "(no update_event), and do not message them about it.")}
 
     def propose_event(self, agent: str, calendar: str, title: str, start: str, end: str = "", location: str = "",
                       notes: str = "", source: str = "", sender: str = "", energy: str = "") -> Dict[str, Any]:
@@ -1699,7 +1753,8 @@ class Service:
         lo, hi = ((dt.date.fromisoformat(day) + dt.timedelta(days=d)).isoformat() for d in (-7, 7))
         same = [r for r in self.drafts.run("SELECT * FROM drafts WHERE person = ? AND substr(start, 1, 10) BETWEEN ? AND ? "
                                            "AND status IN ('open', 'added', 'discarded')", (person, lo, hi))
-                if same_thing(r["title"], title) and (r["start"][:10] == day or (address and r["sender"] == address))]
+                if same_thing(r["title"], title) and (r["start"][:10] == day or (address and r["sender"] == address))
+                and not r["replaces"]]
         if same:
             r = sorted(same, key=lambda r: (("discarded", "open", "added").index(r["status"]), r["start"][:10] == day))[-1]
             if r["status"] == "discarded":
@@ -1722,6 +1777,11 @@ class Service:
                 return {"updated": self._draft_out(self.drafts.get(person, r["id"]), tz),
                         "note": f"Nothing new was made: this was taken as the same thing as the draft '{r['title']}' "
                                 f"already waiting, which was brought up to date. No need to ask again."}
+            if r["event_id"] and not self.drafts.auto_update(person):
+                return self._change_draft(agent, person, tz, r["event_id"], r["id"], r["calendar"], r["title"], when, e_txt,
+                                          loc or r["location"] or "", {"start": r["start"], "end": r["end_"],
+                                                                       "location": r["location"]},
+                                          str(source or ""), address, r["energy"] or "")
             if r["event_id"]:
                 try:
                     self.update_event(agent, r["event_id"], start=when, end=e_txt, location=loc or None)
@@ -1742,9 +1802,27 @@ class Service:
         except Refused:
             there = []
         if there:
+            # Added by hand or by an agent, and the new email gives another time or place: changed by the service itself
+            # only when the person lets later emails do that; otherwise the change waits as a suggestion (4 Dec).
+            ev, when, loc = there[0], show(s, tz), str(location or "")[:MAX_TEXT]
+            vaguer = len(when) == 10 and len(ev["start"]) > 10
+            differs = (not vaguer and when != ev["start"]) or bool(loc and loc != (ev.get("location") or ""))
+            if differs and not ev.get("repeats") and ev.get("calendar") in (self.agents[agent].get("full") or {}):
+                if not self.drafts.auto_update(person):
+                    return self._change_draft(agent, person, tz, ev["id"], "", ev["calendar"], ev["title"], when, e_txt,
+                                              loc or ev.get("location") or "", ev, str(source or ""), address, tag)
+                try:
+                    self.update_event(agent, ev["id"], start=when, end=e_txt, location=loc or None)
+                except Refused as exc:
+                    return {"already": {"title": ev["title"], "start": ev["start"], "id": ev["id"]},
+                            "note": f"This is in the calendar already; it could not be changed ({exc}). Tell your person "
+                                    f"in one line what the new email says."}
+                self.log(f"{agent} propose_event moved {ev['id']}")
+                return {"updated_event": {"title": ev["title"], "start": when, "end": e_txt, "id": ev["id"]},
+                        "note": "It was in the calendar already, so it was changed to match the new email, without asking "
+                                "(your person allows that). Tell your person in one line what changed."}
             return {"already": {"title": there[0]["title"], "start": there[0]["start"], "id": there[0]["id"]},
-                    "note": "This is already in the calendar; nothing new was made. If the time is different, change that "
-                            "event (update_event) and tell your person in one line."}
+                    "note": "This is already in the calendar; nothing new was made."}
         did = uuid.uuid4().hex[:10]
         now = self.clock().timestamp()
         self.drafts.run("INSERT INTO drafts (id, person, created, calendar, title, start, end_, location, notes, source, "
@@ -1766,6 +1844,15 @@ class Service:
         r = self.drafts.get(person, did)
         if r["status"] != "open":
             raise Refused(f"That draft is {r['status']} already.")
+        if r["replaces"]:                                   # a change to an event already there (4 Dec)
+            got = self.update_event(agent, r["replaces"], start=r["start"], end=r["end_"], location=r["location"] or None)
+            now = self.clock().timestamp()
+            self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, decided = ? WHERE id = ?",
+                            (r["replaces"], now, did))
+            if r["of_draft"]:
+                self.drafts.run("UPDATE drafts SET start = ?, end_ = ?, location = ? WHERE id = ? AND person = ?",
+                                (r["start"], r["end_"], r["location"], r["of_draft"], person))
+            return {**(got.get("updated") or {}), "draft": did, "changed": True}
         cal = calendar or r["calendar"]
         got = self.add_event(agent, cal, r["title"], r["start"], r["end_"], r["location"], r["notes"], r["energy"] or "",
                              close_drafts=False)
@@ -1779,7 +1866,12 @@ class Service:
         added = self._add_draft(agent, draft_id, calendar)
         out: Dict[str, Any] = {"added": added}
         r = self.drafts.get(person, draft_id)
-        # Only the person's own tap counts towards trusting a sender (their editor key), never an agent's call.
+        if r["replaces"]:
+            out["note"] = f"“{r['title']}” is changed to the new time."
+            self.log(f"{agent} accept_draft {draft_id} (a change)")
+            return out
+        # Only the person's own tap counts towards trusting a sender (their editor key), never an agent's call. A change
+        # to an event already there is not an Add: it never counts.
         if self.agents[agent].get("editor") and r["sender"]:
             if self.drafts.count_yes(person, r["sender"], self.clock().timestamp()):
                 out["trusted"] = r["sender"]
@@ -1793,7 +1885,7 @@ class Service:
         if r["status"] != "open":
             raise Refused(f"That draft is {r['status']} already.")
         self.drafts.run("UPDATE drafts SET status = 'discarded', decided = ? WHERE id = ?", (self.clock().timestamp(), draft_id))
-        if self.agents[agent].get("editor") and r["sender"]:
+        if self.agents[agent].get("editor") and r["sender"] and not r["replaces"]:
             self.drafts.forget(person, r["sender"])          # a No starts that sender's count again
         self.log(f"{agent} discard_draft {draft_id}")
         return {"discarded": draft_id}
@@ -1804,6 +1896,8 @@ class Service:
         r = self.drafts.get(person, draft_id)
         if r["status"] != "added":
             raise Refused("Only a draft that was added can be undone.")
+        if r["replaces"]:
+            raise Refused("A change that was accepted is not undone here: change the event itself on the Calendar screen.")
         key = str(r["event_id"] or "").partition("/")[0]
         if not self.agents[agent].get("editor") and (self._suggest_only(agent, key) or key in (self.agents[agent].get("read") or {})):
             raise Refused(f"You may not change '{key}' (Settings › Permissions): your person undoes it on the Calendar screen.")
@@ -1834,7 +1928,22 @@ class Service:
         return {"drafts": open_, "added_on_their_own": [self._draft_out(r, tz) for r in added],
                 "trusted_senders": [r["address"] for r in senders if r["trusted"]],
                 "counting": {r["address"]: r["yes"] for r in senders if not r["trusted"]},
-                "trust_after": TRUST_AFTER}
+                "trust_after": TRUST_AFTER, "auto_update": self.drafts.auto_update(person)}
+
+    def email_updates(self, agent: str) -> Dict[str, Any]:
+        """The person's own "Update events when a later email changes them" (Settings › Email): off unless switched on."""
+        return {"on": self.drafts.auto_update(self._owner(agent))}
+
+    def set_email_updates(self, agent: str, on: Any) -> Dict[str, Any]:
+        """Switch it: only with the person's own editor key (Settings › Email), never by an agent."""
+        person = self._owner(agent)
+        if not self.agents[agent].get("editor"):
+            raise Refused("Only the person themselves changes this, in Settings › Email.")
+        if not isinstance(on, bool):
+            raise Refused("on is true or false.")
+        self.drafts.set_auto_update(person, on, self.clock().timestamp())
+        self.log(f"{agent} set_email_updates {'on' if on else 'off'}")
+        return {"on": on}
 
     def forget_sender(self, agent: str, address: str) -> Dict[str, Any]:
         person = self._owner(agent)
@@ -2560,6 +2669,9 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "discard_draft": lambda: svc.discard_draft(agent, args.get("id")),
             "undo_draft": lambda: svc.undo_draft(agent, args.get("id")),
             "forget_sender": lambda: svc.forget_sender(agent, args.get("address")),
+            # The person's own, from Settings › Email only (not in TOOLS).
+            "email_updates": lambda: svc.email_updates(agent),
+            "set_email_updates": lambda: svc.set_email_updates(agent, args.get("on")),
         }
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}

@@ -225,7 +225,7 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
                    boxes: Mapping[str, dict], levels: Optional[Mapping[str, Mapping[str, str]]] = None) -> dict:
     """``levels``: the household permissions tables' overrides (gateway/permission_table.py); an agent whose
     ``email.draft`` is lowered there gets it as ``drafts`` (``suggest`` or ``none``), and the service refuses its drafts.
-    One whose ``email.read`` is at No access gets ``read: none`` (every tool refused; its drafts and dates from email
+    One whose ``email.read`` is at No access gets ``read: none`` (every tool refused; its drafts and calendar events from email
     go with it), and one whose ``calendar.from_email`` is at No access gets ``calendar: none`` (``mail_for_calendar``
     gives it nothing). With nothing lowered the config is byte for byte what it was (pinned by a unit test)."""
     out = {"agents": {}, "mailboxes": dict(sorted(boxes.items()))}

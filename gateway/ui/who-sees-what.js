@@ -95,6 +95,12 @@ function peopleGroup(d) {
   rows.push(row('people-chats', { title: 'Your chats with a shared agent', short: 'Only you see your conversations',
     value: shared.length ? names(shared.map((a) => a.display_name)) : null,
     more: 'Everyone who uses the agent sees its shared room and its scheduled messages.' }));
+  // Your name: the people of your household get it for their screens (people_api.py handle_names: your household's
+  // people only, everyone when there are no households; username and name, nothing else). The People screen, with
+  // the agents each person uses, is your household's admin and whoever manages Logos (rbac.py ADMIN "people_view";
+  // the admin line above).
+  rows.push(row('people-name', { title: 'Your name', short: 'Your household sees it, to add you to a group chat',
+    more: 'Your name and sign-in name only. Which agents you use is on the People screen, which only your household’s admin and whoever manages Logos open.' }));
   // Voice print: the people of your household (and its household admins, whoever manages Logos) see its name and state;
   // nobody in another household does (voice_id.py _people_seen, handle_people; the numbers: voice_tuning only).
   const v = d.voice;

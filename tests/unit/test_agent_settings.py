@@ -451,7 +451,7 @@ def test_agent_change_words_name_the_kind_never_the_text():
     assert pn.agent_change("finn", "Finn", ["greg"], {"username": "sam"}, action="stop")["greg"]["title"] == "sam stopped your agent Finn"
 
 
-# ── C6: "Dates from email → calendar suggestions", from Settings › Email ─────────────────────
+# ── C6: "Calendar events from email", from Settings › Email ─────────────────────
 
 MAIL_AND_CALENDAR = "mail: {enabled: true, person: greg}\ncalendar: {enabled: true, person: greg}\n"
 

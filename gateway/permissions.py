@@ -2,7 +2,7 @@
 (stage 1, 3 Dec). Stage 2 (4 Dec): the household admin may lower cells, area by area, calendars first; the household's
 permissions table (gateway/permission_table.py) keeps what they chose, and the service enforces it (for calendars:
 gateway/calendar_host.apply_levels, in what the calendar service is given; for Email (reading, "Save drafts in the
-mailbox") and the Calendar's "Suggestions from email", the mail service: gateway/mail_host.service_config; the lights,
+mailbox") and the Calendar's "Calendar events from email", the mail service: gateway/mail_host.service_config; the lights,
 scenes and lists, the house service; the speaker, Logos itself). The rest, one cell at a time: web search (the web
 reader), timers, the skills library and the homelab menu (Logos itself, at each call), what it sends other agents (the
 noticeboard), the homelab's alerts and Ask Claude (a file their service reads at each call). Every other cell is a fixed
@@ -608,7 +608,7 @@ def _cal_people_write(g: Agent, f: Facts) -> dict:
                             "the noticeboard's instructions to the receiving agent (gateway/noticeboard.py `expects`)")])
 
 
-@calendar("from_email", "Suggestions from email")
+@calendar("from_email", "Calendar events from email")
 def _cal_from_email(g: Agent, f: Facts) -> dict:
     from gateway import agent_runtime as ar
     src = g.src("mail.calendar", "mail.enabled", "calendar.person")
@@ -619,7 +619,7 @@ def _cal_from_email(g: Agent, f: Facts) -> dict:
     lv = f.levels_of(g.name)
     if lv.get("calendar.from_email") == "none":
         why = ("it may not read email" if lv.get("email.read") == "none" else "turned off here")
-        return cell("none", "Takes no dates from email. Its email-to-calendar job still runs every 15 minutes, but the "
+        return cell("none", "Takes no calendar events from email. Its email-to-calendar job still runs every 15 minutes, but the "
                     "mail service gives it no email to look at, and email that comes meanwhile is never shown to it "
                     "later. Turned off in Settings › Permissions.",
                     MAIL_SERVICE + " (`mail_for_calendar`, the permissions table: `calendar: none`)", src + "; " + TABLE,
@@ -644,7 +644,7 @@ def _cal_from_email(g: Agent, f: Facts) -> dict:
                 where, src + "; Settings › Email", note="trusted senders: added, with Undo",
                 parts=[part("A draft waits for Add or Discard; a trusted sender's is added with Undo.", "checked",
                             CAL_SERVICE + " (`propose_event`, trusted senders)"),
-                       part("Dates from email go in as drafts, not straight into the calendar. It could also add them "
+                       part("Calendar events from email go in as drafts, not straight into the calendar. It could also add them "
                             "itself: it can change its person's calendar.", "told", "the job's instructions (infra/agent-jobs/mail_calendar.md)")])
 
 
@@ -666,7 +666,7 @@ EDITABLE = {
     # also told to write none in the chat (that part only told).
     "email.draft": ("none", "suggest", "tell"),
     # Email, the rest (4 Dec): the mail service refuses a lowered agent. Reading is on or off (every tool refused; its
-    # drafts and its dates from email go with it). Suggestions from email is on or off too: the mail service gives it
+    # drafts and its calendar events from email go with it). Calendar events from email is on or off too: the mail service gives it
     # no email at once; the agent's job stops with its next restart (the restart flow, permission_table.shape).
     "email.read": ("none", "read"),
     "calendar.from_email": ("none", "suggest"),

@@ -73,7 +73,7 @@ def recipients(done: Iterable[Mapping[str, Any]], kinds: Mapping[str, str],
 
 SETTING_WORDS = {
     "soul": "instructions", "model": "model", "display_name": "name", "speaker_name": "name at the speaker",
-    "voice_echo": "voice note text", "speaker_think": "thinking at the speaker", "mail": "dates from email",
+    "voice_echo": "voice note text", "speaker_think": "thinking at the speaker", "mail": "calendar events from email",
 }
 
 

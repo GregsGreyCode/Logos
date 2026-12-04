@@ -938,17 +938,34 @@ function email(body) {
   // C6 (3 Dec): dates in new email become suggestions on your calendar, switched here instead of in the agent's
   // file. It is one of the agent's own settings (docs/agent-settings.md): saved, then the agent is recreated with it,
   // after any reply it is writing (about a minute). Drawn once and kept, so the page loading again keeps its progress.
-  let calRow = null, calSw = null, calPoll = null, calLocked = false, calLowered = false;
+  let calRow = null, calSw = null, calPoll = null, calLocked = false, calLowered = false, updRow = null, updSw = null;
   const calNote = h('p', { class: 'when mail-cal-note', role: 'status' });
   function calendarGroup(c) {
     if (!calRow) {
-      calSw = toggle({ id: 'mail-calendar', label: 'Dates from email', onChange: (on) => setCalendar(c.agent, on) });
+      calSw = toggle({ id: 'mail-calendar', label: 'Calendar events from email', onChange: (on) => setCalendar(c.agent, on) });
+      // 4 Dec (the household admin): a later email that changes an event already in your calendar changes it only if you
+      // let it; off (the usual), the change waits on the Calendar screen like a new suggestion. Kept and enforced by the
+      // calendar service (calendar_service.py auto_update), changed with your own key only, no restart.
+      updSw = toggle({ id: 'mail-calendar-update', label: 'Update events when a later email changes them', onChange: (on) => setUpdates(on) });
+      updRow = setRow({ title: 'Update events when a later email changes them', labelFor: 'mail-calendar-update', cls: 'mail-calendar-update',
+        short: 'Off: the new time waits on your calendar for you to accept.', control: updSw,
+        more: ['When a later email changes something already in your calendar (a delivery moved to Friday, a booking at another time), '
+          + 'this decides what happens. Off: the change waits on the Calendar screen, with Change it and Discard, like a new suggestion. '
+          + 'On: the event is changed straight away and your agent tells you in the chat.'] });
+      updRow.hidden = true;
       calRow = group('Calendar', { cls: 'mail-calendar-group', after: calNote },
-        setRow({ title: 'Dates from email', labelFor: 'mail-calendar', short: 'Become suggestions on your calendar.', cls: 'mail-calendar',
+        setRow({ title: 'Calendar events from email', labelFor: 'mail-calendar', short: 'Dates in new email become suggestions on your calendar.', cls: 'mail-calendar',
           keep: c.locked || 'Changing it restarts your agent: about a minute without replies.', control: calSw,
           more: ['Every quarter of an hour your agent looks at your new email for dates (an appointment, a party, a delivery) '
-            + 'and puts them on your calendar as suggestions, for you to keep or drop. Nothing is added without you.',
-          'Your agent restarts to use the change. If it is writing a reply, Logos waits for it to finish first; its memory and chats are kept.'] }));
+            + 'and puts them on your calendar as suggestions, for you to Add or Discard on the Calendar screen.',
+          'After you have added 3 suggestions from the same email address, events from that address go straight in, each one '
+            + 'with Undo (on the Calendar screen, under "Added on their own this week"). Discarding one of its suggestions starts the count again; "Ask first again" there stops it.',
+          'Your agent restarts to use the change. If it is writing a reply, Logos waits for it to finish first; its memory and chats are kept.'] }),
+        updRow);
+      getJSON('/api/v2/me/calendar-email-updates').then((u) => {
+        if (!u || u.error || typeof u.on !== 'boolean') return;
+        updSw.input.checked = u.on; updRow.hidden = false;
+      }).catch(() => {});
       if (c.apply && ['waiting', 'restarting'].includes(c.apply.state)) followCal(c.agent, c.apply);
     }
     calLocked = !!c.locked;
@@ -959,6 +976,15 @@ function email(body) {
     if (!calPoll || calLowered || was) overrule(calSw, calLowered, { value: c.value, disabled: calLocked || !!calPoll,
       text: 'Turned off in Settings › Permissions by whoever manages Logos: no dates are taken from your email until it is turned back on there. Your own choice is kept.' });
     return calRow;
+  }
+  async function setUpdates(on) {
+    updSw.input.disabled = true;
+    calNote.textContent = 'Saving…';
+    const r = await api('/api/v2/me/calendar-email-updates', { method: 'PUT', body: { on } }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    updSw.input.disabled = false;
+    if (!r || !r.ok || d.error) { updSw.input.checked = !on; calNote.textContent = d.message || 'Not saved: Logos did not answer.'; return; }
+    calNote.textContent = on ? 'Saved: a later email changes your events without asking.' : 'Saved: a later email’s change waits on your calendar for you.';
   }
   async function setCalendar(agent, on) {
     calSw.input.disabled = true;
@@ -1399,7 +1425,8 @@ function index(state, id, extra = {}) {
     extra.agents || '',
     group('This device', shown('This device').map(sectionRow)),
     group('Logos', [...shown('Logos').map(sectionRow),
-      ...(admin ? ELSEWHERE.map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' })) : [])]),
+      ...ELSEWHERE.filter((e) => admin || (e.href === '#/people' && can('people_view')))     // a household admin: People (4 Dec)
+        .map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' }))]),
     h('p', { class: 'none set-nomatch', hidden: true }, 'No setting matches.'),
     h('section', { class: 'set-group set-end' },
       h('button', { type: 'button', class: 'set-row set-danger', onclick: () => { const b = document.querySelector('.logout-btn'); if (b) b.click(); } },

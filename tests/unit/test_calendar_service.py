@@ -861,7 +861,9 @@ def test_the_same_event_proposed_again_is_one_draft_and_a_discarded_one_is_not_a
 
 def test_each_email_about_one_parcel_updates_it_and_never_asks_again(dsvc):
     """3 Dec: every Amazon email about one parcel offered another "add to calendar" beside the event already
-    there. The same thing, told again, brings the draft or the event up to date instead."""
+    there. The same thing, told again, brings the draft or the event up to date instead. (The event itself only when the
+    person switched on "Update events when a later email changes them", 4 Dec: the next test is with it off.)"""
+    assert dsvc.set_email_updates("edit:greg", True) == {"on": True}
     first = dsvc.propose_event("greg", "personal", "Google TV Streamer delivery", "2026-12-03 08:00", "2026-12-03 22:00",
                                sender="shipment-tracking@shop.example")["draft"]
     dsvc.accept_draft("greg", first["id"])
@@ -883,6 +885,58 @@ def test_each_email_about_one_parcel_updates_it_and_never_asks_again(dsvc):
     assert "draft" in other                                                    # another parcel is another event
     by_hand = dsvc.add_event("greg", "personal", "Dentist check-up", "2026-12-08 09:00")
     assert "already" in dsvc.propose_event("greg", "personal", "Dentist check-up reminder", "2026-12-08 09:00")
+
+
+def test_a_later_email_changes_an_event_only_when_the_person_said_so(dsvc):
+    """4 Dec (the household admin): off unless switched on. Off, a later email's change to an event already in the
+    calendar waits as a suggestion, Add/Discard like a new one; on, it is changed as before. The calendar service
+    enforces it, whatever the agent is told."""
+    assert dsvc.email_updates("greg") == {"on": False} and dsvc.list_drafts("greg")["auto_update"] is False
+    with pytest.raises(cs.Refused, match="Only the person"):
+        dsvc.set_email_updates("greg", True)                                  # never by an agent (an email could ask)
+    first = dsvc.propose_event("greg", "personal", "Google TV Streamer delivery", "2026-12-03 08:00", "2026-12-03 22:00",
+                               sender="shipment-tracking@shop.example")["draft"]
+    dsvc.accept_draft("edit:greg", first["id"])
+    later = dsvc.propose_event("greg", "personal", "Parcel delivery — Google TV Streamer (4K)", "2026-12-03 18:00",
+                               "2026-12-03 22:00", sender="shipment-tracking@shop.example")
+    assert "draft" in later and "updated_event" not in later and "Do not change the event" in later["note"]
+    change = later["draft"]
+    assert change["replaces"] and change["was"]["start"] == "2026-12-03 08:00" and change["start"] == "2026-12-03 18:00"
+    ev = lambda: [e for e in dsvc.list_events("greg", "2026-12-03", "2026-12-05")["events"] if "Streamer" in e["title"]]  # noqa: E731
+    assert [e["start"] for e in ev()] == ["2026-12-03 08:00"]                  # not changed yet
+    assert [d["id"] for d in dsvc.list_drafts("greg")["drafts"]] == [change["id"]]
+    # Moved again before they answered: the one suggestion is brought up to date, not a second.
+    again = dsvc.propose_event("greg", "personal", "Your Google TV Streamer is now arriving Friday", "2026-12-04 12:00",
+                               "2026-12-04 16:00", sender="shipment-tracking@shop.example")
+    assert again["draft"]["id"] == change["id"] and len(dsvc.list_drafts("greg")["drafts"]) == 1
+    # Discarded: the event stays; the same change is not asked about again; an Add count is not touched.
+    counting = dsvc.list_drafts("greg")["counting"]
+    dsvc.discard_draft("edit:greg", change["id"])
+    assert [e["start"] for e in ev()] == ["2026-12-03 08:00"] and dsvc.list_drafts("greg")["counting"] == counting
+    assert "already" in dsvc.propose_event("greg", "personal", "Google TV Streamer arriving", "2026-12-04 12:00",
+                                           "2026-12-04 16:00", sender="shipment-tracking@shop.example")
+    # A new change, accepted on the Calendar screen: the event moves; it is not an Add and cannot be undone as one.
+    third = dsvc.propose_event("greg", "personal", "Google TV Streamer delivery", "2026-12-03 12:00", "2026-12-03 14:00",
+                               sender="shipment-tracking@shop.example")["draft"]
+    out = dsvc.accept_draft("edit:greg", third["id"])
+    assert "changed" in out["note"] and "trusted" not in out
+    assert [(e["start"], e["end"]) for e in ev()] == [("2026-12-03 12:00", "2026-12-03 14:00")]
+    assert dsvc.list_drafts("greg")["counting"] == counting
+    with pytest.raises(cs.Refused, match="not undone here"):
+        dsvc.undo_draft("edit:greg", third["id"])
+    # Added by hand, then a later email with another time: a suggestion too.
+    dsvc.add_event("greg", "personal", "Dentist check-up", "2026-12-08 09:00")
+    moved = dsvc.propose_event("greg", "personal", "Dentist check-up", "2026-12-08 11:00", sender="info@dentist.example")
+    assert moved["draft"]["replaces"] and moved["draft"]["was"]["start"] == "2026-12-08 09:00"
+    assert "already" in dsvc.propose_event("greg", "personal", "Dentist check-up reminder", "2026-12-08 09:00")
+    # Switched on by the person (their own key): the next change goes straight in, as before.
+    assert dsvc.set_email_updates("edit:greg", True) == {"on": True} and dsvc.email_updates("greg") == {"on": True}
+    on = dsvc.propose_event("greg", "personal", "Google TV Streamer delivery", "2026-12-03 15:00", "2026-12-03 17:00",
+                            sender="shipment-tracking@shop.example")
+    assert "updated_event" in on and [e["start"] for e in ev()] == ["2026-12-03 15:00"]
+    by_hand = dsvc.propose_event("greg", "personal", "Dentist check-up", "2026-12-08 10:00", sender="info@dentist.example")
+    assert "updated_event" in by_hand
+    assert [e["start"] for e in dsvc.list_events("greg", "2026-12-08", "2026-12-08")["events"]] == ["2026-12-08 10:00"]
 
 
 def test_two_deadlines_on_one_day_from_one_sender_are_two_suggestions(dsvc):

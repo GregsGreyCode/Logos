@@ -1,5 +1,5 @@
 """Settings › Permissions, stage 2, area 5 (4 Dec): Email, the rest. Reading can be turned off for an agent (every
-email tool refused; its drafts and its dates from email go with it), and "Suggestions from email" on its own (the
+email tool refused; its drafts and its calendar events from email go with it), and "Calendar events from email" on its own (the
 job still fires, the mail service gives it no email). Both are the mail service's refusals, from its config
 (gateway/mail_host.service_config); with no table that config is byte for byte what it was."""
 import asyncio
@@ -74,7 +74,7 @@ def test_the_levels_go_into_the_agents_entry(env):
 
 
 def test_the_calendar_service_is_not_given_the_email_cell(env):
-    # "Suggestions from email" sits in the Calendar area of the grid, but the mail service holds it.
+    # "Calendar events from email" sits in the Calendar area of the grid, but the mail service holds it.
     pt.save(env, "household", {"agents": {"alex": {"calendar.from_email": "none"}}})
     assert pt.calendar_levels(env) == {}
     pt.save(env, "household", {"agents": {"alex": {"calendar.from_email": "none", "calendar.own_write": "suggest"}}})

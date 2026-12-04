@@ -1500,15 +1500,18 @@ export async function calendarView(root, rest, state) {
   function drawDrafts(d) {
     const open = d.drafts || [], auto = d.added_on_their_own || [], trusted = d.trusted_senders || [];
     const from = (x) => [x.source, x.sender].filter(Boolean).join(' · ');
-    const card = (x) => h('div', { class: 'cal-draft card', 'data-draft': x.id },
+    // A change (4 Dec): a later email moves an event already in the calendar, and you did not let such changes in on
+    // their own (Settings › Email): the new time, the old one under it, and Change / Discard.
+    const card = (x) => h('div', { class: `cal-draft card${x.replaces ? ' cal-draft-change' : ''}`, 'data-draft': x.id },
       h('div', { class: 'cal-draft-what' },
-        h('strong', {}, x.title),
-        h('span', { class: 'when' }, `${whenLong({ ...x, end: x.end || '' })} · ${ownerOf(x.calendar)}`),
+        h('strong', {}, x.replaces ? `Change “${x.title}”?` : x.title),
+        h('span', { class: 'when' }, `${x.replaces ? 'Now ' : ''}${whenLong({ ...x, end: x.end || '' })} · ${ownerOf(x.calendar)}`),
+        x.replaces && x.was && x.was.start ? h('span', { class: 'when cal-draft-was' }, `Was ${whenLong({ ...x, start: x.was.start, end: x.was.end || '' })}${x.was.location && x.was.location !== x.location ? `, ${placeOf(x.was.location)}` : ''}`) : null,
         x.location ? h('span', { class: 'when' }, placeOf(x.location)) : null,
         from(x) ? h('span', { class: 'when cal-draft-from' }, `From ${from(x)}`) : null),
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'btn small', onclick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/accept`, {},
-          (o) => o.note || `“${x.title}” is in ${x.calendar === 'personal' ? 'your calendar' : ownerOf(x.calendar)}.`) }, 'Add'),
+          (o) => o.note || `“${x.title}” is in ${x.calendar === 'personal' ? 'your calendar' : ownerOf(x.calendar)}.`) }, x.replaces ? 'Change it' : 'Add'),
         h('button', { type: 'button', class: 'btn small quiet', onclick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/discard`, {},
           () => `“${x.title}” is thrown away.`) }, 'Discard')));
     const autoRow = (x) => h('li', {}, `“${x.title}”, ${whenLong({ ...x, end: x.end || '' })}, from ${x.sender || x.source} `,
@@ -1517,7 +1520,8 @@ export async function calendarView(root, rest, state) {
     const trustRow = (a) => h('li', {}, `${a} `, h('button', { type: 'button', class: 'linkish small',
       onclick: () => draftDo('/api/v2/calendar/senders/forget', { address: a }, () => `Events from ${a} will be asked about again.`) }, 'Ask first again'));
     draftsBox.replaceChildren(...[
-      open.length ? h('h2', { class: 'label' }, open.length === 1 ? 'To add?' : `To add? (${open.length})`) : null,
+      open.length ? h('h2', { class: 'label' }, (() => { const word = open.every((x) => x.replaces) ? 'To change?' : 'To add?';
+        return open.length === 1 ? word : `${word} (${open.length})`; })()) : null,
       ...open.map(card),
       auto.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added on their own this week (${auto.length})`), h('ul', {}, auto.map(autoRow))) : null,
       trusted.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added without asking, from ${trusted.length === 1 ? 'one sender' : `${trusted.length} senders`}`),

@@ -541,6 +541,42 @@ def test_advisor_budgets_of_their_households_people(two, monkeypatch):
     assert calls == ["/approvals/bob", "/approvals/tom", "/approvals/sam", "/approvals/bob/budget/raise"]
 
 
+def test_people_screen_its_households_admin_only(two, monkeypatch):
+    """People (4 Dec): whoever manages Logos sees everyone; a household admin their own household's people and agents,
+    and their pages only; a plain member nothing (the names they need: GET /api/v2/me/people)."""
+    from gateway import people_api as pa
+    import gateway.auth.db as auth_db
+    by_name = {u["username"]: u for u in USERS.values()}
+    monkeypatch.setattr(auth_db, "get_user_by_username", lambda n: {**by_name[n], "status": "active", "email": f"{n}@example.org"}
+                        if n in by_name else None)
+    monkeypatch.setattr(auth_db, "latest_invite", lambda uid: None)
+    routes = [("GET", "/api/v2/people", pa.require_admin("people_view")(pa.handle_people)),
+              ("GET", "/api/v2/people/{username}", pa.require_admin("people_view", household=pa._person_household)(pa.handle_person)),
+              ("GET", "/api/v2/me/people", pa.handle_names)]
+    items = {"people_factory": lambda: None}
+    listed = lambda user: hit(routes, user, "GET", "/api/v2/people", items=items)  # noqa: E731
+    page = lambda user, who: hit(routes, user, "GET", f"/api/v2/people/{who}", items=items)[0]  # noqa: E731
+    s, out = listed(GREG)
+    assert s == 200 and {p["username"] for p in out["people"]} == {"greg", "ann", "bob", "sam", "tom"} and "offers" in out
+    s, out = listed(ANN)                                          # household admin of the first household
+    assert s == 200 and {p["username"] for p in out["people"]} == {"ann", "bob"} and out["is_admin"] is False
+    assert {a["name"] for a in out["agents"]} == {"ann", "bob", "household"}
+    assert "invited" not in out and "removed" not in out and "offers" not in out
+    s, out = listed(SAM)
+    assert s == 200 and {p["username"] for p in out["people"]} == {"sam", "tom"}
+    assert {a["name"] for a in out["agents"]} == {"sam", "tom", "household-rivers"}
+    assert listed(BOB)[0] == 403 and listed(TOM)[0] == 403        # plain members
+    assert page(ANN, "bob") == 200 and page(ANN, "ann") == 200    # their household (themselves too)
+    assert page(ANN, "sam") == 403 and page(ANN, "greg") == 403   # another household, or none
+    assert page(SAM, "tom") == 200 and page(SAM, "bob") == 403
+    assert page(BOB, "bob") == 403 and page(BOB, "ann") == 403    # a member: not even their own
+    assert page(GREG, "tom") == 200 and page(GREG, "greg") == 200
+    s, out = hit(routes, ANN, "GET", "/api/v2/people/bob", items=items)
+    assert "email" not in out and "steps" not in out and "removable" not in out     # whoever manages Logos's alone
+    s, out = hit(routes, TOM, "GET", "/api/v2/me/people", items=items)
+    assert s == 200 and {p["username"] for p in out["people"]} == {"sam", "tom"}
+
+
 def test_homelab_answers_for_their_households_agent_only(two):
     import time
     from gateway import homelab_gate as hg, households_api as ha
@@ -571,7 +607,8 @@ def test_every_household_route_is_tested_with_its_household(app):
         how[key] = getattr(h, "admin_household", None)
     assert how == {"PUT /api/v2/permissions": "handler", "PUT /api/v2/speaker/button": "route",
                    "POST /api/v2/voice-learn/wake/reset": "route", "POST /api/v2/permissions/restart": "handler",
-                   "POST /api/v2/permissions/discard": "handler"}
+                   "POST /api/v2/permissions/discard": "handler", "GET /api/v2/people": "handler",
+                   "GET /api/v2/people/{username}": "route"}
 
 
 def test_every_logos_route_refuses_a_household_admin(app, two, monkeypatch):

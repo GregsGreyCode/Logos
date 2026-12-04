@@ -1293,8 +1293,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       inviteBox.hidden = false; inviteBtn.setAttribute('aria-expanded', 'true');
       inviteBox.replaceChildren(loading());
       const server = me.split(':').slice(1).join(':');
-      const people = ((await getJSON('/api/v2/people').catch(() => ({ people: [] }))).people || [])
-        .filter((p) => !p.is_you && !['invited', 'invite_expired', 'removing', 'removed'].includes(p.state))
+      const people = ((await getJSON('/api/v2/me/people').catch(() => ({ people: [] }))).people || [])
+        .filter((p) => !p.is_you)                     // people who can sign in only (people_api.handle_names)
         .map((p) => ({ id: `@${p.username}:${server}`, name: p.display_name }));
       const inIt = (id) => ['join', 'invite'].includes(room.getMember(id)?.membership);
       const choices = [...people, ...allAgents.map((a) => ({ id: a.matrix_id, name: a.display_name, agent: true }))].filter((x) => !inIt(x.id));

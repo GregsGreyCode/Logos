@@ -612,7 +612,9 @@ def status(monkeypatch):
             app["sandbox_backend"] = B()
             dashboard_api.register(app)
             from gateway import people_api                 # /api/v2/people moved there (F38)
-            app.router.add_get("/api/v2/people", people_api.handle_people)
+            from gateway.auth.rbac import require_admin
+            app.router.add_get("/api/v2/people", require_admin("people")(people_api.handle_people))
+            app.router.add_get("/api/v2/me/people", people_api.handle_names)
             async with TestClient(TestServer(app)) as client:
                 client.session.cookie_jar.update_cookies({"csrf_token": "t"})
                 r = await client.request(method, path, headers={"X-CSRF-Token": "t"})
@@ -650,7 +652,10 @@ def test_people_shows_who_can_use_what(status):
     assert [(p["username"], p["is_you"], p["agents"]) for p in body["people"]] == [
         ("greg", True, {"greg": True, "household": True}), ("bere", False, {"greg": False, "household": True})]
     assert body["people"][1]["signed_in_before"] is False
-    assert go("u-bere", "GET", "/api/v2/people")[1]["is_admin"] is False
+    assert go("u-bere", "GET", "/api/v2/people")[0] == 403                # the People screen: admins only (4 Dec)
+    code, body = go("u-bere", "GET", "/api/v2/me/people")                  # what a member's screens get instead
+    assert code == 200 and [(p["username"], p["is_you"]) for p in body["people"]] == [("bere", True), ("greg", False)]
+    assert all(set(p) == {"username", "display_name", "is_you"} for p in body["people"])
 
 
 def test_agents_you_cannot_use_are_listed_by_name_only(run):

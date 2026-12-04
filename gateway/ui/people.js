@@ -1,7 +1,8 @@
-// People screen: who can sign in, who can use which agent, and your own account. An admin also adds
+// People screen (4 Dec): whoever manages Logos (everyone), or a household admin (their own households' people and agents,
+// as the server gives them: people_view); a plain member is refused here and by the server. Who can sign in, who can use which agent, and your own account. An admin also adds
 // people by invitation (F38), opens each person's page (what was set up, who can see what), removes
 // and restores them, and sees the list of admin actions. The server checks every one of these again.
-import { h, api, getJSON, loading, icon, ICONS, subpage, can } from './util.js';
+import { h, api, getJSON, loading, icon, ICONS, subpage, can, emptyState } from './util.js';
 import { sitesSummary } from './settings.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -45,6 +46,13 @@ function linkBox(token, expires) {
 }
 
 export async function peopleView(root, [who], state) {
+  // Members never open it (the household admin, 4 Dec): the names other screens need come from /api/v2/me/people.
+  if (!can('people_view')) {
+    if (!matchMedia('(min-width: 820px)').matches) subpage({ title: 'People', back: '#/settings', backLabel: 'Settings' });
+    root.replaceChildren(h('div', { class: 'page people-page' }, emptyState({ icon: 'lock', heading: 'Only your household’s admin sees People',
+      text: 'Who can see what is yours is in Settings › Who can see what.', action: { admin: true } })));
+    return null;
+  }
   if (who) return personView(root, who, state);
   let alive = true;
   // On a phone People is reached from Settings: its back arrow goes there (28 Nov).
@@ -63,7 +71,7 @@ export async function peopleView(root, [who], state) {
       return;
     }
     if (!alive) return;
-    const page = (p) => (d.is_admin || p.is_you ? `#/people/${encodeURIComponent(p.username)}` : null);
+    const page = (p) => `#/people/${encodeURIComponent(p.username)}`;     // the server lists only the people you may open
     const line = (p) => [`@${p.username}`, p.is_you ? 'you' : p.signed_in_before ? '' : 'not signed in yet', p.is_admin ? 'manages Logos' : '',
       (p.household_admin || []).length ? `household admin of ${p.household_admin.join(', ')}` : '', STATE[p.state] || '', (() => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name); return uses.length ? `uses ${uses.join(', ')}` : 'no agents'; })()]
       .filter(Boolean).join(' · ');

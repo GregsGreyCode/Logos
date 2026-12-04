@@ -74,8 +74,14 @@ them. Remove them from shared rooms in Element X if that matters.
 
 Each person's page lists the agents they use (and who shares them), what their own agent can reach, and who can see what is
 theirs: their agent's chats and brain (only them; admins get no exception), their calendar (their agent, the other people's
-agents and phones read only, the household agent busy times only), their email (their agent only, read only). A person can
-open their own page; only admins open other people's.
+agents and phones read only, the household agent busy times only), their email (their agent only, read only).
+Whoever manages Logos opens the People screen and every page; a household admin opens it for their own households
+(`people_view`: those households' people and agents, and those people's pages; never the sign-in email, the setup
+steps, invitations or removals). A plain member does not open it at all, not even their own page (4 Dec:
+`GET /api/v2/people` and `GET /api/v2/people/{username}` refuse them). Each person sees what is theirs in Settings ›
+Who can see what; the
+names other screens need (chat invites, the Advisor, notifications) come from `GET /api/v2/me/people`: the people of
+your own household, name and sign-in name only.
 
 ## Admin actions
 
