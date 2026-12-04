@@ -270,13 +270,15 @@ ROWS: List[Dict[str, Any]] = [
         "household": _SHARED_ONLY, "agents": _NO_PAGES, "home": _NO_PAGES, "hh_admin": _SITES, "logos": _SITES}},
     {"id": "skills", "title": "Your agent’s skills", "cells": {
         "household": cell("only ones you share", "A skill itself opens only for your agent’s own people. One you put in "
-                                                 "the shared library, with Share, everyone signed in can read.",
-                          "skills_library.py:676-677 (the text: 404 unless readable, the agent's own people), 757-765 "
-                          "(a shared skill: anyone signed in)"),
-        "agents": cell("only ones you share", "Other agents search and take only skills a person shared to the library, "
-                                             "after its privacy filter, never your agent’s own.",
-                       "skills_library.py:795-845 (search and take: the shared library only), 17-21 (shared only with "
-                       "Share, after a privacy filter)"),
+                                                 "the shared library, with Share, everyone in your household can read; "
+                                                 "other households do not see it.",
+                          "skills_library.py:849-860 (the text: 404 unless readable, the agent's own people), 711-745 "
+                          "Scope and 926-936 (a shared skill: its household's people only)"),
+        "agents": cell("only ones you share", "Your household’s other agents search and take only skills a person shared "
+                                             "to its library, after its privacy filter, never your agent’s own; other "
+                                             "households’ agents never find them.",
+                       "skills_library.py:967-1010 (search and take: the shared library only, the agent's household's: "
+                       "Scope), 17-25 (shared only with Share, after a privacy filter)"),
         "home": cell("only ones you share", "Like any agent, Home finds only skills a person shared to the library.",
                      "skills_library.py:795-845; permissions.py _skills_take 1275-1294"), "hh_admin": _SKILLS, "logos": _SKILLS}},
     {"id": "energy", "title": "Energy budget", "cells": {

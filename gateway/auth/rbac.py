@@ -126,7 +126,7 @@ _CAPS = (
     Capability("voice_tuning", HOUSEHOLD, "See the household's people's voice-print progress; tune or reset the speaker's "
                "wake words (the speaker's own household).",
                ("POST /api/v2/voice-learn/wake/reset",)),
-    Capability("skills_unshare_any", HOUSEHOLD, "Take any skill an agent of the household shared out of the skills library."),
+    Capability("skills_unshare_any", HOUSEHOLD, "Take any skill shared in the household out of its skills library."),
     Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent of the household, read their "
                "timelines and skills, and chat with its private agents."),
     Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),

@@ -180,6 +180,35 @@ def test_the_check_says_which_rule_and_which_line(line, rule):
     assert problems == [{"line": SKILL.count("\n") + 1, "rule": rule}]
 
 
+@pytest.mark.parametrize("line, rule", [
+    ("We are at 10 Downing Street now.", "a street address"),
+    ("Send it to 221B Baker Street.", "a street address"),
+    ("Flat at 12 Rose Hill Road", "a street address"),
+    ("Nous sommes au 12 rue de la Paix.", "a street address"),
+    ("password: hunter2", "a password or PIN"),
+    ("**Wi-Fi password:** correcthorse", "a password or PIN"),
+    ("pw hunter2", "a password or PIN"),
+    ("The PIN is 4821.", "a password or PIN"),
+    ("pin code: 0000", "a password or PIN"),
+    ("The alarm code is 9876", "a password or PIN"),
+])
+def test_written_out_addresses_and_passwords_are_refused(line, rule):
+    problems = sl.screen(SKILL + line + "\n", Filter([]))
+    assert problems == [{"line": SKILL.count("\n") + 1, "rule": rule}]
+
+
+@pytest.mark.parametrize("line", [
+    "Ask them for their password.", "password: <ask them>", "Password: ask the person", "The PIN is in the safe.",
+    "Step 2 Close the lid.", "Put 2 place settings out.", "Use 3 hard drives.", "password = os.environ['X']",
+    "Password reset: go to settings", "Run pwd to see the folder.", "Set the timer for 10 minutes.", "Pin 4 goes to ground.",
+    "Password: required", "The password was changed.", "Buy 6 eggs at the shop on the high street.", "1. Open the Settings page",
+    "Passwords are kept in the password manager.", "def login(user: str, password: str):", '{"password": password}',
+    "Leave by 8 and take the bus.", "Turn on 2 lamps in the Park view.",
+])
+def test_instructions_about_passwords_and_numbers_pass(line):
+    assert sl.screen(SKILL + line + "\n", Filter([])) == []
+
+
 def test_a_clean_skill_passes_and_a_broken_one_says_what_it_needs():
     assert sl.screen(SKILL, Filter(["Zoé"])) == []
     assert sl.screen("# Bins\nno front matter\n", Filter([]))[0]["line"] == 1
@@ -234,7 +263,11 @@ def app_with(monkeypatch, tmp_path):
     defs = {"alex": {"owners": ["alex"], "display_name": "Alex's agent"},
             "sam": {"owners": ["sam"], "display_name": "Sam's agent"},
             "household": {"owners": ["alex", "sam"], "role": "household", "display_name": "Household agent"}}
-    runtime = types.SimpleNamespace(defined=lambda: list(defs), load=lambda n: defs[n], env={})
+    env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config")}       # never this machine's households file
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("LOGOS_PEOPLE_DIR", raising=False)
+    monkeypatch.delenv("LOGOS_HOME", raising=False)
+    runtime = types.SimpleNamespace(defined=lambda: list(defs), load=lambda n: defs[n], env=env)
     monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: runtime)
     monkeypatch.setattr(d.agent_chat, "sync_definitions", lambda rt, db: {n: a["owners"] for n, a in defs.items()})
     texts = {("alex", "bin-day"): SKILL, ("sam", "piano-practice"): SKILL.replace("bin-day", "piano-practice") + "Ring Zoé.\n"}
@@ -262,6 +295,7 @@ def app_with(monkeypatch, tmp_path):
                     out.append((r.status, await r.json()))
             return out
         return asyncio.run(go())
+    run.defs = defs                                  # tests that change the agents
     return run, lib, db
 
 
@@ -299,6 +333,33 @@ def test_share_checks_then_copies_the_exact_text_and_unshare_takes_it_out(app_wi
     no, yes = run(("POST", f"/api/v2/skills/library/{alex_id}/unshare", {}, "sam"),
                   ("POST", f"/api/v2/skills/library/{ok[1]['id']}/unshare", {}, "alex"))
     assert no[0] == 403 and yes[0] == 200 and lib.get(ok[1]["id"]) is None and lib.get(alex_id)
+
+
+def test_one_household_as_before_the_library_is_everyones_and_its_skills_become_the_households(app_with):
+    """An install as it is today (no households file, one household agent: one household): the skills shared before
+    are given the first household once, and everyone and every agent still finds every one."""
+    run, lib, db = app_with
+    defs = run.defs
+    a = lib.share(agent="alex", skill="bin-day", text=SKILL, by="alex", now=1)["id"]
+    b = lib.share(agent="sam", skill="piano", text=SKILL.replace("bin-day", "piano"), by="sam", now=2)["id"]
+    (s1, alex), (s2, sam) = run(("GET", "/api/v2/skills", None, "alex"), ("GET", "/api/v2/skills", None, "sam"))
+    assert {e["id"] for e in alex["library"]} == {e["id"] for e in sam["library"]} == {a, b}
+    assert all("household_name" not in e for e in sam["library"])
+    assert {e["household"] for e in lib._load().values()} == {"household"}
+    got, = run(("GET", f"/api/v2/skills/library/{a}", None, "sam"))
+    assert got[0] == 200
+    tok = lambda n: sl.token_for(n, key=b"test-key")                       # noqa: E731
+    found, = run(("POST", sl.AGENT_PATH, {"agent": "sam", "token": tok("sam"), "action": "search", "query": "bin"}, "x"))
+    assert {x["id"] for x in found[1]["skills"]} == {a, b}
+
+
+def test_no_households_at_all_nothing_is_written_and_everything_is_shared(app_with):
+    run, lib, db = app_with
+    defs = run.defs
+    defs.pop("household")                                                  # no household agent: no walls
+    a = lib.share(agent="alex", skill="bin-day", text=SKILL, by="alex", now=1)["id"]
+    got, = run(("GET", f"/api/v2/skills/library/{a}", None, "sam"))
+    assert got[0] == 200 and "household" not in lib._load()[a]
 
 
 def test_agents_search_and_take_with_their_own_token(app_with):

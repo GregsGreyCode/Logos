@@ -25,7 +25,7 @@ const LIST = {
   unreadable: [],
   library: [
     { id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', from_agent: 'greg', skill: 'bin-day', shared_by: 'greg', shared_by_name: 'Greg', from_agent_name: "Greg's agent", shared_at: now - 3 * 86400, first_shared: now - 3 * 86400, version: 2, taken: ['bere'], may_unshare: true },
-    { id: 'meal-plan-d4e5f6', name: 'meal-plan', description: 'Plan the week’s dinners from what is in the fridge.', from_agent: 'bere', skill: 'meal-plan', shared_by: 'bere', shared_by_name: 'Béré', from_agent_name: "Béré's agent", shared_at: now - 86400, first_shared: now - 86400, version: 1, taken: [], may_unshare: true }],
+    { id: 'meal-plan-d4e5f6', name: 'meal-plan', description: 'Plan the week’s dinners from what is in the fridge.', from_agent: 'bere', skill: 'meal-plan', shared_by: 'bere', shared_by_name: 'Béré', from_agent_name: "Béré's agent", shared_at: now - 86400, first_shared: now - 86400, version: 1, taken: [], may_unshare: true, household_name: 'The Rivers' }],
 };
 
 for (const phone of [true, false]) {
@@ -57,6 +57,7 @@ for (const phone of [true, false]) {
   ok(await page.locator('.skills-library .skill-row').count() === 2, `${n}: the household's library first, one row per shared skill`);
   ok(/Bin day/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"] .st-title').textContent())
     && /Shared by Greg/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"]').textContent()), `${n}: a shared skill named in words, and who shared it`);
+  ok(/Shared by Béré · The Rivers/.test(await page.locator('.skill-row[data-shared="meal-plan-d4e5f6"]').textContent()), `${n}: with several households on show, whose household each is`);
   const greg = page.locator('.skills-agent[data-agent="greg"]');
   ok(await greg.locator('.skill-row a.st-open').count() === 2 && /Shared/.test(await greg.locator('[data-skill="greg~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
   ok(/not loaded yet/.test(await greg.locator('[data-skill="greg~plant-care"]').textContent())

@@ -382,7 +382,7 @@ ALONE = {
     "brain": "Your agent’s brain and files open only for the people who use your agent: you alone.",
     "settings": "Only you use your agent, so its settings page is yours (and the admins’, in their column).",
     "skills": "A skill opens only for your agent’s own people, you alone; one you put in the shared library, with Share, "
-              "everyone signed in can read.",
+              "everyone in your household can read.",
     "sites": "Only your agent’s own people allow a site or answer its questions: you alone.",
     "permissions": "Only you use your agent, so in Settings › Permissions only you (and the admins) see it.",
     "activity": "Only you use your agent, so its Activity timeline is yours (and the admins’ times, in their column).",

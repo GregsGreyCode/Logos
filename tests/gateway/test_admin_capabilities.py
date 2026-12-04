@@ -540,13 +540,76 @@ def test_skills_a_household_admin_takes_out_only_their_households(two):
     from gateway import skills_library as sl
     out = []
     lib = types.SimpleNamespace(get=lambda sid: {"id": sid, "name": "x", "from_agent": sid.split("-")[0], "shared_by": sid.split("-")[0]},
-                                unshare=lambda sid: out.append(sid))
+                                unshare=lambda sid: out.append(sid), adopt=lambda home_of: 0)
     routes = [("POST", "/api/v2/skills/library/{id}/unshare", sl.handle_unshare)]
     go = lambda user, sid: hit(routes, user, "POST", f"/api/v2/skills/library/{sid}/unshare", items={"skills_library": lib})[0]  # noqa: E731
     assert go(ANN, "bob-1") == 200 and go(ANN, "household-2") == 200
-    assert go(ANN, "sam-3") == 403 and go(ANN, "greg-4") == 403
+    assert go(ANN, "sam-3") == 404 and go(ANN, "greg-4") == 404           # another household's: not even there
     assert go(TOM, "sam-5") == 403 and go(SAM, "tom-6") == 200 and go(GREG, "sam-7") == 200
     assert out == ["bob-1", "household-2", "tom-6", "sam-7"]
+
+
+SKILL_TEXT = "---\nname: bin-day\ndescription: Which bin goes out.\n---\n# Bins\n\nCheck the council page.\n"
+
+
+def test_the_skills_library_is_each_households_own(two, monkeypatch, tmp_path):
+    """Several households on one Logos: a shared skill is its household's (the sharer's); another household's people and
+    agents neither list, read, find nor take it; whoever manages Logos sees every one, with its household."""
+    from gateway import alert_text, permission_table, skills_library as sl
+    from gateway.web_service import Filter
+    lib = sl.Library(tmp_path / "skills-library.json")
+    items = {"skills_library": lib}
+    monkeypatch.setattr(sl, "privacy_filter", lambda rt, now=0.0: Filter([]))
+    monkeypatch.setattr(sl, "skills_of", lambda rt, n, now=0.0, fresh=False: [])
+    monkeypatch.setattr(alert_text, "key", lambda env=None: b"k")
+    monkeypatch.setattr(permission_table, "level_of", lambda env, agent, cell: "full")
+    two.runtime.runner = types.SimpleNamespace(run=lambda argv: types.SimpleNamespace(returncode=1))
+    routes = [("POST", "/api/v2/skills/share", sl.handle_share), ("GET", "/api/v2/skills", sl.handle_list),
+              ("GET", "/api/v2/skills/library/{id}", sl.handle_library_text),
+              ("POST", "/api/v2/skills/library/{id}/unshare", sl.handle_unshare), ("POST", sl.AGENT_PATH, sl.handle_agent)]
+    share = lambda user, agent: hit(routes, user, "POST", "/api/v2/skills/share", {"agent": agent, "name": "bin-day", "text": SKILL_TEXT}, items)  # noqa: E731
+    s, ann = share(BOB, "bob")
+    assert s == 200 and lib._load()[ann["id"]]["household"] == "household"
+    s, sam = share(TOM, "tom")
+    assert s == 200 and lib._load()[sam["id"]]["household"] == "rivers"
+    listed = lambda user: {e["id"]: e for e in hit(routes, user, "GET", "/api/v2/skills", items=items)[1]["library"]}  # noqa: E731
+    assert set(listed(ANN)) == {ann["id"]} and set(listed(SAM)) == {sam["id"]}
+    assert hit(routes, ANN, "GET", "/api/v2/skills?brief=1", items=items)[1] == {"library": 1}
+    every = listed(GREG)
+    assert set(every) == {ann["id"], sam["id"]} and every[sam["id"]]["household_name"] == "The Rivers"
+    assert "household_name" not in listed(ANN)[ann["id"]]                 # one household on show: not said
+    text = lambda user, sid: hit(routes, user, "GET", f"/api/v2/skills/library/{sid}", items=items)[0]  # noqa: E731
+    assert text(ANN, ann["id"]) == 200 and text(SAM, ann["id"]) == 404 and text(TOM, ann["id"]) == 404
+    assert text(GREG, ann["id"]) == 200 and text(TOM, sam["id"]) == 200
+    # The agents: each finds and takes only its own household's.
+    tok = lambda a: sl.token_for(a, key=b"k")                             # noqa: E731
+    ask = lambda agent, **b: hit(routes, GREG, "POST", sl.AGENT_PATH, {"agent": agent, "token": tok(agent), **b}, items)  # noqa: E731
+    assert [x["id"] for x in ask("sam", action="search", query="bin")[1]["skills"]] == [sam["id"]]
+    assert [x["id"] for x in ask("household", action="search", query="bin")[1]["skills"]] == [ann["id"]]
+    assert ask("sam", action="take", id=ann["id"])[0] == 404 and ask("ann", action="take", id=ann["id"])[0] == 200
+    assert ask("household-rivers", action="take", id=sam["id"])[0] == 200
+    # Taking one out: another household's is not there for them.
+    assert hit(routes, SAM, "POST", f"/api/v2/skills/library/{ann['id']}/unshare", items=items)[0] == 404
+    assert hit(routes, ANN, "POST", f"/api/v2/skills/library/{ann['id']}/unshare", items=items)[0] == 200
+
+
+def test_skills_shared_before_belong_to_their_sharers_household(two, tmp_path):
+    """The migration: a skill shared before households had libraries of their own goes to its sharer's household,
+    written once, on first use."""
+    from gateway import skills_library as sl
+    lib = sl.Library(tmp_path / "skills-library.json")
+    lib.share(agent="bob", skill="bin-day", text=SKILL_TEXT, by="bob", now=1)
+    lib.share(agent="tom", skill="piano", text=SKILL_TEXT.replace("bin-day", "piano"), by="tom", now=2)
+    lib.share(agent="greg", skill="plants", text=SKILL_TEXT.replace("bin-day", "plants"), by="greg", now=3)
+    assert all("household" not in e for e in lib._load().values())          # as written before 4 Dec
+    routes = [("GET", "/api/v2/skills", sl.handle_list)]
+    got = hit(routes, ANN, "GET", "/api/v2/skills?brief=1", items={"skills_library": lib})[1]
+    assert got == {"library": 1}
+    homes = {e["skill"]: e["household"] for e in lib._load().values()}
+    assert homes == {"bin-day": "household", "piano": "rivers", "plants": ""}    # Greg is in no household
+    before = lib.file.stat().st_mtime_ns
+    hit(routes, SAM, "GET", "/api/v2/skills?brief=1", items={"skills_library": lib})
+    assert lib.file.stat().st_mtime_ns == before                                 # once only
 
 
 def test_sites_a_household_admin_sees_and_takes_back_their_households(two):

@@ -65,7 +65,10 @@ A skill's text is read only when its own person opens it. The list is kept for a
    Claude Advisor use (`web_service.Filter`): the home-names list (`~/.config/logos/home-names.txt`), the agents'
    and people's names, who the brains know (their `people/` pages), email addresses, Matrix ids, phone numbers,
    card and account numbers, sort codes, IBANs, National Insurance numbers, postcodes, our own addresses, keys and
-   passwords, private network addresses; plus dates of birth (as the Advisor). It runs line by line, so it can say
+   passwords, private network addresses; plus dates of birth (as the Advisor), and (4 Dec) a street address written
+   out ("10 Downing Street", "12 rue de la Paix") and a password or PIN written after its label ("password: …",
+   "pw hunter2", "the PIN is 4821", "door code 1234"). Instructions about them pass ("ask them for their password",
+   "password: <ask them>", "the PIN is in the safe", `password: str` in code). It runs line by line, so it can say
    where.
 2. **Blocked**: it says which rule on which line ("Line 7: a phone number") and opens the text in an editor. Change
    it and **Check again**, or **Cancel**. The edit changes only what is shared, never the agent's own skill.
@@ -80,8 +83,16 @@ the skill from the library. Copies agents already took stay with them: they are 
 ### The library
 
 `~/.config/logos/skills-library.json` on the host, mode 0600: per shared skill its name, description, which agent
-and skill it came from, who shared it and when, its last 20 versions (text, who, when) and which agents took
-which version. Every share and unshare is in the audit log (`skill_shared`, `skill_unshared`).
+and skill it came from, who shared it and when, the household it was shared in, its last 20 versions (text, who,
+when) and which agents took which version. Every share and unshare is in the audit log (`skill_shared`,
+`skill_unshared`).
+
+**One library per household** (4 Dec; docs/households.md). With several households on one Logos, a shared skill is
+its household's: the sharer's (their agent's when they are in none). Only that household's people see, open and take
+it out, and only its agents find and take it; another household's is not there for them (404). Whoever manages Logos
+sees every one, each with its household's name; a household admin also those of the households they manage. Skills
+shared before were given their sharer's household the first time the library was used after the update (written once;
+with no households at all, nothing is written and everything stays everyone's, as before).
 
 ## The agents: look before making
 
@@ -113,7 +124,7 @@ one that belongs to nobody, has neither the tools, the token, the rule nor the s
 | `GET /api/v2/skills/text?agent=&name=` | one of your own agents' skills in full (`{text, files}`); 404 for anyone else's |
 | `POST /api/v2/skills/check` `{agent, name, text?}` | the privacy check: `{ok, problems: [{line, rule}], text}` |
 | `POST /api/v2/skills/share` `{agent, name, text}` | checked again, then into the library: `{id, version, unchanged}`; 422 with `problems` when blocked |
-| `GET /api/v2/skills/library/{id}` | a shared skill in full (anyone signed in) |
+| `GET /api/v2/skills/library/{id}` | a shared skill in full (anyone in its household; another household: 404) |
 | `POST /api/v2/skills/library/{id}/unshare` | out of the library |
 
 Code: `gateway/skills_library.py`, `gateway/ui/skills.js`, `infra/agent-plugins/logos-skills-library/`; tests:

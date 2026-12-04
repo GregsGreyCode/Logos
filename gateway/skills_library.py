@@ -17,9 +17,17 @@ skill stayed with the agent that wrote it. This module adds three things (docs/s
 * **Share.** The skill's person presses Share: the Advisor's privacy filter (``web_service.Filter``: the
   home-names list, contact details, account numbers, addresses, keys, private network addresses; plus dates of
   birth, as gateway/advisor_service.py) is run over the text, line by line. Blocked: which rule, on which line,
-  and the person edits or cancels. Passed: the exact text for a last yes, then it is copied into the household's
-  **shared skills library**, ``~/.config/logos/skills-library.json`` (owner-only), versioned, with who shared it
-  and when. Unshare takes it out of the library; copies agents already took stay theirs.
+  and the person edits or cancels. Also refused here (4 Dec): a street address written out, a password or PIN
+  written after its label ("password: …", "pw …", "PIN 1234"); see :data:`SKILL_PATTERNS`. Passed: the exact text for a
+  last yes, then it is copied into the household's **shared skills library**, ``~/.config/logos/skills-library.json``
+  (owner-only), versioned, with who shared it and when. Unshare takes it out of the library; copies agents already
+  took stay theirs.
+* **One library per household** (4 Dec; several households share one Logos, docs/households.md). Each shared skill
+  keeps the household it was shared in (the sharer's; their agent's when they are in none). Only that household's
+  people and agents find and read it; whoever manages Logos sees every one (with its household), a household admin
+  also those of the households they manage. Skills shared before this belong to their sharer's household
+  (:meth:`Library.adopt`, done once on first use; with no households at all there are no walls and nothing is
+  written). One file still holds them all.
 * **Look before making.** The agents' plugin ``logos-skills-library`` (infra/agent-plugins) gives two tools:
   ``skills_library_search(query)`` and ``skills_library_take(id)``. They post here, on the one dashboard path the
   sandbox may reach (policy rule ``skills_library``), signed with the agent's own token (worked out from its name
@@ -58,6 +66,67 @@ NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _AGENT = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,80}")
 DOB = re.compile(r"\b(?:born|date of birth|d\.?o\.?b\.?)\b", re.I)    # as gateway/advisor_service.py
+
+# What a skill must not carry beyond the web reader's filter (4 Dec): a street address written out, and a password or PIN
+# written after its label. Careful, as a skill is instructions: "ask for their password", "the PIN is in the safe",
+# "password: <ask them>" and "Step 2 Close the lid" pass.
+_STREET_EN = (r"Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Close|Way|Court|Crescent|Place|Terrace|Gardens|Grove|"
+              r"Boulevard|Blvd|Square|Mews|Row|Walk|Hill|Park|Rise|View|Parade")
+_STREET_FR = r"rue|avenue|av\.|boulevard|bd|chemin|allée|allee|impasse|place|quai|route|cours|square"
+_SECRET_WORD = r"(?:passwords?|passcode|passphrase|passwd|pwd|pw|wi-?fi\s+(?:key|password|code)|pin(?:\s+(?:code|number))?|" \
+               r"(?:door|alarm|gate|lock|key\s*safe|safe)\s+code)"
+# The words after a label that are not a secret: instructions and placeholders.
+_NOT_SECRET = {
+    "a", "an", "the", "your", "their", "his", "her", "my", "our", "its", "this", "that", "it", "is", "was", "are", "be",
+    "in", "on", "at", "from", "of", "for", "to", "with", "by", "as", "and", "or", "not", "no", "none", "never", "n/a",
+    "ask", "asked", "see", "use", "used", "using", "stored", "kept", "saved", "required", "optional", "needed", "set",
+    "unset", "unknown", "same", "blank", "empty", "hidden", "secret", "redacted", "change", "changed", "reset", "enter",
+    "entered", "type", "typed", "given", "provided", "if", "when", "then", "only", "must", "should", "will", "can", "may",
+    "env", "environment", "variable", "string", "value", "here", "there", "below", "above", "manager", "vault", "prompt",
+    "masked", "xxxx", "xxx", "tbd", "todo", "whatever", "something", "nothing", "known", "shown", "stars",
+    "they", "them", "we", "you", "he", "she", "us", "i", "every", "each", "all", "any", "one", "first", "new", "old",
+    "sign-in", "login", "hash", "hashed", "field", "box", "screen", "page", "done", "line", "lines", "check",
+}
+SKILL_PATTERNS = [
+    ("a street address", re.compile(
+        rf"\b\d{{1,5}}[A-Za-z]?,?\s+(?:[A-Z][\w'’.-]*\s+){{1,3}}(?:{_STREET_EN})\b(?!\s*(?:\(|=|:))")),
+    ("a street address", re.compile(
+        rf"\b\d{{1,4}}(?:\s?(?:bis|ter))?,?\s+(?i:{_STREET_FR})\s+(?:(?:de\s+la|des|du|de|d['’]|l['’])\s*)?[A-ZÉÈÀ]\w+")),
+]
+_SECRET_COLON = re.compile(rf"(?i)\b{_SECRET_WORD}\b[*_`'\"\s]*(?::|=)[*_`'\"\s]*(\S+)")
+# Without ':' or '=' ("pw hunter2", "the PIN is 4821", "door code 1234"): fewer labels ("pwd" is a shell command).
+_SPACE_WORD = r"(?:passwords?|passcode|pw|wi-?fi\s+(?:key|password|code)|pin(?:\s+(?:code|number))?|" \
+              r"(?:door|alarm|gate|lock|key\s*safe|safe)\s+code)"
+_SECRET_SPACE = re.compile(rf"(?i)\b{_SPACE_WORD}\b(?:\s+(?:is|was))?\s+[*_`'\"]*(\S+)")
+_CODE_NAME = re.compile(r"^[A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*$")
+_PLACEHOLDER = re.compile(r"^[<{\[$%(*#…/~]|^\.{2,}|^_+$|^x{3,}$", re.I)
+
+
+def _secret_value(token: str, strict: bool) -> bool:
+    """Whether the word after a password or PIN label is one: not a placeholder or an instruction word. ``strict`` (no
+    ':' or '='): only a word that looks made up: digits, or letters with digits or symbols ("hunter2", "1234")."""
+    t = token.strip("*_`'\".,;:!?)]}")
+    if len(t) < 3 or _PLACEHOLDER.match(token) or t.casefold() in _NOT_SECRET or re.search(r"[({\[]|environ|getenv", t):
+        return False
+    if _CODE_NAME.match(t) and (re.search(r"pass|pw|pin|secret|str\b", t, re.I) or "." in t):
+        return False                                    # code: "password": password, password: str, self.password
+    if not strict:
+        return True
+    return bool(re.search(r"\d", t)) or bool(re.search(r"[A-Za-z]", t) and re.search(r"[^\w'’-]", t))
+
+
+def skill_rule(line: str) -> Optional[str]:
+    """What else stops a line of a skill from being shared (beyond the web reader's filter), or None."""
+    for label, pattern in SKILL_PATTERNS:
+        if pattern.search(line):
+            return label
+    for m in _SECRET_COLON.finditer(line):
+        if _secret_value(m.group(1), strict=False):
+            return "a password or PIN"
+    for m in _SECRET_SPACE.finditer(line):
+        if _secret_value(m.group(1), strict=True):
+            return "a password or PIN"
+    return None
 
 # The reader: the agent's own Python, in its own image, no network, its home read-only. Prints one JSON object:
 # {"skills": [{name, folder, description, category, files, changed, first, library_id}],
@@ -402,6 +471,11 @@ def screen(text: str, check: Any) -> List[dict]:
             problems.append({"line": i, "rule": "a date of birth"})
             flagged = True
             continue
+        extra = skill_rule(line)
+        if extra:
+            problems.append({"line": i, "rule": extra})
+            flagged = True
+            continue
         try:
             check.check(line)
         except Refused as e:
@@ -426,10 +500,11 @@ def path(env: Optional[Mapping[str, str]] = None) -> Path:
 class Library:
     """The household's shared skills, in one owner-only JSON file::
 
-        {"skills": {id: {"name", "description", "from_agent", "skill", "shared_by", "shared_at",
+        {"skills": {id: {"name", "description", "from_agent", "skill", "shared_by", "shared_at", "household",
                          "versions": [{"v", "text", "by", "agent", "at"}], "taken": [{"agent", "v", "at"}]}}}
 
-    Sharing the same agent's skill again adds a version; Unshare removes the entry (copies taken stay)."""
+    ``household``: the household it was shared in ("" for none; missing on a skill shared before 4 Dec until
+    :meth:`adopt`). Sharing the same agent's skill again adds a version; Unshare removes the entry (copies taken stay)."""
 
     def __init__(self, file: Path):
         self.file = Path(file)
@@ -460,7 +535,7 @@ class Library:
             out.append({"id": sid, "name": e.get("name", ""), "description": e.get("description", ""),
                         "from_agent": e.get("from_agent", ""), "skill": e.get("skill", ""),
                         "shared_by": v.get("by") or e.get("shared_by", ""), "first_shared": e.get("shared_at", 0),
-                        "shared_at": v.get("at", 0), "version": v.get("v", 1),
+                        "shared_at": v.get("at", 0), "version": v.get("v", 1), "household": e.get("household"),
                         "taken": sorted({t.get("agent") for t in e.get("taken") or [] if t.get("agent")})})
         return sorted(out, key=lambda e: -float(e["shared_at"] or 0))
 
@@ -471,7 +546,26 @@ class Library:
         v = (e.get("versions") or [{}])[-1]
         return {"id": sid, "name": e.get("name", ""), "description": e.get("description", ""), "text": v.get("text", ""),
                 "version": v.get("v", 1), "shared_by": v.get("by", ""), "shared_at": v.get("at", 0),
-                "from_agent": e.get("from_agent", ""), "skill": e.get("skill", "")}
+                "from_agent": e.get("from_agent", ""), "skill": e.get("skill", ""), "household": e.get("household")}
+
+    def adopt(self, home_of: Any) -> int:
+        """Give each skill shared before households had libraries of their own the household of who shared it
+        (``home_of(username)``: their household id, "" for none, None when it cannot be told). Written once; returns
+        how many were given one."""
+        with self._lock:
+            skills = self._load()
+            n = 0
+            for e in skills.values():
+                if "household" in e:
+                    continue
+                hid = home_of(e.get("shared_by") or "")
+                if hid is None:
+                    continue
+                e["household"] = hid
+                n += 1
+            if n:
+                self._save(skills)
+            return n
 
     def find(self, agent: str, skill: str) -> Optional[str]:
         """The library id of this agent's skill, when it was shared."""
@@ -480,7 +574,7 @@ class Library:
                 return sid
         return None
 
-    def share(self, *, agent: str, skill: str, text: str, by: str, now: float = 0.0) -> dict:
+    def share(self, *, agent: str, skill: str, text: str, by: str, now: float = 0.0, household: Optional[str] = None) -> dict:
         head = front_matter(text) or {}
         name, about = str(head.get("name") or skill), " ".join(str(head.get("description") or "").split())[:300]
         now = now or time.time()
@@ -494,6 +588,8 @@ class Library:
                 skills[sid] = {"name": name, "description": about, "from_agent": agent, "skill": skill,
                                "shared_by": by, "shared_at": now, "versions": [], "taken": []}
             e = skills[sid]
+            if household is not None:
+                e["household"] = household
             last = (e["versions"] or [{}])[-1]
             if last.get("text") == text:
                 return {"id": sid, "version": last.get("v", 1), "unchanged": True}
@@ -519,11 +615,14 @@ class Library:
                 skills[sid]["taken"] = skills[sid]["taken"][-200:]
                 self._save(skills)
 
-    def search(self, query: str, limit: int = 8) -> List[dict]:
-        """Shared skills whose name, description or text has the words: name hits count most."""
+    def search(self, query: str, limit: int = 8, allowed: Any = None) -> List[dict]:
+        """Shared skills whose name, description or text has the words: name hits count most. ``allowed(entry)``:
+        only those it lets through (the asking agent's household's)."""
         words = [w for w in re.findall(r"[\w-]+", (query or "").lower()) if len(w) > 1][:12]
         got = []
         for sid, e in self._load().items():
+            if allowed is not None and not allowed({**e, "id": sid}):
+                continue
             text = ((e.get("versions") or [{}])[-1].get("text") or "").lower()
             name, about = str(e.get("name", "")).lower(), str(e.get("description", "")).lower()
             score = sum(3 * (w in name) + 2 * (w in about) + (w in text) for w in words) if words else 1
@@ -601,9 +700,62 @@ async def _agents(request: Any, user: Mapping[str, str]) -> Dict[str, dict]:
 
 
 async def _skill_household(request: Any, user: Mapping[str, str], entry: Mapping[str, Any]) -> Optional[str]:
-    """The household a shared skill is of, for a household admin: that of the agent it was shared from."""
+    """The household a shared skill is of, for a household admin: the one it was shared in, else that of the agent it
+    was shared from."""
     from gateway import households_api
+    if entry.get("household"):
+        return str(entry["household"])
     return households_api.agent_household(await households_api.where_for(request.app, user), entry.get("from_agent"))
+
+
+class Scope:
+    """Which shared skills someone (or an agent) may find and read: those of their own household; whoever manages Logos
+    every one; a household admin also those of the households they manage; who shared one always theirs. With no
+    households at all (``where.homes`` None), every one, as before."""
+
+    def __init__(self, where: Any, user: Optional[Mapping[str, Any]] = None, agent: Optional[str] = None):
+        self.where = where
+        self.walls = where is not None and where.homes is not None
+        self.logos = bool(user) and rbac.is_logos_admin(user)
+        self.me = str((user or {}).get("username") or "").lower()
+        self.agent = agent
+        homes = {where.person(self.me)} if user and self.walls else set()
+        if user and not self.logos:
+            homes |= set(rbac.household_admin_of(user))
+        if agent and self.walls:
+            homes.add(where.agent(agent))
+        self.homes = {h for h in homes if h}
+
+    def household_of(self, username: str) -> Optional[str]:
+        """For :meth:`Library.adopt`: the household someone is in ("" for none); None with no walls (nothing to write)."""
+        return (self.where.person(username) or "") if self.walls else None
+
+    def sees(self, e: Mapping[str, Any]) -> bool:
+        if not self.walls or self.logos:
+            return True
+        if self.me and e.get("shared_by") == self.me or self.agent and e.get("from_agent") == self.agent:
+            return True
+        hid = e.get("household")
+        if hid is None:                                     # not adopted yet (adopt runs first): its sharer's, else its agent's
+            hid = self.where.person(e.get("shared_by") or "") or self.where.agent(e.get("from_agent") or "")
+        return bool(hid) and hid in self.homes
+
+
+async def _scope(request: Any, user: Optional[Mapping[str, Any]] = None, agent: Optional[str] = None) -> Scope:
+    """The scope for this person (or agent), with the library's older skills given their household first."""
+    import asyncio
+    from gateway import households_api
+    rt = _runtime(request)
+    where = await asyncio.to_thread(households_api.where, rt) if rt is not None else None
+    scope = Scope(where, user, agent)
+    if scope.walls:
+        try:
+            n = await asyncio.to_thread(_library(request).adopt, scope.household_of)
+            if n:
+                logger.info("skills library: %d shared skill%s given their sharer's household", n, "" if n == 1 else "s")
+        except Exception as e:
+            logger.warning("skills library: the older skills could not be given a household (%s)", type(e).__name__)
+    return scope
 
 
 def _person_name(username: str) -> str:
@@ -637,13 +789,14 @@ async def handle_list(request: Any) -> Any:
     from gateway import dashboard_api as d
     user = d._user(request)
     lib = _library(request)
+    scope = await _scope(request, user)
     if request.query.get("brief") == "1":                  # Settings' row: how many are shared, no agent's home read
-        return web.json_response({"library": len(await asyncio.to_thread(lib.entries))})
+        return web.json_response({"library": len([e for e in await asyncio.to_thread(lib.entries) if scope.sees(e)])})
     runtime = _runtime(request)
     if runtime is None:
         return _no(503, "no_backend")
     agents = await _agents(request, user)
-    entries = await asyncio.to_thread(lib.entries)
+    entries = [e for e in await asyncio.to_thread(lib.entries) if scope.sees(e)]
     shared = {(e["from_agent"], e["skill"]): e["id"] for e in entries}
     rows, unreadable = [], []
 
@@ -662,15 +815,27 @@ async def handle_list(request: Any) -> Any:
     where = await households_api.where_for(request.app, user)
 
     def may_unshare(e: Mapping[str, Any]) -> bool:
-        return (rbac.is_admin(user, "skills_unshare_any", household=households_api.agent_household(where, e["from_agent"]))
+        return (rbac.is_admin(user, "skills_unshare_any", household=e.get("household") or households_api.agent_household(where, e["from_agent"]))
                 or e["shared_by"] == user["username"] or bool(agents.get(e["from_agent"], {}).get("yours")))
+    several = scope.walls and len({e.get("household") for e in entries}) > 1
+    hdata = None
+    if several:
+        from gateway import households as hh
+        hdata = hh.read(getattr(runtime, "env", None) or os.environ)
     lib_rows = [{**e, "from_agent_name": names.get(e["from_agent"]) or e["from_agent"],
                  "shared_by_name": people.get(e["shared_by"]) or e["shared_by"],
+                 # whoever sees more than one household's skills is told whose each is
+                 **({"household_name": _household_name(hdata, e.get("household"))} if several else {}),
                  "may_unshare": may_unshare(e)} for e in entries]
     rows.sort(key=lambda r: (-max(r["changed"], r["made"]), r["agent"], r["name"]))
     return web.json_response({"admin": admin, "agents": [{"name": n, **{k: a[k] for k in ("display_name", "yours", "shared_agent")}}
                                                          for n, a in agents.items()],
                               "skills": rows, "unreadable": sorted(unreadable), "library": lib_rows})
+
+
+def _household_name(data: Any, hid: Optional[str]) -> str:
+    from gateway import households as hh
+    return hh.household_name(data, hid) or "No household"
 
 
 async def _readable(request: Any, agent: str) -> Optional[dict]:
@@ -746,8 +911,12 @@ async def handle_share(request: Any) -> Any:
     if problems:
         return web.json_response({"ok": False, "problems": problems}, status=422)
     user = mine["user"]
+    scope = await _scope(request, user)
+    # The household it is shared in: the sharer's, else (someone in none) the agent's; None with no walls (as before).
+    home = (scope.where.person(user["username"]) or scope.where.agent(agent) or "") if scope.walls else None
     try:
-        got = await asyncio.to_thread(_library(request).share, agent=agent, skill=name, text=text, by=user["username"])
+        got = await asyncio.to_thread(_library(request).share, agent=agent, skill=name, text=text, by=user["username"],
+                                      household=home)
     except ValueError as e:
         return _no(409, "full", f"Not shared: {e}.")
     await asyncio.to_thread(_audit, user, "skill_shared", id=got["id"], agent=agent, skill=name, version=got["version"])
@@ -755,12 +924,14 @@ async def handle_share(request: Any) -> Any:
 
 
 async def handle_library_text(request: Any) -> Any:
-    """GET /api/v2/skills/library/{id}: a shared skill in full (anyone in the household)."""
+    """GET /api/v2/skills/library/{id}: a shared skill in full (anyone in its household; another household: 404)."""
     import asyncio
     from aiohttp import web
+    from gateway import dashboard_api as d
     sid = request.match_info["id"]
+    scope = await _scope(request, d._user(request))
     got = await asyncio.to_thread(_library(request).get, sid) if _ID.fullmatch(sid) else None
-    if not got:
+    if not got or not scope.sees(got):
         return _no(404, "not_found")
     return web.json_response(got)
 
@@ -772,10 +943,11 @@ async def handle_unshare(request: Any) -> Any:
     from gateway import dashboard_api as d
     sid = request.match_info["id"]
     lib = _library(request)
-    got = await asyncio.to_thread(lib.get, sid) if _ID.fullmatch(sid) else None
-    if not got:
-        return _no(404, "not_found")
     user = d._user(request)
+    scope = await _scope(request, user)
+    got = await asyncio.to_thread(lib.get, sid) if _ID.fullmatch(sid) else None
+    if not got or not scope.sees(got):
+        return _no(404, "not_found")
     agents = await _agents(request, user)
     if not (rbac.is_admin(user, "skills_unshare_any", household=await _skill_household(request, user, got))
             or got["shared_by"] == user["username"] or agents.get(got["from_agent"], {}).get("yours")):
@@ -815,8 +987,9 @@ async def handle_agent(request: Any) -> Any:
         logger.info("skills library: %s by agent %s refused: turned off in Permissions", action[:10], agent)
         return web.json_response({"error": "turned_off", "tell": TURNED_OFF_TELL}, status=403)
     lib = _library(request)
+    scope = await _scope(request, agent=agent)               # the agent's own household's library only
     if action == "search":
-        found = await asyncio.to_thread(lib.search, str(body.get("query") or "")[:200])
+        found = await asyncio.to_thread(lib.search, str(body.get("query") or "")[:200], 8, scope.sees)
         names = {}
         for e in found:
             if e["from_agent"] not in names:
@@ -831,7 +1004,7 @@ async def handle_agent(request: Any) -> Any:
     if action == "take":
         sid = str(body.get("id") or "")
         got = await asyncio.to_thread(lib.get, sid) if _ID.fullmatch(sid) else None
-        if not got:
+        if not got or not scope.sees(got):
             return web.json_response({"error": "not_found", "tell": "There is no shared skill with that id. Search again."}, status=404)
         await asyncio.to_thread(lib.took, sid, agent, int(got["version"]))
         return web.json_response({"id": sid, "name": got["name"], "version": got["version"], "text": got["text"]})

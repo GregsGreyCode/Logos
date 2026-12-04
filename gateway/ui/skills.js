@@ -65,7 +65,7 @@ export function skillsPage(body, part, wide) {
 function draw(list, d) {
   const lib = d.library || [];
   const libRows = lib.length ? lib.map((e) => openRow({ title: readable(e.name), href: sharedHref(e.id), cls: 'skill-row', attrs: { 'data-shared': e.id },
-    short: [`Shared by ${e.shared_by_name}`, day(e.shared_at)].filter(Boolean).join(' · ') }))
+    short: [`Shared by ${e.shared_by_name}`, e.household_name, day(e.shared_at)].filter(Boolean).join(' · ') }))
     : [h('p', { class: 'none' }, 'Nothing shared yet. Open one of your agents’ skills and press Share.')];
   const groups = (d.agents || []).map((a) => {
     const mine = (d.skills || []).filter((s) => s.agent === a.name);
