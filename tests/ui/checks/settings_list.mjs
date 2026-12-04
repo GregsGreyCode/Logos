@@ -12,12 +12,12 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings`); await page.waitForTimeout(2500);
 await page.screenshot({ path: `${OUT}/settings-phone.png`, fullPage: true });
 const groups = await page.$$eval('.set-group-title', (els) => els.map((e) => e.textContent));
-ok(JSON.stringify(groups) === JSON.stringify(['You', 'Agents', 'This device', 'Logos']), `grouped: ${groups.join(', ')}`);
+ok(JSON.stringify(groups) === JSON.stringify(['You', 'Connected', 'Voice and home', 'Agents', 'Logos', 'Help']), `grouped: ${groups.join(', ')}`);
 ok(await page.locator('.set-profile', { hasText: 'Greg' }).count() === 1, 'your name and initial at the top');
 const look = await page.locator('.set-row', { hasText: 'Appearance' }).locator('.set-value').textContent();
 ok(/^(Glass|HUD|Warm) · (Dark|Light|Auto)$/.test(look), `each row says what it is set to (Appearance: ${look})`);
 // The You group's order (4 Dec, the household admin's): Who can see what under Quick commands, above Tips.
-const YOU = ['Home', 'Appearance', 'Notifications', 'Email', 'Calendar', 'Your voice', 'Speaker', 'Household words', 'Quick commands', 'Who can see what', 'Tips'];
+const YOU = ['Appearance', 'Home', 'Notifications', 'Who can see what'];   // regrouped 4 Dec: Connected, Voice and home and Help took the rest
 const youOrder = await page.$$eval('.set-index .set-group', (gs) => {
   const you = gs.find((g) => (g.querySelector('.set-group-title') || {}).textContent === 'You');
   return you ? [...you.querySelectorAll('a.set-row .set-name')].map((e) => e.textContent) : [];

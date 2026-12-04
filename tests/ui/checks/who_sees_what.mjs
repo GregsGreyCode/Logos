@@ -31,7 +31,7 @@ for (const mob of [true, false]) {
     return g ? [...g.querySelectorAll('a.set-row')].map((r) => r.getAttribute('href')) : [];
   });
   const at = you.indexOf('#/settings/privacy');
-  ok(at > 0 && you[at - 1] === '#/settings/quick' && you[at + 1] === '#/settings/tips', `${size}: "Who can see what" in the You group, under Quick commands, above Tips (${at})`);
+  ok(at > 0 && you[at - 1] === '#/settings/notifications' && at === you.length - 1, `${size}: "Who can see what" in the You group, last, under Notifications (${at})`);
   if (mob) {
     await page.locator('a.set-row[href="#/settings/privacy"]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(200);
