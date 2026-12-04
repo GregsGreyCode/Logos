@@ -802,8 +802,9 @@ async def handle_converse(request: "Any") -> "Any":
         if outcome == "ok" and held:
             # Not spoken: a fixed line; the whole answer is in the agent's chat (logos-speaker-chat). Never logged.
             outcome = speaker_privacy.OUTCOME
-            said = speaker_privacy.held_line(lang, learn["who"] is not None and getattr(learn["who"], "known", False),
-                                             definition)
+            known = learn["who"] is not None and getattr(learn["who"], "known", False)
+            said = speaker_privacy.held_line(lang, known, definition,
+                                             own_chat=known and _own_chat(request.app, agent, learn["who"].username))
         else:
             said = ""
         said = said or spoken(presence.spoken_part(words)) or FAILED
@@ -995,6 +996,8 @@ async def handle_converse(request: "Any") -> "Any":
     # D2 enforced (3 Dec, gateway/speaker_privacy.py): a turn that used a private tool while private details may not
     # be said is not spoken, whatever the model wrote; the instruction above stays too.
     watch = speaker_privacy.Watch(definition, private_ok)
+    # Whose request it is, when the voice is recognised for certain: a private one goes to their own chat with Home (4 Dec).
+    watch.who = who.username if who is not None and who.known else ""
     speaker_privacy.TURNS.start(agent, session_id, watch)       # the plugin's chat post asks it: held → it alerts
     if not timing["stream"]:
         outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch)
@@ -1036,6 +1039,18 @@ async def _wake_signals(runtime: Any, text: str, detection: Optional[dict], foll
         await asyncio.to_thread(voice_learn.wake_signals, text, phrases, detection, followup, answered)
     except Exception as e:
         logger.info("voice: wake signals not kept (%s)", type(e).__name__)
+
+
+def _own_chat(app: Any, agent: str, username: str) -> bool:
+    """Whether this person's private requests to this household agent go to their own chat with it now (their switch,
+    and a chat they joined: gateway/speaker_private.py), from what is kept (no Matrix call). Never raises."""
+    try:
+        from gateway import speaker_private
+        rooms = speaker_private._rooms(app)
+        entry = rooms.get(agent, username) if rooms is not None else {}
+        return entry.get("state") == speaker_private.JOINED and speaker_private.wanted_by(username)
+    except Exception:
+        return False
 
 
 def language_rule(heard: str, lang: str) -> str:

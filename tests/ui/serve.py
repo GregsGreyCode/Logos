@@ -461,6 +461,8 @@ _HEALTH_ROWS = _health.rows_of([
 HEALTH = {'ran_at': _NOW - 3600, 'by': 'schedule', 'rows': _HEALTH_ROWS, 'counts': _health.counts(_HEALTH_ROWS),
           'running': False, 'wait_s': 0, 'every_h': 6}
 HEALTH_RUNS = []
+# Settings › Speaker › Private requests (4 Dec; gateway/speaker_private.py): on, Home's invitation to your own chat waiting.
+SPEAKER_PRIVATE = {'on': True, 'available': True, 'agent': 'household', 'agent_name': 'Home', 'state': 'invited', 'room': '!own:test'}
 FAKE['/api/v2/voice/timings'] = {'days': 7, 'turns': 46, 'paths': {
     'model': {'turns': 30, 'fillers': 9, 'answer_s': {'p50': 5.1, 'p90': 10.4, 'n': 30}, 'first_s': {'p50': 1.8, 'p90': 2.4, 'n': 30},
               'wake_s': {'p50': 4.2, 'p90': 6.0, 'n': 24}},
@@ -761,6 +763,9 @@ class H(http.server.BaseHTTPRequestHandler):
             d = _updates_now(UPDATES[UPDATES_STATE[0]])
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
             return self.send(200, json.dumps(d).encode(), 'application/json')
+        if p == '/api/v2/speaker/private':
+            if 'reset=1' in self.path: SPEAKER_PRIVATE.update(state='invited', on=True)
+            return self.send(200, json.dumps(SPEAKER_PRIVATE).encode(), 'application/json')
         if p == '/api/v2/health':
             if 'reset=1' in self.path: HEALTH.update(running=False, wait_s=0, ran_at=_NOW - 3600, by='schedule'); HEALTH_RUNS.clear()
             elif HEALTH['running']: HEALTH.update(running=False, wait_s=55, ran_at=_NOW, by='app')   # the run ends at the next ask
@@ -811,6 +816,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if body.get('to') and body['to'] not in BACK_PLANS:
                 return self.send(409, json.dumps({'error': "Can't go back past a bigger change: a database change"}).encode(), 'application/json')
             UPDATES_STATE[0] = 'running'; return self.send(200, b'{"started": true}', 'application/json')
+        if p == '/api/v2/speaker/private/chat':
+            return self.send(200, json.dumps({'room': '!own:test', 'state': 'invited'}).encode(), 'application/json')
         if p == '/api/v2/health/run':
             if HEALTH['running'] or HEALTH['wait_s']: return self.send(429, json.dumps({'error': 'too_soon', 'message': 'Checked a moment ago.'}).encode(), 'application/json')
             HEALTH_RUNS.append(1); HEALTH['running'] = True

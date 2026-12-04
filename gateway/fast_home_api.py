@@ -24,7 +24,9 @@ Where it runs:
   tool (``op: undo``); Settings › Quick commands.
 - **A private answer at the speaker** (3 Dec): the agent's ``logos-speaker-chat`` plugin asks, as it posts a
   speaker exchange, whether the turn's answer was held as private (``op: speaker_held``, {session_id} →
-  {held}; gateway/speaker_privacy.py TURNS): then the post alerts. Same door, same token.
+  {held}; gateway/speaker_privacy.py TURNS): then the post alerts. Same door, same token. Its answer also says where the
+  exchange goes (4 Dec, ``room``): a private request of a recognised voice, the person's own chat with Home
+  (gateway/speaker_private.py).
 
     POST /api/v2/fast-home   {agent, op, ...}   Authorization: Bearer <the agent's fast-home token>
     GET  /api/v2/quick-commands                 the signed-in person's household: switch, phrases, last actions
@@ -1268,8 +1270,11 @@ async def handle_agent(request: Any) -> Any:
             logger.info("fast-home: %s offers to learn a quick command", agent)
         return web.json_response({"learned": False, "question": question})
     if op == "speaker_held":              # logos-speaker-chat: was this speaker turn's answer held as private?
-        from gateway import speaker_privacy
-        return web.json_response({"held": speaker_privacy.TURNS.held(agent, str(body.get("session_id") or ""))})
+        from gateway import speaker_privacy, speaker_private
+        sid = str(body.get("session_id") or "")
+        # And where it goes (4 Dec): the asking person's own chat with Home for a private request, else "" (gateway/speaker_private.py).
+        return web.json_response({"held": speaker_privacy.TURNS.held(agent, sid),
+                                  "room": await speaker_private.route(request.app, agent, sid)})
     if op == "undo":
         out = await asyncio.to_thread(fast.undo_by_agent, agent, str(body.get("instead") or ""))
         return web.json_response({"done": out.handled or out.intent == "undo_handover", "reply": out.reply,

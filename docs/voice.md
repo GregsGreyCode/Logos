@@ -453,6 +453,43 @@ conversation itself was ruled out: hermes guards a gateway conversation against 
 speaker question could not wait behind a chat turn, and the spoken-answer instructions would leak into
 the chat.
 
+#### Private requests go to your own chat with Home (4 Dec)
+
+Home's exchanges go to the household's shared room, which everyone in the household reads. A request
+that was **private to the person asking** goes to **their own chat with Home** instead (a direct chat,
+only them and Home), approved by the household admin. All of these must hold:
+
+- **The speaker knows the voice for certain** (voice prints, below: recognising, not learning or unsure),
+  so it is known whose request it was. Not recognised: the shared room, as before.
+- **The turn was private to them**, judged by the tools Home called, never by the words
+  (`gateway/speaker_privacy.py`, `Watch.personal`): any tool D2 treats as someone's private things
+  (mail, a private calendar named by `list_calendars`, a turn held as private, below), and for Home the
+  tools that act for the one person asking: their energy budget and calendar suggestions
+  (`energy_load`, `energy_check`, `protect_rest`, `suggest_energy_rules`, `untagged_events`, `set_kind`,
+  `propose_event`, the drafts) and reminders (hermes's `cronjob`). The lights, the shared lists, the
+  household calendar, birthdays, timers, the time and the weather stay in the shared room.
+- **Their switch is on**: Settings › Speaker › Private requests › "Private requests go to my chat with
+  Home" (the `speaker_private` option, `on` or `off`; **on** unless they switch it off).
+- **They have joined that chat.** Logos finds it (a room Home shares with them alone, for example one
+  they started from the Chats list) or has Home make it (`matrix_host.direct_room`, Home's own account;
+  they are invited). It is made the first time they ask something private, or from Settings › Speaker
+  (Make it). They join from the Chats list or with Join on that page. Until they have, their private
+  requests still go to the shared room (a message they cannot read yet is no better), and the page says
+  so. A room someone else was let into, or that they left, is forgotten and found or made again.
+
+How: as the plugin posts, its question to Logos (`op: speaker_held`) answers `{held, room}`; `room` is
+the person's own chat, else "" (`gateway/speaker_private.py` `route`, from what is kept: the turn's
+watch, the switch, the room's state, asked of Matrix at most every 10 minutes, within the plugin's 3 s).
+The plugin posts there, marks the message `own: true` in `org.logos.speaker`, and tells that chat's
+conversation, so a follow-up in it knows. If that room refuses the post, the shared room, as before. The
+rooms are kept in `~/.logos/speaker-private-rooms.json` (owner-only; room ids, never words). When the
+answer was held as private and goes to their own chat, the speaker says "That's private, so I've put it
+in your chat." Settings › Who can see what, "What you say at the speaker", is worked out from the switch.
+
+Limits: a household-wide reminder ("remind us all to put the bins out") counts as the asker's, so its
+exchange goes to their own chat (the reminder itself is delivered where Home's routines always are). A
+private fact the model already knows without calling a tool this turn is not seen (as for D2).
+
 ### Each agent in its own voice
 
 Home Assistant's Piper add-on has one voice per pipeline, but more than one agent will answer

@@ -143,8 +143,11 @@ _SHARED_CALS_LOGOS = cell("only if in your household", "There is no admin case f
                                                        "household’s calendars only if they are in it.",
                           "calendar_host.py:627-644 editor_calendars, may_see 318-326; no admin case in calendar_service.py")
 _SPEAKER_HOME_USERS = cell("if they use Home", "What you ask Home at the speaker goes in Home’s chat: they read it if they use "
-                                               "Home, like anyone in your household. No admin case.",
-                           "infra/agent-plugins/logos-speaker-chat/__init__.py:8-9, 143-146; agent_chat.py:170-171 may_use")
+                                               "Home, like anyone in your household. No admin case. Once the speaker knows "
+                                               "your voice, your private requests go to your own chat with Home instead "
+                                               "(Settings › Speaker; on unless you switch it off).",
+                           "infra/agent-plugins/logos-speaker-chat/__init__.py (ask_route); speaker_private.py route; "
+                           "agent_chat.py:170-171 may_use")
 _PRESENCE_HINT = cell("only a hint", "Not shown as such. But an agent asking the speaker to say something private for you is "
                                      "told you are not home while your phone is away, and at the speaker an answer leaves out "
                                      "private details then.",
@@ -239,15 +242,20 @@ ROWS: List[Dict[str, Any]] = [
     {"id": "speaker", "title": "What you say at the speaker", "cells": {
         "household": cell("what you ask Home", "What you ask Home at the speaker (your words and its full answer, with your name "
                                                "when your voice is recognised) goes in Home’s chat, which everyone in your "
-                                               "household reads. What you ask your own agent there goes in your own chat with it.",
-                          "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19; household_agents.py:55-57 (Home's room has "
-                          "everyone in the household); people.py:182-183 (a personal agent's room: only its person)"),
+                                               "household reads. Once the speaker knows your voice, your private requests "
+                                               "(your email, reminders, energy budget, a private calendar) go to your own "
+                                               "chat with Home instead, unless you switch that off in Settings › Speaker. "
+                                               "What you ask your own agent there goes in your own chat with it.",
+                          "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19, ask_route; speaker_private.py route; "
+                          "speaker_privacy.py Watch.personal; household_agents.py:55-57 (Home's room has everyone in the "
+                          "household); people.py:182-183 (a personal agent's room: only its person)"),
         "agents": cell("only if you call it", "Another person’s agent hears you only when you wake it by its name. Once your "
                                               "voice is recognised it refuses you before the agent is reached; while its "
                                               "person’s voice print is still learning, it gets your words without your name.",
                        "voice_id.py:254-272 refusal; voice_converse.py:736-737 (the agent called answers), 918-921"),
-        "home": cell("what you ask it", "What you ask Home at the speaker, and its answer, go in Home’s own chat.",
-                     "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19"),
+        "home": cell("what you ask it", "What you ask Home at the speaker, and its answer, go in Home’s chat with your "
+                                        "household, or your private requests in your own chat with it.",
+                     "infra/agent-plugins/logos-speaker-chat/__init__.py:1-19; speaker_private.py"),
         "hh_admin": _SPEAKER_HOME_USERS, "logos": _SPEAKER_HOME_USERS}},
     {"id": "advisor", "title": "Claude Advisor", "absent": "advisor_off", "absent_say": "Off for you", "cells": {
         "household": _ADVISOR_YOURS, "agents": _ADVISOR_YOURS,
@@ -351,7 +359,7 @@ CONFIG_CELLS: Dict[str, List[str]] = {
     "calendar": ["household", "agents", "home", "hh_admin", "logos"],
     "private_cals": ["household", "agents", "home", "hh_admin", "logos"],
     "shared_cals": ["household", "agents", "home", "hh_admin", "logos"],
-    "speaker": ["household", "hh_admin", "logos"], "advisor": ["hh_admin", "logos"],
+    "speaker": ["household", "home", "hh_admin", "logos"], "advisor": ["hh_admin", "logos"],
     "energy": ["household", "agents", "home", "hh_admin", "logos"],
 }
 

@@ -234,7 +234,8 @@ def test_the_plugin_asks_on_the_fast_home_door(monkeypatch):
                 out.append((r.status, await r.json()))
         return out
     try:
-        assert asyncio.run(run()) == [(200, {"held": True}), (200, {"held": False}), (200, {"held": False}),
+        assert asyncio.run(run()) == [(200, {"held": True, "room": ""}), (200, {"held": False, "room": ""}),
+                                      (200, {"held": False, "room": ""}),
                                       (403, {"error": "forbidden"})]
     finally:
         sp.TURNS.clear()

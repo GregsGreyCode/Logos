@@ -363,3 +363,17 @@ def test_live_cells_are_only_config_cells_and_cover_them(tmp_path):
 def test_no_dash_left():
     left = [(r["id"], col) for r in visibility_facts.ROWS for col, c in r["cells"].items() if c is visibility_facts.UNKNOWN]
     assert left == []
+
+
+def test_what_you_say_at_the_speaker_follows_your_private_requests_switch(tmp_path):
+    """Settings › Speaker › "Private requests go to my chat with Home" (gateway/speaker_private.py): on, the household
+    is told your private requests go to your own chat with Home; off, that they come to the household's chat too."""
+    rt = Runtime(tmp_path)
+    agents = {n: dict(a) for n, a in AGENTS.items()}
+    owners = {n: a["owners"] for n, a in agents.items()}
+    on = _cells(live.Setup("ann", agents, owners, rt.env, NAMES, ["cat"], True, True))["speaker"]
+    off = _cells(live.Setup("ann", agents, owners, rt.env, NAMES, ["cat"], True, False))["speaker"]
+    assert on["household"]["short"] == off["household"]["short"] == "what you ask Home"
+    assert "Not your private requests" in on["household"]["full"] and on["household"]["link"] == "#/settings/speaker"
+    assert "is off" in off["household"]["full"] and "Not your private requests" not in off["household"]["full"]
+    assert "your own chat with it" in on["home"]["full"] and "switch in Settings › Speaker is off" in off["home"]["full"]

@@ -12,6 +12,7 @@ import pytest
 
 PLUGIN = Path(__file__).resolve().parents[2] / "infra" / "agent-plugins" / "logos-speaker-chat" / "__init__.py"
 CONF = {"LOGOS_AGENT_NAME": "household", "MATRIX_HOME_ROOM": "!room:example.org"}
+OWN = "!own:example.org"          # the asking person's own chat with the household agent
 
 
 def load(monkeypatch, tmp_path, conf=CONF):
@@ -54,7 +55,8 @@ class Runner:
         self.session_store = types.SimpleNamespace(list_sessions=lambda: [
             types.SimpleNamespace(session_key=f"agent:main:matrix:group:{room}:$thread", session_id="thread-sid"),
             types.SimpleNamespace(session_key=f"agent:main:api_server:dm:voice-household-sat", session_id="voice-sid"),
-            types.SimpleNamespace(session_key=f"agent:main:matrix:group:{room}", session_id="room-sid")])
+            types.SimpleNamespace(session_key=f"agent:main:matrix:group:{room}", session_id="room-sid"),
+            types.SimpleNamespace(session_key=f"agent:main:matrix:dm:{OWN}", session_id="own-sid")])
         self._gateway_loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._gateway_loop.run_forever, daemon=True)
         self.thread.start()
@@ -273,11 +275,11 @@ def test_ask_held_asks_logos_on_the_fast_home_path(monkeypatch, tmp_path):
     assert m2.ask_held("voice-household-sat-20261203") is False
 
 
-def _post_turn(monkeypatch, tmp_path, held, mirrored):
+def _post_turn(monkeypatch, tmp_path, held, mirrored, own="", adapter=None):
     m = load(monkeypatch, tmp_path, {**CONF, **FAST})
     asked = []
-    monkeypatch.setattr(m, "ask_held", lambda sid, *a, **k: asked.append(sid) or held)
-    adapter = MatrixAdapter()
+    monkeypatch.setattr(m, "ask_route", lambda sid, *a, **k: asked.append(sid) or (held, own))
+    adapter = adapter or MatrixAdapter()
     runner = Runner(adapter)
     monkeypatch.setattr(m, "_runner", lambda: runner)
     try:
@@ -305,3 +307,58 @@ def test_a_turn_said_aloud_stays_a_quiet_notice(monkeypatch, tmp_path, mirrored)
     (_, content), = _post_turn(monkeypatch, tmp_path, False, mirrored)
     assert content["msgtype"] == "m.notice" and "held" not in content["org.logos.speaker"]
     assert content["body"].startswith("🔊 Alex at the house speaker:")
+
+
+def test_ask_route_gives_the_persons_own_chat(monkeypatch, tmp_path):
+    m = load(monkeypatch, tmp_path, {**CONF, **FAST})
+
+    class Reply:
+        def __init__(self, data):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return self.data
+
+    answers = [b'{"held": false, "room": "!own:example.org"}', b'{"held": true, "room": ""}',
+               b'{"held": false, "room": "not a room id"}', b'{"held": true}', b'[]']
+    monkeypatch.setattr(m.urllib.request, "urlopen", lambda req, timeout: Reply(answers.pop(0)))
+    assert m.ask_route("voice-household-sat-20261204") == (False, OWN)
+    assert m.ask_route("voice-household-sat-20261204") == (True, "")
+    assert m.ask_route("voice-household-sat-20261204") == (False, "")          # never anything but a room id
+    assert m.ask_held("voice-household-sat-20261204") is True                   # the older question still answers
+    assert m.ask_route("voice-household-sat-20261204") == (False, "")
+
+
+def test_a_private_request_is_posted_in_the_persons_own_chat(monkeypatch, tmp_path, mirrored):
+    (room, content), = _post_turn(monkeypatch, tmp_path, False, mirrored, own=OWN)
+    assert room == OWN and content["org.logos.speaker"]["own"] is True
+    assert content["body"].startswith("🔊 Alex at the house speaker:") and content["msgtype"] == "m.notice"
+    for _ in range(100):
+        if mirrored:
+            break
+        threading.Event().wait(0.02)
+    (args, kwargs), = mirrored
+    assert args[1] == OWN and kwargs["session_id"] == "own-sid"                # that chat's conversation is told
+    assert "this chat of theirs alone" in args[2]
+
+
+def test_a_held_private_request_alerts_in_the_persons_own_chat(monkeypatch, tmp_path, mirrored):
+    (room, content), = _post_turn(monkeypatch, tmp_path, True, mirrored, own=OWN)
+    assert room == OWN and content["msgtype"] == "m.text" and content["org.logos.speaker"]["held"] is True
+
+
+def test_the_home_room_when_the_persons_own_chat_refuses(monkeypatch, tmp_path, mirrored):
+    class Refusing(MatrixAdapter):
+        async def _send_room_message(self, room, content):
+            if room == OWN:
+                raise RuntimeError("not in this room")
+            return await super()._send_room_message(room, content)
+    Refusing.__name__ = "MatrixAdapter"                 # how the plugin finds the Matrix adapter
+    (room, content), = _post_turn(monkeypatch, tmp_path, False, mirrored, own=OWN, adapter=Refusing())
+    assert room == CONF["MATRIX_HOME_ROOM"]

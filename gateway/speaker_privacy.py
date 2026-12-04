@@ -36,6 +36,22 @@ watch is kept here (:data:`TURNS`, by agent and speaker session); as the plugin 
 whether that turn was held (``op: speaker_held`` on the fast-home path, gateway/fast_home_api.py). The watch has seen
 the private tool well before the plugin asks (the agent still had to write its answer after the tool), and the
 answer does not depend on the model.
+
+**Private requests go to the person's own chat with Home** (4 Dec, approved by the household admin). Home's speaker
+exchanges are posted in the household's shared room. A turn that was private to the person asking is posted in that
+person's own chat with Home instead (gateway/speaker_private.py finds or makes it), when all of these hold:
+
+- the speaker recognised the voice for certain (voice prints: ``Who.known``), so it is known whose request it was;
+- the turn was **personal** (:meth:`Watch.personal`): a tool :func:`private_tool` treats as someone's private things,
+  a ``list_calendars`` result naming a private calendar, a turn held as private, or, for the household agent (whose
+  calendar is the household's), one of the tools that act for the one person asking (:func:`personal_tool`: their
+  energy budget and calendar drafts, their reminders: hermes's ``cronjob``);
+- the person's switch, Settings › Speaker › "Private requests go to my chat with Home", is on (the default);
+- they have joined that chat (until then, the shared room as before; Settings › Speaker offers to join it).
+
+A household-wide request (the lights, the shared lists, the household calendar, timers) or a voice not recognised for
+certain stays in the shared room. Whether a turn was personal does not depend on the words, only on the tools the
+agent called, as for D2. The watch keeps whether, never what.
 """
 from __future__ import annotations
 
@@ -55,6 +71,15 @@ EVENT_TYPE_TOOLS = frozenset({"add_calendar", "change_calendar"})
 #: A person's agent's memory of its person.
 PERSONAL_MEMORY_TOOLS = frozenset({"session_search", "vault_search"})
 FILE_TOOLS = frozenset({"read_file", "search_files"})
+
+#: For the household agent only: tools that act for the one person asking (its calendar service's "your person": the
+#: energy budget, the drafts) and reminders (hermes's routines tool: "remind me at five"). Their result is that person's,
+#: not the household's, though not private enough to hold an answer from the speaker.
+PERSONAL_CALENDAR_TOOLS = frozenset({
+    "energy_load", "energy_check", "protect_rest", "suggest_energy_rules", "untagged_events", "set_kind",
+    "propose_event", "list_drafts", "accept_draft", "discard_draft", "undo_draft",
+})
+REMINDER_TOOLS = frozenset({"cronjob"})
 
 OUTCOME = "private_held"
 HELD = {
@@ -92,6 +117,19 @@ def private_tool(name: str, definition: Mapping[str, Any], preview: str = "") ->
     return False
 
 
+def personal_tool(name: str, definition: Mapping[str, Any], preview: str = "") -> bool:
+    """Whether a call of tool ``name`` by this agent is about the one person asking, not the household: a
+    :func:`private_tool`, or for the household agent one of :data:`PERSONAL_CALENDAR_TOOLS` / :data:`REMINDER_TOOLS`."""
+    if private_tool(name, definition, preview):
+        return True
+    name = str(name or "")
+    if not household(definition):
+        return False
+    if name.startswith(CALENDAR_PREFIX):
+        return name[len(CALENDAR_PREFIX):] in PERSONAL_CALENDAR_TOOLS
+    return name in REMINDER_TOOLS
+
+
 def private_result(name: str, preview: str = "") -> bool:
     """Whether a tool's result (``preview``: hermes's first 500 characters of it, ``tool.completed``) names a private
     thing. Only list_calendars: it names the calendars the agent may use, and a person's event types among them are
@@ -111,24 +149,38 @@ class Watch:
         self.definition = definition or {}
         self.private_ok = bool(private_ok)
         self.held = False
+        self.mine = False           # a personal tool or result was seen (whatever private_ok): see personal
+        self.who = ""               # the person recognised by voice for certain (voice_converse sets it), else ""
+
+    @property
+    def personal(self) -> bool:
+        """The turn was about the one person asking: a personal tool or result, or held as private."""
+        return self.mine or self.held
 
     def see(self, tool: Any, preview: Any = "") -> bool:
-        if not self.private_ok and not self.held and private_tool(str(tool or ""), self.definition, str(preview or "")):
+        tool, preview = str(tool or ""), str(preview or "")
+        if not self.mine and personal_tool(tool, self.definition, preview):
+            self.mine = True
+        if not self.private_ok and not self.held and private_tool(tool, self.definition, preview):
             self.held = True
         return self.held
 
     def result(self, tool: Any, preview: Any = "") -> bool:
         """Told each tool's result as it completes: held too when it names a private thing (:func:`private_result`)."""
-        if not self.private_ok and not self.held and private_result(str(tool or ""), str(preview or "")):
+        named = private_result(str(tool or ""), str(preview or ""))
+        if named:
+            self.mine = True
+        if not self.private_ok and not self.held and named:
             self.held = True
         return self.held
 
 
-def held_line(lang: str, recognised: bool, definition: Optional[Mapping[str, Any]] = None) -> str:
+def held_line(lang: str, recognised: bool, definition: Optional[Mapping[str, Any]] = None, own_chat: bool = False) -> str:
     """What the speaker says instead of a private answer. "Your chat" only to the recognised person of their own
-    agent (its home room is theirs); the household agent's home room is everyone's."""
+    agent (its home room is theirs), or of the household agent when the answer goes to their own chat with it
+    (``own_chat``: gateway/speaker_private.py); else the household agent's home room is everyone's."""
     words = HELD.get(lang, HELD["en"])
-    return words["yours" if recognised and not household(definition or {}) else "chat"]
+    return words["yours" if recognised and (own_chat or not household(definition or {})) else "chat"]
 
 
 class Turns:
@@ -147,9 +199,13 @@ class Turns:
             del self._turns[k]
         self._turns[(str(agent), str(session_id))] = (now, watch)
 
-    def held(self, agent: str, session_id: str) -> bool:
+    def get(self, agent: str, session_id: str) -> Optional[Watch]:
         got = self._turns.get((str(agent), str(session_id)))
-        return got is not None and self.clock() - got[0] <= self.KEEP_S and bool(got[1].held)
+        return got[1] if got is not None and self.clock() - got[0] <= self.KEEP_S else None
+
+    def held(self, agent: str, session_id: str) -> bool:
+        w = self.get(agent, session_id)
+        return w is not None and bool(w.held)
 
     def clear(self) -> None:
         self._turns.clear()

@@ -71,11 +71,13 @@ class Setup:
 
     def __init__(self, me: str, agents: Mapping[str, Mapping[str, Any]], owners: Mapping[str, Any],
                  env: Mapping[str, str], names: Mapping[str, str], logos_admins: List[str],
-                 energy_on: Optional[bool] = None):
+                 energy_on: Optional[bool] = None, speaker_private: Optional[bool] = None):
         self.me = me.lower()
         self.agents = {n: dict(a, name=a.get("name") or n) for n, a in agents.items()}
         self.owners = {n: _owners(owners.get(n, self.agents[n].get("owners"))) for n in self.agents}
         self.env, self.names, self.energy_on = env, dict(names), energy_on
+        # Settings › Speaker › "Private requests go to my chat with Home" (speaker_private.wanted): None, not known
+        self.speaker_private = speaker_private
         self.data = hh.current(env, self.agents)
         self.homes = hh.homes_of(self.data, self.agents)
         self.hid = None if self.homes is None else self.homes.get(self.me)
@@ -409,23 +411,35 @@ def shared_agent(s: Setup) -> Dict[str, Dict[str, Cell]]:
 
 
 def speaker(s: Setup) -> Dict[str, Cell]:
-    """What you ask Home at the speaker goes in Home's chat: whoever uses Home reads it."""
+    """What you ask Home at the speaker goes in Home's chat: whoever uses Home reads it. With your switch on (Settings ›
+    Speaker, speaker_private.wanted), your private requests of a recognised voice go to your own chat with Home."""
     home = s.home()
     if not home:
         return {}
     owners = s.owners.get(home)
-    code = "infra/agent-plugins/logos-speaker-chat; agent_chat.may_use on Home's owners"
+    code = "infra/agent-plugins/logos-speaker-chat; agent_chat.may_use on Home's owners; speaker_private.route"
+    private = {True: " Not your private requests once the speaker knows your voice (your email, reminders, energy budget, "
+                     "a private calendar): those go to your own chat with Home, as your switch in Settings › Speaker says.",
+               False: " Your private requests too: your switch in Settings › Speaker (private requests to your own chat "
+                      "with Home) is off.",
+               None: ""}[s.speaker_private]
     words = {True: "what you ask Home", False: NO}
     sent = {True: "they use Home, so they read its chat: what you ask Home at the speaker (your words and its full "
-                  "answer, with your name when your voice is recognised). What you ask your own agent there goes in "
-                  "your own chat with it.",
+                  "answer, with your name when your voice is recognised)." + private + " What you ask your own agent "
+                  "there goes in your own chat with it.",
             False: "they do not use Home, so they do not read its chat; what you ask your own agent there goes in your "
                    "own chat with it."}
     out = {}
+    link = "#/settings/speaker" if s.speaker_private is not None else "#/settings/households"
     for col, people in (("household", s.others), ("hh_admin", s.hh_admins), ("logos", s.logos_admins)):
-        c = _people_summary(s, people, {p: may_use(owners, p) for p in people}, words, sent, "#/settings/households", code)
+        c = _people_summary(s, people, {p: may_use(owners, p) for p in people}, words, sent, link, code)
         if c:
             out[col] = c
+    out["home"] = _cell("what you ask it", "What you ask Home at the speaker, and its answer, go in its chat with your "
+                        "household" + {True: ", or your private requests (once it knows your voice) in your own chat with it.",
+                                       False: ", your private requests too (your switch in Settings › Speaker is off).",
+                                       None: ", or your private requests in your own chat with it (Settings › Speaker)."}[
+                            s.speaker_private], "#/settings/speaker", code)
     return out
 
 

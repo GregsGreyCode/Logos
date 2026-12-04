@@ -17,6 +17,7 @@ import { quickCommandsPage, quickCommandsSummary, quickTitle } from './quick-com
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
 import { speakerButtonGroup } from './speaker-button.js';
+import { speakerPrivateGroup } from './speaker-private.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsPage, skillsSummary, skillTitle } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
@@ -1145,7 +1146,7 @@ function speaker(body) {
   body.replaceChildren(blocks({ cls: 'speaker-page' },
     intro({ title: 'Speaker', short: 'Each agent’s languages and voice at the house speaker, and its button.',
       more: 'Each agent answers the house speaker in the languages switched on here, in the voice chosen for each. A change applies from its next answer. The speaker’s button is set for the whole household.' }),
-    ...top.nodes, ...box.nodes, speakerButtonGroup(), msg));
+    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
   player.addEventListener('ended', stop);

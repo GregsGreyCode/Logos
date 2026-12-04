@@ -522,6 +522,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _health.register(app, hermes_home / _health.FILE)
     from gateway import speaker_voice as _speaker_voice  # Voice V1.2: each agent in its own voice on the speaker
     _speaker_voice.register(app)
+    from gateway import speaker_private as _speaker_private  # private requests at the speaker: your own chat with Home
+    _speaker_private.register(app)
     from gateway import speaker_say as _speaker_say      # Voice V3.1: agents speak up on the speaker
     _speaker_say.register(app)
     from gateway import fast_home_api as _fast_home      # quick commands: lights at once, with undo (1 Dec)

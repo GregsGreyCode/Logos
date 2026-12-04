@@ -49,6 +49,16 @@ def _logos_admins() -> List[str]:
     return sorted(u["username"] for u in _active() if rbac.is_logos_admin(u))
 
 
+def _speaker_private(me: Mapping[str, Any]) -> Optional[bool]:
+    """Your Settings › Speaker › "Private requests go to my chat with Home" (gateway/speaker_private.py); None: not known."""
+    try:
+        from gateway import speaker_private
+        from gateway.dashboard_api import prefs_of
+        return speaker_private.wanted(prefs_of(str(me["id"]))) if me.get("id") else None
+    except Exception:
+        return None
+
+
 def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins: List[str],
            logos_admins: Optional[List[str]] = None, energy_on: Optional[bool] = None) -> Dict[str, Any]:
     """Everything but the calendar, blocking. ``runtime`` None: only what the accounts say. ``logos_admins``: whoever
@@ -139,7 +149,7 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
                 except Exception:
                     continue
             setup = visibility_live.Setup(username, every, {**{n: every[n].get("owners") for n in every}, **shown},
-                                          runtime.env, names, logos_admins or [], energy_on)
+                                          runtime.env, names, logos_admins or [], energy_on, _speaker_private(me))
             out["rows"] = visibility_live.apply(out["rows"], visibility_live.live_cells(setup))
         except Exception as e:
             logger.info("visibility: the configuration could not be read (%s)", type(e).__name__)

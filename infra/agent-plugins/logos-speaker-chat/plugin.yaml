@@ -6,5 +6,7 @@ description: >
   What was said to the agent through the house speaker, and its answer, are posted in the agent's main
   Matrix room (its home room), marked as heard at the house speaker, so the people see it in Element X
   and the Logos chat. The agent's chat conversation is told about it too, so it can follow up there.
+  A private request of a recognised voice to the household agent goes to that person's own chat with it
+  instead, when Logos says so (gateway/speaker_private.py).
 author: Logos
 provides_hooks: [pre_llm_call, post_llm_call]
