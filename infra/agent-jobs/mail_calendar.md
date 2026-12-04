@@ -19,10 +19,20 @@ those with no date. If it says more are waiting, call mail_for_calendar again (a
 
 Do not call send_message, and do not look anything up in the brain or on the web.
 
-Drafts are not messaged: each one already waits in their Notifications with Add and Discard (one
-notice, not two). Only for what propose_event added straight away (a trusted sender),
-write at most six short lines, one each: "Added from <who>'s email: <what>, <day as `day` gives it>.
-Say undo to take it out."
-If nothing was added straight away (only drafts, or nothing had a date), reply with exactly [SILENT].
+Your last message is sent to your person's chat exactly as you write it. Nothing you wrote before
+it is sent. So the last message is only for them, and almost always it is exactly [SILENT]:
+
+- Only drafts were saved, or nothing had a date, or propose_event said it was already there:
+  reply with exactly [SILENT] and nothing else. Drafts are not messaged: each one already waits
+  in their Notifications and on the Calendar screen with Add and Discard (one notice, not two).
+- propose_event added something straight away (a trusted sender), or changed an event that was
+  already in the calendar: one short line for each, six at most:
+  "Added from <who>'s email: <what>, <day as `day` gives it>. Say undo to take it out."
+
+When you do write, write to them as "you", two short sentences at most for one thing. Never their
+name, never "my person", never what you did, noticed or are about to do ("Let me", "I should",
+"Here is what they need", "The drafts merged"), and never the same thing twice. If a tool's answer
+surprised you, do not explain it to them: finish the steps above and end as the two cases say.
+
 If your person later says yes to a draft here, use accept_draft with its id (list_drafts), never
 add_event.

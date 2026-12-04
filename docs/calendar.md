@@ -236,7 +236,10 @@ or the Household Admin, can switch it in **Settings › Email › Dates from ema
 dashboard settings (docs/agent-settings.md) and restarts the agent, about a minute; the YAML stays the default): the
 `mail-calendar` job checks every 15 minutes, without the model, whether new emails wait (`mail_for_calendar` with
 `peek`). Only then the model reads them (`mail_for_calendar`, at most 8 at a time), proposes a draft per real date,
-marks them done (`mail_calendar_done`) and tells the person in a few lines, or stays silent. Only mail that arrives
+marks them done (`mail_calendar_done`) and almost always stays silent: drafts are not messaged (each waits in
+Notifications and on the Calendar screen). Only what was added straight away, or an event already in the calendar that
+was changed, is told in the chat, one short line each, written to the person. The job's last message is delivered as
+written, so its instruction (`infra/agent-jobs/mail_calendar.md`) forbids working notes in it. Only mail that arrives
 after it is switched on is ever read for this. A failed run is retried every half hour until the mail is marked done.
 Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Suggestions from email",
 4 Dec) without a restart: the job still checks, the mail service tells it nothing waits, and email that comes
