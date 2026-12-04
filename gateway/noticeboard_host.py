@@ -66,10 +66,38 @@ def agent_households(agents: Mapping[str, Mapping[str, Any]], homes: Optional[Ma
     return out
 
 
+def table_board_off(env: Optional[Mapping[str, str]]) -> Dict[str, list]:
+    """The kinds of message each agent may no longer send (Settings › Permissions, Agent-to-agent; {} with none, or when
+    the tables cannot be read). This file is also loaded by path, so gateway/permission_table.py is found beside it
+    when ``gateway`` is not importable."""
+    if env is None:
+        return {}
+    try:
+        try:
+            from gateway import permission_table as pt
+        except ImportError:
+            import importlib.util
+            import sys
+            pt = sys.modules.get("logos_permission_table")
+            if pt is None:
+                spec = importlib.util.spec_from_file_location("logos_permission_table",
+                                                              Path(__file__).with_name("permission_table.py"))
+                pt = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = pt
+                spec.loader.exec_module(pt)
+        return pt.board_off(env)
+    except Exception:
+        return {}
+
+
 def build_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str],
-                 households: Optional[Mapping[str, str]] = None) -> dict:
+                 households: Optional[Mapping[str, str]] = None,
+                 no_send: Optional[Mapping[str, Any]] = None) -> dict:
+    """``no_send``: ``{agent: [kinds]}`` the household admin turned off (the permissions table): that agent's entry gets
+    ``no_send`` and the noticeboard refuses those kinds from it. With none, the config is exactly what it was."""
     return {"agents": {
         name: {"token": tokens[name],
+               **({"no_send": sorted(no_send[name])} if no_send and no_send.get(name) else {}),
                **({"household": households.get(name, "")} if households is not None else {}),
                "display_name": str(agent.get("display_name") or name),
                "role": str(agent.get("role") or "person"),
@@ -146,7 +174,8 @@ class NoticeboardHost:
         agents = {n: a for n, a in agents.items() if tokens[n]}
         if not agents:
             raise ValueError("no agent on the noticeboard has a token yet (run scripts/logos-agent up <name> once)")
-        config = json.dumps(build_config(agents, tokens, self.households(agents)), indent=1, sort_keys=True)
+        config = json.dumps(build_config(agents, tokens, self.households(agents),
+                                         table_board_off(getattr(self.rt, "env", None))), indent=1, sort_keys=True)
         image = next(iter(agents.values()))["image"]
         stamp = hashlib.sha256((config + SERVER_FILE.read_text() + image).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:

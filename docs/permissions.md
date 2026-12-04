@@ -198,8 +198,8 @@ The household admin approved stage 2 on 4 Dec. The grid becomes editable one are
 3. **Lists** (done 4 Dec).
 4. **Speaker** (done 4 Dec).
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the dates from email.
-6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers (done 4 Dec), agent-to-agent, skills,
-   home network, model.
+6. **The rest**, one sub-area at a time: websites (done 4 Dec), timers (done 4 Dec), agent-to-agent (done 4 Dec),
+   skills, home network, model.
 
 What every area shares:
 
@@ -262,6 +262,26 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 - **The household agent** has the same cell (its timer tool is the same one).
 - **Applies** at once: asked at each call, nothing restarts, no service config changes.
 - An agent with `timers: false` in its definition has nothing to lower.
+
+#### Agent-to-agent (done 4 Dec)
+
+| Cell | Levels offered | Enforced by the noticeboard as |
+|---|---|---|
+| Messages to other agents | No access, Act and tell | No access: `fyi` in `no_send` of that agent's entry in the noticeboard's config (`noticeboard_host.build_config`, from `permission_table.board_off`). `Board._send` refuses the kind from that sender (`turned_off`), with words that name Settings › Permissions |
+| Questions and reminders | No access, Suggest | No access: `question` and `reminder` in `no_send`, refused the same way |
+| Ask for a shared change | No access, Suggest | No access: `shared_change` in `no_send`, refused the same way |
+
+- **Answers always stay.** An agent can still read what it is sent and answer what it is asked: a request
+  would otherwise hang until it expires, and the answer is its person's.
+- **Change people's calendars** (Calendar area) is not a cell of its own. The agent can never make that
+  change itself; asking the other person's agent is a question on the noticeboard, which cannot tell a
+  calendar question from any other. With Questions and reminders at No access the cell shows No access too.
+  The same goes for a person's agent and the **Household's brain** (Brain area): No access once both its
+  questions and its shared changes are off.
+- **The household agent** has Messages and Questions; it receives shared changes and never asks for one.
+- **Applies** at once: Logos writes the noticeboard's config again and restarts the noticeboard only when
+  the config changed (`NoticeboardHost.up`, a few seconds). Messages already sent stay. With no table the
+  config is byte for byte what it was.
 
 ### Email (done 4 Dec)
 
@@ -432,7 +452,7 @@ takes a few seconds, and no agent is restarted.
 | Household: read / change | as Own | the same, for `household` |
 | Other: read / change | as Own | the same, for `other` |
 | People's own calendars | No access, Read | No access: no other person's calendar and no busy times (`read` and `busy` emptied) |
-| Change people's calendars | not editable yet | asks go through the noticeboard, not the calendar service: comes with Agent-to-agent |
+| Change people's calendars | not editable | the agent can never make the change itself; asking is a question on the noticeboard, so it follows Agent-to-agent › Questions and reminders (below, "The rest") |
 | Suggestions from email | No access, Suggest | by the mail service, not the calendar service: see Email above (`calendar.from_email`). With its own calendar at Suggest its drafts always wait, Checked |
 
 - **Ceilings per agent.** A person's agent: up to Act and tell for its own calendar, Household and Other;

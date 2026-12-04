@@ -56,7 +56,7 @@ await reset();
     'desktop: cells of other areas, and the fixed ones, are not');
   await cell('greg', 'calendar.people_write').click();
   await page.waitForTimeout(250);
-  ok(/Not changeable here: .*noticeboard/.test(await page.locator('.st-panel .perm-details').innerText()), 'desktop: a calendar cell not editable yet says why');
+  ok(/Not changeable here: .*noticeboard/s.test(await page.locator('.st-panel .perm-details').innerText()), 'desktop: a calendar cell not editable here says why');
   await cell('greg', 'calendar.own_write').click();
   await page.waitForTimeout(250);
   const change = page.locator('.st-panel .perm-change');
@@ -299,6 +299,12 @@ await reset();
   // Timers: the agent's own timer tool on or off, asked at each call; the household agent's too.
   await lower('timers', 'timers.timers', 'greg', ['none', 'tell'], /each time the agent uses its timer tool; nothing restarts/, /People still set them at the speaker/, { back: 'tell' });
   await lower('timers', 'timers.timers', 'household', ['none', 'tell'], /nothing restarts/, /Timers card/, { back: 'tell' });
+  // Agent-to-agent: each kind of message it sends, on or off (the noticeboard). Questions off takes the calendar ask too.
+  await lower('agents', 'agents.messages', 'greg', ['none', 'tell'], /noticeboard/, /still reads what it is sent and answers/, { back: 'tell' });
+  await lower('agents', 'agents.requests', 'bere', ['none', 'suggest'], /noticeboard/, /still answers what it is asked/, { back: 'suggest' });
+  await lower('agents', 'agents.shared_change', 'greg', ['none', 'suggest'], /noticeboard/, /person can still make the change/, { back: 'suggest' });
+  await fixed('agents', 'agents.shared_change', 'household', /./);
+  await fixed('calendar', 'calendar.people_write', 'greg', /Not changeable here: .*Questions and reminders/s);
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

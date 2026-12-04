@@ -4,7 +4,10 @@ homelab's notes and feature requests stay). It is the reader's own refusal, from
 (gateway/web_host.reader_config); with no table that config is byte for byte what it was.
 
 Timers: the agent's own timer tool on or off, asked by Logos at each call (gateway/timers_api.agent_op). What people
-say to the speaker, type in a chat or tap on the Timers card is theirs and never changed."""
+say to the speaker, type in a chat or tap on the Timers card is theirs and never changed.
+
+Agent-to-agent: each kind of message an agent sends on the noticeboard, on or off; the noticeboard refuses a kind
+turned off for the sender (``no_send`` in its config). Answering what it was asked always stays."""
 import asyncio
 import json
 import types
@@ -15,6 +18,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import dashboard_api as d
 from gateway import permission_table as pt, permissions as p
+from gateway import noticeboard as nb, noticeboard_host as nh
 from gateway import timers_api
 from gateway import web_host as wh, web_service as ws
 
@@ -185,6 +189,8 @@ def test_only_the_services_that_hold_a_changed_cell_are_applied(monkeypatch):
     assert p.apply_services(object(), {"calendar.from_email", "email.read", "lists.personal"}) == "applied"
     assert sorted(done) == ["house", "mail"]
     done.clear()
+    assert p.apply_services(object(), {"agents.requests"}) == "applied" and done == ["board"]
+    done.clear()
     assert p.apply_services(object(), {"lights.quick"}) == "applied" and done == []          # asked at each command
     assert p.apply_services(object(), {"speaker.say"}) == "applied" and done == ["speaker"]
     done.clear()
@@ -243,3 +249,94 @@ def test_timers_cell_and_put(put, env):
     assert put({"agent": "alex", "cell": "timers.timers", "level": "act"})[0] == 400          # never without telling
     assert put({"agent": "alex", "cell": "timers.timers", "level": "none"}, role="user")[0] == 403
     assert p.service_of("timers.timers") == ""                                                # asked at each call: no service to restart
+
+
+# ── Agent-to-agent ──────────────────────────────────────────────────────────────────────────────────────────────
+
+BOARD_TOKENS = {"alex": "ta", "robin": "tr", "household": "th"}
+
+
+def board_agents():
+    return {n: a for n, a in AGENTS.items() if nh.uses_noticeboard(a)}
+
+
+def test_board_no_table_is_the_noticeboards_config_byte_for_byte(env):
+    using = board_agents()
+    assert sorted(using) == ["alex", "household", "robin"]
+    before = dump(nh.build_config(using, BOARD_TOKENS))
+    assert dump(nh.build_config(using, BOARD_TOKENS, None, nh.table_board_off(env))) == before          # no file at all
+    assert nh.table_board_off(None) == {}
+    pt.save(env, "household", {"agents": {"alex": {"web.search": "none", "agents.messages": "tell", "agents.requests": "suggest"}}})
+    assert pt.board_off(env) == {}
+    assert dump(nh.build_config(using, BOARD_TOKENS, None, nh.table_board_off(env))) == before
+    assert "no_send" not in before
+
+
+def test_board_off_names_the_kinds_in_the_senders_entry(env):
+    pt.save(env, "household", {"agents": {"alex": {"agents.requests": "none"},
+                                          "robin": {"agents.messages": "none", "agents.shared_change": "none"}}})
+    assert pt.board_off(env) == {"alex": ["question", "reminder"], "robin": ["fyi", "shared_change"]}
+    cfg = nh.build_config(board_agents(), BOARD_TOKENS, None, nh.table_board_off(env))["agents"]
+    assert cfg["alex"]["no_send"] == ["question", "reminder"] and cfg["robin"]["no_send"] == ["fyi", "shared_change"]
+    assert "no_send" not in cfg["household"]
+    assert set(k for ks in pt.BOARD_KINDS.values() for k in ks) == set(nb.KINDS) - {"answer"}          # every kind but the answer
+
+
+def test_the_noticeboard_refuses_a_kind_turned_off_and_still_takes_answers(tmp_path):
+    every = {"check_minutes": 10, "urgent_minutes": 1}
+    b = nb.Board(str(tmp_path / "nb.db"), {
+        "alex": {"token": "ta", "display_name": "Alex's agent", "role": "person", "no_send": ["question", "reminder"], **every},
+        "robin": {"token": "tr", "display_name": "Robin's agent", "role": "person", **every},
+        "household": {"token": "th", "display_name": "Household agent", "role": "household", **every}})
+    for kind in ("question", "reminder"):
+        with pytest.raises(nb.Rejected, match="Settings › Permissions") as e:
+            b.send("alex", "robin", kind, "Is Thursday evening free?")
+        assert e.value.code == "turned_off" and "do not try again" in str(e.value) and "answer what you are asked" in str(e.value)
+    assert b.pending("robin")["unread"] == 0                                        # nothing reached the other agent
+    # The kinds left on still go; so does the answer to what it is asked.
+    assert b.send("alex", "robin", "fyi", "The boiler was serviced.")["status"] == "sent"
+    assert b.send("alex", "household", "shared_change", "Add oat milk to the shopping list.")["status"] == "sent"
+    asked = b.send("robin", "alex", "question", "Is Friday free?")
+    assert b.send("alex", "robin", "answer", "Yes.", reply_to=asked["id"], decision="accepted")["status"] in ("sent", "answered")
+    # The other agent is untouched, and through the MCP surface the refusal reads the same.
+    assert b.send("robin", "alex", "reminder", "Remind them about the bins.")["status"] == "sent"
+    out = nb.handle_rpc(b, "alex", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "send_message", "arguments": {"to": "robin", "kind": "question", "text": "And Saturday?"}}})["result"]
+    assert out["isError"] and "turned_off" in out["content"][0]["text"] and "Settings › Permissions" in out["content"][0]["text"]
+
+
+def test_board_cells_what_may_be_lowered_and_what_follows(env):
+    g = grid(env)
+    assert ed(g, "agents.messages", "alex")["options"] == ["none", "tell"]
+    assert ed(g, "agents.requests", "alex")["options"] == ["none", "suggest"]
+    assert ed(g, "agents.shared_change", "alex")["options"] == ["none", "suggest"]
+    assert "noticeboard" in ed(g, "agents.requests", "alex")["applies"]
+    assert ed(g, "agents.messages", "household")["options"] == ["none", "tell"]
+    assert "options" not in ed(g, "agents.shared_change", "household")               # it receives them, never asks
+    assert all("options" not in ed(g, c, "sam") for c in pt.BOARD_KINDS)             # no noticeboard: nothing to lower
+    # "Change people's calendars" is not a cell of its own: it says where to lower it, and follows it.
+    assert g["calendar.people_write"]["alex"]["level"] == "suggest"
+    assert "Questions and reminders" in ed(g, "calendar.people_write", "alex")["reason"] and "calendar.people_write" not in p.NOT_YET
+    g = grid(env, {"alex": {"agents.requests": "none"}})
+    c = g["agents.requests"]["alex"]
+    assert c["level"] == "none" and c["strength"] == "checked" and c["note"] == "turned off here" and "no_send" in c["enforced"]
+    assert g["calendar.people_write"]["alex"]["level"] == "none" and "Questions and reminders" in g["calendar.people_write"]["alex"]["allows"]
+    assert g["agents.messages"]["alex"]["level"] == "tell" and g["agents.shared_change"]["alex"]["level"] == "suggest"
+    assert g["brain.shared"]["alex"]["level"] == "suggest"                           # it can still ask for a shared change
+    g = grid(env, {"alex": {"agents.requests": "none", "agents.shared_change": "none"}})
+    assert g["brain.shared"]["alex"]["level"] == "none" and g["brain.shared"]["robin"]["level"] == "suggest"
+
+
+def test_put_board_cells_and_undo(put, env):
+    s, out = put({"agent": "alex", "cell": "agents.requests", "level": "none"})
+    assert s == 200 and pt.load(env, "household")["agents"] == {"alex": {"agents.requests": "none"}}       # nothing goes with it
+    assert cells(out)["calendar.people_write"]["alex"]["level"] == "none"
+    s, out = put({"changes": [{"agent": e["agent"], "cell": e["cell"], "level": e["from"]} for e in out["done"]]})
+    assert s == 200 and pt.load(env, "household")["agents"] == {} and cells(out)["calendar.people_write"]["alex"]["level"] == "suggest"
+    assert put({"agent": "alex", "cell": "agents.requests", "level": "tell"})[0] == 400          # never more than Suggest
+    assert put({"agent": "household", "cell": "agents.shared_change", "level": "suggest"})[0] == 400
+    assert put({"agent": "sam", "cell": "agents.messages", "level": "tell"})[0] == 400
+    s, out = put({"agent": "alex", "cell": "calendar.people_write", "level": "none"})
+    assert s == 400 and "Questions and reminders" in out["message"]
+    assert put({"agent": "alex", "cell": "agents.messages", "level": "none"}, role="user")[0] == 403
+    assert p.service_of("agents.messages") == "board" and "board" in p.APPLY

@@ -135,6 +135,11 @@ network path from one sandbox to another.
 Each brain has a `sharing.md` page with the written rule for what may leave it: nothing, unless
 its person says so each time.
 
+**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn off, per agent, what it
+sends: messages (`fyi`), questions and reminders, shared changes (docs/permissions.md, "Agent-to-agent").
+The kinds are listed as `no_send` in that agent's entry of the config and the noticeboard refuses them
+(`turned_off`). Reading and answering always stay.
+
 ## Not built yet
 
 - No noticeboard page in the dashboard (S6.4).

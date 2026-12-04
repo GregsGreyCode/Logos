@@ -17,7 +17,8 @@ service's config, and that file is also loaded by path. gateway/house_host.py re
 for the house service's config (the lights, the scenes and the lists), and quick commands ask :func:`quick_off`.
 The speaker asks :func:`speaker_off` at each turn and each time an agent wants to speak up, and gateway/wake_host.py
 reads :func:`speaker_levels` when it writes the wake words. The web reader's config takes :func:`web_off`
-(gateway/web_host.py); the agents' timer tool asks :func:`timers_off` at each call (gateway/timers_api.py).
+(gateway/web_host.py); the agents' timer tool asks :func:`timers_off` at each call (gateway/timers_api.py). The noticeboard's
+config takes :func:`board_off` (gateway/noticeboard_host.py).
 """
 from __future__ import annotations
 
@@ -150,6 +151,23 @@ def lists_off(env: Mapping[str, str], agent: str) -> bool:
     itself; this only keeps Logos from offering to remember words for something it would refuse."""
     cells = overrides(env).get(agent) or {}
     return cells.get("lists.household") in ("none", "read")
+
+
+#: The Agent-to-agent cells and the kinds of noticeboard message each one covers (gateway/noticeboard.py KINDS).
+#: An ``answer`` is in none of them: an agent can always answer what it was asked.
+BOARD_KINDS = {"agents.messages": ("fyi",), "agents.requests": ("question", "reminder"),
+               "agents.shared_change": ("shared_change",)}
+
+
+def board_off(env: Mapping[str, str]) -> Dict[str, List[str]]:
+    """``{agent: [kinds]}``: the kinds of message each agent may no longer send on the noticeboard, for the agents with
+    an Agent-to-agent cell at No access (gateway/noticeboard_host.build_config; the noticeboard refuses them)."""
+    out: Dict[str, List[str]] = {}
+    for name, cells in overrides(env).items():
+        kinds = sorted(k for cell, ks in BOARD_KINDS.items() if cells.get(cell) == "none" for k in ks)
+        if kinds:
+            out[name] = kinds
+    return out
 
 
 def timers_off(env: Mapping[str, str], agent: str) -> bool:

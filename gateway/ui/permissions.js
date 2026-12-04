@@ -112,6 +112,12 @@ function levelWords(d, ab, id) {
       read: 'Searches the web and reads the pages it finds, when asked.' },
     'timers.timers': { none: 'It cannot set, list or change timers and alarms. People still set them at the speaker, in a chat and on the Timers card.',
       tell: 'Sets, lists, pauses and cancels timers and alarms when asked, then says what it did.' },
+    'agents.messages': { none: 'It cannot tell other agents anything. It still reads what it is sent and answers what it is asked.',
+      tell: 'Tells other agents in its household something; its person is told.' },
+    'agents.requests': { none: 'It cannot ask other agents a question or for a reminder, so it cannot ask for a change to someone else’s calendar either. It still answers what it is asked.',
+      suggest: 'Asks another agent a question or for a reminder; that agent’s person answers.' },
+    'agents.shared_change': { none: 'It cannot ask the household agent for a change to shared things. Its person can still make the change themselves.',
+      suggest: 'Asks the household agent for a change to shared things; a person accepts it first.' },
   };
   if (REST[ab.id]) return REST[ab.id][id] || '';
   if (ab.id.startsWith('speaker.')) {

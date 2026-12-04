@@ -57,6 +57,22 @@ DAY = 24 * 3600
 PROTOCOL_VERSION = "2025-06-18"
 
 
+# Settings › Permissions (4 Dec): what an agent is told when the household admin turned a kind of message off for it
+# (``no_send`` in its entry of the config). An answer to what it was asked is never turned off.
+TURNED_OFF = {
+    "fyi": "Telling other agents things is turned off for you in Settings › Permissions (Agent-to-agent, Messages to "
+           "other agents).",
+    "question": "Asking other agents questions is turned off for you in Settings › Permissions (Agent-to-agent, "
+                "Questions and reminders).",
+    "reminder": "Asking other agents for reminders is turned off for you in Settings › Permissions (Agent-to-agent, "
+                "Questions and reminders).",
+    "shared_change": "Asking for shared changes is turned off for you in Settings › Permissions (Agent-to-agent, Ask "
+                     "for a shared change).",
+}
+TURNED_OFF_END = (" Whoever manages Logos can turn it back on there. Tell your person instead, and do not try again. "
+                  "You can still read your messages and answer what you are asked.")
+
+
 class Rejected(Exception):
     """A message the noticeboard refuses. ``code`` is stable; ``str()`` is for the agent to read."""
 
@@ -151,6 +167,8 @@ class Board:
         text = _norm(str(text or ""))
         if kind not in KINDS:
             raise Rejected("unknown_kind", f"'{kind}' is not a kind of message. Use one of: {', '.join(KINDS)}.")
+        if kind in TURNED_OFF and kind in (self.agents.get(sender, {}).get("no_send") or ()):
+            raise Rejected("turned_off", TURNED_OFF[kind] + TURNED_OFF_END)
         if to not in self.agents or (to != sender and self._apart(to, sender)):
             others = ", ".join(a["name"] for a in self.directory(sender)) or "nobody else yet"
             raise Rejected("unknown_recipient", f"There is no agent called '{to}'. You can write to: {others}.")

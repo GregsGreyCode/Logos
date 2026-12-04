@@ -588,6 +588,13 @@ def _cal_people_write(g: Agent, f: Facts) -> dict:
     if not c or not people or not g.a.get("noticeboard"):
         return cell("none", "Cannot change anyone else's own calendar.", CAL_SERVICE + " (`_full`)", src,
                     locked=True, why=PEOPLE_WHY, parts=[refused])
+    if f.levels_of(g.name).get("agents.requests") == "none":
+        return cell("none", "Cannot change anyone else's own calendar, nor ask their agent to: its questions to other "
+                    "agents are turned off in Settings › Permissions (Agent-to-agent, Questions and reminders).",
+                    CAL_SERVICE + " (`_full`); noticeboard (`no_send` for it)", src + "; " + TABLE,
+                    locked=True, why=PEOPLE_WHY, note="turned off with its questions",
+                    parts=[refused, part("The noticeboard refuses its questions to other agents.", "checked",
+                                         "noticeboard (gateway/noticeboard.py `_send`, the permissions table)")])
     return cell("suggest", "Asks the other person's agent through the noticeboard; that person says yes or no.",
                 CAL_SERVICE + " (`_full` refuses the change itself); noticeboard", src,
                 locked=True, why=PEOPLE_WHY, note="their OK first",
@@ -678,6 +685,9 @@ EDITABLE = {
     # Timers: the agent's own timer tool on or off, asked by Logos at each call. What people say to the speaker, type in
     # a chat or tap on the Timers card is Logos's own and theirs: never changed here.
     "timers.timers": ("none", "tell"),
+    # Agent-to-agent: each kind of message it sends, on or off; the noticeboard refuses a kind turned off for the
+    # sender. Answering what it was asked is never turned off (a request would otherwise hang until it expires).
+    "agents.messages": ("none", "tell"), "agents.requests": ("none", "suggest"), "agents.shared_change": ("none", "suggest"),
 }
 # The pairs: a calendar that cannot be read cannot be changed.
 PAIRS = {"calendar.own_write": "calendar.own_read", "calendar.household_write": "calendar.household_read",
@@ -689,14 +699,15 @@ NEEDS = {**{write: (read, "read") for write, read in PAIRS.items()},
          # Email that may not be read is neither drafted from nor looked at for dates.
          "email.draft": ("email.read", "read"), "calendar.from_email": ("email.read", "read")}
 NOT_YET = {
-    "calendar.people_write": "Asking another person's agent goes through the noticeboard, not the calendar service: it "
-                             "comes with the Agent-to-agent area.",
     "speaker.guests": "Turning guests away would mean answering only voices Logos recognises, and a voice print is "
                       "not learnt for everyone yet: until then it would turn the household away too. To stop it "
                       "answering anyone, lower Answers at the speaker.",
 }
 # Cells that are not editable here and will not be: why, in plain words (shown as "Not changeable here: ...").
 NOT_HERE = {
+    "calendar.people_write": "It can never make the change itself. Asking the other person's agent is a question on "
+                             "the noticeboard, which cannot tell a calendar question from any other: to stop it, lower "
+                             "Agent-to-agent › Questions and reminders.",
     "web.always": "Each of these sites is a rule of its sandbox, chosen by its people: taking one away here would "
                   "change the sandbox's network rules. Its people remove a site in Settings › Sites.",
     "web.ask": "Its people answer each request themselves (once, always or deny), and a yes becomes a rule of its "
@@ -725,7 +736,9 @@ APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's 
                    "lists": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                             "only (a few seconds); the agents keep running, and the Lists screen stays the person's.",
                    "web": "Applies at once: Logos rewrites the web reader's settings and restarts that service only (a "
-                          "few seconds); the agents keep running."}
+                          "few seconds); the agents keep running.",
+                   "agents": "Applies at once: Logos rewrites the noticeboard's settings and restarts that service only "
+                             "(a few seconds); the agents keep running, and messages already sent stay."}
 
 
 # ── Lights & scenes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -954,6 +967,15 @@ def _brain_shared(g: Agent, f: Facts) -> dict:
                                 "sandbox mounts (gateway/agent_runtime.py)")])
     src = g.src("noticeboard")
     why = "A person's agent never has the household's brain in its sandbox; only the household agent has."
+    lv = f.levels_of(g.name)
+    if g.a.get("noticeboard") and lv.get("agents.requests") == "none" and lv.get("agents.shared_change") == "none":
+        return cell("none", "Cannot open it, nor ask the household agent about it: its questions and its shared changes "
+                    "are turned off in Settings › Permissions (Agent-to-agent).",
+                    "sandbox mounts (gateway/agent_runtime.py); noticeboard (`no_send` for it)", src + "; " + TABLE,
+                    locked=True, why=why, note="turned off with its questions",
+                    parts=[part("Cannot open the household's brain.", "locked", "sandbox mounts (gateway/agent_runtime.py)"),
+                           part("The noticeboard refuses its questions and its shared changes.", "checked",
+                                "noticeboard (gateway/noticeboard.py `_send`, the permissions table)")])
     if g.a.get("noticeboard"):
         return cell("suggest", "Cannot open it; it asks the household agent a question, or for a shared change that a person "
                     "accepts, through the noticeboard.", "sandbox mounts (gateway/agent_runtime.py); noticeboard", src,
@@ -1245,6 +1267,15 @@ agents_area = area("agents", "Agent-to-agent")
 BOARD = "noticeboard (gateway/noticeboard.py), sandbox rule `noticeboard`"
 
 
+def _board_off(g: Agent, allows: str, kinds: str, src: str) -> dict:
+    """An Agent-to-agent cell turned off in Settings › Permissions: the noticeboard refuses those kinds from it."""
+    return cell("none", allows + " Turned off in Settings › Permissions.",
+                f"noticeboard (gateway/noticeboard.py: `no_send` for it in the noticeboard's config: {kinds})",
+                src + "; " + TABLE, note="turned off here",
+                parts=[part("The noticeboard refuses these messages from it.", "checked",
+                            "noticeboard (gateway/noticeboard.py `_send`, the permissions table)")])
+
+
 @agents_area("messages", "Messages to other agents")
 def _nb_messages(g: Agent, f: Facts) -> dict:
     from gateway import noticeboard
@@ -1252,6 +1283,9 @@ def _nb_messages(g: Agent, f: Facts) -> dict:
     if not g.a.get("noticeboard"):
         return cell("none", "Cannot send other agents anything.", BOARD, src,
                     parts=[setting_off(g, "The noticeboard is not switched on for it.", "noticeboard")])
+    if f.levels_of(g.name).get("agents.messages") == "none":
+        return _board_off(g, "Cannot tell other agents anything: the noticeboard refuses it. It still reads what it is "
+                          "sent and answers what it is asked.", "fyi", src)
     return cell("tell", f"Tells other agents in its household something; its person is told. At most "
                 f"{noticeboard.DAILY_LIMIT} a day; never to another household's or a test agent.", BOARD, src,
                 parts=[part(f"At most {noticeboard.DAILY_LIMIT} a day to each agent; never another household's or a "
@@ -1264,6 +1298,9 @@ def _nb_requests(g: Agent, f: Facts) -> dict:
     if not g.a.get("noticeboard"):
         return cell("none", "Cannot ask other agents anything.", BOARD, src,
                     parts=[setting_off(g, "The noticeboard is not switched on for it.", "noticeboard")])
+    if f.levels_of(g.name).get("agents.requests") == "none":
+        return _board_off(g, "Cannot ask other agents a question or for a reminder: the noticeboard refuses both. It "
+                          "still answers what it is asked.", "question, reminder", src)
     return cell("suggest", "Asks another agent a question or for a reminder; that agent's person answers, in their own words.",
                 BOARD + "; the noticeboard rules (souls/_shared/noticeboard.md)", src, note="their person answers",
                 parts=[part("Only agents in its household, within the daily limit; unanswered requests expire.",
@@ -1281,6 +1318,9 @@ def _nb_shared(g: Agent, f: Facts) -> dict:
     if not g.a.get("noticeboard"):
         return cell("none", "Cannot ask for shared changes.", BOARD, src,
                     parts=[setting_off(g, "The noticeboard is not switched on for it.", "noticeboard")])
+    if f.levels_of(g.name).get("agents.shared_change") == "none":
+        return _board_off(g, "Cannot ask the household agent for a shared change: the noticeboard refuses it.",
+                          "shared_change", src)
     return cell("suggest", "Asks the household agent for a change to shared things; a person accepts it before it is done.",
                 BOARD + " (shared changes go only to the household agent)", src, note="a person accepts",
                 parts=[part("Only the household agent can be asked.", "checked", BOARD),
@@ -1459,9 +1499,9 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
     return {"scale": LEVELS, "strengths": STRENGTHS, "agents": out_agents, "areas": areas, "editable": False}
 
 
-EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers")
+EDITABLE_AREAS = ("calendar", "email", "lights", "lists", "speaker", "web", "timers", "agents")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
-AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers")
+AREA_ORDER = ("calendar", "lights", "lists", "speaker", "email", "web", "timers", "agents")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:
@@ -1676,21 +1716,36 @@ def apply_web(runtime: Any) -> str:
 
 
 def service_of(cell_id: str) -> str:
-    """Which service holds a cell: ``calendar``, ``mail``, ``house``, ``speaker``, ``web``; "" for one Logos itself asks
+    """Which service holds a cell: ``calendar``, ``mail``, ``house``, ``speaker``, ``web``, ``board``; "" for one Logos itself asks
     the table about at each call (quick commands: nothing to write again)."""
     area_id = cell_id.split(".")[0]
     if cell_id in ("calendar.from_email",) or area_id == "email":
         return "mail"
     if cell_id == "lights.quick":
         return ""
-    return {"calendar": "calendar", "lights": "house", "lists": "house", "speaker": "speaker", "web": "web"}.get(area_id, "")
+    return {"calendar": "calendar", "lights": "house", "lists": "house", "speaker": "speaker", "web": "web",
+            "agents": "board"}.get(area_id, "")
 
 
-APPLY = {"calendar": apply_calendar, "mail": apply_mail, "house": apply_house, "web": apply_web}
+
+
+def apply_board(runtime: Any) -> str:
+    """Blocking: the noticeboard's config written again (``no_send`` for the agents with a kind turned off), that service
+    alone restarted when it changed (gateway/noticeboard_host.NoticeboardHost.up). The agents are not touched."""
+    from gateway.noticeboard_host import NoticeboardHost
+    board = NoticeboardHost(runtime)
+    if not board.running():
+        return "no noticeboard here: it applies when it starts"
+    board.up()
+    return "applied"
+
+
+# The services' apply functions, by service_of's names.
+APPLY = {"calendar": apply_calendar, "mail": apply_mail, "house": apply_house, "web": apply_web, "board": apply_board}
 
 
 def apply_services(runtime: Any, cells: Optional[Any] = None) -> str:
-    """Blocking: the services that enforce the tables (calendar, mail, house, web reader); each restarts only if its
+    """Blocking: the services that enforce the tables (calendar, mail, house, web reader, noticeboard); each restarts only if its
     config changed. The speaker's wake words are written again too (nothing restarts). ``cells``: the cells that just
     changed; only the services that hold one of them are looked at (every one with None)."""
     wanted = None if cells is None else {service_of(c) for c in cells}
