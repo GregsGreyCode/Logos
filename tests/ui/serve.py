@@ -174,7 +174,7 @@ _VF_SETUP = _vf_live.Setup('greg', _VF_AGENTS, {n: a['owners'] for n, a in _VF_A
 FAKE['/api/v2/me/visibility'] = {
     'me': {'username': 'greg', 'display_name': 'Greg', 'is_admin': True}, 'admins': ['Greg'], 'you_manage': True,
     'columns': _vf_facts.COLUMNS, 'rows': _vf_live.apply(_vf_facts.page_rows({_c: 'household' for _c in (
-        'permissions_edit', 'voice_tuning', 'agents_all', 'sites_all', 'advisor_budgets', 'people_view')} | {'metrics': 'logos', 'people': 'logos'}),
+        'permissions_edit', 'voice_tuning', 'agents_all', 'sites_all', 'advisor_budgets', 'people_view', 'household_admins')} | {'metrics': 'logos', 'people': 'logos', 'roles': 'logos', 'password_reset': 'logos'}),
         _vf_live.live_cells(_VF_SETUP)),
     'household_admins': ['Béré'], 'you_household_admin': False, 'others_agents': ["Béré's agent"],
     'agents': [{'name': 'greg', 'display_name': "Greg's agent", 'household': False, 'own': True, 'shared_with': []},
@@ -345,10 +345,17 @@ PEOPLE = {
               {'id': 'household', 'label': 'Household agent', 'state': 'failed', 'detail': 'It did not come back; see Agents'}],
     'visibility': {'own_agent': 'ann', 'uses': [{'name': 'ann', 'display_name': "Ann's agent", 'shared_with': [], 'household': False},
                                                 {'name': 'household', 'display_name': 'Household agent', 'shared_with': ['Greg'], 'household': True}],
-                   'reach': ['Chats in Logos, only with the people it is set to answer', 'Calendars: their own and Household (read and change), Greg (read only)'],
+                   'reach': ['Chats in Logos: only with the people it is set to answer', 'Calendars: their own and Household (read and change), Greg (read only)'],
+                   'reach_rows': [{'area': 'Chats in Logos', 'what': 'Only with the people it is set to answer'},
+                                  {'area': 'Calendars', 'what': "Their own and their household's (read and change), Greg (read only)"},
+                                  {'area': 'Never', 'what': "Your home network, the internet directly, the other agents' brains"}],
                    'seen_by': [{'what': "Ann's agent: its chats and its brain", 'who': ['Ann'], 'note': 'Admins get no exception.'},
                                {'what': 'Their own calendar', 'who': ['Greg: read and change'],
-                                'note': 'Only the people of their household, never another household. Which agents read it: Settings › Who can see what.'}]}},
+                                'note': 'Only the people of their household, never another household. Which agents read it: Settings › Who can see what.'}]},
+    # 4 Dec: their role, household, what the viewer may change, the admin actions about them.
+    'role': 'user', 'household_admin': [], 'household': {'id': 'household', 'name': 'Household', 'admins': ['bere']},
+    'can': {'role': True, 'household_admin': True, 'password_reset': True},
+    'history': [{'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann'}, {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Greg'}]},
   '/api/v2/people/cleo': {'username': 'cleo', 'display_name': 'Cléo', 'is_admin': False, 'is_you': False, 'state': 'invited', 'busy': None, 'steps': [],
     'visibility': {'own_agent': None, 'uses': [], 'reach': [], 'seen_by': []}, 'invite': {'expires_at': _NOW + 6 * 86400, 'options': {}},
     'removable': False, 'not_removable_because': 'Cancel the invitation instead.'},
@@ -361,6 +368,8 @@ PEOPLE_ADMIN = {'is_admin': True,
     'removed': [{'username': 'dan', 'display_name': 'Dan', 'state': 'removed', 'delete_after': _NOW + 29 * 86400}],
     'offers': {'chat': True, 'calendar': True, 'household': True, 'email': True, 'matrix_server': 'test'}}
 PEOPLE_POST = {'/api/v2/people': (201, {'username': 'ella', 'token': 'TESTTOKEN-not-a-secret', 'expires_at': _NOW + 7 * 86400}),
+               '/auth/reset/check': (200, {'display_name': 'Ann', 'username': 'ann', 'reset_by': 'Greg', 'expires_at': _NOW + 86400, 'min_password': 10}),
+               '/auth/reset/accept': (200, {'ok': True, 'username': 'ann'}),
                '/auth/invite/check': (200, {'display_name': 'Ella', 'username': 'ella', 'invited_by': 'Greg', 'expires_at': _NOW + 7 * 86400,
                                             'min_password': 10, 'chat_id': '@ella:test', 'calendar': True}),
                '/auth/invite/accept': (200, {'ok': True, 'username': 'ella', 'steps': [{'id': 'account', 'label': 'Account', 'state': 'ok', 'detail': 'Signed in for the first time'},
@@ -732,6 +741,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/speaker/sample': return self.send(200, SAMPLE, 'audio/wav')
         if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
+        if p == '/reset': return self.send(200, open(os.path.join(REPO, 'gateway/html/reset.html'), 'rb').read(), 'text/html')
         if p in ('/login', '/setup'): return self.send(200, open(os.path.join(REPO, f'gateway/html{p}.html'), 'rb').read(), 'text/html')
         if p == '/calendar/login': return self.send(200, open(os.path.join(REPO, 'gateway/html/login.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
@@ -801,6 +811,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p == '/auth/reset/check' and body.get('token') != 'GOODRESET': return self.send(410, json.dumps({'error': 'reset_unusable', 'message': 'This link cannot be used.'}).encode(), 'application/json')
         if p == '/auth/invite/check' and body.get('token') != 'GOODTOKEN': return self.send(410, json.dumps({'error': 'invite_unusable', 'message': 'This invitation link cannot be used.'}).encode(), 'application/json')
         if p.startswith('/api/v2/lists/'):
             code, out = lists_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
@@ -823,6 +834,9 @@ class H(http.server.BaseHTTPRequestHandler):
             HEALTH_RUNS.append(1); HEALTH['running'] = True
             return self.send(202, b'{"started": true, "running": true}', 'application/json')
         if p in PEOPLE_POST: code, out = PEOPLE_POST[p]; return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/api/v2/people/ann/password-reset':          # 4 Dec: a one-time link to choose a new password
+            PEOPLE['/api/v2/people/ann']['password_reset'] = {'expires_at': _NOW + 86400}
+            return self.send(200, json.dumps({'username': 'ann', 'token': 'RESETTOKEN-not-a-secret', 'expires_at': _NOW + 86400}).encode(), 'application/json')
         if p in ('/api/v2/permissions/restart', '/api/v2/permissions/discard'):
             code, out = (perm_restart if p.endswith('/restart') else perm_discard)(body)
             return self.send(code, json.dumps(out).encode(), 'application/json')
@@ -830,6 +844,15 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Greg's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
     def do_PUT(self):
+        if self.path in ('/api/v2/people/ann/role', '/api/v2/people/ann/household-admin'):     # 4 Dec
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            ann = PEOPLE['/api/v2/people/ann']
+            if self.path.endswith('/role'):
+                ann['role'] = body.get('role'); ann['is_admin'] = body.get('role') == 'admin'
+                return self.send(200, json.dumps({'ok': True, 'username': 'ann', 'role': ann['role'], 'changed': True}).encode(), 'application/json')
+            ann['household_admin'] = ['Household'] if body.get('on') else []
+            ann['household']['admins'] = ['ann', 'bere'] if body.get('on') else ['bere']
+            return self.send(200, json.dumps({'ok': True, 'username': 'ann', 'household': ann['household'], 'on': body.get('on')}).encode(), 'application/json')
         if self.path == '/api/v2/permissions':
             code, out = perm_put(json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
             return self.send(code, json.dumps(out).encode(), 'application/json')

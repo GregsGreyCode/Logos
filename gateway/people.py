@@ -246,7 +246,7 @@ def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Ma
     if homes == "agents":
         homes = hh.homes_of(hh.implicit(agents), agents)
     who = lambda u: names.get(u, u)                                     # noqa: E731
-    uses, own, reach, seen = [], None, [], []
+    uses, own, reach, seen, reach_rows = [], None, [], [], []
     mine = None if homes is None else homes.get(username)
 
     def together(p: str) -> bool:
@@ -266,21 +266,26 @@ def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Ma
     if own:
         a = agents[own]
         cal = a.get("calendar") or {}
+        # 4 Dec: as rows (area, what), for the page's table; ``reach`` keeps the same words as one line each.
+        rows = []
         if (a.get("matrix") or {}).get("enabled"):
-            reach.append("Chats in Logos, only with the people it is set to answer")
+            rows.append(("Chats in Logos", "Only with the people it is set to answer"))
         if cal.get("enabled"):
             others = sorted(who(p) for p in cal_people if p != username)
-            reach.append("Calendars: " + ", ".join(
-                ["their own and their household's (read and change)"] + ([f"{', '.join(others)} (read only)"] if others else [])))
+            rows.append(("Calendars", ", ".join(["Their own and their household's (read and change)"]
+                                               + ([f"{', '.join(others)} (read only)"] if others else []))))
         if (a.get("mail") or {}).get("enabled"):
-            reach.append("Their own email, read only (once they connect it in Settings › Email)")
+            rows.append(("Email", "Their own, read only (once they connect it in Settings › Email)"))
         if (a.get("house") or {}).get("enabled"):
-            reach.append("The lights and the shared lists")
+            rows.append(("Home", "The lights and the shared lists"))
         if (a.get("web") or {}).get("enabled"):
-            reach.append("Web search, through the web reader (private names are kept out)")
+            rows.append(("Web search", "Through the web reader (private names are kept out)"))
         if a.get("noticeboard"):
-            reach.append("Messages to and from the other agents (the noticeboard)")
-        reach.append("Not your home network, not the internet directly, not the other agents' brains")
+            rows.append(("Other agents", "Messages to and from them (the noticeboard)"))
+        rows.append(("Never", "Your home network, the internet directly, the other agents' brains"))
+        reach_rows = [{"area": r[0], "what": r[1]} for r in rows]
+        reach = [f"{r[0]}: {r[1][0].lower()}{r[1][1:]}" if r[0] not in ("Never",) else f"Not {r[1][0].lower()}{r[1][1:]}"
+                 for r in rows]
         seen.append({"what": f"{a.get('display_name') or own}: its chats and its brain",
                      "who": [who(username)], "note": "Admins get no exception."})
         if cal.get("enabled") and cal.get("person") == username:
@@ -299,7 +304,7 @@ def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Ma
             seen.append({"what": f"Their chats with {u['display_name']}",
                          "who": [who(username)], "note": "Everyone it belongs to sees its scheduled jobs and shared "
                                                          "room; each person sees only their own conversations."})
-    return {"uses": uses, "own_agent": own, "reach": reach, "seen_by": seen}
+    return {"uses": uses, "own_agent": own, "reach": reach, "reach_rows": reach_rows, "seen_by": seen}
 
 
 # ── the graveyard: what is left of someone removed, for 30 days ─────────────────────────────────

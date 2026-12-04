@@ -48,19 +48,49 @@ ok(/shown only now/.test(await form.locator('.invite-box').textContent()), 'and 
 ok(await fits(page), 'nothing is wider than the phone');
 await page.screenshot({ path: `${OUT}/people-phone.png`, fullPage: true });
 
-// Their page: what was set up, who can see what, removing.
+// Their page (4 Dec: tables, as Who can see what): who they are, what was set up, who can see what, their role, removing.
 await page.goto(`${BASE}/#/people/ann`); await page.waitForTimeout(1500);
 ok((await page.locator('.person-page h1').textContent()) === 'Ann', 'a person has their own page');
-ok(await page.locator('.check.warn', { hasText: 'Household agent' }).count() === 1, 'a step that failed is marked');
+const headCard = page.locator('section[aria-label="Who they are"]');
+ok(await headCard.locator('.pp-chip', { hasText: 'Member' }).count() === 1, 'their role is a chip in the header card');
+ok(/Signs in asann/.test(await headCard.textContent()) && /HouseholdHousehold/.test(await headCard.textContent()), 'with sign-in name and household');
+ok(await page.locator('.pp-steps tbody tr').count() === 5, 'what was set up: a row a step');
+ok(await page.locator('.pp-steps tbody tr', { hasText: 'Household agent' }).locator('.pp-failed').count() === 1, 'a step that failed is marked');
 ok(await page.getByRole('button', { name: 'Run the setup again' }).count() === 1, 'and the setup can be run again');
-ok(await page.locator('section[aria-label="Who can see what is theirs"] .row-item').count() === 2, 'who can see what is theirs');
+ok(await page.locator('section[aria-label="Who can see what is theirs"] tbody tr').count() === 2, 'who can see what is theirs');
 const whoSees = await page.locator('section[aria-label="Who can see what is theirs"]').textContent();
 ok(/Greg: read and change/.test(whoSees) && !/read only/.test(whoSees), 'their household reads and changes their calendar (as calendar_host.py gives it)');
-ok(/never another household/.test(whoSees), 'and says the household walls');
+ok(/never another household/.test(whoSees), 'and says the household walls (behind a tap)');
+await page.locator('section[aria-label="Who can see what is theirs"] summary').nth(1).tap(); await page.waitForTimeout(200);
+ok(await page.locator('section[aria-label="Who can see what is theirs"] details[open]').count() === 1, 'a long sentence opens on a tap');
 ok(await page.locator('section[aria-label="Who can see what is theirs"] a[href="#/settings/privacy"]').count() === 1, 'links to Settings › Who can see what');
-ok(await page.locator('section[aria-label="Agents they use"] .row-item').count() === 2, 'the agents they use');
+ok(await page.locator('section[aria-label="Their agents"] tbody tr').count() === 2, 'the agents they use');
+ok(await page.locator('section[aria-label="Their agents"] a[href="#/agents/ann"]').count() === 1, 'each links to the agent');
+ok(await page.locator('.pp-reach tbody tr').count() === 3 && await page.locator('a[href="#/settings/permissions?agent=ann"]').count() === 1,
+  'what their agent can reach: a table, linking to Permissions');
+ok(await page.locator('section[aria-label="Admin actions about them"] tbody tr').count() === 2, 'the admin actions about them');
+// Role and sign-in (4 Dec).
+const roleBox = page.locator('section[aria-label="Role and sign-in"]');
+ok(await roleBox.locator('.pp-seg-btn[aria-pressed="true"]', { hasText: 'Member' }).count() === 1, 'their role: Member is chosen');
+await roleBox.getByRole('button', { name: 'Logos admin' }).tap(); await page.waitForTimeout(800);
+ok(await page.locator('.pp-chip', { hasText: 'Manages Logos' }).count() === 1, 'made a Logos admin: the chip says so');
+await page.locator('section[aria-label="Role and sign-in"]').getByRole('button', { name: 'Member' }).tap(); await page.waitForTimeout(800);
+const sw = page.locator('section[aria-label="Role and sign-in"] .pp-switch');
+ok((await sw.getAttribute('aria-checked')) === 'false', 'household admin: off');
+await sw.tap(); await page.waitForTimeout(800);
+ok((await page.locator('section[aria-label="Role and sign-in"] .pp-switch').getAttribute('aria-checked')) === 'true'
+  && await page.locator('.pp-chip', { hasText: 'Household admin' }).count() === 1, 'household admin: on, and a chip');
+await page.locator('section[aria-label="Role and sign-in"] .pp-switch').tap(); await page.waitForTimeout(800);
+const resetBtn = page.locator('section[aria-label="Role and sign-in"]').getByRole('button', { name: 'Reset password' });
+await resetBtn.tap(); await page.waitForTimeout(200);
+ok(/signed out now/.test(await page.locator('section[aria-label="Role and sign-in"] .pp-act button.btn').textContent()), 'a reset asks a second press');
+await page.locator('section[aria-label="Role and sign-in"] .pp-act button.btn').tap(); await page.waitForTimeout(900);
+const resetLink = await page.locator('section[aria-label="Role and sign-in"] .invite-link').inputValue().catch(() => '');
+ok(resetLink === `${BASE}/reset#RESETTOKEN-not-a-secret`, `the reset link to send them (${resetLink})`);
+ok(/A link works until/.test(await page.locator('section[aria-label="Role and sign-in"]').textContent()), 'and that a link is open');
 const rm = page.locator('section[aria-label="Remove"]');
 ok(/30 days/.test(await rm.textContent()), 'removing says what is kept, and for how long');
+await rm.getByRole('button', { name: 'Remove Ann…' }).tap(); await page.waitForTimeout(300);
 await rm.getByRole('button', { name: 'Remove them' }).tap(); await page.waitForTimeout(300);
 ok(/Type “ann” first/.test(await rm.locator('.result').textContent()), 'and needs their username typed first');
 ok(await fits(page), 'their page fits the phone');
@@ -94,6 +124,8 @@ ok(/changed role/.test(await grid.locator('tr.audit-row[data-action="update_user
   && /Role now\s*member/.test(await grid.locator('tr.audit-detail-row:not([hidden])').textContent()), 'desktop: a row opens what it changed');
 await page.locator('section[aria-label="Admin actions"]').screenshot({ path: `${OUT}/people-audit-desktop.png` });
 await page.goto(`${BASE}/#/people/ann`); await page.waitForTimeout(1500);
+ok(await page.locator('.pp-steps thead th').count() === 3 && await page.locator('.pp-steps thead').isVisible(), 'desktop: the tables have their heads');
+ok(await fits(page), 'desktop: their page fits');
 await page.screenshot({ path: `${OUT}/people-person-desktop.png`, fullPage: true });
 await page.close();
 
@@ -150,6 +182,21 @@ ok(await page.locator('section[aria-label="People"] .set-row').count() === 2, 'h
 ok(await page.locator('section[aria-label="People"] a.set-row[href="#/people/bob"]').count() === 1, 'household admin: each opens its page');
 ok(await page.locator('.people-add-btn').count() === 0 && await page.locator('section[aria-label="Invited"]').count() === 0, 'household admin: no inviting');
 ok(await page.locator('nav a[href="#/people"]:visible, .side-nav a[href="#/people"]:visible').count() >= 1, 'household admin: People is in the menu');
+await page.close();
+
+// The password reset page (4 Dec).
+page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+page.on('pageerror', (e) => errs.push(e.message));
+await page.goto(`${BASE}/reset#GOODRESET`); await page.waitForTimeout(1200);
+ok(!page.url().includes('#'), 'reset: the secret leaves the address bar at once');
+ok(/Ann, choose a new password/.test(await page.locator('#hello').textContent()) && /Greg reset your password/.test(await page.locator('#by').textContent()),
+  'reset: it greets them and says who reset it');
+await page.locator('#pw').fill('a long password'); await page.locator('#pw2').fill('a long password');
+await page.locator('#go').tap(); await page.waitForTimeout(800);
+ok(await page.locator('#done').isVisible() && await page.locator('#pw').inputValue() === '', 'reset: set, and the password cleared from the page');
+ok(await fits(page), 'the reset page fits the phone');
+await page.goto('about:blank'); await page.goto(`${BASE}/reset#NOTVALID`); await page.waitForTimeout(1000);
+ok(await page.locator('#gone').isVisible(), 'reset: a used or wrong link says it cannot be used');
 await page.close();
 
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
