@@ -1047,7 +1047,7 @@ export async function homeView(root, rest, state) {
         setUp(id),
         h('button', { type: 'button', class: 'widget-remove', 'aria-label': `Take ${WIDGETS[id]} off Home`, title: 'Take off Home', onclick: async () => {
           save(orderNow().filter((x) => x !== id)); applyWidgets(); decorate();      // at once; kept in the background (Greg, 24 Nov: it took a second)
-        } }, '✕')));
+        } }, icon(ICONS.trash))));
       bandPlace.draw(id);                              // its controls may need it a little wider
     }
     // A phone (the list, not the desktop grid) shows Edit as a true preview too (Greg, 2 Dec): each widget as after Done, a name
@@ -1088,7 +1088,7 @@ export async function homeView(root, rest, state) {
           ownFromNow();
           if (phoneOwn()) { save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); return; }   // the phone's own list only
           grid.forget(id); save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); grid.apply(); grid.persist();   // the page first, the saving after
-        } }, '✕'));
+        } }, icon(ICONS.trash)));
       if (pill) el.querySelector(':scope > .widget-tag').after(bar); else el.prepend(bar);
     }
   }

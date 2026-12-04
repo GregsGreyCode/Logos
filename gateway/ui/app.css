@@ -1990,7 +1990,8 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
   background: var(--chip); color: var(--ink); user-select: none; }
 .widget-handle:active { cursor: grabbing; }
 .widget-name { flex: 1; font-weight: 600; }
-.widget-remove { min-width: 36px; min-height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }
+.widget-remove { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
+.widget-remove > .icon { width: 18px; height: 18px; pointer-events: none; }   /* a bin, not ✕ (Greg, 4 Dec: "the X is not the most clear") */
 .widget-remove:hover { color: var(--bad); }
 .home-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .home-tray .label { margin: 0 4px 0 0; }
