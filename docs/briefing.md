@@ -11,7 +11,8 @@ Thursday 19 November. Rain, 6 to 10°C, 100% chance of rain.
 18:00 Boiler service
 ```
 
-- **When:** 07:00 Monday to Friday, 09:00 Saturday and Sunday, in the agent's time zone. A
+- **When:** 07:00 Monday to Friday, 09:00 Saturday and Sunday, in the agent's time zone (if two agents'
+  briefings would go at the same minute, the later time slot's goes 3 minutes later: docs/agent-jobs.md). A
   morning missed while the server was off is skipped, never sent late.
 - **Who:** the person agents (`calendar.person` set, Matrix on). Never the household agent.
 - **Settings:** the times and on/off are set by the person on the agent's **Routines › Morning

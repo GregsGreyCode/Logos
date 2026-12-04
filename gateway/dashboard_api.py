@@ -1172,17 +1172,26 @@ def routines_view(runtime: Any, name: str) -> dict:
     if ar.delivery(agent) == "local":
         return out
     cal_person = (agent.get("calendar") or {}).get("person")
+    # The times shown are the ones the jobs run at: a time nobody chose is at this agent's own slot
+    # (gateway/agent_slots.py), and a briefing that would go with another agent's goes a few minutes later.
+    slot = runtime.slot(name, agent) if hasattr(runtime, "slot") else 0
     if agent.get("role") != "household" and ((plain.get("briefing") or {}).get("enabled", bool(cal_person))):
         cfg = agent.get("briefing") or {}
         out["briefing"] = {"enabled": cfg.get("enabled", True), "weekdays": time_of(cfg.get("weekdays", "0 7 * * 1-5")),
                            "weekends": time_of(cfg.get("weekends", "0 9 * * 0,6"))}
+        runs = runtime.briefing_times(name, agent) if hasattr(runtime, "briefing_times") else {}
+        for key in ("weekdays", "weekends"):
+            if runs.get(key) and time_of(runs[key]) != out["briefing"][key]:
+                out["briefing"].setdefault("runs", {})[key] = time_of(runs[key])
     dg = agent.get("digest") or {}
-    sched = str(dg.get("schedule", "0 18 * * 0")).split()
-    out["digest"] = {"enabled": dg.get("enabled", True), "time": time_of(dg.get("schedule", "0 18 * * 0")),
+    digest = ar.digest_schedule(agent, slot)
+    sched = digest.split()
+    out["digest"] = {"enabled": dg.get("enabled", True), "time": time_of(digest),
                      "day": int(sched[4]) % 7 if len(sched) == 5 and sched[4].isdigit() else 0}
     if (plain.get("changes") or {}).get("enabled"):
         ch = agent.get("changes") or {}
-        out["changes"] = {"enabled": ch.get("enabled", True), "time": time_of(ch.get("daily", "0 16 * * *"))}
+        daily = [w for j, _s, w in ar.changes_jobs({**agent, "changes": {**ch, "enabled": True}}, slot) if j == "changes-daily"]
+        out["changes"] = {"enabled": ch.get("enabled", True), "time": time_of(daily[0] if daily else ch.get("daily", "0 16 * * *"))}
     return out
 
 

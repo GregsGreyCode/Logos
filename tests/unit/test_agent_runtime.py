@@ -1056,9 +1056,9 @@ network_policies:
         created = [c[-1] for c in runner.matching("openshell", "sandbox", "exec") if "cron create" in c[-1]]
         (job,) = [c for c in created if "noticeboard-check" in c]
         assert "--monitor-script noticeboard_state.py" in job and "--deliver matrix" in job
-        assert '"*/10 * * * *"' in job
+        assert '"3,13,23,33,43,53 * * * *"' in job
         (digest,) = [c for c in created if "weekly-digest" in c]
-        assert '"0 18 * * 0"' in digest and "--deliver matrix" in digest
+        assert '"20 18 * * 0"' in digest and "--deliver matrix" in digest
         (urgent,) = [c for c in created if "noticeboard-urgent" in c]
         assert "--no-agent --script noticeboard_urgent.py" in urgent and "--deliver matrix" in urgent
         assert "LOGOS_NOTICEBOARD_POLL_URL=http://172.17.0.1:8092" in r.env_file(agent, "logos-home-alpha")
@@ -1075,7 +1075,7 @@ network_policies:
             assert bool(jobs) == want
             if want:
                 ((job, prompt),) = jobs
-                assert "--monitor-script plan_kinds_state.py" in job and "--deliver local" in job and '"*/15 * * * *"' in job
+                assert "--monitor-script plan_kinds_state.py" in job and "--deliver local" in job and '"5,20,35,50 * * * *"' in job
                 assert prompt.startswith(art.LOGOS_JOB_MARK)
 
     def test_mail_calendar_job_for_a_second_person_and_the_household_check_prompt(self, repo):
@@ -1089,7 +1089,7 @@ network_policies:
         r.ensure_jobs("alpha", agent, "logos-home-alpha")
         cmds = [(c[-1], i) for c, i in zip(runner.calls, runner.inputs) if "cron create" in c[-1]]
         ((job, prompt),) = [(c, i) for c, i in cmds if "--name mail-calendar " in c]
-        assert "--monitor-script mail_calendar_state.py" in job and "--deliver matrix" in job and '"*/15 * * * *"' in job
+        assert "--monitor-script mail_calendar_state.py" in job and "--deliver matrix" in job and '"5,20,35,50 * * * *"' in job
         assert prompt.startswith(art.LOGOS_JOB_MARK) and art.LOGOS_ANSWERS_MARK not in prompt
         ((_c, check),) = [(c, i) for c, i in cmds if "--name noticeboard-check " in c]
         assert art.LOGOS_ANSWERS_MARK not in check                        # a person's agent: no exception

@@ -35,7 +35,13 @@ function schedule(s) {
   const [, min, hour, dow] = m;
   if (min === '*' && hour === '*') return 'Every minute';
   if (/^\*\/\d+$/.test(min) && hour === '*') return `Every ${min.slice(2)} minutes`;
-  if (hour === '*') return 'Hourly';
+  // An agent's own minutes (its time slot, gateway/agent_slots.py): "5,20,35,50" is every 15 minutes from :05.
+  const list = min.split(',').map(Number);
+  if (hour === '*' && list.length > 1 && list.every((v, i) => Number.isInteger(v) && (i === 0 || v - list[i - 1] === list[1] - list[0]))
+      && list[list.length - 1] + (list[1] - list[0]) === 60 + list[0]) {
+    return `Every ${list[1] - list[0]} minutes, from :${String(list[0]).padStart(2, '0')}`;
+  }
+  if (hour === '*') return /^\d+$/.test(min) ? `Hourly at :${min.padStart(2, '0')}` : 'Hourly';
   const at = `${hour.padStart(2, '0')}:${min.padStart(2, '0')}`;
   const named = { '1-5': 'Weekdays', '0,6': 'Weekends', '6,0': 'Weekends' };
   return dow === '*' ? `Daily ${at}` : `${named[dow] || `${DAYS[Number(dow) % 7]}s`} ${at}`;
@@ -225,7 +231,11 @@ export async function agentsView(root, [agentArg, sub]) {
     if (R.briefing) {
       const wd = timeField('Weekdays', R.briefing.weekdays), we = timeField('Weekends', R.briefing.weekends);
       builtIn('briefing', 'Morning briefing', [wd, we], () => ({ enabled: R.briefing.enabled, weekdays: val(wd), weekends: val(we) }),
-        () => `Weekdays ${val(wd)}, weekends ${val(we)}`, R.briefing);
+        // A briefing that would go at the same minute as another agent's is sent a few minutes later: say so.
+        () => {
+          const runs = (key, el) => (R.briefing.runs && R.briefing.runs[key] && val(el) === R.briefing[key] ? ` (sent ${R.briefing.runs[key]})` : '');
+          return `Weekdays ${val(wd)}${runs('weekdays', wd)}, weekends ${val(we)}${runs('weekends', we)}`;
+        }, R.briefing);
     }
     if (R.digest) {
       const day = dayField(R.digest.day), t = timeField('Time', R.digest.time);

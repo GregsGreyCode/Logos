@@ -104,6 +104,12 @@ def delivery(agent: Mapping[str, Any]) -> str:
     return "local"
 
 
+def digest_schedule(agent: Mapping[str, Any], slot: int = 0) -> str:
+    """When the weekly digest goes: the time chosen (Routines, the yaml), else Sunday 18:00 at the agent's slot."""
+    return _sibling("agent_slots").job_schedule(agent, "weekly-digest", "0 18 * * 0", slot,
+                                                (agent.get("digest") or {}).get("schedule"))
+
+
 def briefing(agent: Mapping[str, Any]) -> Mapping[str, Any]:
     """The morning briefing settings, or {} when this agent sends none (story C4).
 
@@ -136,21 +142,25 @@ def briefing_prompt(jobs_dir: Path, agent: Mapping[str, Any]) -> str:
     return text
 
 
-def changes_jobs(agent: Mapping[str, Any]) -> list:
+def changes_jobs(agent: Mapping[str, Any], slot: int = 0) -> list:
     """[(job, script, schedule)] for the daily changes, or [] (story DC2).
 
     Only for an agent with ``changes: {enabled: true}`` that can post to Matrix (the household
     agent, in the group chat). One post daily at 16:00 for both Logos and the homelab; the week's
     roll-up as one more post on Sundays at 16:10 (``weekly: false`` turns it off). ``changes-check``
     at 16:20 sends the plain list for any that did not go out. Those are the defaults: Routines can
-    move the daily time, and the other two move with it."""
+    move the daily time, and the other two move with it. A time not chosen moves with the agent's slot
+    (gateway/agent_slots.py), the fallback check with them, so it still comes after."""
     cfg = agent.get("changes") or {}
     if not cfg.get("enabled") or delivery(agent) == "local":
         return []
-    jobs = [("changes-daily", "changes_daily.py", cfg.get("daily", "0 16 * * *"))]
+    slots = _sibling("agent_slots")
+    at = lambda job, key, default: slots.job_schedule(agent, job, default, slot, cfg.get(key))
+    jobs = [("changes-daily", "changes_daily.py", at("changes-daily", "daily", "0 16 * * *"))]
     if cfg.get("weekly", True):
-        jobs += [("changes-week", "changes_week.py", cfg.get("week", "10 16 * * 0"))]
-    return jobs + [("changes-check", "changes_check.py", cfg.get("check", "20 16 * * *"))]
+        jobs += [("changes-week", "changes_week.py", at("changes-week", "week", "10 16 * * 0"))]
+    check = cfg.get("check") or (agent.get("schedules") or {}).get("changes-check") or slots.shift("20 16 * * *", slot)
+    return jobs + [("changes-check", "changes_check.py", check)]
 
 
 def uses_lists(agent: Mapping[str, Any]) -> bool:
@@ -1282,6 +1292,63 @@ class AgentRuntime:
             self.runner.sleep(3)
         return False
 
+    def created_at(self, name: str) -> float:
+        """When agent ``name`` was created, for ordering slots: when its definition was added to git (agents/),
+        else its file's time (one added from the dashboard)."""
+        path = self.definition_path(name)
+        if path.parent == self.repo / "agents":
+            try:
+                p = self.runner.run(["git", "-C", str(self.repo), "log", "--diff-filter=A", "--format=%at", "--",
+                                     f"agents/{name}.yaml"])
+                stamps = [int(x) for x in (p.stdout or "").split() if x.isdigit()] if p.returncode == 0 else []
+                if stamps:
+                    return float(min(stamps))
+            except Exception:
+                pass
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return float("inf")
+
+    def slot(self, name: str, agent: Optional[Mapping[str, Any]] = None) -> int:
+        """This agent's time slot for its routine work (gateway/agent_slots.py), given on first sight and kept.
+        Agents first seen together (the first deploy with slots) are numbered household first, then by creation."""
+        def candidates():
+            role = lambda n: (agent if n == name and agent is not None else self.load(n)).get("role")
+            try:
+                names = {n for n in self.phases() if n in set(self.defined())} | {name}
+            except Exception:
+                names = {name}
+            for n in sorted(names):
+                try:
+                    yield n, role(n) == "household", self.created_at(n)
+                except Exception:
+                    if n == name:
+                        yield n, False, float("inf")
+        return _sibling("agent_slots").assign(self.env, name, candidates)
+
+    def briefing_times(self, name: str, agent: Mapping[str, Any]) -> dict:
+        """``briefing(agent)`` with its times as they will run: each person's own, except that one which would go
+        at the same minute as an earlier slot's agent's goes 3 minutes later."""
+        brief = dict(briefing(agent))
+        if not brief:
+            return brief
+        slots = _sibling("agent_slots")
+        mine = self.slot(name, agent)
+        earlier = sorted((s, n) for n, s in slots.load(self.env).items() if s < mine and n != name)
+        taken: dict = {"weekdays": [], "weekends": []}
+        for _s, other in earlier:
+            try:
+                theirs = self.briefing_times(other, self.load(other)) if other in self.defined() else {}
+            except Exception:
+                theirs = {}
+            for key in taken:
+                if theirs.get(key):
+                    taken[key].append(theirs[key])
+        for key in taken:
+            brief[key] = slots.briefing_time(brief[key], taken[key])
+        return brief
+
     def job_ids(self, name: str) -> dict[str, str]:
         """Map cron job name -> id from `hermes cron list`."""
         ids, last = {}, None
@@ -1301,12 +1368,12 @@ class AgentRuntime:
             # Sunday evening: what the brain learned this week, sent to the person.
             self.sbx(name, f'{HERMES} cron create --name weekly-digest --workdir /opt/data/brain '
                            f'--timezone {tz} --deliver {delivery(agent)} --failure-deliver local '
-                           f'"{digest.get("schedule", "0 18 * * 0")}" "$(cat)"',
+                           f'"{digest_schedule(agent, self.slot(name, agent))}" "$(cat)"',
                      input=digest_prompt(self.jobs_dir, agent))
 
     def install_briefing(self, name: str, agent: Mapping[str, Any], tz: str) -> None:
         """The morning briefing and its fallback check (a routine)."""
-        brief = briefing(agent)
+        brief = self.briefing_times(name, agent)
         if brief:
             # Story C4: the day ahead, sent in the morning. The script puts today's weather and events
             # into the prompt; a morning missed while the machine was off is skipped, never sent late.
@@ -1326,7 +1393,7 @@ class AgentRuntime:
 
     def install_changes(self, name: str, agent: Mapping[str, Any], tz: str) -> None:
         """What changed today and this week, in the group chat (a routine)."""
-        for job, script, when in changes_jobs(agent):
+        for job, script, when in changes_jobs(agent, self.slot(name, agent)):
             # Story DC2: what changed in the homelab and in Logos, in the group chat. The script puts
             # the list into the prompt, or skips the model when nothing changed; changes-check sends
             # the plain list for any that did not go out. Missed while the machine was off: skipped.
@@ -1368,24 +1435,27 @@ class AgentRuntime:
         if not self.has_permission_job(agent, job):
             return False
         tz = agent.get("timezone", "UTC")
+        slots, slot = _sibling("agent_slots"), self.slot(name, agent)
         if job == "mail-calendar":
             # C6 (issue #93): every quarter of an hour a script asks the mail service whether new emails wait to be
             # looked at for dates; the model runs only when they do, proposes draft events, and tells the person.
             self.sbx(name, f'{HERMES} cron create --name mail-calendar '
                            f'--monitor-script mail_calendar_state.py --timezone {tz} '
-                           f'--deliver {delivery(agent)} --failure-deliver local "*/15 * * * *" "$(cat)"',
+                           f'--deliver {delivery(agent)} --failure-deliver local '
+                           f'"{slots.job_schedule(agent, job, "*/15 * * * *", slot)}" "$(cat)"',
                      input=logos_job(self.jobs_dir / "mail_calendar.md"))
         elif job == "plan-kinds":
             # 2 Dec: an event saved without saying what kind of plan it is gets one from its title and
             # location. A script looks every quarter of an hour; the model runs only when a new one appears.
             self.sbx(name, f'{HERMES} cron create --name plan-kinds '
                            f'--monitor-script plan_kinds_state.py --timezone {tz} '
-                           f'--deliver local --failure-deliver local "*/15 * * * *" "$(cat)"',
+                           f'--deliver local --failure-deliver local '
+                           f'"{slots.job_schedule(agent, job, "*/15 * * * *", slot)}" "$(cat)"',
                      input=logos_job(self.jobs_dir / "plan_kinds.md"))
         else:
-            # The shared lists live in Home Assistant; a copy goes in the household brain for Obsidian.
+            # The shared lists live in Home Assistant; a copy goes in the household brain for Obsidian. No model.
             self.sbx(name, f'{HERMES} cron create --name lists-mirror --no-agent --script lists_mirror.py '
-                           f'--timezone {tz} --deliver local "*/15 * * * *"')
+                           f'--timezone {tz} --deliver local "{slots.job_schedule(agent, job, "*/15 * * * *", slot)}"')
         return True
 
     def sync_permission_jobs(self, name: str) -> dict:
@@ -1442,6 +1512,10 @@ class AgentRuntime:
             self.sbx(name, f"{HERMES} cron remove {jid}")
         tz = agent.get("timezone", "UTC")
         con = agent.get("consolidation") or {}
+        # Jobs that use the model run at this agent's own minutes (gateway/agent_slots.py), so the agents' routines
+        # do not all queue for the one model at once; jobs that never call it keep their times.
+        slots, slot = _sibling("agent_slots"), self.slot(name, agent)
+        at = lambda job, default, explicit=None: slots.job_schedule(agent, job, default, slot, explicit)
         self.sbx(name, f'{HERMES} cron create --name brain-commit --no-agent --script brain_commit.sh '
                        f'--timezone {tz} --deliver local "0 * * * *"')
         if agent.get("brain_index", True):
@@ -1453,14 +1527,14 @@ class AgentRuntime:
         if agent.get("vault", True):
             # Script only: a note in the brain for each file kept in the vault (F47 phase 1). Behind people's chats.
             self.sbx(name, f'{HERMES} cron create --name vault-digest --no-agent --script vault_digest.py '
-                           f'--timezone {tz} --deliver local "*/10 * * * *"')
+                           f'--timezone {tz} --deliver local "{at("vault-digest", "*/10 * * * *")}"')
         if con.get("enabled", True):
             model = ""
             if con.get("model"):  # omitted: the job follows the agent's main model
                 model = f'--model {con["model"]} --provider {con.get("provider", agent["model"]["provider"])} '
             self.sbx(name, f'{HERMES} cron create --name consolidate --monitor-script brain_inbox_state.sh '
                            f'--workdir /opt/data/brain --timezone {tz} --continuity --deliver local {model}'
-                           f'"{con.get("schedule", "0 3 * * *")}" "$(cat)"',
+                           f'"{at("consolidate", "0 3 * * *", con.get("schedule"))}" "$(cat)"',
                      input=logos_job(self.jobs_dir / "consolidate.md"))
         self.install_digest(name, agent, tz)
         nbh = _sibling("noticeboard_host")
@@ -1471,7 +1545,7 @@ class AgentRuntime:
             deliver = delivery(agent)
             self.sbx(name, f'{HERMES} cron create --name noticeboard-check '
                            f'--monitor-script noticeboard_state.py --timezone {tz} '
-                           f'--deliver {deliver} --failure-deliver local "{nbh.CHECK_SCHEDULE}" "$(cat)"',
+                           f'--deliver {deliver} --failure-deliver local "{at("noticeboard-check", nbh.CHECK_SCHEDULE)}" "$(cat)"',
                      input=noticeboard_check_prompt(self.jobs_dir, agent, self.member_agents(name, agent)))
             # Every minute, no model: an urgent message is shown to the person at once.
             self.sbx(name, f'{HERMES} cron create --name noticeboard-urgent --no-agent '

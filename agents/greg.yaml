@@ -68,7 +68,7 @@ briefing:                       # the day ahead + weather, sent in Element X (st
 
 digest:                         # weekly summary of what the brain learned, sent to the Matrix home room
   enabled: true
-  schedule: "0 18 * * 0"        # Sunday 18:00 in the agent's timezone
+                                # Sunday 18:00 plus its time slot (docs/agent-jobs.md); `schedule:` fixes a time
 
 session_reset:                  # start a fresh conversation on the first message after this hour
   mode: daily
