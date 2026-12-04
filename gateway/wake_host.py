@@ -56,6 +56,7 @@ CPUS = "1"                              # it needs about a tenth of one core whi
 SETTINGS_FILE = "speaker"               # in ~/.config/logos, shared with the speaker voices
 NAMES_FILE = "names.json"
 HEARD_FILE = "heard.json"
+TEST_WORDS_FILE = "test.jsonl"          # gateway/wake.py TEST_LOG: no longer written, deleted when found
 #: Agents whose wake words are ignored for now: their person is recording a voice message to them in Logos
 #: (28 Nov: someone said their agent's wake word into their phone and the house speaker answered). {"agents": {name: until}}.
 QUIET_FILE = "quiet.json"
@@ -221,6 +222,18 @@ def stop_ids() -> set:
     """The phrase ids of the wake words that stop a ringing timer (whether or not they are on now)."""
     from gateway import timers_api
     return {_id(p) for p in timers_api.STOP_PHRASES}
+
+
+def drop_test_words(env: Optional[Mapping[str, str]] = None) -> bool:
+    """Delete the words file wake-word test mode wrote before 4 Dec (``test.jsonl``): test mode now keeps what it
+    heard in the container's memory only (gateway/wake.py TestLog). True if there was one."""
+    try:
+        (state_dir(env) / TEST_WORDS_FILE).unlink()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return False
 
 
 def write_names(runtime: Any, env: Optional[Mapping[str, str]] = None, create: bool = False) -> Optional[List[dict]]:
@@ -399,6 +412,7 @@ class WakeHost:
         """Write the names, then start or update the container. None when the wake words are off,
         True when it was (re)started, False when it was already running as it should."""
         conf = settings(self.env)
+        drop_test_words(self.env)
         if conf is None:
             write_names(self.rt, self.env)        # if it was on before, keep its names right
             return None
@@ -450,6 +464,8 @@ class WakeHost:
 
 async def _refresh(app: Any) -> None:
     import asyncio
+    if drop_test_words():
+        logger.info("wake words: deleted an old %s (test mode keeps nothing on disk now)", TEST_WORDS_FILE)
     runtime = getattr(app.get("sandbox_backend"), "runtime", None)
     if runtime is None:
         return

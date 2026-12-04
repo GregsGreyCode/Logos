@@ -1235,9 +1235,13 @@ speaker -> Home Assistant (speech-to-text: logos-stt, Parakeet) -> /api/v2/voice
 - **Nothing is kept.** The audio goes through the model and is dropped. The log line has the
   phrase, the agent, how it was heard and how far into the stream, plus the sound levels, e.g.
   `heard 'Hey Juno' -> alex (spotter) at 7.31 s into the stream; <levels>`. Never sound or words.
-  The one exception is **test mode**: while `test.json` in the wake state folder has a future `until`,
-  no name wakes anything and each stretch of sound is written to `test.jsonl` with the words
-  speech-to-text heard in it.
+  **Test mode** keeps nothing on disk either: while `test.json` in the wake state folder has a future
+  `until`, no name wakes anything and each stretch of sound (how long, how loud, the words
+  speech-to-text heard in it, which spotter heard which name) is kept in the container's memory only,
+  the last 200 at most. Read them with `docker exec logos-wake python /app/wake.py --test-log` (a
+  listener on 127.0.0.1 inside the container, not published). They are forgotten when test mode is
+  switched off or its `until` passes, and when the container restarts. A `test.jsonl` left by older
+  versions is deleted when the wake words or the dashboard start.
 - **Who is listened for.** An agent whose "Answers at the speaker" is at No access in Settings ›
   Permissions has its names taken out of `names.json`. A name set in the agent's settings ("Name at
   the house speaker") becomes `speaker_wake: ["Hey <name>"]`.

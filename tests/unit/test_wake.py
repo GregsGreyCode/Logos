@@ -444,3 +444,42 @@ def test_fixed_gain_raises_and_never_clips():
     assert w.fixed_db({"WAKE_FIXED_DB": "18"}) == 18.0 and w.fixed_db({}) == 0.0 and w.fixed_db({"WAKE_FIXED_DB": "x"}) == 0.0
     same = w.Gain(False)(array.array("f", [0.01] * 1024), 16000, 0.0)
     assert list(same) == [0.01] * 1024 or abs(same[0] - 0.01) < 1e-9
+
+
+def test_test_mode_keeps_what_it_heard_in_memory_only(tmp_path):
+    """4 Dec: test mode's words are never written to disk; bounded, and forgotten when the test ends or runs out."""
+    import json as _json
+    log = wake.TestLog(keep=3)
+    for i in range(5):
+        log.add({"heard": f"words {i}"})
+    assert [r["heard"] for r in log.rows()] == ["words 2", "words 3", "words 4"]      # the last few only
+    state = tmp_path
+    (state / wake.TEST_FILE).write_text(_json.dumps({"until": 2000}))
+    assert wake.tidy_test(str(state), log, now=1999) is True and len(log) == 3          # on: kept
+    assert wake.tidy_test(str(state), log, now=2001) is False and len(log) == 0         # run out: forgotten
+    log.add({"heard": "again"})
+    (state / wake.TEST_FILE).unlink()
+    assert wake.tidy_test(str(state), log) is False and len(log) == 0                   # switched off: forgotten
+    assert not any(p.suffix == ".jsonl" for p in state.iterdir())
+
+
+def test_wake_server_never_writes_the_words_file():
+    src = (REPO / "gateway/wake.py").read_text()
+    assert not re.search(r"\btest_log\b", src)                    # the old file handle is gone
+    assert not re.search(r"open\([^)]*TEST_LOG", src)
+    assert "test_rows.add(row)" in src and "test_rows.clear()" in src
+    assert 'start_server(read_rows, "127.0.0.1"' in src                 # read inside the container only
+
+
+def test_an_old_words_file_is_deleted_at_start(tmp_path):
+    (tmp_path / wake.TEST_LOG).write_text('{"heard": "x"}\n')
+    assert wake.drop_old_test_log(str(tmp_path)) is True
+    assert not (tmp_path / wake.TEST_LOG).exists()
+    assert wake.drop_old_test_log(str(tmp_path)) is False
+    env = {"HOME": str(tmp_path)}
+    folder = wake_host.state_dir(env)
+    folder.mkdir(parents=True)
+    (folder / wake_host.TEST_WORDS_FILE).write_text('{"heard": "x"}\n')
+    assert wake_host.TEST_WORDS_FILE == wake.TEST_LOG
+    assert wake_host.drop_test_words(env) is True and not (folder / wake.TEST_LOG).exists()
+    assert wake_host.drop_test_words(env) is False

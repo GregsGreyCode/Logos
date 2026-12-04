@@ -14,7 +14,8 @@ so a new or changed name works as soon as the file below changes.
 - **Who was called.** On a detection it notes the agent in ``heard.json`` (beside names.json, the
   one file it writes), which ``POST /api/v2/voice/converse`` reads to pick the agent.
 - **Nothing is kept.** Audio goes through the model and is dropped; the log has the phrase, its
-  threshold and when, never sound or words.
+  threshold and when, never sound or words. Test mode's words stay in this process's memory only
+  (:class:`TestLog`), never on disk.
 - **Near-misses, as numbers (2 Dec).** ``events.json`` (beside heard.json, owner-only) notes each
   detection (by the first spotter or by the second check), each "maybe" the second check turned
   down, and a *retry*: a name heard within ``RETRY_S`` of a "maybe" for the same phrase (the person
@@ -46,7 +47,9 @@ KEEP_EVENTS = 500
 EVENTS_S = 30 * 86400
 RETRY_S = 10.0                   # a name heard this soon after a "maybe" for it: the first try was missed
 TEST_FILE = "test.json"          # {"until": epoch s, "gain": bool?}: test mode, see Utterances
-TEST_LOG = "test.jsonl"
+TEST_LOG = "test.jsonl"          # where test mode wrote the words before 4 Dec: deleted at start, never written
+TEST_KEEP = 200                  # test mode: the last stretches kept in memory
+TEST_READ_PORT = 10401           # test mode's rows, on 127.0.0.1 inside the container only (wake.py --test-log)
 QUIET_FILE = "quiet.json"        # gateway/wake_host.py set_quiet: agents to ignore for now
 KEEP_HEARD = 10
 HEARD_S = 60                 # older detections are dropped from heard.json
@@ -269,13 +272,56 @@ def test_mode(path: str, now: Optional[float] = None) -> dict:
     return data if (time.time() if now is None else now) < until else {}
 
 
+class TestLog:
+    """Test mode's rows, in memory only (4 Dec: the words heard are never written to disk). At most ``keep``;
+    emptied when test mode goes off or its time runs out. Read with ``docker exec logos-wake python /app/wake.py
+    --test-log`` (a listener on 127.0.0.1 inside the container, not published)."""
+    __test__ = False                 # not a pytest test class
+
+    def __init__(self, keep: int = TEST_KEEP) -> None:
+        import collections
+        self._rows = collections.deque(maxlen=keep)
+
+    def add(self, row: dict) -> None:
+        self._rows.append(row)
+
+    def rows(self) -> List[dict]:
+        return list(self._rows)
+
+    def clear(self) -> None:
+        self._rows.clear()
+
+    def __len__(self) -> int:
+        return len(self._rows)
+
+
+def tidy_test(state: str, log: TestLog, now: Optional[float] = None) -> bool:
+    """Test mode off (or run out): forget its rows. Returns whether it is on."""
+    on = bool(test_mode(os.path.join(state, TEST_FILE), now))
+    if not on:
+        log.clear()
+    return on
+
+
+def drop_old_test_log(state: str) -> bool:
+    """Delete the words file older versions wrote (``test.jsonl``); True if there was one."""
+    try:
+        os.remove(os.path.join(state, TEST_LOG))
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        print(f"wake words: could not delete an old {TEST_LOG}: {e}", flush=True)
+        return False
+
+
 class Utterances:
     """Test mode (4 Dec: "we need to know what it thinks it's hearing"): cuts the stream into stretches of sound.
 
     While ``test.json`` beside names.json has an ``until`` still ahead, a name wakes nothing (no Detection is sent, so
-    no request is made) and each stretch of sound is written to ``test.jsonl``: how long, how loud against the room,
-    the words speech-to-text heard in it, and which spotter heard which name. This is the one time words are
-    written down; whoever turns the test on deletes the file after. A stretch starts when a chunk is ``OVER_DB``
+    no request is made) and each stretch of sound is noted in memory (:class:`TestLog`): how long, how loud against
+    the room, the words speech-to-text heard in it, and which spotter heard which name. Never on disk; forgotten
+    when the test ends or runs out, and when the container restarts. A stretch starts when a chunk is ``OVER_DB``
     above the room and ends after ``END_S`` without one."""
 
     OVER_DB, MIN_DB, END_S, MIN_S, MAX_S, PRE_S = 10.0, -55.0, 0.7, 0.2, 5.0, 0.3
@@ -473,11 +519,12 @@ def info_event(phrases: Sequence[Mapping]):
                                   installed=True, version="1", models=models)]).event()
 
 
-def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events_path: str = ""):
+def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events_path: str = "",
+                 test_rows: Optional[TestLog] = None):
     quiet_path = quiet_path or os.path.join(os.path.dirname(heard_path), QUIET_FILE)
     events_path = events_path or os.path.join(os.path.dirname(heard_path), EVENTS_FILE)
     test_path = os.path.join(os.path.dirname(heard_path), TEST_FILE)
-    test_log = os.path.join(os.path.dirname(heard_path), TEST_LOG)
+    test_rows = test_rows if test_rows is not None else TestLog()
     maybes: dict = {}                 # phrase id -> when the second check last turned it down (monotonic)
 
     # Named note, not event: inside handle_event(self, event) the Wyoming event hides a function called event, and
@@ -524,6 +571,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 self.test = test_mode(test_path)
                 if bool(self.test) != was:
                     print(f"wake words: test mode {'on: names wake nothing' if self.test else 'off'}", flush=True)
+                if not self.test:
+                    test_rows.clear()          # off or run out: what it heard is forgotten
                 self.gain.on = bool(self.test.get("gain", gain_default)) if self.test else gain_default
                 try:
                     self.gain.fixed = max(0.0, min(float(self.test.get("fixed", fixed_db())), 36.0)) if self.test else fixed_db()
@@ -543,11 +592,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             row = {"at": time.strftime("%H:%M:%S"), "s": cut["s"], "loud": cut["loud"], "room": cut["room"],
                    "raise": bool(self.gain.on), "fixed": self.gain.fixed, "heard": words, "first": first, "willing": willing,
                    "wake": (first or by_words or [None])[0]}
-            try:
-                with open(test_log, "a") as f:
-                    f.write(json.dumps(row) + "\n")
-            except OSError as e:
-                print(f"wake words: could not write {TEST_LOG}: {e}", flush=True)
+            if test_mode(test_path):          # the test may have ended while speech-to-text answered
+                test_rows.add(row)            # memory only, never on disk
 
         def _start(self) -> None:
             spotter.refresh()
@@ -695,9 +741,29 @@ def main() -> int:
     spotter.refresh()
     port = int(os.environ.get("WAKE_PORT", str(PORT)))
 
+    if drop_old_test_log(state):
+        print(f"wake words: deleted an old {TEST_LOG} (test mode keeps nothing on disk now)", flush=True)
+    rows = TestLog()
+
+    async def tidy() -> None:
+        while True:
+            tidy_test(state, rows)
+            await asyncio.sleep(5)
+
+    async def read_rows(reader, writer) -> None:
+        try:
+            if tidy_test(state, rows):
+                for r in rows.rows():
+                    writer.write((json.dumps(r) + "\n").encode())
+            await writer.drain()
+        finally:
+            writer.close()
+
     async def run() -> None:
-        handler = make_handler(spotter, os.path.join(state, HEARD_FILE))
+        handler = make_handler(spotter, os.path.join(state, HEARD_FILE), test_rows=rows)
         server = AsyncServer.from_uri(f"tcp://0.0.0.0:{port}")
+        await asyncio.start_server(read_rows, "127.0.0.1", TEST_READ_PORT)   # inside the container only
+        asyncio.ensure_future(tidy())
         print(f"wake words: listening on {port}", flush=True)
         await server.run(partial(handler))
 
@@ -705,5 +771,23 @@ def main() -> int:
     return 0
 
 
+def print_test_log() -> int:
+    """``python /app/wake.py --test-log`` (in the container): test mode's rows, one JSON line each, from memory."""
+    import socket
+    data = b""
+    try:
+        with socket.create_connection(("127.0.0.1", TEST_READ_PORT), timeout=5) as s:
+            while True:
+                got = s.recv(65536)
+                if not got:
+                    break
+                data += got
+    except OSError as e:
+        print(f"wake words are not running here: {e}", file=sys.stderr)
+        return 1
+    sys.stdout.write(data.decode() or "(nothing: test mode is off, or nothing was heard yet)\n")
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(print_test_log() if "--test-log" in sys.argv[1:] else main())
