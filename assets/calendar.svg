@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <!-- The Calendar app's icon (4 Dec): a calendar page in the Logos mark's line and gradient, one day picked out
+       with the mark's ringed node. calendar-192/512.png and calendar-touch.png are this on the app's dark ground. -->
+  <defs>
+    <linearGradient id="calGradient" x1="120" y1="110" x2="400" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#calGradient)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 150 152 H 362 L 386 176 V 372 L 362 396 H 150 L 126 372 V 176 Z"/>
+    <path d="M 126 220 H 386"/>
+    <path d="M 192 124 V 172"/>
+    <path d="M 320 124 V 172"/>
+    <circle cx="192" cy="276" r="5" fill="url(#calGradient)"/>
+    <circle cx="256" cy="276" r="5" fill="url(#calGradient)"/>
+    <circle cx="192" cy="336" r="5" fill="url(#calGradient)"/>
+    <circle cx="256" cy="336" r="5" fill="url(#calGradient)"/>
+    <circle cx="320" cy="336" r="5" fill="url(#calGradient)"/>
+    <circle cx="320" cy="276" r="19"/>
+  </g>
+</svg>
