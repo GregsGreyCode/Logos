@@ -1,7 +1,7 @@
 // Settings › Household words (28 Nov): names speech-to-text gets wrong, and what it writes instead.
 // Logos puts them right in what the house speaker hears and in voice notes, and tells the agents
-// (gateway/household_words_api.py). People's and agents' own names join by themselves; anyone in the
-// household can add what speech-to-text writes for them, or another word.
+// (gateway/household_words_api.py). People's and agents' own names join by themselves; anyone signed in
+// (one list for the whole install) can add what speech-to-text writes for them, or another word.
 // One line a word (3 Dec): the word and what it is written as; the line opens a sheet with all of it, Edit's
 // form and Remove. Add a word is a row with a small button, its form in a sheet too.
 // Known automatically (4 Dec): the names Logos already has (people, agents, birthdays, anniversaries, places in the

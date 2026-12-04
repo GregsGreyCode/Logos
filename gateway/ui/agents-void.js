@@ -10,7 +10,7 @@ import { h, getJSON, icon, ICONS, when, loading, reveal, focusIfKeyboard } from 
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange } from './chat-mute.js';
 
-// Moods (21 Nov): unplugged when the AI computer (LM Studio) is off; asleep when it is on but the
+// Moods (21 Nov): unplugged when the AI computer (the model server) is off; asleep when it is on but the
 // agent's model is not loaded; waking while it loads (words that suit the Motion setting, rotating);
 // awake when loaded; thinking while it replies; waiting when it needs you; off when the agent is stopped.
 // These are the words for an agent's state everywhere (UI review, 28 Nov: Routines said "Running" where the Agents screen said
@@ -55,7 +55,7 @@ export const groupAvatar = (agent) => h('span', { class: 'void-avatar group', 'a
 
 // Each agent's state, from its Matrix room (this browser), the Noticeboard and the agent list.
 export async function moods(agents) {
-  // Fresh AI-computer state each time (the server checks LM Studio at most every 20 s).
+  // Fresh AI-computer state each time (the server checks the model server at most every 20 s).
   try {
     const live = Object.fromEntries(((await getJSON('/api/v2/agents')).agents || []).map((a) => [a.name, a]));
     agents = agents.map((a) => (live[a.name] ? { ...a, running: live[a.name].running, model_up: live[a.name].model_up, model_loaded: live[a.name].model_loaded } : a));

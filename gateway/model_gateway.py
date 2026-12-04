@@ -7,7 +7,7 @@ through a UI:
 * each agent whose definition has ``model.gateway: true`` gets its own key and
   a monthly budget (``budget.monthly_usd``). Over budget, the gateway answers
   HTTP 402 until the month rolls over;
-* the local model server (LM Studio) is always a provider. Local calls cost
+* the local model server (llama-swap or LM Studio) is always a provider. Local calls cost
   nothing, so they never use up a budget;
 * a paid provider is switched on by putting its API key in
   ``~/.config/logos/models.env`` (for example ``ANTHROPIC_API_KEY=...``). The
@@ -419,7 +419,7 @@ class ModelGateway:
         return f"http://{self.bind_address()}:{PORT}/v1"
 
     def health_url(self) -> str:
-        """The model guard's health check: is LM Studio answering? (story D2)"""
+        """The model guard's health check: is the model server answering? (story D2)"""
         return f"http://{self.bind_address()}:{GUARD_PORT}/guard/health"
 
     def running(self) -> bool:

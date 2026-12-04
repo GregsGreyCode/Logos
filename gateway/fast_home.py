@@ -19,8 +19,9 @@ Pure and deterministic: standard library only, no model, no network. The parts:
 - :func:`undo_kind`: "undo", "no", "put it back", "no, the lounge", "I meant the bedroom".
 - :func:`sentence`: the short fixed answer ("Done: kitchen lights off."). Never an offer of more help.
 
-Only lights (and, once the house service has them, switches and fans) on and off: never locks, alarms,
-covers, garage doors or heating, which always go to the agent.
+Lights (and, once the house service has them, switches and fans) on and off, and scenes (:func:`match_scene`);
+quick commands may also be remembered list commands (gateway/fast_home_api.py). Never locks, alarms, covers,
+garage doors or heating, which always go to the agent.
 """
 from __future__ import annotations
 

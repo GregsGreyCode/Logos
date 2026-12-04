@@ -5,8 +5,8 @@
 // Your own runs open to the tools they used (in words) and, for a chat, its chat. Quick checks that did not need the AI (every few minutes) are counted per day.
 //
 // The dashboard (30 Nov: "better ways of separating, filtering and understanding activity"): for Today, 7 or
-// 30 days, tiles (runs, failures, typical and slowest time, messages, tool calls, waiting for the AI, the AI
-// computer off) each against the period before; charts (runs by day and kind, failures, the busy hours, how long
+// 30 days, tiles (runs, failure rate, typical and slowest time, waiting for the AI, the AI computer
+// off) each against the period before; charts (runs by day and kind, failures, the busy hours, how long
 // runs take); filters (kind, outcome, job, only problems) that apply to all of it and stay in the link
 // (#/agents/<name>/activity?range=7&kind=chat,job&outcome=failed&job=…&problems=1). Older days come from the
 // gateway's own copy (gateway/activity_history.py), so a month opens quickly.

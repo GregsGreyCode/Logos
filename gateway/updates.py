@@ -1,4 +1,4 @@
-"""The Updates screen: what is new on v2 for this machine, and the "Update now" button.
+"""The Updates screen: what is new on the branch this machine follows (main or v2), and the "Update now" button.
 
 The work is done by ``scripts/logos-deploy``. The button starts it as its own systemd user
 unit, so it carries on while it restarts this dashboard. The screen then reads the

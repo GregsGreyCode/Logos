@@ -55,7 +55,7 @@ STATE = "logos-calendar-drafts"         # the service's own state (C6): draft ev
 NETWORK = "logos-calendar"              # private network: Radicale + the service, nothing else
 SERVICE_PORT = 8095
 SERVICE_USER = "logos-service"          # the service's Radicale account
-TOKEN_ENV = "LOGOS_CALENDAR_TOKEN"      # an agent's own token, kept in its home volume .env
+TOKEN_ENV = "LOGOS_CALENDAR_TOKEN"      # an agent's own token: the host's secret store first (E7), its home volume .env as a fallback
 SERVICE_FILE = Path(__file__).with_name("calendar_service.py")
 #: Radicale 3.9.2 (the project's own image), pinned by digest.
 IMAGE = "ghcr.io/kozea/radicale@sha256:c74545ef669a3166646ec13438a31b5d0bfff198d8ba7ecd214c0a5f40f03fb4"
@@ -369,7 +369,8 @@ AGENT_LABELS = {
 # (never in the repository), each seen by the people it names and by no one else:
 #   {"alex": [{"key": "training", "name": "Training", "colour": "#e11d48", "seen_by": ["robin"]}]}
 # The owner and the owner's own agent see and change it. The people in seen_by see it on their Calendar screen and
-# Home and never change it; their agents, the household agent and the phones get nothing of it. It counts in no
+# Home and never change it; people in shared_with see and change its events, and with agents_too their agents get it
+# in full too (clean_extras, agent_shared_extras). Other agents, the household agent and the phones get nothing of it. It counts in no
 # energy budget and is no one's busy time.
 Extras = Optional[Mapping[str, List[Mapping[str, Any]]]]
 RESERVED_KEYS = ("personal", "household", "other", "birthdays", "anniversaries")
@@ -909,7 +910,7 @@ class CalendarHost:
         if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER):
             raise CalendarError(f"{name!r} is not a usable name (lowercase letters, digits, dashes)")
         if name in self.people() and not reset:
-            raise CalendarError(f"{name} already exists (use --reset for a new password)")
+            raise CalendarError(f"{name} already exists (use scripts/logos-calendar reset-password <name> for a new password)")
         chosen = bool(password)
         password = password or secrets.token_urlsafe(18)
         hashed = self._in_image(HASH, password).strip()

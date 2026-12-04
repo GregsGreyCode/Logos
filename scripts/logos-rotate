@@ -16,7 +16,7 @@ Usage:
 
 A secret the agent holds as an OpenShell placeholder is changed live: the host store and the agent's
 provider get the new value and only the service that checks it restarts. A secret in the agent's .env
-is changed there and the agent is recreated (with --no-model-load: LM Studio is left alone).
+is changed there and the agent is recreated (with --no-model-load: the model server is left alone).
 Nothing here prints a secret.
 """
 import importlib.util

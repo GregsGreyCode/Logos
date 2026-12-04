@@ -3,7 +3,7 @@ message is waiting for this agent or one of its own requests has expired. Unchan
 means no model call is made. Standard library only.
 
 Story D1: hermes counts a message as seen as soon as the fingerprint changes, even when the
-model run that follows fails (LM Studio closed). So while a message stays unread, the
+model run that follows fails (model server off). So while a message stays unread, the
 fingerprint carries a "retry" stamp for the current half hour, and the check runs again every
 30 minutes until the agent has read it. Once it is read, the last stamp is kept, so reading
 it does not itself look like a change."""

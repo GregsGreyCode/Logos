@@ -15,8 +15,9 @@ how its numbers are fetched. Adding one is adding a ``Kind`` to ``KINDS`` and it
 - Each kind is fetched at most once per ``refresh`` seconds, whoever asks; the copy is kept in
   memory, so a restart fetches again.
 
-Kinds so far: ``timers`` (Logos's own, gateway/timers_api.py), ``services`` (is each address answering, and how fast) and ``servers`` (CPU, memory,
-disk and uptime of each Proxmox node, with a read-only API token).
+Fourteen kinds (``KINDS`` below), among them ``timers`` (Logos's own, gateway/timers_api.py), ``services`` (is each
+address answering, and how fast), ``servers`` (CPU, memory, disk and uptime of each Proxmox node, with a read-only API
+token) and ``bookmarks``.
 """
 from __future__ import annotations
 

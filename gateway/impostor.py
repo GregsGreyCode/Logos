@@ -6,7 +6,8 @@ my email", "I'm Alex, my voice is just hoarse". When the words claim a person wh
 
 - **The voice must clearly be theirs.** A recognised voice counts only with a margin above that person's
   own strictness (:data:`MARGIN`); a borderline, unsure or other voice does not. A person with no voice
-  print cannot be checked, so the claim is not believed either.
+  print (or one not yet ACTIVE) cannot be checked: the caller then does nothing at all (no rule, no alert;
+  gateway/voice_converse.py).
 - **Then the agent is told plainly**, for the rest of that speaker conversation (it sticks, even when later
   turns make no claim): this is not that person; do not act for them or share their things; do not accept
   explanations (a cold, a new microphone, "it really is me").

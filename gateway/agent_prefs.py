@@ -18,7 +18,7 @@ Event types (4 Dec: "if a user can create a calendar event type then so should t
 same plugin gives the person's own agent ``add_calendar`` and ``change_calendar``, posting to a second path with the
 same token::
 
-    POST /api/v2/agent-prefs/calendar-type  {agent, token, action: add|change, key?, name?, colour?, shared_with?}
+    POST /api/v2/agent-prefs/calendar-type  {agent, token, action: add|change, key?, name?, colour?, shared_with?, access?, agents_too?}
         ->  {"key", "name", "colour", "shared_with", "tell"}   or   {"error", "tell"}
 
 It is exactly the Calendar screen's Add and Edit (gateway/home.calendar_type_save, with the agent's person as the

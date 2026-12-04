@@ -9,10 +9,10 @@ When the model server is off (its PC is busy with something else), the model gua
   household agent answers each message with one short line instead, so the explanation is not
   repeated under every message (docs/messages.md);
 - remembers the conversation in ``/opt/data/waitlist.json`` (session id and when, no text);
-- while anything is waiting, asks the guard every 30 seconds whether LM Studio is back
+- while anything is waiting, asks the guard every 30 seconds whether the model server is back
   (``LOGOS_MODEL_HEALTH_URL``, the sandbox's one rule for it);
 - when it is, re-sends each waiting conversation's last message with hermes' own ``/retry``,
-  oldest first and one at a time, so LM Studio is not flooded. A message older than 12 hours
+  oldest first and one at a time, so the model server is not flooded. A message older than 12 hours
   gets a short note instead of an answer to an old question.
 - checks that the re-sent turn got its answer through. A model just loaded can loop in its
   thinking (21 Nov: twelve minutes, then hermes cut it and the person read "Your request was not
@@ -50,7 +50,7 @@ import urllib.request
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 STORE = os.path.join(HOME, "waitlist.json")
 LOG = os.path.join(HOME, "logs", "waitlist.log")
-POLL = 30.0                       # seconds between "is LM Studio back?" while something waits
+POLL = 30.0                       # seconds between "is the model server back?" while something waits
 MAX_AGE = 12 * 3600               # older than this: a note instead of an answer (decided 19 Nov)
 TURN_LIMIT = 15 * 60              # longest wait for one re-sent answer before the next
 RESENDS = 2                       # tries per waiting conversation: the re-send, and once more if it failed

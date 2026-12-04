@@ -98,7 +98,7 @@ def redact_sensitive_text(text: str) -> str:
     """Apply all redaction patterns to a block of text.
 
     Safe to call on any string -- non-matching text passes through unchanged.
-    Disabled when security.redact_secrets is false in config.yaml.
+    Disabled when the environment variable LOGOS_REDACT_SECRETS is 0, false, no or off.
     """
     if not text:
         return text

@@ -106,7 +106,7 @@ def calendar_coming(runtime: Any, agent: str, definition: Mapping[str, Any], use
             "listed": listed_calendars(cals)}       # with each one's colour (4 Dec: an event type's dot was grey on Home)
 
 
-# ── The Calendar screen (27 Nov): a month or a week at a glance, read the same way as Home ──
+# ── The Calendar screen (27 Nov): a month or a list at a glance, read the same way as Home ──
 
 RANGE_MAX_DAYS = 62                 # a month grid is six weeks at most; the service allows 92
 

@@ -5,6 +5,7 @@
     logos gateway start      Start the gateway in the background
     logos gateway stop       Stop the running gateway
     logos gateway restart    Stop, then start in the background
+                             (where systemd runs the gateway, use systemctl --user restart logos-gateway)
     logos gateway status     Show whether the gateway is running
     logos doctor [--json]    Check the host and the running Logos: sandboxes and their policies,
                              secrets, the daily fresh start, services, deploy, disk, backup (read-only)

@@ -35,7 +35,8 @@ self-test's record, never audio. Each person sees and manages only their own:
     GET    /api/v2/voiceprint/heard              the speaker's last 30 minutes, scored against me
     POST   /api/v2/voiceprint/heard/<id>         "That was me": add it
     DELETE /api/v2/voiceprint/heard/<id>         "Not me": take out what was added from it
-    GET    /api/v2/voiceprint/people             everyone's state, no voices (an admin: how far along too)
+    GET    /api/v2/voiceprint/people             the state of the viewer's household(s), no voices (everyone's for
+                                                 whoever manages Logos; a voice_tuning admin: how far along too)
 
 Logged: the state, the person and the score. Never the words.
 """

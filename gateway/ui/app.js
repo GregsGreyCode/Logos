@@ -214,8 +214,8 @@ async function route() {
   if (cleanup) { cleanup(); cleanup = null; }
   // One agent's Activity or Settings is part of that agent, like its Chat: Agents is lit, not Routines (30 Nov).
   lightTabs(name === 'agents' && ['activity', 'settings', 'files'].includes(rest[1]) ? 'chat' : name);
-  // The top bar names the screen only when the tab bar does not: Home, Chat, Brain and Notices are
-  // already lit up at the bottom; the screens under More are not (21 Nov).
+  // The top bar names the screen only when the tab bar does not: the tabs on the bar (each person's own choice
+  // since F51; Notifications moved to the bell on 29 Nov) are already lit up at the bottom (21 Nov).
   const tabbed = ['home', 'chat', 'brain', 'agents', 'noticeboard', 'calendar'].includes(name);
   // Inside one agent (its chat, brain or about): on a phone its own bar replaces the Logos bar.
   document.documentElement.classList.toggle('in-agent', (name === 'chat' && !!rest[0]) || name === 'brain' || (name === 'agents' && !!rest[0]));

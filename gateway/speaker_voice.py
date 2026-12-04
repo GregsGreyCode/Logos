@@ -14,7 +14,7 @@ container who said what:
 - **Which language.** Words in French (gateway/speech_lang.py) are read by the agent's French voice
   (V3.4): the one chosen in Settings, else ``speaker_voice_fr:``, else Tom for an agent with a man's
   voice and Siwis for a woman's.
-- **Which voice.** The one the agent's person chose in Settings › House speaker (any of the agent's
+- **Which voice.** The one the agent's person chose in Settings › Speaker (any of the agent's
   owners; for Home either of you), else ``speaker_voice:`` in ``agents/<name>.yaml``, else Home's
   voice (``tts.DEFAULT_VOICE``). The choice is kept with the agents' colours (table ``agent_voices``).
 

@@ -135,8 +135,8 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   let chatId = chatArg || newId();
   let readOnly = false;
   // M2: a connected browser chats in the Matrix room; an old web chat opened from the Archive is
-  // read-only (the conversation goes on in the room). Until the switch-over (M5), a browser that is
-  // not connected keeps the web chat, with a line saying how to connect it.
+  // read-only (the conversation goes on in the room). Since the switch-over (M5), a browser that is not
+  // connected gets only the connect card and the old web chats, read only.
   const connected = !!(agent.matrix_id && mx.saved());
   // M3: #/chat/<agent>/thread/<root event id> is one conversation (a thread); /thread/new starts one.
   const threadId = chatArg === 'thread' ? decodeURIComponent(threadArg || 'new') : null;
@@ -184,7 +184,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   let recording = null;          // { recorder, stream, chunks, timer } while the microphone is on
   const convs = h('div', { class: 'convs' });
 
-  // Shown while the local model server is not answering (LM Studio closed, or that machine off).
+  // Shown while the local model server is not answering (the server closed, or that machine off).
   // With a paid fallback the agent still answers while the local model is off.
   const modelStatus = agent.has_backup
     ? h('div', { class: 'model-line', role: 'status', hidden: true }, 'The AI computer is off: a backup model is replying')
@@ -314,8 +314,8 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     setBusy(false);
   }
 
-  // Story D2: a message the model could not take (LM Studio offline) waits here and is sent by
-  // itself when LM Studio is back, as the agents do in Element X. It waits only while this page
+  // Story D2: a message the model could not take (model server offline) waits here and is sent by
+  // itself when the server is back, as the agents do in their Matrix chats. It waits only while this page
   // is open; "Cancel" puts the words back in the box instead.
   async function sendWhenBack(text, reply, used) {
     reply.remove(); used.remove();

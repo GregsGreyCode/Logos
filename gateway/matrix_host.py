@@ -2,7 +2,7 @@
 
 Matrix is the way to talk to agents: the server runs here, the phones
 reach it only over Tailscale, it never federates with other servers, and hermes's Matrix
-adapter speaks end-to-end encrypted. People use the Element app.
+adapter speaks end-to-end encrypted. People chat in Logos (any Matrix app can also connect).
 
 The server is Continuwuity (one container, embedded database) in the ``logos-matrix``
 container and volume. It listens on localhost (for ``tailscale serve``, which gives it its

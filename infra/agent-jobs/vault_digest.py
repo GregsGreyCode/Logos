@@ -14,7 +14,7 @@ The logos-vault plugin keeps every photo and document sent to the agent in /opt/
 Then the retention (phase 3): files are kept 90 days after they were last sent unless pinned on the Files screen,
 then 30 days in the graveyard, then removed for good; and a small thumbnail of each photo for the Files screen.
 
-Two files per run at most (a big image takes minutes at the model's speed). A file that fails three times gets a
+Three files per run at most, only one that needs the model (a big image takes minutes at the model's speed). A file that fails three times gets a
 note saying so. If the model server is off, nothing is counted and the next run tries again. The original is
 never touched. Prints nothing unless something is wrong. Standard library; python-docx and pypdf are used when
 the agent's Python has them.

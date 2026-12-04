@@ -18,8 +18,11 @@ offsite, so losing the site costs at most a day of them:
                              Matrix is stopped for the few seconds the copy takes, so its
                              database is consistent; phones and agents reconnect by themselves
   auth.db.gz                 the dashboard's accounts and sessions (a consistent SQLite copy)
+  lists.tar.gz               each person's personal lists (the logos-lists volume)
   people-agents.tar.gz       the definitions of the agents added from People (F38), kept
                              outside the repo because they name people (docs/people.md)
+  repo-agents.tar.gz         the agent definitions in agents/ kept on this machine only (*.local.yaml, a
+                             household's own agents that are not in the repo)
   manifest.json              when it ran, and the size and sha256 of every file
 
 Everything else stays covered by the nightly VM backup only.

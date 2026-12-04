@@ -1,6 +1,7 @@
 """The model server's own numbers, for Prometheus/Grafana and the Models page (28 Nov).
 
-Two sources, both read-only, and only while the Prometheus endpoint is on or the Models page is open:
+Two sources, both read-only. The Local vs cloud ledger reads the model PC every 15 s from dashboard start; beyond
+that they are read while the Prometheus endpoint is on or the Models page is open:
 
 - **The model PC** (llama-swap in front of llama.cpp's ``llama-server``, docs/llama-swap.md):
   ``/running`` (what is loaded, with its command line: window, slots, experts on the CPU, KV-cache type),

@@ -1,5 +1,5 @@
 """Household agent only, every minute, no model (story D2, decided 19 Nov): tell the household
-group chat when the AI computer (LM Studio) has been off for more than two minutes, and again when it is
+group chat when the AI computer (the model server) has been off for more than two minutes, and again when it is
 back. Prints only on those two changes (printing nothing sends nothing). Standard library only."""
 import json
 import os

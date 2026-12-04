@@ -1,4 +1,4 @@
-"""Telling a person when whoever manages Logos changes what their agent may do (4 Dec: "absolutely. It should say
+"""Telling a person when whoever manages Logos (or their household's admin) changes what their agent may do (4 Dec: "absolutely. It should say
 something about permissions").
 
 A save on Settings › Permissions (gateway/permissions.py, the PUT) may lower several cells at once (what goes with a

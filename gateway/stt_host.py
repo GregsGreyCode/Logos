@@ -1,6 +1,6 @@
 """Run the house speaker's speech-to-text container (Voice VO.1): the words, and who said them.
 
-The server is :mod:`gateway.stt`; its image (infra/stt/Dockerfile) carries Whisper small (English),
+The server is :mod:`gateway.stt`; its image (infra/stt/Dockerfile) carries Parakeet TDT 0.6B v3 (English and French),
 the CAM++ voice model and the reference voices. It has two doors:
 
 - **Wyoming, on the LAN** (Home Assistant runs on another machine), at the address of the speaker
@@ -34,7 +34,7 @@ IMAGE = "logos-stt:2"                   # 2: Parakeet v3 (English and French)
 WYOMING_PORT = 10300
 HTTP_PORT = 8101
 RUN_AS = "10000:10000"
-MEMORY = "2g"                     # Whisper small and CAM++ use about 700 MB; a ceiling, not a reservation
+MEMORY = "2g"                     # Parakeet v3 and CAM++ use about 900-950 MB loaded; a ceiling, not a reservation
 TOKEN_FILE = "stt.token"
 FILES = [Path(__file__).with_name("stt.py"), Path(__file__).with_name("voiceprint.py"),
          Path(__file__).with_name("household_words.py"), Path(__file__).with_name("common-words.txt.gz")]

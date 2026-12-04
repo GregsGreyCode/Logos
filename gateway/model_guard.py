@@ -1,26 +1,26 @@
-"""A doorman in front of the local model server (LM Studio).
+"""A doorman in front of the local model server (llama-swap, or LM Studio).
 
-When LM Studio is closed, or its machine is busy with something else, that machine
+When the model server is off, or its machine is busy with something else, that machine
 usually drops connections without a word. The model gateway then waits out its full
 request timeout (fifteen minutes, sized for long replies) and the agent sits silent.
 
 This small proxy stands between the gateway and the model server. It gives the server
 three seconds to accept the connection. If it does, the request and its streamed reply
 pass straight through, however long the reply takes. If it does not, the guard tries again
-every five seconds for up to a minute (story D1: LM Studio being reloaded, or just closed),
+every five seconds for up to a minute (story D1: the model being reloaded, or the server just closed),
 and only then gives the caller a plainly worded 503, so the agent can tell the person.
 
-LM Studio runs several requests side by side in one shared context. When they do not fit
+The server runs several requests side by side in one shared context. When they do not fit
 together it refuses one with "Context size has been exceeded", inside an otherwise normal
 reply. The guard holds a reply's headers until its first bytes arrive; if those are that
 refusal, it waits and sends the request again, within the same minute. A request that really
 is too large still fails after that, and hermes then shortens the conversation itself.
 
-Several agents share the one model, and LM Studio shares one context window between its parallel
+Several agents share the one model, and the server shares one context window between its parallel
 slots. When two long requests overlap they do not fit, and both slow down on one GPU. So chat
 requests go through a queue (:class:`Gate`): at most :data:`SLOTS` at once, and only while the
-estimated size of everything running fits in the loaded window. A person's message goes before
-scheduled work (consolidation, digests, noticeboard checks). Each request's wait and duration is
+estimated size of everything running fits in the loaded window. A question from the house speaker goes first (waiting at most 5 s, then alongside), then a
+person's message, then scheduled work (consolidation, digests, noticeboard checks). Each request's wait and duration is
 logged as one JSON line, and ``/guard/health`` shows the queue, so the number of slots can be
 chosen from measurements.
 
@@ -28,7 +28,7 @@ The house speaker's first question used to wait some 35 seconds while the model 
 agent's instructions (about 24,000 tokens) afresh. So the guard keeps the latest house-speaker
 request's instructions in memory (its system message and tools, never what was said) and every
 :data:`WARM_EVERY` seconds, when nothing else is running, sends them again with a one-character
-question and a one-token answer (:class:`Warmer`). LM Studio then still holds them when someone
+question and a one-token answer (:class:`Warmer`). The server then still holds them when someone
 speaks. It takes 0.1 to 1 s when they are still held, and adds nothing to any conversation.
 
 Apart from that it keeps nothing, and changes two things in the traffic: models whose reasoning is only on or

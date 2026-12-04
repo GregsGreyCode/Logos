@@ -187,7 +187,7 @@ def complete_setup(admin_raw: object, second_raw: object = None) -> tuple[dict, 
         if second["username"] == admin["username"]:
             raise SetupError("duplicate_name", "The two accounts need different names.")
 
-    # Startup seeding (LOGOS_ADMIN_EMAIL, or the admin@example.com default)
+    # Startup seeding (LOGOS_ADMIN_EMAIL; there is no default admin)
     # may already have created an admin. Setup takes that account over rather
     # than leaving a second admin with a known default password behind.
     existing_admin = auth_db.get_primary_admin()

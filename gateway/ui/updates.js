@@ -1,4 +1,4 @@
-// Updates screen (admins): what is new on v2 for this machine, and "Update now".
+// Updates screen (admins): what is new on the branch this machine follows (main or v2), and "Update now".
 // The update runs as its own job on the server (scripts/logos-deploy), so it carries on
 // while it restarts this dashboard; this screen keeps asking how it is going.
 // Laid out like the rest of Settings (F45; 30 Nov: "the update section looks awful"): one status line

@@ -1,5 +1,6 @@
 """Agent settings in the dashboard (story E6): an agent's personality, model and chat settings,
-changed by the people it belongs to (and by whoever manages Logos), then "Save and restart".
+changed by the people it belongs to (and by whoever manages Logos, or a household admin with agents_all for the
+agent's household), then "Restart now".
 
     GET  /api/v2/agents/{name}/settings                    everything the page shows
     PUT  /api/v2/agents/{name}/settings                    {soul | soul_reset | soul_restore, model,
@@ -14,7 +15,7 @@ changed by the people it belongs to (and by whoever manages Logos), then "Save a
 Everything is checked here, whatever the page allowed; the choices are kept outside the repo by
 :mod:`gateway.agent_settings`. "Apply" runs ``scripts/logos-agent up <name> --no-model-load``, the
 same code path as by hand, in the background: never while the agent is writing a reply (it waits
-up to WAIT_IDLE_S for it to finish), one agent at a time, and LM Studio is left alone (the model
+up to WAIT_IDLE_S for it to finish), one agent at a time, and the model server is left alone (the model
 guard loads the model at its window when the agent next asks). See docs/agent-settings.md.
 """
 from __future__ import annotations
@@ -152,7 +153,7 @@ def mail_drafts_lowered(env: Mapping[str, str], name: str) -> bool:
 
 
 def listing(runtime: Any, definition: Mapping[str, Any]) -> Optional[dict]:
-    """LM Studio's list of models (a GET; nothing is loaded), or None when it does not answer."""
+    """The model server's list of models (a GET; nothing is loaded), or None when it does not answer."""
     from gateway import local_models
     base = local_models.server(definition.get("model") or {})
     if not base:
@@ -495,7 +496,7 @@ async def handle_settings(request: web.Request) -> web.Response:
     name, owners, user, runtime = await _agent(request)
     jobs = request.app.setdefault("agent_settings_jobs", {})
     definition = await asyncio.to_thread(runtime.load, name)
-    # LM Studio's list, kept for 20 s: an AI computer that is off can take seconds to not answer.
+    # The model server's list, kept for 20 s: an AI computer that is off can take seconds to not answer.
     cache = request.app.setdefault("agent_settings_models", {})
     base = str((definition.get("model") or {}).get("base_url") or "")
     hit = cache.get(base)
@@ -652,7 +653,7 @@ async def handle_apply(request: web.Request) -> web.Response:
 def may_power(owners: Optional[List[str]], user: Mapping[str, str], household: Optional[str] = None) -> bool:
     """Who may stop or start an agent (30 Nov): whoever manages Logos, any agent; a household admin, any agent of
     their household (``household``: the agent's, worked out on the server); anyone else only their own (one whose owners
-    name them, so never an agent shared with everyone, such as the household's)."""
+    name them; an agent with no owner list is for admins only)."""
     return rbac.is_admin(user, "agents_all", household=household) or (
         owners is not None and str(user.get("username") or "").strip().lower() in owners)
 

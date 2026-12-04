@@ -2,7 +2,8 @@
 // list (2 Dec: Week and Day went; a day opens in a card over the month), each calendar in its own colour with a
 // switch to hide it, today marked; tap a day for its events, an event for all of it. Only the calendars the signed-in person may read, read as Home reads them (one call per
 // range shown, kept five minutes on this device). Adding, moving and cancelling go through the person's own agent,
-// with its rights: their own calendar and Household, never someone else's, never a repeating event. Without such an
+// with its rights. With an editor key the changes go straight to the calendar service: their own, Household, Other and
+// the household people's calendars, a series as a whole. Without such an
 // agent, "Ask your agent" puts the words in its chat instead.
 //   #/calendar                         this month
 //   #/calendar/<month|list>/<YYYY-MM-DD>[/<event id>]

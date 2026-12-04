@@ -24,7 +24,7 @@ A definition chooses what the agent may control::
 
     house:
       enabled: true
-      domains: [light, scene]        # the default; nothing else is supported yet
+      domains: [light, scene, todo]  # [light, scene] is the default; todo (the lists) is supported too
       exclude: [light.balcony_balcony]   # entity ids the agent must leave alone
 
 Personal lists (28 Nov): an agent with exactly one owner (``owners: [sam]``) and the

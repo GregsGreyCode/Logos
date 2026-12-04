@@ -6,8 +6,8 @@ Each one serves an HTTP API on ``127.0.0.1:8642`` *inside* its sandbox
 that API's paths, payloads and SSE event names.
 
 It is deliberately transport-agnostic: it takes a ``base_url`` and does not know how
-that URL reaches the sandbox (see ``docs/architecture/hermes-client.md`` for the open
-transport question). It is not wired into ``http_api.py`` yet.
+that URL reaches the sandbox (an ``openshell forward service`` per agent, gateway/agent_links.py;
+see ``docs/architecture/hermes-client.md``). Used by gateway/agent_chat.py and gateway/agent_links.py.
 
 All ``file:line`` references below are to the upstream source shipped in the
 ``logos-agent:0.23.1`` image under ``/opt/hermes/gateway/platforms/``:

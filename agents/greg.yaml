@@ -23,10 +23,10 @@ model:
   base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/greg.local.yaml
   default: qwen/qwen3.6-35b-a3b   # provisional; S3.4 benchmark decides
   context_length: 65536           # used only until Logos has seen the model server: a deploy sets 3/4 of its loaded window (local_models.auto_context)
-  load_context_length: 96512      # LM Studio's window, shared by its 4 parallel slots (20 Nov):
-                                  # room beside a long chat. Loaded with this if LM Studio reloads it.
+  load_context_length: 96512      # LM Studio only (20 Nov): its window, shared by its parallel slots,
+                                  # room beside a long chat. On llama-swap the window is its own config.yaml.
   gateway: true                 # model calls go through the model gateway (docs/model-gateway.md)
-  vision: true                  # it sees photos sent in a chat (LM Studio lists it as a vision model)
+  vision: true                  # it sees photos sent in a chat (on llama-swap: needs its --mmproj file)
   # No paid fallbacks: the brain stays local (gateway/model_gateway.py BRAIN_STAYS_LOCAL).
 budget:
   monthly_usd: 10               # a cap on paid model spend; unused: paid models are refused (BRAIN_STAYS_LOCAL)

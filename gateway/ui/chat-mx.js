@@ -494,7 +494,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // This chat is on screen: the service worker shows no notification for it while it is in front (push.js showing),
   // and coming back to it (the app reopened, the window focused) takes away any that came meanwhile (1 Dec).
   if (room) {
-    // A group's header has no room for a bell on a phone (its name and who is in it): there only the struck-through bell
+    // A group's header has no room for a bell (its name and who is in it; at every size): there only the struck-through bell
     // shows while it is muted (a tap opens the menu), and the menu is in the group's panel (≡) and the Chats list.
     const bell = muteButton(room.roomId, { onlyWhenMuted: !!group });
     muteSlot.replaceChildren(bell.el); off.push(bell.stop, closeMuteMenu);

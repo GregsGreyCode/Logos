@@ -1,6 +1,6 @@
-"""The local model server (LM Studio) for the dashboard's "Local model" section.
+"""The local model server (llama-swap, or LM Studio) for the dashboard's "Local model" section.
 
-Every LM Studio server an agent definition points at is shown on its own (a new PC or an
+Every model server an agent definition points at is shown on its own (a new PC or an
 always-on box appears as soon as an agent uses it). Each server's GPU (a name and its memory) is
 told to Logos on the page and kept in ``~/.config/logos/model-servers.json``; the checks and the
 recommended app settings follow from it, so a new GPU needs no code change.
@@ -10,7 +10,7 @@ they disagree; how the model guard's queue is doing and how fast replies have be
 changes the dashboard may make (reload the agents' model with Logos's window, unload a model
 no agent uses). Stdlib only; ``http`` is ``Runner.http`` from :mod:`gateway.agent_runtime`.
 
-LM Studio's API cannot set or show everything: GPU offload, forcing MoE experts onto the CPU and
+On LM Studio (llama-swap takes its settings from its own config.yaml), the API cannot set or show everything: GPU offload, forcing MoE experts onto the CPU and
 KV cache quantisation are set in the LM Studio app, and it reports no memory use. The page
 says so and names the recommended values instead.
 """

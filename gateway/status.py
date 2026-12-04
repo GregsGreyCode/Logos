@@ -2,7 +2,7 @@
 Gateway runtime status helpers.
 
 Provides PID-file based detection of whether the gateway daemon is running,
-used by send_message's check_fn to gate availability in the CLI.
+used by gateway/run.py and logos_cli/gateway.py (start, stop, status).
 
 The PID file lives at ``{LOGOS_HOME}/gateway.pid``.  LOGOS_HOME defaults to
 ``~/.logos`` but can be overridden via the environment variable.  Separate LOGOS_HOME

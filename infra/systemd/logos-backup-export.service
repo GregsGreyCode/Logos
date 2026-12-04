@@ -8,7 +8,7 @@
 #
 # Where it writes: LOGOS_BACKUP_DIR in ~/.logos/.env (default ~/backup-export).
 [Unit]
-Description=Logos backup export (calendars, brains, agent memories)
+Description=Logos backup export (calendars, brains, agent memories, vaults, conversations, Matrix, accounts, lists)
 After=docker.service
 
 [Service]

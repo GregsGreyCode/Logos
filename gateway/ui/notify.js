@@ -1,9 +1,11 @@
 // Notifications (21 Nov): one feed for what happened while you were elsewhere.
 //   * from the server (/api/v2/notifications): brain pages your agents changed, the AI computer going off
-//     and back on, and when you last looked (seen_until, kept with your login);
+//     and back on, and its other kinds (requests, sites, timers, calendar suggestions, birthdays, widget problems…),
+//     and when you last looked (seen_until, kept with your login);
+//   * from the Advisor: questions waiting for your yes, and budget asks;
 //   * from the noticeboard: what the agents asked each other, and how it ended;
 //   * from Matrix, in this browser: your agents' messages you have not read yet (briefings, replies,
-//     reminders), so the count clears when you read them here or in Element X.
+//     reminders), so the count clears when you read them here or in another Matrix app.
 // "New" is anything after the last time you opened Notifications; an unread message stays new until read.
 //
 // Every item has a type (21 Nov), so what needs you stands apart from what merely happened:

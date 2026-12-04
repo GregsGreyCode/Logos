@@ -24,9 +24,9 @@ landlock:
 # S2.4: deny by default. Only the hermes Python interpreter may connect, and only to these.
 # The interpreter's real path (symlinks are not matched): /opt/hermes/tools/python-<ver>/bin/python3.<n>
 network_policies:
-  lm_studio:                       # local models on the LAN PC (private address, so pinned).
-                                   # 192.0.2.117 is a placeholder: logos-agent rewrites this rule
-                                   # from the agent's model.base_url (set in agents/<name>.local.yaml).
+  lm_studio:                       # the agent's model (a historic name: the server is llama-swap now).
+                                   # 192.0.2.117 is a placeholder: logos-agent rewrites this rule to the
+                                   # model gateway when the agent uses it, else to model.base_url.
     endpoints:
       - host: 192.0.2.117
         port: 1234
@@ -39,7 +39,7 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  model_health:                    # story D2: "is LM Studio back?", asked of the model guard. One
+  model_health:                    # story D2: "is the model server back?", asked of the model guard. One
                                    # request only; removed for agents not behind the model gateway.
     endpoints:
       - host: 192.0.2.1

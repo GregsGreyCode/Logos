@@ -8,6 +8,8 @@
 #
 # Start command (passed by Logos at sandbox create):
 #   sh -c '/opt/hermes/docker/stage2-hook.sh; exec hermes gateway run'
+#   (simplified: the real one, START in gateway/agent_runtime.py, also runs the secrets hook and
+#   copies the baked plugins into the home first)
 #
 # Persistent volumes (see docs/adr/0001):
 #   logos-home-<agent>   -> /opt/data        hermes home: config, memories, sessions, cron

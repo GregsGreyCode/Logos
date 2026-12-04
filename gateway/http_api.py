@@ -1,12 +1,10 @@
 """
-HTTP API server for the Hermes gateway.
+HTTP server of the Logos gateway: the dashboard, its API and the setup flow.
 
-Provides:
-  GET  /          — unified admin dashboard (no auth)
+Among others:
+  GET  /          — the dashboard (signed-in users; the sign-in page otherwise)
   GET  /health    — health check (no auth)
-  GET  /status    — agent execution status JSON (no auth)
-  GET  /sessions  — list active sessions (Bearer auth)
-  POST /chat      — send a message, SSE stream (no auth — same-origin dashboard)
+  POST /chat      — send a message to an agent, SSE stream (signed-in users only)
 """
 
 import asyncio
@@ -790,7 +788,8 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
         logger.warning("Setup is not finished. Open /setup?token=%s on this server's address "
                        "(or run: logos gateway setup-link).", _setup_token)
 
-    # Zombie-dispatch sweep: any dispatch row still at status='running'
+    # Zombie-dispatch sweep (a v1 leftover: nothing creates dispatch rows any more, so this finds none).
+    # Any dispatch row still at status='running'
     # when the process starts was orphaned by a crash or restart of the
     # previous gateway instance — no worker is alive to complete it, so
     # leaving it 'running' contaminates the Activity → Events view as

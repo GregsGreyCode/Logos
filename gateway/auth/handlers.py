@@ -73,7 +73,7 @@ async def handle_register(request: web.Request) -> web.Response:
 
     Gated by two platform_settings flags:
       * allow_registration — if 0, endpoint returns 403 regardless.
-        Admin turns it on via Admin → Users → Settings. Default 0.
+        Default 0; no page or route sets it today.
       * require_approval   — if 1, new users land in status='pending'
         and stay locked out until an admin flips them to 'active'.
         If 0, new users are 'active' immediately and receive a

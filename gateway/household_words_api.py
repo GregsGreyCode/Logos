@@ -2,8 +2,8 @@
 
 * ``GET /api/v2/household-words``: ``{words: [{word, heard_as, note?, source?}]}``: the saved words,
   then the ones that join by themselves (``source``: ``person`` or ``agent``).
-* ``PUT /api/v2/household-words`` ``{words: [...]}``: the whole saved list. Anyone signed in to the
-  household may change it, as with the shopping list. Words with nothing heard and no note that
+* ``PUT /api/v2/household-words`` ``{words: [...]}``: the whole saved list. Anyone signed in may change it
+  (one list for the whole install, shared by every household on it). Words with nothing heard and no note that
   would join by themselves anyway are not kept.
 * ``POST /api/v2/household-words/fix`` ``{heard, word}`` (4 Dec): one word put right from the chat (a voice
   note's transcript, "Always"): ``heard`` joins the word's "heard as" (the word is added if it is not

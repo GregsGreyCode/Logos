@@ -176,7 +176,7 @@ async def send(session: aiohttp.ClientSession, sub: Dict[str, str], message: Dic
 def message_for(notification: Dict[str, Any], private: bool = False, said: Optional[str] = None) -> Dict[str, Any]:
     """Who wrote, where, and the chat to open. The content of a Matrix message is encrypted and not
     read; ``said`` is what an agent told Logos it wrote (alert_text.py), shown instead of "New message".
-    ``private`` (the person's choice in Settings › Phone alerts): not even who or where, only
+    ``private`` (the person's choice in Settings › Notifications › What an alert shows): not even who or where, only
     "Logos · New message"."""
     room = str(notification.get("room_id") or "")
     if not notification.get("event_id"):

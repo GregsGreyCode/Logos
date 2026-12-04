@@ -9,7 +9,7 @@ has two labelled Docker volumes (docs/adr/0001):
   logos-brain-<name> -> /opt/data/brain   markdown vault
 
 Every external effect (``docker``, ``openshell``, ``tar``, HTTP calls to
-LM Studio, sleeping) goes through a :class:`Runner`, so tests drive
+the model server, sleeping) goes through a :class:`Runner`, so tests drive
 :class:`AgentRuntime` with a fake and never touch the real binaries.
 
 This module deliberately imports nothing from the rest of ``gateway`` so the
@@ -142,7 +142,8 @@ def changes_jobs(agent: Mapping[str, Any]) -> list:
     Only for an agent with ``changes: {enabled: true}`` that can post to Matrix (the household
     agent, in the group chat). One post daily at 16:00 for both Logos and the homelab; the week's
     roll-up as one more post on Sundays at 16:10 (``weekly: false`` turns it off). ``changes-check``
-    at 16:20 sends the plain list for any that did not go out."""
+    at 16:20 sends the plain list for any that did not go out. Those are the defaults: Routines can
+    move the daily time, and the other two move with it."""
     cfg = agent.get("changes") or {}
     if not cfg.get("enabled") or delivery(agent) == "local":
         return []
@@ -922,7 +923,8 @@ class AgentRuntime:
             # Voice notes are turned into text by the shared voice service (docs/voice.md).
             # hermes calls it as an OpenAI-style transcription endpoint.
             # echo_transcripts: post what was heard before the answer, so the person can check it was
-            # understood. Off unless the agent's yaml says `voice_echo: true` (a person asked for it).
+            # understood. Off unless the agent's yaml or its Settings page ("Show what it heard") says `voice_echo: true`;
+            # the agent's own `voice_transcripts` choice in /opt/data/voice-echo.json wins on each voice note.
             cfg["stt"] = {"enabled": True, "provider": "openai",
                           "echo_transcripts": bool(agent.get("voice_echo", False)),
                           "openai": {"api_key": voice_token, "base_url": vh.VoiceHost(self).base_url(),
@@ -1183,7 +1185,7 @@ class AgentRuntime:
         mg = _sibling("model_gateway")
         if mg.uses_gateway(agent):
             cur.setdefault(mg.KEY_ENV, "sk-bf-" + secrets.token_urlsafe(32))
-            cur["LOGOS_MODEL_HEALTH_URL"] = mg.ModelGateway(self).health_url()   # D2: is LM Studio back?
+            cur["LOGOS_MODEL_HEALTH_URL"] = mg.ModelGateway(self).health_url()   # D2: is the model server back?
         else:
             cur.pop("LOGOS_MODEL_HEALTH_URL", None)
         nb = _sibling("noticeboard_host")
@@ -1473,11 +1475,11 @@ class AgentRuntime:
             if job not in paused:
                 self.install_permission_job(name, agent, job)
         if _sibling("model_gateway").uses_gateway(agent):
-            # Story D2: a digest or brain tidy that failed while LM Studio was off runs again when it is back.
+            # Story D2: a digest or brain tidy that failed while the model server was off runs again when it is back.
             self.sbx(name, f'{HERMES} cron create --name rerun-after-outage --no-agent '
                            f'--script rerun_after_outage.py --timezone {tz} --deliver local "*/5 * * * *"')
             if agent.get("role") == "household" and delivery(agent) != "local":
-                # The group chat hears when LM Studio is offline (over two minutes) and when it is back.
+                # The group chat hears when the model server is offline (over two minutes) and when it is back.
                 self.sbx(name, f'{HERMES} cron create --name model-watch --no-agent --script model_watch.py '
                                f'--timezone {tz} --deliver {delivery(agent)} --failure-deliver local "* * * * *"')
         if "lists-mirror" not in paused:
@@ -1592,8 +1594,8 @@ class AgentRuntime:
     def policy_path(self, name: str, agent: Mapping[str, Any]) -> Path:
         """The policy file to create the sandbox with.
 
-        The tracked policy carries documentation addresses. Two rules are filled in per agent,
-        in an untracked copy under ``.rendered/``, so real addresses never need committing:
+        The tracked policy carries documentation addresses. Several rules are filled in per agent
+        (these and more below), in an untracked copy under ``.rendered/``, so real addresses never need committing:
 
         * ``lm_studio``: the agent's model endpoint. That is the model gateway when the agent
           uses it, otherwise ``model.base_url`` (usually set in the untracked ``.local.yaml``).
@@ -1630,7 +1632,7 @@ class AgentRuntime:
         model = agent.get("model") or {}
         mg = _sibling("model_gateway")
         if mg.uses_gateway(agent):
-            # Behind the model gateway the agent talks only to the gateway, never to LM Studio itself.
+            # Behind the model gateway the agent talks only to the gateway, never to the model server itself.
             # Only the inference API: the gateway's admin and UI paths stay out of reach.
             point("lm_studio", mg.ModelGateway(self).base_url(),
                   rest_rules=[("GET", "/v1/**"), ("POST", "/v1/**")])
@@ -2028,8 +2030,8 @@ class AgentRuntime:
 
     def up(self, name: str, load_model: bool = True, as_built: bool = False) -> int:
         """Create or recreate the sandbox from its definition. 0 when it reaches Ready.
-        ``load_model=False`` (``--no-model-load``) leaves LM Studio alone: the model guard loads the
-        model at its window when the agent next asks for it.
+        ``load_model=False`` (``--no-model-load``) leaves the model server alone: the model guard loads the
+        model (on LM Studio at its window) when the agent next asks for it. On llama-swap nothing is loaded either way.
         The sandbox is built with what Settings › Permissions has chosen for the agent, so any restart takes the
         changes that waited for one, and they are noted as built once it is Ready (the dashboard then tells the
         agent's people). ``as_built`` (``--permissions-as-built``, only after a restart from the Permissions page

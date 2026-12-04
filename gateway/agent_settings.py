@@ -319,7 +319,7 @@ def wake_key(phrase: str) -> str:
 # ── the model ────────────────────────────────────────────────────────────────────────────────
 
 def model_choices(listing: Any) -> List[dict]:
-    """LM Studio's ``GET /api/v0/models`` as choices: chat models only, with what matters here."""
+    """The model server's list (``local_models.listing_v0``: LM Studio's ``GET /api/v0/models``, or made from llama-swap's) as choices: chat models only, with what matters here."""
     rows = (listing or {}).get("data") if isinstance(listing, dict) else None
     out = []
     for m in rows or []:

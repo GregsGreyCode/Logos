@@ -483,7 +483,7 @@ def session_file(url: str, email: str) -> Path:
 
 def make_client(url: str, page: str, email: str, password: str):
     """The gateway's Docmost client, plus: its login cookie kept on disk (owner only, 30 minutes) so
-    runs in a row log in once, and Docmost's 429 answers waited out (Retry-After, else 2, 4, 8 s)."""
+    runs in a row log in once, and Docmost's 429 answers waited out (Retry-After, else 2, 4, 8, 16 s over five tries)."""
     import http.cookiejar, urllib.error, urllib.request
     from gateway.web_service import Docmost
 

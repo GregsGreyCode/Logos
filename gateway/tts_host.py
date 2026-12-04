@@ -1,7 +1,7 @@
 """Run the speaker voices container (Voice V1.2): Piper for Home Assistant, a voice for each agent.
 
-The server is :mod:`gateway.tts`; its image (infra/tts/Dockerfile) carries Piper and twelve
-English voices. Unlike the other services it listens on the LAN, because Home Assistant runs on
+The server is :mod:`gateway.tts`; its image (infra/tts/Dockerfile) carries Piper, twelve
+English voices and four French ones. Unlike the other services it listens on the LAN, because Home Assistant runs on
 another machine. Wyoming has no login, so the address is chosen here and nowhere in the repo, in
 ``~/.config/logos/speaker``::
 

@@ -6,7 +6,7 @@ same thing from the server.
 
   scripts/logos-mail connect alex --outlook --address alex@hotmail.example --client-id <Application ID>
       Signs in on Microsoft's own page (a short code to type there); nothing is typed into this
-      terminal but the code shown. Needs the person's own "Logos mail" app registration.
+      terminal but the code shown. --client-id is optional: without it the install's one Logos app (Settings › Email, outlook-app.json) is used.
   scripts/logos-mail connect sam --gmail --address sam@gmail.example
       Asks for a Gmail app password without showing it, and checks it with a real sign-in.
   scripts/logos-mail exclude alex mybank.example        never copy mail from that domain or address

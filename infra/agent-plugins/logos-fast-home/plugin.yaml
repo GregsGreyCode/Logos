@@ -5,7 +5,7 @@ version: 1.1.0
 description: >
   "Kitchen lights off" is done at once, without the model: each short chat message goes to Logos first,
   which switches the lights with this agent's own house permissions and answers in a few words. Home
-  requests the agent did itself with one light call are offered for next time (one short question; saved
+  requests the agent did itself with one light call, one scene, or one add or remove on a household list are offered for next time (one short question; saved
   only after a yes); "undo" or "no, the lounge"
   puts a quick command right (tool undo_quick_command too). House speaker quick commands are posted in
   the agent's home room. Timers too ("set a pasta timer for 8 minutes"), for every agent, answered by

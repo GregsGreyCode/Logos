@@ -1,5 +1,5 @@
 // Your options (ST1), kept with your login so they follow you between devices: the chat panel
-// ("slide" away after a moment, or stay "open"), Show thinking, Show scheduled jobs.
+// ("slide" away after a moment, or stay "open"), Show thinking. (Show scheduled jobs went on 21 Nov.)
 // This browser keeps a copy, used before sign-in has answered and if saving fails.
 import { api } from './util.js';
 
