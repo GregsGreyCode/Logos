@@ -395,3 +395,123 @@ def test_history_since_after_tapping_update(server, monkeypatch):
     assert same["fresh"] == [] and same["since_known"]                     # nothing worth a line: the page says "Small fixes"
     assert unknown["fresh"] == [] and not unknown["since_known"]
     assert "fresh" not in plain and len(plain["groups"]) == 2
+
+
+# ── Details, for whoever manages Logos (4 Dec) ───────────────────────────
+
+GH = "https://github.com/Example/Logos/commit/{sha}"
+
+
+@pytest.fixture
+def links(monkeypatch):
+    monkeypatch.delenv("LOGOS_COMMIT_URL", raising=False)
+    monkeypatch.setattr(wn, "_commit_url", {"origin": GH})
+
+
+def cm(sha, title, subject, when, admin=False):
+    return {"sha": sha * 40, "ts": when, "title": title, "admin": admin, "subject": subject}
+
+
+def test_admin_gets_details_per_line_with_titles_hashes_and_links(links):
+    today = dt.date(2026, 12, 1)
+    changes = [cm("a", "Calendar: one bar per event", "F52 feat(cal): one bar per event (calendar.js)", ts(2026, 12, 1, 9)),
+               cm("b", "Calendar: a Directions link", "cal: Directions link (#12)", ts(2026, 12, 1, 10)),
+               cm("c", "Lists: tidier", "lists: tidier grid", ts(2026, 12, 1, 11)),
+               cm("d", "Updates screen tidier", "updates.js: tidier", ts(2026, 12, 1, 12), admin=True)]
+    g = wn.group_days(changes, {}, UTC, True, today, ts(2026, 12, 1, 13))[0]
+    assert g["items"] == ["Updates screen tidier", "Lists: tidier", "Calendar: a Directions link; one bar per event"]
+    assert len(g["details"]) == len(g["items"])
+    assert g["details"][1] == {"covers": 1, "commits": [{"sha": "c" * 7, "title": "lists: tidier grid", "url": GH.replace("{sha}", "c" * 40)}]}
+    joined = g["details"][2]["commits"]                         # a joined line: every commit behind it, as written
+    assert [(c["sha"], c["title"]) for c in joined] == [("b" * 7, "cal: Directions link (#12)"),
+                                                        ("a" * 7, "F52 feat(cal): one bar per event (calendar.js)")]
+    assert joined[1]["url"] == "https://github.com/Example/Logos/commit/" + "a" * 40
+
+
+def test_non_admins_never_get_details(links):
+    changes = [cm("a", "Calendar: one bar", "feat(cal): one bar", ts(2026, 12, 1, 9)),
+               cm("b", "Lists: x", "lists: x", ts(2026, 12, 1, 14))]
+    groups = wn.group_days(changes, {}, UTC, False, dt.date(2026, 12, 1), ts(2026, 12, 1, 16), 0.0, wn.parse_notes(NOTES), ts(2026, 12, 1, 12))
+    assert groups and all("details" not in g for g in groups) and "aaaaaaa" not in json.dumps(groups)
+
+
+def test_notes_lines_map_to_the_days_commits_as_a_group(links):
+    notes = wn.parse_notes(NOTES)
+    today = dt.date(2026, 12, 1)
+    changes = [cm("a", "feat(cal): jargon", "feat(cal): jargon", ts(2026, 12, 1, 9)),
+               cm("b", "Lists: x", "lists: x", ts(2026, 12, 1, 10)),
+               cm("c", "Brain: after the notes", "brain: after the notes", ts(2026, 12, 1, 15))]
+    g = wn.group_days(changes, {}, UTC, True, today, ts(2026, 12, 1, 16), 0.0, notes, ts(2026, 12, 1, 12))[0]
+    assert g["items"] == ["Calendar: a plain line", "The Updates screen is tidier", "Brain: after the notes"]
+    # the notes' lines share one Details, under the last of them: the day's commits up to when the notes were written
+    assert g["details"][0] is None
+    assert g["details"][1]["covers"] == 2 and [c["sha"] for c in g["details"][1]["commits"]] == ["b" * 7, "a" * 7]
+    # a change after the notes: its own line, its own Details
+    assert g["details"][2] == {"covers": 1, "commits": [{"sha": "c" * 7, "title": "brain: after the notes", "url": GH.replace("{sha}", "c" * 40)}]}
+
+
+def test_a_days_post_maps_to_the_days_commits_as_a_group(links):
+    changes = [cm("a", "Calendar: x", "cal: x", ts(2026, 11, 30, 9)), cm("b", "Lists: y", "lists: y", ts(2026, 11, 30, 10))]
+    posts = {dt.date(2026, 11, 30): "Logos\n- The calendar shows birthdays\n- Lists are tidier"}
+    g = wn.group_days(changes, posts, UTC, True, dt.date(2026, 12, 1), ts(2026, 12, 1, 10))[0]
+    assert g["items"] == ["The calendar shows birthdays", "Lists are tidier"]
+    assert g["details"][0] is None and g["details"][1]["covers"] == 2 and len(g["details"][1]["commits"]) == 2
+
+
+def test_details_follow_cap_and_without(links):
+    changes = [cm(s, f"T{s}: x", f"t{s}", ts(2026, 12, 1, 9 + i)) for i, s in enumerate("abc")]
+    groups = wn.group_days(changes, {}, UTC, True, dt.date(2026, 12, 1), ts(2026, 12, 1, 13))
+    assert groups[0]["items"] == ["Tc: x", "Tb: x", "Ta: x"]
+    out, more = wn.cap(groups, 2)
+    assert more == 1 and [d["commits"][0]["sha"] for d in out[0]["details"]] == ["c" * 7, "b" * 7]
+    left = wn.without(groups, [{"day": groups[0]["day"], "items": ["Tb: x"]}])
+    assert left[0]["items"] == ["Tc: x", "Ta: x"] and [d["commits"][0]["sha"] for d in left[0]["details"]] == ["c" * 7, "a" * 7]
+
+
+@pytest.mark.parametrize("origin,want", [
+    ("https://github.com/Example/Logos.git", "https://github.com/Example/Logos/commit/{sha}"),
+    ("https://user:secret@github.com/Example/Logos", "https://github.com/Example/Logos/commit/{sha}"),
+    ("git@github.com:Example/Logos.git", "https://github.com/Example/Logos/commit/{sha}"),
+    ("ssh://git@github.com/Example/Logos.git", "https://github.com/Example/Logos/commit/{sha}"),
+    ("https://git.example.org/me/logos.git", ""),
+    ("", ""),
+])
+def test_commit_links_come_from_the_repositorys_own_remote(monkeypatch, origin, want):
+    monkeypatch.delenv("LOGOS_COMMIT_URL", raising=False)
+    monkeypatch.setattr(wn, "_commit_url", {})
+    monkeypatch.setattr(wn, "_origin_url", lambda repo=None: origin)
+    assert wn.commit_url_template() == want
+    monkeypatch.setenv("LOGOS_COMMIT_URL", "https://git.example.org/me/logos/-/commit/{sha}")
+    assert wn.commit_url_template() == "https://git.example.org/me/logos/-/commit/{sha}"
+
+
+def test_changes_keep_the_commit_title_as_written(repo):
+    seen = commit(repo, "a.txt", "Start", ts(2026, 11, 29))
+    commit(repo, "gateway/energy.py", "F52 Energy budget: load bars (energy.py)", ts(2026, 11, 30, 9))
+    (repo / "gateway" / "x.py").write_text("x")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "feat(x): jargon_name refactor\n\nWhat's new: Lights show their colour", when=ts(2026, 11, 30, 10))
+    got = wn.changes_between(seen, git(repo, "rev-parse", "HEAD"), repo)
+    assert [(c["title"], c["subject"]) for c in got] == [("Lights show their colour", "feat(x): jargon_name refactor"),
+                                                        ("Energy budget: load bars", "F52 Energy budget: load bars (energy.py)")]
+
+
+def test_history_endpoint_gives_details_to_the_admin_only(server, monkeypatch, links):
+    _db, world, make = server
+    changes = [cm("a", "Calendar: one bar", "feat(cal): one bar", ts(2026, 12, 3, 9))]
+    monkeypatch.setattr(wn, "base_before", lambda running, before: "e" * 40)
+    monkeypatch.setattr(wn, "changes_between", lambda seen, running, repo=None: changes)
+    monkeypatch.setattr(wn, "read_posts", lambda *a: {})
+    monkeypatch.setattr(wn, "read_notes", lambda path=None: ({}, 0.0))
+    monkeypatch.setattr(wn, "_commit_ts", lambda c: ts(2026, 12, 3, 10))
+    monkeypatch.setattr(wn.time, "time", lambda: ts(2026, 12, 4, 10))
+    world["running"] = "b" * 40
+
+    async def go(who):
+        async with TestClient(TestServer(make())) as client:
+            r = await client.get("/api/v2/whats-new/history?tz=UTC", headers={"X-Who": who})
+            return await r.json()
+    admin, member = asyncio.run(go("greg")), asyncio.run(go("bere"))
+    assert admin["groups"][0]["details"][0]["commits"][0] == {"sha": "a" * 7, "title": "feat(cal): one bar", "url": GH.replace("{sha}", "a" * 40)}
+    assert member["groups"][0]["items"] == ["Calendar: one bar"]
+    assert "details" not in member["groups"][0] and "aaaaaaa" not in json.dumps(member)

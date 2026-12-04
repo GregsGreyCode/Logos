@@ -22,6 +22,10 @@ branch's commits stand instead). For a whole day already in the household brain'
 used instead. Left out: tests, screen checks, docs, CI, test fixtures; and for anyone who does not manage Logos,
 what only an admin sees (Updates, Homelab, People, Models, Claude Advisor and the like).
 
+For an admin only (4 Dec), each day also carries ``details``: one per line (or None), the commits behind it as written,
+with a link to each (:func:`details_of`); lines written for a whole day (notes, the post) share one, on their last
+line, standing for that day's commits (docs/whats-new.md). Nobody else gets ``details`` at all.
+
 ``GET /api/v2/whats-new[?tz=Area/City]``      what is new for you, and whether to show it now
 ``POST /api/v2/whats-new/shown``              the sheet opened (no second one today)
 ``POST /api/v2/whats-new/seen {commit}``      Got it: the version shown is seen
@@ -173,15 +177,17 @@ def own_line(body: str) -> Optional[Tuple[str, bool]]:
     return (line if len(line) <= MAX_LINE else line[:MAX_LINE - 1].rstrip() + "…"), admin
 
 
-def _item(sha: str, ts: int, subject: str, files: List[str] = (), body: str = "") -> Optional[Dict[str, Any]]:
-    """One change as a person would read it, or None for noise."""
+def _item(sha: str, ts: int, subject: str, files: List[str] = (), body: str = "", raw: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """One change as a person would read it, or None for noise. ``subject`` keeps the commit's own title as written
+    (``raw`` when the plain words came from elsewhere, a pull request's body): the admin's Details."""
     own = own_line(body)
+    raw = subject if raw is None else raw
     if own is not None:
-        return {"sha": sha, "ts": ts, "title": own[0], "admin": own[1]} if own[0] else None
+        return {"sha": sha, "ts": ts, "title": own[0], "admin": own[1], "subject": raw} if own[0] else None
     title = clean(subject)
     if not title or is_noise(subject, files) or is_noise(title):
         return None
-    return {"sha": sha, "ts": ts, "title": title, "admin": admin_only(subject, files) or admin_only(title)}
+    return {"sha": sha, "ts": ts, "title": title, "admin": admin_only(subject, files) or admin_only(title), "subject": raw}
 
 
 def changes_between(seen: str, running: str, repo: Path = REPO) -> List[Dict[str, Any]]:
@@ -193,11 +199,11 @@ def changes_between(seen: str, running: str, repo: Path = REPO) -> List[Dict[str
             out.append(_item(c["sha"], c["ts"], c["subject"], c["files"], c["body"]))
             continue
         if PULL_MERGE.match(c["subject"]) and c["body"]:          # a pull request: its title, the body's first line
-            out.append(_item(c["sha"], c["ts"], c["body"].splitlines()[0]))
+            out.append(_item(c["sha"], c["ts"], c["body"].splitlines()[0], raw=c["subject"]))
             continue
         named = NAMED_MERGE.match(c["subject"])
         if named and not GIT_MERGE.match(c["subject"]):
-            out.append(_item(c["sha"], c["ts"], f"{named.group('what')}: {named.group('detail')}", body=c["body"]))
+            out.append(_item(c["sha"], c["ts"], f"{named.group('what')}: {named.group('detail')}", body=c["body"], raw=c["subject"]))
             continue
         # A branch merged under its name alone (or git's words): its own commits, at the time of the merge.
         for b in _log(repo, "--no-merges", c["parents"][1], f"^{c['parents'][0]}", f"^{seen}"):
@@ -343,9 +349,15 @@ TOPIC_LINE = 120                   # several changes to one thing are joined whi
 def _same_topic(lines: List[str]) -> List[str]:
     """Several changes to one thing on one day ("Calendar: a", "Calendar: b") as one line: "Calendar: a; b", or, when
     that would be long, the newest with "and N more changes"."""
-    out: List[List[Any]] = []                        # [line, changes left out]
+    return [line for line, _c in _same_topic_with([(line, []) for line in lines])]
+
+
+def _same_topic_with(entries: List[Tuple[str, List[Dict[str, Any]]]]) -> List[Tuple[str, List[Dict[str, Any]]]]:
+    """:func:`_same_topic`, keeping for each line the changes it stands for (all of them: a joined line, those counted
+    in "and N more", a line said twice)."""
+    out: List[List[Any]] = []                        # [line, changes left out, changes behind it]
     topics: Dict[str, int] = {}
-    for line in lines:
+    for line, changes in entries:
         topic, sep, rest = line.partition(": ")
         if sep and len(topic) <= 30 and topic in topics:
             i = topics[topic]
@@ -354,12 +366,56 @@ def _same_topic(lines: List[str]) -> List[str]:
                 out[i][0] = joined
             else:
                 out[i][1] += 1
+            out[i][2] += changes
             continue
         if sep and len(topic) <= 30:
             topics[topic] = len(out)
-        if all(line != o[0] for o in out):
-            out.append([line, 0])
-    return [line if not n else f"{line}, and {n} more change{'' if n == 1 else 's'}" for line, n in out]
+        same = next((o for o in out if o[0] == line), None)
+        if same is not None:
+            same[2] += changes
+        else:
+            out.append([line, 0, list(changes)])
+    return [(line if not n else f"{line}, and {n} more change{'' if n == 1 else 's'}", cs) for line, n, cs in out]
+
+
+# ── Details, for whoever manages Logos ───────────────────────────────────
+
+_commit_url: Dict[str, str] = {}
+_GITHUB = re.compile(r"^(?:https?://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
+
+
+def _origin_url(repo: Path = REPO) -> str:
+    try:
+        return _git(repo, "remote", "get-url", "origin").strip()
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return ""
+
+
+def commit_url_template(repo: Path = REPO) -> str:
+    """Where a commit can be read, ``{sha}`` standing for its id: ``LOGOS_COMMIT_URL`` when set (any host), else this
+    repository's own GitHub remote (``origin``, https or ssh; anything before an ``@`` in it is never kept), else ""
+    (titles and ids without links)."""
+    import os
+    env = os.environ.get("LOGOS_COMMIT_URL", "").strip()
+    if env and "{sha}" in env and env.startswith(("https://", "http://")):
+        return env
+    if "origin" not in _commit_url:
+        m = _GITHUB.match(_origin_url(repo))
+        _commit_url["origin"] = f"https://github.com/{m.group(1)}/{m.group(2)}/commit/{{sha}}" if m else ""
+    return _commit_url["origin"]
+
+
+def details_of(changes: Iterable[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """The commits behind a line, as they were written: [{sha (short), title, url}], newest first, each once."""
+    tpl, out, had = commit_url_template(), [], set()
+    for c in sorted(changes, key=lambda c: -c.get("ts", 0)):
+        sha = str(c.get("sha") or "")
+        if not _SHA.match(sha) or sha in had:
+            continue
+        had.add(sha)
+        out.append({"sha": sha[:7], "title": str(c.get("subject") or c.get("title") or ""),
+                    "url": tpl.replace("{sha}", sha) if tpl else ""})
+    return out
 
 
 def group_days(changes: List[Dict[str, Any]], posts: Mapping[dt.date, str], tz: dt.tzinfo, admin: bool, today: dt.date,
@@ -369,28 +425,43 @@ def group_days(changes: List[Dict[str, Any]], posts: Mapping[dt.date, str], tz: 
     are some (and the day's changes made after the notes were written), else its changelog post's lines when the day is
     over before the running version's (so all of it is here); else the commits'."""
     notes = notes or {}
-    by_day: Dict[dt.date, List[Tuple[float, str]]] = {}
+    by_day: Dict[dt.date, List[Dict[str, Any]]] = {}
     for c in sorted(changes, key=lambda c: -c["ts"]):
         day = dt.datetime.fromtimestamp(c["ts"], tz).date()
         got = by_day.setdefault(day, [])
         if not (c.get("admin") and not admin):
-            got.append((c["ts"], c["title"]))
+            got.append(c)
     running_day = dt.datetime.fromtimestamp(running_ts, tz).date() if running_ts else today
     seen_day = dt.datetime.fromtimestamp(seen_ts, tz).date() if seen_ts else None
     out = []
     for day in sorted(by_day, reverse=True):
         whole = seen_day is None or seen_day < day
-        lines = [t for _ts, t in by_day[day]]
+        cs = by_day[day]
+        own = [(c["title"], [c]) for c in cs if c["title"]]
+        block: List[str] = []                 # lines written for the whole day (notes, the post): one Details for them all
+        block_of: List[Dict[str, Any]] = []
+        from_post = post_lines(posts[day], admin) if day in posts and day < running_day and whole else []
         if day in notes and whole:
-            later = [t for when, t in by_day[day] if when > notes_ts]
-            lines = [n for n, adm in notes[day] if admin or not adm] + [t for t in _same_topic(later) if t]
-        elif day in posts and day < running_day and whole:
-            from_post = post_lines(posts[day], admin)
-            lines = from_post or lines
+            block = [n for n, adm in notes[day] if admin or not adm]
+            block_of = [c for c in cs if c["ts"] <= notes_ts]
+            entries = _same_topic_with([(t, x) for t, x in own if x[0]["ts"] > notes_ts])
+        elif from_post:
+            block, block_of, entries = from_post, cs, []
         else:
-            lines = _same_topic(lines)
-        if lines:
-            out.append({"day": day.isoformat(), "label": day_label(day, today), "items": lines})
+            entries = _same_topic_with(own)
+        lines = block + [t for t, _x in entries]
+        if not lines:
+            continue
+        g: Dict[str, Any] = {"day": day.isoformat(), "label": day_label(day, today), "items": lines}
+        if admin:                             # never for anyone else: not in the answer at all
+            det: List[Optional[Dict[str, Any]]] = [None] * len(block)
+            if block and details_of(block_of):
+                det[-1] = {"covers": len(block), "commits": details_of(block_of)}
+            for _t, x in entries:
+                d = details_of(x)
+                det.append({"covers": 1, "commits": d} if d else None)
+            g["details"] = det
+        out.append(g)
     return out
 
 
@@ -402,7 +473,7 @@ def cap(groups: List[Dict[str, Any]], limit: int = MAX_ITEMS) -> Tuple[List[Dict
         more += len(g["items"]) - len(take)
         left -= len(take)
         if take:
-            out.append({**g, "items": take})
+            out.append({**g, "items": take, **({"details": g["details"][:len(take)]} if "details" in g else {})})
     return out, more
 
 
@@ -628,10 +699,7 @@ def history_build(app: Any, runtime: Any, household: Optional[str], running: str
     have = {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}
     stand_ins = [{"sha": "", "ts": dt.datetime.combine(d, dt.time(0), tz).timestamp(), "title": "", "admin": False}
                  for d in set(posts) | set(notes) if first <= d <= today and d not in have]
-    groups = group_days(changes + stand_ins, posts, tz, admin, today, _commit_ts(running), 0.0, notes, notes_ts)
-    for g in groups:
-        g["items"] = [i for i in g["items"] if i]
-    return [g for g in groups if g["items"]]
+    return group_days(changes + stand_ins, posts, tz, admin, today, _commit_ts(running), 0.0, notes, notes_ts)
 
 
 def _root(running: str) -> str:
@@ -646,9 +714,12 @@ def without(groups: List[Dict[str, Any]], fresh: List[Dict[str, Any]]) -> List[D
     shown = {(g["day"], i) for g in fresh for i in g["items"]}
     out = []
     for g in groups:
-        items = [i for i in g["items"] if (g["day"], i) not in shown]
-        if items:
-            out.append({**g, "items": items})
+        keep = [k for k, i in enumerate(g["items"]) if (g["day"], i) not in shown]
+        if keep:
+            got = {**g, "items": [g["items"][k] for k in keep]}
+            if "details" in g:
+                got["details"] = [g["details"][k] for k in keep]
+            out.append(got)
     return out
 
 

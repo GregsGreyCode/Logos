@@ -96,11 +96,33 @@ export function busy() {
   return !!document.querySelector('.sheet:not([hidden]), .tip-card, .mx-view, [role="menu"]:not([hidden])');
 }
 
-function lines(groups, more) {
+// Details (4 Dec, for whoever manages Logos): under a plain line, a closed "Details" button opening the commits behind
+// it as written, short id and title, each a link to the commit. Lines written for a whole day (the notes, the day's
+// post) share one, under the last of them. The server sends `details` (one per line, or null) to the admin only.
+let foldId = 0;
+function detailsFold(d) {
+  const id = `wn-det-${++foldId}`;
+  const many = (d.covers || 1) > 1;
+  const list = h('ul', { class: 'wn-commits', id, hidden: true },
+    ...d.commits.map((c) => h('li', {},
+      c.url ? h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer', class: 'wn-sha', 'aria-label': `Commit ${c.sha} on GitHub` }, h('code', {}, c.sha))
+        : h('code', { class: 'wn-sha' }, c.sha),
+      h('span', { class: 'wn-commit-title' }, c.title))));
+  const btn = h('button', { type: 'button', class: 'wn-details', 'aria-expanded': 'false', 'aria-controls': id,
+    'aria-label': many ? `Details of the ${d.covers} lines above` : 'Details',
+    onclick: () => { list.hidden = !list.hidden; btn.setAttribute('aria-expanded', String(!list.hidden)); } },
+  'Details', h('span', { class: 'wn-chev', 'aria-hidden': 'true' }, '›'));
+  return h('div', { class: 'wn-fold' }, btn, list);
+}
+
+function lines(groups, more, { details = false } = {}) {
   return [
     ...groups.map((g) => h('section', { class: 'wn-day', 'aria-label': g.label },
       h('h3', { class: 'wn-day-name' }, g.label),
-      h('ul', { class: 'wn-items' }, ...g.items.map((t) => h('li', {}, t))))),
+      h('ul', { class: 'wn-items' }, ...g.items.map((t, i) => {
+        const d = details && Array.isArray(g.details) ? g.details[i] : null;
+        return h('li', {}, t, d && (d.commits || []).length ? detailsFold(d) : '');
+      })))),
     more ? h('p', { class: 'when wn-more' }, `and ${more} more`) : '',
   ];
 }
@@ -174,11 +196,11 @@ export function whatsNewPage(body) {
     const freshBlock = since ? block('wn-fresh st-content', h('div', { class: 'wn-fresh-head' },
       h('h2', { class: 'wn-fresh-title' }, 'New since your last update'),
       back ? h('button', { type: 'button', class: 'btn small wn-done', 'aria-label': 'Done: back to where you were', onclick: done }, 'Done') : ''),
-    fresh.length ? h('div', { class: 'wn-body' }, ...lines(fresh, 0)) : h('p', { class: 'wn-small' }, 'Small fixes and improvements.')) : '';
+    fresh.length ? h('div', { class: 'wn-body' }, ...lines(fresh, 0, { details: true })) : h('p', { class: 'wn-small' }, 'Small fixes and improvements.')) : '';
     // Read: the morning sheet need not say it again (whats_new.py: this version is seen).
     if (since && d && d.commit) post('/api/v2/whats-new/seen', { commit: d.commit });
     body.replaceChildren(blocks(top(), freshBlock,
-      groups.length ? block('wn-body wn-page st-content', since ? h('h2', { class: 'wn-earlier' }, 'Earlier') : '', ...lines(groups, 0))
+      groups.length ? block('wn-body wn-page st-content', since ? h('h2', { class: 'wn-earlier' }, 'Earlier') : '', ...lines(groups, 0, { details: true }))
         : since ? '' : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' })),
       showSwitch()));
   }).catch(() => {

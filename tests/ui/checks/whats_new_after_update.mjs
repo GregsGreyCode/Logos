@@ -104,4 +104,65 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
   ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
   await ctx.close();
 }
+
+// ── Details, for whoever manages Logos (4 Dec) ──
+// The server sends `details` to the admin only (tests/unit/test_whats_new.py); here: the admin's page shows a closed
+// Details under each line that has one (one for a day's notes, under its last line), in "New since your last update"
+// and in "Earlier", opening the commits as written with links; someone else's page (no details sent) shows none.
+const GH = (c) => `https://github.com/Example/Logos/commit/${c.repeat(40)}`;
+const det = (c, title, covers = 1) => ({ covers, commits: [{ sha: c.repeat(7), title, url: GH(c) }] });
+const FRESH_D = [{ ...FRESH[0], details: [null, { covers: 2, commits: [det('a', 'F52 feat(lights): colour button (#41)').commits[0],
+  det('b', 'E3 step 1: drafts via IMAP APPEND').commits[0]] }] }];
+const EARLIER_D = [{ ...EARLIER[0], details: [det('c', 'feat(cal): created_by on events')] }];
+for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, true], ['desktop', { width: 1366, height: 860 }, false]]) {
+  for (const role of ['admin', 'user']) {
+    const ctx = await browser.newContext({ viewport, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+    const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+    await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
+      me.role = role; me.version = { commit: 'def5678', date: 1795392000 }; await r.fulfill({ json: me }); });
+    await page.route('**/api/v2/whats-new?*', (r) => r.fulfill({ json: { show: false, groups: [], more: 0, commit: 'def5678', enabled: true, first: false } }));
+    await page.route('**/api/v2/whats-new/history*', (r) => r.fulfill({ json: role === 'admin'
+      ? { groups: EARLIER_D, fresh: FRESH_D, since_known: true, days: 30, commit: 'def5678' }
+      : { groups: EARLIER, fresh: FRESH, since_known: true, days: 30, commit: 'def5678' } }));
+    await page.route('**/api/v2/whats-new/s*', (r) => r.fulfill({ json: { ok: true } }));
+    await page.goto(`${BASE}/#/settings/whatsnew?since=abc1234`); await page.waitForTimeout(2200);
+    const folds = page.locator('.wn-details');
+    if (role === 'user') {
+      ok(await page.locator('.wn-fresh').isVisible() && await folds.count() === 0 && await page.locator('.wn-commits').count() === 0,
+        `${tag}: someone who does not manage Logos sees the plain lines, no Details`);
+      ok(!/[0-9a-f]{7}/.test(await page.locator('.settings-body').innerText()), `${tag}: and no commit ids`);
+      await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}whats-new-details-member-${tag}.png` });
+    } else {
+      ok(await folds.count() === 2, `${tag}: the admin sees Details: one for the day's notes, one for the earlier line (${await folds.count()})`);
+      const inFresh = page.locator('.wn-fresh .wn-details'), inEarlier = page.locator('.wn-page .wn-details');
+      ok(await inFresh.count() === 1 && await inEarlier.count() === 1, `${tag}: in "New since your last update" and in "Earlier"`);
+      ok((await inFresh.getAttribute('aria-label')).includes('2 lines above'), `${tag}: the notes' Details says it covers the lines above`);
+      ok(await inFresh.getAttribute('aria-expanded') === 'false' && !(await page.locator('.wn-fresh .wn-commits').isVisible()), `${tag}: closed at first`);
+      ok((await page.locator('.wn-fresh li').first().innerText()).trim().indexOf('Details') === -1, `${tag}: the first notes line has no fold of its own`);
+      await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}whats-new-details-closed-${tag}.png` });
+      if (phone) await inFresh.tap(); else await inFresh.click();
+      await page.waitForTimeout(250);
+      const list = page.locator('.wn-fresh .wn-commits');
+      ok(await inFresh.getAttribute('aria-expanded') === 'true' && await list.isVisible(), `${tag}: Details opens`);
+      const text = await list.innerText();
+      ok(text.includes('aaaaaaa') && text.includes('F52 feat(lights): colour button (#41)') && text.includes('bbbbbbb') && text.includes('E3 step 1'),
+        `${tag}: the commit titles as written, with short ids`);
+      const hrefs = await list.locator('a').evaluateAll((as) => as.map((a) => [a.href, a.target, a.rel]));
+      ok(hrefs.length === 2 && hrefs[0][0] === GH('a') && hrefs[1][0] === GH('b') && hrefs.every((x) => x[1] === '_blank' && x[2].includes('noopener')),
+        `${tag}: each id links to its commit (${hrefs.map((x) => x[0].slice(-12)).join(', ')})`);
+      const lb = await list.boundingBox();
+      ok(lb && lb.x + lb.width <= viewport.width + 1, `${tag}: fits the width (${lb && Math.round(lb.x + lb.width)})`);
+      ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: no sideways scrolling`);
+      await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}whats-new-details-open-${tag}.png` });
+      // the keyboard: Enter on the Earlier one opens it, again closes it
+      await inEarlier.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+      ok(await inEarlier.getAttribute('aria-expanded') === 'true' && await page.locator('.wn-page .wn-commits').isVisible()
+        && (await page.locator('.wn-page .wn-commits').innerText()).includes('feat(cal): created_by on events'), `${tag}: the keyboard opens Details in Earlier`);
+      await page.keyboard.press('Space'); await page.waitForTimeout(150);
+      ok(await inEarlier.getAttribute('aria-expanded') === 'false' && !(await page.locator('.wn-page .wn-commits').isVisible()), `${tag}: and closes it`);
+    }
+    ok(errs.length === 0, `${tag} (${role}): no page errors ${errs.join('|')}`);
+    await ctx.close();
+  }
+}
 await browser.close();

@@ -30,6 +30,27 @@ Lines are taken, first found first, from:
    screen checks are always left out, and what only whoever manages Logos sees is left out for
    everyone else.
 
+### Details, for whoever manages Logos
+
+On Settings › What's new (in **New since your last update** and in the days below it), whoever manages Logos also
+sees a small **Details** button, closed at first, under the lines. It opens the technical version: the commit titles
+as they were written, each with its short id linking to the commit (on GitHub, built from the repository's own
+`origin` remote; `LOGOS_COMMIT_URL=https://…/{sha}` in the gateway's environment for anywhere else; no remote it
+knows: titles and ids without links). Nobody else gets them: the server leaves them out of its answer
+(`details` in `GET /api/v2/whats-new/history`, one per line or `null`), not only out of the page.
+
+How a line finds its commits:
+
+| The line came from | Its Details |
+| --- | --- |
+| A commit's `What's new:` line, or its cleaned title | That commit, under the line itself. Several changes joined into one line ("Calendar: a; b", "and 2 more changes"): all of them. |
+| The notes file, for a day | One Details for all of that day's note lines, under the last of them: the day's commits up to when the notes were last committed. A change made after that keeps its own line and its own Details. |
+| The changelog post for a day | The same: one Details under the post's last line, every commit of that day. |
+
+Nothing to add to the notes file for this: write the plain lines as below, and the day's commits are found by their
+dates. A note line cannot point at one commit; when one change needs its own Details, give that commit a
+`What's new:` line instead of a note.
+
 ### How to write a line
 
 - Plain household words: what someone can now do or will notice, not how it was built. "Email: your

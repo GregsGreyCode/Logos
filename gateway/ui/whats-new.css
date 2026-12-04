@@ -28,3 +28,20 @@
 .wn-fresh .wn-done { flex: none; min-height: 40px; min-width: 72px; }
 .wn-small { margin: 0; }
 .wn-earlier { margin: 0; font-size: 16px; }
+/* Details, for whoever manages Logos (4 Dec): under a plain line, closed at first; the words of "More ›" (setting.css
+   .st-more-btn) and its box (.st-more), the commits as written with a short id linking to each. */
+.wn-fold { margin-top: 2px; }
+.wn-details { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 2px; margin: -4px 0 -4px -2px; border: 0; background: none;
+  color: var(--accent-text, var(--accent)); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.wn-details:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
+.wn-chev { display: inline-block; transition: transform .15s; }
+.wn-details[aria-expanded="true"] .wn-chev { transform: rotate(90deg); }
+.wn-items .wn-commits { margin: 2px 0 4px; padding: 8px 10px; list-style: none; display: flex; flex-direction: column; gap: 6px;
+  border-left: 3px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; line-height: 1.4; }
+.wn-items .wn-commits[hidden] { display: none; }
+.wn-items .wn-commits li { padding-left: 0; display: flex; gap: 8px; align-items: baseline; }
+.wn-items .wn-commits li::before { content: none; }
+.wn-sha { flex: none; color: var(--accent-text, var(--accent)); }
+.wn-sha code { font-family: var(--font-mono); font-size: 12px; }
+.wn-commit-title { color: var(--muted); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .wn-chev { transition: none; } }
