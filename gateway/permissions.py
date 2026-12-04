@@ -1898,7 +1898,8 @@ async def handle(request: Any) -> Any:
 
 
 async def handle_put(request: Any) -> Any:
-    """PUT /api/v2/permissions: the household admin lowers (or raises back) a cell; only whoever manages Logos."""
+    """PUT /api/v2/permissions: the household admin lowers (or raises back) a cell; only whoever manages Logos.
+    ``undo: true`` (the toast's Undo) changes nothing in what is done, only the words the agent's people are told."""
     from aiohttp import web
     from gateway import agent_chat, people_api
     from gateway import dashboard_api as d
@@ -1934,6 +1935,15 @@ async def handle_put(request: Any) -> Any:
                                       ip_address=request.remote)
     except Exception:
         pass
+    # Each person the agent belongs to is told, once for this save (permission_notices.py); not whoever made it.
+    try:
+        from gateway import permission_notices as pn
+        if out.get("done"):
+            agents = await asyncio.to_thread(load_agents, runtime)
+            members = pn.members_of(runtime.env, agents, out.get("household"))
+            await pn.tell(request.app, pn.build(out, listed, members, user, undo=body.get("undo") is True), runtime.env)
+    except Exception as e:
+        logging.getLogger(__name__).warning("permissions: the people were not told: %s", type(e).__name__)
     return web.json_response(out)
 
 

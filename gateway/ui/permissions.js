@@ -427,7 +427,7 @@ export function permissionsPage(body) {
   ctx.save = async (changes, text, offerUndo = true) => {
     let r;
     try {
-      r = await api(PATH, { method: 'PUT', body: { household: ctx.d.household, changes } });
+      r = await api(PATH, { method: 'PUT', body: { household: ctx.d.household, changes, ...(offerUndo ? {} : { undo: true }) } });   // an Undo is told to the agent's people as "put back"
     } catch (e) { return 'That did not save just now.'; }
     const out = await r.json().catch(() => ({}));
     if (!r.ok) return out.message || 'That did not save just now.';

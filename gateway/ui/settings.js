@@ -574,7 +574,7 @@ const KIND_GROUPS = [
   ['Messages', ['agent_messages', 'speaker_chat', 'people_messages']],
   ['Waiting on you', ['requests', 'network', 'speaker']],
   ['Calendar and time', ['calendar_alerts', 'timers', 'calendar_suggestions', 'birthdays']],
-  ['Logos and home', ['agent_problems', 'homelab', 'brain', 'updates', 'voice']],
+  ['Logos and home', ['agent_problems', 'homelab', 'brain', 'updates', 'voice', 'permissions']],
 ];
 function kindSections(settingsP, focus) {
   const kinds = slot(group('Kinds of notification', { cls: 'notify-kinds-group', list: h('div', { class: 'notify-kinds' }, loading('rows', 4)) }));

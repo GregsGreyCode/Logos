@@ -249,6 +249,15 @@ What every area shares:
 - **Undo.** A PUT with the previous levels (`done[].from`). The toast's Undo does exactly that, as one
   change. The last changes are in GET as `changes`, listed on the page under Recent changes. Each one also
   goes into the audit log.
+- **The agent's people are told.** One notification for each save (not one a cell, what goes with a cell
+  included), to each person the agent belongs to: its own people, and for the household agent every member
+  of the household; never to whoever made the change. It says who changed it, which agent, what changed
+  from what to what in the page's own words (three cells, then "And N more."), and that it is in Settings ›
+  Permissions; its link opens the page at that cell. The toast's Undo sends `undo: true` with its PUT, which
+  only changes the words ("put back"). Kind "Changes to what your agents may do" in Settings ›
+  Notifications: Alert by default, Quiet allowed, never Off (it is about the person's own agent); a pause
+  of phone alerts holds it back like any ordinary kind. `gateway/permission_notices.py`, kept in
+  `<LOGOS_HOME>/permission-notices.json` (0600, a month).
 - **Who.** Only whoever manages Logos (the admin role) changes anything, for any household on this Logos.
   Everyone else sees the page read only, with no edit marks.
 - **The page.** An editable cell has a dashed border and a pencil ("can change" on its area's header). It

@@ -88,9 +88,12 @@ await reset();
     'desktop: the cell shows the new level, marked changed');
   ok(/Greg's agent, Own calendar: change: Act and tell → Suggest/.test(await page.locator('.perm-changes').innerText().catch(() => '')), 'desktop: in Recent changes');
   await page.screenshot({ path: `${OUT}/permissions-edit-desktop-saved.png` });
+  const undoPut = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/api/v2/permissions'));
   await toast.locator('.perm-undo').click();
+  const undoBody = JSON.parse((await undoPut).postData());
   await page.waitForTimeout(600);
   ok((await cell('greg', 'calendar.own_write').innerText()).startsWith('Act and tell') && /Put back/.test(await toast.innerText()), 'desktop: Undo puts it back');
+  ok(undoBody.undo === true, 'desktop: and is sent as an Undo (the agent\'s people are told "put back")');
   // A calendar not read is not changed either: one change, one Undo.
   await cell('greg', 'calendar.household_read').click();
   await page.waitForTimeout(250);

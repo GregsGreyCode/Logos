@@ -2299,6 +2299,10 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
         # Your voice print switched on (the speaker recognises you now), or went back to learning (voice_id.py, VO.3).
         from gateway import voice_id
         items.extend(await asyncio.to_thread(voice_id.notifications_for, user["username"], now))
+        # Whoever manages Logos changed what one of your agents may do (gateway/permission_notices.py).
+        from gateway import permission_notices
+        items.extend(await asyncio.to_thread(permission_notices.notifications_for, user["username"], now,
+                                             getattr(runtime, "env", None)))
         # A timer or alarm ringing now, with Stop (gateway/timers_api.py; its phone alert went when it started).
         timers = request.app.get("timers")
         if timers is not None and timers.store.ringing(None):

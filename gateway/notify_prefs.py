@@ -70,6 +70,13 @@ GROUPS: List[Dict[str, Any]] = [
      "short": "Their voice did not match yours; they were treated as a guest.",
      "text": "Their voice did not match yours, so they were treated as a guest.",
      "levels": (ALERT, QUIET), "locked": "A safety alert: you should always know.", "always": True},
+    # 4 Dec: whoever manages Logos changed what this person's agent may do (gateway/permission_notices.py). It is
+    # about their own agent, so it can be made quiet but never switched off; not urgent, so a pause holds it back.
+    {"id": "permissions", "name": "Changes to what your agents may do",
+     "short": "Whoever manages Logos changed a permission of your agent.",
+     "text": "Whoever manages Logos changed what one of your agents may do, in Settings › Permissions: what changed, "
+             "and from what to what.",
+     "levels": (ALERT, QUIET), "locked": "It is about your own agent: you should always know."},
     {"id": "voice", "name": "Your voice print",
      "text": "The speaker starts recognising your voice, or goes back to learning it.", "levels": PUSHED},
     {"id": "calendar_alerts", "name": "Event alerts and reminders",
@@ -112,6 +119,7 @@ FEED_KIND = {
     "network": "network", "network_done": "network",
     "speaker_claim": "speaker",
     "voiceprint": "voice",
+    "permissions": "permissions",
     "agent_down": "agent_problems", "ai": "agent_problems", "sync": "agent_problems",
     "widget": "homelab",
     "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",
