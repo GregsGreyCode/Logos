@@ -140,12 +140,14 @@ def test_notes_do_not_count_towards_the_speaker_switching_on():
 
 
 def test_a_speaker_command_is_scored_as_before_whatever_the_notes_say():
-    plain, taught = print_of(GARY), None
+    # Both read back from the store: it keeps samples to 5 decimals, so comparing a stored copy with one that
+    # never was differs by ~1e-6, about pytest.approx's tolerance, and failed for some random draws.
+    plain = vp.Profile.from_json(print_of(GARY).to_json())
     taught = vp.Profile.from_json(plain.to_json())
     prints = {"gary": taught}
     send(prints, "gary", GARY, 20)
     e = near(GARY)
-    assert taught.score(e, vp.SPEAKER) == pytest.approx(plain.score(e, vp.SPEAKER))
+    assert taught.score(e, vp.SPEAKER) == plain.score(e, vp.SPEAKER)
     assert taught.threshold_for(vp.SPEAKER) == plain.threshold_for(vp.SPEAKER)
     assert taught.score(e, vp.NOTE) != pytest.approx(plain.score(e, vp.NOTE), abs=1e-6)       # the notes' own score moved
 
