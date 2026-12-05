@@ -7,7 +7,7 @@ agent's own skills with hermes's own ``skill_manage`` (so hermes checks it like 
 and it stays even if the library's copy is taken out. Taking the same skill again brings the newer version.
 
 ``skills_library_want(what, why?)`` (5 Dec) says what this agent was asked for and had no tool and no skill for,
-when the library has nothing either: one short line its people read under Wanted in Settings › Skills
+when the library has nothing either: one short line its people read under Wanted on the Skills screen
 (gateway/skills_wanted.py). It fetches nothing and changes nothing.
 
 ``skills_store_search(query)`` and ``skills_store_request(slug, why?)`` (5 Dec; only when Logos has a skill store

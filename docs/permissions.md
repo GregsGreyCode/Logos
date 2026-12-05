@@ -11,7 +11,7 @@ Ask Claude, switches and plugs, and the robot vacuum. The other cells are read o
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard (one household at a time when there are several); a household admin sees
   their household's agents. This is the same `owners` rule the rest of the dashboard uses
-  (`agent_chat.may_use`), with the admin's wider view, as on Settings › Skills.
+  (`agent_chat.may_use`), with the admin's wider view, as on the Skills screen.
 - **Areas that open and close (4 Dec).** Each area (Email, Calendar, Lights & scenes, …) is a header, a real
   button with `aria-expanded`. All are closed at first, and each one's open or closed state is kept on the
   device (`localStorage`, `logos.permissions.open`). A closed header shows one line: each agent's highest level
@@ -471,11 +471,11 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 | Cell | Levels offered | Enforced by Logos as |
 |---|---|---|
 | Take from the household's library | No access, Act and tell | No access: the library's one path for agents (`skills_library.handle_agent`) asks `permission_table.level_of` at each search and take, and answers 403 `turned_off` with words that name Settings › Permissions. Nothing is searched, nothing taken |
-| Make and use its own skills | not editable | Its own skills are files in its own home inside its sandbox, written by the agent software itself. No service of Logos stands between the agent and them, so nothing here could hold. Its people see and check them in Settings › Skills |
+| Make and use its own skills | not editable | Its own skills are files in its own home inside its sandbox, written by the agent software itself. No service of Logos stands between the agent and them, so nothing here could hold. Its people see and check them on the Skills screen |
 | Share a skill | fixed (No access) | Only a person shares a skill, after the privacy check: an agent's token can only search and take |
 
 - **What stays.** Its own skills, and copies it already took from the library (they are its own).
-  Settings › Skills is the people's own screen and is untouched.
+  The Skills screen is the people's own and is untouched.
 - **Applies** at once: asked at each call, nothing restarts.
 
 #### Home network (done 4 Dec)

@@ -25,7 +25,7 @@ The rules (docs/skills.md):
   exact text that was read (its hash is sent back with the yes) into the household's library, marked as from the
   store. From there the agents find and take it as any shared skill.
 * **Agents** get two tools on the ``logos-skills-library`` plugin: ``skills_store_search`` (names and one line
-  each, never a skill's text) and ``skills_store_request`` (a line under Wanted in Settings › Skills, marked "From
+  each, never a skill's text) and ``skills_store_request`` (a line under Wanted on the Skills screen, marked "From
   the store", with a way for a person to open that skill in the store). An agent can never add one itself.
   "Take from the household's library" at No access (Settings › Permissions) turns both off.
 
@@ -488,7 +488,7 @@ SEARCH_TELL = ("These are in the skill store, outside the house. You cannot read
                "the household's library: find it with skills_library_search and take it there.")
 NOTHING_TELL = ("Nothing in the skill store matches. If you were asked for something you have no tool and no skill "
                 "for, say what was missing with skills_library_want.")
-ASKED_TELL = ("Asked: your people see it under Wanted in Settings › Skills, with a way to open it in the store, read it "
+ASKED_TELL = ("Asked: your people see it under Wanted on the Skills screen, with a way to open it in the store, read it "
               "and add it. Nothing was fetched for you. Tell your person plainly that you cannot do this yet and that "
               "you have asked for a skill for it. Do not ask for it again.")
 HAVE_TELL = "That one is already in the household's library: find it with skills_library_search and take it there."

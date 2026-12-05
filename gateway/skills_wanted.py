@@ -3,7 +3,7 @@
 An agent that is asked for something it has no tool and no skill for looks in the household's shared skills
 library (gateway/skills_library.py). When nothing there fits either, it can now say so: the third tool of the
 ``logos-skills-library`` plugin, ``skills_library_want(what, why?)``, posts one short line of what it wanted to be
-able to do. Its people read these under **Wanted** in Settings › Skills and set each aside (Dismiss) or close it
+able to do. Its people read these under **Wanted** on the Skills screen and set each aside (Dismiss) or close it
 (Done, when a skill or a tool now covers it). Nothing else happens by itself: no skill is fetched, written or
 bought. docs/skills.md.
 
@@ -233,17 +233,17 @@ class Store:
 # ── what the agent is told ───────────────────────────────────────────────────────────────────
 
 TELL = {
-    "new": "Noted for your people: they see it under Wanted in Settings › Skills. Nothing more happens by itself, so "
+    "new": "Noted for your people: they see it under Wanted on the Skills screen. Nothing more happens by itself, so "
            "tell your person plainly that you cannot do this yet. Do not ask for it again.",
     "again": "You asked for this before; it is counted once more on the same request. Your people see it under Wanted "
-             "in Settings › Skills. Tell your person plainly that you cannot do this yet.",
+             "on the Skills screen. Tell your person plainly that you cannot do this yet.",
     "reopened": "Your people had marked this done, and it is open again for them to look at. Search the library once "
                 "more first (skills_library_search): the skill may be there under other words.",
     "set_aside": "Your people have seen this request and set it aside. Do not ask for it again; tell your person "
                  "plainly that you cannot do this.",
     "too_many": "You have asked for enough for now; your people need to look at what is there first (Settings › "
                 "Skills, Wanted). Nothing was added.",
-    "full": "The list of wanted skills is full until someone looks at it (Settings › Skills, Wanted). Nothing was added.",
+    "full": "The list of wanted skills is full until someone looks at it (Skills › Wanted). Nothing was added.",
 }
 TOO_SHORT = "Say in one short line what you wanted to be able to do, e.g. the kind of task, not the person or the details."
 PRIVATE = ("Not kept: the line has {rule} in it. Say what you wanted to be able to do in general words, with no names, "

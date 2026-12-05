@@ -134,7 +134,7 @@ def test_an_agent_notes_what_it_was_missing_with_its_own_token(app_with, tmp_pat
               _want("sam", "Read the gas meter from a photo", token=_tok("alex")),
               _want("sam", "meter"),
               _want("sam", "x" * 500))
-    assert out[0][0] == 200 and out[0][1]["result"] == "new" and "Settings › Skills" in out[0][1]["tell"]
+    assert out[0][0] == 200 and out[0][1]["result"] == "new" and "the Skills screen" in out[0][1]["tell"]
     assert out[1][1]["result"] == "again" and out[1][1]["times"] == 2
     assert out[2][0] == 403                                             # another agent's token
     assert out[3][0] == 400 and out[3][1]["error"] == "too_short"

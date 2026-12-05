@@ -4,7 +4,7 @@ hermes lets an agent write its own skills (``skill_manage``): a ``SKILL.md`` (fr
 ``description``, then the instructions) in a folder under ``/opt/data/skills`` in its home volume. Until now each
 skill stayed with the agent that wrote it. This module adds three things (docs/skills.md):
 
-* **Settings › Skills** lists every skill each agent made: its name and one line about it, which agent, and facts
+* **The Skills screen** (In your home) lists every skill each agent made: its name and one line about it, which agent, and facts
   (3 Dec): who made it (the agent in a conversation, or hermes's background curator) and when, how many times it
   was loaded and changed, and when last. The skills hermes ships (``.bundled_manifest``), any from a hub
   (``.hub/lock.json``) and archived ones (``skills/.archive``) are left out. Read by a short-lived helper container

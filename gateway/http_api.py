@@ -556,7 +556,7 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _homelab_gate.register(app)
     from gateway import agent_prefs as _agent_prefs      # a person's own agent reads and sets their morning
     _agent_prefs.register(app)
-    from gateway import skills_library as _skills_library  # Settings › Skills; the agents' shared skills library
+    from gateway import skills_library as _skills_library  # the Skills screen; the agents' shared skills library
     _skills_library.register(app)
     from gateway import permissions as _permissions      # Settings › Permissions: what each agent may do, read only
     _permissions.register(app)

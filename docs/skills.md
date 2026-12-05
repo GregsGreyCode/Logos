@@ -5,7 +5,7 @@ the steps with `skill_manage` as a `SKILL.md` (a few lines of front matter with 
 instructions) in a folder under `/opt/data/skills` in its home volume (`logos-home-<agent>`). Until now each skill
 stayed with the agent that wrote it. Now:
 
-1. **Settings › Skills** shows every skill each agent made.
+1. The **Skills** screen shows every skill each agent made.
 2. A person can **share** one of their agents' skills into the household's **shared skills library**, after a
    privacy check.
 3. Agents **look in the library before writing a new skill**, and can take a copy that is then their own.
@@ -15,11 +15,26 @@ stayed with the agent that wrote it. Now:
 
 Everything stays in the house. There is no outside skill hub or marketplace (the brain stays local).
 
-## Settings › Skills
+## The Skills screen
 
-A row in Settings' Agents group, with how many skills are shared. The page lists:
+Skills has a screen of its own (5 Dec; it was a page in Settings until then): `#/skills`, with a shopping-bag icon
+in the side menu on a computer, in the account panel (your initial) on a phone, and on offer for the phone's bottom
+bar (Settings › Home › Bottom bar). It is there for whoever has agents, the rule Settings' Skills row had; that row
+is still in Settings' Agents group, with how many skills are shared, and opens the screen. Old links
+(`#/settings/skills/…`) land on it.
 
-- **Shared with the household**: each shared skill, who shared it, from which agent, when, its version and how
+Three parts, switched along the top, each with its own address:
+
+- **Store** (`#/skills/store`): the skill store (below). First, and where the screen opens, when one is set up;
+  with none set up there is no Store tab, and In your home says in one line that whoever manages Logos can set one
+  up.
+- **In your home** (`#/skills/home`): the household's library and each agent's own skills, as cards.
+- **Wanted** (`#/skills/wanted`): what the agents asked for, its tab showing how many are open.
+
+A skill, a request or a store skill opens its own page (`#/skills/<kind>~<id>`); on a phone its back arrow goes to
+the part it came from. What is on it:
+
+- **Shared with the household** (In your home): each shared skill, who shared it, from which agent, when, its version and how
   many agents took a copy. Tap one to read it; who shared it, a person whose agent it came from, whoever
   manages Logos, or an admin of the agent's household (`skills_unshare_any`) can **Unshare** it.
 - **One group per agent**: each skill it made (not the ones hermes ships, nor any from a hub, nor archived ones),
@@ -31,7 +46,7 @@ A row in Settings' Agents group, with how many skills are shared. The page lists
   - **Loaded**: how many times, and when last;
   - **Changed**: how many times since it was made, and when last.
 
-- **Wanted** (5 Dec; shown when there is something): what the agents said they had no skill for, one line each,
+- **Wanted** (5 Dec; its own part of the screen): what the agents said they had no skill for, one line each,
   with which agent, when, and how many times it came up. The agent's own people also see the agent's short reason.
   **Dismiss** sets one aside; **Done** closes one a skill or a tool now covers. See "Wanted" below.
 
@@ -188,7 +203,7 @@ only to the same host over https; 6 seconds; at most 512 kB of index, 500 skills
 characters; kept five minutes. Rows of the index with no usable slug or name are left out, every word is cut to
 size and shown as plain text, and a skill that is not text is refused. No agent's sandbox ever reaches the store.
 
-**The page** (Settings › Skills › Skill store) is laid out as a store: a search box, a chip per category, and a grid
+**The page** (Skills › Store) is laid out as a store: a search box, a chip per category, and a grid
 of cards (the icon, the name, one line, who published it, "In your library" when it is). A card opens the skill's
 own page:
 
@@ -211,7 +226,7 @@ Everyone in the household can browse and read. Each household adds to its own li
 
 - `skills_store_search(query)`: names and one line each (slug, name, description, category, whether it is in
   the library already). Never a skill's text.
-- `skills_store_request(slug, why?)`: a line under **Wanted** in Settings › Skills, marked "from the store", with
+- `skills_store_request(slug, why?)`: a line under **Wanted** on the Skills screen, marked "from the store", with
   "Open in the skill store" for a person to read it and decide. The line is the catalogue's own name and
   description; the agent's reason goes through the privacy check. The same skill asked for again is counted on
   the same request. When a person adds that skill, the open requests for it by that household's agents are

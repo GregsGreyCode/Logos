@@ -7,7 +7,7 @@ description: >
   their agent, after Logos's privacy check. skills_library_search finds them by words; skills_library_take
   copies one into this agent's own skills, where it is the agent's like any it wrote. Local only: the library
   is kept by Logos in the house, never an outside skill hub. skills_library_want says what the agent had no
-  tool and no skill for, in one line, for its people to see in Settings › Skills. With a skill store set
+  tool and no skill for, in one line, for its people to see on the Skills screen. With a skill store set
   (gateway/skills_store.py), skills_store_search lists what a public catalogue has (names and one line each, read
   by the dashboard, never by this sandbox) and skills_store_request asks a person to read one and add it.
 author: Logos

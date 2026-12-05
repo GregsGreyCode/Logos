@@ -123,8 +123,8 @@ member of a household can be made its admin; moving them out of the household (o
 | `house_switches` | household | Choose which switches and plugs Logos may turn on and off. | `GET /api/v2/house/switches`<br>`PUT /api/v2/house/switches` | `house_switches_api.py` |
 | `voice_tuning` | household | See the household's people's voice-print progress; tune or reset the speaker's wake words (the speaker's own household). | `POST /api/v2/voice-learn/wake/reset` | `voice_id.py`, `voice_learn.py` |
 | `skills_unshare_any` | household | Take any skill shared in the household out of its skills library. | – | `skills_library.py` |
-| `skills_wanted` | household | Set aside or close what the household's agents said they had no skill for (Settings › Skills, Wanted). | – | `skills_wanted.py` |
-| `skills_store_add` | household | Add a skill from the skill store to the household's skills library (Settings › Skills, Skill store). | – | `skills_store.py` |
+| `skills_wanted` | household | Set aside or close what the household's agents said they had no skill for (Skills › Wanted). | – | `skills_wanted.py` |
+| `skills_store_add` | household | Add a skill from the skill store to the household's skills library (Skills › Store). | – | `skills_store.py` |
 | `agents_all` | household | Open, change, stop and start every agent of the household, read their timelines and skills, and chat with its private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
 | `advisor_budgets` | household | See a household member's Claude Advisor spending (figures only, never questions or answers) and raise or reset their budget. | – | `dashboard_api.py` |

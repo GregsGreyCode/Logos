@@ -17,5 +17,5 @@ it goes into the library. Ask once per skill.
 
 If nothing fits anywhere, say so plainly, and note what was missing with `skills_library_want`: one short
 general line of the ability (the kind of task, never who asked, names, numbers or what was said). Your
-people see it in Settings › Skills and decide; nothing is fetched for you. Use it once per need, never
+people see it on the Skills screen and decide; nothing is fetched for you. Use it once per need, never
 for a tool that only failed this time, and never for something your rules forbid.

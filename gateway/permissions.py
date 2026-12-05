@@ -755,7 +755,7 @@ NOT_HERE = {
                    "to lower. Which model it is, is in its definition, and changing that restarts the agent.",
     "skills.own": "Its own skills are files in its own home inside its sandbox, written by the agent software itself: no "
                   "service of Logos stands between the agent and them, so nothing here could hold. Its people see and "
-                  "check them in Settings › Skills.",
+                  "check them on the Skills screen.",
     "calendar.people_write": "It can never make the change itself. Asking the other person's agent is a question on "
                              "the noticeboard, which cannot tell a calendar question from any other: to stop it, lower "
                              "Agent-to-agent › Questions and reminders.",
@@ -1398,7 +1398,7 @@ def _skills_take(g: Agent, f: Facts) -> dict:
                 where, src,
                 parts=[part("Only searches and takes copies: it can never change or share the library.", "checked", where),
                        part("When nothing fits, it can note what it was missing in one line, for its people to see "
-                            "in Settings › Skills; nothing is fetched for it.", "checked",
+                            "on the Skills screen; nothing is fetched for it.", "checked",
                             "wanted skills (gateway/skills_wanted.py: privacy check, length and count limits)"),
                        part("With a skill store set, it sees the store's names and one line each and can ask a person "
                             "for one; it never reads or adds a store skill itself.", "checked",
@@ -1409,7 +1409,7 @@ def _skills_take(g: Agent, f: Facts) -> dict:
 
 @skills("share", "Share a skill")
 def _skills_share(g: Agent, f: Facts) -> dict:
-    return cell("none", "Cannot share a skill; its person can, in Settings › Skills, after the privacy check.",
+    return cell("none", "Cannot share a skill; its person can, on the Skills screen, after the privacy check.",
                 "skills library (gateway/skills_library.py: sharing is a person's action)", "the skills library's code",
                 locked=True, why="Only a person shares a skill, after a check for private details.",
                 parts=[part("Never shares a skill.", "checked",
