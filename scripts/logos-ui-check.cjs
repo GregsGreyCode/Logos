@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// L5: screenshots of every dashboard screen in the looks in LOOKS below (Calm glass, Terminal HUD, Warm; not yet
+// L5: screenshots of the main dashboard screens (twelve by default; --screens picks others) in the looks in LOOKS below (Calm glass, Terminal HUD, Warm; not yet
 // Paper & ink or Sorbet pop), light and
 // dark, at phone and desktop width, with three automatic checks on each:
 //   overflow  - the page is wider than the screen, or something runs off its right edge

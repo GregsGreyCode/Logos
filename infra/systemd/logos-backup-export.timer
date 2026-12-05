@@ -1,5 +1,5 @@
-# Runs the Logos backup export every night at 01:30, after the 22:00 VM backup
-# and before the nightly restic run sends it offsite.
+# Runs the Logos backup export every night at 01:30, so a machine backup or an
+# offsite copy that runs later in the night picks up a fresh export (docs/backups.md).
 [Unit]
 Description=Nightly Logos backup export
 

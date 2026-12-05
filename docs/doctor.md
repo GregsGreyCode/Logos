@@ -38,6 +38,9 @@ in plain words, a row per area, each ok, needs a look, failing or not used here:
 | Speaker services | Speaker voices, Speech to text, Wake words | "Answering", "Not used on this machine" |
 | The server | Python, Docker, OpenShell CLI, LOGOS_HOME, Auth DB | "Docker, OpenShell and Logos's files are fine" |
 
+A doctor line none of these rows knows goes in one more row, **Other checks**. When the doctor itself could not
+run, the page shows a single row instead: **The checks**, "Could not run (…)", with why in a word.
+
 - **The same checks.** The dashboard runs `python -m logos_cli.main doctor --json` as a child process (the
   Logos user, as by hand; 4 minutes at most). Nothing needs root, so every check runs from the dashboard; a check
   that cannot run there says so in its row, as on the server.

@@ -2,7 +2,7 @@
 
 No agent can reach the home network: its sandbox lets it reach Logos's own services only
 (infra/agent-image/policy.yaml). The one way an agent can do anything on the homelab is this gate,
-and only with a fixed menu that the Household Admin writes on the machine:
+and only with a fixed menu that whoever manages Logos writes on the machine:
 
     ~/.config/logos/homelab-actions.json      (0600, never in git: it holds real addresses)
 
@@ -70,7 +70,7 @@ logger = logging.getLogger(__name__)
 PATH = "/api/v2/homelab/gate"
 TOKEN_ENV = "LOGOS_HOMELAB_TOKEN"
 URL_ENV = "LOGOS_HOMELAB_URL"
-MENU_FILE = "homelab-actions.json"         # in ~/.config/logos, 0600, written by the Household Admin
+MENU_FILE = "homelab-actions.json"         # in ~/.config/logos, 0600, written by whoever manages Logos
 SECRETS_DIR = "homelab-secrets"            # in ~/.config/logos, one 0600 file per secret
 STORE_FILE = "homelab-gate.json"           # in ~/.config/logos, 0600: the questions and the log
 ASK_KEEP_S = 86400                         # an unanswered question is dropped after a day
@@ -123,7 +123,7 @@ def valid(agent: str, token: str, env: Optional[Mapping[str, str]] = None) -> bo
     return bool(agent) and bool(token) and hmac.compare_digest(token_for(agent, env), token)
 
 
-# ── the menu, written by the Household Admin ─────────────────────────────────────────────────
+# ── the menu, written by whoever manages Logos ─────────────────────────────────────────────
 
 def config_dir(env: Mapping[str, str]) -> Path:
     base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".config")

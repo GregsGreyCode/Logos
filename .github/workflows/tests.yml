@@ -45,7 +45,8 @@ jobs:
   ui:
     # The screen checks, in parts at once (about 6 minutes in one on 23 Nov). 4 Dec: 195 files at about 21 s each made
     # a third about 23 minutes, so every run was cancelled at the 15-minute limit since 2 Dec. Six parts (about
-    # 12 minutes each), with room to grow before the limit; add a part when one nears 20 minutes.
+    # 12 minutes each), with room to grow before the limit; add a part when one nears 20 minutes. Late on 4 Dec: 216
+    # files, and a green run's parts took 10 to 19 minutes, so the next part is close.
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

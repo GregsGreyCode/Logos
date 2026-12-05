@@ -385,7 +385,7 @@ const upToDate = async (returning = false) => {
   }
   showUpdateBar();
 };
-// Settings › Updates' Update now (whoever manages Logos): the update was asked for, so once the new version runs the
+// Settings › Updates' Update now (any admin with `updates`, household admins too): the update was asked for, so once the new version runs the
 // page starts over on What's new, as after Reload.
 window.addEventListener('logos:update-started', () => noteUpdate(true));
 window.addEventListener('logos:update-finished', async () => {

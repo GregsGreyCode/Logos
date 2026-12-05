@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Screen checks (23 Nov): the dashboard in a real browser at phone, foldable and desktop sizes,
-# against a fake server (serve.py: the API answers as prod did on 22 Nov; fake-mx.js: a Matrix client
+# against a fake server (serve.py: the API answers shaped like prod on 22 Nov, with later screens added; fake-mx.js: a Matrix client
 # with a DM, a group and an invitation). Each checks/*.mjs prints PASS/FAIL lines; any FAIL or error
 # fails the run. Screenshots go to $OUT (default tests/ui/out) to look at.
 #   tests/ui/run.sh                 all checks

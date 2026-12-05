@@ -119,7 +119,8 @@ writes **one reply at a time**, and each agent gets nearly the whole window as i
 queues chat requests (`Gate` in `gateway/model_guard.py`):
 
 - **One at a time** (`SLOTS` = 1; `GUARD_SLOTS` overrides; never more than the server's own
-  `parallel`, read from llama-swap's `/running` command line or LM Studio's list every ten minutes).
+  `parallel`, read every ten minutes: on llama-swap from llama-server's own `/props` `total_slots`, else
+  `/running`'s command line; on LM Studio from its list).
   If the server still runs several slots the guard keeps to one, and the Models page warns: "The
   model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model".
 - **The speaker first, then people, then scheduled work.** A question from the house speaker goes

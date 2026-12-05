@@ -1,4 +1,4 @@
-# Screen checks (tests/ui/run.sh): the full dashboard (gateway/html/app.html + gateway/ui) with fake API data like prod on 22 Nov.
+# Screen checks (tests/ui/run.sh): the full dashboard (gateway/html/app.html + gateway/ui) with fake API data shaped like prod on 22 Nov, and the screens added since.
 import http.server, sys, os, json, mimetypes, datetime, re, urllib.parse
 REPO, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 UI, ASSETS = os.path.join(REPO, 'gateway/ui'), os.path.join(REPO, 'assets')
