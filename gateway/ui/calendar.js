@@ -259,6 +259,11 @@ const YEARLY = {
 // Never counted in the energy budget, so no kind of plan asked or shown (2 Dec): Other, birthdays, anniversaries.
 const NO_ENERGY = ['other', 'birthdays', 'anniversaries'];
 const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.field] ? y : null; };
+// A birthday in a phone's month (5 Dec: "🎂" and a name of four words left the cake alone on its line): whether an
+// event is one, and its title with the first name only for a month's small cell ("🎂 Sam"); the whole name stays
+// in the lists and where it is opened.
+const isBirthday = (e) => yearlyOf(e) === YEARLY.birthdays;
+const shortBirthday = (e) => { const n = String(e.birthday || '').trim(); return n ? String(e.title || '').replace(n, n.split(/\s+/)[0]) : e.title || ''; };
 // Its year: a birthday's "Born 6 December 1986" and "40 that day"; an anniversary's "Since 6 December 1986" and
 // "40 years that day".
 function bornOf(e) {
@@ -935,10 +940,14 @@ export async function calendarView(root, rest, state) {
     // of its own; a narrower day shows the title only.
     const pillOf = (e, i, key, oneLine) => {
       const timed = !e.all_day && timeOf(e.start) && String(e.start).slice(0, 10) === key;
-      return h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}${oneLine ? ' lane' : ''}`,
+      // A birthday (4 Dec): both its whole title and the one with the first name; calendar.css shows the short one,
+      // where the days are narrow (a phone).
+      const bday = isBirthday(e) && !e.busy;
+      return h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}${oneLine ? ' lane' : ''}${bday ? ' bday' : ''}`,
         'data-i': String(i), title: e.busy ? 'Busy' : e.title, style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` },
         timed ? h('span', { class: 'cal-ev-time' }, `${timeOf(e.start)}\u00a0`) : null,
-        h('span', { class: 'cal-pill-title' }, e.busy ? 'Busy' : e.title || '(no title)'));
+        bday ? h('span', { class: 'cal-pill-title' }, h('span', { class: 'cal-bday-full' }, e.title || '(no title)'), h('span', { class: 'cal-bday-short' }, shortBirthday(e) || '(no title)'))
+          : h('span', { class: 'cal-pill-title' }, e.busy ? 'Busy' : e.title || '(no title)'));
     };
     const chipsOf = (evs, key, weekStart, col) => {
       const lanes = lanesOf.get(weekStart) || new Map();
