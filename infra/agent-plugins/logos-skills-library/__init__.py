@@ -1,12 +1,16 @@
 """logos-skills-library: the household's shared skills, searched and taken (30 Nov).
 
-Two tools. ``skills_library_search(query)`` lists shared skills whose name, description or text has the words
+Three tools. ``skills_library_search(query)`` lists shared skills whose name, description or text has the words
 (id, name, one line, which agent shared it, when). ``skills_library_take(id, as_name?)`` copies one into this
 agent's own skills with hermes's own ``skill_manage`` (so hermes checks it like a skill the agent wrote), with
 ``library_id`` and ``library_version`` in its front matter; from then on it is the agent's own: it may change it,
 and it stays even if the library's copy is taken out. Taking the same skill again brings the newer version.
 
-Both post to Logos over the one dashboard path this sandbox may reach (``LOGOS_SKILLS_URL``, policy rule
+``skills_library_want(what, why?)`` (5 Dec) says what this agent was asked for and had no tool and no skill for,
+when the library has nothing either: one short line its people read under Wanted in Settings › Skills
+(gateway/skills_wanted.py). It fetches nothing and changes nothing.
+
+All post to Logos over the one dashboard path this sandbox may reach (``LOGOS_SKILLS_URL``, policy rule
 ``skills_library``), signed with the agent's own token (``LOGOS_SKILLS_TOKEN``). Nothing goes outside the house.
 """
 from __future__ import annotations
@@ -51,6 +55,25 @@ TAKE = {
             "as_name": {"type": "string", "description": "Optional: another name for your copy (lower case, digits, - . _)."},
         },
         "required": ["id"],
+        "additionalProperties": False,
+    },
+}
+WANT = {
+    "name": "skills_library_want",
+    "description": (
+        "Say what you were asked to do and could not: you have no tool for it, none of your own skills covers it, "
+        "and skills_library_search found nothing that fits. Your people see the line in Settings and decide what to "
+        "do; nothing is fetched or changed for you. One short general line of the ability that was missing: the "
+        "kind of task, never who asked, names, numbers, addresses or what was said. Not for a tool you have that "
+        "failed, not for something your rules forbid, and not twice for the same need."),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "what": {"type": "string", "description": "The missing ability, in one short line (at most 160 characters)."},
+            "why": {"type": "string", "description": "Optional: what you tried and why it was not enough, briefly, "
+                                                     "with no personal details."},
+        },
+        "required": ["what"],
         "additionalProperties": False,
     },
 }
@@ -165,8 +188,19 @@ def take(args, **_kw) -> str:
     return json.dumps({"taken": name, "version": version, "updated": bool(have), "tell": f"It is now your own skill, {name}. " + READ_FIRST})
 
 
+def want(args, **_kw) -> str:
+    args = args or {}
+    what = " ".join(str(args.get("what") or "").split())[:160]
+    if not what:
+        return json.dumps({"tell": "Give what: one short line of what you wanted to be able to do."})
+    got = _ask({"action": "want", "what": what, "why": " ".join(str(args.get("why") or "").split())[:400]})
+    return json.dumps({k: got[k] for k in ("result", "times", "error", "tell") if k in got} or {"tell": "Nothing was noted."})
+
+
 def register(ctx):
     ctx.register_tool(name="skills_library_search", toolset="logos_skills_library", schema=SEARCH, handler=search,
                       check_fn=available, emoji="📚")
     ctx.register_tool(name="skills_library_take", toolset="logos_skills_library", schema=TAKE, handler=take,
+                      check_fn=available, emoji="📚")
+    ctx.register_tool(name="skills_library_want", toolset="logos_skills_library", schema=WANT, handler=want,
                       check_fn=available, emoji="📚")

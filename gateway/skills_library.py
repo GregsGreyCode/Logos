@@ -28,8 +28,9 @@ skill stayed with the agent that wrote it. This module adds three things (docs/s
   also those of the households they manage. Skills shared before this belong to their sharer's household
   (:meth:`Library.adopt`, done once on first use; with no households at all there are no walls and nothing is
   written). One file still holds them all.
-* **Look before making.** The agents' plugin ``logos-skills-library`` (infra/agent-plugins) gives two tools:
-  ``skills_library_search(query)`` and ``skills_library_take(id)``. They post here, on the one dashboard path the
+* **Look before making.** The agents' plugin ``logos-skills-library`` (infra/agent-plugins) gives
+  ``skills_library_search(query)`` and ``skills_library_take(id)`` (and, 5 Dec, ``skills_library_want(what)``: what
+  it was missing when nothing fits, gateway/skills_wanted.py). They post here, on the one dashboard path the
   sandbox may reach (policy rule ``skills_library``), signed with the agent's own token (worked out from its name
   under the alert key, as gateway/agent_prefs.py). Taking returns the text; the plugin makes it the agent's own
   skill with hermes's own ``skill_manage``. Local only: no outside skill hub.
@@ -965,7 +966,8 @@ TURNED_OFF_TELL = ("The household's skills library is turned off for you in Sett
 
 
 async def handle_agent(request: Any) -> Any:
-    """POST /api/v2/skills-library {agent, token, action: search|take, query?, id?} (the plugin's two tools)."""
+    """POST /api/v2/skills-library {agent, token, action: search|take|want, query?, id?, what?, why?} (the plugin's
+    three tools)."""
     import asyncio
     from aiohttp import web
     from gateway import agent_chat
@@ -1000,7 +1002,9 @@ async def handle_agent(request: Any) -> Any:
              "shared_by": names.get(e["from_agent"], e["from_agent"]),
              "shared": time.strftime("%Y-%m-%d", time.localtime(float(e["shared_at"] or 0))),
              "yours": e["from_agent"] == agent} for e in found],
-            "tell": "" if found else "Nothing in the household's library matches. Write your own skill if it is worth keeping."})
+            "tell": "" if found else "Nothing in the household's library matches. Write your own skill if it is worth keeping; "
+                                     "if you were asked for something you have no tool and no skill for, say what "
+                                     "was missing with skills_library_want."})
     if action == "take":
         sid = str(body.get("id") or "")
         got = await asyncio.to_thread(lib.get, sid) if _ID.fullmatch(sid) else None
@@ -1008,6 +1012,9 @@ async def handle_agent(request: Any) -> Any:
             return web.json_response({"error": "not_found", "tell": "There is no shared skill with that id. Search again."}, status=404)
         await asyncio.to_thread(lib.took, sid, agent, int(got["version"]))
         return web.json_response({"id": sid, "name": got["name"], "version": got["version"], "text": got["text"]})
+    if action == "want":                                     # nothing fits: say what was missing (gateway/skills_wanted.py)
+        from gateway import skills_wanted
+        return await skills_wanted.agent_wants(request, runtime, agent, body, scope)
     return _no(400, "bad_request")
 
 
@@ -1020,3 +1027,5 @@ def register(app: Any) -> None:
     app.router.add_get("/api/v2/skills/library/{id}", handle_library_text)
     app.router.add_post("/api/v2/skills/library/{id}/unshare", require_csrf(handle_unshare))
     app.router.add_post(AGENT_PATH, handle_agent)
+    from gateway import skills_wanted
+    skills_wanted.register(app)

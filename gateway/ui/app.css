@@ -3593,6 +3593,11 @@ a.skill-row:hover strong { text-decoration: underline; }
 .skill-one .btn { min-height: 44px; }
 .skill-wrap { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .skills-back { align-self: flex-start; margin-left: 0; }
+/* Wanted (5 Dec): what an agent had no skill for; its line wraps, never cut. */
+.wanted-note { margin: 0; }
+/* A long line is cut on its row, the › staying beside it (a row's text otherwise asks for its whole width). */
+.skill-row .st-open .st-text { flex: 1 1 0; min-width: 0; }
+.wanted-what { overflow-wrap: anywhere; }
 
 /* Big windows (28 Nov). One column for the whole chat: the messages, "… is thinking", the queue and note lines and the
    message box (attach, ask chips, text, mic, Send) share the same left and right edges, centred, wider on a wide screen.

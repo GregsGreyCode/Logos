@@ -5,10 +5,14 @@
 // writing a skill of their own, and take a copy that is then theirs.
 // One line a skill (3 Dec): its name in words ("Birthday management", not "birthday-management") and a short
 // status; the line opens its own page with everything else (its id, who made it, its text) and its actions.
+// Wanted (5 Dec, gateway/skills_wanted.py): what an agent said it had no tool and no skill for, one line each, first on
+// the page when there is any; its own page has when and how many times, the agent's reason (its own people only), and
+// Done / Dismiss.
 import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
 import { setRow, intro, group, actionRow, openRow, blocks, block, slot } from './setting.js';
 
 const PATH = '/api/v2/skills';
+const WANTED = `${PATH}/wanted`;
 const HREF = '#/settings/skills';
 let last = null;                                  // the list, kept for a skill's page
 
@@ -16,6 +20,8 @@ const day = (ts) => (ts ? when(ts) : '');
 const sub = (s) => encodeURIComponent(s);
 export const skillHref = (agent, name) => `${HREF}/${sub(`${agent}~${name}`)}`;
 const sharedHref = (id) => `${HREF}/${sub(`shared~${id}`)}`;
+const wantedHref = (id) => `${HREF}/${sub(`wanted~${id}`)}`;
+const asked = (w) => [w.count > 1 ? `${w.count}×` : '', `${w.count > 1 ? 'last ' : ''}${day(w.last_at)}`].filter(Boolean).join(', ');
 
 // "birthday-management" → "Birthday management": a skill's name as people read it (its id stays on its page).
 export function readable(name) {
@@ -27,6 +33,7 @@ export function readable(name) {
 export function skillTitle(part) {
   const [kind, name] = decodeURIComponent(part || '').split('~');
   if (!name) return 'Skills';
+  if (kind === 'wanted') return 'Wanted';
   return readable(kind === 'shared' ? name.replace(/-[0-9a-f]{6}$/, '') : name);
 }
 
@@ -51,18 +58,22 @@ export function skillsPage(body, part, wide) {
   const [kind, ...rest] = decodeURIComponent(part || '').split('~');
   const stop = () => { alive = false; };
   if (part && kind === 'shared') { libraryOne(body, rest.join('~'), wide, () => alive); return stop; }
+  if (part && kind === 'wanted') { wantedOne(body, rest.join('~'), wide, () => alive); return stop; }
   if (part && kind) { skillOne(body, kind, rest.join('~'), wide, () => alive); return stop; }
   const list = slot(loading('rows', 4));
   body.replaceChildren(blocks({ cls: 'skills', attrs: { 'aria-label': 'Skills' } },
     intro({ title: 'Skills', short: 'What the agents taught themselves, to do it again.',
       more: 'What the agents taught themselves, to do something again the same way. Share one and it goes into the household’s library: every agent looks there before writing a skill of its own.' }),
     ...list.nodes));
-  getJSON(PATH).then((d) => { if (alive) { last = d; draw(list, d); } })
+  Promise.all([getJSON(PATH), wantedList()]).then(([d, wanted]) => { if (alive) { last = d; draw(list, d, wanted); } })
     .catch(() => list.fill(h('p', { class: 'none' }, 'The skills could not be loaded just now.')));
   return stop;
 }
 
-function draw(list, d) {
+// What the agents were missing; [] when it cannot be read (the page then shows the rest as before).
+const wantedList = () => getJSON(WANTED).then((w) => (w && w.wanted) || []).catch(() => []);
+
+function draw(list, d, wanted = []) {
   const lib = d.library || [];
   const libRows = lib.length ? lib.map((e) => openRow({ title: readable(e.name), href: sharedHref(e.id), cls: 'skill-row', attrs: { 'data-shared': e.id },
     short: [`Shared by ${e.shared_by_name}`, e.household_name, day(e.shared_at)].filter(Boolean).join(' · ') }))
@@ -79,11 +90,14 @@ function draw(list, d) {
     }
     return group(`${a.display_name}${a.yours ? '' : ' · names only'}`, { cls: 'skills-agent', label: a.display_name, attrs: { 'data-agent': a.name } }, ...rows);
   });
-  if (!groups.length && !lib.length) {
+  const wantRows = wanted.map((w) => openRow({ title: w.what, href: wantedHref(w.id), cls: 'skill-row skill-wanted', attrs: { 'data-wanted': w.id },
+    short: [w.agent_name, asked(w), w.again ? 'asked again' : ''].filter(Boolean).join(' · ') }));
+  const want = wantRows.length ? [group('Wanted', { cls: 'skills-wanted', label: 'Wanted', note: 'What an agent was asked for and had no skill for.' }, ...wantRows)] : [];
+  if (!groups.length && !lib.length && !want.length) {
     list.fill(emptyState({ icon: 'bulb', heading: 'No skills yet', text: 'An agent writes a skill when it works out how to do something it will do again.' }));
     return;
   }
-  list.fill(group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
+  list.fill(...want, group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
 }
 
 const backLink = (wide) => (wide ? h('a', { href: HREF, class: 'st-back skills-back' }, '‹ All skills') : null);
@@ -208,8 +222,40 @@ function libraryOne(body, id, wide, alive) {
   });
 }
 
-// "2 shared": the row's value in Settings (no agent's home is read for it).
+// One wanted request: what, which agent, when and how many times, the agent's reason, and Done / Dismiss.
+async function wantedOne(body, id, wide, alive) {
+  const box = h('section', { class: 'skill-one wanted-one', 'aria-label': 'Wanted' }, loading('rows', 3));
+  body.replaceChildren(blocks(h('div', { class: 'skill-wrap' }, backLink(wide) || '', box)));
+  const w = (await wantedList()).find((x) => x.id === id);
+  if (!alive()) return;
+  if (!w) { box.replaceChildren(h('p', { class: 'none' }, 'This request is not open any more.')); return; }
+  const msg = h('p', { class: 'when', role: 'status' });
+  async function settle(ev, how, question) {
+    if (question && !await ask(question)) return;
+    ev.target.disabled = true;
+    const r = await api(`${WANTED}/${sub(id)}/${how}`, { method: 'POST', body: {} }).catch(() => null);
+    if (r && r.ok) { location.hash = HREF; return; }
+    const out = r ? await r.json().catch(() => ({})) : {};
+    msg.textContent = out.message || 'That could not be done just now.';
+    ev.target.disabled = false;
+  }
+  box.replaceChildren(h('h2', { class: 'skill-name wanted-what' }, w.what, w.again ? h('span', { class: 'chip-tag' }, 'Asked again') : ''),
+    group('', { label: 'About this request' },
+      setRow({ title: 'Agent', short: w.agent_name, cls: 'wanted-agent' }),
+      setRow({ title: 'Asked', short: w.count > 1 ? `${w.count}×, first ${day(w.first_at)}, last ${day(w.last_at)}` : day(w.first_at), cls: 'wanted-asked' }),
+      w.again ? setRow({ title: 'Asked again', short: 'It came up again after it was marked done.', cls: 'wanted-again' }) : null),
+    w.why ? h('div', { class: 'st-content skill-content wanted-why' }, h('p', {}, w.why)) : '',
+    h('p', { class: 'when wanted-note' }, `${w.agent_name} had no tool and no skill for this, and the household’s library had none. Nothing was fetched or changed.`),
+    w.may_settle ? group('', { label: 'Settle' },
+      actionRow({ title: 'Done', short: 'A skill or a tool covers it now.', label: 'Done', btnCls: 'wanted-done', onClick: (ev) => settle(ev, 'done') }),
+      actionRow({ title: 'Dismiss', short: `Set it aside. ${w.agent_name} is told not to ask for it again.`, label: 'Dismiss', danger: true, btnCls: 'wanted-dismiss',
+        onClick: (ev) => settle(ev, 'dismiss', { title: 'Dismiss this request?', text: 'It leaves this list. If the agent asks for the same thing again this month, it stays set aside.', yes: 'Dismiss', danger: true }) })) : '',
+    msg);
+}
+
+// "2 shared": the row's value in Settings (no agent's home is read for it). "· 1 wanted" when an agent was missing one.
 export async function skillsSummary() {
-  const d = await getJSON(`${PATH}?brief=1`);
-  return d.library ? `${d.library} shared` : 'None shared yet';
+  const [d, w] = await Promise.all([getJSON(`${PATH}?brief=1`), getJSON(`${WANTED}?brief=1`).catch(() => null)]);
+  const shared = d.library ? `${d.library} shared` : 'None shared yet';
+  return w && w.open ? `${shared} · ${w.open} wanted` : shared;
 }

@@ -142,6 +142,8 @@ _CAPS = (
                "wake words (the speaker's own household).",
                ("POST /api/v2/voice-learn/wake/reset",)),
     Capability("skills_unshare_any", HOUSEHOLD, "Take any skill shared in the household out of its skills library."),
+    Capability("skills_wanted", HOUSEHOLD, "Set aside or close what the household's agents said they had no skill for "
+               "(Settings › Skills, Wanted)."),
     Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent of the household, read their "
                "timelines and skills, and chat with its private agents."),
     Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),

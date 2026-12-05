@@ -1377,7 +1377,7 @@ def _skills_own(g: Agent, f: Facts) -> dict:
     return cell("act", "Writes down how to do something again, and uses its own skills, whenever it sees fit.",
                 "hermes's skills, in the agent's own home (never shared by themselves)", "every agent",
                 parts=[part("Its skills stay in its own home; only a person shares one.", "checked",
-                            "skills library (gateway/skills_library.py: agents can only search and take)")])
+                            "skills library (gateway/skills_library.py: agents can only search, take and say what was missing)")])
 
 
 @skills("library", "Take from the household's library")
@@ -1398,6 +1398,9 @@ def _skills_take(g: Agent, f: Facts) -> dict:
     return cell("tell", "Searches the household's shared skills before writing its own, and takes a copy that is then its own.",
                 where, src,
                 parts=[part("Only searches and takes copies: it can never change or share the library.", "checked", where),
+                       part("When nothing fits, it can note what it was missing in one line, for its people to see "
+                            "in Settings › Skills; nothing is fetched for it.", "checked",
+                            "wanted skills (gateway/skills_wanted.py: privacy check, length and count limits)"),
                        part("Looks in the library before writing its own skill.", "told",
                             "the plugin's instructions (infra/agent-plugins, `logos-skills-library`)")])
 
@@ -1408,7 +1411,7 @@ def _skills_share(g: Agent, f: Facts) -> dict:
                 "skills library (gateway/skills_library.py: sharing is a person's action)", "the skills library's code",
                 locked=True, why="Only a person shares a skill, after a check for private details.",
                 parts=[part("Never shares a skill.", "checked",
-                            "skills library (gateway/skills_library.py: an agent's token can only search and take)")])
+                            "skills library (gateway/skills_library.py: an agent's token can only search, take and say what was missing)")])
 
 
 # ── Agent-to-agent ────────────────────────────────────────────────────────────────────────────────────────────────

@@ -325,7 +325,7 @@ routines) and tells the page what waits.
 | Calendars › Household calendar: read or change (the household agent) | No access | the `plan-kinds` routine |
 | Home network › Homelab menu | No access | `homelab_actions`, `homelab_run` (the plugin is left out) |
 | Home network › Homelab alerts | No access | both alert tools (the `homelab_alerts` server is left out) |
-| Skills › Take from the household's library | No access | `skills_library_search`, `skills_library_take` |
+| Skills › Take from the household's library | No access | `skills_library_search`, `skills_library_take`, `skills_library_want` |
 | Speaker › Speaks up unasked | No access | `say_on_speaker` |
 | Model & compute › Ask Claude | No access | `ask_advisor`, `request_more_budget` (an answer already agreed can still be read) |
 
