@@ -120,9 +120,9 @@ await page.goto(`${BASE}#/settings`); await page.waitForTimeout(1500);
   ok(!(await page.locator('.set-row .set-name', { hasText: /^Home$/ }).count()), 'and no Home row'); }
 await page.goto(`${BASE}#/settings/home`); await page.waitForTimeout(1500);
 ok(page.url().endsWith('#/settings/layout') && await page.locator('.st-pick[data-choice="phone_layout"]').isVisible(), 'an old #/settings/home link opens Layout');
-// Arrange Home: on a phone, in "Your phone", under Phone layout; it opens Home in its Edit.
+// Arrange Home: on a phone, in "Your phone", under Phone layout (5 Dec: Phone hand comes after it); it opens Home in its Edit.
 { const rows = await page.$$eval('.st-group', (gs) => gs.map((g) => [g.querySelector('.st-h')?.textContent, [...g.querySelectorAll('.st-title')].map((t) => t.textContent)]));
-  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Arrange Home', 'Bottom bar']], ['Your computer', ['Sidebar']]]), `the phone's Layout page: ${JSON.stringify(rows)}`); }
+  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Arrange Home', 'Phone hand', 'Bottom bar']], ['Your computer', ['Sidebar']]]), `the phone's Layout page: ${JSON.stringify(rows)}`); }
 await page.locator('.arrange-home a').click(); await page.waitForTimeout(2000);
 ok(page.url().endsWith('#/home') && await page.locator('.home-widgets.editing').count() === 1, 'Arrange Home opens Home, arranging (and the link is plain #/home again)');
 await page.locator('.home-edit-link:visible').click(); await page.waitForTimeout(300);
@@ -135,7 +135,7 @@ await dp.locator('select[name="phone_layout"]').selectOption('own'); await dp.wa
 ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched in Settings (on a desktop), the phone\'s list starts as its cloned view');
 // On a computer, Arrange Home is under "Your computer": Home's Edit there arranges the computer's Home.
 { const rows = await dp.$$eval('.settings-body .st-group', (gs) => gs.map((g) => [g.querySelector('.st-h')?.textContent, [...g.querySelectorAll('.st-title')].map((t) => t.textContent)]));
-  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Bottom bar']], ['Your computer', ['Arrange Home', 'Sidebar']]]), `the computer's Layout page: ${JSON.stringify(rows)}`); }
+  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Phone hand', 'Bottom bar']], ['Your computer', ['Arrange Home', 'Sidebar']]]), `the computer's Layout page: ${JSON.stringify(rows)}`); }
 // ── 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──
 {
   const st2 = { phone_layout: 'same' };

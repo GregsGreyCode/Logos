@@ -175,7 +175,8 @@ function layoutPage(admin) {
       control: choice({ name: 'phone_layout', label: 'Phone layout', value: phoneMode(), onPick: pickLayout,
         options: [{ value: 'same', label: 'Same as computer', short: "The computer's widgets, in its order" },
           { value: 'own', label: 'Separate', short: 'Arranged with Edit on Home, on the phone' }] }) }),
-    // Which hand holds the phone (5 Dec): Left puts the thumb controls on the left (appearance.js setHand).
+    onPhone ? arrange() : null,
+    // Which hand holds the phone (5 Dec; after the Home rows, so Arrange Home stays under Phone layout): Left puts the thumb controls on the left (appearance.js setHand).
     setRow({ title: 'Phone hand', short: 'Left- or right-handed: the side for handles and Add.',
       more: optionWords({ right: 'A list’s handle, New list, the Calendar’s round Add and Home’s edit buttons are on the right.',
         left: 'They are on the left, under your left thumb. Only on a phone: a computer keeps them where they are.' }),
@@ -183,7 +184,6 @@ function layoutPage(admin) {
         onPick: (v) => { setHand(v); say(note, setPref('hand', v)); },
         options: [{ value: 'right', label: 'Right', short: 'Thumb controls on the right' },
           { value: 'left', label: 'Left', short: 'Thumb controls on the left' }] }) }),
-    onPhone ? arrange() : null,
     // F51: your phone's bottom bar, and (3 Dec) the side menu of a computer or tablet, each shown as it is (tab-bar-pick.js).
     tabBarRow(admin)),
   group('Your computer', onPhone ? null : arrange(), sideBarRow(admin))];
