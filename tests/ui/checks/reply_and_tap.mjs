@@ -77,11 +77,16 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   await page.waitForTimeout(600);
   const fromServer = page.locator('.log .msg.user', { hasText: 'a reply of mine from the server' });
   ok(await fromServer.locator('.mx-quote').isVisible(), `${tag}: a reply of yours from the server shows its quote`);
+  // The line is the bubble's text colour, but in Terminal HUD and Paper & ink the accent, as on an agent's quote.
   const quoteShows = () => page.evaluate(() => [...document.querySelectorAll('.log .msg.user .mx-quote')].every((q) => {
+    const accentLook = ['hud', 'paper'].includes(document.documentElement.dataset.look);
+    const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; q.closest('.msg').append(probe);
+    const accent = getComputedStyle(probe).color; probe.remove();
+    const lineWanted = accentLook ? accent : getComputedStyle(q.closest('.msg')).color;
     const s = getComputedStyle(q), b = getComputedStyle(q.closest('.msg'));
     const boxAlpha = Number((s.backgroundColor.match(/[\d.]+(?=\)$)/) || [1])[0]);
     return q.offsetHeight > 20 && parseFloat(s.borderLeftWidth) >= 3 && s.borderLeftColor !== b.backgroundColor
-      && s.borderLeftColor === b.color && s.backgroundColor !== b.backgroundColor && boxAlpha >= 0.15; }));
+      && s.borderLeftColor === lineWanted && s.backgroundColor !== b.backgroundColor && boxAlpha >= 0.15; }));
   const lookNow = await page.evaluate(() => { const d = document.documentElement.dataset; return [d.look, d.theme, d.mode]; });
   for (const [look, theme] of [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'light'], ['warm', 'dark'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark']]) {
     await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = t; }, [look, theme]); await page.waitForTimeout(150);

@@ -3757,6 +3757,8 @@ a.skill-row:hover strong { text-decoration: underline; }
 /* In your own bubble (5 Dec): the line was the accent colour on an accent bubble, so it did not show and the quote
    read as part of the message. There the line and the box take the bubble's own text colour, in every look. */
 .msg.user .mx-quote { border-left-color: currentColor; background: color-mix(in srgb, currentColor 16%, transparent); }
+/* Terminal HUD and Paper & ink: your bubble is not the accent colour, so the line stays accent there, as on an agent's. */
+:root[data-look="hud"] .msg.user .mx-quote, :root[data-look="paper"] .msg.user .mx-quote { border-left-color: var(--accent); }
 .mx-quote-name { font-size: var(--t-xs); font-weight: 700; opacity: .85; }
 .mx-quote-text { font-size: var(--t-sm); opacity: .8; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .msg.flash { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .6s; }
