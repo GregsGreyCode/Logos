@@ -296,9 +296,15 @@ FILE_REQUEST = {
         "files": {"type": "array", "maxItems": 5, "items": {"type": "string"},
                   "description": ("Screenshots or photos your person sent for this request, to show on the page with it: "
                                   "the vault id of each (the 12 letters and digits in \"[Kept in your vault: ... (id ...)]\", "
-                                  "or from vault_search). Pictures only, at most 5. Leave out when they sent none.")}}},
+                                  "or from vault_search). Pictures only, at most 5. Leave out when they sent none. "
+                                  "To add a picture to a request you filed a moment ago, call again with the same "
+                                  "title and the picture: only the picture is added.")}}},
 }
 MAX_REQUESTS_A_DAY = 20
+# The same title from the same agent again within the hour is the same request (5 Dec): a model that got
+# "filed, but the picture could not go" files it again, and one handed the screenshot a moment later files it
+# again with the picture. The page gets one entry; pictures that come with the repeat go under a short line.
+SAME_REQUEST = 3600.0
 # Pictures with a request (2 Dec): the agent's own vault plugin reads the files it names and stages each one
 # here (POST /attachment on the REST port, with the agent's token), then file_request names the staged refs. The
 # reader never reads a vault; it only takes pictures an agent hands it, kept in memory for a short while.
@@ -962,10 +968,18 @@ def request_entry(kind: str, area: str, title: str, details: str, person: str, a
             f"asked by {person} ({agent_label})\n\n{body}\n\n{shown}Status: New")
 
 
+def pictures_entry(title: str, when: str, pictures: List[Dict[str, str]]) -> str:
+    """The markdown for pictures that came after their request was filed: no heading, so no second request."""
+    shown = "".join(f"![{p['fileName']}](/api/files/{urllib.parse.quote(p['id'])}/{urllib.parse.quote(p['fileName'])})\n\n"
+                    for p in pictures)
+    return f"Sent after it, for “{title}” (filed {when}):\n\n{shown}".rstrip()
+
+
 class Requests:
     def __init__(self, page: Docmost, people: Dict[str, str], log: Callable[[str], None] = print):
         self.page, self.people, self.log = page, people, log
         self._count: Dict[Tuple[str, str], int] = {}
+        self._recent: Dict[Tuple[str, str], Tuple[float, str]] = {}   # (agent, title) -> (filed at, its "when")
         self._lock = threading.Lock()
         self._staged: Dict[str, Dict[str, Any]] = {}       # ref -> {"agent", "name", "mime", "data", "at"}
 
@@ -1045,16 +1059,38 @@ class Requests:
             if self._count.get(key, 0) >= MAX_REQUESTS_A_DAY:
                 raise Refused(f"{MAX_REQUESTS_A_DAY} requests today already; ask the Household Admin to add more by hand.")
         pictures, missed = self._pictures(agent, args.get("files"), t.timestamp())
+        same = (agent, title.casefold())
         with self._lock:
-            entry = request_entry(kind, area, title, details, self.people.get(agent, agent),
-                                  f"via the {agent} agent", t.strftime("%Y-%m-%d %H:%M"), pictures)
+            for k in [k for k, v in self._recent.items() if t.timestamp() - v[0] > SAME_REQUEST]:
+                del self._recent[k]
+            earlier = self._recent.get(same)
+            entry = (request_entry(kind, area, title, details, self.people.get(agent, agent),
+                                   f"via the {agent} agent", t.strftime("%Y-%m-%d %H:%M"), pictures)
+                     if earlier is None else pictures_entry(title, earlier[1], pictures) if pictures else "")
             try:
-                self.page.append(entry)
+                if entry:
+                    self.page.append(entry)
             except Exception as e:
                 self.log(f"{agent} file_request FAILED: {type(e).__name__}")
                 raise Refused("Docmost did not take it just now; try again in a few minutes, or tell your "
                               "person it was not saved.")
-            self._count[key] = self._count.get(key, 0) + 1
+            if earlier is None:
+                self._count[key] = self._count.get(key, 0) + 1
+                self._recent[same] = (t.timestamp(), t.strftime("%H:%M"))
+        if earlier is not None:                       # the same request again: one entry on the page, never two
+            self.log(f"{agent} file_request: the same title again, " + (f"{len(pictures)} pictures added" if pictures
+                     else "nothing added") + (f", {len(missed)} not attached" if missed else ""))
+            out = {"filed": title, "already_filed": True,
+                   "where": "the Requests from agents page in Docmost (HomeLab, then Logos)",
+                   "note": ("It was already on the page from a moment ago, so it was not added a second time. "
+                            + ("The pictures were added under it." if pictures else "Nothing was added.")
+                            + " Do not file it again.")}
+            if pictures:
+                out["pictures"] = len(pictures)
+            if missed:
+                out["not_attached"] = missed
+                out["note"] += " Tell your person which pictures could not go with it."
+            return out
         self.log(f"{agent} file_request: {kind} for {area}" + (f", {len(pictures)} pictures" if pictures else "")
                  + (f", {len(missed)} not attached" if missed else ""))
         out = {"filed": title, "where": "the Requests from agents page in Docmost (HomeLab, then Logos)",
@@ -1063,7 +1099,9 @@ class Requests:
             out["pictures"] = len(pictures)
         if missed:
             out["not_attached"] = missed
-            out["note"] += " Tell them too which pictures could not go with it."
+            out["note"] += (" Tell them too which pictures could not go with it. The request itself is on the page: "
+                            "do not file it again. Only if you have the right vault id (12 letters and digits), "
+                            "call once more with the same title and that id, and just the picture is added.")
         return out
 
 

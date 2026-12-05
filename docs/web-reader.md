@@ -106,6 +106,9 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   `logos` | `homelab` | `other`, title, details) adds a dated entry at the bottom of the
   "Requests from agents" page in Docmost (HomeLab → Logos), as the reader's own Docmost user
   `Logos`. A Claude session moves each into the backlog or Outstanding Fixes and Changes.
+  - One request, one entry: the same title from the same agent again within the hour
+    (`SAME_REQUEST`) is not added a second time. Pictures that come with the repeat (a screenshot
+    sent just after, or the right id after a wrong one) go under a short "Sent after it" line.
   - Every agent of the reader has it. The household agent reaches the reader's MCP port with
     its changes token, and both the reader and its sandbox rule let only `file_request` through.
   - Login and page: `~/.config/logos/docmost` on the machine (mode 0600): `DOCMOST_EMAIL`,

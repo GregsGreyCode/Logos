@@ -368,6 +368,10 @@ def test_file_request_pictures_go_from_the_vault_to_the_reader_and_onto_the_page
         assert filed["pictures"] == 1 and len(filed["not_attached"]) == 3
         assert page.uploads == [("Screenshot.png", "image/png", png)]
         assert "![Screenshot.png](/api/files/att1/Screenshot.png)" in page.entries[0]
+        long = vault.attach_pictures(tool_name="mcp_logos_web_file_request",       # the folder name (sha256) for the id
+                                     args={**args, "files": [shot["sha256"].upper()]}, home=str(home))
+        assert ws.ATTACH_REF.match(long["args"]["files"][0])
+        assert vault.vault_id("f" * 63) == "f" * 63 and vault.vault_id(" " + shot["id"] + " ") == shot["id"]
         monkeypatch.setenv("LOGOS_WEB_TOKEN", "wrong")                    # the reader refuses: the id says why
         again = vault.attach_pictures(tool_name="mcp_logos_web_file_request", args={**args, "files": [shot["id"]]}, home=str(home))
         assert again["args"]["files"] == [f"skip:{shot['id']}:unknown or missing token"]

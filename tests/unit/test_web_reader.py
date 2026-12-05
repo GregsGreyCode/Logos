@@ -461,16 +461,48 @@ def test_requests_refuse_junk_keys_and_floods():
                 {**ASK, "details": "x" * 1600}, {**ASK, "details": "the token is ghp_abcdefghijklmnop"}):
         with pytest.raises(ws.Refused):
             r.file("gary", bad, now=NOW)
-    for _ in range(ws.MAX_REQUESTS_A_DAY):
-        r.file("gary", ASK, now=NOW)
+    for i in range(ws.MAX_REQUESTS_A_DAY):
+        r.file("gary", {**ASK, "title": f"Request {i}"}, now=NOW)
     with pytest.raises(ws.Refused, match="today"):
-        r.file("gary", ASK, now=NOW)
-    r.file("gary", ASK, now=NOW + 86400)                      # a new day
+        r.file("gary", {**ASK, "title": "One more"}, now=NOW)
+    r.file("gary", {**ASK, "title": "One more"}, now=NOW + 86400)   # a new day
     with pytest.raises(ws.Refused, match="not saved"):
         ws.Requests(FakePage(fail=True), {}, log=lambda m: None).file("gary", ASK, now=NOW)
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+
+
+def test_the_same_request_again_is_not_a_second_entry():
+    page = FakePage()
+    r = ws.Requests(page, {}, log=lambda m: None)
+    assert "already_filed" not in r.file("gary", ASK, now=NOW)
+    again = r.file("gary", {**ASK, "title": ASK["title"].upper(), "details": "The same, in other words."}, now=NOW + 8)
+    assert again["already_filed"] and "not added a second time" in again["note"] and len(page.entries) == 1
+    r.file("bela", ASK, now=NOW + 9)                                       # another agent's is its own
+    r.file("gary", {**ASK, "title": "Something else"}, now=NOW + 10)
+    assert len(page.entries) == 3
+    r.file("gary", ASK, now=NOW + ws.SAME_REQUEST + 1)                     # much later: asked anew
+    assert len(page.entries) == 4
+    for _ in range(ws.MAX_REQUESTS_A_DAY + 5):                             # repeats never use up the day's count
+        assert r.file("gary", ASK, now=NOW + ws.SAME_REQUEST + 2)["already_filed"]
+    assert len(page.entries) == 4
+    down = ws.Requests(FakePage(fail=True), {}, log=lambda m: None)        # not saved is not "filed": try again works
+    with pytest.raises(ws.Refused):
+        down.file("gary", ASK, now=NOW)
+    down.page.fail = False
+    assert "already_filed" not in down.file("gary", ASK, now=NOW + 5) and len(down.page.entries) == 1
+
+
+def test_a_picture_sent_just_after_goes_under_the_request_already_filed():
+    page = PicturePage()
+    r = ws.Requests(page, {}, log=lambda m: None)
+    first = r.file("gary", {**ASK, "files": ["0" * 64]}, now=NOW)          # a wrong id: filed, the picture is not
+    assert first["not_attached"] and "do not file it again" in first["note"] and len(page.entries) == 1
+    out = r.file("gary", {**ASK, "files": [r.stage("gary", "shot.png", PNG, now=NOW + 30)]}, now=NOW + 45)
+    assert out["already_filed"] and out["pictures"] == 1 and "added under it" in out["note"]
+    assert len(page.entries) == 2 and not page.entries[1].startswith("#") and "Status:" not in page.entries[1]
+    assert "Shopping list in the household chat" in page.entries[1] and "/api/files/a1/shot.png" in page.entries[1]
 
 
 class PicturePage(FakePage):

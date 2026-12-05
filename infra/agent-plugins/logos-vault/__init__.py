@@ -280,6 +280,14 @@ HEIF_EXT = {".heic", ".heif"}           # iPhone photos: the reader takes them a
 MAX_PICTURE = 8 * 1024 * 1024           # the reader's own limit (web_service.MAX_ATTACHMENT)
 MAX_PICTURES = 5
 _ID = re.compile(r"^[0-9a-f]{12}$")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
+
+
+def vault_id(fid) -> str:
+    """The id as typed, lower case. A model sometimes copies the 64-character folder name out of "[Image attached
+    at: .../<sha256>/...]" instead of the 12-character id beside it: the id is the start of that name."""
+    clean = str(fid or "").strip().lower()
+    return clean[:12] if _SHA.match(clean) else clean
 
 
 def _env() -> dict:
@@ -344,7 +352,7 @@ def stage_picture(fid: str, url: str, token: str, home: str = "", opener=None) -
     import urllib.error
     import urllib.parse
     import urllib.request
-    clean = str(fid or "").strip().lower()
+    clean = vault_id(fid)
     try:
         path, name = picture_path(clean, home)
     except ValueError as e:
@@ -393,7 +401,7 @@ def attach_pictures(tool_name=None, args=None, home: str = "", opener=None, **_k
         if not isinstance(fid, str):
             continue
         if not (url and token):
-            out.append(f"skip:{fid.strip().lower()}:pictures cannot be sent from here" if _ID.match(fid.strip().lower())
+            out.append(f"skip:{vault_id(fid)}:pictures cannot be sent from here" if _ID.match(vault_id(fid))
                        else fid[:40])
             continue
         out.append(stage_picture(fid, url, token, home, opener))
