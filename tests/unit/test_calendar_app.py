@@ -60,8 +60,10 @@ def test_entry_page_is_the_same_page_with_the_calendar_manifest():
     assert '/static/calendar-touch.png' in out
     # nothing else differs: the same scripts and styles, in the same order
     strip = lambda s: [l for l in s.splitlines() if "manifest" not in l and "apple-touch" not in l and "<title>" not in l
-                       and "LOGOS_ENTRY" not in l]
+                       and "LOGOS_ENTRY" not in l and "/static/logo.svg) center" not in l and "/static/calendar.svg) center" not in l]
     assert strip(out) == strip(page)
+    # the logo that breathes while the scripts load is the Calendar's own (5 Dec)
+    assert "url(/static/calendar.svg) center" in out and "url(/static/logo.svg) center" not in out
     assert '/static/manifest.webmanifest' in page and "LOGOS_ENTRY" not in page       # Logos itself is untouched
     with pytest.raises(ValueError):
         C.calendar_entry_html("<html><head><title>Other</title></head></html>")
@@ -71,6 +73,7 @@ def test_login_page_for_the_calendar_links_its_manifest():
     out = C.calendar_login_html((REPO / "gateway/html/login.html").read_text())
     assert out.count("/static/calendar.webmanifest") == 1
     assert "appHome()" in out and "'/' + keepHash()" not in out       # signing in returns to where it was entered
+    assert 'src="/static/calendar.svg" alt="Logos Calendar" class="logo-img' in out      # its own logo, breathing too
 
 
 def test_who_needs_to_sign_in(monkeypatch):

@@ -19,6 +19,8 @@ _CALENDAR_HEAD = (
      "<script>window.LOGOS_ENTRY = 'calendar'; "
      "if (!location.hash || location.hash === '#' || location.hash === '#/') { "
      "try { history.replaceState(history.state, '', '#/calendar'); } catch (e) { location.hash = '#/calendar'; } }</script>"),
+    # The logo that breathes while the app's scripts load (5 Dec) is the Calendar app's own.
+    ("background: url(/static/logo.svg) center / contain no-repeat;", "background: url(/static/calendar.svg) center / contain no-repeat;"),
 )
 
 
@@ -31,8 +33,13 @@ def calendar_entry_html(html: str) -> str:
     return html
 
 
+_LOGIN_LOGO = ('<img src="/static/logo.svg" alt="Logos" class="logo-img', '<img src="/static/calendar.svg" alt="Logos Calendar" class="logo-img')
+
+
 def calendar_login_html(html: str) -> str:
-    """The sign-in page inside the Calendar app's address, so signing in again happens in the app, not a browser bar."""
+    """The sign-in page inside the Calendar app's address, so signing in again happens in the app, not a browser bar.
+    Its logo (breathing while it finds out whether you are signed in) is the Calendar app's own."""
+    html = html.replace(*_LOGIN_LOGO, 1)
     return html.replace("</head>", '<link rel="manifest" href="/static/calendar.webmanifest">\n'
                                    '<link rel="apple-touch-icon" href="/static/calendar-touch.png">\n</head>', 1)
 
