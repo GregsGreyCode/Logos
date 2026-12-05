@@ -151,7 +151,7 @@ def note_body(text: str) -> str:
 
 def _kind(meta: dict) -> str:
     mime, name = meta.get("mime") or "", (meta.get("name") or "").lower()
-    if mime.startswith("image/") or name.endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic")):
+    if mime.startswith("image/") or name.endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif")):
         return "photo"
     return "document"
 

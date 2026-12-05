@@ -49,7 +49,7 @@ MAX_META = 65536
 LIST_TTL = 20.0                         # a listing is reused this long (Pin and Delete forget it)
 INDEX_TTL = 60.0
 MAX_THUMBS = 60                         # thumbnails in one request
-IMAGE_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic")
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif")
 # What a browser may show itself; everything else is downloaded. Never HTML or SVG (they could run script here).
 INLINE = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
           ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8"}
@@ -308,8 +308,39 @@ def content_type(name: str) -> tuple:
     return "application/octet-stream", False
 
 
-def read_file(runtime: Any, agent: str, fid: str) -> Dict[str, Any]:
+# An iPhone (HEIC) photo: most browsers cannot show one, so the digest job keeps a JPEG copy of it
+# (vault/previews/<id>.jpg) and opening the photo shows that; Download still gives the original.
+_PREVIEW = r'''
+f="/v/vault/previews/$ID.jpg"
+[ -f "$f" ] && [ ! -L "$f" ] || exit 4
+exec cat "$f"
+'''
+
+
+def read_preview(runtime: Any, agent: str, fid: str) -> Optional[Dict[str, Any]]:
+    """The JPEG copy of an iPhone (HEIC) photo, as ``read_file`` gives a file, or None when it has none."""
     meta = _meta(runtime, agent, fid)
+    p = _docker(runtime, agent, _PREVIEW, {"ID": meta["id"]}, text=False)
+    data = p.stdout if isinstance(p.stdout, bytes) else str(p.stdout or "").encode()
+    if p.returncode != 0 or not data.startswith(b"\xff\xd8\xff"):
+        return None
+    name = os.path.splitext(str(meta.get("name") or fid))[0] + ".jpg"
+    return {"data": data, "name": name, "type": "image/jpeg", "inline": True}
+
+
+def is_heif(meta: dict) -> bool:
+    name, path = str(meta.get("name") or "").lower(), str(meta.get("path") or "").lower()
+    return (name.endswith((".heic", ".heif")) or path.endswith((".heic", ".heif"))
+            or str(meta.get("mime") or "").lower() in ("image/heic", "image/heif"))
+
+
+def read_file(runtime: Any, agent: str, fid: str, *, download: bool = True) -> Dict[str, Any]:
+    """The file to send. Opened (not downloaded), an iPhone photo is its JPEG copy when it has one."""
+    meta = _meta(runtime, agent, fid)
+    if not download and (meta.get("preview") is True or is_heif(meta)):
+        got = read_preview(runtime, agent, fid)
+        if got:
+            return got
     p = _docker(runtime, agent, _READ, {"P": meta["path"]}, text=False)
     if p.returncode != 0:
         raise VaultError("This file is no longer in the vault.")
@@ -590,7 +621,8 @@ async def handle_content(request: Any) -> Any:
     from aiohttp import web
     name, _info, _user = await _agent(request)
     try:
-        f = await asyncio.to_thread(read_file, _runtime(request), name, request.match_info["fid"])
+        f = await asyncio.to_thread(read_file, _runtime(request), name, request.match_info["fid"],
+                                    download=request.query.get("download") == "1")
     except VaultError as e:
         return _error(e)
     inline = f["inline"] and request.query.get("download") != "1"

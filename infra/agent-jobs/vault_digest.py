@@ -41,7 +41,8 @@ MAX_TRIES = 3
 TEXT_CAP = 24000            # characters of a document's text kept in its note
 SUMMARY_MIN = 1500          # a document longer than this also gets a short summary
 IMAGE_SIDE = 2000           # a photo is sent at most this many pixels on its longest side
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif"}
+HEIF_EXT = {".heic", ".heif"}  # iPhone photos: read through pillow-heif (in the agent image), sent on as JPEG
 TEXT_EXT = {".txt", ".md", ".csv", ".tsv", ".json", ".log", ".yaml", ".yml", ".ics", ".html", ".htm", ".xml"}
 # The model guard queues a request behind people's chats when its text says so.
 SCHEDULED = "You are running as a scheduled cron job."
@@ -149,9 +150,15 @@ elif kind == "docx":
             parts.append(" | ".join(c.text.strip() for c in row.cells))
     print(json.dumps({"text": "\n".join(parts)}))
 elif kind == "image":
-    from PIL import Image
+    from PIL import Image, ImageOps
+    try:
+        import pillow_heif                          # iPhone HEIC/HEIF photos
+        pillow_heif.register_heif_opener()
+    except Exception:
+        pass
     im = Image.open(path)
     im.load()
+    im = ImageOps.exif_transpose(im) or im          # a phone photo the right way up
     if max(im.size) > side:
         im.thumbnail((side, side))
     if im.mode not in ("RGB", "L"):
@@ -177,6 +184,8 @@ def image_url(path, mime):
     try:
         data, mime = base64.b64decode(helper("image", path)["jpeg"]), "image/jpeg"      # smaller: a table stays legible
     except ImportError:
+        if Path(path).suffix.lower() in HEIF_EXT or str(mime or "").lower() in ("image/heic", "image/heif"):
+            raise ValueError("an iPhone (HEIC) photo, and no HEIC reader here")
         data = Path(path).read_bytes()
         if len(data) > 12 * 1024 * 1024:
             raise ValueError("an image too big to send without resizing")
@@ -257,10 +266,27 @@ def read_document(meta, conf):
     return title, body
 
 
+HEIF_BRANDS = {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"}
+
+
+def is_heif(meta):
+    """An iPhone HEIC/HEIF photo: by its name, its type, or its first bytes (some apps call one .jpg)."""
+    path = VAULT / str(meta.get("path") or "-")
+    if path.suffix.lower() in HEIF_EXT or str(meta.get("mime", "")).lower() in ("image/heic", "image/heif"):
+        return True
+    try:
+        with open(path, "rb") as f:
+            head = f.read(12)
+    except OSError:
+        return False
+    return head[4:8] == b"ftyp" and head[8:12] in HEIF_BRANDS
+
+
 def read(meta, conf):
     path = VAULT / meta["path"]
     ext = path.suffix.lower()
     if ext in IMAGE_EXT or (ext == "" and meta.get("mime", "").startswith("image/")):
+        meta["read_as"] = "image"
         return read_image(meta, conf)
     return read_document(meta, conf)
 
@@ -310,7 +336,7 @@ def save_meta(meta):
 
 # What the digest itself changes in a meta. Everything else (pinned, deleted, restored: the Vault screen; a new
 # sending: the plugin) may have changed on disk while a photo was being read, so only these are written back.
-OWN = ("state", "tries", "last_error", "note", "title", "digested_at")
+OWN = ("state", "tries", "last_error", "note", "title", "digested_at", "read_as")
 
 
 def save_progress(meta, keys=OWN):
@@ -341,6 +367,9 @@ def pending():
             continue
         if meta.get("state") in ("new", "retry") and meta.get("tries", 0) < MAX_TRIES:
             out.append(meta)
+        elif (meta.get("state") == "done" and is_heif(meta) and meta.get("read_as") != "image"
+              and meta.get("tries", 0) < MAX_TRIES):
+            out.append(meta)                         # an iPhone photo kept before HEIC could be read: read it now
     return sorted(out, key=lambda m: m.get("kept_at", 0))
 
 
@@ -387,6 +416,10 @@ GRAVE = VAULT / "graveyard"
 THUMBS = VAULT / "thumbs"
 THUMB_SIDE = 320
 THUMBS_PER_RUN = 20
+# A browser other than Safari cannot show a HEIC photo, so the Vault screen opens this JPEG copy of it instead
+# (vault/previews/<id>.jpg; the original is still what Download gives).
+PREVIEWS = VAULT / "previews"
+PREVIEW_SIDE = 2000
 
 
 def last_sent(meta):
@@ -426,11 +459,11 @@ def unpark_note(meta):
 
 
 def purge(meta):
-    """Removed for good: the original in the graveyard, its parked note, its thumbnail and its meta."""
+    """Removed for good: the original in the graveyard, its parked note, its thumbnail, preview and meta."""
     name = _original_name(meta)
     note = _note_path(meta)
     for p in ([GRAVE / name] if name else []) + ([GRAVE / "notes" / note.name] if note else []) + [
-            THUMBS / f"{meta['id']}.jpg", META / f"{meta['id']}.json"]:
+            THUMBS / f"{meta['id']}.jpg", PREVIEWS / f"{meta['id']}.jpg", META / f"{meta['id']}.json"]:
         try:
             p.unlink()
         except FileNotFoundError:
@@ -471,8 +504,18 @@ def tidy(now=None):
     return counts
 
 
+def _write_jpeg(folder, fid, data):
+    _mkdir(folder)
+    out = folder / f"{fid}.jpg"
+    fd = os.open(str(out) + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(str(out) + ".tmp", out)
+
+
 def thumbs(limit=THUMBS_PER_RUN):
-    """A small picture of each photo for the Vault screen (vault/thumbs/<id>.jpg); no model needed."""
+    """A small picture of each photo for the Vault screen (vault/thumbs/<id>.jpg), and for an iPhone (HEIC) photo
+    a full-size JPEG copy the browser can open (vault/previews/<id>.jpg); no model needed."""
     made = 0
     for p in sorted(META.glob("*.json")) if META.is_dir() else []:
         if made >= limit:
@@ -482,24 +525,29 @@ def thumbs(limit=THUMBS_PER_RUN):
         except (OSError, ValueError):
             continue
         path = VAULT / str(meta.get("path") or "-")
-        if (meta.get("state") in GONE or meta.get("thumb") == "failed" or meta.get("id") != p.stem
-                or not (path.suffix.lower() in IMAGE_EXT or str(meta.get("mime", "")).startswith("image/"))
-                or (THUMBS / f"{meta['id']}.jpg").exists() or not path.is_file()):
+        if (meta.get("state") in GONE or meta.get("id") != p.stem or not path.is_file()
+                or not (path.suffix.lower() in IMAGE_EXT or str(meta.get("mime", "")).startswith("image/"))):
+            continue
+        heif = is_heif(meta)
+        # "failed" from before HEIC could be read gets one more try for a HEIC photo; "failed-heif" does not.
+        if meta.get("thumb") == "failed-heif" or (meta.get("thumb") == "failed" and not heif):
+            continue
+        want = [(THUMBS, THUMB_SIDE)] + ([(PREVIEWS, PREVIEW_SIDE)] if heif else [])
+        want = [(folder, side) for folder, side in want if not (folder / f"{meta['id']}.jpg").exists()]
+        if not want:
             continue
         try:
-            data = base64.b64decode(helper("image", path, THUMB_SIDE)["jpeg"])
+            for folder, side in want:
+                _write_jpeg(folder, meta["id"], base64.b64decode(helper("image", path, side)["jpeg"]))
+            if heif and not meta.get("preview"):
+                meta["preview"] = True               # the Vault screen opens the JPEG copy
+                save_progress(meta, ("preview",))
         except ImportError as e:
             if "no helper" in str(e):
                 return made                          # no reading helper here: no thumbnails, the screen shows an icon
-            meta["thumb"] = "failed"                 # a picture it cannot open: not tried again every run
+            meta["thumb"] = "failed-heif" if heif else "failed"     # a picture it cannot open: not tried every run
             save_progress(meta, ("thumb",))
             continue
-        _mkdir(THUMBS)
-        out = THUMBS / f"{meta['id']}.jpg"
-        fd = os.open(str(out) + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(str(out) + ".tmp", out)
         made += 1
     return made
 

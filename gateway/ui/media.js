@@ -159,7 +159,24 @@ export function sendPrepared(c, roomId, content, { threadId = null, extra = {} }
   const msg = { ...content, ...extra };
   return threadId ? c.sendMessage(roomId, threadId, msg) : c.sendMessage(roomId, msg);
 }
+// An iPhone (HEIC) photo: most browsers cannot show one, so where this browser can read it (Safari) it is sent
+// as a JPEG; elsewhere it goes as it is, as a photo (the agent turns it into a picture it can see).
+const HEIC = /\.(heic|heif)$/i;
+export async function asJpeg(file) {
+  if (!(/^image\/hei[cf]/i.test(file.type) || HEIC.test(file.name || ''))) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    canvas.width = bmp.width; canvas.height = bmp.height;
+    canvas.getContext('2d').drawImage(bmp, 0, 0);
+    bmp.close?.();
+    const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.9));
+    if (blob) return new File([blob], (file.name || 'photo').replace(HEIC, '') + '.jpg', { type: 'image/jpeg' });
+  } catch (e) { /* this browser cannot read HEIC */ }
+  return file.type ? file : new File([file], file.name, { type: 'image/heic' });
+}
 export async function prepareFile(c, roomId, file) {
+  file = await asJpeg(file);
   const data = await file.arrayBuffer();
   const room = c.getRoom(roomId);
   const encrypted = !!(room && (room.hasEncryptionStateEvent ? room.hasEncryptionStateEvent() : c.isRoomEncrypted?.(roomId)));

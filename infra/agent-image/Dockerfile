@@ -31,6 +31,11 @@ RUN git clone -q https://github.com/fastfinge/hermes-session-reset-policy.git \
  && rm -rf /opt/logos/plugins/hermes-session-reset-policy/.git /opt/logos/plugins/hermes-session-reset-policy/tests \
  && chmod -R a+rX /opt/logos
 
+# iPhone photos are HEIC: the vault digest (thumbnails, the JPEG copy the Vault screen opens, the photo the model
+# reads) and hermes's own picture handling read them through Pillow + pillow-heif, which upstream ships in its venv.
+# Fail the build if a version bump ever drops them, rather than lose HEIC photos quietly.
+RUN /opt/hermes/.venv/bin/python -c "import PIL, pillow_heif; pillow_heif.register_heif_opener()"
+
 # Upstream limits hermes's write_file tool to HERMES_WRITE_SAFE_ROOT=/opt/data (set by the base
 # image). The brain volume is mounted inside the home, at /opt/data/brain, so it is covered.
 ENV PATH="/opt/hermes/.venv/bin:${PATH}" \

@@ -275,7 +275,8 @@ def _patch_when_loaded(timeout: float = 600.0) -> None:
 
 ATTACH_ENV = "LOGOS_ATTACH_URL"
 TOKEN_ENVS = ("LOGOS_WEB_TOKEN", "LOGOS_CHANGES_TOKEN")
-PICTURE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+PICTURE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".heif"}
+HEIF_EXT = {".heic", ".heif"}           # iPhone photos: the reader takes them as JPEG (as_jpeg)
 MAX_PICTURE = 8 * 1024 * 1024           # the reader's own limit (web_service.MAX_ATTACHMENT)
 MAX_PICTURES = 5
 _ID = re.compile(r"^[0-9a-f]{12}$")
@@ -317,6 +318,27 @@ def picture_path(fid: str, home: str = "") -> tuple:
     raise ValueError("no longer in the vault")
 
 
+def as_jpeg(path: str, side: int = 2000) -> bytes:
+    """An iPhone (HEIC/HEIF) photo as a JPEG, the right way up and at most ``side`` pixels across (hermes's own
+    Python has Pillow and pillow-heif)."""
+    import io
+    from PIL import Image, ImageOps
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im) or im
+        if max(im.size) > side:
+            im.thumbnail((side, side))
+        if im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=88)
+        return buf.getvalue()
+
+
 def stage_picture(fid: str, url: str, token: str, home: str = "", opener=None) -> str:
     """The reader's ref for one picture, or ``skip:<id>:<why>``."""
     import urllib.error
@@ -327,8 +349,14 @@ def stage_picture(fid: str, url: str, token: str, home: str = "", opener=None) -
         path, name = picture_path(clean, home)
     except ValueError as e:
         return f"skip:{clean}:{e}" if _ID.match(clean) else str(fid)[:40]
-    with open(path, "rb") as f:
-        data = f.read()
+    if os.path.splitext(path)[1].lower() in HEIF_EXT or os.path.splitext(name)[1].lower() in HEIF_EXT:
+        try:
+            data, name = as_jpeg(path), os.path.splitext(name)[0] + ".jpg"
+        except Exception:
+            return f"skip:{clean}:an iPhone (HEIC) photo that could not be turned into a JPEG"
+    else:
+        with open(path, "rb") as f:
+            data = f.read()
     req = urllib.request.Request(url, data, {"Authorization": f"Bearer {token}", "Content-Type": "application/octet-stream",
                                              "X-File-Name": urllib.parse.quote(name)})
     try:

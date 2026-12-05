@@ -15,7 +15,7 @@ Logos data is protected in two ways. The first is up to the machine's host; this
 - `calendar-etc.tar.gz`: Radicale's settings and people (bcrypt hashes). The calendar service's password is left out; it is recreated on the next `up`.
 - `brain-<agent>.bundle`: each agent's brain, a git bundle with its whole history.
 - `agent-<agent>.tar.gz`: each agent's memories and scheduled jobs (`cron/jobs.json`).
-- `vault-<agent>.tar`: the photos and documents people sent each agent (`vault/files` and `vault/meta` in its home; [vault.md](vault.md)). Not the graveyard (deleted or expired files), the search index or the thumbnails: the vault digest job makes those again. A plain tar: photos and PDFs are compressed already.
+- `vault-<agent>.tar`: the photos and documents people sent each agent (`vault/files` and `vault/meta` in its home; [vault.md](vault.md)). Not the graveyard (deleted or expired files), the search index or the thumbnails and JPEG copies of iPhone photos: the vault digest job makes those again. A plain tar: photos and PDFs are compressed already.
 - `state-<agent>.db.gz`: each agent's hermes database (conversations, reasoning, tool calls), a consistent SQLite copy taken while the agent runs.
 - `matrix.tar.gz`: the whole Matrix server (accounts, rooms, encrypted history, media). Matrix is stopped for the few seconds the copy takes, because its database is only consistent at rest; phones and agents reconnect by themselves.
 - `auth.db.gz`: the dashboard's accounts and sessions, a consistent SQLite copy.

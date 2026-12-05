@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio", "pytest-xdist", "numpy", "vobject==0.9.9"]   # numpy: the speech-to-text tests (gateway/stt.py runs in its own container); vobject: the calendar service tests, as in the Radicale image
+dev = ["pytest", "pytest-asyncio", "pytest-xdist", "numpy", "vobject==0.9.9", "pillow", "pillow-heif"]   # numpy: the speech-to-text tests (gateway/stt.py runs in its own container); vobject: the calendar service tests, as in the Radicale image; pillow + pillow-heif: the iPhone photo tests, as in the agent image
 
 [project.scripts]
 logos = "logos_cli.main:main"
