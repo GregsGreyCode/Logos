@@ -48,6 +48,25 @@ def test_the_full_reply_until_the_group_was_told_then_one_short_line(wl, tmp_pat
         assert "LM Studio" not in text and "model" not in text.lower()
 
 
+def test_noted_only_answers_a_message_that_reached_a_turn(wl, tmp_path):
+    """The short "Noted" line comes only from a model call that failed. A group message that does not
+    @mention the agent is dropped by hermes' Matrix gate (``_resolve_message_context`` returns None
+    before ``handle_message``), so it never reaches a turn and gets no reply. The one hook that runs
+    before a turn (pre_gateway_dispatch) only notes the gateway and never answers or skips a message."""
+    hooks = {}
+
+    class Ctx:
+        def register_hook(self, name, fn):
+            hooks[name] = fn
+
+    wl.register(Ctx())
+    assert set(hooks) == {"post_api_request", "pre_llm_call", "transform_api_error_classification",
+                          "api_request_error", "pre_gateway_dispatch"}
+    (tmp_path / ".model_watch").write_text('{"off_since": 1, "told": true}')
+    assert asyncio.run(hooks["pre_gateway_dispatch"](event=object(), gateway=None)) is None
+    assert wl.load() == {}                          # nothing waits without a failed model call
+
+
 def test_only_chat_conversations_wait_and_only_once(wl):
     wl._on_error(session_id="s1", platform="matrix", status_code=503, error={"message": OFF})
     wl._on_error(session_id="s1", platform="matrix", status_code=503, error={"message": OFF})

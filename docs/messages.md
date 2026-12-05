@@ -15,7 +15,7 @@ these rules (decided 19 Nov 2026). Check a new message, prompt or fallback again
   - Other agents are "Robin's agent", "Alex's agent", "the household agent".
 - **One message per event.** The group chat hears about the AI computer going off once (from the
   household agent's model-watch). After that, the household agent answers each message there
-  with one short line ("Noted. I'll answer this when the AI computer is back on."), not the full
+  that asks it (an @mention or a reply to it; others it never sees) with one short line ("Noted. I'll answer this when the AI computer is back on."), not the full
   explanation again.
 - **Light formatting.** Scheduled posts start with a **bold first line** (the date, "What changed
   today", "Your week, ..."). Short "- " bullets where there is a list. No headings, no tables,
