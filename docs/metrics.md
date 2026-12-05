@@ -79,9 +79,16 @@ agent"). The widget numbers come from each widget's last copy: `/metrics` never 
 (the same hand-over the phone alerts use), and Logos adds one to that agent's count for the day. Only the
 agent's name, the day and the time are kept (`~/.logos/activity.json`, 62 days, so the Activity page can compare 30 days with the 30 before). Not the text.
 
+The plugin also says which room each message went to. Logos asks the chat server (as that agent) who has joined
+the room and adds one to each of those people's own count for the agent; it keeps their logins and the numbers,
+never the room. An exchange at the house speaker counts only for the person the speaker recognised, and for no
+one when it recognised no one. Prometheus and the Activity page keep the household-wide numbers.
+
 ## "Agents today" on Home
 
-The same numbers for the agents you may use: messages sent today and when the last went, "Quiet today",
+The numbers for the agents you may use, counting only the chats you are in (your own chat with an agent, and
+any group you are in), so a shared agent's count is yours, not the whole household's (5 Dec 2026). Messages
+sent today and when the last went, "Quiet today",
 or "Not running", and whether the AI computer is on. It needs no setup, and answers from Logos itself
 (never cached: it is only counters).
 

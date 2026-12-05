@@ -63,6 +63,92 @@ def test_a_note_from_an_agent_is_counted_never_its_text(tmp_path, monkeypatch):
     assert "dentist" not in (tmp_path / "activity.json").read_text()
 
 
+# ── each person's own chats (5 Dec) ──────────────────────────────────────────────────────────
+
+def test_a_shared_agent_counts_per_person_only_in_their_chats(tmp_path):
+    now = [1_795_400_000.0]
+    a = activity.Activity(tmp_path, clock=lambda: now[0])
+    assert a.record("household", "$1")
+    a.seen_by("household", ["alex"])                         # Alex's own chat with it
+    now[0] += 60
+    assert a.record("household", "$2")
+    a.seen_by("household", ["alex", "sam"])                  # the household group
+    assert not a.record("household", "$2")                   # a repeat is not counted again
+    assert a.today("household")["messages"] == 2              # household-wide stays (Prometheus, Activity page)
+    assert a.today_for("household", "alex") == {"messages": 2, "last": int(now[0])}
+    assert a.today_for("household", "sam") == {"messages": 1, "last": int(now[0])}
+    assert a.today_for("household", "robin") == {"messages": 0, "last": 0}
+    now[0] += 86400
+    assert a.today_for("household", "sam")["messages"] == 0 and a.last_ever_for("household", "sam") == int(now[0]) - 86400
+    b = activity.Activity(tmp_path, clock=lambda: now[0])     # kept over a restart
+    assert b.last_ever_for("household", "alex") == int(now[0]) - 86400
+
+
+def test_agent_rows_for_a_person_use_their_own_counts(tmp_path):
+    a = activity.Activity(tmp_path)
+    a.record("household", "$1")
+    a.seen_by("household", ["alex"])
+    app = {"activity": a, "sandbox_backend": None}
+    names = {"household": {"definition": {"display_name": "Home"}}}
+    alex = asyncio.run(metrics.agent_rows(app, names, person="alex"))[0]
+    sam = asyncio.run(metrics.agent_rows(app, names, person="sam"))[0]
+    everyone = asyncio.run(metrics.agent_rows(app, names))[0]
+    assert (alex["messages"], sam["messages"], everyone["messages"]) == (1, 0, 1)
+    assert sam["last"] == 0 and not sam["today"] and alex["today"]
+
+
+class FakeMatrix:
+    def __init__(self):
+        self.asked = 0
+        self.rooms = {"!alex-chat:example.org": {"@alex:example.org": "join", "@household-agent:example.org": "join"},
+                      "!group:example.org": {"@alex:example.org": "join", "@sam:example.org": "join",
+                                             "@robin:example.org": "invite", "@household-agent:example.org": "join"}}
+
+    def members(self, agent, room):
+        self.asked += 1
+        return self.rooms.get(room)
+
+
+def note_app(tmp_path, monkeypatch, matrix):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    app = web.Application()
+    alert_text.register(app)
+    app["alert_room_people"] = alert_text.RoomPeople(lambda: matrix)
+    app["activity"] = activity.Activity(tmp_path)
+    return app
+
+
+def test_a_note_counts_for_the_people_in_its_room(tmp_path, monkeypatch):
+    m = FakeMatrix()
+    app = note_app(tmp_path, monkeypatch, m)
+    monkeypatch.setattr(alert_text, "user_by_name", lambda who: {"Sam": "sam"}.get(who))
+    tok = alert_text.token_for("household")
+
+    async def run():
+        async with TestClient(TestServer(app)) as c:
+            async def post(eid, **extra):
+                r = await c.post(alert_text.PATH, json={"agent": "household", "token": tok, "event_id": eid, "text": "hi", **extra})
+                assert r.status == 200
+                for t in list(app["alert_count_tasks"]):
+                    await t
+            await post("$1", room="!alex-chat:example.org")
+            await post("$2", room="!group:example.org")
+            await post("$3", room="!group:example.org")
+            await post("$4", room="!not-in-it:example.org")             # a room the agent is not in: no one
+            await post("$5")                                           # an older plugin: household-wide only
+            await post("$6", room="!group:example.org", speaker={"who": "Sam", "late": False})   # recognised: Sam only
+            await post("$7", room="!group:example.org", speaker={"who": "", "late": False})      # not recognised: no one
+    asyncio.run(run())
+    a = app["activity"]
+    assert a.today("household")["messages"] == 7
+    assert a.today_for("household", "alex")["messages"] == 3
+    assert a.today_for("household", "sam")["messages"] == 3
+    assert a.today_for("household", "robin")["messages"] == 0             # only invited: not theirs yet
+    assert a.today_for("household", "household-agent")["messages"] == 0
+    assert m.asked == 3                                                    # each room's members asked once, then kept
+    assert "example.org" not in (tmp_path / "activity.json").read_text()  # no room ids kept
+
+
 # ── the endpoint ─────────────────────────────────────────────────────────────────────────────
 
 ROWS = [{"agent": "gary", "name": "Gary's agent", "ready": True, "messages": 5, "last": 1_795_400_000, "total": 120, "today": True},
@@ -88,7 +174,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(dashboard_api, "_user", lambda request: {"id": "1", "username": "x", "role": role["role"]})
     monkeypatch.setattr("gateway.auth.middleware.require_csrf", lambda f: f)
 
-    async def rows(app, names=None):
+    async def rows(app, names=None, person=None):
         return ROWS
 
     async def model(app, names=None):
@@ -179,7 +265,10 @@ def test_the_agents_widget_is_per_person_and_needs_no_setup(monkeypatch, tmp_pat
     async def visible(request, username):
         return {"gary": {"definition": {}}} if username == "gary" else {"household": {"definition": {}}}
 
-    async def rows(app, names=None):
+    asked = []
+
+    async def rows(app, names=None, person=None):
+        asked.append(person)
         return [r for r in ROWS if r["agent"] in (names or {})] or [dict(ROWS[0], agent="household", name="Household agent")]
 
     async def model(app, names=None):
@@ -204,6 +293,7 @@ def test_the_agents_widget_is_per_person_and_needs_no_setup(monkeypatch, tmp_pat
     assert entry["set_up"] and entry["who"] == "home"
     assert [i["agent"] for i in mine["items"]] == ["gary"] and [i["agent"] for i in hers["items"]] == ["household"]
     assert mine["state"] == "ok" and mine["summary"] == "AI computer off" and mine["model_up"] is False
+    assert asked == ["gary", "bela"]                                         # each counted in their own chats only
 
 
 def test_vault_numbers_are_counts_only_and_agents_without_a_vault_are_left_out():

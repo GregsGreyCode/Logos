@@ -70,9 +70,11 @@ def token_ok(conf: Mapping[str, Any], header: str) -> bool:
 
 # ── the numbers ──────────────────────────────────────────────────────────────────────────────
 
-async def agent_rows(app: web.Application, names: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[dict]:
+async def agent_rows(app: web.Application, names: Optional[Mapping[str, Mapping[str, Any]]] = None,
+                     person: Optional[str] = None) -> List[dict]:
     """Per agent: display name, whether its sandbox runs, messages sent today, the last one's time, the total.
-    ``names`` is {name: {"definition": …}} (the agents one person may see); None means every agent."""
+    ``names`` is {name: {"definition": …}} (the agents one person may see); None means every agent. With ``person``
+    (a login: Agents today on Home), today's count and the last time are only of the chats that person is in."""
     from gateway import agent_chat
     activity = app.get("activity")
     backend = app.get("sandbox_backend")
@@ -91,9 +93,16 @@ async def agent_rows(app: web.Application, names: Optional[Mapping[str, Mapping[
     rows = []
     for name, info in sorted(names.items()):
         d = info.get("definition") or {}
-        today = activity.today(name) if activity else {"messages": 0, "last": 0}
+        if activity is None:
+            today, ever = {"messages": 0, "last": 0}, 0
+        elif person:
+            today = activity.today_for(name, person)
+            ever = today["last"] or activity.last_ever_for(name, person)
+        else:
+            today = activity.today(name)
+            ever = today["last"] or activity.last_ever(name)
         rows.append({"agent": name, "name": str(d.get("display_name") or name), "ready": bool(states.get(name) and states[name].running),
-                     "messages": today["messages"], "last": today["last"] or (activity.last_ever(name) if activity else 0),
+                     "messages": today["messages"], "last": ever,
                      "total": activity.total(name) if activity else 0, "today": today["last"] != 0})
     return rows
 

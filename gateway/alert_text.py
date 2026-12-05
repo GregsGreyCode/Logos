@@ -208,8 +208,76 @@ def speaker_for(kept: Optional["Kept"], event_id: str, sender: str) -> Optional[
     return {"late": late == "1", "user": user or None}
 
 
+# ── who the message was for, so Agents today counts per person (5 Dec) ─────────────────────
+# The plugin also says which room the message went to. Logos asks the Matrix server, as that agent, who is in it
+# (so an agent can only name rooms it is in), and counts the message for each person who has joined: their own
+# chat, and any group they are in. A speaker exchange counts only for the person the speaker recognised; when
+# no one was recognised it counts for no one (the room is the household's, but the words were said out loud).
+
+PEOPLE_FRESH_S = 600.0                                    # a room's members are asked again after this
+
+
+class RoomPeople:
+    """``people(agent, room)`` -> the logins of the people who have joined that room (kept ``PEOPLE_FRESH_S``)."""
+
+    def __init__(self, matrix, clock=time.time) -> None:
+        self.matrix = matrix                              # () -> an object with members(agent, room) (speaker_private.Matrix)
+        self.clock = clock
+        self.kept: Dict[Tuple[str, str], Tuple[float, list]] = {}
+
+    def people(self, agent: str, room: str) -> list:
+        hit = self.kept.get((agent, room))
+        if hit and self.clock() - hit[0] < PEOPLE_FRESH_S:
+            return hit[1]
+        members = self.matrix().members(agent, room)
+        if members is None:                               # the agent is not in it, or the server did not answer
+            return []
+        got = sorted({uid[1:].split(":", 1)[0] for uid, m in members.items()
+                      if m == "join" and uid.startswith("@") and not uid.split(":", 1)[0].endswith("-agent")})
+        if len(self.kept) > 500:
+            self.kept.clear()
+        self.kept[(agent, room)] = (self.clock(), got)
+        return got
+
+
+def _matrix_for(app: "web.Application"):
+    """() -> speaker_private.Matrix, made when first needed (it needs the agent runtime)."""
+    made: Dict[str, Any] = {}
+
+    def matrix():
+        if "m" not in made:
+            from gateway import agent_chat, speaker_private
+            rt = agent_chat.runtime_of(app.get("sandbox_backend"))
+            if rt is None:
+                raise RuntimeError("no agent runtime")
+            made["m"] = speaker_private.Matrix(rt)
+        return made["m"]
+    return matrix
+
+
+def room_of(body: Mapping[str, Any]) -> str:
+    room = body.get("room")
+    return room if isinstance(room, str) and room.startswith("!") and len(room) <= 255 else ""
+
+
+async def count_for_people(app: "web.Application", activity: Any, agent: str, room: str,
+                           speaker: Optional[Tuple[bool, str]], user: Optional[str], at: float) -> None:
+    """Add the message to the count of each person it was for (never raises: counting is never worth an error)."""
+    try:
+        if speaker is not None:
+            people = [user] if user else []
+        elif room:
+            people = await asyncio.to_thread(app["alert_room_people"].people, agent, room)
+        else:
+            people = []                                   # an older plugin that does not say the room
+        if people:
+            await asyncio.to_thread(activity.seen_by, agent, people, at)
+    except Exception as e:
+        logger.info("alert text: could not tell whose chat it was (%s)", type(e).__name__)
+
+
 async def handle_put(request: "web.Request") -> "web.Response":
-    """POST /api/v2/alert-text {agent, token, event_id, text, speaker?: {who, late}} — from an agent's plugin."""
+    """POST /api/v2/alert-text {agent, token, event_id, text, room?, speaker?: {who, late}} — from an agent's plugin."""
     from aiohttp import web
     try:
         body = await request.json()
@@ -223,13 +291,19 @@ async def handle_put(request: "web.Request") -> "web.Response":
     if not event_id.startswith("$") or len(event_id) > 255:
         return web.json_response({"error": "bad_request"}, status=400)
     activity = request.app.get("activity")
-    if activity is not None:
-        activity.record(agent, event_id)                  # a message sent: counted, never its text
+    counted = activity.record(agent, event_id) if activity is not None else False   # counted, never its text
+    user = None
     if speaker is not None:
         # before the words: push.py waits for the words, then reads this
         late, who = speaker
         user = await asyncio.to_thread(user_by_name, who) if who else None
         request.app["alert_speaker"].put(event_id, agent, f"{int(late)}:{user or ''}")
+    if counted:
+        tasks = request.app["alert_count_tasks"]
+        task = asyncio.ensure_future(count_for_people(request.app, activity, agent, room_of(body), speaker, user,
+                                                      activity.clock()))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
     words = shorten(text[:4000])
     if words:
         request.app["alert_text"].put(event_id, agent, words)
@@ -240,4 +314,6 @@ async def handle_put(request: "web.Request") -> "web.Response":
 def register(app: "web.Application") -> None:
     app["alert_text"] = Kept()
     app["alert_speaker"] = Kept()                         # event id -> (agent, "<late 0|1>:<login or empty>")
+    app["alert_room_people"] = RoomPeople(_matrix_for(app))
+    app["alert_count_tasks"] = set()
     app.router.add_post(PATH, handle_put)

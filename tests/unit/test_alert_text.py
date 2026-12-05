@@ -156,7 +156,7 @@ def load_plugin():
 def test_the_plugin_hands_over_text_replies_after_sending(monkeypatch):
     p = load_plugin()
     notes, order = [], []
-    monkeypatch.setattr(p, "note", lambda event_id, text, conf: notes.append((event_id, text, conf["LOGOS_AGENT_NAME"])))
+    monkeypatch.setattr(p, "note", lambda event_id, text, conf, **kw: notes.append((event_id, text, conf["LOGOS_AGENT_NAME"], kw.get("room"))))
 
     class Adapter:
         async def _send_room_message(self, chat_id, content):
@@ -175,7 +175,7 @@ def test_the_plugin_hands_over_text_replies_after_sending(monkeypatch):
         await asyncio.sleep(0.05)
         return out
     assert asyncio.run(run()) == ["$new"] * 3
-    assert notes == [("$new", "Hello", "gary")]
+    assert notes == [("$new", "Hello", "gary", "!r")]                     # the room: Agents today counts per person
 
 
 def test_the_plugin_does_nothing_without_its_settings():
@@ -252,7 +252,8 @@ def test_the_plugin_sends_the_speaker_field(monkeypatch):
     assert p.note("$e", "hi", conf, speaker={"who": "Alex", "late": True})
     assert sent["speaker"] == {"who": "Alex", "late": True}
     sent.clear()
-    assert p.note("$e", "hi", conf) and "speaker" not in sent
+    assert p.note("$e", "hi", conf) and "speaker" not in sent and "room" not in sent
+    assert p.note("$e", "hi", conf, room="!abc:example.org") and sent["room"] == "!abc:example.org"
 
 
 def test_the_speaker_chat_post_carries_what_the_note_needs():

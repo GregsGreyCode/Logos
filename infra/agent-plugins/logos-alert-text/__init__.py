@@ -13,6 +13,8 @@ An exchange at the house speaker (logos-speaker-chat posts it through this same 
 ``org.logos.speaker``) also says so in the note, with who spoke (the name the speaker recognised, or
 nothing) and whether the answer came late: Logos then alerts by Settings › Notifications › At the house
 speaker, and never alerts the person who was there (gateway/notify_prefs.speaker_chat_alerts).
+
+The note also names the room (5 Dec), so Agents today on Home counts each person's own chats only.
 """
 from __future__ import annotations
 
@@ -51,12 +53,14 @@ def settings() -> dict:
     return got
 
 
-def note(event_id: str, text: str, conf: dict, timeout: float = 3.0, speaker=None) -> bool:
+def note(event_id: str, text: str, conf: dict, timeout: float = 3.0, speaker=None, room: str = "") -> bool:
     # The token goes in the Authorization header: with an OpenShell placeholder (E7, docs/secrets.md)
     # that is the only place the real value is put in. A real token also goes in the body, for an older Logos.
     fields = {"agent": conf[AGENT_ENV], "event_id": event_id, "text": text[:SENT_CHARS]}
     if speaker:
         fields["speaker"] = speaker
+    if room:
+        fields["room"] = room                               # whose chat it was: Agents today counts per person
     if not conf[TOKEN_ENV].startswith("openshell:resolve:"):
         fields["token"] = conf[TOKEN_ENV]
     req = urllib.request.Request(conf[URL_ENV], data=json.dumps(fields).encode(), method="POST",
@@ -111,7 +115,10 @@ def patch(cls, conf=None) -> None:
         if event_id and text:
             loop = asyncio.get_running_loop()
             sp = speaker_of(msg_content)
-            send = functools.partial(note, str(event_id), text, conf, **({"speaker": sp} if sp else {}))
+            extra = {"speaker": sp} if sp else {}
+            if isinstance(chat_id, str) and chat_id.startswith("!"):
+                extra["room"] = chat_id
+            send = functools.partial(note, str(event_id), text, conf, **extra)
             loop.run_in_executor(None, send)                                 # after sending; never waited on
         return event_id
 

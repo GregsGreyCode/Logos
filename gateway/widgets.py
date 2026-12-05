@@ -543,7 +543,7 @@ async def agents_today(request: web.Request) -> dict:
     from gateway import dashboard_api, metrics
     user = _who(request)
     visible = await dashboard_api._visible_agents(request, user["username"])
-    rows = await metrics.agent_rows(request.app, visible)
+    rows = await metrics.agent_rows(request.app, visible, person=user["username"])   # only their own chats (5 Dec)
     model = await metrics.model_up(request.app, visible)
     return {"state": "ok", "items": rows, "model_up": model, "at": time.time(),
             "summary": {True: "AI computer on", False: "AI computer off"}.get(model, "")}
@@ -703,7 +703,7 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
         Field("radarr_key", "Radarr API key", "secret", required=False, help="Each one's Settings › General › API Key."),
     ], fetch_downloads, about="The download queue from Sonarr and Radarr, and what is coming this week. A stalled one needs you."),
     Kind("agents", "Agents today", "home", 60, [], _logos_itself, extra={"per_user": True},
-         about="What each of your agents did today: messages sent and when the last one went."),
+         about="What each of your agents did today in your chats: messages sent and when the last one went."),
     # 2 Dec: the household's timers (gateway/timers_api.py), counting down in the browser; set at the speaker,
     # in a chat or here. Logos's own, so nothing to set up, and for every household (per_user: no add-on needed).
     Kind("timers", "Timers", "home", 15, [], _logos_itself, extra={"per_user": True},
