@@ -1393,6 +1393,8 @@ arrived here with their loudest 100 ms at -5 and -9 dBFS and the room at -45 to 
 speech gets, so Logos's own gain (28 Nov, up to 18 dB) was at 0 dB for every name and only ever raised the room
 between them. It is now **off by default**; `WAKE_GAIN=1` in `~/.config/logos/speaker` turns it back on (the
 container is recreated on the next `logos-agent up`). The levels are measured and logged either way.
+A steady gain before everything else (`WAKE_FIXED_DB`, 0-36 dB, 4 Dec) is read by the wake service, but for now
+only wake test mode's `fixed` sets it: `WAKE_FIXED_DB` in `~/.config/logos/speaker` is not passed to the container.
 
 Also 3 Dec: every "maybe" (the second check turning a name down) ended the speaker's stream with an error
 (`'Event' object is not callable`), so the speaker stopped listening for a second and the near-miss was never
@@ -1502,8 +1504,10 @@ different days and twice as many misses as false wakes; the other way after as m
 evidence of a step is not used again. Hard limits: never below 0.07 (the second check's spotter is 0.05),
 a bare name never below 0.15 (it wakes without the second check), never more than 0.08 below or 0.15 above
 what the agent's `speaker_wake` says, boost between 1.0 and 2.0 (the second check's is 2.5). The values go
-into `names.json`, which the wake service reads again (no restart). An admin sees each name's values, limits
-and recent misses in Settings › Your voice › Wake words (Sensitivity), and can reset them; everyone else sees only
+into `names.json`, which the wake service reads again (no restart). The tuning belongs to the speaker's
+household (`LOGOS_SPEAKER_HOUSEHOLD`, or `"speaker"` in the households file; else the household of the agent
+that answers it): its household admins (`voice_tuning`) and whoever manages Logos see each name's values, limits and recent
+misses in Settings › Your voice › Wake words (Sensitivity), and can reset them (audited); everyone else sees only
 the names.
 
 #### Measured

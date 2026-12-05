@@ -470,7 +470,7 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 
 | Cell | Levels offered | Enforced by Logos as |
 |---|---|---|
-| Household skills library | No access, Act and tell | No access: the library's one path for agents (`skills_library.handle_agent`) asks `permission_table.level_of` at each search and take, and answers 403 `turned_off` with words that name Settings › Permissions. Nothing is searched, nothing taken |
+| Take from the household's library | No access, Act and tell | No access: the library's one path for agents (`skills_library.handle_agent`) asks `permission_table.level_of` at each search and take, and answers 403 `turned_off` with words that name Settings › Permissions. Nothing is searched, nothing taken |
 | Make and use its own skills | not editable | Its own skills are files in its own home inside its sandbox, written by the agent software itself. No service of Logos stands between the agent and them, so nothing here could hold. Its people see and check them in Settings › Skills |
 | Share a skill | fixed (No access) | Only a person shares a skill, after the privacy check: an agent's token can only search and take |
 

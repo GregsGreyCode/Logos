@@ -1,5 +1,6 @@
 // People screen (4 Dec): whoever manages Logos (everyone), or a household admin (their own households' people and agents,
-// as the server gives them: people_view); a plain member is refused here and by the server. Who can sign in, who can use which agent, and your own account. An admin also adds
+// as the server gives them: people_view); a plain member is refused here and by the server. Who can sign in and who can use which agent (your own account is in
+// Settings › Your account). An admin also adds
 // people by invitation (F38), opens each person's page (what was set up, who can see what), removes
 // and restores them, and sees the list of admin actions. The server checks every one of these again.
 import { h, api, getJSON, loading, icon, ICONS, subpage, can, emptyState } from './util.js';

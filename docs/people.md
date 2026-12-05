@@ -27,7 +27,7 @@ Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `
    - if they joined the household agent and it runs on this machine, it is restarted so it answers them and sees their busy
      times. If it does not run here, it knows them from its next start.
 
-Their page (People › their name; 4 Dec: a header card with their role, household and last sign-in, then a table a section: set up, their agents, what their agent can reach, who can see what is theirs, the admin actions about them, and at the bottom their role, password and removing) shows each step. A failed step can be run again with **Run the setup again**; what is done
+Their page (People › their name; 4 Dec: a header card with their role, household and last sign-in, then a table per section: set up, their agents, what their agent can reach, who can see what is theirs, the admin actions about them, and at the bottom their role, password and removing) shows each step. A failed step can be run again with **Run the setup again**; what is done
 is kept. A restart of Logos in the middle marks the step as interrupted.
 
 Changing their dashboard password later does not change their chat or calendar password.
@@ -117,7 +117,7 @@ steps, invitations or removals). A plain member does not open it at all, not eve
 `GET /api/v2/people` and `GET /api/v2/people/{username}` refuse them). Each person sees what is theirs in Settings ›
 Who can see what; the
 names other screens need (chat invites, the Advisor, notifications) come from `GET /api/v2/me/people`: the people of
-your own household, name and sign-in name only.
+your own household (everyone, for whoever manages Logos or when there are no households), name and sign-in name only.
 
 ## Admin actions
 

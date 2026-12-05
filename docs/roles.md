@@ -60,8 +60,8 @@ Each capability is tagged with where it applies:
 - Sam is the household admin of The Rivers. In Settings › Permissions he sees The Rivers only (the household
   picker lists the households he is in or manages), every agent of The Rivers, and lowers what Tom's agent may
   do. He cannot open Ann's agent in the first household: it is "not found" for him, as for any member.
-- Sam can change The Rivers' speaker button (the household is his own, from the server, never from the page).
-  He cannot reset the speaker's wake words: the speaker belongs to the first household.
+- Sam cannot change the speaker's button nor reset its wake words: the speaker belongs to the first household
+  (by default; see docs/households.md › The speaker's household). Were it given to The Rivers, he could do both.
 - Sam opens the People screen and sees The Rivers' people and agents only, and their pages (not Ann's: "forbidden").
   A plain member such as Tom does not open People at all (4 Dec).
 - Sam can make Tom a household admin of The Rivers from Tom's page in People (`household_admins`), or stop being one

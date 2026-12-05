@@ -97,8 +97,9 @@ that reads definitions follows: Home Assistant off sets `house.enabled: false`; 
 the household's running agents (without loading the model) so they take it in. With no file every add-on is on and
 nothing changes.
 
-Home Assistant and the speaker are the first household's alone for now (they are this machine's): another household's
-switches for them are shown but cannot be turned on.
+Home Assistant is the first household's alone for now (it is this machine's), and the speaker belongs to one household
+(the first, unless set otherwise: see "The speaker's household" below): another household's switches for them are shown
+but cannot be turned on.
 
 **Prepared lists** (`gateway/prepared_lists.py`): a household with Lists but not Home Assistant (every new household, by
 default) gets lists kept by Logos in `~/.logos/people/lists/<id>.json` (0600). The Lists screen and Home's Lists card work
@@ -157,7 +158,7 @@ goes into the household chosen, and that household's agent takes them.
   the agents' owners; household agents' owners follow the households (phase 2), so someone moved to another household
   no longer sees the first household's agent, its lists, lights, chats, scheduled jobs or alerts.
 - **Brain.** The household brain is its household agent's own brain volume: one per household, nothing shared.
-- **Voice.** The house speaker is the first household's (it talks to Home Assistant, which is the first household's).
+- **Voice.** The house speaker belongs to one household: the first household's by default, another if set (below).
 
 ### The speaker's household
 

@@ -171,5 +171,5 @@ Code: `gateway/skills_library.py`, `gateway/skills_wanted.py`, `gateway/ui/skill
 `tests/unit/test_skills_wanted.py`, `tests/ui/checks/skills_library.mjs`, `tests/ui/checks/skills_wanted.mjs`.
 
 **Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos, or a household admin for their household, can turn an agent's use of the
-household's library off there (Skills, "Household skills library"; docs/permissions.md). The library refuses
+household's library off there (Skills, "Take from the household's library"; docs/permissions.md). The library refuses
 its searches and takes at each call; its own skills are untouched.

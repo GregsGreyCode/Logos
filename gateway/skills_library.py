@@ -938,7 +938,8 @@ async def handle_library_text(request: Any) -> Any:
 
 
 async def handle_unshare(request: Any) -> Any:
-    """POST /api/v2/skills/library/{id}/unshare: out of the library (who shared it, its agent's people, or the admin)."""
+    """POST /api/v2/skills/library/{id}/unshare: out of the library (who shared it, its agent's people, an admin of
+    the skill's household, or whoever manages Logos)."""
     import asyncio
     from aiohttp import web
     from gateway import dashboard_api as d
@@ -985,7 +986,7 @@ async def handle_agent(request: Any) -> Any:
     from gateway import permission_table
     table_env = runtime.env if getattr(runtime, "env", None) is not None else os.environ
     if await asyncio.to_thread(permission_table.level_of, table_env, agent, "skills.library") == "none":
-        # Settings › Permissions (4 Dec): "Household skills library" at No access. Asked at each search and take.
+        # Settings › Permissions (4 Dec): "Take from the household's library" at No access. Asked at each search and take.
         logger.info("skills library: %s by agent %s refused: turned off in Permissions", action[:10], agent)
         return web.json_response({"error": "turned_off", "tell": TURNED_OFF_TELL}, status=403)
     lib = _library(request)
