@@ -1027,7 +1027,7 @@ export async function calendarView(root, rest, state) {
       legend.hidden = true; keyRow.hidden = true;
       body.replaceChildren(h('div', { class: 'card cal-trouble' },
         h('p', {}, data.error === 'no_calendar' ? 'There is no calendar for you yet.' : 'The calendar could not be read just now.'),
-        data.error === 'no_calendar' ? h('p', { class: 'when' }, 'Whoever manages Logos can give you one (docs/calendar.md).')
+        data.error === 'no_calendar' ? h('p', { class: 'when' }, 'Whoever manages Logos can give you one.')
           : h('button', { type: 'button', class: 'btn quiet small', onclick: () => load(true) }, 'Try again')));
       return;
     }
