@@ -1,6 +1,6 @@
 // A birthday in a phone's month (4-5 Dec: "🎂 Sam" is short, but with a name of four words the cake stood alone on
 // its line and the name was cut on the next). At 360 and 390 px: in the month a birthday is the first name and
-// then the cake ("Sam 🎂"), going on over the second line when the name is long; the month is 4px from
+// then the cake ("Sam 🎂"), going on over the second line when the name is long, the cake beside its last line; the month is 4px from
 // the screen's edges. In List and a day's sheet the whole name shows, wrapping as any title; opened, it is there in
 // full. Home's lines are one line as before. A desktop is as it was: the whole title in the month. The names are
 // made up. Honours $PORT.
@@ -14,10 +14,11 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const next = (d, n = 1) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 const NAME = 'Alexandrina Marigold Van Der Bergstrom', TITLE = `🎂 ${NAME}`, SHORT = 'Bo Li';
 
-// How many lines the words of an element take, and whether it is cut with "…".
+// How many lines the words of an element take (the ones that show: lines past a "…" are not counted), and whether
+// it is cut with "…".
 const lines = (loc) => loc.evaluate((el) => {
-  const r = document.createRange(); r.selectNodeContents(el);
-  const tops = new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top)));
+  const r = document.createRange(); r.selectNodeContents(el); const box = el.getBoundingClientRect();
+  const tops = new Set([...r.getClientRects()].filter((x) => x.width > 0 && x.top < box.bottom - 1).map((x) => Math.round(x.top)));
   return { n: tops.size, cut: el.scrollWidth > el.clientWidth + 1, text: el.innerText.trim() };
 });
 
@@ -53,13 +54,23 @@ for (const [n, vp, touch] of [['phone-360', { width: 360, height: 800 }, true], 
   const pill = page.locator(`.cal-day[data-day="${day}"] .cal-pill`, { hasText: 'Alexandrina' }).first();
   const m = await lines(pill);
   if (touch) {
-    ok(m.n === 2, `${n} month: the long first name goes over two lines (${m.n})`);
+    // The name's own lines (5 Dec: the cake is beside the name; with CI's wider emoji it had gone to a third line,
+    // which was cut). A cake as wide as a colour emoji is tried too, since the machine may have no emoji font.
+    const nm = await lines(pill.locator('.cal-bday-name'));
+    ok(nm.n === 2, `${n} month: the long first name goes over two lines (${nm.n})`);
+    const cakeIn = () => pill.evaluate((el) => { const c = el.querySelector('.cal-bday-cake'), p = el.getBoundingClientRect(), r = c && c.getBoundingClientRect();
+      return !!r && r.width > 0 && r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5; });
+    ok(await cakeIn(), `${n} month: the cake shows, inside the pill`);
+    await page.addStyleTag({ content: '.cal-bday-cake { min-width: 15px; }' });
+    const wide = await lines(pill.locator('.cal-bday-name'));
+    ok(wide.n <= 2 && (await cakeIn()), `${n} month: with a wide cake, the name is on two lines at most and the cake still shows (${wide.n})`);
+    await page.evaluate(() => document.querySelectorAll('style').forEach((x) => { if (x.textContent.includes('min-width: 15px')) x.remove(); }));
     const short = await lines(page.locator(`.cal-day[data-day="${day}"] .cal-pill`, { hasText: 'Bo' }).first());
     ok(short.n === 1 && !short.cut, `${n} month: a short birthday is whole on one line ("${short.text}")`);
     const edge = await page.locator('.cal-month').evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, innerWidth - r.right]; });
     ok(edge.every((x) => x >= 2 && x <= 6), `${n} month: 4px from each edge of the screen (${edge.map(Math.round)})`);
-    ok(m.text === 'Alexandrina 🎂', `${n} month: the first name, then the cake ("${m.text}")`);
-    ok(short.text === 'Bo 🎂', `${n} month: a short one too ("${short.text}")`);
+    ok(m.text.replace(/\s+/g, ' ') === 'Alexandrina 🎂', `${n} month: the first name, then the cake ("${m.text}")`);
+    ok(short.text.replace(/\s+/g, ' ') === 'Bo 🎂', `${n} month: a short one too ("${short.text}")`);
     ok((await pill.getAttribute('title')) === TITLE, `${n} month: the whole name is still its title`);
   } else {
     ok(m.text === TITLE, `${n} month: the whole title, as before ("${m.text}")`);

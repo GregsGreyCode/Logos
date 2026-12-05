@@ -263,8 +263,11 @@ const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.fie
 // event is one, and its title for a month's small cell: the first name only, then the cake ("Sam 🎂": 5 Dec); the whole name stays
 // in the lists and where it is opened.
 const isBirthday = (e) => yearlyOf(e) === YEARLY.birthdays;
+// It comes as [the name, the cake]: the cake is kept apart so it always shows, after the name (5 Dec: on a phone
+// with a wider emoji the cake went to a third line, which was cut).
 const shortBirthday = (e) => { const n = String(e.birthday || '').trim(), t = String(e.title || '');
-  return (n ? t.replace(n, n.split(/\s+/)[0]) : t).replace(/^🎂\s*(.+)$/u, '$1 🎂'); };
+  const s = n ? t.replace(n, n.split(/\s+/)[0]) : t, m = s.match(/^🎂\s*(.+)$/u);
+  return m ? [m[1], '🎂'] : [s, '']; };
 // Its year: a birthday's "Born 6 December 1986" and "40 that day"; an anniversary's "Since 6 December 1986" and
 // "40 years that day".
 function bornOf(e) {
@@ -947,7 +950,8 @@ export async function calendarView(root, rest, state) {
       return h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}${oneLine ? ' lane' : ''}${bday ? ' bday' : ''}`,
         'data-i': String(i), title: e.busy ? 'Busy' : e.title, style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` },
         timed ? h('span', { class: 'cal-ev-time' }, `${timeOf(e.start)}\u00a0`) : null,
-        bday ? h('span', { class: 'cal-pill-title' }, h('span', { class: 'cal-bday-full' }, e.title || '(no title)'), h('span', { class: 'cal-bday-short' }, shortBirthday(e) || '(no title)'))
+        bday ? h('span', { class: 'cal-pill-title' }, h('span', { class: 'cal-bday-full' }, e.title || '(no title)'), ((name, cake) => h('span', { class: 'cal-bday-short' },
+          h('span', { class: 'cal-bday-name' }, name || '(no title)'), cake ? h('span', { class: 'cal-bday-cake' }, cake) : null))(...shortBirthday(e)))
           : h('span', { class: 'cal-pill-title' }, e.busy ? 'Busy' : e.title || '(no title)'));
     };
     const chipsOf = (evs, key, weekStart, col) => {

@@ -170,10 +170,14 @@
   .cal-pill { -webkit-line-clamp: 2; font-size: 10px; line-height: 13px; padding: 0 3px; border-radius: 3px; border-left-width: 2px; overflow-wrap: break-word; hyphens: auto; }
   .cal-pill.span, .cal-pill.gap, .cal-pill.lane { height: 14px; padding-block: 0; }
   /* A birthday (5 Dec): the first name, then the cake ("Sam 🎂"). A name too long for the line goes on over the
-     second, broken where the line ends. */
-  .cal-pill.bday { word-break: break-all; hyphens: manual; }
+     second, broken where the line ends, and then "…"; the cake is beside the name's last line, never on a line of
+     its own (on a phone with a wider emoji it went to a third line and was cut). */
+  .cal-pill.bday { display: block; }
   .cal-pill.bday .cal-bday-full { display: none; }
-  .cal-pill.bday .cal-bday-short { display: inline; }
+  .cal-pill.bday .cal-bday-short { display: flex; align-items: flex-end; gap: 2px; }
+  .cal-bday-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0;
+    word-break: break-all; hyphens: manual; }
+  .cal-bday-cake { flex: none; }
   .cal-pill.span.starts { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
   .cal-pill.span.ends { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
   .cal-more { font-size: 10px; padding-left: 2px; line-height: 12px; }
