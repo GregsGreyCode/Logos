@@ -1364,53 +1364,7 @@ async def handle_job_cancel(request: web.Request) -> web.Response:
 
 # ── brain ────────────────────────────────────────────────────────────────────
 
-async def handle_brain_page_save(request: web.Request) -> web.Response:
-    """PUT /api/v2/agents/{name}/brain/page  {"path", "text", "modified"}
-
-    Saves the person's edit of one existing page. ``modified`` is the value the page was
-    loaded with; if the page changed since (the agent wrote to it, or an edit on another
-    device), the save is refused with 409 so nothing is overwritten unseen.
-    """
-    from gateway import brain_reader
-    name, _info, user = await _agent_or_404(request)
-    try:
-        body = await request.json()
-        path, text, modified = str(body["path"]), str(body["text"]), int(body["modified"])
-    except Exception:
-        return web.json_response({"error": "invalid_request"}, status=400)
-    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
-    try:
-        saved = await asyncio.to_thread(brain_reader.write_page, runtime, name, path, text, modified)
-    except brain_reader.PageChanged as e:
-        return web.json_response({"error": "page_changed", "message": str(e)}, status=409)
-    except brain_reader.BrainError as e:
-        return web.json_response({"error": "not_saved", "message": str(e)}, status=400)
-    auth_db.write_audit_log(user["id"], "brain_page_edit", target_type="brain_page",
-                            target_id=f"{name}:{saved['path']}", ip_address=request.remote)
-    from gateway import brain_api
-    brain_api.schedule_index(request.app, name, _info["definition"])
-    return web.json_response({"ok": True, **saved})
-
-
-async def handle_brain_page_create(request: web.Request) -> web.Response:
-    """POST /api/v2/agents/{name}/brain/page  {"folder": "projects", "title": "Garden"}"""
-    from gateway import brain_reader
-    name, _info, user = await _agent_or_404(request)
-    try:
-        body = await request.json()
-        folder, title = str(body["folder"]), str(body["title"])
-    except Exception:
-        return web.json_response({"error": "invalid_request"}, status=400)
-    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
-    try:
-        made = await asyncio.to_thread(brain_reader.create_page, runtime, name, folder, title)
-    except brain_reader.BrainError as e:
-        return web.json_response({"error": "not_created", "message": str(e)}, status=400)
-    auth_db.write_audit_log(user["id"], "brain_page_create", target_type="brain_page",
-                            target_id=f"{name}:{made['path']}", ip_address=request.remote)
-    from gateway import brain_api
-    brain_api.schedule_index(request.app, name, _info["definition"])
-    return web.json_response({"ok": True, **made})
+# Saving and making pages: gateway/brain_api.py (Brain phase 2, 5 Dec).
 
 
 REFORMAT_MAX_CHARS = 8000
@@ -3101,10 +3055,8 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/advisor-budget/{action}", require_csrf(handle_advisor_budget))
     app.router.add_post("/api/v2/advisor-budget/{person}/{action}", require_csrf(handle_advisor_budget))
     app.router.add_post("/api/v2/models/local/{action}", require_csrf(handle_local_model_action))
-    from gateway import brain_api               # listing (ETag), changes, page, search, backlinks, pins (4 Dec)
+    from gateway import brain_api               # listing (ETag), changes, page, search, backlinks, pins (4 Dec); saving (5 Dec)
     brain_api.register(app)
-    app.router.add_put("/api/v2/agents/{name}/brain/page", require_csrf(handle_brain_page_save))
-    app.router.add_post("/api/v2/agents/{name}/brain/page", require_csrf(handle_brain_page_create))
     app.router.add_post("/api/v2/agents/{name}/brain/reformat", require_csrf(handle_brain_reformat))
     app.router.add_get("/api/v2/noticeboard", handle_noticeboard)
     app.router.add_post("/api/v2/noticeboard/{id}/answer", require_csrf(handle_noticeboard_answer))

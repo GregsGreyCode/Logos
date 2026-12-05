@@ -388,3 +388,179 @@ def test_this_weeks_changes_come_from_the_brains_history(brains):
     assert first["path"] == "people/Sam Rivers.md" and first["title"] == "Sam Rivers"
     assert first["summary"] == "Birthday is 3 June" and first["added"] == 3
     assert len(out["changes"]) <= 12 and out["conflicts"][0]["of"] == "projects/Trip.md"
+
+
+# ── editing (Brain phase 2, 5 Dec) ──────────────────────────────────────────────
+
+QUOTES = "projects/House/Kitchen refit/Quotes.md"
+
+
+def _git(root, *a):
+    return subprocess.run(["git", "-c", "user.email=agent@logos.local", "-c", "user.name=agent", "-c", "commit.gpgsign=false", *a],
+                          cwd=root, capture_output=True, text=True, check=True).stdout
+
+
+def _with_history(brains, agent="gary"):
+    root = brains.roots[agent]
+    _git(root, "init", "-q", ".")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "seed")
+    return root
+
+
+def _open(api, path=QUOTES, who="u-gary", agent="gary"):
+    from urllib.parse import quote
+    status, page, _ = api(who, "GET", f"/api/v2/agents/{agent}/brain/page?path={quote(path)}")
+    assert status == 200
+    return page
+
+
+def _save(api, page, text, who="u-gary", agent="gary", **extra):
+    return api(who, "PUT", f"/api/v2/agents/{agent}/brain/page",
+               {"path": page["path"], "text": text, "base_text": page["text"], "base_version": page["version"], **extra})
+
+
+def test_a_save_from_the_version_opened_is_written(api, brains):
+    page = _open(api)
+    assert page["key"] is False and page["agent_managed"] is False and page["last_by"] is None
+    status, out, _ = _save(api, page, page["text"] + "- two\n")
+    assert status == 200 and out["ok"] and "merged" not in out
+    assert (brains.roots["gary"] / QUOTES).read_text() == page["text"] + "- two\n"
+    assert out["version"] == b.version_of(page["text"] + "- two\n")
+    # the next save starts from that version
+    again = {**page, "text": page["text"] + "- two\n", "version": out["version"]}
+    assert _save(api, again, again["text"] + "- three\n")[0] == 200
+
+
+def test_a_change_underneath_on_other_lines_is_merged(api, brains):
+    page = _open(api)
+    f = brains.roots["gary"] / QUOTES
+    f.write_text(page["text"].replace("# Quotes", "# Quotes for the kitchen"))        # the agent, meanwhile
+    status, out, _ = _save(api, page, page["text"] + "- mine\n")
+    assert status == 200 and out["merged"] is True
+    assert f.read_text() == out["text"] == page["text"].replace("# Quotes", "# Quotes for the kitchen") + "- mine\n"
+    assert out["version"] == b.version_of(out["text"])
+    # the title changed: the agent's page index is rebuilt; a plain autosave does not ask for that
+    assert len(api.runtime.sbx_calls) == 1
+
+
+def test_a_clash_is_409_with_both_sides_and_nothing_is_written(api, brains):
+    page = _open(api)
+    f = brains.roots["gary"] / QUOTES
+    theirs = page["text"].replace("- one", "- one (the agent)")
+    f.write_text(theirs)
+    status, out, _ = _save(api, page, page["text"].replace("- one", "- one (me)"))
+    assert status == 409 and out["error"] == "conflict"
+    assert out["theirs_text"] == theirs and out["version"] == b.version_of(theirs)
+    assert [p for p in out["parts"] if "mine" in p] == [
+        {"mine": "- one (me)\n", "theirs": "- one (the agent)\n", "heading": "Summary", "line": 6}]
+    assert f.read_text() == theirs
+    # the person picks "keep both": saved from the version they were shown
+    both = "".join(p.get("text", p.get("mine", "") + p.get("theirs", "")) for p in out["parts"])
+    status, done, _ = _save(api, {**page, "text": theirs, "version": out["version"]}, both)
+    assert status == 200 and f.read_text() == both and "- one (me)\n- one (the agent)\n" in both
+
+
+def test_old_screens_still_save_by_time_and_are_refused_when_the_page_changed(api, brains):
+    page = _open(api)
+    body = {"path": page["path"], "text": page["text"] + "- x\n", "modified": page["modified"]}
+    assert api("u-gary", "PUT", "/api/v2/agents/gary/brain/page", body)[0] == 200
+    status, out, _ = api("u-gary", "PUT", "/api/v2/agents/gary/brain/page", {**body, "modified": 1})
+    assert status == 409 and out["error"] == "page_changed"
+    # a base that is not the text it names is refused before anything is written
+    status, out, _ = api("u-gary", "PUT", "/api/v2/agents/gary/brain/page",
+                         {"path": page["path"], "text": "x", "base_text": "y", "base_version": "0" * 64})
+    assert status == 400
+
+
+def test_key_pages_can_be_changed_but_not_emptied(api, brains):
+    (brains.roots["gary"] / "about-me.md").write_text("# About me\n\n- Short answers, please.\n")
+    page = _open(api, "about-me.md")
+    assert page["key"] is True
+    for empty in ("", "# About me\n", "\n\n   \n# About me\n\n"):
+        status, out, _ = _save(api, page, empty)
+        assert status == 400 and out["error"] == "key_page"
+    assert (brains.roots["gary"] / "about-me.md").read_text() == "# About me\n\n- Short answers, please.\n"
+    assert _save(api, page, "# About me\n\n- Long answers.\n")[0] == 200
+
+
+def test_inbox_and_daily_pages_are_editable_and_say_the_agent_writes_there_too(api, brains):
+    page = _open(api, "daily/2026-12-01.md")
+    assert page["agent_managed"] is True and page["key"] is False
+    assert _save(api, page, page["text"] + "- by hand\n")[0] == 200
+
+
+def test_each_persons_save_is_in_the_history_under_their_name(api, brains):
+    root = _with_history(brains, "household")
+    page = _open(api, QUOTES, agent="household")
+    status, out, _ = _save(api, page, page["text"] + "- Gary was here\n", agent="household")
+    assert status == 200
+    assert _git(root, "log", "-1", "--format=%an|%s").strip() == f"Gary|Edited in Logos by Gary: {QUOTES}"
+    assert _git(root, "status", "--porcelain").strip() == ""
+    # autosave: his next save of the same page joins that change instead of making one per pause in typing
+    page2 = {**page, "text": page["text"] + "- Gary was here\n", "version": out["version"]}
+    status, out2, _ = _save(api, page2, page2["text"] + "- and again\n", agent="household")
+    assert status == 200 and _git(root, "rev-list", "--count", "HEAD").strip() == "2"
+    # someone else's save is a change of its own, under her name
+    page3 = _open(api, QUOTES, who="u-bela", agent="household")
+    assert page3["last_by"] == "Gary"
+    assert _save(api, page3, page3["text"] + "- Béla too\n", who="u-bela", agent="household")[0] == 200
+    assert _git(root, "log", "--format=%an").split() == ["Béla", "Gary", "agent"]
+    status, hist, _ = api("u-gary", "GET", f"/api/v2/agents/household/brain/history?path={QUOTES}")
+    assert status == 200 and [(c["who"], c["added"]) for c in hist["changes"]] == [("Béla", 1), ("Gary", 2), ("agent", 6)]
+    # an earlier version, to look at or restore
+    old = hist["changes"][-1]["rev"]
+    status, was, _ = api("u-gary", "GET", f"/api/v2/agents/household/brain/page?path={QUOTES}&rev={old}")
+    assert status == 200 and was["text"] == PAGES[QUOTES] and was["rev"] == old
+    assert api("u-gary", "GET", f"/api/v2/agents/household/brain/page?path={QUOTES}&rev=nothex")[0] == 404
+    assert api("u-gary", "GET", f"/api/v2/agents/household/brain/page?path={QUOTES}&rev=abcdef1")[0] == 404
+    # looking at an old version does not count as opening the page (Recent)
+    recent = json.loads(api.db.settings["u-gary"]["ui_prefs"])["brain_recent"]["household"]
+    assert recent == [QUOTES]
+
+
+def test_a_brain_with_no_history_saves_and_has_an_empty_history(api, brains):
+    page = _open(api)
+    assert _save(api, page, page["text"] + "- y\n")[0] == 200
+    assert api("u-gary", "GET", f"/api/v2/agents/gary/brain/history?path={QUOTES}")[1] == {"path": QUOTES, "changes": []}
+
+
+def test_an_open_editor_leaves_a_note_for_the_agent_and_closing_removes_it(api, brains):
+    root = _with_history(brains)
+    marks = root / ".logos-editing"
+    assert api("u-gary", "POST", "/api/v2/agents/gary/brain/editing", {"path": QUOTES, "open": True})[1] == {"ok": True}
+    notes = [p for p in marks.iterdir() if p.suffix == ".txt"]
+    assert len(notes) == 1 and notes[0].read_text().startswith(QUOTES + "  (open in Logos by Gary")
+    assert (marks / ".gitignore").read_text() == "*\n"
+    page = _open(api)
+    _save(api, page, page["text"] + "- z\n")                       # a save renews it
+    assert _git(root, "status", "--porcelain").strip() == ""          # never part of the brain's history
+    assert "logos-editing" not in json.dumps(api("u-gary", "GET", "/api/v2/agents/gary/brain")[1])   # nor listed
+    api("u-gary", "POST", "/api/v2/agents/gary/brain/editing", {"path": QUOTES, "open": False})
+    assert not [p for p in marks.iterdir() if p.suffix == ".txt"]
+    # old notes go by themselves
+    stale = marks / "0000000000000000.txt"
+    stale.write_text("x")
+    os.utime(stale, (1, 1))
+    api("u-gary", "POST", "/api/v2/agents/gary/brain/editing", {"path": "README.md", "open": True})
+    assert not stale.exists()
+    assert api("u-gary", "POST", "/api/v2/agents/gary/brain/editing", {"path": "../x.md"})[0] == 400
+
+
+def test_a_new_page_goes_in_any_folder_under_the_persons_name(api, brains):
+    root = _with_history(brains)
+    status, made, _ = api("u-gary", "POST", "/api/v2/agents/gary/brain/page", {"folder": "projects/House/Kitchen refit", "title": "Tiles"})
+    assert status == 200 and made["path"] == "projects/House/Kitchen refit/Tiles.md"
+    assert (root / made["path"]).read_text() == "# Tiles\n\n"
+    assert _git(root, "log", "-1", "--format=%an").strip() == "Gary"
+    for bad in (".trash", "../x", "projects/.hidden"):
+        assert api("u-gary", "POST", "/api/v2/agents/gary/brain/page", {"folder": bad, "title": "X"})[0] == 400
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/api/v2/agents/gary/brain/editing"), ("GET", "/api/v2/agents/gary/brain/history?path=README.md"),
+    ("GET", "/api/v2/agents/gary/brain/page?path=README.md&rev=abcdef1")])
+def test_editing_someone_elses_brain_is_a_404(api, method, path):
+    for who in ("u-bela", "u-admin"):
+        assert api(who, method, path, {"path": "README.md", "open": True})[0] == 404
+    assert not [c for c in api.docker.calls if c[:2] in (["docker", "exec"], ["docker", "run"])]

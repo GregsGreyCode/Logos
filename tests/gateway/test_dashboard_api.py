@@ -427,7 +427,10 @@ def test_brain_paths_cannot_escape_the_vault():
             b.safe_path(bad)
     assert b.new_page_path("projects", "  Garden   plan ") == "projects/Garden plan.md"
     assert b.new_page_path("topics", 'A/B: "notes"?') == "topics/AB notes.md"
-    for folder, title in (("daily", "x"), ("..", "x"), ("projects", ""), ("projects", "///"), ("projects", "..")):
+    # any folder of the brain, or its top (Brain phase 2); never a hidden one or outside it
+    assert b.new_page_path("projects/House/Kitchen refit", "Tiles") == "projects/House/Kitchen refit/Tiles.md"
+    assert b.new_page_path("", "Loose") == "Loose.md" and b.new_page_path("daily/", "x") == "daily/x.md"
+    for folder, title in ((".trash", "x"), ("..", "x"), ("a/../..", "x"), ("projects", ""), ("projects", "///"), ("projects", "..")):
         with pytest.raises(b.BrainError):
             b.new_page_path(folder, title)
 

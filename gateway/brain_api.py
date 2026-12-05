@@ -1,5 +1,8 @@
-"""The Brain screen's reading endpoints (Brain phase 1, 4 Dec): the page listing with an ETag, this week's
-changes apart from it, a page, search, backlinks, and each person's Pinned and Recent pages.
+"""The Brain screen's endpoints. Reading (Brain phase 1, 4 Dec): the page listing with an ETag, this week's
+changes apart from it, a page, search, backlinks, and each person's Pinned and Recent pages. Editing (phase 2,
+5 Dec): saving a page with a merge when it changed underneath (409 with the clashing lines when both sides
+changed the same ones), a new page in any folder, "someone is editing this page" notes for the agent, and a
+page's history (who changed it, and each earlier version).
 
 Who may see a brain is decided by ``dashboard_api._agent_or_404`` for every endpoint here, as for the
 rest of the brain: the agent's owners only (its own person; the household agent's household), with no
@@ -15,6 +18,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Any, Dict, List
 
 from aiohttp import web
@@ -117,11 +121,13 @@ async def handle_changes(request: web.Request) -> web.Response:
 
 
 async def handle_page(request: web.Request) -> web.Response:
-    """GET /api/v2/agents/{name}/brain/page?path=projects/Trip.md — its text, title, folder, ``modified``
-    (for the editor's check) and ``version`` (sha256 of the text). Opening it puts it first in Recent."""
-    name, user, out = await _call(request, brain_reader.read_page, request.query.get("path", ""))
-    if isinstance(out, web.Response):
-        return out
+    """GET /api/v2/agents/{name}/brain/page?path=projects/Trip.md — its text, title, folder, ``modified``,
+    ``version`` (sha256 of the text, what a save starts from), ``last_by`` (who last changed it) and ``key`` /
+    ``agent_managed``. Opening it puts it first in Recent. With ``&rev=<commit>``: that earlier version."""
+    rev = request.query.get("rev", "")
+    name, user, out = await _call(request, brain_reader.read_page, request.query.get("path", ""), rev)
+    if isinstance(out, web.Response) or rev:
+        return out if isinstance(out, web.Response) else web.json_response(out)
     try:
         await asyncio.to_thread(remember_opened, user["id"], name, out["path"])
     except Exception:                                    # Recent is a nicety: never fail the page for it
@@ -166,6 +172,140 @@ async def handle_pin(request: web.Request) -> web.Response:
         return web.json_response({"error": "too_many", "message": f"Up to {MAX_PINS} pins: unpin one first."}, status=400)
     await asyncio.to_thread(_save_shelf, user["id"], name, "brain_pins", pins)
     return web.json_response({"pins": pins})
+
+
+# ── editing (Brain phase 2, 5 Dec) ─────────────────────────────────────────────
+
+AUDIT_EVERY = 600                  # seconds: one "edited" audit row per person and page in this long (autosave saves often)
+_audited: Dict[tuple, float] = {}
+
+
+def _audit(user: Dict[str, str], action: str, target: str, ip: Any, every: float = 0) -> None:
+    key = (user["id"], action, target)
+    now = time.monotonic()
+    if every and now - _audited.get(key, -every) < every:
+        return
+    _audited[key] = now
+    if len(_audited) > 2000:
+        for k in sorted(_audited, key=_audited.get)[:1000]:
+            _audited.pop(k, None)
+    _api().auth_db.write_audit_log(user["id"], action, target_type="brain_page", target_id=target, ip_address=ip)
+
+
+def _who(user: Dict[str, str]) -> tuple:
+    return (user.get("display_name") or user.get("username") or "someone",
+            f"{user.get('username') or 'person'}@logos.local")
+
+
+def _first_heading(text: str) -> str:
+    return next((l for l in (text or "").splitlines() if l.startswith("# ")), "")
+
+
+async def handle_save(request: web.Request) -> web.Response:
+    """PUT /api/v2/agents/{name}/brain/page  {"path", "text", "base_text", "base_version"}
+
+    Saves the person's edit of one existing page. ``base_text`` is the page as their editor last had it from the
+    server (``base_version`` its sha256). If the page changed since (the agent wrote to it, or the same page was
+    edited on another device), both changes are merged: a clean merge is saved and returned (``merged``, ``text``);
+    if both changed the same lines nothing is saved and the answer is 409 ``conflict`` with the page as it is now
+    (``theirs_text``, ``version``) and the clashing lines (``parts``) for the person to choose. A key page cannot be
+    emptied (400 ``key_page``). Screens from before phase 2 send ``modified`` instead: a changed page is then 409
+    ``page_changed``, as before. Each person's save goes into the brain's history under their name."""
+    api = _api()
+    name, info, user = await api._agent_or_404(request)
+    try:
+        body = await request.json()
+        path, text = str(body["path"]), str(body["text"])
+        base_text = body.get("base_text")
+        base_text = None if base_text is None else str(base_text)
+        base_version = str(body.get("base_version") or "") or None
+        modified = body.get("modified")
+        if base_text is None and base_version is None and modified is None:
+            raise ValueError
+        if base_version and base_text is not None and brain_reader.version_of(base_text) != base_version:
+            raise ValueError
+    except Exception:
+        return web.json_response({"error": "invalid_request", "message": "Open the page again before saving."}, status=400)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "brain_unavailable", "message": "The brain could not be reached."}, status=503)
+    who, mail = _who(user)
+    try:
+        if base_text is None and base_version is None:
+            saved = await asyncio.to_thread(brain_reader.write_page, runtime, name, path, text, int(modified))
+        else:
+            saved = await asyncio.to_thread(brain_reader.save_page, runtime, name, path, text, base_text=base_text,
+                                            base_version=base_version, who=who, who_mail=mail,
+                                            editing=bool(body.get("editing", True)))
+    except brain_reader.PageConflict as e:
+        return web.json_response({"error": "conflict", "message": str(e), "parts": e.parts,
+                                  "theirs_text": e.theirs, "version": e.version}, status=409)
+    except brain_reader.PageChanged as e:
+        return web.json_response({"error": "page_changed", "message": str(e)}, status=409)
+    except brain_reader.KeyPage as e:
+        return web.json_response({"error": "key_page", "message": str(e)}, status=400)
+    except brain_reader.PageMissing as e:
+        return web.json_response({"error": "no_page", "message": str(e)}, status=404)
+    except brain_reader.BrainError as e:
+        return web.json_response({"error": "not_saved", "message": str(e)}, status=400)
+    _audit(user, "brain_page_edit", f"{name}:{saved['path']}", request.remote, every=AUDIT_EVERY)
+    # The agent's page index lists titles: rebuilt when the title may have changed (not on every autosave)
+    if base_text is None or saved.get("merged") or _first_heading(base_text) != _first_heading(text):
+        schedule_index(request.app, name, info["definition"])
+    saved.pop("committed", None)
+    return web.json_response({"ok": True, **saved})
+
+
+async def handle_create(request: web.Request) -> web.Response:
+    """POST /api/v2/agents/{name}/brain/page  {"folder": "projects/House", "title": "Garden"} — any folder of the
+    brain ("" for its top); hidden folders are refused."""
+    api = _api()
+    name, info, user = await api._agent_or_404(request)
+    try:
+        body = await request.json()
+        folder, title = str(body.get("folder") or ""), str(body["title"])
+    except Exception:
+        return web.json_response({"error": "invalid_request"}, status=400)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "brain_unavailable", "message": "The brain could not be reached."}, status=503)
+    who, mail = _who(user)
+    try:
+        made = await asyncio.to_thread(brain_reader.create_page, runtime, name, folder, title, who, mail)
+    except brain_reader.BrainError as e:
+        return web.json_response({"error": "not_created", "message": str(e)}, status=400)
+    _audit(user, "brain_page_create", f"{name}:{made['path']}", request.remote)
+    schedule_index(request.app, name, info["definition"])
+    return web.json_response({"ok": True, **made})
+
+
+async def handle_editing(request: web.Request) -> web.Response:
+    """POST /api/v2/agents/{name}/brain/editing  {"path", "open": true|false} — the editor is open on this page
+    (sent when it opens and every minute or so), or was closed. Kept in the brain as a note the agent's rules read:
+    a page someone is editing is left alone (its change goes to the inbox). Saves merge anyway: this only lowers
+    the chance of a clash."""
+    api = _api()
+    name, _info, user = await api._agent_or_404(request)
+    try:
+        body = await request.json()
+        path, open_ = brain_reader.safe_path(str(body["path"])), bool(body.get("open", True))
+    except Exception:
+        return web.json_response({"error": "invalid_request"}, status=400)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"ok": False})
+    try:
+        await asyncio.to_thread(brain_reader.mark_editing, runtime, name, path, _who(user)[0], open_)
+    except brain_reader.BrainError:
+        return web.json_response({"ok": False})
+    return web.json_response({"ok": True})
+
+
+async def handle_history(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain/history?path=… — who changed the page and when (the last 50 changes);
+    ``who`` is a person's name, or ``agent`` for the agent's own hourly save."""
+    _name, _user, out = await _call(request, brain_reader.history, request.query.get("path", ""))
+    return out if isinstance(out, web.Response) else web.json_response(out)
 
 
 # ── the agent's page index, rebuilt soon after a change made here ──────────────
@@ -213,3 +353,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/agents/{name}/brain/backlinks", handle_backlinks)
     app.router.add_get("/api/v2/agents/{name}/brain/shelf", handle_shelf)
     app.router.add_put("/api/v2/agents/{name}/brain/pins", require_csrf(handle_pin))
+    app.router.add_put("/api/v2/agents/{name}/brain/page", require_csrf(handle_save))
+    app.router.add_post("/api/v2/agents/{name}/brain/page", require_csrf(handle_create))
+    app.router.add_post("/api/v2/agents/{name}/brain/editing", require_csrf(handle_editing))
+    app.router.add_get("/api/v2/agents/{name}/brain/history", handle_history)

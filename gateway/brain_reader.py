@@ -350,24 +350,107 @@ def list_changes(runtime: Any, agent: str) -> Dict[str, Any]:
 
 # ── reading, searching ───────────────────────────────────────────────────────
 
-_READ = r'''stat -c %Y "/v/$P" 2>/dev/null || exit 4; [ -L "/v/$P" ] && exit 4; head -c "$N" -- "/v/$P"'''
+# The page, after one line: its time, and who last changed it in the brain's history with when (empty without git).
+_READ = r"""s=$(stat -c %Y "/v/$P" 2>/dev/null) || exit 4; [ -L "/v/$P" ] && exit 4
+l=$(cd /v && [ -d .git ] && git -c safe.directory='*' log -1 --format='%an%x09%at' -- "$P" 2>/dev/null)
+printf '%s\t%s\n' "$s" "$l"; head -c "$N" -- "/v/$P"
+"""
+# One earlier version of a page, from the brain's history.
+_READ_REV = r"""cd /v 2>/dev/null && [ -d .git ] || exit 4
+git -c safe.directory='*' show "$REV:$P" 2>/dev/null | head -c "$N"; [ "$(git -c safe.directory='*' cat-file -t "$REV:$P" 2>/dev/null)" = blob ] || exit 4
+"""
+_HISTORY = r"""cd /v 2>/dev/null && [ -d .git ] || exit 0
+git -c safe.directory='*' log --follow -n 50 --format='C%x09%H%x09%at%x09%an' --numstat -- "$P" 2>/dev/null
+exit 0
+"""
+_REV = re.compile(r"^[0-9a-f]{7,40}$")
+MAX_HISTORY = 50
+
+# Pages the agent's own rules and jobs name: they may be changed, never emptied (and, from phase 3, never renamed,
+# moved or deleted). Their top folders likewise stay where they are.
+KEY_PAGES = ("README.md", "about-me.md", "sharing.md", "lists.md")
+KEY_FOLDERS = ("people", "projects", "topics", "inbox", "daily", "files")
+AGENT_FOLDERS = ("inbox", "daily")          # the agent's working pages: editable, but it writes there too
+
+
+def is_key_page(path: str) -> bool:
+    return path in KEY_PAGES
+
+
+def is_key_folder(path: str) -> bool:
+    return path.strip("/") in KEY_FOLDERS
+
+
+def agent_managed(path: str) -> bool:
+    return path.split("/", 1)[0] in AGENT_FOLDERS
 
 
 def version_of(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def read_page(runtime: Any, agent: str, path: str) -> Dict[str, Any]:
+def _last_by(line: str, mtime: int) -> Optional[str]:
+    """Who last changed the page: the history's author when the file has not changed since (else unknown)."""
+    _, _, who = line.partition("\t")
+    who, _, at = who.rpartition("\t")
+    if not who or not at.strip().isdigit() or int(at) < mtime - 5:
+        return None
+    return who.strip()[:80] or None
+
+
+def read_page(runtime: Any, agent: str, path: str, rev: str = "") -> Dict[str, Any]:
+    """A page's text, title, folder, ``modified``, ``version`` (sha256 of the text), ``last_by`` (who last changed
+    it, from the history: a person's name or ``agent``), and whether it is a key page or one the agent manages.
+    With ``rev``: that earlier version instead (``rev`` set, no ``modified``)."""
     path = safe_path(path)
+    if rev:
+        if not _REV.match(rev):
+            raise PageMissing("There is no such version of this page.")
+        p = _exec(runtime, agent, _READ_REV, {"P": path, "REV": rev, "N": str(MAX_PAGE_BYTES)})
+        if p.returncode != 0:
+            raise PageMissing("There is no such version of this page.")
+        text = _text(p.stdout)
+        first = next((l[2:] for l in text.splitlines() if l.startswith("# ")), "")
+        return {"path": path, "folder": folder_of(path), "title": title_of(path, first), "text": text, "rev": rev,
+                "version": version_of(text)}
     p = _exec(runtime, agent, _READ, {"P": path, "N": str(MAX_PAGE_BYTES)})
     if p.returncode == 4:
         raise PageMissing("There is no page there (it may have been moved or deleted).")
     if p.returncode != 0:
         raise BrainError("The brain could not be read.")
-    stamp, _, text = _text(p.stdout).partition("\n")
+    head, _, text = _text(p.stdout).partition("\n")
+    stamp = head.split("\t", 1)[0].strip()
+    mtime = int(stamp) if stamp.isdigit() else 0
     first = next((l[2:] for l in text.splitlines() if l.startswith("# ")), "")
     return {"path": path, "folder": folder_of(path), "title": title_of(path, first), "text": text,
-            "modified": int(stamp) if stamp.strip().isdigit() else 0, "version": version_of(text)}
+            "modified": mtime, "version": version_of(text), "last_by": _last_by(head, mtime),
+            "key": is_key_page(path), "agent_managed": agent_managed(path)}
+
+
+def parse_history(out: str) -> List[Dict[str, Any]]:
+    """``git log --follow --numstat`` as ``[{rev, when, who, added, removed, path}]``, newest first."""
+    items: List[Dict[str, Any]] = []
+    for line in out.splitlines():
+        if line.startswith("C\t"):
+            _, rev, at, who = (line.split("\t", 3) + ["", "", ""])[:4]
+            items.append({"rev": rev, "when": int(at) if at.isdigit() else 0, "who": who.strip()[:80],
+                          "added": 0, "removed": 0, "path": ""})
+        elif items and line.count("\t") >= 2:
+            a, r, name = line.split("\t", 2)
+            if "=>" in name:                       # a rename: "old => new" or "dir/{old => new}.md"
+                m = re.match(r"^(.*)\{(.*) => (.*)\}(.*)$", name)
+                name = (m.group(1) + m.group(3) + m.group(4)) if m else name.split(" => ", 1)[-1]
+                name = name.replace("//", "/")
+            items[-1]["added"] += int(a) if a.isdigit() else 0
+            items[-1]["removed"] += int(r) if r.isdigit() else 0
+            items[-1]["path"] = items[-1]["path"] or name
+    return items[:MAX_HISTORY]
+
+
+def history(runtime: Any, agent: str, path: str) -> Dict[str, Any]:
+    """Who changed the page and when (the last 50 changes in the brain's history)."""
+    path = safe_path(path)
+    return {"path": path, "changes": parse_history(_run(runtime, agent, _HISTORY, {"P": path}))}
 
 
 def search(runtime: Any, agent: str, query: str) -> List[Dict[str, str]]:
@@ -496,73 +579,233 @@ def backlinks(runtime: Any, agent: str, path: str) -> Dict[str, Any]:
 
 
 # ── writing (a short-lived container with the volume writable) ───────────────
+#
+# A save names the version the person started from (``EXPECT_SHA``, the sha256 of the page they opened). If the
+# page is still that version it is replaced in one step (a reader or the sync never sees half a file); if not, the
+# script prints the page as it is now (exit 3) and the gateway merges (brain_merge.merge3) and tries again with
+# that version. Older screens still send the time they opened it (``EXPECT``): then a changed page is refused.
+# Owned by the sandbox user, like every other page.
 
-# Refuse if the page changed since it was opened (exit 3), then replace it in one step so a
-# reader or the sync never sees half a file. Owned by the sandbox user, like every other page.
-_WRITE = r'''
+# While someone has a page open in Logos's editor, a small note in .logos-editing/ says so (the agent's rules tell
+# it to leave such a page alone and use the inbox); notes older than a few minutes are cleared on the way.
+_MARK = r"""
+if [ -n "$MARK" ] && [ -n "$MARK_NAME" ]; then
+  m=/v/.logos-editing
+  if [ ! -d "$m" ]; then mkdir -p "$m" && printf '*\n' > "$m/.gitignore" && chown 10000:10000 "$m" "$m/.gitignore"; fi
+  find "$m" -type f -name '*.txt' -mmin +5 -exec rm -f {} + 2>/dev/null
+  if [ "$MARK" = open ]; then
+    printf '%s\n' "$MARK_TEXT" > "${m:?}/${MARK_NAME:?}" && chown 10000:10000 "${m:?}/${MARK_NAME:?}"
+  else rm -f -- "${m:?}/${MARK_NAME:?}"; fi
+fi
+"""
+# A person's save goes into the brain's history with them as its author, one change per page; their next saves of
+# the same page within a few minutes join it (autosave saves often). Skipped quietly when git is busy: the agent's
+# hourly brain-commit takes it then, under its own name.
+_COMMIT = r"""
+if [ -n "$WHO" ] && [ -d /v/.git ]; then
+  cd /v || exit 0
+  g() { git -c safe.directory='*' -c user.name="$WHO" -c user.email="$WHO_MAIL" -c commit.gpgsign=false "$@"; }
+  i=0; while [ -e .git/index.lock ] && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
+  if [ ! -e .git/index.lock ]; then
+    amend=
+    if [ "$(g log -1 --format=%an 2>/dev/null)" = "$WHO" ] \
+       && [ "$(g diff-tree --root --no-commit-id --name-only -r HEAD 2>/dev/null)" = "$P" ] \
+       && [ $(( $(date +%s) - $(g log -1 --format=%at 2>/dev/null || echo 0) )) -lt "$JOIN" ]; then amend=--amend; fi
+    g add -- "$P" >/dev/null 2>&1 && g commit -q $amend -m "$MSG" -- "$P" >/dev/null 2>&1 && echo COMMITTED
+    find .git ! -user 10000 -exec chown 10000:10000 {} + 2>/dev/null
+  fi
+fi
+"""
+_WRITE = r"""
 f="/v/$P"
 [ -f "$f" ] && [ ! -L "$f" ] || exit 4
-[ "$(stat -c %Y "$f")" = "$EXPECT" ] || exit 3
+if [ -n "$EXPECT_SHA" ]; then
+  now=$(sha256sum < "$f" | cut -d' ' -f1)
+  if [ "$now" != "$EXPECT_SHA" ]; then
+    printf '%s\t%s\n' "$now" "$(stat -c %s "$f")"; head -c "$N" -- "$f"; exit 3
+  fi
+elif [ -n "$EXPECT" ]; then
+  [ "$(stat -c %Y "$f")" = "$EXPECT" ] || exit 3
+fi
 t="$(dirname "$f")/.logos-edit.$$"
-cat > "$t" && chown 10000:10000 "$t" && chmod 0644 "$t" && mv -f "$t" "$f" && stat -c %Y "$f"
-'''
+cat > "$t" && chown 10000:10000 "$t" && chmod 0644 "$t" && mv -f "$t" "$f" || exit 1
+stat -c %Y "$f"
+""" + _MARK + _COMMIT + "exit 0\n"
+COMMIT_JOIN_SECONDS = 600
+MAX_MERGE_TRIES = 3
 
 
 class PageChanged(BrainError):
     """The page was changed (by the agent, or on another device) after it was opened."""
 
 
+class PageConflict(BrainError):
+    """The page changed underneath and both sides changed the same lines: ``parts`` says how (brain_merge)."""
+
+    def __init__(self, parts: List[Dict[str, Any]], theirs: str, version: str):
+        super().__init__("This page was changed while you were editing it, on the same lines.")
+        self.parts, self.theirs, self.version = parts, theirs, version
+
+
+class KeyPage(BrainError):
+    """A key page may be changed, but not emptied."""
+
+
+def mark_name(path: str) -> str:
+    return hashlib.sha1(path.encode()).hexdigest()[:16] + ".txt"
+
+
+def mark_text(path: str, who: str) -> str:
+    return f"{path}  (open in Logos by {who or 'someone'}: leave it alone, use the inbox)"
+
+
+def check_key_page(path: str, text: str) -> None:
+    """A key page (about-me, README, ...) keeps some words: emptying it is refused."""
+    if not is_key_page(path):
+        return
+    words = [l for l in text.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    if not words:
+        raise KeyPage("This is a key page the agent relies on, so it cannot be emptied. Change what it says instead.")
+
+
+def _who_env(who: str, who_mail: str, path: str) -> List[str]:
+    who = " ".join((who or "").split())[:80]
+    if not who:
+        return []
+    return ["-e", f"WHO={who}", "-e", f"WHO_MAIL={who_mail or 'person@logos.local'}",
+            "-e", f"MSG=Edited in Logos by {who}: {path}", "-e", f"JOIN={COMMIT_JOIN_SECONDS}"]
+
+
+def _write_once(runtime: Any, agent: str, path: str, text: str, env: List[str]) -> Any:
+    vol = volume(agent)
+    if runtime.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
+        raise BrainError("This agent has no brain yet.")
+    return runtime.runner.run(["docker", "run", "--rm", "-i", "--network", "none", "-v", f"{vol}:/v",
+                               "-e", f"P={path}", "-e", f"N={MAX_PAGE_BYTES}", *env,
+                               "--entrypoint", "sh", HELPER, "-c", _WRITE], input=text)
+
+
+def _saved(path: str, text: str, out: str, merged: bool = False) -> Dict[str, Any]:
+    lines = out.strip().splitlines()
+    stamp = lines[0].strip() if lines else ""
+    got = {"path": path, "modified": int(stamp) if stamp.isdigit() else 0, "version": version_of(text)}
+    if merged:
+        got.update(merged=True, text=text)
+    got["committed"] = "COMMITTED" in lines
+    return got
+
+
 def write_page(runtime: Any, agent: str, path: str, text: str, expected_modified: int) -> Dict[str, Any]:
-    """Replace an existing page with ``text``. Raises :class:`PageChanged` if it is no longer
-    the version the person was editing."""
+    """The old save (screens from before phase 2): replace an existing page with ``text``. Raises
+    :class:`PageChanged` if it is no longer the version (by its time) the person was editing."""
     path = safe_path(path)
     if len(text.encode()) > MAX_PAGE_BYTES:
         raise BrainError("That page is too long to save here.")
     if not text.endswith("\n"):
         text += "\n"
-    vol = volume(agent)
-    if runtime.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
-        raise BrainError("This agent has no brain yet.")
-    p = runtime.runner.run(["docker", "run", "--rm", "-i", "--network", "none", "-v", f"{vol}:/v",
-                            "-e", f"P={path}", "-e", f"EXPECT={int(expected_modified)}",
-                            "--entrypoint", "sh", HELPER, "-c", _WRITE], input=text)
+    check_key_page(path, text)
+    p = _write_once(runtime, agent, path, text, ["-e", f"EXPECT={int(expected_modified)}"])
     forget(agent)
     if p.returncode == 3:
         raise PageChanged("This page was changed while you were editing it. Reload it and try again.")
+    if p.returncode == 4:
+        raise PageMissing("There is no page there (it may have been moved or deleted).")
     if p.returncode != 0:
         raise BrainError("The page could not be saved.")
-    out = _text(p.stdout)
-    stamp = out.strip().splitlines()[-1] if out.strip() else ""
-    return {"path": path, "modified": int(stamp) if stamp.isdigit() else 0, "version": version_of(text)}
+    out = _saved(path, text, _text(p.stdout))
+    out.pop("committed", None)
+    return out
 
 
-NEW_PAGE_FOLDERS = ("projects", "people", "topics")
-_CREATE = r'''
+def save_page(runtime: Any, agent: str, path: str, text: str, *, base_text: Optional[str] = None,
+              base_version: Optional[str] = None, who: str = "", who_mail: str = "", editing: bool = True) -> Dict[str, Any]:
+    """Save a person's edit of an existing page, started from ``base_text`` (the page as they opened it; its
+    sha256 is ``base_version``). If the page changed since, the two are merged: a clean merge is saved (the answer
+    then has ``merged`` and the merged ``text``); a clash raises :class:`PageConflict` and nothing is written.
+    ``who`` (the person's name) becomes the change's author in the brain's history. ``editing``: the page is still
+    open in their editor (the "someone is editing" note is renewed)."""
+    from gateway import brain_merge
+    path = safe_path(path)
+    mine = brain_merge.norm(text)
+    if len(mine.encode()) > MAX_PAGE_BYTES:
+        raise BrainError("That page is too long to save here.")
+    check_key_page(path, mine)
+    if base_text is None and not base_version:
+        raise BrainError("Open the page again before saving.")
+    expect = base_version or version_of(base_text or "")
+    env = _who_env(who, who_mail, path)
+    if editing and who:
+        env += ["-e", "MARK=open", "-e", f"MARK_NAME={mark_name(path)}", "-e", f"MARK_TEXT={mark_text(path, who)}"]
+    merged = False
+    for _ in range(MAX_MERGE_TRIES):
+        p = _write_once(runtime, agent, path, mine, ["-e", f"EXPECT_SHA={expect}", *env])
+        forget(agent)
+        if p.returncode == 0:
+            return _saved(path, mine, _text(p.stdout), merged)
+        if p.returncode == 4:
+            raise PageMissing("There is no page there (it may have been moved or deleted).")
+        if p.returncode != 3:
+            raise BrainError("The page could not be saved.")
+        head, _, now = _text(p.stdout).partition("\n")
+        sha, _, size = head.partition("\t")
+        if size.strip().isdigit() and int(size) > MAX_PAGE_BYTES:
+            raise BrainError("That page is too long to save here.")
+        if base_text is None:
+            raise PageChanged("This page was changed while you were editing it. Reload it and try again.")
+        if brain_merge.norm(now) == mine:                 # it already says what they wrote
+            return {"path": path, "modified": 0, "version": sha.strip(), "committed": False}
+        m = brain_merge.merge3(base_text, now, mine)
+        if not m["clean"]:
+            raise PageConflict(m["parts"], now, sha.strip())
+        mine, expect, merged = m["text"], sha.strip(), True
+        check_key_page(path, mine)
+    raise BrainError("This page keeps changing: try again in a moment.")
+
+
+def mark_editing(runtime: Any, agent: str, path: str, who: str, open_: bool) -> None:
+    """Say (or stop saying) in the brain that ``who`` has ``path`` open in the editor."""
+    path = safe_path(path)
+    vol = volume(agent)
+    if runtime.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
+        raise BrainError("This agent has no brain yet.")
+    p = runtime.runner.run(["docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/v",
+                            "-e", f"MARK={'open' if open_ else 'done'}", "-e", f"MARK_NAME={mark_name(path)}",
+                            "-e", f"MARK_TEXT={mark_text(path, who)}", "--entrypoint", "sh", HELPER, "-c",
+                            _MARK + "exit 0\n"])
+    if p.returncode != 0:
+        raise BrainError("The brain could not be written.")
+
+
+_CREATE = r"""
 f="/v/$P"
 [ -e "$f" ] && exit 5
 d="$(dirname "$f")"
 mkdir -p "$d" && chown 10000:10000 "$d"
-cat > "$f" && chown 10000:10000 "$f" && chmod 0644 "$f" && stat -c %Y "$f"
-'''
+cat > "$f" && chown 10000:10000 "$f" && chmod 0644 "$f" && stat -c %Y "$f" || exit 1
+""" + _COMMIT + "exit 0\n"
 
 
 def new_page_path(folder: str, title: str) -> str:
-    """Where a new page with this title goes: ``<folder>/<Title>.md``."""
+    """Where a new page with this title goes: ``<folder>/<Title>.md`` (any folder of the brain, or its top)."""
     title = " ".join((title or "").split())
     name = re.sub(r'[\\/:*?"<>|#^\[\]\x00-\x1f]', "", title).strip(" .")[:80]
-    if folder not in NEW_PAGE_FOLDERS or not name:
-        raise BrainError("A new page needs a title, and goes under projects, people or topics.")
-    return safe_path(f"{folder}/{name}.md")
+    if not name:
+        raise BrainError("A new page needs a title.")
+    try:
+        where = safe_folder(folder)
+    except BrainError:
+        raise BrainError("That is not a folder in this brain.")
+    return safe_path(f"{where}{name}.md")
 
 
-def create_page(runtime: Any, agent: str, folder: str, title: str) -> Dict[str, Any]:
+def create_page(runtime: Any, agent: str, folder: str, title: str, who: str = "", who_mail: str = "") -> Dict[str, Any]:
     """Create a page holding just its title. Refuses if a page of that name exists."""
     path = new_page_path(folder, title)
     vol = volume(agent)
     if runtime.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
         raise BrainError("This agent has no brain yet.")
     p = runtime.runner.run(["docker", "run", "--rm", "-i", "--network", "none", "-v", f"{vol}:/v",
-                            "-e", f"P={path}", "--entrypoint", "sh", HELPER, "-c", _CREATE],
+                            "-e", f"P={path}", *_who_env(who, who_mail, path), "--entrypoint", "sh", HELPER, "-c", _CREATE],
                            input=f"# {' '.join(title.split())}\n\n")
     forget(agent)
     if p.returncode == 5:
@@ -570,5 +813,5 @@ def create_page(runtime: Any, agent: str, folder: str, title: str) -> Dict[str, 
     if p.returncode != 0:
         raise BrainError("The page could not be created.")
     out = _text(p.stdout)
-    stamp = out.strip().splitlines()[-1] if out.strip() else ""
+    stamp = out.strip().splitlines()[0] if out.strip() else ""
     return {"path": path, "modified": int(stamp) if stamp.isdigit() else 0}
