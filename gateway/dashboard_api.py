@@ -430,7 +430,14 @@ async def handle_me(request: web.Request) -> web.Response:
     admins = await asyncio.to_thread(_admin_names)
     return web.json_response({**user, "look": look, "prefs": prefs, "agent_colours": colours, "matrix_id": matrix,
                               "admins": admins, "admin_capabilities": rbac.admin_capabilities(user),
-                              **await asyncio.to_thread(_admin_roles, user), "version": version()})
+                              **await asyncio.to_thread(_admin_roles, user), "version": version(),
+                              "passkeys": _passkeys_on(request.app)})
+
+
+def _passkeys_on(app: Any) -> bool:
+    """Fingerprint or face sign-in is configured (gateway/auth/passkeys.py): Settings then has Sign-in."""
+    from gateway.auth import passkeys
+    return passkeys.enabled(app)
 
 
 def _admin_roles(user: Mapping[str, Any]) -> Dict[str, Any]:

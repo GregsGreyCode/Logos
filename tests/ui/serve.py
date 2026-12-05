@@ -781,6 +781,75 @@ def vault_post(path):
 # The Calendar app on a host of its own (calendar_app.py): the fake server always has one, a made-up name.
 CAL_HOST_ENV = {'LOGOS_CALENDAR_HOST': 'calendar.example.org'}
 
+# Passkeys (fingerprint or face sign-in, 5 Dec; checks/passkeys.mjs): off for every other check, so the login page and
+# Settings are as they always were. POST /__passkeys {on, reset?} switches them on. This stand-in keeps what the page
+# sends and checks the parts a page can get wrong (the challenge it answers, the origin, the kind of answer, the
+# password rule); the signature and the rest are the real server's work (tests/gateway/test_passkeys.py).
+import base64 as _pk_b64, secrets as _pk_secrets
+PASSKEYS = {'on': False, 'list': [], 'recent': False, 'signed_out': False, 'challenges': {}, 'n': 0}
+PK_PASSWORD = 'correct horse battery'
+def _pk_text(b): return _pk_b64.urlsafe_b64encode(b).rstrip(b'=').decode()
+def _pk_bytes(t): return _pk_b64.urlsafe_b64decode(str(t) + '=' * (-len(str(t)) % 4))
+def _pk_no(error, message, code): return code, {'error': error, 'message': message}
+def _pk_begin(kind, origin):
+    handle, challenge = _pk_secrets.token_urlsafe(12), _pk_text(_pk_secrets.token_bytes(32))
+    PASSKEYS['challenges'][handle] = (kind, challenge, origin)
+    return handle, challenge
+def _pk_answer_ok(body, kind, origin):
+    kept = PASSKEYS['challenges'].pop(str(body.get('handle') or ''), None)
+    try: client = json.loads(_pk_bytes(body['credential']['response']['clientDataJSON']))
+    except Exception: return False
+    return bool(kept) and kept[0] == kind and client.get('challenge') == kept[1] and client.get('origin') == origin \
+        and client.get('type') == ('webauthn.create' if kind == 'register' else 'webauthn.get')
+def passkeys_api(method, p, body, origin):
+    """(code, answer) for a /auth/passkeys path, or None when passkeys are off here (the caller's usual answer)."""
+    if p == '/auth/passkeys/status': return 200, {'enabled': PASSKEYS['on'], 'origins': PASSKEYS.get('origins') or ([origin] if PASSKEYS['on'] else [])}
+    if not PASSKEYS['on']: return (200, {'enabled': False, 'passkeys': [], 'password_recent': False, 'max': 10}) if p == '/auth/passkeys' and method == 'GET' else _pk_no('passkeys_off', 'Fingerprint sign-in is not switched on for this Logos.', 404)
+    rp = urllib.parse.urlsplit(origin).hostname or 'localhost'
+    if p == '/auth/passkeys/login/begin':
+        handle, challenge = _pk_begin('login', origin)
+        return 200, {'handle': handle, 'publicKey': {'challenge': challenge, 'rpId': rp, 'timeout': 300000, 'userVerification': 'required', 'allowCredentials': []}}
+    if p == '/auth/passkeys/login/finish':
+        if not _pk_answer_ok(body, 'login', origin): return _pk_no('challenge_unusable', 'That took too long, or was already used. Try again.', 400)
+        row = next((x for x in PASSKEYS['list'] if x['credential_id'] == body['credential'].get('id')), None)
+        if not row: return _pk_no('passkey_unknown', "This device's fingerprint sign-in is not on an account here any more. Sign in with your password; you can add it again in Settings › Sign-in.", 401)
+        row['last_used_at'] = int(_time.time()); PASSKEYS.update(signed_out=False, recent=False)
+        return 200, {'user': {'username': 'gary'}, 'setup_required': False}
+    if PASSKEYS['signed_out']: return _pk_no('unauthenticated', 'Sign in again.', 403)
+    public = lambda x: {k: x.get(k) for k in ('id', 'name', 'created_at', 'last_used_at')}
+    if p == '/auth/passkeys' and method == 'GET':
+        return 200, {'enabled': True, 'passkeys': [public(x) for x in PASSKEYS['list']], 'password_recent': PASSKEYS['recent'], 'max': 10, 'suggested_name': 'Android phone',
+                     'origins': PASSKEYS.get('origins') or [origin]}
+    if p == '/auth/passkeys/password':
+        if body.get('password') != PK_PASSWORD: return _pk_no('invalid_password', 'That is not your password.', 403)
+        PASSKEYS['recent'] = True; return 200, {'ok': True, 'seconds': 300}
+    if p == '/auth/passkeys/register/begin':
+        if body.get('password'):
+            if body['password'] != PK_PASSWORD: return _pk_no('invalid_password', 'That is not your password.', 403)
+            PASSKEYS['recent'] = True
+        if not PASSKEYS['recent']: return _pk_no('password_needed', 'Type your password first.', 403)
+        handle, challenge = _pk_begin('register', origin)
+        return 200, {'handle': handle, 'publicKey': {'rp': {'name': 'Logos', 'id': rp}, 'user': {'id': _pk_text(b'usr_gary'), 'name': 'gary', 'displayName': 'Gary'},
+            'challenge': challenge, 'pubKeyCredParams': [{'type': 'public-key', 'alg': -7}, {'type': 'public-key', 'alg': -257}], 'timeout': 300000,
+            'excludeCredentials': [{'type': 'public-key', 'id': x['credential_id']} for x in PASSKEYS['list']],
+            'authenticatorSelection': {'authenticatorAttachment': 'platform', 'residentKey': 'required', 'requireResidentKey': True, 'userVerification': 'required'}, 'attestation': 'none'}}
+    if p == '/auth/passkeys/register/finish':
+        if not _pk_answer_ok(body, 'register', origin): return _pk_no('challenge_unusable', 'That took too long, or was already used. Try again.', 400)
+        if not PASSKEYS['recent']: return _pk_no('password_needed', 'Type your password first.', 403)
+        PASSKEYS['n'] += 1
+        row = {'id': f"pk_{PASSKEYS['n']}", 'name': ' '.join(str(body.get('name') or 'Android phone').split())[:40], 'created_at': int(_time.time()), 'last_used_at': None,
+               'credential_id': body['credential'].get('id')}
+        PASSKEYS['list'].append(row); return 200, {'passkey': public(row)}
+    row = next((x for x in PASSKEYS['list'] if p == f"/auth/passkeys/{x['id']}"), None)
+    if not row: return _pk_no('not_found', 'That one is not there any more.', 404)
+    if method == 'PATCH':
+        name = ' '.join(str(body.get('name') or '').split())[:40]
+        if not name: return _pk_no('name_needed', 'Give it a name.', 400)
+        row['name'] = name; return 200, {'passkey': public(row)}
+    if method == 'DELETE':
+        PASSKEYS['list'].remove(row); return 200, {'ok': True, 'left': len(PASSKEYS['list'])}
+    return 404, {}
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     # The household agent renamed (4 Dec, checks/household_agent_name.mjs): a check sets the cookie fake_hh_name=Nova and
@@ -806,6 +875,12 @@ class H(http.server.BaseHTTPRequestHandler):
             html = html.replace('<head>', '<head><script type="importmap">{"imports": {"/ui/mx.js": "/ui/__fake-mx.js", "@matrix-org/matrix-sdk-crypto-wasm": "/ui/vendor/matrix/crypto/index.mjs"}}</script>', 1)
             return self.send(200, html.encode(), 'text/html')
         if p == '/sw.js': return self.send(200, open(os.path.join(UI, 'sw.js'), 'rb').read(), 'text/javascript')
+        if p.startswith('/auth/passkeys'):
+            code, out = passkeys_api('GET', p, {}, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/auth/me' and PASSKEYS['on']:            # with passkeys on, this stand-in also knows signed in from signed out
+            return self.send(401 if PASSKEYS['signed_out'] else 200, b'{}', 'application/json')
+        if p == '/api/v2/me' and PASSKEYS['on']:
+            return self.send(200, json.dumps({**FAKE[p], 'passkeys': True}).encode(), 'application/json')
         if p == "/ui/__fake-mx.js": return self.send(200, open(os.path.join(HERE, 'fake-mx.js'), 'rb').read(), 'text/javascript')
         # A check slows the API by leaving a file named slow here or in $OUT (run.sh's screenshot folder).
         if p.startswith('/api/') and any(os.path.exists(os.path.join(d, 'slow')) for d in (HERE, os.environ.get('OUT', HERE))): import time as _t; _t.sleep(1.2)
@@ -916,6 +991,17 @@ class H(http.server.BaseHTTPRequestHandler):
             ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p == '/__passkeys':
+            if body.get('reset'): PASSKEYS.update(list=[], recent=False, signed_out=False, challenges={}, n=0, origins=None)
+            PASSKEYS.update({k: body[k] for k in ('on', 'recent', 'signed_out', 'origins') if k in body})
+            return self.send(200, json.dumps({k: PASSKEYS[k] for k in ('on', 'recent', 'signed_out')} | {'passkeys': [x['name'] for x in PASSKEYS['list']]}).encode(), 'application/json')
+        if p.startswith('/auth/passkeys'):
+            code, out = passkeys_api('POST', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if PASSKEYS['on'] and p in ('/auth/login', '/auth/logout', '/auth/refresh'):
+            if p == '/auth/logout': PASSKEYS.update(signed_out=True, recent=False); return self.send(204, b'', 'application/json')
+            if p == '/auth/refresh': return self.send(401 if PASSKEYS['signed_out'] else 200, b'{}', 'application/json')
+            if body.get('password') != PK_PASSWORD: return self.send(401, b'{"error": "invalid_credentials"}', 'application/json')
+            PASSKEYS.update(signed_out=False, recent=True); return self.send(200, json.dumps({'user': {'username': 'gary'}, 'setup_required': False}).encode(), 'application/json')
         if p == '/auth/reset/check' and body.get('token') != 'GOODRESET': return self.send(410, json.dumps({'error': 'reset_unusable', 'message': 'This link cannot be used.'}).encode(), 'application/json')
         if p == '/auth/invite/check' and body.get('token') != 'GOODTOKEN': return self.send(410, json.dumps({'error': 'invite_unusable', 'message': 'This invitation link cannot be used.'}).encode(), 'application/json')
         if p.startswith('/api/v2/lists/'):
@@ -948,6 +1034,15 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.endswith('/settings/apply'):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Gary's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
+    def pk_origin(self):
+        return self.headers.get('Origin') or f"http://{self.headers.get('Host', 'localhost')}"
+    def _pk_change(self, method):
+        p = self.path.split('?')[0]
+        n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if not p.startswith('/auth/passkeys/'): return self.send_error(501, 'Unsupported method')      # as before these two existed
+        code, out = passkeys_api(method, p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
+    def do_PATCH(self): return self._pk_change('PATCH')
+    def do_DELETE(self): return self._pk_change('DELETE')
     def do_PUT(self):
         if self.path in ('/api/v2/people/ann/role', '/api/v2/people/ann/household-admin'):     # 4 Dec
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')

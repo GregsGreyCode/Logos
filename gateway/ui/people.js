@@ -23,6 +23,7 @@ const ACTIONS = {
   update_user: 'changed the account of', admin_set_password: 'set a new password for', setup_wipe: 'removed all accounts',
   person_role_set: 'changed the role of', household_admin_set: 'made a household admin:', household_admin_unset: 'made no longer a household admin:',
   password_reset_link: 'made a password reset link for', password_reset_done: 'chose a new password',
+  passkey_added: 'added fingerprint sign-in on a device', passkey_removed: 'removed fingerprint sign-in from a device',
 };
 
 // Everyone in one row style (28 Nov): icon, name, a status line under it, and a chevron when it opens a page.

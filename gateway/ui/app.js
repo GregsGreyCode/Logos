@@ -339,6 +339,9 @@ state.me = await getJSON('/api/v2/me').catch((e) => {
 reach.onBack(() => { badge(); if (!location.hash.startsWith('#/chat') && !wouldLose()) route(); });
 cacheOwner(state.me.username);
 setViewer(state.me);
+// After a password sign-in on a phone that can: "Use your fingerprint next time?", once (signin.js). Only when
+// Logos has passkeys set up; loaded only then.
+if (state.me.passkeys) setTimeout(() => import('./signin.js').then((m) => m.offerAfterPassword(state.me)).catch(() => {}), 1200);
 // The Calendar's months (this one and those either side) quietly, once the first screen has had its turn, so it opens at once.
 setTimeout(() => { if (!location.hash.startsWith('#/calendar')) warmCalendar(); }, 400);
 mx.bind(state.me.matrix_id);

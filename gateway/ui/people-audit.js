@@ -20,6 +20,8 @@ const KINDS = {
   person_role_set: ['changed role', 'changed the role of', 'shield', 'role', 'roles'],
   password_reset_link: ['password reset link', 'sent a password reset link to', 'lock', 'role', 'roles'],
   password_reset_done: ['chose a new password', 'chose a new password', 'lock', 'role', 'roles'],
+  passkey_added: ['added fingerprint sign-in', 'added fingerprint sign-in on a device', 'lock', 'role', 'roles'],
+  passkey_removed: ['removed fingerprint sign-in', 'removed fingerprint sign-in from a device', 'lock', 'role', 'roles'],
   household_admin_set: ['made household admin', 'made household admin:', 'shield', 'role', 'roles'],
   household_admin_unset: ['no longer household admin', 'took household admin away from', 'shield', 'role', 'roles'],
   person_removed: ['removed', 'removed', 'trash', 'remove', 'removals'],
@@ -29,7 +31,7 @@ const KINDS = {
 };
 const FILTERS = [['all', 'All'], ['people', 'People'], ['roles', 'Roles & passwords'], ['removals', 'Removals']];
 const PAGE = 12;
-const SELF = new Set(['invite_accepted', 'password_reset_done']);   // done by the person themselves: no About
+const SELF = new Set(['invite_accepted', 'password_reset_done', 'passkey_added', 'passkey_removed']);   // done by the person themselves: no About
 
 function kindOf(a) {
   const k = KINDS[a.action];

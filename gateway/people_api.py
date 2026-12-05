@@ -680,7 +680,9 @@ async def handle_password_reset(request: web.Request) -> web.Response:
     auth_db.update_user(user["id"], password_hash=hash_password(pp.new_token()))     # a password nobody knows
     auth_db.end_sessions(user["id"])
     auth_db.create_password_reset(user["id"], pp.hash_token(token), me["id"], expires)
-    _audit(request, "password_reset_link", user, username=user["username"], expires_at=expires)
+    # Their passkeys (fingerprint sign-in, gateway/auth/passkeys.py) are not deleted by this: how many stay is noted.
+    _audit(request, "password_reset_link", user, username=user["username"], expires_at=expires,
+           passkeys_kept=auth_db.count_passkeys(user["id"]))
     await account_notices.tell(request.app, user["username"], me, "password_reset", env=_env_of(request))
     return web.json_response({"username": user["username"], "token": token, "expires_at": expires})
 

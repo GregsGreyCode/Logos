@@ -13,6 +13,7 @@ import { updatesView } from './updates.js';
 import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
+import { signInPage, signInSummary } from './signin.js';
 import { quickCommandsPage, quickCommandsSummary, quickTitle } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
@@ -40,6 +41,7 @@ const SECTIONS = [
   { id: 'home', name: 'Home', icon: 'home', group: 'You' },               // the phone's layout (28 Nov)
   { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
   { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec)
+  { id: 'signin', name: 'Sign-in', icon: 'lock', group: 'You', when: () => passkeysOn },   // fingerprint or face (passkeys, 5 Dec); only when Logos has them set up
   { id: 'email', name: 'Email', icon: 'mail', group: 'Connected' },
   { id: 'calendar', name: 'Calendar', icon: 'calendar', group: 'Connected' },     // F52: the energy budget
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'Connected' },
@@ -70,6 +72,9 @@ const ELSEWHERE = [
   { href: '#/advisor', name: 'Claude Advisor', icon: 'advisor' },
 ];
 const WIDE = '(min-width: 820px)';
+// Which sections this person sees: an admin one only with its capability, and one with `when` only while that holds.
+let passkeysOn = false;          // set from /api/v2/me each time Settings opens (settingsView)
+const visible = (s) => (!s.admin || can(s.admin)) && (!s.when || s.when());
 
 const heading = (text) => h('h2', { class: 'label' }, text);
 
@@ -1403,6 +1408,7 @@ function statusOf(id, state) {
   });
   if (id === 'voice') return getJSON('/api/v2/voiceprint').then((d) => v(!d.enrolled ? 'Not set up' : (d.summary || {}).state === 'active' ? 'Recognising' : 'Learning'));
   if (id === 'words') return householdWordsSummary().then((t) => v(t));
+  if (id === 'signin') return signInSummary().then((t) => v(t));
   if (id === 'quick') return quickCommandsSummary().then((t) => v(t));
   if (id === 'switches') return switchesSummary().then((t) => v(t));
   if (id === 'calendar') return energySummary().then((t) => v(t ? `Energy budget ${t}` : ''));
@@ -1512,7 +1518,7 @@ function filterIndex(nav) {
 
 function index(state, id, extra = {}) {
   const admin = isAdmin();
-  const shown = (g) => SECTIONS.filter((s) => s.group === g && (!s.admin || can(s.admin)));
+  const shown = (g) => SECTIONS.filter((s) => s.group === g && visible(s));
   const shownName = state.me.display_name || state.me.username;
   const group = (title, rows) => (rows.length ? h('section', { class: 'set-group', 'aria-label': title },
     h('h2', { class: 'set-group-title' }, title), ...rows) : '');
@@ -1546,7 +1552,7 @@ function index(state, id, extra = {}) {
       h('button', { type: 'button', class: 'set-row set-danger', onclick: () => { const b = document.querySelector('.logout-btn'); if (b) b.click(); } },
         h('span', { class: 'set-icon' }, icon(ICONS.logout)), h('span', { class: 'set-name' }, 'Sign out'))),
     versionLine(state));
-  nav.searchWith = { sections: SECTIONS.filter((s) => !s.admin || can(s.admin)), admin, can, wide: matchMedia(WIDE).matches };
+  nav.searchWith = { sections: SECTIONS.filter(visible), admin, can, wide: matchMedia(WIDE).matches };
   filterIndex(nav);
   return nav;
 }
@@ -1569,7 +1575,7 @@ function versionLine(state) {
 // Everything the list and its "Needs attention" card ask for, asked once.
 function gather(state) {
   const status = {};
-  for (const s of SECTIONS) if (!s.admin || can(s.admin)) status[s.id] = Promise.resolve(statusOf(s.id, state)).catch(() => ({ value: '' }));
+  for (const s of SECTIONS) if (visible(s)) status[s.id] = Promise.resolve(statusOf(s.id, state)).catch(() => ({ value: '' }));
   const agentsP = getJSON('/api/v2/agents').catch(() => null);
   const sitesP = sitesSummary();
   const fromRow = (id, href) => status[id] && status[id].then((s) => (s && s.problem ? { key: id, text: s.problem, href } : null));
@@ -1589,7 +1595,8 @@ function gather(state) {
 }
 
 export async function settingsView(root, [section, sub], state) {
-  const known = SECTIONS.filter((s) => !s.admin || can(s.admin));
+  passkeysOn = !!state.me.passkeys;
+  const known = SECTIONS.filter(visible);
   const wide = matchMedia(WIDE).matches;
   // A phone opens on the list; a wider screen opens on Appearance beside it. Old links still land
   // (#/settings/chat went under Appearance on 22 Nov).
@@ -1644,6 +1651,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
+  else if (id === 'signin') done = signInPage(body);
   else if (id === 'quick') done = quickCommandsPage(body, sub || '', wide);
   else if (id === 'switches') done = switchesPage(body);
   else if (id === 'health') done = healthPage(body);

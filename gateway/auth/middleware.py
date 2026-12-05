@@ -32,6 +32,9 @@ _PUBLIC_PATHS = frozenset({
                                   # render a "Create an account" link.
     "/auth/logout",
     "/auth/refresh",
+    "/auth/passkeys/status",        # 5 Dec: fingerprint or face sign-in (gateway/auth/passkeys.py): whether it is on,
+    "/auth/passkeys/login/begin",   # a one-time challenge, and the check of what the device signed. Rate limited there;
+    "/auth/passkeys/login/finish",  # every other /auth/passkeys path needs a session.
     "/chat_logo.png",
     "/favicon.ico",
     "/sw.js",          # F37: the service worker (code, no data); the browser fetches it to update
