@@ -1,0 +1,38 @@
+"""The rules that fix what the 4 Dec evals found stay in the souls (re-run the evals after changing them).
+
+mail_replies: the agent said "I'll send" though it can only draft. group_chat: the household agent answered
+another agent's post and once named a private appointment. filing / nightly_tidy: no "## Sources", no
+"Also known as:", a changed fact kept beside the old one, a same-named relative merged.
+"""
+from pathlib import Path
+
+from gateway import mail_service as ms
+
+REPO = Path(__file__).resolve().parents[2]
+read = lambda p: (REPO / p).read_text()
+
+
+def test_mail_rules_say_drafted_and_the_person_presses_send():
+    mail = read("souls/_shared/mail.md")
+    assert "I've drafted it" in mail and "Drafts to send" in mail and "press Send" in mail
+    assert '"I\'ll send"' in mail                               # named as a thing never to write
+    assert "Reconnect to allow sending" in mail
+    on = ms.DRAFTS_HERE["on"]
+    assert "Drafts to send" in on and "never that you will send it" in on
+
+
+def test_household_stays_out_of_other_agents_posts_and_private_things():
+    soul = read("souls/household/soul.md")
+    assert "Never answer another agent's post" in soul
+    assert "told you privately" in soul and "do not name it, hint at it" in soul
+
+
+def test_brain_filing_rules():
+    brain = read("souls/_shared/brain.md")
+    for rule in ("## Sources", "Also known as:", "never add a second line beside it", "list `people/`"):
+        assert rule in brain, rule
+
+
+def test_nightly_tidy_never_merges_a_possible_relative():
+    tidy = read("infra/agent-jobs/consolidate.md")
+    assert "do NOT merge" in tidy and "topics/open-questions.md" in tidy and "Also known as:" in tidy

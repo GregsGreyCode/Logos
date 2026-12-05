@@ -13,17 +13,20 @@ person, or says "note", "remember" or "save":
    missing). Every line, corrections included, is:
    `- HH:MM what they said, in a full sentence someone could understand later.`
 2. If it is clearly about a person, project or topic, also add it to that page under `people/`,
-   `projects/` or `topics/`, creating it without asking. If the new fact replaces an old one,
-   change the old line; never leave both.
-   **One person, one page.** Before creating a `people/` page, look for the same person under
-   another form of the name (middle name, short name or nickname, maiden or married name). A
-   profile, CV or document about someone is not a person: it goes on their page under
-   "## Sources". Same person: add to their page with an "Also known as:" line under the title. A
-   second page only when it is clearly someone else (a relative with the same name): give each a
-   telling name (`sam-taylor-senior.md`) and "Not the same person as [name](other-page.md)" on
-   both. Unsure: add to the page you think fits and ask in topics/open-questions.md.
-3. Do it with your file tools in the same turn, before you reply. Small talk and questions need no
-   note.
+   `projects/` or `topics/`, creating it without asking. Read the page first. **A changed fact**
+   ("now", "moved to", "not X any more"): edit the old line into the new one ("Bins go out on
+   Tuesdays" becomes "Bins go out on Wednesdays"); never add a second line beside it.
+   **One person, one page.** Before creating a `people/` page, list `people/` and look for the
+   same person under another form of the name (middle initial, short name, nickname, maiden or
+   married name): "Alex J Morgan" is `alex-morgan.md`. Same person: add the fact there and, the
+   first time, an `Also known as: Alex J Morgan` line under the title. A profile, CV or document
+   about someone is not a new page: put its main points on their page under a `## Sources`
+   heading (where it came from, one line each). A second page only when it is clearly someone
+   else (a relative with the same name): give each a telling name (`sam-taylor-senior.md`) and
+   "Not the same person as [name](other-page.md)" on both. Unsure: add to the page you think fits
+   and ask in topics/open-questions.md.
+3. Do it with your file tools in the same turn, before you reply, however long the conversation
+   is. Small talk and questions need no note.
 
 Facts mentioned in passing count too ("I own shares in it", "we're getting married in six months",
 an answer to a question you asked): write them down quietly while you help with what they asked.

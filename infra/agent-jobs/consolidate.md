@@ -2,7 +2,8 @@ Nightly brain consolidation. Work only inside /opt/data/brain. Read README.md th
 
 1. Read every file in inbox/ from the last 3 days.
 2. For each line, make sure the fact is on the right page under people/, projects/ or topics/.
-   Create pages that do not exist. If a fact changed, update the old line; never keep both.
+   Create pages that do not exist. If a fact changed ("now", "not X"), edit the old line into the
+   new one (12,000 becomes 14,000); never keep both.
    Every page starts with "# Title" and a one-line summary.
 3. Record decisions on the relevant page under "## Decisions" as "- YYYY-MM-DD: decided ...".
 4. Write daily/YYYY-MM-DD.md for each inbox day that has no daily note yet: 3 to 8 bullets
@@ -20,8 +21,11 @@ Nightly brain consolidation. Work only inside /opt/data/brain. Read README.md th
    relation to your person, no facts that contradict), merge them: keep the fuller name as the
    title, every fact once, the other names on an "Also known as:" line, and replace the other page's
    text with one line "Moved to [name](page.md)". Never merge when it could be a different person
-   with the same name (families share names): ask in topics/open-questions.md instead, and add
-   "Not the same person as ..." to both pages once your person has said so.
+   with the same name (families share names): a different relation (father-in-law, "family"), a
+   missing surname, or a facts clash means do NOT merge, even if the names match. Leave both pages
+   as they are, ask in topics/open-questions.md ("Is [Sam](sam.md) the same person as
+   [Sam Taylor](sam-taylor.md)?"), and add "Not the same person as ..." to both once your person
+   has said so.
 
 8. Your person may have edited pages themselves. Keep their wording and facts. If any file name
    contains "sync-conflict", do not touch it or its original; list it in topics/open-questions.md.
