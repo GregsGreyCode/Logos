@@ -66,8 +66,10 @@ function drawTabs(admin) {
     row.addEventListener('click', dropSheet);
     sheet.insertBefore(row, before);
   }
+  // People also for a household admin (people_view, the rule the People screen and its API use), as on a desktop.
   for (const r of sheet.querySelectorAll('.sheet-row[data-view]:not(.extra)')) {
-    r.hidden = tabs.includes(r.dataset.view) || (r.classList.contains('admin-only') && !admin);
+    const allowed = admin || (r.dataset.view === 'people' && can('people_view'));
+    r.hidden = tabs.includes(r.dataset.view) || (r.classList.contains('admin-only') && !allowed);
   }
 }
 drawTabs(false);
