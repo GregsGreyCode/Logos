@@ -754,6 +754,18 @@ def test_a_personal_agent_refusal_comes_before_any_quick_command(speaker_home, t
     assert tts.unmark(out["speech"])[0].startswith("Sorry") and svc.ha.http.calls == []
 
 
+def test_a_refusal_points_to_the_household_agent_by_its_display_name(speaker_home, tmp_path, monkeypatch):
+    """Renamed in Agents › Settings, the household agent may keep its old wake name: "… can help you" says the name
+    it goes by now (its display name), not the wake name."""
+    from gateway import voice_id
+    f, _ = fast(tmp_path)
+    links = FakeLinks()
+    monkeypatch.setattr(voice_id, "refusal", lambda d, who, home="": f"Sorry, I only answer Sam. {home or 'The household agent'} can help you.")
+    monkeypatch.setattr(voice_id, "household_name", lambda rt, spoken=True: "Home" if spoken else "Hearth")
+    out, = _speak(links, f, "hall off")
+    assert tts.unmark(out["speech"])[0] == "Sorry, I only answer Sam. Hearth can help you."
+
+
 # ── the agents' door, and Settings › Quick commands ──────────────────────────────────────────
 
 def _door(f, monkeypatch, *bodies, token=None):

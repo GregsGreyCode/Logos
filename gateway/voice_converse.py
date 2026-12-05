@@ -1020,7 +1020,8 @@ async def handle_converse(request: "Any") -> "Any":
     learn["who"] = who
     refused = voice_id.refusal(definition, who)
     if refused and "household agent can help" in refused:     # pointed to the household agent: by its name, read now
-        home = await asyncio.to_thread(voice_id.household_name, links.runtime)
+        # Its display name (as renamed in Agents › Settings), not its wake name, which a rename may leave as it was.
+        home = await asyncio.to_thread(voice_id.household_name, links.runtime, False)
         refused = voice_id.refusal(definition, who, home)
     if refused:
         return answer("refused", refused, "refused")
