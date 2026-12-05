@@ -1,8 +1,9 @@
-// A birthday on one line on a phone (4 Dec: "🎂 Sam" is short, but a name of four words went over two lines in
-// the month and the lists and looked cluttered). At 360 and 390 px: in the month a birthday is the cake and the
-// first name on one line; in List and in a day's sheet its title is one line (cut with … only when even that is
-// too wide); opened, the name is there in full. Home's lines are one line as before. A desktop is as it was: the
-// whole title in the month. Other events still wrap. The names are made up. Honours $PORT.
+// A birthday in a phone's month (4-5 Dec: "🎂 Sam" is short, but with a name of four words the cake stood alone on
+// its line and the name was cut on the next). At 360 and 390 px: in the month a birthday is the cake and the first
+// name, the name starting on the cake's line and going on over the second when it is long; the month is 4px from
+// the screen's edges. In List and a day's sheet the whole name shows, wrapping as any title; opened, it is there in
+// full. Home's lines are one line as before. A desktop is as it was: the whole title in the month. The names are
+// made up. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -52,7 +53,15 @@ for (const [n, vp, touch] of [['phone-360', { width: 360, height: 800 }, true], 
   const pill = page.locator(`.cal-day[data-day="${day}"] .cal-pill`, { hasText: 'Alexandrina' }).first();
   const m = await lines(pill);
   if (touch) {
-    ok(m.n === 1, `${n} month: the long birthday is one line (${m.n})`);
+    ok(m.n === 2, `${n} month: the long first name goes over two lines (${m.n})`);
+    const firstLine = await pill.evaluate((el) => { const t = el.querySelector('.cal-bday-short').firstChild, r = document.createRange();
+      const top = (i, j) => { r.setStart(t, i); r.setEnd(t, j); return Math.round(r.getClientRects()[0].top); };
+      const name = t.data.indexOf('A'); return top(name, name + 2) === top(0, name - 1); });
+    ok(firstLine, `${n} month: the name starts on the cake's line`);
+    const short = await lines(page.locator(`.cal-day[data-day="${day}"] .cal-pill`, { hasText: 'Bo' }).first());
+    ok(short.n === 1 && !short.cut, `${n} month: a short birthday is whole on one line ("${short.text}")`);
+    const edge = await page.locator('.cal-month').evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, innerWidth - r.right]; });
+    ok(edge.every((x) => x >= 2 && x <= 6), `${n} month: 4px from each edge of the screen (${edge.map(Math.round)})`);
     ok(m.text === '🎂 Alexandrina', `${n} month: the cake and the first name ("${m.text}")`);
     ok((await pill.getAttribute('title')) === TITLE, `${n} month: the whole name is still its title`);
   } else {
@@ -64,7 +73,6 @@ for (const [n, vp, touch] of [['phone-360', { width: 360, height: 800 }, true], 
   await page.goto(`${BASE}/#/calendar/day/${day}`); await page.waitForTimeout(1200);
   const row = page.locator('.cal-day-popup .cal-event', { hasText: 'Alexandrina' }).locator('.cal-ev-title');
   const dl = await lines(row);
-  if (touch) ok(dl.n === 1, `${n} day: the long birthday is one line (${dl.n})`);
   ok(dl.text === TITLE, `${n} day: the whole title is in the page ("${dl.text}")`);
   if (touch) {
     const other = await lines(page.locator('.cal-day-popup .cal-event', { hasText: 'Parents' }).locator('.cal-ev-title'));
@@ -84,7 +92,7 @@ for (const [n, vp, touch] of [['phone-360', { width: 360, height: 800 }, true], 
   await page.goto(`${BASE}/#/calendar/list/${day}`); await page.waitForTimeout(1200);
   const li = page.locator('.cal-agenda .cal-event', { hasText: 'Alexandrina' }).first().locator('.cal-ev-title');
   const ll = await lines(li);
-  if (touch) ok(ll.n === 1, `${n} list: the long birthday is one line (${ll.n})`);
+  ok(!ll.cut, `${n} list: the whole name shows, nothing cut (${ll.n} lines)`);
   ok(ll.text === TITLE, `${n} list: the whole title is in the page ("${ll.text}")`);
   const sl = await lines(page.locator('.cal-agenda .cal-event', { hasText: SHORT }).first().locator('.cal-ev-title'));
   ok(sl.n === 1 && !sl.cut, `${n} list: a short birthday is whole on its line`);

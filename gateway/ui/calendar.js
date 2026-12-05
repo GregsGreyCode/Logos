@@ -259,7 +259,7 @@ const YEARLY = {
 // Never counted in the energy budget, so no kind of plan asked or shown (2 Dec): Other, birthdays, anniversaries.
 const NO_ENERGY = ['other', 'birthdays', 'anniversaries'];
 const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.field] ? y : null; };
-// A birthday keeps to one line on a phone (4 Dec: "🎂" and a name of four words went over two lines): whether an
+// A birthday in a phone's month (5 Dec: "🎂" and a name of four words left the cake alone on its line): whether an
 // event is one, and its title with the first name only for a month's small cell ("🎂 Sam"); the whole name stays
 // in the lists and where it is opened.
 const isBirthday = (e) => yearlyOf(e) === YEARLY.birthdays;
@@ -777,10 +777,10 @@ export async function calendarView(root, rest, state) {
   }
 
   // One event: its time, colour and title, whose, and (in the Day view, where there is room: 27 Nov) where and
-  // its notes. Every word shows: titles wrap, nothing is cut short (but a birthday's, one line on a phone: 4 Dec).
+  // its notes. Every word shows: titles wrap, nothing is cut short.
   const eventRow = (e, pal, dayIso, full = false) => {
     const p = palOf(pal, e);
-    return h('button', { type: 'button', class: `cal-event${full ? ' full' : ''}${e.all_day ? ' all-day' : ''}${e.busy ? ' busy' : ''}${isBirthday(e) ? ' bday' : ''}`, style: `--cal:${p.colour}`,
+    return h('button', { type: 'button', class: `cal-event${full ? ' full' : ''}${e.all_day ? ' all-day' : ''}${e.busy ? ' busy' : ''}`, style: `--cal:${p.colour}`,
       'data-id': e.id || '', onclick: (ev) => { ev.stopPropagation(); details(e, ev.currentTarget); } },
     h('span', { class: 'cal-ev-time' }, whenShort(e, dayIso)),
     h('span', { class: `dot ${p.cls}`, 'aria-hidden': 'true' }),
@@ -941,7 +941,7 @@ export async function calendarView(root, rest, state) {
     const pillOf = (e, i, key, oneLine) => {
       const timed = !e.all_day && timeOf(e.start) && String(e.start).slice(0, 10) === key;
       // A birthday (4 Dec): both its whole title and the one with the first name; calendar.css shows the short one,
-      // on one line, where the days are narrow (a phone).
+      // where the days are narrow (a phone).
       const bday = isBirthday(e) && !e.busy;
       return h('span', { class: `cal-pill${e.all_day ? ' all-day' : ''}${oneLine ? ' lane' : ''}${bday ? ' bday' : ''}`,
         'data-i': String(i), title: e.busy ? 'Busy' : e.title, style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` },
