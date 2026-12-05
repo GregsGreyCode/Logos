@@ -58,8 +58,11 @@ try {
     ok(!(await button(page).isVisible()), 'not set up: no fingerprint button, even on a device that could');
     await page.unroute('**/auth/refresh');
     await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1500);
-    ok(await page.locator('.set-index a[href="#/settings/appearance"]').count() === 1 && await page.locator('.set-index a[href="#/settings/signin"]').count() === 0,
-      'not set up: Settings has no Sign-in row');
+    // Sign-in is still in Settings (the app lock with a PIN code lives there, checks/app_lock.mjs), with nothing about fingerprints.
+    await page.goto(`${BASE}/#/settings/signin`); await page.waitForSelector('.pk-pin-row', { timeout: 8000 }).catch(() => {});
+    ok(await page.locator('.pk-pin-row').count() === 1 && await page.locator('.pk-row, .pk-none, .pk-add, .pk-lock-way-row').count() === 0,
+      'not set up: Settings › Sign-in offers no fingerprint sign-in');
+    ok(!/fingerprint|face/i.test(await page.locator('#view').innerText()), 'not set up: no word of fingerprints on that page');
     ok(!errs.length, `not set up: no page errors (${errs.join('; ')})`);
     await ctx.close();
   }
@@ -140,6 +143,9 @@ try {
   ok((await server({})).passkeys.length === 1, 'phone: still one');
 
   // Signed out: one touch, no typing, back where the person was.
+  // (As straight after choosing Sign out: the page then waits for the button. On a later visit it asks for the
+  // fingerprint by itself, checks/app_lock.mjs.)
+  await page.evaluate(() => localStorage.setItem('logos.passkey.noauto', String(Date.now())));
   await server({ signed_out: true });
   await loginPage(page, '#/settings/signin');
   await button(page).click();

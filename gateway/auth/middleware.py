@@ -175,6 +175,15 @@ async def auth_middleware(request: web.Request, handler):
         if "text/html" in accept:
             raise web.HTTPFound(_login_for(path))
         raise web.HTTPUnauthorized(text='{"error":"unauthenticated"}', content_type="application/json")
+    # 5 Dec: the app lock (gateway/auth/app_lock.py). A session on a device whose person asked for their fingerprint
+    # when Logos is opened is refused here until it is given: the lock is not a screen drawn over the page.
+    if user.get("sid"):
+        from gateway.auth import app_lock
+        refused = app_lock.refusal(request, user)
+        if refused is not None:
+            if isinstance(refused, web.HTTPException):
+                raise refused
+            return refused
     request["current_user"] = user
     return await handler(request)
 

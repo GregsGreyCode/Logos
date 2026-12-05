@@ -419,21 +419,23 @@
         // here: the hint says "click anywhere to continue" and that should
         // be true. Auto-advancing made the hint a lie (it only had a ~500ms
         // window before the timer fired) and skipped the splash transition.
-        fetch('/api/setup/status', { credentials: 'same-origin' })
+        // _asking: true once it is known that someone has to sign in here (set up, and not signed in already).
+        this._asking = fetch('/api/setup/status', { credentials: 'same-origin' })
           .then(r => r.ok ? r.json() : null)
           .then(d => {
             if (d && !d.completed) {
               this.needsSetup = true;
+              return false;
             } else {
               // Setup is done — check if already authenticated. The access token lasts 15 minutes,
               // the refresh token 7 days: try a refresh before asking for the password (F34).
-              fetch('/auth/me', { credentials: 'same-origin' })
+              return fetch('/auth/me', { credentials: 'same-origin' })
                 .then(r => r.ok || fetch('/auth/refresh', { method: 'POST', credentials: 'same-origin' }).then(x => x.ok))
-                .then(ok => { if (ok) window.location.href = appHome() + keepHash(); })
-                .catch(() => {});
+                .then(ok => { if (ok) window.location.href = appHome() + keepHash(); return !ok; })
+                .catch(() => false);
             }
           })
-          .catch(() => {});
+          .catch(() => false);
         // LOG-25.7: check whether self-service registration is enabled
         // so the card can render the "Create an account" toggle.
         fetch('/auth/registration-status', { credentials: 'same-origin' })
@@ -444,7 +446,7 @@
         fetch('/auth/passkeys/status', { credentials: 'same-origin' })
           .then(r => r.ok ? r.json() : null)
           .then(d => (d && d.enabled && (d.origins || []).includes(location.origin) ? import('/ui/passkey.js') : null))
-          .then(m => (m ? m.supported().then(ok => { if (ok) { this._pk = m; this.passkey = true; } }) : null))
+          .then(m => (m ? m.supported().then(ok => { if (ok) { this._pk = m; this.passkey = true; this.passkeyAtOnce(m); } }) : null))
           .catch(() => {});
         this._hintTimer = setTimeout(() => { if (this.phase === 'splash') this.showHint = true; }, 1000);
         // Drive hue for logo + button via rAF so they're always in sync
@@ -517,9 +519,19 @@
         this.activate();
       },
 
+      // 5 Dec: on a device that has a passkey for this Logos, ask for the fingerprint as the page opens: one touch
+      // and you are in, with nothing to find or tap first. Once per opening of the page; closing the prompt just
+      // leaves the password form; and not straight after signing out (the app leaves a note of when).
+      async passkeyAtOnce(m) {
+        if (m.skippingAuto() || !m.here()) return;
+        if (!(await this._asking) || this.passkeyBusy || this.loading) return;
+        this.activate();
+        this.passkeySignIn(true);
+      },
+
       // Sign in with this device's fingerprint or face: a challenge from Logos, the device's own prompt, and the
       // same session a password starts. No username is typed: the passkey says whose it is.
-      async passkeySignIn() {
+      async passkeySignIn(byItself = false) {
         if (!this._pk || this.passkeyBusy) return;
         this.passkeyBusy = true; this.error = ''; this.registeredPending = false;
         try {
@@ -529,7 +541,8 @@
           let credential;
           try { credential = await this._pk.get(begun.publicKey); } catch (e) {
             // Closed, timed out, or this device has none for Logos: a browser does not say which.
-            this.error = 'No fingerprint sign-in was used. If this device has none for Logos yet, sign in with your password, then add it in Settings › Sign-in.';
+            // Asked by the page itself and closed: nothing to say, the form is there.
+            if (!byItself) this.error = 'No fingerprint sign-in was used. If this device has none for Logos yet, sign in with your password, then add it in Settings › Sign-in.';
             return;
           }
           const res = await fetch('/auth/passkeys/login/finish', {
@@ -537,12 +550,17 @@
             body: JSON.stringify({ handle: begun.handle, credential }),
           });
           const d = await res.json().catch(() => ({}));
-          if (!res.ok) { this.error = d.message || 'That did not work. Sign in with your password.'; return; }
+          if (!res.ok) {
+            // Removed in Settings, or the account is gone: this device stops asking by itself.
+            if (d.error === 'passkey_unknown') this._pk.setHere('');
+            this.error = d.message || 'That did not work. Sign in with your password.'; return;
+          }
           this.phase = 'loggedin';
           document.body.classList.add('fade-out');
           try { sessionStorage.setItem('logos_fl', '1'); } catch {}
-          this.navigating = true; this.navBarDur = 600;
-          await new Promise(r => setTimeout(r, 600));
+          // Straight in: the fingerprint was the wait (the password's longer fade is not added to it).
+          this.navigating = true; this.navBarDur = 200;
+          await new Promise(r => setTimeout(r, 200));
           window.location.href = d.setup_required ? '/setup' : appHome() + keepHash();
         } catch {
           this.error = 'Connection error \u2014 is Logos running?';

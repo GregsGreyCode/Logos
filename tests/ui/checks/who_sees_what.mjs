@@ -31,7 +31,8 @@ for (const mob of [true, false]) {
     return g ? [...g.querySelectorAll('a.set-row')].map((r) => r.getAttribute('href')) : [];
   });
   const at = you.indexOf('#/settings/privacy');
-  ok(at > 0 && you[at - 1] === '#/settings/notifications' && at === you.length - 1, `${size}: "Who can see what" in the You group, last, under Notifications (${at})`);
+  // Sign-in (passkeys and the app lock, 5 Dec) is always there now, after it.
+  ok(at > 0 && you[at - 1] === '#/settings/notifications' && (at === you.length - 1 || (at === you.length - 2 && you[at + 1] === '#/settings/signin')), `${size}: "Who can see what" in the You group, under Notifications, last but for Sign-in (${at})`);
   if (mob) {
     await page.locator('a.set-row[href="#/settings/privacy"]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(200);

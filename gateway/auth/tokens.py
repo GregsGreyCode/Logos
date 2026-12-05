@@ -30,12 +30,20 @@ def _secret() -> str:
     return s
 
 
-def issue_access_token(user_id: str, email: str, role: str, sv: int = 0) -> str:
+def new_sid() -> str:
+    """A name for one session, the same through every refresh of it (the app lock, gateway/auth/app_lock.py)."""
+    return f"ses_{secrets.token_hex(12)}"
+
+
+def issue_access_token(user_id: str, email: str, role: str, sv: int = 0, sid: str = "") -> str:
     """``sv``: the person's session version (gateway/auth/db.py end_sessions); a token with an older one is
-    turned away, so a new password signs out the other devices at once."""
+    turned away, so a new password signs out the other devices at once. ``sid``: which session this is, kept
+    through its refreshes, so the app lock knows the session it locked."""
     now = int(time.time())
+    claims = {"sid": sid} if sid else {}
     return pyjwt.encode(
         {
+            **claims,
             "sub":   user_id,
             "email": email,
             "role":  role,

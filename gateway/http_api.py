@@ -496,6 +496,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     # Fingerprint or face sign-in (passkeys): off unless configured (gateway/auth/passkeys.py, docs/passkeys.md).
     from gateway.auth import passkeys as _passkeys
     _passkeys.register(app)
+    from gateway.auth import app_lock as _app_lock    # part 2: the fingerprint when Logos is opened, kept by the server
+    _app_lock.register(app)
 
     # ── First-run setup ────────────────────────────────────────────────────
     from gateway import setup_handlers as _sh

@@ -25,6 +25,7 @@ import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
 import * as reach from './reach.js';
+import * as appLock from './app-lock.js';     // before the first request: a locked session is met by the lock screen
 
 const views = { home: homeView, chat: chatView, brain: brainView, calendar: calendarView, lists: listsView, noticeboard: noticeboardView, agents: agentsView,
   models: modelsView, people: peopleView, updates: updatesView, advisor: advisorView, settings: settingsView, vault: vaultView, skills: skillsView };
@@ -319,6 +320,8 @@ for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('cl
   clearCache();                                   // nothing of yours stays on a shared computer (23 Nov)
   try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); localStorage.removeItem(AGENTS_COPY); } catch (e) { /* fine */ }
   if (dropChat) await mx.forget().catch(() => {}); else mx.rest();
+  // The sign-in page asks for the fingerprint by itself on a device that has one; not straight after signing out.
+  appLock.skipAuto();
   await api('/auth/logout', { method: 'POST' }).catch(() => {});
   location.href = loginPath();
 });
@@ -343,6 +346,7 @@ cacheOwner(state.me.username);
 setViewer(state.me);
 // After a password sign-in on a phone that can: "Use your fingerprint next time?", once (signin.js). Only when
 // Logos has passkeys set up; loaded only then.
+setTimeout(() => appLock.start(), 600);          // this device's lock, if it has one (after the first screen has asked for its own)
 if (state.me.passkeys) setTimeout(() => import('./signin.js').then((m) => m.offerAfterPassword(state.me)).catch(() => {}), 1200);
 // The Calendar's months (this one and those either side) quietly, once the first screen has had its turn, so it opens at once.
 setTimeout(() => { if (!location.hash.startsWith('#/calendar')) warmCalendar(); }, 400);

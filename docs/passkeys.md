@@ -24,8 +24,17 @@ signature. Nothing secret is stored on the server and nothing travels that could
   it is asked once more.
 - **Signing in:** the login page shows **Sign in with fingerprint or face** under the password form, on a
   device that has such a check.
+- **On a device you added, the login page asks by itself** as it opens: the phone's fingerprint prompt comes
+  up with nothing to tap first, and one touch signs you in. Closing the prompt leaves the password form. It does
+  not ask in the half minute after you chose Sign out (or "Use password instead" at the app lock).
+- **The app lock** ([app-lock.md](app-lock.md)): Logos can ask for the fingerprint each time it is opened on that device.
 - **Settings › Sign-in** lists your devices (name, when added, when last used). A line opens it: rename, or
   remove. A removed device stops working at its next try; the login page tells it so.
+
+## The app lock
+
+Logos can also lock itself on a device and ask for the fingerprint (or a PIN code) when it is opened: see
+[app-lock.md](app-lock.md). It is optional, off unless turned on, and a screen lock rather than a second factor.
 
 ## Setting it up (whoever manages Logos)
 
@@ -97,7 +106,8 @@ Adding a passkey also needs a signed-in session whose password was typed in the 
 note itself, per session, and does not take the page's word for it. At most 10 passkeys a person.
 
 Sign-in tries are rate limited like password tries. Refused tries, additions and removals are in the audit log
-(`passkey_refused`, `passkey_added`, `passkey_removed`); additions and removals also show under People › admin actions.
+(`passkey_refused`, `passkey_added`, `passkey_removed`); additions and removals also show under People › admin
+actions.
 
 ## Phones
 
@@ -125,4 +135,4 @@ look for the offer.
 | `PATCH /auth/passkeys/{id}` `{name}` | signed in | rename mine |
 | `DELETE /auth/passkeys/{id}` | signed in | remove mine |
 
-Not built yet: asking for the fingerprint each time the app is opened (an app lock).
+The app lock's routes and tables are in [app-lock.md](app-lock.md).
