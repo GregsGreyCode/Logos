@@ -950,6 +950,30 @@ Logos asks once more when the first answer went wrong in a way it can check:
   `logos_voice_retried_total{agent, kind}`. Never the words.
 - **Off switch:** `LOGOS_SPEAKER_RETRY=off` in the dashboard's environment (default on). The check above stays.
 
+### A short prompt for house requests (5 Dec)
+
+The agent's whole instructions (soul, memory, skills and every tool, some 24,000 tokens) are a lot to read for
+"turn the kitchen lights off". Replaying real speaker requests on 5 Dec: with all of it and no thinking the model
+called the right tool 5 times in 12; with a short prompt and only the house tools, 11 times in 12, in about a second.
+
+- **Which turns:** a speaker turn about the house (lights, scenes, switches and plugs, the robot vacuum, the shared
+  lists), timers, the weather, or reading the calendar. Not a turn whose words plainly need more (mail, messages,
+  reminders, notes, the brain, changing the calendar, birthdays, the web, energy, skills, asking another agent;
+  `NEEDS_MORE` in `gateway/voice_converse.py`), and not a turn that thinks (the agent's setting, the person asked,
+  or the second try above).
+- **How:** Logos starts that turn's instructions with a short part of its own (who it is, the time, the house
+  rules a speaker turn needs, what it can do here). The model guard (`gateway/model_guard.py`
+  `short_for_speaker`) sees it and sends the model only that system text and the speaker's tools (`mcp_house_*`,
+  the timers, undo, reading the calendar, the weather). hermes is unchanged: same session, same tools run.
+- **When it needs more:** the short prompt tells the model to answer exactly `[need more]` when the request needs
+  a tool it does not have here. That answer is never said or posted in the chat; the same request goes again at
+  once, in the same conversation, with the whole prompt and every tool.
+- **Kept warm:** the guard still keeps the whole prompt warm for the turns that need it; a short turn does not
+  wait for a warm-up.
+- **Logged and counted:** the timing record has `short` or `handed_over`, the guard's log line `short`, and
+  `/metrics` has `logos_voice_handed_over_total{agent}`. Never the words.
+- **Off switch:** `LOGOS_SPEAKER_SHORT=off` in the dashboard's environment (default on).
+
 ### Someone saying they are you (27 Nov)
 
 A harder check applies when a voice says it is someone it is not. When the words at the speaker

@@ -375,6 +375,7 @@ class Stats:
         self.basics: dict = {}  # intent -> the time, the date, the volume, a stop, answered without the model
         self.unbacked: dict = {}  # (agent, family) -> answers not said: a house action claimed, no call made (claim_guard)
         self.retried: dict = {}   # (agent, family) -> turns asked once more, with thinking (claim_guard.retry_for)
+        self.handed_over: dict = {}  # agent -> short turns that answered NEED_MORE and went again with every tool
 
     def observe(self, agent: str, model: str, turn: str, outcome: str, seconds: float) -> None:
         row = self.turns.setdefault((agent, model, turn, outcome), [0] * len(BUCKETS) + [0.0, 0])
@@ -426,6 +427,11 @@ class Stats:
                     "# TYPE logos_voice_retried_total counter"]
             for (agent, family), n in sorted(self.retried.items()):
                 out.append(f'logos_voice_retried_total{{agent="{esc(agent)}",kind="{esc(family)}"}} {n}')
+        if self.handed_over:
+            out += ["# HELP logos_voice_handed_over_total Short speaker turns that needed more tools and went again with all of them.",
+                    "# TYPE logos_voice_handed_over_total counter"]
+            for agent, n in sorted(self.handed_over.items()):
+                out.append(f'logos_voice_handed_over_total{{agent="{esc(agent)}"}} {n}')
         return "\n".join(out) + ("\n" if out else "")
 
 
@@ -526,6 +532,89 @@ def think_mode(definition: Mapping[str, Any]) -> str:
 def thinks(definition: Mapping[str, Any], text: str) -> bool:
     """This speaker turn may think first: the agent is set to Always, or the person asked it to."""
     return think_mode(definition) == THINK_ALWAYS or bool(ASKS_TO_THINK.search(str(text or "")))
+
+
+# ── a short prompt and only the speaker's tools (5 Dec) ─────────────────────────────────────────────────────────
+# A replay of real speaker requests on 5 Dec: with the agent's whole instructions (some 24,000 tokens of soul,
+# memory, skills and every tool) and no thinking, the model called the right tool 5 times in 12; with a short prompt
+# and the house tools only, 11 in 12, in about a second. So a speaker turn that is about the house, the lists,
+# timers, the weather or what is on the calendar goes out short: these words start with SHORT_MARK, which tells the
+# model guard (gateway/model_guard.py short_for_speaker) to send the model only what follows them in the system
+# message, and only the tools in its SPEAKER_TOOLS. hermes is not changed: it keeps its session and runs whatever
+# tool the model calls, as before.
+#
+# Anything else keeps the whole prompt and every tool:
+# - words that plainly need more (mail, messages, reminders, notes, the brain, changing the calendar, the web,
+#   energy, skills, another agent): :data:`NEEDS_MORE`;
+# - a turn that thinks (the agent's setting, or the person asked), and the second try of claim_guard's "once more";
+# - and the hand-over: when a short turn finds it needs a tool it does not have, it answers exactly
+#   :data:`NEED_MORE` (never said aloud, never posted), and the same request goes again at once, in the same
+#   conversation, with the whole prompt and every tool.
+# Off with ``LOGOS_SPEAKER_SHORT=off`` in the dashboard's environment (default on).
+SHORT_ENV = "LOGOS_SPEAKER_SHORT"
+SHORT_MARK = "You are answering at the house speaker with a short set of tools"   # model_guard.SHORT_MARK (a test checks)
+NEED_MORE = "[need more]"
+NEEDS_MORE = re.compile(
+    r"\b(e-?mails?|mail|inbox|courriels?|messages?|texts?|tell (?!me\b|us\b)\w+|dis à|"
+    r"remind(?:er|ers)?|rappelle|rappel|notes?|brain|cerveau|remember|souviens|search|cherche|recherche|look up|"
+    r"google|internet|web|news|actualités?|documents?|docs?|files?|fichiers?|photos?|pictures?|vault|skills?|"
+    r"noticeboard|energy|énergie|birthdays?|anniversar(?:y|ies)|anniversaires?|ask \w+ to|demande à)\b"
+    r"|\b(add|put|book|schedule|move|cancel|change|delete|remove|plan|ajoute|mets|déplace|annule)\b.*"
+    r"\b(calendar|diary|agenda|appointments?|meetings?|events?|rendez-vous|calendrier|réunion)\b", re.I)
+
+
+def short_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
+    return (env if env is not None else os.environ).get(SHORT_ENV, "").strip().lower() not in ("0", "off", "false", "no")
+
+
+def short_mode(text: str, thinking: bool, env: Optional[Mapping[str, str]] = None) -> bool:
+    """This speaker turn goes out with the short prompt and the speaker's tools only (see above)."""
+    return short_enabled(env) and not thinking and not NEEDS_MORE.search(str(text or ""))
+
+
+def short_tools(definition: Mapping[str, Any]) -> list:
+    """What the agent can do in a short turn, in words, from its definition (the guard passes only these tools)."""
+    out = []
+    house = (definition or {}).get("house") or {}
+    if isinstance(house, Mapping) and house.get("enabled"):
+        domains = house.get("domains") or ("light", "scene")
+        out += [w for d, w in (("light", "the lights"), ("scene", "scenes"), ("switch", "switches and plugs"),
+                               ("vacuum", "the robot vacuum"), ("todo", "the shared lists")) if d in domains]
+    out.append("timers")
+    cal = (definition or {}).get("calendar") or {}
+    if isinstance(cal, Mapping) and cal.get("enabled"):
+        out.append("reading the calendar")
+    web_ = (definition or {}).get("web") or {}
+    if isinstance(web_, Mapping) and web_.get("enabled") and (definition or {}).get("role") != "household":
+        out.append("the weather")                     # the web reader's weather tool (gateway/web_host.py uses_web)
+    return out
+
+
+def short_head(definition: Mapping[str, Any], agent: str, now: Optional[datetime] = None) -> str:
+    """The short prompt's own part: who it is, the time, and the house rules a speaker turn needs. The voice
+    instructions follow it as before."""
+    d = definition or {}
+    name = str(d.get("speaker_name") or d.get("display_name") or agent)
+    now = now or datetime.now()
+    can = short_tools(d)
+    can = ", ".join(can[:-1]) + " and " + can[-1] if len(can) > 1 else can[0]
+    return (
+        f"{SHORT_MARK}: {can}. You are {name}, an assistant in this home. It is {now:%A} {now.day} {now:%B %Y, %H:%M}. "
+        "Do what is asked straight away with the tool for it, without asking \"are you sure?\". Name rooms, "
+        "scenes, switches and lists as the tools give them; when unsure of a name, list them first. A mood "
+        "(\"make it cosy\") is a scene. \"Clean\" a room is hoover and mop, \"hoover\" or \"vacuum\" is hoover only; "
+        "speech-to-text may write \"over\" or \"hover\" for \"hoover\". Never say a thing was done, or is on or off, "
+        "unless a tool told you so in this turn. A house command is a one-time command: confirm it in a few words, "
+        "with no offer of more help. No list named: shopping goes on the shopping list, jobs on the to-do list. "
+        "Locks, heating, alarms and blinds are not set up. "
+        f"If the request needs anything you have no tool for here (mail, messages, reminders, notes, changing the "
+        f"calendar, the web, what you remember about the household), reply with exactly {NEED_MORE} and nothing "
+        "else: it is then passed to you again with all your tools.")
+
+
+def handed_over(words: Any) -> bool:
+    """A short turn's answer that asks for the whole prompt and every tool."""
+    return NEED_MORE in str(words or "").lower()
 
 
 # ── speaking sooner (3 Dec) ───────────────────────────────────────────────────────────────────────────────
@@ -900,7 +989,9 @@ async def handle_converse(request: "Any") -> "Any":
             if store is None:
                 return
             rec = store.add({"path": path, "agent": agent, "outcome": outcome, "thinking": timing["thinking"],
-                             **({"retried": True} if timing.get("retried") else {}), "stream": timing["stream"], "filler": timing["filler"],
+                             **({"retried": True} if timing.get("retried") else {}),
+                             **({"short": True} if timing.get("short") else {}),
+                             **({"handed_over": True} if timing.get("handed_over") else {}), "stream": timing["stream"], "filler": timing["filler"],
                              **voice_timing.stages(asked_at, timing["first_at"], time.time(),
                                                    (detection or {}).get("heard_at"), timing["heard"])})
             logger.info("voice timing: %s", voice_timing.log_line(rec))
@@ -916,6 +1007,8 @@ async def handle_converse(request: "Any") -> "Any":
             learned(outcome, str(words or ""))
             record(path, "not_for_me")
             return {"speech": "", "conversation_id": session_id, "agent": agent, "continue": False}
+        if outcome == "ok" and handed_over(words):
+            outcome, words = "failed", FAILED                # the hand-over could not be made: never said as it is
         if outcome == "ok" and held:
             # Not spoken: a fixed line; the whole answer is in the agent's chat (logos-speaker-chat). Never logged.
             outcome = speaker_privacy.OUTCOME
@@ -1113,6 +1206,11 @@ async def handle_converse(request: "Any") -> "Any":
                                         presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else "",
                                         THINK_RULE if timing["thinking"] else SHORT_RULE, language_rule(heard, lang),
                                         quick.handover) if p)
+    # A short prompt and the speaker's tools only, when the words are about what those tools do (5 Dec, above).
+    full_instructions = instructions
+    timing["short"] = short_mode(text, timing["thinking"])
+    if timing["short"]:
+        instructions = f"{short_head(definition, agent)} {instructions}"
     asked = voice_id.tagged(without_wake(text, agent, definition), who)
     # D2 enforced (3 Dec, gateway/speaker_privacy.py): a turn that used a private tool while private details may not
     # be said is not spoken, whatever the model wrote; the instruction above stays too.
@@ -1171,11 +1269,26 @@ async def handle_converse(request: "Any") -> "Any":
                                             who.username if who is not None and who.known else "", retried=True))
         note_fresh(agent, device)
         timing["thinking"] = timing["retried"] = True
-        return instructions.replace(SHORT_RULE, THINK_RULE) if SHORT_RULE in instructions else f"{instructions} {THINK_RULE}"
+        timing["short"] = False                                    # the second try has the whole prompt and every tool
+        base = full_instructions
+        return base.replace(SHORT_RULE, THINK_RULE) if SHORT_RULE in base else f"{base} {THINK_RULE}"
+
+    def over() -> str:
+        """A short turn answered NEED_MORE: the same request goes again, in the same conversation, with the whole
+        prompt and every tool. Returns the instructions for it."""
+        logger.info("voice: %s via %s: the short prompt was not enough (%d characters heard): asked again with every "
+                    "tool", agent, device[:12], len(text))
+        stats.handed_over[agent] = stats.handed_over.get(agent, 0) + 1
+        timing["short"], timing["handed_over"] = False, True
+        return full_instructions
 
     if not timing["stream"]:
         outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                        seen=seen)
+        if timing["short"] and outcome == "ok" and handed_over(words):
+            instructions, seen = over(), claim_guard.Seen()
+            outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
+                                           seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
         family = once_more(outcome, words)
         if family:
             instructions = afresh(family, words)
@@ -1199,12 +1312,24 @@ async def handle_converse(request: "Any") -> "Any":
 
     from gateway.hermes_client import HermesError
     try:
-        outcome, words, early, _ = await speak_as_it_comes(
+        outcome, words, early, filler_said = await speak_as_it_comes(
             answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
             filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch, seen=seen)
     except HermesError as e:
         logger.warning("voice: could not start a run: %s", e)
-        outcome, words, early = "down", DOWN, ""
+        outcome, words, early, filler_said = "down", DOWN, "", False
+    if timing["short"] and outcome == "ok" and handed_over(words) and not early:
+        instructions, seen = over(), claim_guard.Seen()           # "[need more]" was never said (it starts with "[")
+        try:
+            outcome, words, early, again = await speak_as_it_comes(
+                answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
+                filler="" if filler_said else filler_for(lang, False),
+                filler_after=max(0.0, FILLER_S - (time.monotonic() - started)),
+                wait=max(1.0, WAIT_S - (time.monotonic() - started)), watch=watch, seen=seen)
+            filler_said = filler_said or again
+        except HermesError as e:
+            logger.warning("voice: could not start the run with every tool: %s", e)
+            outcome, words, early = "down", DOWN, ""
     family = once_more(outcome, words)
     if family:
         instructions = afresh(family, words)

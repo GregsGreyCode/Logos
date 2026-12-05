@@ -38,7 +38,8 @@ speaks. It takes 0.1 to 1 s when they are still held, and adds nothing to any co
 
 Apart from that it keeps nothing, and changes two things in the traffic: models whose reasoning is only on or
 off get no ``reasoning_effort`` level they cannot take (:func:`fix_reasoning`), and a chat request
-that sets no presence penalty gets one (:func:`add_presence_penalty`), against thinking that loops. Stdlib only;
+that sets no presence penalty gets one (:func:`add_presence_penalty`), against thinking that loops. A house-speaker
+turn Logos marked short gets only its own short prompt and the speaker's tools (:func:`short_for_speaker`). Stdlib only;
 runs in the ``logos-model-guard`` container (see :mod:`gateway.model_gateway`).
 """
 from __future__ import annotations
@@ -538,6 +539,55 @@ def quick_for_speaker(path: str, body: bytes) -> bytes:
     return json.dumps(req).encode()
 
 
+# ── a short prompt and the speaker's tools only (5 Dec) ─────────────────────────────────────
+# gateway/voice_converse.py starts a speaker turn's instructions with SHORT_MARK when the words are about the
+# house, the lists, timers, the weather or the calendar. hermes puts those instructions after the agent's own
+# (soul, memory, skills: some 24,000 tokens with the tools); for such a turn the model gets only the system
+# message from SHORT_MARK on, and only the tools below. A replay of real requests on 5 Dec: the right tool 11 times
+# in 12, in about a second, against 5 in 12 with everything. hermes still runs any tool the model calls.
+SHORT_MARK = "You are answering at the house speaker with a short set of tools"   # voice_converse.SHORT_MARK
+#: The tools a short speaker turn keeps (hermes names an MCP server's tools ``mcp_<server>_<tool>``).
+SPEAKER_TOOLS = frozenset({
+    "set_timer", "list_timers", "cancel_timer", "undo_quick_command",                    # logos-fast-home
+    "mcp_calendar_list_events", "mcp_calendar_list_calendars", "mcp_calendar_find_free_time",   # reading only
+    "mcp_logos_web_weather",
+})
+SPEAKER_TOOL_PREFIXES = ("mcp_house_",)     # lights, scenes, switches and plugs, the robot vacuum, the lists
+
+
+def speaker_tool(tool) -> bool:
+    """A tool definition (OpenAI shape) a short speaker turn keeps."""
+    name = str(((tool or {}).get("function") or {}).get("name") or (tool or {}).get("name") or "") if isinstance(tool, dict) else ""
+    return name in SPEAKER_TOOLS or name.startswith(SPEAKER_TOOL_PREFIXES)
+
+
+def short_for_speaker(path: str, body: bytes) -> bytes:
+    """A short speaker turn (see above): the system message from :data:`SHORT_MARK` on, and the speaker's tools
+    only. Anything else passes untouched, and so does a request whose shape is not the expected one."""
+    if not path.split("?", 1)[0].endswith("/chat/completions") or SHORT_MARK.encode() not in body:
+        return body
+    try:
+        req = json.loads(body)
+    except ValueError:
+        return body
+    msgs = req.get("messages") if isinstance(req, dict) else None
+    if not isinstance(msgs, list):
+        return body
+    head = list(itertools.takewhile(lambda m: isinstance(m, dict) and m.get("role") in ("system", "developer"), msgs))
+    marked = [m for m in head if isinstance(m.get("content"), str) and SHORT_MARK in m["content"]]
+    if not marked:
+        return body                                  # the words were in a message, not in the instructions
+    marked[0]["content"] = marked[0]["content"][marked[0]["content"].index(SHORT_MARK):]
+    req["messages"] = [m for m in head if m is marked[0]] + msgs[len(head):]   # the agent's own system parts go
+    tools = [t for t in (req.get("tools") or []) if speaker_tool(t)]
+    if tools:
+        req["tools"] = tools
+    else:
+        req.pop("tools", None)
+        req.pop("tool_choice", None)
+    return json.dumps(req).encode()
+
+
 # Qwen's advice against endless repetition in thinking mode. Without it the local model sometimes
 # repeats itself in its reasoning until hermes cuts the stream ("runaway repetition loop"): four
 # failed turns on 19-20 Nov, each after 5 to 11 minutes of silence.
@@ -820,8 +870,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 except (BrokenPipeError, ConnectionResetError):
                     return None                     # the caller gave up (see _health)
             body = self._body()
+            full, short = body, False
             if self.command == "POST":
-                body = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for))
+                full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for))
+                body = short_for_speaker(self.path, full)   # a short speaker turn: its own prompt, its tools
+                short = body is not full
                 now = time.monotonic()
                 for k in [k for k, at in looped.items() if now - at > LOOP_MEMORY]:
                     looped.pop(k, None)
@@ -833,11 +886,15 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             options_for("")                          # keeps the window and slots fresh (every ten minutes)
             tokens, prio = estimate(body), priority(body)
             self._who = WHO.get(prio, "person")
-            spoken = warmer.saw(body, self.headers.get("Authorization"), self.path)
-            held = warmer.hold(spoken) if spoken else 0.0
+            # The whole prompt stays the one kept warm (a turn handed over from short needs it); a short request
+            # does not wait for its warm-up: it does not read it.
+            spoken = warmer.saw(full, self.headers.get("Authorization"), self.path)
+            held = warmer.hold(spoken) if spoken and not short else 0.0
             ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None)
             began, alongside = time.monotonic(), len(gate.running) - 1
             record = {"speaker": True, **({"held_s": round(held, 1)} if held >= 0.1 else {})} if spoken else {}
+            if short:
+                record["short"] = True
             try:
                 # Loaded, and at its window, before LM Studio would load it by itself (Loader).
                 fixed = loader.ensure(model_of(body), alone=alongside == 0)

@@ -61,6 +61,10 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
                            "outcome": str(row.get("outcome") or "ok")[:16]}
     if row.get("retried"):
         out["retried"] = True          # asked once more, with thinking (gateway/claim_guard.py retry_for)
+    if row.get("short"):
+        out["short"] = True            # the short prompt and the speaker's tools only (voice_converse.short_mode)
+    if row.get("handed_over"):
+        out["handed_over"] = True      # short at first, then again with every tool (voice_converse.NEED_MORE)
     for k in STAGES:
         v = row.get(k)
         if isinstance(v, _NUM) and not isinstance(v, bool) and 0 <= v < 3600:
@@ -186,6 +190,10 @@ def log_line(rec: Mapping[str, Any]) -> str:
     parts = [f"{rec['path']}", "thinking" if rec.get("thinking") else "no thinking"]
     if rec.get("retried"):
         parts.append("asked once more")
+    if rec.get("short"):
+        parts.append("short prompt")
+    if rec.get("handed_over"):
+        parts.append("handed to the full prompt")
     for k, word in (("wake_s", "wake→Logos"), ("stt_s", "stt→Logos"), ("first_s", "first words"),
                     ("answer_s", "answer")):
         if k in rec:

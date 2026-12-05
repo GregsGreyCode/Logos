@@ -325,6 +325,9 @@ def finished(session_id=None, turn_id=None, user_message=None, assistant_respons
     if answer.strip().lower() == "[not for me]":       # gateway/voice_converse.py NOT_FOR_ME: it was not said to it
         logger.info("speaker chat: not posted (not meant for the agent)")
         return None
+    if answer.strip().lower() == "[need more]":        # gateway/voice_converse.py NEED_MORE: asked again with every tool
+        logger.info("speaker chat: not posted (asked again with every tool)")
+        return None
     if not heard or not answer.strip():
         logger.info("speaker chat: nothing to post (no %s)", "words" if not heard else "answer")
         return None
