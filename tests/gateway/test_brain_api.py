@@ -453,7 +453,7 @@ def test_a_clash_is_409_with_both_sides_and_nothing_is_written(api, brains):
     assert status == 409 and out["error"] == "conflict"
     assert out["theirs_text"] == theirs and out["version"] == b.version_of(theirs)
     assert [p for p in out["parts"] if "mine" in p] == [
-        {"mine": "- one (me)\n", "theirs": "- one (the agent)\n", "heading": "Summary", "line": 6}]
+        {"mine": "- one (me)\n", "theirs": "- one (the agent)\n", "heading": "Summary", "line": 6, "nth": 1}]
     assert f.read_text() == theirs
     # the person picks "keep both": saved from the version they were shown
     both = "".join(p.get("text", p.get("mine", "") + p.get("theirs", "")) for p in out["parts"])

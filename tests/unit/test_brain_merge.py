@@ -35,7 +35,7 @@ def test_the_same_line_changed_two_ways_is_a_clash():
     m = merge3(BASE, theirs, mine)
     assert not m["clean"]
     clash = [p for p in m["parts"] if "mine" in p]
-    assert clash == [{"mine": "- two (me)\n", "theirs": "- two (agent)\n", "heading": "Summary", "line": 5}]
+    assert clash == [{"mine": "- two (me)\n", "theirs": "- two (agent)\n", "heading": "Summary", "line": 5, "nth": 2}]
     assert m["text"] == mine                                   # nothing typed is lost meanwhile
     assert resolve(m["parts"], "mine") == mine and resolve(m["parts"], "theirs") == theirs
     assert resolve(m["parts"], "both") == BASE.replace("- two\n", "- two (me)\n- two (agent)\n")
@@ -50,7 +50,7 @@ def test_two_additions_at_the_same_place_clash_and_keep_both_keeps_both():
 def test_deleted_on_one_side_edited_on_the_other():
     m = merge3(BASE, BASE.replace("- three\n", ""), BASE.replace("- three", "- three!"))
     assert not m["clean"] and [p for p in m["parts"] if "mine" in p][0] == {
-        "mine": "- three!\n", "theirs": "", "heading": "Summary", "line": 6}
+        "mine": "- three!\n", "theirs": "", "heading": "Summary", "line": 6, "nth": 3}
     # deleted on one side, untouched on the other: deleted
     m = merge3(BASE, BASE.replace("- three\n", ""), BASE.replace("- oak", "- oak!"))
     assert m["clean"] and "- three" not in m["text"] and "- oak!" in m["text"]

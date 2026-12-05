@@ -59,8 +59,9 @@ def merge3(base: str, theirs: str, mine: str) -> Dict[str, Any]:
 
     Returns ``{"clean": bool, "text": str, "parts": [...]}``. ``text`` is the merged page when clean; when not,
     it is the page with the person's version of each clash (so nothing they typed is lost). ``parts`` is the
-    page in order: ``{"text": ...}`` for what merged, ``{"mine": ..., "theirs": ..., "heading": ..., "line": n}``
-    for a clash (``heading``: the section it is in, ``line``: its first line's number in the merged page, from 1).
+    page in order: ``{"text": ...}`` for what merged, ``{"mine", "theirs", "heading", "line", "nth"}`` for a clash
+    (``heading``: the section it is in; ``line``: its first line's number in the merged page, from 1; ``nth``: which
+    line of its section it is, blank lines not counted: "Summary, 3rd line").
     """
     b, t, m = _lines(base), _lines(theirs), _lines(mine)
     if t == m:
@@ -78,16 +79,18 @@ def merge3(base: str, theirs: str, mine: str) -> Dict[str, Any]:
 
     parts: List[Dict[str, Any]] = []
     out: List[str] = []
-    heading = ""
+    heading, since = "", 0
 
     def keep(lines: List[str]) -> None:
-        nonlocal heading
+        nonlocal heading, since
         if not lines:
             return
         for line in lines:
             hm = _HEADING.match(line.rstrip("\n"))
             if hm:
-                heading = hm.group(1)
+                heading, since = hm.group(1), 0
+            elif line.strip():
+                since += 1
         out.extend(lines)
         if parts and "text" in parts[-1]:
             parts[-1]["text"] += "".join(lines)
@@ -107,8 +110,9 @@ def merge3(base: str, theirs: str, mine: str) -> Dict[str, Any]:
         else:
             clean = False
             parts.append({"mine": "".join(mine_lines), "theirs": "".join(theirs_lines),
-                          "heading": heading, "line": len(out) + 1})
+                          "heading": heading, "line": len(out) + 1, "nth": since + 1})
             out.extend(mine_lines)
+            since += sum(1 for l in mine_lines if l.strip())
         at = g1
     keep(b[at:])
     return {"clean": clean, "text": "".join(out), "parts": parts}
