@@ -2475,7 +2475,7 @@ async def handle_notification_settings(request: web.Request) -> web.Response:
         shown = await asyncio.to_thread(problem_widgets, rbac.is_admin(user, "widgets_admin"), w.path)
     else:
         shown = []
-    return web.json_response(notify_prefs.settings_for(prefs, rbac.is_admin(user, "updates"), widgets=shown))
+    return web.json_response(notify_prefs.settings_for(prefs, lambda cap: rbac.is_admin(user, cap), widgets=shown))
 
 
 async def handle_notifications_seen(request: web.Request) -> web.Response:

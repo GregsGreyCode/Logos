@@ -106,6 +106,20 @@ def test_settings_list_says_which_cannot_be_switched_off():
     assert "updates" in {g["id"] for g in np.settings_for({}, is_admin=True)["groups"]}
 
 
+def test_health_row_follows_the_health_permission_not_updates(monkeypatch):
+    """A household admin has ``updates`` but not ``health`` (Logos admin only): they see Logos updates, never
+    Logos health, whose alert only ever goes to whoever manages Logos (gateway/health.py)."""
+    from gateway.auth import rbac
+    monkeypatch.setattr(rbac, "household_admin_of", lambda u: ["h1"] if u.get("username") == "alex" else [])
+    ids = lambda user: {g["id"] for g in np.settings_for({}, lambda cap: rbac.is_admin(user, cap))["groups"]}
+    household_admin = {"role": "member", "username": "alex"}
+    assert "updates" in ids(household_admin) and "health" not in ids(household_admin)
+    assert np.GROUP["health"]["admin"] == "health" and np.GROUP["updates"]["admin"] == "updates"
+    assert {"health", "updates"} <= ids({"role": "admin"})
+    assert "health" not in ids({"role": "member", "username": "sam"})
+    assert "updates" not in ids({"role": "member", "username": "sam"})
+
+
 # ── phone alerts ─────────────────────────────────────────────────────────────────────────────
 
 def test_push_only_at_alert_and_not_while_paused():

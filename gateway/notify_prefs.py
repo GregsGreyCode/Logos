@@ -30,7 +30,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Union
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +133,9 @@ GROUPS: List[Dict[str, Any]] = [
      "short": "A check in Settings › Health starts failing.",
      "text": "A check in Settings › Health (backups, the model server, the disk, the agents) starts failing: a phone "
              "alert, once per check, when it turns red. Quiet: no alert (the page still shows it).",
-     "levels": (ALERT, QUIET), "default": QUIET, "admin": True},
+     "levels": (ALERT, QUIET), "default": QUIET, "admin": "health"},
     {"id": "updates", "name": "Logos updates",
-     "text": "A new version of Logos is ready to install.", "levels": SHOWN, "admin": True},
+     "text": "A new version of Logos is ready to install.", "levels": SHOWN, "admin": "updates"},
 ]
 GROUP = {g["id"]: g for g in GROUPS}
 
@@ -350,12 +350,16 @@ def filter_log(log: Iterable[Mapping[str, Any]], waiting: Iterable[Mapping[str, 
     return [m for m in log if m.get("kind") not in off or m.get("id") in keep]
 
 
-def settings_for(prefs: Mapping[str, Any], is_admin: bool, now: Optional[float] = None,
-                 widgets: Iterable[Any] = ()) -> Dict[str, Any]:
-    """What Settings › Notifications shows: each kind with its choices and what is chosen now."""
+def settings_for(prefs: Mapping[str, Any], is_admin: Union[bool, Callable[[str], bool]],
+                 now: Optional[float] = None, widgets: Iterable[Any] = ()) -> Dict[str, Any]:
+    """What Settings › Notifications shows: each kind with its choices and what is chosen now.
+
+    A kind with ``admin`` (an admin capability name, gateway/auth/rbac.py) is shown only to whoever has that
+    capability: ``is_admin`` is either ``capability -> bool`` or one bool for every capability."""
+    allowed = is_admin if callable(is_admin) else (lambda _cap: bool(is_admin))
     groups = []
     for g in GROUPS:
-        if g.get("admin") and not is_admin:
+        if g.get("admin") and not allowed(g["admin"]):
             continue
         groups.append({"id": g["id"], "name": g["name"], "text": g["text"], "short": g.get("short", g["text"]), "levels": list(g["levels"]),
                        "level": level(prefs, g["id"]), "locked": g.get("locked") if OFF not in g["levels"] else None})
