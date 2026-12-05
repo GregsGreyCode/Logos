@@ -1,5 +1,5 @@
-// The Calendar (Béré's request, 27 Nov; a full app, 27 Nov): month and list on a phone and a desktop (Greg,
-// 2 Dec: no Week or Day; a day opens in a card over the month), colours and switches per calendar, today marked, a
+// The Calendar (a household request, 27 Nov; a full app, 27 Nov): month and list on a phone and a desktop (2 Dec:
+// no Week or Day; a day opens in a card over the month), colours and switches per calendar, today marked, a
 // day's events, an event in full, adding and changing through the person's own agent, one call per range; Home's
 // Month widget, and Home's calendar widgets opening it.
 import { createRequire } from 'module';

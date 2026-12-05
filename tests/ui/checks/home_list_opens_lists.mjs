@@ -1,4 +1,4 @@
-// A list on Home opens the Lists page on that list, on a phone and a desktop alike (Greg, 4 Dec): not the Home Assistant
+// A list on Home opens the Lists page on that list, on a phone and a desktop alike (4 Dec): not the Home Assistant
 // app (the phone, before) and not the copy in the Brain (the desktop, before).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

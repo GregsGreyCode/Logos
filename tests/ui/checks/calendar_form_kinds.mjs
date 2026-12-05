@@ -116,7 +116,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     && (await page.locator('.cal-panel:not(.cal-day-popup) h2').first().innerText()) === 'Add an event', `${n}: back to an event, everything is there again`);
   await close();
 
-  // 0. A new start keeps the event as long as it was (Greg, 4 Dec): the last day and the end time follow.
+  // 0. A new start keeps the event as long as it was (4 Dec): the last day and the end time follow.
   await dayAdd(); await page.waitForTimeout(300);
   const val = (id) => page.inputValue(id);
   await page.fill('#cal-f-date', next(today, 5));

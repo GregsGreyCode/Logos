@@ -580,7 +580,7 @@ export async function listsView(root, rest, state) {
       h('p', { id: 'lists-item-hint', class: 'visually-hidden' }, 'Up and down arrow keys move the item.'));
     requestAnimationFrame(() => {
       pack();
-      // Opened from a list on Home (#/lists/<its name>; Greg, 4 Dec): that list is the one in view, once.
+      // Opened from a list on Home (#/lists/<its name>; 4 Dec): that list is the one in view, once.
       if (!goTo) return;
       const el = [...body.querySelectorAll('.list-card')].find((c) => c.getAttribute('aria-label') === goTo);
       goTo = null;

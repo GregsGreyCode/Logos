@@ -13,7 +13,7 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
     await ctx.route('**/api/v2/me', async (route) => { const res = await route.fetch(); const d = await res.json(); d.look = { look: 'pop', mode }; await route.fulfill({ json: d }); });
     const page = await ctx.newPage();
     await page.goto(`${BASE}#/settings/appearance`); await page.waitForTimeout(1800);
-    // 3 Dec (Greg: rows of one shape): the colours are rows like every setting, in view on both, each opening its swatches.
+    // 3 Dec (the household admin: rows of one shape): the colours are rows like every setting, in view on both, each opening its swatches.
     const rows = await page.locator('.colours-group .colour-row').count();
     if (mode === 'light') ok(rows >= 3 && await page.locator('.colours-group').isVisible(), `${n}: the colours are rows in view on the Appearance page (${rows})`);
     if (!mob) {

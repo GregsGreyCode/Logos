@@ -1,4 +1,4 @@
-// Settings › Email, when whoever manages Logos lowered the agent in Settings › Permissions (4 Dec; Greg: "whatever's more
+// Settings › Email, when whoever manages Logos lowered the agent in Settings › Permissions (4 Dec; the household admin: "whatever's more
 // clear"): a person's own switch that is overruled shows OFF and greyed, with a line under it saying where it was turned
 // off; the line is tied to the switch for a screen reader, and what the person chose is kept (it shows again once it is
 // turned back on there). "Calendar events from email" and "Let it save drafts" both; not lowered: as the person left them, no line.
