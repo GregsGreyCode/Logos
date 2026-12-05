@@ -192,6 +192,7 @@ def test_an_agent_turned_off_answers_nothing_at_the_speaker(env):
     status, out = _post(speaker_app(links), auth, {"text": "what is on tonight", "device_id": "pe1", "conversation_id": "c1"})
     assert status == 200 and out["agent"] == "household" and out["continue"] is False
     assert "permission to answer at the speaker" in out["speech"] and "Permissions" in out["speech"]
+    assert "Your household admin, or whoever manages Logos" in out["speech"]             # both may change it
     assert links.asked == [] and links._client.started == []                       # nothing reached the agent
     # In French to someone who spoke French.
     status, out = _post(speaker_app(links), auth, {"text": "qu'est-ce qu'il y a ce soir à la maison", "device_id": "pe2",
