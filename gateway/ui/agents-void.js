@@ -8,7 +8,7 @@ import { createRecorder } from './voice.js';
 import { handOver } from './home.js';
 import { h, getJSON, icon, ICONS, when, loading, reveal, focusIfKeyboard } from './util.js';
 import * as mx from './mx.js';
-import { mutedMark, muteOnHold, onMuteChange } from './chat-mute.js';
+import { mutedMark, muteOnHold, onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-mute.js';
 
 // Moods (21 Nov): unplugged when the AI computer (the model server) is off; asleep when it is on but the
 // agent's model is not loaded; waking while it loads (words that suit the Motion setting, rotating);
@@ -546,8 +546,10 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
   const bar = h('nav', { class: `agent-bar one-bar${group ? ' group-bar' : ''}${hotkey ? ' has-hotkey' : ''}`, 'aria-label': group ? 'Group' : agent.display_name },
     h('a', { href: '#/chat', class: 'agent-back', 'aria-label': 'All agents and chats', title: 'All agents and chats' }, '‹'),
     who, ...tools.filter(Boolean), besideBtn, menu);
+  bar.viewMenu = menu;                                          // chat-mx.js puts the chat's mute in it (setMute)
   return bar;
 }
+const DOTS = ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'];
 // The view pill on its own (2 Dec: in a conversation other than the main one the header had a ≡ button of its own
 // beside the title where the main one has "Chat ▾" at the right end): agentBar's, and a thread's header in chat-mx.js.
 export function viewPill(agent, active, chats = null) {
@@ -555,8 +557,12 @@ export function viewPill(agent, active, chats = null) {
   const item = (k, href, extra = {}) => h('a', { href, class: `agent-tab${k === active ? ' on' : ''}`, role: 'menuitem',
     'aria-current': k === active ? 'page' : null, ...extra }, LABELS[k]);
   // In the chat itself, Chat shows or hides your Chats list (and says which it will do).
-  const summary = h('summary', { class: 'agent-tab on', 'aria-label': `${LABELS[active]}: switch to Chat, Brain, Vault, Routines, Activity or Settings` },
-    LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾'));
+  // In the chat itself the pill is three dots, no word (5 Dec: "Chat ▾" beside the chat's bell, two sizes; the screen is
+  // plainly a chat, and its bell went into this menu). In the other views it still names where you are.
+  const dots = active === 'chat';
+  const summary = h('summary', { class: `agent-tab on${dots ? ' agent-menu-dots' : ''}`, title: dots ? 'Chat menu' : null,
+    'aria-label': `${LABELS[active]}: switch to Chat, Brain, Vault, Routines, Activity or Settings` },
+  ...(dots ? [icon(DOTS)] : [LABELS[active], h('span', { class: 'agent-menu-caret', 'aria-hidden': 'true' }, '▾')]));
   const hint = h('span', { class: 'agent-tab-hint' });
   const chatItem = active === 'chat' && chats
     ? h('button', { type: 'button', class: 'agent-tab on agent-tab-chats', role: 'menuitem', 'aria-current': 'page', 'aria-controls': 'chat-side' },
@@ -585,6 +591,26 @@ export function viewPill(agent, active, chats = null) {
       item('settings', `#/agents/${agent.name}/settings`)));
   menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
   menu.addEventListener('toggle', syncChats);
+  // The chat's bell lives here (5 Dec): once the chat's room is known, a last item under a thin line mutes this chat or
+  // says how it is muted, and opens the same menu the bell did (chat-mute.js). Returns what stops it listening.
+  menu.setMute = (roomId) => {
+    menu.querySelector('.agent-menu-mute')?.remove();
+    if (!roomId) return () => {};
+    const words = h('span', { class: 'agent-mute-words' });
+    const bell = h('span', { class: 'agent-mute-icon', 'aria-hidden': 'true' });
+    const item = h('button', { type: 'button', class: 'agent-tab agent-menu-mute', role: 'menuitem', 'aria-haspopup': 'menu' }, bell, words);
+    const draw = () => {
+      const m = muteOf(roomId);
+      bell.replaceChildren(icon(m ? BELL_OFF : ICONS.bell));
+      words.textContent = m ? `${muteWords(m)}: change or unmute` : 'Mute this chat';
+    };
+    item.addEventListener('click', (e) => { e.preventDefault(); menu.open = false; openMuteMenu(summary, roomId); });
+    draw();
+    menu.querySelector('.agent-menu-list').append(item);
+    const stop = onMuteChange((r) => { if (r === roomId) draw(); });
+    const timer = setInterval(draw, 60000);                       // a timed mute that ends while the chat is open
+    return () => { stop(); clearInterval(timer); };
+  };
   const shut = (e) => {
     if (!menu.isConnected) { document.removeEventListener('pointerdown', shut, true); return; }
     if (menu.open && !menu.contains(e.target)) menu.open = false;

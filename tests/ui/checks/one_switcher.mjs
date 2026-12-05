@@ -33,7 +33,8 @@ for (const [tag, opts] of [
       const right = [...bar.children].filter((e) => e.offsetParent).pop();
       return { bars: bars.length, bar: r(bar), back: r(bar.querySelector('.agent-back')), name: r(bar.querySelector('.agent-bar-switch')),
         caret: r(bar.querySelector('.agent-bar-switch .switch-caret')), pill: r(bar.querySelector('.agent-menu > summary')),
-        pillText: bar.querySelector('.agent-menu > summary')?.textContent.replace('▾', '').trim() || null,
+        // In the chat the pill is ⋯ with no word (5 Dec): its name for a screen reader still starts with the view.
+        pillText: (bar.querySelector('.agent-menu > summary')?.textContent.replace('▾', '').trim() || bar.querySelector('.agent-menu > summary.agent-menu-dots')?.getAttribute('aria-label')?.split(':')[0]) || null,
         right: r(right), rightIsPill: !!right?.matches('.agent-menu'), logo: !!bar.querySelector('.agent-bar-switch .agent-mark'),
         pic: !!bar.querySelector('.agent-bar-switch .void-avatar.group'),
         switchers: [...document.querySelectorAll('.agent-bar-switch, .switch-btn, .brain-pick')].filter((e) => e.offsetParent).length };

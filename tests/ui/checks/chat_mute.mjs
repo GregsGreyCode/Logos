@@ -1,4 +1,4 @@
-// Muting one chat (1 Dec): the bell in a chat's header offers For 1 hour / For 8 hours / Until tomorrow morning /
+// Muting one chat (1 Dec; 5 Dec: from the ⋯ menu of an agent's chat, not a bell in its header): it offers For 1 hour / For 8 hours / Until tomorrow morning /
 // Until I turn it back on / Only when I'm mentioned; a muted chat shows the struck-through bell in its header and in
 // the Chats list; holding (right-clicking) the chat in the list offers Unmute. Kept with the login (chat_mutes).
 // In a group, a message that names someone tells Logos whom (for their "only when mentioned").
@@ -16,9 +16,22 @@ await page.route('**/api/v2/push/mentions', (r) => { mentions.push(r.request().p
 const lastMutes = () => [...puts].reverse().find((p) => 'chat_mutes' in p)?.chat_mutes;
 
 await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2500);
-const bell = page.locator('.chat-mute-btn').first();
-ok(await bell.isVisible() && (await bell.getAttribute('aria-label')) === 'Mute this chat', 'the chat\'s header has a bell: Mute this chat');
-await bell.tap(); await page.waitForTimeout(300);
+// 5 Dec: no bell in an agent's header until the chat is muted; muting is the last item of the ⋯ menu at its right end,
+// which is three dots (no "Chat" word), a round 44 px target.
+const bell = page.locator('.chat-head .chat-mute-btn').first();
+const dots = page.locator('.chat-head .agent-menu > summary');
+ok(await bell.isHidden(), 'an agent\'s chat: no bell in the header while it is not muted');
+const d = await dots.evaluate((el) => { const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, text: el.textContent.trim(), svg: !!el.querySelector('svg'), label: el.getAttribute('aria-label') }; });
+ok(d.text === '' && d.svg && d.w >= 44 && d.h >= 44 && Math.abs(d.w - d.h) < 1 && d.label.startsWith('Chat: switch to'), `the menu button is three dots, round, 44 px, still named (${JSON.stringify(d)})`);
+await dots.tap(); await page.waitForTimeout(300);
+const muteItem = page.locator('.agent-menu-list .agent-menu-mute');
+const names = await page.locator('.agent-menu-list [role="menuitem"]').allInnerTexts();
+ok((await muteItem.innerText()).trim() === 'Mute this chat' && names.length === 7 && /Mute this chat/.test(names[6]) && /^Chat/.test(names[0]),
+  `its menu: the views, then Mute this chat last (${names.map((n) => n.replace(/\s+/g, ' ').trim()).join(' / ')})`);
+ok(await muteItem.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth) >= 1 && el.getBoundingClientRect().height >= 44), 'under a thin line, a 44 px row');
+await page.screenshot({ path: `${process.argv[2]}/chat-topbar-menu-phone.png` });
+await muteItem.tap(); await page.waitForTimeout(300);
+ok(!(await page.locator('.chat-head .agent-menu').getAttribute('open')), 'the ⋯ menu closes as the mute menu opens');
 const items = await page.locator('.mute-menu [role="menuitem"]').allInnerTexts();
 ok(['For 1 hour', 'For 8 hours', 'Until tomorrow morning', 'Until I turn it back on', 'Only when I\'m mentioned'].every((t) => items.includes(t)),
   `its menu: ${items.join(' / ')}`);
@@ -28,9 +41,23 @@ await page.locator('.mute-item', { hasText: 'For 1 hour' }).tap(); await page.wa
 const m1 = lastMutes() || {};
 const until = m1['!dm:test']?.until || 0;
 ok(m1['!dm:test']?.mode === 'all' && Math.abs(until - (Date.now() / 1000 + 3600)) < 120, 'For 1 hour: kept as an hour\'s mute of this chat');
-ok(await bell.evaluate((b) => b.classList.contains('muted')) && (await bell.getAttribute('aria-label')).startsWith('Muted until'),
-  `the bell is struck through: "${await bell.getAttribute('aria-label')}"`);
+ok(await bell.isVisible() && await bell.evaluate((b) => b.classList.contains('muted')) && (await bell.getAttribute('aria-label')).startsWith('Muted until'),
+  `muted: the struck-through bell shows in the header: "${await bell.getAttribute('aria-label')}"`);
 ok(await page.locator('.mute-pop').count() === 0, 'the menu closes');
+const pair = await page.evaluate(() => { const b = document.querySelector('.chat-head .chat-mute-btn').getBoundingClientRect(), m = document.querySelector('.chat-head .agent-menu > summary').getBoundingClientRect();
+  return { bw: b.width, bh: b.height, mw: m.width, mh: m.height, dy: Math.abs((b.top + b.bottom) / 2 - (m.top + m.bottom) / 2), gap: m.left - b.right }; });
+ok(Math.abs(pair.bw - pair.mw) < 1 && Math.abs(pair.bh - pair.mh) < 1 && pair.dy <= 1 && pair.gap >= 4 && pair.gap <= 12, `bell and ⋯ are one size, on one line, a small gap apart (${JSON.stringify(pair)})`);
+await page.screenshot({ path: `${process.argv[2]}/chat-topbar-muted-phone.png` });
+await dots.tap(); await page.waitForTimeout(300);
+ok(/^Muted until .*: change or unmute$/.test((await muteItem.innerText()).trim()), `the menu's item says how it is muted ("${(await muteItem.innerText()).trim()}")`);
+await muteItem.tap(); await page.waitForTimeout(300);
+ok(await page.locator('.mute-menu .mute-item', { hasText: 'Unmute' }).count() === 1, 'and opens Unmute');
+await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+// Elsewhere the pill still names where you are, and has no mute item.
+await page.goto(`${base}/#/brain/gary`); await page.waitForTimeout(2000);
+const brainPill = page.locator('.agent-menu > summary').first();
+ok(/Brain/.test(await brainPill.textContent()) && !(await brainPill.evaluate((el) => el.classList.contains('agent-menu-dots'))) && await page.locator('.agent-menu-mute').count() === 0,
+  `in the Brain the pill says Brain, with no mute item ("${(await brainPill.textContent()).trim()}")`);
 
 // In the Chats list: the mark, and a hold (right click) offers Unmute.
 await page.goto(`${base}/#/chat`); await page.waitForTimeout(2500);

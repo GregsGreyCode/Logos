@@ -4087,6 +4087,19 @@ button.run-row { cursor: pointer; }
 .mute-small { margin: 4px 10px 2px; font-size: var(--t-xs, 12px); }
 .group-mute svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; vertical-align: -3px; }
 .chat-mute-btn[hidden] { display: none; }
+/* 5 Dec: in an agent's chat the view pill is three dots, a round 44 px button like the bell beside it (which shows only
+   while the chat is muted), and muting is its last item, under a thin line. */
+:is(.one-bar, .thread-head) .agent-menu > summary.agent-tab.agent-menu-dots { justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px;
+  padding: 0; border-radius: 50%; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.agent-menu[open] > summary.agent-menu-dots { background: var(--accent-soft); color: var(--accent-text); }
+.agent-menu-dots .icon { display: block; flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+:is(.one-bar, .thread-head) .agent-menu-list .agent-tab.agent-menu-mute { gap: 10px; width: 100%; margin-top: 4px; border: 0; border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px; font: inherit; font-size: 15px; font-weight: 500; text-align: left; white-space: nowrap; cursor: pointer; }
+.agent-menu-mute:hover, .agent-menu-mute:focus-visible { background: var(--accent-soft); }
+.agent-mute-icon { display: inline-flex; flex: none; }
+.agent-mute-icon .icon { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.one-bar > .chat-mute-slot + .agent-menu, .one-bar > .chat-mute-slot:has(.chat-mute-btn:not([hidden])) { margin-left: 6px; }
+@media (min-width: 600px) { .mute-also-in-menu .chat-mute-btn:not(.muted) { display: none; } }
 
 /* Settings search, every row deep (settings-search.js): a result is the row's title and where it is. */
 .set-hits[hidden] { display: none; }

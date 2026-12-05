@@ -482,7 +482,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // The chat's own buttons (≡: the chats panel) sit in the bar, just before the view pill (UI review, 28 Nov).
   // An agent's chat (not a group): Chat in the view pill shows or hides the Chats list, so no ≡ of its own (30 Nov).
   const pillChats = !group && !threadId && sideBits.chats ? sideBits.chats : null;
-  // The chat's bell (1 Dec): mute this chat, or unmute it (chat-mute.js); filled in once the room is known.
+  // The chat's bell (1 Dec): shown while this chat is muted (5 Dec: muting itself is in the ⋯ menu); filled in once the room is known.
   const muteSlot = h('span', { class: 'chat-mute-slot' });
   const tools = pillChats ? [muteSlot, sideBits.viewMenu, ...(sideBits.extraTools || [])]
     : [muteSlot, sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
@@ -602,7 +602,13 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   if (room) {
     // A group's header has no room for a bell (its name and who is in it; at every size): there only the struck-through bell
     // shows while it is muted (a tap opens the menu), and the menu is in the group's panel (≡) and the Chats list.
-    const bell = muteButton(room.roomId, { onlyWhenMuted: !!group });
+    // An agent's chat (5 Dec): muting is in the ⋯ menu at the right end, and the header shows the struck-through bell
+    // only while the chat is muted, as a group's does. A thread on a phone has no ⋯ (its ☰ Chats chip instead), so
+    // there the bell stays (.mute-also-in-menu, app.css).
+    const pill = headBar ? headBar.viewMenu : threadPill;
+    const inMenu = !group && !!(pill && pill.setMute);
+    const bell = muteButton(room.roomId, { onlyWhenMuted: !!group || (inMenu && pill !== threadPill) });
+    if (inMenu) { off.push(pill.setMute(room.roomId)); if (pill === threadPill) muteSlot.classList.add('mute-also-in-menu'); }
     muteSlot.replaceChildren(bell.el); off.push(bell.stop, closeMuteMenu);
     off.push(viewingRoom(room.roomId));
     const backToIt = () => { if (alive && document.visibilityState === 'visible') clearRoom(room.roomId); };

@@ -3,7 +3,8 @@
 // (chat_mutes in your options, notify_prefs.py), so every phone of yours is quiet; Logos's own phone alerts follow it
 // (push.py handle_notify). It is about that chat's message alerts only: what reaches Notifications (a request waiting
 // on you, say) follows Settings › Notifications.
-// From the chat's bell in its header, or a long press (right click) on the chat in the Chats list.
+// From the ⋯ menu at the right of an agent's chat (5 Dec; the header's bell shows only while the chat is muted), a
+// group's panel, or a long press (right click) on the chat in the Chats list.
 import { h, icon, ICONS } from './util.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 

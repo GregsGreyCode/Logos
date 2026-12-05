@@ -112,7 +112,7 @@ would stay for agents, since it needs no keys on the phone.
 - **Opening a chat clears it.** Notifications are tagged by room, so a newer one replaces the last one.
   Opening a chat, or coming back to it, closes that room's notifications. Opening Notifications
   closes the ones that link there. No app badge is set.
-- **Muting one chat** (the bell in a chat's header, or a long press on it in the Chats list): for 1 or 8
+- **Muting one chat** (**Mute this chat** in the ⋯ menu at the top right of an agent's chat, the group's panel, or a long press on it in the Chats list; a muted chat shows a struck-through bell in its header): for 1 or 8
   hours, until your morning, until you turn it back on, or only when you are mentioned. This is kept
   with your login (`chat_mutes`, `gateway/notify_prefs.py`), and `handle_notify` follows it. Messages are
   end-to-end encrypted, so "mentioned" comes from three places: the Matrix server's highlight (in

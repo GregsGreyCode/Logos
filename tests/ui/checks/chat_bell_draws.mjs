@@ -31,9 +31,13 @@ for (const [label, vp] of [['phone', { viewport: { width: 412, height: 915 }, is
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.route('**/api/v2/me/prefs', (r) => r.fulfill({ json: {} }));
   await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2500);
-  const bell = page.locator('.chat-mute-btn').first();
+  // 5 Dec: unmuted, the header has the ⋯ menu button and no bell (muting is in that menu); muted, the struck-through
+  // bell shows beside it. Both are measured the same way: ⋯ is three strokes, and so is the struck-through bell.
+  const dots = page.locator('.chat-head .agent-menu > summary').first();
   for (const muted of [false, true]) {
-    if (muted) { await bell.click(); await page.waitForTimeout(300); await page.locator('.mute-item', { hasText: 'For 1 hour' }).click(); await page.waitForTimeout(400); }
+    if (muted) { await dots.click(); await page.waitForTimeout(300); await page.locator('.agent-menu-mute').click(); await page.waitForTimeout(300);
+      await page.locator('.mute-item', { hasText: 'For 1 hour' }).click(); await page.waitForTimeout(400); }
+    const bell = muted ? page.locator('.chat-head .chat-mute-btn').first() : dots;
     const bad = [];
     for (const [look, theme] of LOOKS) {
       await page.evaluate(([l, t]) => { const d = document.documentElement.dataset; d.look = l; d.mode = t; d.theme = t; }, [look, theme]);
@@ -44,10 +48,10 @@ for (const [label, vp] of [['phone', { viewport: { width: 412, height: 915 }, is
       if (m.display === 'none' || m.vis !== 'visible' || !(m.op > 0.3)) why.push(`hidden (${m.display}/${m.vis}/${m.op})`);
       if (!far(m.stroke, m.bg)) why.push(`stroke ${m.stroke} on ${m.bg}`);
       if (m.bw < 44 || m.bh < 44) why.push(`button ${m.bw}x${m.bh}`);
-      if (m.paths !== (muted ? 3 : 2)) why.push(`${m.paths} strokes`);
+      if (m.paths !== 3) why.push(`${m.paths} strokes`);
       if (why.length) bad.push(`${look}/${theme}: ${why.join(', ')}`);
     }
-    ok(bad.length === 0, `${label}, ${muted ? 'struck-through' : 'plain'} bell draws in every look${bad.length ? ' — ' + bad.join('; ') : ''}`);
+    ok(bad.length === 0, `${label}, ${muted ? 'the struck-through bell' : 'the ⋯ menu button'} draws in every look${bad.length ? ' — ' + bad.join('; ') : ''}`);
     await page.evaluate(() => { const d = document.documentElement.dataset; d.look = 'glass'; d.mode = 'dark'; d.theme = 'dark'; });
     await bell.screenshot({ path: `${process.argv[2]}/bell-${label}-${muted ? 'muted' : 'plain'}.png` });
   }
