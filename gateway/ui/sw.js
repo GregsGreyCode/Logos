@@ -27,8 +27,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const net = fetch(req).then(async (r) => {
       if (r.ok && !r.redirected && r.type === 'basic') {
-        const c = await caches.open(SHELL);
-        await c.put(key, r.clone());
+        // Keeping the copy must never cost the answer (5 Dec): on a phone with no room left the put fails, and
+        // that failure was handed to the page in place of the file the server had just sent.
+        let c = null;
+        try { c = await caches.open(SHELL); await c.put(key, r.clone()); } catch (err) { return r; }
         // The app's files are asked for under their build's name (/ui/v/<name>/…, gateway/shell_files.py). When a
         // new build's first script has arrived, the copies kept from earlier builds are no longer needed.
         const build = (url.pathname.match(/^\/ui\/v\/([0-9a-f]+)\/app\.js$/) || [])[1];

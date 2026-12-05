@@ -24,7 +24,24 @@ export function bind(matrixId) {
   } catch (e) { /* private window */ }
 }
 
-const sdk = () => (sdkP ||= import('/ui/vendor/matrix/matrix.js'));
+// The chat library, loaded once. A load that fails (the server restarting for an update, a phone between networks)
+// is tried again, and is never kept as the answer: until 5 Dec one failed load left the chat saying "could not
+// connect (Failed to fetch dynamically imported module)" until the whole page was loaded again. A browser may
+// remember that an address failed, so a later try asks under another one; everything gets the library from here,
+// so there is only ever one copy of it.
+const SDK = '/ui/vendor/matrix/matrix.js';
+let sdkTries = 0;
+async function loadSdk() {
+  for (let i = 0; ; i++) {
+    try { return await import(sdkTries ? `${SDK}?again=${sdkTries}` : SDK); }
+    catch (e) {
+      sdkTries++;
+      if (i >= 2) { sdkP = null; throw e; }
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
+}
+export const sdk = () => (sdkP ||= loadSdk());
 const base = () => location.origin;
 // The Matrix library sends its requests without cookies; the pass-through needs the dashboard's
 // session cookie (same origin only), alongside the Matrix token in the Authorization header.

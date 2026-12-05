@@ -559,7 +559,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
   if (!alive) return () => {};
   const me = c.getUserId();
-  const m = await import('/ui/vendor/matrix/matrix.js');
+  const m = await mx.sdk();
 
   // Where each of your messages came from: this browser, or another of your devices (Element X…),
   // told apart by the sending device's key; names of devices new since the page opened are looked up.

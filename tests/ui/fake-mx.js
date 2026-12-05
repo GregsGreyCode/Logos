@@ -190,3 +190,4 @@ export const newRecoveryKey = async () => { const r = window.__mx.recovery; r.ma
   return { privateKey: new Uint8Array(32).fill(r.made), encoded: `EsTc 7Q2b Wd9P kL3m ${String(r.made).padStart(4, '0')} xR8v Nq4s Hj6t Yb2c Fg5w Zp7k Mn1d` }; };
 export const useRecoveryKey = async (key, opts = {}) => { const r = window.__mx.recovery; if (r.fail) throw r.fail;
   r.used = { encoded: key.encoded, freshBackup: !!opts.freshBackup }; return { backup: opts.freshBackup ? 'new' : 'kept' }; };
+export const sdk = () => import('/ui/vendor/matrix/matrix.js');
