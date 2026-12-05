@@ -6,7 +6,7 @@ import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
-import { phoneMode, setPhoneMode } from './phone-layout.js';
+import { phoneMode, setPhoneMode, phoneList, desktopOrder, addAskOnce, PHONE_MAX } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
 import { reset as resetTips } from './tips.js';
 import { updatesView } from './updates.js';
@@ -153,21 +153,18 @@ function appearance() {
 // "Full: …", "Calm: …": what each choice of a row does, for its "more".
 const optionWords = (says) => Object.entries(says).map(([k, t]) => h('p', {}, h('strong', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `), t));
 
-// Home on a phone (28 Nov): the desktop's layout, or one of its own. The same switch as in Home's Edit (phone-layout.js).
-const HOME_SAYS = { same: 'Same on phone', own: 'Phone: its own' };
+// Home on a phone (28 Nov): the computer's layout, or one of its own. The same switch as in Home's Edit (phone-layout.js).
+// The words (5 Dec: "Phone: Its own … makes no sense"): "Same as computer" or "Separate", under "Phone layout".
 function homePage(admin) {
   const note = savedNote();
-  const pickLayout = (value) => {
-    say(note, setPhoneMode(value));
-    const row = document.querySelector('.set-row[href="#/settings/home"] .set-value');      // the list beside, on a desktop
-    if (row) row.textContent = HOME_SAYS[value];
-  };
+  const pickLayout = (value) => say(note, setPhoneMode(value));
   return [group('Your phone', { label: 'Phone layout', after: note },
     setRow({ title: 'Phone layout', short: 'Which widgets Home shows on your phone.',
-      more: optionWords({ 'same as desktop': "The phone shows the desktop's widgets, at the same sizes, in its order (down, then across).",
-        'its own': 'The phone keeps its own widgets, order and sizes. Change them with Edit on Home, on the phone. The desktop stays as it is.' }),
+      more: optionWords({ 'same as computer': "The phone shows the computer's widgets, at the same sizes, in the same order (down, then across).",
+        separate: "The phone has its own widgets, order and sizes. Arrange them with Edit on Home, on the phone. The computer's Home stays as it is." }),
       control: choice({ name: 'phone_layout', label: 'Phone layout', value: phoneMode(), onPick: pickLayout,
-        options: [{ value: 'same', label: 'Same as desktop', short: "The desktop's widgets, in its order" }, { value: 'own', label: 'Its own', short: 'Set with Edit on Home, on the phone' }] }) }),
+        options: [{ value: 'same', label: 'Same as computer', short: "The computer's widgets, in its order" },
+          { value: 'own', label: 'Separate', short: 'Arranged with Edit on Home, on the phone' }] }) }),
     // F51: your phone's bottom bar, and (3 Dec) the side menu of a computer or tablet, each shown as it is (tab-bar-pick.js).
     tabBarRow(admin)),
   group('Your computer', sideBarRow(admin))];
@@ -1379,7 +1376,14 @@ function statusOf(id, state) {
     const name = (LOOKS.find((l) => l.id === look) || {}).name || look;
     return v(`${{ glass: 'Glass', hud: 'HUD', warm: 'Warm' }[look] || name} · ${{ dark: 'Dark', light: 'Light', auto: 'Auto' }[mode] || mode}`);
   }
-  if (id === 'home') return v(HOME_SAYS[phoneMode()]);
+  // What Home shows here (5 Dec): "6 widgets". A phone counts its own list when it has one. (A list from before Ask was a
+  // widget gets it first, as Home would.)
+  if (id === 'home') {
+    return addAskOnce().then(() => {
+      const n = (matchMedia(`(max-width: ${PHONE_MAX}px)`).matches && phoneMode() === 'own' ? phoneList() : desktopOrder()).length;
+      return v(`${n} widget${n === 1 ? '' : 's'}`);
+    });
+  }
   if (id === 'matrix') return v(state.me.matrix_id ? (mx.saved() ? 'Connected' : 'Not connected') : '');
   if (id === 'notifications') return push.status().then((st) => (st === 'on'
     ? v(Number(getPref('notify_mute_until', 0)) > Date.now() / 1000 ? 'Paused' : getPref('alerts', 'who') === 'private' ? 'On · private' : 'On')

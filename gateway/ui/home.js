@@ -927,7 +927,7 @@ export async function homeView(root, rest, state) {
     saveOwn(clonedList());
     setPref('phone_layout', 'own');
     drawPhoneSeg();
-    phoneNote.textContent = 'This phone now keeps its own layout; the desktop is unchanged.';
+    phoneNote.textContent = 'This phone now has a separate layout; the computer\'s is unchanged.';
   }
   async function save(order) {
     ownFromNow();
@@ -1178,12 +1178,12 @@ export async function homeView(root, rest, state) {
     save(orderNow());
     return true;
   }
-  // Phone layout (28 Nov): "Same as desktop" or "Its own", in the edit bar on a phone and on a desktop alike (and in
+  // Phone layout (28 Nov): "Same as computer" or "Separate" (5 Dec words), in the edit bar on a phone (and in
   // Settings › Home). Home redraws at once on a phone; on a desktop nothing there changes.
   const phoneSeg = h('div', { class: 'home-phone-mode', role: 'group', 'aria-label': 'Phone layout', hidden: true },
-    h('span', { class: 'home-phone-label' }, 'Phone:'),
-    h('span', { class: 'widget-size' }, ...[['same', 'Same as desktop'], ['own', 'Its own']].map(([k, label]) => h('button', {
-      type: 'button', 'data-mode': k, title: k === 'own' ? 'The phone keeps its own widgets, order and sizes' : 'The phone shows the desktop\'s widgets, in its order',
+    h('span', { class: 'home-phone-label' }, 'Phone layout:'),
+    h('span', { class: 'widget-size' }, ...[['same', 'Same as computer'], ['own', 'Separate']].map(([k, label]) => h('button', {
+      type: 'button', 'data-mode': k, title: k === 'own' ? 'The phone has its own widgets, order and sizes' : 'The phone shows the computer\'s widgets, in its order',
       onclick: () => { if (phoneMode() === k) return; setPhoneMode(k); phoneNote.textContent = ''; drawPhoneSeg(); if (phoneScreen.matches) relayout(); } }, label))),
     h('span', { class: 'home-phone-note', role: 'status' }));
   const phoneNote = phoneSeg.querySelector('.home-phone-note');

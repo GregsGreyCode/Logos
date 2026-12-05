@@ -1,8 +1,8 @@
-// Its own is the default (2 Dec: "make sure both are unique as default"): a phone keeps what it first shows, the
+// Separate (its own) is the default (2 Dec: "make sure both are unique as default"): a phone keeps what it first shows, the
 // desktop's then. The switch is in Home's Edit on a phone only (on a desktop it changed nothing you could see).
-// Home's phone layout (28 Nov): "Same as desktop" (the desktop's widgets, sizes and order) or "Its own" (a list of its
+// Home's phone layout (28 Nov; 5 Dec words): "Same as computer" (the desktop's widgets, sizes and order) or "Separate" (a list of its
 // own: which widgets, their order, Compact or Full each). Switched in Home's Edit, on a phone and on a desktop, and in
-// Settings › Home: one pref. The first switch to Its own copies what the phone showed; switching back keeps the list, so
+// Settings › Home: one pref. The first switch to Separate copies what the phone showed; switching back keeps the list, so
 // switching again restores it; editing one never touches the other.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -37,12 +37,14 @@ ok(cloned.length >= 4 && !('phone_layout' in store), `phone: the desktop's widge
 ok(same(store.widget_phone, cloned), `and kept as the phone's own list (${JSON.stringify(store.widget_phone)})`);
 ok(await page.locator('.home-phone-mode').isHidden(), 'phone: no switch until Edit');
 await edit();
-ok(await pressed() === 'own', 'phone Edit: the bar has "Phone: Same as desktop | Its own", Its own on');
+ok(await pressed() === 'own', 'phone Edit: Separate on');
+ok((await page.locator('.home-phone-mode').innerText()).replace(/\s+/g, ' ').trim() === 'Phone layout: Same as computer Separate',
+  `phone Edit: the bar reads "Phone layout: Same as computer | Separate" (${await page.locator('.home-phone-mode').innerText()})`);
 ok(await page.locator('.home-phone-mode').evaluate((g) => { const r = g.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), 'phone Edit: the switch fits the screen');
 ok(await wid('lists').locator('.widget-step').count() === 2, 'phone Edit: each widget has Up and Down');
 
 { const now = await shown(), on = await pressed();
-  ok(same(now, cloned) && on === 'own', `and the phone looks the same at first, Its own on (${JSON.stringify(now)} ${on})`); }
+  ok(same(now, cloned) && on === 'own', `and the phone looks the same at first, Separate on (${JSON.stringify(now)} ${on})`); }
 await page.screenshot({ path: `${out}/home-phone-own-edit.png` });
 
 // ── editing the phone's own list: remove, Compact/Full, Up and Down, add ──
@@ -67,13 +69,13 @@ await done();
 await page.reload(); await page.waitForTimeout(2500);
 ok(same(await shown(), mine), 'a reload shows the phone\'s own list');
 
-// ── back to Same as desktop: the cloned view, the phone's list kept ──
+// ── back to Same as computer: the cloned view, the phone's list kept ──
 await edit();
 await page.locator('.home-phone-mode button[data-mode="same"]').click(); await page.waitForTimeout(500);
-ok(store.phone_layout === 'same' && same(await shown(), cloned), 'Same as desktop: the phone shows the desktop\'s view again');
+ok(store.phone_layout === 'same' && same(await shown(), cloned), 'Same as computer: the phone shows the desktop\'s view again');
 ok(same(store.widget_phone, mine), 'and its own list is kept');
 await page.locator('.home-phone-mode button[data-mode="own"]').click(); await page.waitForTimeout(500);
-ok(store.phone_layout === 'own' && same(await shown(), mine) && same(store.widget_phone, mine), 'Its own again: the list comes back as it was (not copied again)');
+ok(store.phone_layout === 'own' && same(await shown(), mine) && same(store.widget_phone, mine), 'Separate again: the list comes back as it was (not copied again)');
 await done();
 
 // ── the desktop: its own grid, its own edits ──
@@ -101,25 +103,27 @@ await dp.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); aw
 
 // ── Settings › Home: the same pref ──
 await page.goto(`${BASE}#/settings/home`); await page.waitForTimeout(1500);
-ok(await page.locator('.st-pick[data-choice="phone_layout"]').getAttribute('data-value') === 'own', 'Settings › Home shows Its own, as switched on Home');
+ok(await page.locator('.st-pick[data-choice="phone_layout"]').getAttribute('data-value') === 'own', 'Settings › Home shows Separate, as switched on Home');
 await page.locator('.st-pick[data-choice="phone_layout"]').click(); await page.waitForTimeout(300);
-await page.locator('.pick-panel .st-option', { hasText: 'Same as desktop' }).click(); await page.waitForTimeout(500);
-ok(store.phone_layout === 'same', 'Settings: Same as desktop (from the row\'s sheet) saves the same pref');
+await page.locator('.pick-panel .st-option', { hasText: 'Same as computer' }).click(); await page.waitForTimeout(500);
+ok(store.phone_layout === 'same', 'Settings: Same as computer (from the row\'s sheet) saves the same pref');
 await page.screenshot({ path: `${out}/settings-home-phone.png` });
 await page.goto(`${BASE}#/home`); await page.reload(); await page.waitForTimeout(2500);     // a fresh load: the desktop's edits too
 ok(!ids(await shown()).includes('weather') && ids(await shown()).includes(gone), 'and Home on the phone follows the desktop again');
 await edit();
-ok(await pressed() === 'same', 'with Same as desktop on in its Edit bar');
+ok(await pressed() === 'same', 'with Same as computer on in its Edit bar');
+const onHome = (await shown()).length;
 await page.goto(`${BASE}#/settings`); await page.waitForTimeout(1500);
-ok((await page.locator('.set-row', { hasText: 'Home' }).locator('.set-value').textContent()) === 'Same on phone', 'the Settings list says it');
-// A fresh login on the desktop: Settings › Home shows Its own; Same as desktop and back copies what the phone would show.
+{ const n = onHome, said = await page.locator('.set-row[href="#/settings/home"] .set-value').textContent();
+  ok(said === `${n} widgets`, `the Settings list says how many widgets Home shows (${said}, ${n} on Home)`); }
+// A fresh login on the desktop: Settings › Home shows Separate; Same as computer and back copies what the phone would show.
 for (const k of Object.keys(store)) delete store[k];
 await dp.goto(`${BASE}#/settings/home`); await dp.reload(); await dp.waitForTimeout(1500);
-ok(await dp.locator('select[name="phone_layout"]').inputValue() === 'own', 'a fresh login: Settings › Home shows Its own (a dropdown on a desktop)');
+ok(await dp.locator('select[name="phone_layout"]').inputValue() === 'own', 'a fresh login: Settings › Home shows Separate (a dropdown on a desktop)');
 await dp.locator('select[name="phone_layout"]').selectOption('same'); await dp.waitForTimeout(300);
 await dp.locator('select[name="phone_layout"]').selectOption('own'); await dp.waitForTimeout(500);
 ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched in Settings (on a desktop), the phone\'s list starts as its cloned view');
-ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent() === 'Phone: its own', 'and the list beside says so at once');
+ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent() === `${cloned.length} widgets`, `and the list beside counts the desktop\'s widgets (${await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent()} vs ${cloned.length})`);
 // ── 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──
 {
   const st2 = { phone_layout: 'same' };
@@ -136,8 +140,8 @@ ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent()
   ok(st2.phone_layout === 'own' && mineNow[1] === before[0] && mineNow[0] === before[1],
     `moved on a phone showing the desktop's layout: the phone has its own, with the move (${mineNow.join(' ')})`);
   ok(JSON.stringify([st2.widgets, st2.widget_sizes]) === desk2 && !('widget_sizes' in st2), 'and the desktop layout is not touched');
-  ok(/its own layout/.test(await p2.locator('.home-phone-note').innerText()) && await p2.$eval('.home-phone-mode', (g) => g.querySelector('button[aria-pressed="true"]')?.dataset.mode) === 'own',
-    'the edit bar says so, Its own on');
+  ok(/separate layout/.test(await p2.locator('.home-phone-note').innerText()) && await p2.$eval('.home-phone-mode', (g) => g.querySelector('button[aria-pressed="true"]')?.dataset.mode) === 'own',
+    'the edit bar says so, Separate on');
   await c2.close();
 }
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);

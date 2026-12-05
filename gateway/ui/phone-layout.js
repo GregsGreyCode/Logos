@@ -1,6 +1,6 @@
-// Home on a phone (28 Nov): "Same as desktop" (the desktop's widgets, at its sizes, in its order down then across), or
-// "Its own": a list of its own (which widgets, their order, Compact or Full each), kept with your login (the "widget_phone"
-// pref: [{id, size}]). Switching to Its own the first time starts from what the phone showed; switching back keeps the list,
+// Home on a phone (28 Nov): "Same as computer" (the desktop's widgets, at its sizes, in its order down then across), or
+// "Separate": a list of its own (which widgets, their order, Compact or Full each), kept with your login (the "widget_phone"
+// pref: [{id, size}]). Switching to Separate the first time starts from what the phone showed; switching back keeps the list,
 // so switching again brings it back. The phone's layout is the one below 1100 px, where the desktop grid stops (home-grid.js).
 // Home's Edit and Settings › Home both switch it.
 import { getPref, setPref } from './prefs.js';
@@ -12,7 +12,7 @@ export const DEFAULT_WIDGETS = ['weather', 'calendar', 'messages', 'next', 'list
 // Widgets that come in one size only: no Compact/Full switch (Ask's box is the same whatever the size).
 export const ONE_SIZE = new Set(['ask']);
 
-// Its own unless chosen otherwise (2 Dec: "make sure both are unique as default"): a change on one never moves the other.
+// Separate unless chosen otherwise (2 Dec: "make sure both are unique as default"): a change on one never moves the other.
 export const phoneMode = () => (getPref('phone_layout', 'own') === 'same' ? 'same' : 'own');
 
 // The desktop's list: its widgets in order (the phone's order when the layout is the same).
@@ -59,7 +59,7 @@ export function ownList() {
 export const phoneList = () => ownList() || clonedList();
 export const saveOwn = (list) => setPref('widget_phone', list.map(({ id, size }) => ({ id, size })));
 
-// Switch. The first time to Its own, the phone's list starts as a copy of what it shows now. In use at once (both prefs are
+// Switch. The first time to Separate, the phone's list starts as a copy of what it shows now. In use at once (both prefs are
 // set before anything is sent); resolves to whether it was kept.
 export function setPhoneMode(mode) {
   addAskOnce();                 // a copy of a list from before Ask was a widget has it too (Settings › Home, before Home is opened)

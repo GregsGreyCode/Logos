@@ -122,8 +122,8 @@ widget now, not a fixed bar, since 2 Dec.)
 
 On a wide screen (1100 px and up) Home is a 12-column grid. In Edit: drag a widget (from anywhere on it) to anywhere,
 resize it by its corner (double-click the corner: as tall as its content again), and the others make room and pack upward.
-The layout is each person's own (`widget_grid`). With Settings › Home › Phone layout **Same as desktop**, the phone's
-order follows it, reading down then across, in a single column. The default is **Its own**: the phone keeps a separate
+The layout is each person's own (`widget_grid`). With Settings › Home › Phone layout **Same as computer**, the phone's
+order follows it, reading down then across, in a single column. The default is **Separate**: the phone keeps a separate
 order that the desktop never moves.
 
 - **Compact or Full, every widget** (24 Nov): each widget's bar in Edit has **Compact / Full**, each person's own
