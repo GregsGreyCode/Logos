@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
 # Reading, and (E3 step 1, 4 Dec) saving reply drafts: Mail.ReadWrite creates and changes messages but cannot send
-# (that is Mail.Send, never asked for). Mail.Read stays in the list: the service refreshes its reading token with it.
+# (that is Mail.Send, asked for only as below). Mail.Read stays in the list: the service refreshes its reading token with it.
 SCOPES = "offline_access User.Read Mail.Read Mail.ReadWrite"
 # E3 step 2: asked for only when a person reconnects a mailbox "to allow sending" (or renews one that already had
 # it). The mail service uses it only after that person pressed Send on their own screen; no agent can reach it.

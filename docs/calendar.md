@@ -360,6 +360,15 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
 - Code: `gateway/calendar_service.py`, `gateway/home.py` (`energy_*`), `gateway/ui/energy.js`, `gateway/ui/calendar.js`.
   Tests: `tests/unit/test_calendar_energy.py`, `tests/ui/checks/calendar_energy.mjs`.
 
+## Event alerts and reminders (2 Dec)
+
+Logos sends an event's alert and reminders itself, as a phone alert (no VALARM is written for the phone's calendar
+app). Every 30 seconds it reads each person's calendars (with phone alerts on) from yesterday to a week and a day ahead,
+repeats included. An alert is a person's when the event is in their own calendar, in Household (everyone of the
+household), or in Other (the people marked as going, else everyone of the household). Each is sent once; one missed
+while Logos was down is still sent up to 15 minutes late, or a quarter of its lead when that is longer, and dropped
+after that. Muting: Settings › Notifications, "Event alerts and reminders". Code: `gateway/calendar_alerts.py`.
+
 ## Setting it up on a machine
 
 ```
@@ -384,7 +393,7 @@ After that, `scripts/logos-deploy` keeps the server up to date.
 
 ## The Calendar as its own app (4 Dec)
 
-The Calendar can be installed on a phone as an app of its own, beside Logos: its own name ("Calendar"), its own
+The Calendar can be installed on a phone as an app of its own, beside Logos: its own name ("Logos Calendar", shown as "Calendar" under the icon), its own
 icon, and it opens straight on the Calendar. It is not a second app: `/calendar` serves the one dashboard page
 (`gateway/calendar_app.py` changes only the manifest link, the touch icon and where it starts), with the same
 sign-in and the same service worker, so every other screen is a tap away and nothing is kept twice.

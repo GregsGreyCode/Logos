@@ -6,7 +6,7 @@ phone, the states they share and desktop Home. Server: `gateway/widgets.py`. Pag
 ## Using them
 
 Home › **Edit** › **Add** lists the widgets. A widget that is not set up is offered only to whoever can set it
-up (whoever manages Logos): there it shows a dashed card saying what it shows. Others never see unset ones. They tap **Set it up**, fills in the sheet, taps **Test**, then **Save**
+up (whoever manages Logos): there it shows a dashed card saying what it shows. Others never see unset ones. Whoever sets it up taps **Set it up**, fills in the sheet, taps **Test**, then **Save**
 (Save also tests first: nothing is saved that does not work).
 
 | Widget | Who sees it | What setup asks |
@@ -62,7 +62,8 @@ another's alongside its own (`extra={"with": "servers"}`: Backups), or need none
 
 **Edit** shows **Compact / Full** in the Lists widget's bar, each person's own choice. Compact is a tile
 per list. Full shows each list's things one under another, with when they are due. In Full each thing has a box:
-tap it and the item is ticked off in Home Assistant (through the house service, as the household agent), with
+tap it and the item is ticked off in Home Assistant (a shared list through the house service, as the household agent;
+a personal list of yours through your own agent, as on the Lists screen: `POST /api/v2/lists/tick`), with
 **Undo** for a few seconds. The lists are read live from Home Assistant; if it cannot be reached the copy the
 household agent keeps (refreshed every 15 minutes) shows instead, to read only. `GET /api/v2/home/lists`,
 `POST /api/v2/home/lists/tick {list, item, done?}`.
@@ -106,7 +107,7 @@ as you scroll.
 ## Moving a widget
 
 While arranging, the whole widget is what you pick up, not only its ⠿ handle: anywhere on it except its own controls
-(Compact/Full, Places and the places editor, ✕, the resize corner, any button, link or box). Its outline is dashed in
+(Compact/Full, Places and the places editor, the bin (take off Home), the resize corner, any button, link or box). Its outline is dashed in
 the accent colour, solid under the mouse, and the pointer is a hand. A mouse picks it up once it moves a few pixels, so
 a plain click moves nothing; a finger picks it up after a short press without moving (about 0.4 s), so swiping over Home
 still scrolls. A click on a control never starts a drag, and the end of a drag never presses anything. The keyboard

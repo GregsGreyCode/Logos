@@ -35,7 +35,8 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
   `scripts/logos-mail exclude <person> mybank.example [--inbox <address>]`) are kept per mailbox:
   Inbox mail from them is never copied from that mailbox, and neither is Sent mail the person wrote
   **to** them (they are in To, Cc or Bcc); what is already in its copy is deleted on the next sync
-  after the restart. The agent never sees either side of a conversation with a private sender.
+  after the restart. So the agent sees neither side of a conversation with a private sender (Inbox mail is
+judged by its sender only: someone else's email with a private sender in Cc is kept).
 - **Disconnecting** a mailbox removes its login and, when the service restarts, its copy.
 - The container: its own network `logos-mail` (it needs the internet: Microsoft and Google),
   read only, uid 1000, no capabilities, 256 MB.
@@ -54,8 +55,9 @@ The morning briefing gets one line: how many emails need a reply ("reply" only),
 ## Drafting replies (E2)
 
 The agent writes a reply in the chat, marked **Draft reply to <name>** (not sent), and asks: copy
-it if it works, say what to change, or skip. The person sends it from their own mail app. **Logos
-sends nothing**; there is no tool for it. The rules are in `souls/_shared/mail.md`, "Drafting replies".
+it if it works, say what to change, or skip. The person sends it from their own mail app. **The agent
+sends nothing**; there is no tool for it (a draft saved in the mailbox can be sent by the person from
+Logos: "The person sends", below). The rules are in `souls/_shared/mail.md`, "Drafting replies".
 Where the person allows it, the draft is also saved in their mailbox (E3 step 1, below).
 
 The problem (27 Nov): the agent was not good at telling what needs a reply or what earlier emails
@@ -96,8 +98,8 @@ decision (reply, no reply, ask) and the points a good draft covers.
 
 When a reply is wanted and the person allows it for that mailbox, the agent saves its draft in the
 mailbox's own **Drafts** with `mail_save_draft`, as a reply in the same conversation, and tells the
-person it is there to check and send themselves. **Logos still sends nothing**: the person presses
-Send in their own mail app.
+person it is there to check and send themselves. **The agent still sends nothing**: the person presses
+Send in their own mail app, or in Settings › Email › Drafts to send (E3 step 2, below).
 
 - **How, per provider** (`gateway/mail_service.py`):
   - Outlook.com: Microsoft Graph `POST /me/messages/{id}/createReply` (or `createReplyAll`), which
