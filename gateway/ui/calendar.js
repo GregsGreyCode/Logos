@@ -1434,7 +1434,7 @@ export async function calendarView(root, rest, state) {
     // Switching kind: a timed event starts and ends on its first day unless another end day is picked.
     f.allDay.addEventListener('change', () => { if (!f.allDay.checked) f.endDate.value = f.date.value; sync(); });
     f.calendar.addEventListener('change', sync);
-    // A new first day moves the last day with it, so the event stays as long as it was (Greg, 4 Dec: 23rd to 25th, start moved
+    // A new first day moves the last day with it, so the event stays as long as it was (4 Dec: 23rd to 25th, start moved
     // to the 21st, ends the 23rd; one day stays one day). Typing a date fires this at each digit: every valid step moves the end.
     let dateWas = f.date.value;
     f.date.addEventListener('change', () => {

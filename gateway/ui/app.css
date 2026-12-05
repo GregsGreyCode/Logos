@@ -3671,7 +3671,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 .lists-sec > .when { margin-top: -6px; }
 .lists-board { display: flex; flex-direction: column; gap: 10px; }      /* one under the other, not touching (2 Dec) */
 .list-card { display: flex; flex-direction: column; gap: 8px; }
-/* Opened from Home on this list (Greg, 4 Dec): it lands clear of the top bar, with a ring that fades. */
+/* Opened from Home on this list (4 Dec): it lands clear of the top bar, with a ring that fades. */
 .list-card { scroll-margin-top: 84px; }
 .list-card.list-arrived { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow .3s; }
 /* The title keeps one line (2 Dec: "Video games" went onto two lines, squeezed by Share and Delete): it takes what it

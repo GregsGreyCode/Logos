@@ -110,7 +110,7 @@ YEARLY = {BIRTHDAYS: Yearly(BIRTHDAYS, "birthday", "Birthdays", "x-logos-birthda
                             "Say whose birthday it is.", lambda n: f"🎂 {n}", lambda n: f"{n}'s birthday"),
           ANNIVERSARIES: Yearly(ANNIVERSARIES, "anniversary", "Anniversaries", "x-logos-anniversary", "x-logos-since",
                                 "since", "Say what the anniversary is.", lambda n: n, lambda n: f"'{n}'")}
-# A birthday's title is "🎂 Sam" (Greg, 4 Dec; before, "Sam's birthday"): the calendar is already Birthdays, so the cake
+# A birthday's title is "🎂 Sam" (4 Dec; before, "Sam's birthday"): the calendar is already Birthdays, so the cake
 # and the name say it all in a month's small cell. In sentences it stays "Sam's birthday" (``said``).
 MARKERS = tuple(y.marker for y in YEARLY.values())
 MAX_NAME = 80

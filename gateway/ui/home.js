@@ -105,7 +105,7 @@ export async function homeView(root, rest, state) {
   // The lists you keep on Home (4 Dec; before: every shared list): chosen on the Lists screen with the pin on
   // each list, a personal list of yours too (on your Home only), in the order of that screen ("lists_order"). Nobody
   // chose: every shared list, as before. Each list, how many things are on it, and the first few.
-  // A list on Home opens the Lists page on that list, on a phone and a desktop alike (Greg, 4 Dec: before, the phone went
+  // A list on Home opens the Lists page on that list, on a phone and a desktop alike (4 Dec: before, the phone went
   // to the Home Assistant app and the desktop to the copy in the Brain).
   const listHref = (l) => `#/lists/${encodeURIComponent(l.name)}`;
   const listsNote = h('p', { class: 'when home-lists-note', role: 'status' });
