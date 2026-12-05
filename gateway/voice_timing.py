@@ -59,6 +59,8 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
                            "thinking": bool(row.get("thinking")), "stream": bool(row.get("stream")),
                            "filler": bool(row.get("filler")),
                            "outcome": str(row.get("outcome") or "ok")[:16]}
+    if row.get("retried"):
+        out["retried"] = True          # asked once more, with thinking (gateway/claim_guard.py retry_for)
     for k in STAGES:
         v = row.get(k)
         if isinstance(v, _NUM) and not isinstance(v, bool) and 0 <= v < 3600:
@@ -182,6 +184,8 @@ class Timings:
 def log_line(rec: Mapping[str, Any]) -> str:
     """The turn's times for the log: numbers only."""
     parts = [f"{rec['path']}", "thinking" if rec.get("thinking") else "no thinking"]
+    if rec.get("retried"):
+        parts.append("asked once more")
     for k, word in (("wake_s", "wake→Logos"), ("stt_s", "stt→Logos"), ("first_s", "first words"),
                     ("answer_s", "answer")):
         if k in rec:

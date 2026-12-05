@@ -157,21 +157,39 @@ def note_up(agent: str, env: Optional[Mapping[str, str]] = None, at: Optional[fl
         pass
 
 
+def _fresh_mark(agent: str, device: str, env: Optional[Mapping[str, str]] = None) -> Path:
+    dev = _SAFE.sub("-", device or "speaker")[:40] or "speaker"
+    return _up_marks(env).parent / "speaker-fresh" / f"{_SAFE.sub('-', agent)}--{dev}"
+
+
+def note_fresh(agent: str, device: str, env: Optional[Mapping[str, str]] = None, at: Optional[float] = None) -> None:
+    """This speaker's conversation with the agent starts afresh from now (5 Dec: an answer that was wrong and not
+    said must not stay in the conversation the next turns build on). Never raises."""
+    try:
+        mark = _fresh_mark(agent, device, env)
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(f"{at if at is not None else time.time():.0f}\n")
+    except OSError:
+        pass
+
+
 def session_for(agent: str, device: str, now: Optional[datetime] = None, env: Optional[Mapping[str, str]] = None) -> str:
     """One hermes session per speaker per day: follow-ups keep their context, and a new day
     starts afresh (like the agents' own 03:00 reset). So does a restart of the agent that day
     (4 Dec: a session keeps the instructions it began with, so after a restart that gave the agent
-    a new tool the speaker went on saying it had none): the time of the last one is in the name."""
+    a new tool the speaker went on saying it had none): the time of the last one is in the name. So does
+    :func:`note_fresh` for one speaker."""
     now = now or datetime.now()
     day = now.strftime("%Y%m%d")
     dev = _SAFE.sub("-", device or "speaker")[:40] or "speaker"
     tag = ""
-    try:
-        up = datetime.fromtimestamp(float((_up_marks(env) / _SAFE.sub("-", agent)).read_text().strip()))
+    for mark in (_up_marks(env) / _SAFE.sub("-", agent), _fresh_mark(agent, device, env)):
+        try:
+            up = datetime.fromtimestamp(float(mark.read_text().strip()))
+        except (OSError, ValueError, OverflowError):
+            continue
         if up.strftime("%Y%m%d") == day and up <= now:
-            tag = f"-r{up:%H%M%S}"
-    except (OSError, ValueError, OverflowError):
-        pass
+            tag = max(tag, f"-r{up:%H%M%S}")          # the later of the two: the agent's restart, this speaker's fresh start
     return f"voice-{_SAFE.sub('-', agent)}-{dev}-{day}{tag}"
 
 
@@ -353,6 +371,7 @@ class Stats:
         self.missed: dict = {}  # agent -> turns that sounded like a quick command and were not one (never the words)
         self.basics: dict = {}  # intent -> the time, the date, the volume, a stop, answered without the model
         self.unbacked: dict = {}  # (agent, family) -> answers not said: a house action claimed, no call made (claim_guard)
+        self.retried: dict = {}   # (agent, family) -> turns asked once more, with thinking (claim_guard.retry_for)
 
     def observe(self, agent: str, model: str, turn: str, outcome: str, seconds: float) -> None:
         row = self.turns.setdefault((agent, model, turn, outcome), [0] * len(BUCKETS) + [0.0, 0])
@@ -399,6 +418,11 @@ class Stats:
                     "# TYPE logos_voice_unbacked_total counter"]
             for (agent, family), n in sorted(self.unbacked.items()):
                 out.append(f'logos_voice_unbacked_total{{agent="{esc(agent)}",kind="{esc(family)}"}} {n}')
+        if self.retried:
+            out += ["# HELP logos_voice_retried_total Turns at the speaker asked once more, with thinking: no tool was called the first time.",
+                    "# TYPE logos_voice_retried_total counter"]
+            for (agent, family), n in sorted(self.retried.items()):
+                out.append(f'logos_voice_retried_total{{agent="{esc(agent)}",kind="{esc(family)}"}} {n}')
         return "\n".join(out) + ("\n" if out else "")
 
 
@@ -474,6 +498,14 @@ THINK_CHOICES = (THINK_ASKED, THINK_ALWAYS)
 SPEAKER_THINK_DEFAULT = THINK_ASKED
 THINK_RULE = "Take your time with this one: think it through before you answer, then say the answer briefly."
 SHORT_RULE = "Keep the spoken answer to one or two short sentences."
+RETRY_MIN_S = 12.0     # a turn is asked once more (gateway/claim_guard.py retry_for) only with this much of WAIT_S left
+
+
+def families_offered(definition: Mapping[str, Any]) -> list:
+    """The claim guard's families this agent has house tools for (its ``house.domains``; lights and scenes by default)."""
+    house = (definition or {}).get("house") or {}
+    domains = house.get("domains") if isinstance(house, Mapping) else None
+    return [d for d in (domains or ("light", "scene")) if d in ("vacuum", "light", "switch", "scene")]
 ASKS_TO_THINK = re.compile(r"\b(think (about (it|this|that)|carefully|hard|it (through|over))|take your time|"
                            r"r[ée]fl[ée]chis(sez)?( bien)?|prends? ton temps|prenez votre temps)\b", re.I)
 
@@ -653,7 +685,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             if not state["said"] and not state["waits"] and not state["buf"].lstrip().startswith("["):
                 first = first_sentence(state["buf"])
                 words = spoken(first) if first else ""
-                if words and claim_guard.looks_unbacked(first, seen):
+                if words and (claim_guard.looks_unbacked(first, seen) or claim_guard.looks_refusal(first, seen)):
                     state["waits"] = True        # "Hoovering the hall now." with no call yet: the end of the turn decides
                 elif words:
                     state["said"] = first
@@ -714,7 +746,7 @@ async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[
 
 
 async def post_unbacked(app: Any, agent: str, definition: Mapping[str, Any], heard: str, said: str, family: str,
-                        username: str = "") -> bool:
+                        username: str = "", retried: bool = False) -> bool:
     """An answer the speaker did not say (it said a house action was done, and the turn sent none): told in the
     agent's chat, after its own post of the exchange, by the same hand-over as a quick command's (the agent's plugin
     posts it with its own client, encrypted, and notes it in the session, so the agent knows too). Never raises."""
@@ -727,7 +759,8 @@ async def post_unbacked(app: Any, agent: str, definition: Mapping[str, Any], hea
             return False
         who = await asyncio.to_thread(voice_id.display_name, username) if username else ""
         await asyncio.sleep(UNBACKED_NOTE_AFTER_S)          # after the agent's own post of what it answered
-        await asyncio.to_thread(fast.queue_post, agent, heard, claim_guard.chat_note(said, family), who)
+        await asyncio.to_thread(fast.queue_post, agent, heard,
+                                (claim_guard.retry_note if retried else claim_guard.chat_note)(said, family), who)
         return True
     except Exception as e:                       # never the speaker's problem
         logger.warning("voice: the answer that was not said was not noted in %s's chat (%s)", agent, type(e).__name__)
@@ -851,7 +884,7 @@ async def handle_converse(request: "Any") -> "Any":
             if store is None:
                 return
             rec = store.add({"path": path, "agent": agent, "outcome": outcome, "thinking": timing["thinking"],
-                             "stream": timing["stream"], "filler": timing["filler"],
+                             **({"retried": True} if timing.get("retried") else {}), "stream": timing["stream"], "filler": timing["filler"],
                              **voice_timing.stages(asked_at, timing["first_at"], time.time(),
                                                    (detection or {}).get("heard_at"), timing["heard"])})
             logger.info("voice timing: %s", voice_timing.log_line(rec))
@@ -1099,9 +1132,40 @@ async def handle_converse(request: "Any") -> "Any":
             logger.warning("voice: the check of what was said was not made (%s)", type(e).__name__)
             return outcome, words
 
+    def once_more(outcome: str, words: str) -> str:
+        """The family to ask once more about, with thinking, or "": a turn without thinking that called no tool and
+        either says a house action was done or says it cannot do one this agent has tools for (5 Dec)."""
+        if outcome != "ok" or watch.held or timing["thinking"] or WAIT_S - (time.monotonic() - started) < RETRY_MIN_S:
+            return ""
+        try:
+            return claim_guard.retry_for(presence.spoken_part(words) or "", seen, families_offered(definition))
+        except Exception as e:                      # a fault here never mutes the speaker
+            logger.warning("voice: whether to ask once more was not worked out (%s)", type(e).__name__)
+            return ""
+
+    def afresh(family: str, words: str) -> str:
+        """Set the second pass up: a fresh conversation for this speaker (the wrong answer stays out of it), thinking
+        on, a note in the agent's chat. Returns the instructions for it."""
+        logger.info("voice: %s via %s: no tool call for a %s request (%d characters heard): asked once more, with "
+                    "thinking", agent, device[:12], family, len(text))
+        stats.retried[(agent, family)] = stats.retried.get((agent, family), 0) + 1
+        asyncio.ensure_future(post_unbacked(request.app, agent, definition, without_wake(text, agent, definition),
+                                            spoken(presence.spoken_part(words) or ""), family,
+                                            who.username if who is not None and who.known else "", retried=True))
+        note_fresh(agent, device)
+        timing["thinking"] = timing["retried"] = True
+        return instructions.replace(SHORT_RULE, THINK_RULE) if SHORT_RULE in instructions else f"{instructions} {THINK_RULE}"
+
     if not timing["stream"]:
         outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                        seen=seen)
+        family = once_more(outcome, words)
+        if family:
+            instructions = afresh(family, words)
+            session_id, seen = session_for(agent, device), claim_guard.Seen()
+            speaker_privacy.TURNS.start(agent, session_id, watch)
+            outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
+                                           seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
         outcome, words = backed(outcome, words)
         return answer(outcome, words, held=watch.held)
 
@@ -1124,6 +1188,20 @@ async def handle_converse(request: "Any") -> "Any":
     except HermesError as e:
         logger.warning("voice: could not start a run: %s", e)
         outcome, words, early = "down", DOWN, ""
+    family = once_more(outcome, words)
+    if family:
+        instructions = afresh(family, words)
+        session_id, seen = session_for(agent, device), claim_guard.Seen()
+        speaker_privacy.TURNS.start(agent, session_id, watch)
+        await send(filler_for(lang, True), True)                 # "Let me think."
+        try:
+            outcome, words, early, _ = await speak_as_it_comes(
+                answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
+                filler="", filler_after=WAIT_S * 2, wait=max(1.0, WAIT_S - (time.monotonic() - started)),
+                watch=watch, seen=seen)
+        except HermesError as e:
+            logger.warning("voice: could not start the second run: %s", e)
+            outcome, words, early = "down", DOWN, ""
     outcome, words = backed(outcome, words)
     out = finish(outcome, words, held=watch.held)
     said = out.pop("said", "") or ""

@@ -218,6 +218,71 @@ def looks_unbacked(sentence: str, seen: Optional[Seen], env: Optional[Mapping[st
     return any(not seen.backed(f) for f in claims(sentence))
 
 
+# ── one more try, with thinking (5 Dec) ─────────────────────────────────────────────────────────────────────
+# A replay of a real speaker request on 5 Dec, six runs a case: without thinking the model called a tool 5 times in
+# 12, with thinking 11 in 12, for about four seconds more. So a turn answered without thinking that made no call
+# at all, and either says a house action was done or says it cannot do one this agent has tools for, is asked once
+# more, with thinking (gateway/voice_converse.py). Safe to repeat: the first pass sent nothing.
+# Off with ``LOGOS_SPEAKER_RETRY=off`` (default on); the claim check above stays on by its own switch.
+RETRY_ENV = "LOGOS_SPEAKER_RETRY"
+_REFUSES = re.compile(
+    r"\b(can(?:no|')t|cannot|could(?:n't| not)|unable|not able|(?:don't|do not|doesn't) have|no (?:tool|way|skill|preset|access)|"
+    r"isn't (?:one|something|a)|not (?:one of|something|among)|ne peux pas|ne puis pas|n'ai pas|n'y a pas|impossible|"
+    r"pas (?:d'outil|possible|capable))\b", re.I)
+_ABOUT = {
+    "vacuum": _c(rf"\b(?:{_ROBOT}|{_VAC_ING}|clean|{_FR_ROBOT}|aspirer|nettoyer)\b"),
+    "light": _c(rf"\b(?:{_LIGHT}|{_FR_LIGHT})\b"),
+    "switch": _c(rf"\b(?:{_SWITCH}|{_FR_SWITCH})\b"),
+    "scene": _c(rf"\b(?:{_SCENE}|scène|ambiance)\b"),
+}
+
+
+def retry_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
+    return (env if env is not None else os.environ).get(RETRY_ENV, "").strip().lower() not in ("0", "off", "false", "no")
+
+
+def refuses(text: str) -> List[str]:
+    """The families of house action ``text`` says the agent cannot do ("I can't hoover the hallway.", "I don't
+    have a tool for the lights."), in :data:`FAMILIES` order. A question or an offer refuses nothing."""
+    found: Set[str] = set()
+    for sentence in _SENTENCE.findall(str(text or "").replace("’", "'")):
+        if "?" in sentence or not _REFUSES.search(sentence):
+            continue
+        found |= {f for f, about in _ABOUT.items() if about.search(sentence)}
+    return [f for f in FAMILIES if f in found]
+
+
+def retry_for(text: str, seen: Optional[Seen], offered: Iterable[str] = FAMILIES,
+              env: Optional[Mapping[str, str]] = None) -> str:
+    """The family this answer should be asked once more about, with thinking, or "". Only for a turn followed to
+    its end: a claim nothing backs (:func:`unbacked`), or, when the turn called no tool at all, a refusal of
+    something among ``offered`` (the families this agent has tools for)."""
+    if not retry_enabled(env) or seen is None or not seen.complete:
+        return ""
+    family = unbacked(text, seen, env)
+    if family:
+        return family
+    if seen.calls == 0:
+        can = set(offered)
+        return next((f for f in refuses(text) if f in can), "")
+    return ""
+
+
+def looks_refusal(sentence: str, seen: Optional[Seen], env: Optional[Mapping[str, str]] = None) -> bool:
+    """For an answer spoken as it comes: this first sentence says a house action cannot be done, and no tool was
+    called so far, so it waits for the end of the turn (it may be asked once more instead)."""
+    return retry_enabled(env) and seen is not None and seen.calls == 0 and bool(refuses(sentence))
+
+
+_WHAT = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switch or plug", "scene": "a scene"}
+
+
+def retry_note(said: str, family: str) -> str:
+    """For the agent's chat: the first answer was not said aloud, and the request was asked once more."""
+    return (f"Not said aloud: “{said.strip()}” No tool was called for {_WHAT.get(family, 'the house')} in that turn, "
+            f"so Logos asked once more, with thinking, in a fresh conversation. Nothing was changed by the first answer.")
+
+
 def could_not(lang: str) -> str:
     return COULD_NOT_FR if lang == "fr" else COULD_NOT
 

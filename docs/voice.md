@@ -911,7 +911,7 @@ stayed docked. Logos now checks the one thing it knows for certain: which tools 
   and nothing else.
 - **What happens:** the speaker says "I couldn't do that just now. Try saying it again." instead, and the mic
   closes. The agent's chat gets a second post under its own: what it answered, that it was not said aloud, and that
-  no command was sent. Nothing is retried.
+  no command was sent. Before that, the turn is asked once more (below).
 - **Spoken as it comes:** a first sentence that makes such a claim with no call yet waits for the end of the turn
   (a second or two, for that sentence only). Every other answer is said exactly as before, with no delay.
 - **When the evidence is missing** (the run's events ended early), the answer is said as it is and the log says so:
@@ -923,6 +923,30 @@ stayed docked. Logos now checks the one thing it knows for certain: which tools 
 
 The words it recognises are in `gateway/claim_guard.py`; it is deliberately narrow, so an unusual wording can still
 get through. It tells you that it happened, not why the model did it.
+
+### Asked once more, with thinking
+
+Speaker turns answer without thinking, to be quick. Replaying one real request on 5 Dec showed what that costs:
+without thinking the model called a tool 5 times in 12, with thinking 11 in 12, for about four seconds more. So
+Logos asks once more when the first answer went wrong in a way it can check:
+
+- **When:** the turn did not think, it was followed to its end, and either it says a house action was done with
+  no such call, or it called no tool at all and says it cannot do something this agent has house tools for
+  ("I can't hoover the hallway."). A refusal after a call (the robot is busy, the room does not exist) is said as
+  it is. So is a refusal of something the agent has no tools for.
+- **What happens:** the speaker says "Let me think." and the same request goes again with thinking on. The first
+  answer is never said.
+- **A fresh conversation:** the second try starts a new conversation for that speaker, and later turns go on from
+  it, so the wrong answer is not there to be repeated. Earlier turns of the day at that speaker are no longer in
+  its context either.
+- **Once only:** if the second answer also claims something nothing backs, the speaker says "I couldn't do that
+  just now." as above. A second refusal is said as it is.
+- **Safe to repeat:** it only happens when the first try sent nothing.
+- **Time:** only with at least 12 of the 45 seconds left; the second try has what remains.
+- **In the chat:** a post under the agent's own says what was not said aloud and that Logos asked once more.
+- **Logged and counted:** the timing record has `retried`, and `/metrics` has
+  `logos_voice_retried_total{agent, kind}`. Never the words.
+- **Off switch:** `LOGOS_SPEAKER_RETRY=off` in the dashboard's environment (default on). The check above stays.
 
 ### Someone saying they are you (27 Nov)
 

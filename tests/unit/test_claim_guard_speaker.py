@@ -35,10 +35,11 @@ def _fresh(tmp_path, monkeypatch):
 @pytest.fixture
 def notes(monkeypatch):
     got = []
+    got_retried = []
 
-    async def post_unbacked(app, agent, definition, heard, said, family, username=""):
-        got.append((agent, heard, said, family))
-        return True
+    async def post_unbacked(app, agent, definition, heard, said, family, username="", retried=False):
+        (got_retried if retried else got).append((agent, heard, said, family))     # asked once more first (5 Dec):
+        return True                                                                # tests/unit/test_speaker_retry.py
     monkeypatch.setattr(vc, "post_unbacked", post_unbacked)
     return got
 
