@@ -9,7 +9,6 @@ import { h, api, getJSON, when, none, loading, aiState, reveal, icon, ICONS, new
 import { getPref, setPref } from './prefs.js';
 import { phoneMode, setPhoneMode, desktopOrder, desktopSize, ownList, phoneList, saveOwn, clonedList, PHONE_MAX, ONE_SIZE, addAskOnce } from './phone-layout.js';
 import { requestCard, typing } from './noticeboard.js';
-import { warmAgents } from './chat.js';
 import { unreadFromAgents } from './notify.js';
 import { monthWidget, ownerOf, dotFor } from './calendar.js';
 import { keepDraft } from './drafts.js';
@@ -1448,7 +1447,8 @@ export async function homeView(root, rest, state) {
   if (state) state.refresh = async () => { clearAll(); await load(); };
   fromLast();
   await load();
-  setTimeout(() => { if (alive) warmAgents(); }, 300);   // the Agents tab, ready before the swipe
+  // The Agents tab, ready before the swipe (its script too: it loads when first needed, app.js).
+  setTimeout(() => { if (alive) import('./chat.js').then((c) => c.warmAgents()).catch(() => {}); }, 300);
   timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
   if (ask.value) askGrow();
   return () => { alive = false; clearInterval(timer); editBtn.remove(); voice.destroy(); askDraft.stop(); document.removeEventListener('click', unpick); };

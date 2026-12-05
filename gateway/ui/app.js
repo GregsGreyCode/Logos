@@ -1,17 +1,11 @@
 // Logos dashboard shell: sign-in handling, theme, and a tiny hash router.
 // No build step: plain ES modules served from /ui/.
-import { chatView } from './chat.js';
+// Only what the first screen needs loads with the app: Home, and the Calendar and Notifications it draws from (its
+// Today and Month are the Calendar's own; the bell's number is Notifications'). Every other screen's script, with
+// what only it uses, loads when it is first opened (5 Dec: a first open fetched every screen, about 700 kB), and
+// quietly once the first screen is in (warmScreens, below), so it is usually there before it is asked for.
 import { homeView } from './home.js';
-import { brainView } from './brain.js';
 import { calendarView, warmCalendar } from './calendar.js';
-import { listsView } from './lists.js';
-import { agentsView } from './agents.js';
-import { peopleView } from './people.js';
-import { modelsView } from './models.js';
-import { updatesView } from './updates.js';
-import { advisorView } from './advisor.js';
-import { settingsView } from './settings.js';
-import { skillsView } from './skills.js';
 import { adoptPrefs, getPref } from './prefs.js';
 import * as notices from './notices.js';
 import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS, hasAgents, setHasAgents, AGENTS_COPY } from './phone-layout.js';
@@ -27,8 +21,36 @@ import * as push from './push.js';
 import * as reach from './reach.js';
 import * as appLock from './app-lock.js';     // before the first request: a locked session is met by the lock screen
 
-const views = { home: homeView, chat: chatView, brain: brainView, calendar: calendarView, lists: listsView, noticeboard: noticeboardView, agents: agentsView,
-  models: modelsView, people: peopleView, updates: updatesView, advisor: advisorView, settings: settingsView, vault: vaultView, skills: skillsView };
+const views = { home: homeView, calendar: calendarView, noticeboard: noticeboardView, vault: vaultView };
+// The screens loaded when first opened: each its script, and the name it draws with (kept in `views` once in).
+const later = (load) => () => Promise.all([load(), laterStyles()]).then(([view]) => view);
+const LATER = {
+  chat: later(() => import('./chat.js').then((m) => m.chatView)),
+  lists: later(() => import('./lists.js').then((m) => m.listsView)),
+  brain: later(() => import('./brain.js').then((m) => m.brainView)),
+  agents: later(() => import('./agents.js').then((m) => m.agentsView)),
+  settings: later(() => import('./settings.js').then((m) => m.settingsView)),
+  skills: later(() => import('./skills.js').then((m) => m.skillsView)),
+  people: later(() => import('./people.js').then((m) => m.peopleView)),
+  models: later(() => import('./models.js').then((m) => m.modelsView)),
+  updates: later(() => import('./updates.js').then((m) => m.updatesView)),
+  advisor: later(() => import('./advisor.js').then((m) => m.advisorView)),
+};
+// The style sheets only those screens use (an agent's Activity and Vault, the Brain, Settings › Permissions and
+// Households, People's admin actions) come with the first of them, each in the place it had in the page (before
+// the sheet named beside it), so what overrides what is as before. Under the build's name, as the page's own are.
+const LATER_STYLES = [['activity.css', 'whats-new.css'], ['households.css', 'whats-new.css'], ['files.css', 'whats-new.css'],
+  ['brain.css', 'whats-new.css'], ['permissions.css', 'tab-bar-pick.css'], ['people-audit.css', 'tab-bar-pick.css']];
+let stylesIn = null;
+function laterStyles() {
+  stylesIn = stylesIn || Promise.all(LATER_STYLES.map(([file, before]) => new Promise((done) => {
+    const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL(`./${file}`, import.meta.url).href });
+    link.onload = link.onerror = () => done();
+    const at = document.querySelector(`link[rel="stylesheet"][href$="/${before}"]`) || document.querySelector('link[rel="stylesheet"][href*="/looks/"]');
+    document.head.insertBefore(link, at);
+  })));
+  return stylesIn;
+}
 const root = document.getElementById('view');
 let slideNext = null;               // 'left' or 'right': the next screen slides in (swipeTabs, below)
 let cleanup = null;
@@ -261,7 +283,7 @@ async function route() {
   document.documentElement.classList.toggle('title-centred', centred !== null);
   document.documentElement.classList.toggle('screen-tabbed', tabbed);
   document.title = NAMES[name] ? `${NAMES[name]} · Logos` : 'Logos';
-  if (!views[name]) return soon(name);
+  if (!views[name] && !LATER[name]) return soon(name);
   // Each visit draws into its own box. A screen that is still loading when the person moves
   // on finishes into a box that is no longer on the page, instead of over the new screen.
   const box = document.createElement('div');
@@ -288,6 +310,14 @@ async function route() {
   const was = back && name !== 'chat' ? placeOf.get(location.hash) || 0 : 0;
   progress(true);
   state.refresh = null;                  // a screen says here how to refresh itself (pull down); else it is drawn again
+  if (!views[name]) {
+    // Its first opening: its script comes first (the line along the top shows while it does).
+    try { views[name] = await LATER[name](); } catch (e) {
+      if (mine === visit) { progress(false); notLoaded(box); }
+      return;
+    }
+    if (mine !== visit) return;
+  }
   const done = await views[name](box, rest, state);
   if (mine === visit) progress(false);
   if (mine === visit && was > 0) {
@@ -297,6 +327,36 @@ async function route() {
   }
   if (mine === visit) tips.show(tips.keyFor(name, rest), () => mine === visit);    // F41: first visit only
   if (mine === visit) cleanup = done; else if (done) done();
+  setTimeout(warmScreens, 1500);
+}
+
+// A screen's script could not be loaded: the server out of reach for a moment, or updated since this page loaded (its
+// files are then the new version's, which do not fit the old: the page starts over on the new one, as after Reload).
+async function notLoaded(box) {
+  let now = '';
+  try { now = ((await getJSON('/api/v2/me')).version || {}).commit || ''; } catch (e) { /* out of reach: say so below */ }
+  if (now && loadedCommit && now !== loadedCommit && !wouldLose()) { updating = true; noteUpdate(false); reloadFor('update'); return; }
+  box.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'This screen did not load'),
+    h('p', {}, 'Logos could not be reached just then.'),
+    h('button', { type: 'button', class: 'btn', onclick: () => reloadFor('screen-retry') }, 'Try again')));
+}
+
+// Once the first screen is in, the other screens' scripts load quietly, one at a time while the phone is idle: the
+// tabs on your bar first. Not on a connection set to save data (each then loads when opened).
+let warmed = false;
+function warmScreens() {
+  if (warmed) return;
+  warmed = true;
+  if (navigator.connection && navigator.connection.saveData) return;
+  const order = [...new Set([...phoneTabList, ...Object.keys(LATER)])].filter((n) => LATER[n] && !views[n]);
+  const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 50));
+  const next = () => {
+    const name = order.shift();
+    if (!name) return;
+    if (views[name]) { next(); return; }
+    LATER[name]().then((v) => { views[name] = views[name] || v; }).catch(() => {}).finally(() => idle(next));
+  };
+  idle(next);
 }
 
 const state = { me: null };

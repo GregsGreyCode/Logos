@@ -34,9 +34,21 @@ device that signed in within the week, the app's page is sent at once (it is cod
 session with its first question. Signed out, or never signed in: the sign-in page, as before. No data is ever
 sent without a session.
 
+**Each screen when it is first opened.** Only Home and what it draws from (the Calendar's script, for Home's Today and
+Month; Notifications', for the bell) load with the app. Every other screen (Agents and the chats, Lists, Brain,
+Routines, Settings, Skills, People, Models, Claude Advisor) has its script, and what only it uses, loaded the first
+time it is opened (`LATER` in `gateway/ui/app.js`: an `import()` each; the line along the top shows meanwhile). The
+style sheets only those screens use (an agent's Activity and Vault, the Brain, Settings › Permissions and Households,
+People's admin actions) come with the first of them, each put back in the place it had in the page. Once the first
+screen is in, the others load quietly one at a time while the phone is idle (your tabs first; not on a connection
+set to save data), so a screen is usually there before it is asked for, and the service worker keeps them for when
+the server is out of reach. They are under the build's name like everything else, so they are kept and
+compressed the same way. If one cannot be loaded (the server out of reach, or updated since the page loaded, so its
+files no longer fit): updated, the page starts over on the new version; else the screen says so, with Try again.
+
 While the scripts load, the logo breathes lightly in the middle of the page (a style in the page itself; still for
 someone who asked their device for less motion). The sign-in page's logo does the same while it finds out whether
-you are signed in.
+you are signed in. In the Calendar app (entered at /calendar, or its own host) both are the Calendar's own logo.
 
 ## Measuring
 
@@ -54,14 +66,16 @@ On 5 Dec, the middle of three runs, to Home drawn:
 | First open, slower (150 ms, 4 Mbit/s) | 5.3 s | 3.3 s |
 | Opened again, same | 2.8 s | 0.5 s |
 
+Loading each screen when first opened (later on 5 Dec; `FILES=1` prints what a first open fetched): what a first
+open fetches before Home is drawn went from 686 kB to about 415 kB (scripts 514 → about 200 kB of it), 111 → 77
+files; to Home on the slower line 3.4 s → 2.4 s. What is left is mostly the style sheets (app.css 70 kB) and fonts
+(69 kB). The other screens then follow quietly.
+
 The stand-in server answers the data at once, and the browser reaches it over HTTP/1.1; a real phone goes through
 the proxy over HTTP/2 and waits for real data, so its numbers differ. The proportions are what to read.
 
 ## Not done
 
-- The first screen still loads every screen's script (Settings, Calendar, Chat and the rest are imported by
-  `app.js` at the start): about 700 kB compressed on a first open or after an update. Loading each screen's
-  script when it is first opened would cut that, at the cost of a short wait on the first visit to each.
 - After any change to the app's files, every file is fetched again, not only the changed ones.
 - The Matrix library (`/ui/vendor/matrix/matrix.js`) is asked for by its plain address, so the browser asks
   whether it changed on each opening (one short answer; it does not hold up Home).

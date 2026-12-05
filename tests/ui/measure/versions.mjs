@@ -16,7 +16,13 @@ for (const worker of ['block', 'allow']) {
     const urls = new Map(), net = new Set(), errs = [];
     page.on('pageerror', (e) => errs.push(e.message));
     cdp.on('Network.requestWillBeSent', (e) => urls.set(e.requestId, e.request.url));
-    cdp.on('Network.responseReceived', (e) => { if (!e.response.fromDiskCache && !e.response.fromPrefetchCache && !e.response.fromServiceWorker) net.add(e.requestId); });
+    // Through the worker: what it fetched for the page (network first). Once the worker has taken over the page, the
+    // screens loaded while idle (5 Dec: each screen's script loads when first opened, or quietly after the first) go this way.
+    const viaWorker = new Set();
+    cdp.on('Network.responseReceived', (e) => {
+      if (e.response.fromServiceWorker && !e.response.fromDiskCache) viaWorker.add(e.requestId);
+      if (!e.response.fromDiskCache && !e.response.fromPrefetchCache && !e.response.fromServiceWorker) net.add(e.requestId);
+    });
     cdp.on('Network.requestServedFromCache', (e) => net.delete(e.requestId));
     await page.goto(`${BASE}/#/home`); await page.waitForSelector('#view .home-days', { timeout: 30000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
@@ -25,10 +31,13 @@ for (const worker of ['block', 'allow']) {
     const out = { builds: [...new Set(all.map((u) => u.match(/\/ui\/v\/([0-9a-f]+)\//)[1]))], files: new Set(all).size,
       askedUrls: [...new Set([...net].map((id) => urls.get(id)).filter((u) => /\/ui\/v\//.test(u || '')))], errs,
       plain: [...urls.values()].filter((u) => /\/ui\/(?!v\/|__fake|vendor\/matrix\/)/.test(u)).length };
-    out.asked = out.askedUrls.length; await page.close(); return out;
+    out.asked = out.askedUrls.length;
+    out.worker = [...viaWorker].filter((id) => /\/ui\/v\//.test(urls.get(id) || '')).length;
+    await page.close(); return out;
   };
   const a = await open();
-  ok(a.builds.length === 1 && a.files > 40 && a.asked >= a.files - 1 && !a.errs.length, `${n}: first opening, ${a.files} files under one build's name, all from the server (${a.asked})`);
+  ok(a.builds.length === 1 && a.files > 40 && a.asked + a.worker >= a.files - 1 && !a.errs.length,
+    `${n}: first opening, ${a.files} files under one build's name, all from the server (${a.asked}${a.worker ? `, ${a.worker} by way of the worker` : ''})`);
   ok(a.plain === 0, `${n}: nothing of the app's own asked for at a plain /ui address (${a.plain})`);
   const b = await open();
   ok(b.builds[0] === a.builds[0] && b.files === a.files && b.asked === 0 && !b.errs.length, `${n}: opened again, the same ${b.files} files and none asked of the server (${b.asked} ${b.askedUrls.join(' ')})`);

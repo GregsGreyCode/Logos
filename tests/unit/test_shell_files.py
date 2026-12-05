@@ -114,8 +114,11 @@ def test_the_real_page_names_every_script_app_js_loads_with():
     html = sf.app_page((REPO / "gateway/html/app.html").read_text(), UI)
     build = sf.build_id(UI)
     named = re.findall(r'<link rel="modulepreload" href="([^"]+)">', html)
-    assert len(named) > 30 and all(n.startswith(f"/ui/v/{build}/") for n in named)
+    assert len(named) > 15 and all(n.startswith(f"/ui/v/{build}/") for n in named)
     files = {n.split(f"/ui/v/{build}/")[1] for n in named}
+    # Home and what it draws from load at once; the other screens when first opened (5 Dec), so they are not named
+    assert {"home.js", "calendar.js", "noticeboard.js"} <= files
+    assert not files & {"settings.js", "chat.js", "chat-mx.js", "brain.js", "lists.js", "agents.js", "people.js", "models.js"}
     assert all((UI / f).is_file() for f in files)
     # every `import … from './x.js'` line of app.js itself is among them
     for spec in re.findall(r"^import [^\n]*? from '\./([^']+)';", (UI / "app.js").read_text(), re.M):
