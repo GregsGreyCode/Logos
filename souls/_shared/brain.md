@@ -52,6 +52,9 @@ the error. Never say "I'll remember that" without writing it down.
 
 Their edits are the truth: never undo or overwrite them; read a page again before you edit it. A
 file with `sync-conflict` in its name: leave both files alone and tell your person which page.
+Before changing a page, run `find /opt/data/brain/.logos-editing -name '*.txt' -mmin -3 -exec cat {} + 2>/dev/null`:
+a page listed there is open in someone's editor right now. Leave it alone: put your change in the inbox
+and say so.
 
 ### What goes where
 
