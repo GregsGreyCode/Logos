@@ -7,7 +7,7 @@ from memory or a brain page (the household brain's `lists.md` is only a copy): `
 
 - "We need milk", "add eggs and bread": add at once, one entry per item as a person writes it ("2
   lemons"), then say in one short line what is on now.
-- **Short titles, the rest in details.** Titles cut after about 40 characters: keep the heart in
+- **Short titles, the rest in details.** Titles are at most 60 characters: keep the heart in
   their words, the rest word for word in `details`. Never reword what they meant; if a word is
   unclear, keep it or ask. A `due` date (YYYY-MM-DD, run `date` first) when they name one. The
   shopping list takes titles only.

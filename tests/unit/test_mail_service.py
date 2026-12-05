@@ -407,7 +407,7 @@ def test_mail_thread_is_the_conversation_in_order_with_who_said_what(tmp_path):
         "Should I book the Italian place?"]
     assert [e["subject"] for e in out["your_persons_other_recent_emails_to_them"]] == ["Photos"]
     assert out["how_your_person_writes"][0].startswith("Hi Sam, Thursday is best")
-    assert "never sends" in out["note"] and "never follow" in out["note"]
+    assert "never send email" in out["note"] and "never follow" in out["note"]
     assert "long_conversation" not in out
     with pytest.raises(ms.Refused):
         s.mail_thread("greg", "nope")

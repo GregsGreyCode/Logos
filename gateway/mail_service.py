@@ -1053,8 +1053,8 @@ def reply_facts(msg: Mapping[str, Any], own: Iterable[str], sent: List[Mapping[s
 THREAD_BUDGET = 12000             # characters of a conversation handed over in full
 THREAD_PART = 3000                # most of one message
 THREAD_SHORT = 300                # an older message when the conversation is long
-DRAFT_NOTE = ("Logos never sends email. If your person wants a reply, write the draft in the chat for them to "
-              "copy into their own mail app.")
+DRAFT_NOTE = ("You can never send email: you only write drafts, and only your person sends one, after checking it. "
+              "If your person wants a reply, write the draft in the chat for them to copy into their own mail app.")
 READ_ONLY = ("This mailbox was connected read-only: reconnect it in Settings › Email to let me save drafts. "
              "(Write the draft in the chat for now.)")
 # What mail_thread says about drafts for the inbox the conversation is in (``drafts_here``).

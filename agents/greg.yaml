@@ -61,7 +61,7 @@ consolidation:                  # nightly brain tidy-up (hermes cron job `consol
   schedule: "30 2 * * *"        # in the agent's timezone; before the 03:00 fresh session
   # model / provider: omit to use the agent's main (local) model
 
-briefing:                       # the day ahead + weather, sent in Element X (story C4, docs/briefing.md)
+briefing:                       # the day ahead + weather, sent in its Logos chat (story C4, docs/briefing.md)
   enabled: true
   weekdays: "0 7 * * 1-5"       # 07:00 Monday to Friday
   weekends: "0 9 * * 0,6"       # 09:00 Saturday and Sunday
