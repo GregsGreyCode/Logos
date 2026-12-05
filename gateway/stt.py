@@ -213,12 +213,30 @@ class Ears:
         with self._lock:
             return self.transcribe(audio)
 
-    def from_recording(self, path: str) -> dict:
-        """A recording from Settings: its quality, the embedding of the whole and of each piece."""
-        take = vp.analyse(decode(path).tolist())
-        with self._lock:
-            whole = self.embed(take.audio) if take.speech >= 1.0 else None
-            parts = [self.embed(p) for p in vp.pieces(take.audio)] if take.speech >= vp.MIN_ENROL_S else []
+    def from_recording(self, path: str, note: bool = False) -> dict:
+        """A recording from Settings: its quality, the embedding of the whole and of each piece.
+
+        ``note`` (5 Dec): a voice note the person sent an agent (gateway/voice_id.py ``note``). Up to
+        :data:`NOTE_MAX_S` of it is heard (a recording from Settings: 60 s), the embedding of the whole is the one
+        that counts, and the pieces are at most :data:`NOTE_PIECES`, spread evenly over it. Each embedding takes
+        the lock on its own, so a command at the house speaker waits for one of them at most, never for the note."""
+        if not note:
+            take = vp.analyse(decode(path).tolist())
+            with self._lock:
+                whole = self.embed(take.audio) if take.speech >= 1.0 else None
+                parts = [self.embed(p) for p in vp.pieces(take.audio)] if take.speech >= vp.MIN_ENROL_S else []
+            return {"quality": take.quality(), "embedding": whole, "pieces": parts}
+        take = vp.analyse(decode(path, NOTE_MAX_S).tolist())
+        cut = vp.pieces(take.audio) if take.speech >= vp.MIN_ENROL_S else []
+        if len(cut) > NOTE_PIECES:
+            cut = [cut[round(i * (len(cut) - 1) / (NOTE_PIECES - 1))] for i in range(NOTE_PIECES)]
+        whole, parts = None, []
+        if take.speech >= 1.0:
+            with self._lock:
+                whole = self.embed(take.audio)
+        for piece in cut:
+            with self._lock:
+                parts.append(self.embed(piece))
         return {"quality": take.quality(), "embedding": whole, "pieces": parts}
 
     def cohort(self, channel: str = "phone") -> List[List[float]]:
@@ -286,6 +304,8 @@ def to_pcm(samples) -> bytes:
     return out.tobytes()
 
 
+NOTE_MAX_S = 180.0                      # of a voice note: the first three minutes are heard for the voice
+NOTE_PIECES = 4                         # and at most this many command-sized pieces of it are embedded
 SPEAKER_PIECE_S = 2.0                   # the speaker cohort's pieces: as long as a short spoken command
 
 
@@ -498,12 +518,13 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                 f.write(self.rfile.read(length))
                 f.flush()
                 started = time.monotonic()
+                note = "note=1" in (urlparse(self.path).query or "")
                 try:
-                    out = recording(f.name)
+                    out = recording(f.name, note=True) if note else recording(f.name)
                 except Exception as e:
                     print(f"could not read a recording ({type(e).__name__})", flush=True)
                     return self._send(422, {"error": "could not read that recording"})
-            print(f"voice print recording: {out['quality'].get('speech')} s of speech, "
+            print(f"{'voice note' if note else 'voice print recording'}: {out['quality'].get('speech')} s of speech, "
                   f"{len(out['pieces'])} pieces in {time.monotonic() - started:.1f} s", flush=True)
             self._send(200, out)
 

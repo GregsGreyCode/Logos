@@ -10,7 +10,7 @@
 //     "That was me" / "Not me", and Help the speaker learn: voice-learn.js), Wake words (the names each agent wakes
 //     to; an admin also their sensitivity) and Household (everyone's state; what a guest gets).
 import { h, api, getJSON, loading, ask, sheet, hhName } from './util.js';
-import { setRow, group, actionRow, openRow, button, blocks, tabs, PANEL_MEDIA } from './setting.js';
+import { setRow, group, actionRow, openRow, button, blocks, tabs, toggle, PANEL_MEDIA } from './setting.js';
 import { createRecorder } from './voice.js';
 import { voiceLearn } from './voice-learn.js';
 
@@ -30,9 +30,21 @@ export function progressFacts(pr, rules) {
   ];
 }
 
-function factsList(pr, rules) {
-  return h('ul', { class: 'vp-facts', 'aria-label': 'What it needs to switch on' },
-    ...progressFacts(pr, rules).map((f) => h('li', { class: f.done ? 'done' : '' },
+// The same for the voice notes (5 Dec; gateway/voiceprint.py note_progress()): their own counts and targets.
+export function noteFacts(pr, rules) {
+  const rate = pr.window ? Math.round((100 * pr.hits) / pr.window) : null;
+  return [
+    { label: 'Voice notes', have: `${pr.notes || 0} of ${rules.notes}`, done: (pr.notes || 0) >= rules.notes },
+    { label: 'Different days', have: `${pr.days || 0} of ${rules.days}`, done: (pr.days || 0) >= rules.days },
+    { label: 'Recognised', have: pr.window ? `${pr.hits} of the last ${pr.window} (${rate}%)` : 'not tested yet',
+      need: `needs ${Math.round(rules.rate * 100)}% of the last ${rules.window}`,
+      done: pr.window >= rules.window && pr.hits / pr.window >= rules.rate },
+  ];
+}
+
+function factsList(pr, rules, facts = progressFacts, label = 'What it needs to switch on') {
+  return h('ul', { class: 'vp-facts', 'aria-label': label },
+    ...facts(pr, rules).map((f) => h('li', { class: f.done ? 'done' : '' },
       h('span', { class: 'vp-fact-mark', 'aria-hidden': 'true' }, f.done ? '✓' : '·'),
       h('span', { class: 'vp-fact-label' }, f.label), ' ',
       h('span', { class: 'vp-fact-have' }, f.have), f.need ? h('span', { class: 'vp-fact-need' }, ` · ${f.need}`) : '')));
@@ -86,6 +98,10 @@ export function yourVoice(body) {
   const heardList = h('div', { class: 'voiceprint-heard' });
   const speakerBox = group('At the house speaker', { label: 'At the house speaker', list: heardList }, countsRow, checkRow);
   const learnBox = h('section', { class: 'st-block', 'aria-label': 'Help the speaker learn' });
+  // Voice notes (5 Dec): the notes you record in Logos teach it your voice too, as a set of their own.
+  const notesList = h('div', { class: 'vp-notes' });
+  const notesNote = h('p', { class: 'when', role: 'status' });
+  const notesBox = group('In your voice notes', { label: 'In your voice notes', list: notesList, after: notesNote });
 
   // Wake words: the names each agent wakes to; an admin also their sensitivity (voice-learn.js).
   const wakeList = h('div', {}, loading('rows', 2));
@@ -102,7 +118,7 @@ export function yourVoice(body) {
 
   const parts = tabs({ label: 'Your voice', parts: [
     { id: 'print', name: 'Voice print', kids: [printGroup, testBox, deleteBox] },
-    { id: 'learning', name: 'Learning', kids: [speakerBox, learnBox] },
+    { id: 'learning', name: 'Learning', kids: [speakerBox, notesBox, learnBox] },
     { id: 'wake', name: 'Wake words', kids: [wakeNames, wakeBox] },
     { id: 'household', name: 'Household', kids: [peopleBox, guestBox] }] });
 
@@ -122,7 +138,7 @@ export function yourVoice(body) {
     sheet({ title: 'How it works', body: h('div', { class: 'st-details vp-how-text' }, ...howWords()) });
   });
 
-  testBox.hidden = deleteBox.hidden = speakerBox.hidden = true;
+  testBox.hidden = deleteBox.hidden = speakerBox.hidden = notesBox.hidden = true;
   body.replaceChildren(blocks({ cls: 'voice-page' }, h('div', { class: 'vp-head' }, card, privacy), parts.el, ...parts.panes));
 
   const learn = voiceLearn(learnBox, wakeBox, { onPrint: (summary) => showPrint({ summary }), onWake: (d) => wakeWords(d) });
@@ -139,6 +155,7 @@ export function yourVoice(body) {
       h('p', {}, 'Just use the speaker as usual: every time you call your own agent by its name it learns a little more, from different distances and days. '
         + 'Until it switches on, your agent answers anyone who says its name, and nothing private is said out loud. It tells you when it switches on.'),
       h('p', {}, `It switches on with ${r.samples} recordings from the speaker on ${r.days} different days, recognising you in ${Math.round(r.rate * 100)}% of the last ${r.window}, and never taking anyone else for you.`),
+      h('p', {}, 'The voice notes you record in Logos teach it your voice as well (Learning › In your voice notes). They are counted on their own and do not count towards the speaker switching on.'),
       h('h3', { class: 'vp-how-h' }, 'Recognising you'),
       h('p', {}, 'Your own agent answers only you at the speaker, and ', hhName(), ' knows it is you who asked. If it gets worse, it goes back to learning and tells you.'),
       h('h3', { class: 'vp-how-h' }, 'Helping it'),
@@ -177,9 +194,52 @@ export function yourVoice(body) {
     cardList.replaceChildren(...rows);
   }
 
+  // What the voice notes have taught it: the switch, the counts beside what they need, and forgetting them.
+  function showNotes(s) {
+    const n = s && s.notes;
+    notesBox.hidden = !n;
+    if (!n) return;
+    const pr = n.progress || { notes: 0, days: 0, window: 0, hits: 0, held: 0, missing: [] };
+    const r = rulesOf.notes || { notes: 30, days: 3, window: 30, rate: 0.95 };
+    const active = n.state === 'active';
+    const change = async (body, done) => {
+      const res = await api('/api/v2/voiceprint/notes', { method: 'POST', body }).catch(() => null);
+      const got = res ? await res.json().catch(() => ({})) : {};
+      notesNote.textContent = res && res.ok ? done : 'That did not work just now.';
+      if (res && res.ok && got.summary) showPrint({ summary: got.summary }); else showNotes(s);
+    };
+    const tested = pr.window ? `recognised ${pr.hits} of the last ${pr.window}` : 'not tested yet';
+    const counts = setRow({ title: active ? 'Recognised in your voice notes' : 'From your voice notes', cls: `vp-notes-count${active ? ' vp-notes-active' : ''}`,
+      short: !n.on && !pr.notes ? 'Nothing: it is switched off.'
+        : `${plural(pr.notes || 0, 'voice note')} on ${plural(pr.days || 0, 'day')} · ${tested}`,
+      more: [active ? 'Logos can tell that a voice note is yours.'
+        : `Logos can tell a voice note is yours once it has ${r.notes} of them from ${r.days} different days and recognises you in ${Math.round(r.rate * 100)}% of the last ${r.window}.`
+          + `${pr.missing && pr.missing.length ? ` Still needed: ${pr.missing.join('; ')}.` : ''}`,
+      `${pr.held ? `${plural(pr.held, 'voice note')} did not sound like you and ${pr.held === 1 ? 'was' : 'were'} held back. ` : ''}`
+        + (n.at_speaker ? 'The house speaker uses them too: what it heard of you itself shows they help. ' : '')
+        + 'Voice notes do not count towards the house speaker switching on: a phone and the speaker sound different, so that is decided by what the speaker hears itself.'],
+      after: !active && n.on ? factsList(pr, r, noteFacts, 'What the voice notes need') : null });
+    const sw = toggle({ id: 'vp-notes-switch', label: 'Learn from my voice notes', checked: !!n.on,
+      onChange: (on) => change({ on }, on ? 'Your voice notes teach it your voice again.' : 'Your voice notes are no longer learned from. What it learned is kept.') });
+    const rows = [
+      setRow({ title: 'Learn from my voice notes', cls: 'vp-notes-switch', labelFor: 'vp-notes-switch',
+        short: 'A voice note you record in Logos is your voice.',
+        keep: 'Only numbers describing your voice are kept, never the note.',
+        more: 'When you send an agent a voice note from Logos while signed in, Logos also works out the numbers that describe the voice in it and adds them to your voice print. '
+          + 'A note that does not sound like you (someone else talking into your phone) is held back.', control: sw }),
+      counts,
+      ...(pr.notes ? [actionRow({ title: 'Forget my voice notes', short: 'What they taught it goes. Your recording and the speaker\'s samples stay.', label: 'Forget', danger: true,
+        cls: 'vp-notes-forget', btnAttrs: { 'aria-label': 'Forget what my voice notes taught' }, onClick: async () => {
+          if (!await ask({ title: 'Forget your voice notes?', text: 'What Logos learned of your voice from your voice notes is deleted. The notes themselves stay in your chats.', yes: 'Forget', danger: true })) return;
+          change({ forget: true }, 'What your voice notes taught it was deleted.');
+        } })] : [])];
+    notesList.replaceChildren(...rows);
+  }
+
   function showPrint(d) {
     const s = d.summary;
     drawCard(s);
+    showNotes(s);
     testBox.hidden = deleteBox.hidden = speakerBox.hidden = !s;
     if (!s) {
       printBox.replaceChildren(recordRow);

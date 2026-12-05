@@ -1732,6 +1732,17 @@ def _voice_failed(e: VoiceError) -> web.Response:
     return web.json_response({"error": e.error, "message": e.message}, status=e.status)
 
 
+def _voice_note_heard(app: web.Application, user: Mapping[str, Any], audio: bytes) -> None:
+    """A recording a signed-in person made in Logos is their voice: once it has been turned into words, their
+    voice print (if they made one) learns from it, in the background (gateway/voice_id.py ``note``: only an
+    embedding is kept, never the recording)."""
+    try:
+        from gateway import voice_id
+        voice_id.note_later(app, str(user.get("username") or ""), audio)
+    except Exception:                                   # never in the way of the words
+        pass
+
+
 async def handle_voice(request: web.Request) -> web.Response:
     """POST /api/v2/agents/{name}/voice  (body: the recording)  ->  {"text": "..."}
 
@@ -1751,7 +1762,9 @@ async def handle_voice(request: web.Request) -> web.Response:
     try:
         audio, suffix = await _read_recording(request)
         if not request.query.get("job"):
-            return web.json_response({"text": await _transcribe(request.app, name, audio, suffix)})
+            text = await _transcribe(request.app, name, audio, suffix)
+            _voice_note_heard(request.app, user, audio)
+            return web.json_response({"text": text})
     except VoiceError as e:
         return _voice_failed(e)
     jobs = request.app.setdefault("voice_jobs", {})
@@ -1765,6 +1778,7 @@ async def handle_voice(request: web.Request) -> web.Response:
         began = time.time()
         try:
             jobs[job].update(text=await _transcribe(request.app, name, audio, suffix), state="done")
+            _voice_note_heard(request.app, user, audio)
         except VoiceError as e:
             jobs[job].update(state="failed", message=e.message)
         except Exception:

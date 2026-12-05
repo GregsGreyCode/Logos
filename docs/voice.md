@@ -715,6 +715,74 @@ Each person sees and manages only their own. The browser's own noise suppression
 for this recording, so the voice is heard as it is. Starting again, deleting and a kept clip's "Not me"
 are in the audit log (no audio, no words); "Not me" in the heard list is not.
 
+#### Voice notes teach it too (5 Dec)
+
+People send their agents voice notes from their own phones far more often than they talk to the speaker.
+A voice note recorded in Logos by someone who is signed in is their voice, so it is a labelled sample for
+free: the account says whose it is, nobody has to tap anything.
+
+- **Where.** Every recording made with the microphone button goes to the dashboard
+  (`POST /api/v2/agents/{name}/voice`, signed in) to be turned into text. After the words are back, the
+  same audio goes to `logos-stt` once more (`/embed?note=1`, in the background, never in the way of the
+  words), which answers with numbers describing the voice. The audio is not kept anywhere, and nothing
+  leaves the machine.
+- **Whose.** Only the print of the account that sent it, and only if that person already has a voice print
+  (no print is ever made from notes). A note that sounds like someone else of the house, or like nobody
+  (someone else talking into the phone), is held back and is not a miss. Notes under 2 s of speech, noisy or
+  clipped ones teach nothing. The same recording twice is one note.
+- **How much of a note.** The whole note is one sample (up to three minutes of it), and a note with 6 s of
+  speech or more also gives pieces of 3 s spread along it; two pieces are kept beside the whole. The notes
+  have a store of their own (60 samples), in which pieces go before whole notes and the busiest day gives
+  way first: one long note cannot crowd the others out, and the speaker's 60 samples are not touched.
+- **A state of their own.** Before a note is added, the print as it was is asked whether it would have
+  recognised it (the notes' own self-test). With 30 notes on 3 different days, 95% of the last 30
+  recognised, at most 6 held back and nobody else of the house taken for them, the person is
+  **recognised in voice notes** (and told once); under 85% it goes back to learning. This is independent of
+  the speaker's state. Nothing acts on it yet: it is there for group chats and shared devices.
+- **What counts towards what.**
+
+  | | the speaker switching on | recognised in voice notes |
+  | --- | --- | --- |
+  | a command at the speaker, calling your own agent by name | yes | no |
+  | a voice note recorded in Logos from your account | no | yes |
+  | the recording in Settings | the starting point of both | |
+
+  The speaker's 50 samples, 3 days and 99% of the last 50 are counted on what the speaker itself heard,
+  as before. The notes can still help the speaker *score* a command: once it has 5 labelled commands of
+  the person's own, each is scored against the print with and without the notes, each way with the
+  strictness it would then have, and the notes are used at the speaker only when no fewer pass and they
+  pass by more (`Profile.weigh_notes`). Otherwise they are left out there.
+- **In Settings.** Your voice › Learning › **In your voice notes**: the switch *Learn from my voice notes*
+  (on by default for someone with a voice print), the count ("12 voice notes on 2 days · recognised 11 of
+  the last 12") with what is still needed, and **Forget my voice notes**
+  (`POST /api/v2/voiceprint/notes` with `{"on": false}` or `{"forget": true}`).
+
+**Measured** (`infra/stt/eval_voice_notes.py`, 40 public voices of LibriSpeech test-clean: a recording, ten
+"phone" voice notes in Opus, and 19 commands made to sound like the speaker in a room; no household audio):
+
+| a phone-trained print against commands at the speaker (of 1.5 s or more / shorter) | own recognised at 1 in 1,000 others |
+| --- | --- |
+| the recording in Settings only | 86.9% / 74.5% |
+| + 10 notes, one set | 94.1% / 83.9% |
+| + 10 notes, each kind scored on its own, the better of the two | 94.4% / 83.9% |
+| + 10 notes, each kind's average voice taken off first | 95.5% / 89.1% |
+| + 10 notes, scores normalised against the reference voices | 93.3% / 82.8% |
+| the recording + 3 commands heard at the speaker (no notes) | 92.5% / 83.9% |
+| the recording + 10 notes + 3 speaker commands | 95.2% / 86.5% |
+
+So notes carry real information for the speaker, about as much as a few commands heard there. With the
+strictness Logos actually sets (8 labelled speaker commands each): without notes 335 of 365 own commands
+recognised and 24 of 14,235 others taken; notes always used 331 and 11; notes used when the person's own
+speaker commands say so (the rule above) 338 and 23, with 9 of 40 people using them. A small gain and no
+more false accepts, which is why the rule is that careful and why the notes do not count towards
+switching on. With the speaker made to sound less like the phone than the reference voices do, the rule
+uses the notes for nobody. Taking each kind's average voice off first is the most promising and is not
+used yet: it needs the average of the real speaker in the real room, which the made-up rooms do not give.
+
+Recognising people in their own voice notes: 400 of 400 notes recognised, 49 of 15,600 of other people's
+taken (0.3%), with the strictness Logos sets. A 10 s note takes 0.2 s more in `logos-stt`, a 77 s one
+1.3 s, after the words are already back; the container grew from 0.9 to 1.2 GB after long notes.
+
 #### How it decides
 
 - A print is several samples: the recording's speech cut into pieces about as long as a spoken
@@ -783,6 +851,9 @@ learning).
 
 #### What is kept, and what is not
 
+- **Voice notes:** for each note kept, the numbers describing the voice (the whole and up to two pieces), when,
+  its seconds of speech, and a hash of the recording so the same one is not counted twice. Never the audio,
+  never the words.
 - **Voice prints:** the embeddings, their strictnesses, the state and the self-test's last 100
   answers (when, recognised or not, the score), and for each speaker sample when it was heard, its
   seconds of speech, loudness and how clean, in the dashboard's database (`voice_prints`), one row per

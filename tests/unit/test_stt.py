@@ -56,9 +56,10 @@ def door():
     heard.add("Lights off", [0.1, 0.9], {"speech": 1.5, "snr": 18, "clipped": False})
     got = []
 
-    def recording(path):
+    def recording(path, note=False):
         got.append(open(path, "rb").read())
-        return {"quality": {"speech": 9.0, "snr": 22, "clipped": False}, "embedding": [1.0], "pieces": [[1.0], [0.5]]}
+        return {"quality": {"speech": 9.0, "snr": 22, "clipped": False}, "embedding": [1.0],
+                "pieces": [[0.7]] if note else [[1.0], [0.5]]}
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), stt.make_http("tok", heard, recording, lambda: [[0.2]]))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -94,6 +95,14 @@ def test_the_dashboard_asks_for_what_was_heard_the_cohort_and_a_recording(door):
     assert status == 200 and d["pieces"] == [[1.0], [0.5]] and got == [b"RIFF...."]
     assert call(base + "/embed", data=b"")[0] == 400
     assert call(base + "/other")[0] == 404
+
+
+def test_a_voice_note_is_asked_for_as_a_note(door):
+    """5 Dec: /embed?note=1 is a voice note (more of it heard, fewer pieces: Ears.from_recording)."""
+    base, got = door
+    status, d = call(base + "/embed?note=1", data=b"OggS....")
+    assert status == 200 and d["pieces"] == [[0.7]] and d["embedding"] == [1.0] and got == [b"OggS...."]
+    assert call(base + "/embed?note=1", token="nope", data=b"x")[0] == 401
 
 
 # ── how it is run (gateway/stt_host.py) ─────────────────────────────────────────────────────

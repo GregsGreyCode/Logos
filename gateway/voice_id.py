@@ -23,6 +23,15 @@ me" lets it in), scoring each against the print as it was first (the self-test).
 says it would have got it right (voiceprint.ON_*), the print switches to ACTIVE and its person is told;
 if it gets worse, it falls back and they are told.
 
+**Voice notes (5 Dec).** People talk to their agents in voice notes far more than at the speaker, and a
+note recorded in Logos by a signed-in person is theirs. When the dashboard turns one into words
+(dashboard_api.handle_voice), :func:`note_later` also has the speech-to-text container work out the voice
+embedding of the same recording (``POST /embed?note=1``: no audio kept, nothing leaves the machine) and
+:func:`note_sync` adds it to that person's print as a labelled voice note, with the same guards a labelled
+speaker command has. Only for someone who has made a voice print, and not when they switched it off
+(``POST /api/v2/voiceprint/notes``). The notes have a self-test and a state of their own ("recognised in voice
+notes"); they never count towards the speaker's switching on (gateway/voiceprint.py says why).
+
 A voice print is a strong hint, not a lock: a recording of someone can fool it.
 
 Prints are kept in the dashboard's database (``voice_prints``): embeddings, their strictness and the
@@ -35,6 +44,7 @@ self-test's record, never audio. Each person sees and manages only their own:
     GET    /api/v2/voiceprint/heard              the speaker's last 30 minutes, scored against me
     POST   /api/v2/voiceprint/heard/<id>         "That was me": add it
     DELETE /api/v2/voiceprint/heard/<id>         "Not me": take out what was added from it
+    POST   /api/v2/voiceprint/notes              {"on": bool} learn from my voice notes or not; {"forget": true}
     GET    /api/v2/voiceprint/people             the state of the viewer's household(s), no voices (everyone's for
                                                  whoever manages Logos; a voice_tuning admin: how far along too)
 
@@ -350,7 +360,7 @@ def false_accepts(prints: Mapping[str, vp.Profile], username: str) -> int:
     mine = prints.get(username)
     if mine is None:
         return 0
-    thr, n, score = mine.threshold_for(vp.SPEAKER), 0, vp.scorer(mine.samples)
+    thr, n, score = mine.threshold_for(vp.SPEAKER), 0, vp.scorer(mine.speaker_set)
     for u, p in prints.items():
         if u == username:
             continue
@@ -365,8 +375,10 @@ def household_samples(prints: Mapping[str, vp.Profile], username: str) -> List[L
 
 
 def recalibrate(prints: Mapping[str, vp.Profile], username: str, cohort_s: List[list]) -> None:
+    """The speaker strictness again, and whether the person's voice notes are used at the speaker
+    (voiceprint.Profile.weigh_notes: their own labelled speaker commands decide)."""
     if cohort_s:
-        prints[username].calibrate_speaker(cohort_s, household_samples(prints, username))
+        prints[username].weigh_notes(cohort_s, household_samples(prints, username))
 
 
 def _review_all(prints: Mapping[str, vp.Profile], now: float) -> Dict[str, str]:
@@ -481,6 +493,134 @@ async def collect(app: Any, who: Optional[Who], definition: Mapping[str, Any], w
         logger.warning("voice id: collecting failed: %s", type(e).__name__)
 
 
+# ── Voice notes: labelled by the account that recorded them (5 Dec) ──────────────────────────
+
+NOTE_MAX_BYTES = MAX_RECORDING        # what the container's /embed takes: about 17 minutes of a Logos voice note
+NOTE_TIMEOUT_S = 120.0
+NOTE_WAITING = 4                      # notes waiting to be looked at; more than this and the newest is let go
+
+
+def note_key(audio: bytes) -> str:
+    """A note's lasting name: a hash of the recording (the same one sent twice is one note). Not the audio."""
+    import hashlib
+    return "note:" + hashlib.sha256(audio).hexdigest()[:20]
+
+
+def _note_wholes(p: vp.Profile) -> List[List[float]]:
+    return [e for e, m in zip(p.notes, p.note_meta) if not m.get("part")]
+
+
+def note_false_accepts(prints: Mapping[str, vp.Profile], username: str) -> int:
+    """How many of the other people's voice notes (their last NOTE_ON_WINDOW) this person's print would take for
+    theirs: the household test for notes."""
+    mine = prints.get(username)
+    if mine is None or not mine.phone_samples:
+        return 0
+    thr, n, score = mine.threshold_for(vp.NOTE), 0, vp.scorer(mine.phone_samples)
+    for u, p in prints.items():
+        if u != username:
+            n += sum(1 for e in _note_wholes(p)[-vp.NOTE_ON_WINDOW:] if score(e) >= thr)
+    return n
+
+
+def recalibrate_notes(prints: Mapping[str, vp.Profile], username: str, cohort_p: List[list]) -> None:
+    if cohort_p:
+        prints[username].calibrate_notes(cohort_p, [e for u, p in prints.items() if u != username for e in _note_wholes(p)])
+
+
+def note_sync(prints: Dict[str, vp.Profile], owner: str, got: Mapping[str, Any], cohort_p: List[list], heard: str,
+              now: Optional[float] = None, cohort_s: Optional[List[list]] = None) -> dict:
+    """What one voice note teaches the prints (pure: the caller loads and saves). ``owner``: the signed-in person
+    who recorded it; nobody else's print can be added to. ``got``: the container's answer for the recording
+    ({"embedding", "pieces", "quality"}). Returns {"changed": {username}, "states": {username: NOTES_*}, "why"}."""
+    now = time.time() if now is None else now
+    out: dict = {"changed": set(), "states": {}, "why": ""}
+    p = prints.get(owner)
+    if p is None:
+        out["why"] = "no print"
+        return out
+    if p.note_off:
+        out["why"] = "switched off"
+        return out
+    q = got.get("quality") or {}
+    e, speech = got.get("embedding"), float(q.get("speech") or 0)
+    if not e or speech < vp.NOTE_MIN_S:
+        out["why"] = "too short"
+        return out
+    if q.get("clipped") or float(q.get("snr") or 0) < 8:
+        out["why"] = "too noisy"
+        return out
+    if p.has_note(heard):
+        out["why"] = "already kept"
+        return out
+    others = {u: o for u, o in prints.items() if u != owner}
+    # The self-test: would the print as it was have said this note is theirs?
+    st, who, s = vp.identify(prints, e, speech, vp.NOTE, everyone=True)
+    ok = st == vp.ME and who == owner
+    admitted, why, _ = p.note_admission(e, others, cohort_p)
+    if admitted:
+        # The account is a strong label (unlike a name anyone can say at the speaker): a note that is let in and
+        # was not recognised is a miss, also once the notes are ACTIVE.
+        p.record_note_trial(ok, s, heard, now)
+        p.add_note(e, got.get("pieces") or [], q, heard=heard, now=now)
+        recalibrate_notes(prints, owner, cohort_p)
+        if cohort_s and len(p.labelled) >= vp.WEIGH_MIN:     # the notes may count at the speaker: judged again
+            recalibrate(prints, owner, cohort_s)
+    else:
+        p.record_note_trial(None, s, heard, now)            # held back: logged, never a miss
+    out["changed"].add(owner)
+    out["why"] = why
+    for u, o in prints.items():
+        new = o.note_review(note_false_accepts(prints, u), now)
+        if new:
+            out["states"][u] = NOTES_ON if new == vp.ACTIVE else NOTES_LEARNING
+    out["changed"] |= set(out["states"])
+    return out
+
+
+async def note(app: Any, username: str, audio: bytes) -> str:
+    """A voice note ``username`` recorded in Logos: its voice, into their print (:func:`note_sync`). Never raises
+    (the note has already been turned into words). What happened, for the log and the tests."""
+    try:
+        if not username or not audio or len(audio) > NOTE_MAX_BYTES:
+            return "too large" if audio else "nothing"
+        mine = (await asyncio.to_thread(load_prints)).get(username)
+        if mine is None or mine.note_off:
+            return "no print" if mine is None else "switched off"
+        key = note_key(audio)
+        if mine.has_note(key):
+            return "already kept"
+        got = await _stt("POST", "/embed?note=1", data=audio, timeout=NOTE_TIMEOUT_S)
+        try:
+            cohort_p = await cohort()
+        except Exception:
+            cohort_p = []
+        cohort_s = await speaker_cohort()
+        async with _lock():
+            prints = await asyncio.to_thread(load_prints)
+            res = await asyncio.to_thread(note_sync, prints, username, got, cohort_p, key, None, cohort_s)
+            for u in res["changed"]:
+                await asyncio.to_thread(save_print, u, prints[u])
+        logger.info("voice id: voice note from %s: %s", username, res["why"])
+        for u, state in res["states"].items():
+            await _tell(app, u, state)
+        return res["why"]
+    except Exception as e:                            # learning must never get in the way of the note
+        logger.info("voice id: a voice note was not looked at (%s)", type(e).__name__)
+        return "failed"
+
+
+def note_later(app: Any, username: str, audio: bytes) -> bool:
+    """Look at the note in the background (the person is not kept waiting for it). False when too many wait."""
+    tasks = app.setdefault("voice_note_tasks", set()) if hasattr(app, "setdefault") else set()
+    if len(tasks) >= NOTE_WAITING:
+        return False
+    task = asyncio.create_task(note(app, username, audio))
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+    return True
+
+
 # ── Telling the person when it switches on or off ───────────────────────────────────────────
 
 def _alerts_path(env: Optional[Mapping[str, str]] = None) -> Path:
@@ -496,7 +636,14 @@ def _alerts(path: Path) -> List[dict]:
         return []
 
 
-TOLD = {vp.ACTIVE: ("The house speaker now recognises your voice",
+NOTES_ON, NOTES_LEARNING = "notes:active", "notes:learning"
+TOLD = {NOTES_ON: ("Logos now recognises your voice in voice notes",
+                   "It has heard enough of your voice notes to tell they are yours. Nothing changes at the house "
+                   "speaker: that still learns from what it hears there."),
+        NOTES_LEARNING: ("Logos is learning your voice in voice notes again",
+                         "It was not recognising your voice notes well enough, so it went back to learning. "
+                         "Keep sending them as usual."),
+        vp.ACTIVE: ("The house speaker now recognises your voice",
                     "Your own agent at the speaker now answers only you, and {home} knows when it is you."),
         vp.LEARNING: ("The house speaker is learning your voice again",
                       "It was not recognising you well enough, so it stopped checking for now. Keep using it as usual.")}
@@ -590,7 +737,9 @@ def _audit(request: Any, user: Mapping[str, Any], action: str, **meta: Any) -> N
 
 
 def _summary(prints: Mapping[str, vp.Profile], username: str) -> dict:
-    return prints[username].summary(false_accepts(prints, username))
+    out = prints[username].summary(false_accepts(prints, username))
+    out["notes"] = prints[username].note_summary(note_false_accepts(prints, username))
+    return out
 
 
 async def handle_get(request: Any) -> Any:
@@ -615,7 +764,10 @@ async def handle_get(request: Any) -> Any:
                               # of their households' people is (handle_people decides who, person by person)
                               "admin": rbac.is_admin_anywhere(user, "voice_tuning"),
                               "rules": {"samples": vp.ON_SAMPLES, "days": vp.ON_DAYS, "window": vp.ON_WINDOW,
-                                        "rate": vp.ON_RATE, "off": vp.OFF_RATE}})
+                                        "rate": vp.ON_RATE, "off": vp.OFF_RATE,
+                                        "notes": {"notes": vp.NOTE_ON_NOTES, "days": vp.NOTE_ON_DAYS,
+                                                  "window": vp.NOTE_ON_WINDOW, "rate": vp.NOTE_ON_RATE,
+                                                  "off": vp.NOTE_OFF_RATE, "min_s": vp.NOTE_MIN_S}}})
 
 
 async def _recording(request: Any) -> bytes:
@@ -718,6 +870,34 @@ async def handle_state(request: Any) -> Any:
         await asyncio.to_thread(save_print, user["username"], mine)
     _audit(request, user, "voiceprint_reset", was=was)
     logger.info("voice id: %s set their voice print back to learning", user["username"])
+    return web.json_response({"ok": True, "summary": await asyncio.to_thread(_summary, prints, user["username"])})
+
+
+async def handle_notes(request: Any) -> Any:
+    """Learn from my voice notes or not ({"on": bool}); {"forget": true}: what they taught goes."""
+    from aiohttp import web
+    from gateway import dashboard_api as d
+    user = d._user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict) or not (isinstance(body.get("on"), bool) or body.get("forget") is True):
+        return _json_error(400, "body", "Say on: true or false, or forget: true.")
+    async with _lock():
+        prints = await asyncio.to_thread(load_prints)
+        mine = prints.get(user["username"])
+        if mine is None:
+            return _json_error(409, "not_enrolled", "Record your voice first.")
+        forgot = mine.forget_notes() if body.get("forget") is True else None
+        if forgot:                                           # the speaker's strictness without them again
+            recalibrate(prints, user["username"], await speaker_cohort())
+        if isinstance(body.get("on"), bool):
+            mine.note_off = not body["on"]
+        await asyncio.to_thread(save_print, user["username"], mine)
+    _audit(request, user, "voiceprint_notes", on=body.get("on") if isinstance(body.get("on"), bool) else None, forgot=forgot)
+    logger.info("voice id: %s %s", user["username"], "forgot what their voice notes taught" if forgot is not None
+                else f"switched learning from voice notes {'on' if body['on'] else 'off'}")
     return web.json_response({"ok": True, "summary": await asyncio.to_thread(_summary, prints, user["username"])})
 
 
@@ -906,6 +1086,7 @@ def register(app: Any) -> None:
     app.router.add_post("/api/v2/voiceprint", require_csrf(handle_post))
     app.router.add_delete("/api/v2/voiceprint", require_csrf(handle_delete))
     app.router.add_post("/api/v2/voiceprint/state", require_csrf(handle_state))
+    app.router.add_post("/api/v2/voiceprint/notes", require_csrf(handle_notes))
     app.router.add_get("/api/v2/voiceprint/people", handle_people)
     app.router.add_get("/api/v2/voiceprint/heard", handle_heard)
     app.router.add_post("/api/v2/voiceprint/heard/{id}", require_csrf(handle_claim))

@@ -21,6 +21,15 @@ A voice print is a set of speaker embeddings (192 numbers each, from the CAM++ m
   :data:`ON_DAYS` days, :data:`ON_RATE` of the last :data:`ON_WINDOW` recognised and nobody else taken
   for them; it falls back below :data:`OFF_RATE`.
 
+- **Voice notes (5 Dec).** A voice note a person sends an agent from their own signed-in Logos is theirs:
+  ``notes`` holds the embedding of each (and of up to :data:`NOTE_PIECES_KEPT` command-sized pieces of a long
+  one), admitted as a labelled speaker command is (:meth:`Profile.note_admission`). They are phone audio, like
+  the recording in Settings, and are a set of their own: the score of a note is taken against the recording and
+  the notes (:data:`NOTE`), with a strictness (``note_threshold``), a self-test (``note_trials``) and a state
+  (``note_state``: "recognised in voice notes") of their own. At the speaker they are used only when the
+  person's own labelled speaker commands say they help (:meth:`Profile.weigh_notes`; measured: docs/voice.md),
+  and they never count towards the speaker's switching on, which stays a matter of commands heard there.
+
 Stdlib only: the gateway decides with it (prints stay in the dashboard's database) and the
 container cuts recordings with it (it is mounted there read-only beside gateway/stt.py).
 """
@@ -51,7 +60,7 @@ MAX_ENROL = 30              # enrolment samples kept
 SPEAKER_KEEP = 60           # speaker samples kept (spread over days and distances)
 MAX_SAMPLES = MAX_ENROL + SPEAKER_KEEP
 DUPLICATE = 0.97            # a new speaker sample this like one kept the same day adds nothing
-PHONE, SPEAKER = "phone", "speaker"
+PHONE, SPEAKER, NOTE = "phone", "speaker", "note"
 LEARNING, ACTIVE = "learning", "active"
 LABELLED = ("name", "me")   # how a sample is known to be the person's: their agent's name, or "That was me"
 
@@ -71,6 +80,23 @@ ON_HELD = 10                # at most this many held back while those were heard
 OFF_RATE = 0.95             # ACTIVE falls back to learning below this
 TRIALS_KEEP = 100
 
+# Voice notes (a set of their own: phone audio, labelled by the account that sent them):
+NOTE_KEEP = 60              # note samples kept (each note's own embedding, and pieces of the long ones)
+NOTE_PIECES_KEPT = 2        # command-sized pieces kept of one note, beside the embedding of the whole: the first to
+                            # go when the store is full, so one long note never crowds the others out
+NOTE_MIN_S = 2.0            # seconds of speech a voice note needs to be learned from
+NOTE_MARGIN = 0.06          # the strictness for notes: this far above the closest reference voice
+NOTE_ON_NOTES = 30          # "recognised in voice notes": this many notes kept
+NOTE_ON_DAYS = 3            # sent on this many different days, no day more than ON_DAY_SHARE of them
+NOTE_ON_WINDOW = 30         # the notes' self-test: the last this many
+NOTE_ON_RATE = 0.95         # recognised at least this share of them
+NOTE_ON_HELD = 6            # at most this many held back meanwhile
+NOTE_OFF_RATE = 0.85        # and back to learning below this
+# Whether the notes are used at the speaker is judged by the person's own labelled speaker commands:
+WEIGH_MIN = 5               # at least this many of them, else the notes are left out there
+WEIGH_LAST = 30             # the last this many are the judges
+WEIGH_GAIN = 0.01           # with the notes they must clear the speaker strictness by this much more, on average
+
 
 # ── Vectors ──────────────────────────────────────────────────────────────────────────────────
 
@@ -86,6 +112,16 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
         x += p * p
         y += q * q
     return d / (math.sqrt(x) * math.sqrt(y) + 1e-9)
+
+
+def spread(items: Sequence[Any], n: int) -> List[Any]:
+    """At most ``n`` of ``items``, evenly over them (the pieces kept of a long voice note)."""
+    items = list(items)
+    if n <= 0 or len(items) <= n:
+        return items if n > 0 else []
+    if n == 1:
+        return [items[len(items) // 2]]
+    return [items[round(i * (len(items) - 1) / (n - 1))] for i in range(n)]
 
 
 def heard_key(text: str) -> str:
@@ -203,7 +239,8 @@ class Profile:
                  genuine: Optional[List[float]] = None, impostors: Optional[List[float]] = None,
                  cohort: Optional[List[float]] = None, meta: Optional[List[dict]] = None,
                  speaker_threshold: Optional[float] = None, speaker_cohort: Optional[Mapping[str, Any]] = None,
-                 state: str = LEARNING, since: float = 0.0, trials: Optional[List[dict]] = None):
+                 state: str = LEARNING, since: float = 0.0, trials: Optional[List[dict]] = None,
+                 notes: Optional[Mapping[str, Any]] = None):
         self.samples: List[List[float]] = [list(map(float, s)) for s in samples]
         self.threshold = float(threshold)
         self.fixed = len(self.samples) if fixed is None else int(fixed)
@@ -218,6 +255,19 @@ class Profile:
         self.state = state if state in (LEARNING, ACTIVE) else LEARNING
         self.since = float(since or 0)
         self.trials: List[dict] = [dict(t) for t in (trials or []) if isinstance(t, Mapping)][-TRIALS_KEEP:]
+        # Voice notes: a set of their own (the module's words). ``notes`` here is what :meth:`to_json` wrote.
+        n = notes if isinstance(notes, Mapping) else {}
+        got = [(list(map(float, e)), dict(m)) for e, m in zip(n.get("samples") or [], n.get("meta") or [])
+               if isinstance(e, list) and e and isinstance(m, Mapping)][-NOTE_KEEP:]
+        self.notes: List[List[float]] = [e for e, _ in got]
+        self.note_meta: List[dict] = [m for _, m in got]
+        self.note_threshold = None if n.get("threshold") is None else float(n["threshold"])
+        self.note_cohort = dict(n.get("cohort") or {})              # {"n", "top", "house", "over"}
+        self.note_state = n.get("state") if n.get("state") in (LEARNING, ACTIVE) else LEARNING
+        self.note_since = float(n.get("since") or 0)
+        self.note_trials: List[dict] = [dict(t) for t in (n.get("trials") or []) if isinstance(t, Mapping)][-TRIALS_KEEP:]
+        self.note_off = bool(n.get("off"))                          # the person switched learning from notes off
+        self.speaker_notes = bool(n.get("at_speaker"))              # the notes are used at the speaker (weigh_notes)
 
     # ── scores ──
 
@@ -253,12 +303,30 @@ class Profile:
         """The average of the likeness to the centre of the samples and to the three closest, over every sample
         (enrolment and speaker). Measured 28 Nov: scoring a speaker command against the speaker samples alone
         recognised you a little more often but let far more other voices through, because the room and the
-        microphone are in those samples too (docs/voice.md). ``channel`` only picks the strictness."""
+        microphone are in those samples too (docs/voice.md). ``channel`` picks the strictness, and for
+        :data:`NOTE` (a voice note) the samples: the recording in Settings and the notes, phone audio like it."""
+        if channel == NOTE:
+            return self._score(self.phone_samples, e)
+        if channel == SPEAKER:
+            return self._score(self.speaker_set, e)
         return self._score(self.samples, e)
+
+    @property
+    def speaker_set(self) -> List[List[float]]:
+        """What a command at the speaker is compared with: every sample, and the voice notes too once what the
+        speaker itself heard of the person says they help (:meth:`weigh_notes`)."""
+        return self.samples + self.notes if self.speaker_notes and self.notes else self.samples
+
+    @property
+    def phone_samples(self) -> List[List[float]]:
+        """What a voice note is compared with: the recording in Settings and the notes kept."""
+        return self.samples[: self.fixed] + self.notes
 
     def threshold_for(self, channel: str = PHONE) -> float:
         if channel == SPEAKER and self.speaker_threshold is not None:
             return self.speaker_threshold
+        if channel == NOTE and self.note_threshold is not None:
+            return self.note_threshold
         return self.threshold
 
     # ── strictness ──
@@ -296,7 +364,7 @@ class Profile:
         heard them (``household``: their labelled speaker samples, the same room and microphone)."""
         if not others:
             return
-        f = scorer(self.samples)
+        f = scorer(self.speaker_set)
         scores = [f(o) for o in others]
         top = max(scores)
         near = max((f(h) for h in household), default=None)
@@ -305,6 +373,37 @@ class Profile:
         self.speaker_threshold = round(min(CEILING, max(SPEAKER_FLOOR, *tops)), 4)
         self.speaker_cohort = {"n": len(scores), "top": round(top, 4), "house": round(near, 4) if near is not None else None,
                                "over": sum(1 for x in scores if x >= self.speaker_threshold)}
+
+    def weigh_notes(self, others: Sequence[Sequence[float]], household: Sequence[Sequence[float]] = ()) -> bool:
+        """Decide, from what the speaker itself heard, whether the voice notes are used at the speaker, and set the
+        speaker strictness accordingly. A phone and the speaker sound different (28 Nov, in the house: a phone
+        recording scored 0.27 to 0.37 at the speaker), and how different cannot be known beforehand, so the
+        person's own labelled speaker commands are the judge: each of the last :data:`WEIGH_LAST` is scored against
+        the rest of the print with and without the notes, each way with the strictness it would have. The notes
+        are used when no fewer of them pass and they clear the strictness by more on average
+        (:data:`WEIGH_GAIN`). With fewer than :data:`WEIGH_MIN` such commands there is nothing to judge by, and
+        the notes are left out. Returns whether they are used."""
+        idx = [i for i, m in enumerate(self.meta) if m.get("src") in LABELLED][-WEIGH_LAST:]
+        if not others or not self.notes or len(idx) < WEIGH_MIN:
+            self.speaker_notes = False
+            self.calibrate_speaker(others, household)
+            return False
+        found = {}
+        for use in (False, True):
+            self.speaker_notes = use
+            self.calibrate_speaker(others, household)
+            thr, pool = self.threshold_for(SPEAKER), self.speaker_set
+            margins = [self._score(pool[: self.fixed + i] + pool[self.fixed + i + 1:], self.samples[self.fixed + i]) - thr
+                       for i in idx]
+            found[use] = (sum(1 for x in margins if x >= 0), sum(margins) / len(margins),
+                          int(self.speaker_cohort.get("over") or 0))
+        use = (found[True][0] >= found[False][0] and found[True][1] >= found[False][1] + WEIGH_GAIN
+               and found[True][2] <= found[False][2])
+        self.speaker_notes = use
+        self.calibrate_speaker(others, household)
+        self.speaker_cohort["notes"] = {"used": use, "passed": [found[False][0], found[True][0]], "of": len(idx),
+                                        "margin": [round(found[False][1], 3), round(found[True][1], 3)]}
+        return use
 
     # ── speaker samples ──
 
@@ -416,6 +515,153 @@ class Profile:
                     t["ok"] = None
         return out
 
+    # ── voice notes ──
+
+    @property
+    def note_ids(self) -> List[Any]:
+        """The notes kept, oldest first (each once, whatever pieces of it are kept too)."""
+        return [m.get("id") for m in self.note_meta if not m.get("part")]
+
+    def has_note(self, heard: Any) -> bool:
+        return heard is not None and any(m.get("id") == heard for m in self.note_meta)
+
+    def calibrate_notes(self, others: Sequence[Sequence[float]], household: Sequence[Sequence[float]] = ()) -> None:
+        """Set the strictness for voice notes: above the reference voices as recorded (the container's ``/cohort``)
+        and above the other people of the house in their own notes (``household``)."""
+        if not others:
+            return
+        f = scorer(self.phone_samples)
+        scores = [f(o) for o in others]
+        top = max(scores)
+        near = max((f(h) for h in household), default=None)
+        tops = [top + NOTE_MARGIN] + ([max(self.impostors) + 0.03] if self.impostors else []) \
+            + ([near + HOUSE_MARGIN] if near is not None else [])
+        self.note_threshold = round(min(CEILING, max(FLOOR, *tops)), 4)
+        self.note_cohort = {"n": len(scores), "top": round(top, 4), "house": round(near, 4) if near is not None else None,
+                            "over": sum(1 for x in scores if x >= self.note_threshold)}
+
+    def note_admission(self, e: Sequence[float], others: Mapping[str, "Profile"],
+                       cohort: Sequence[Sequence[float]] = ()) -> Tuple[bool, str, float]:
+        """Whether a voice note sent from this person's account is let into the print: ``(admitted, why, score)``.
+        As :meth:`admission`, without the first few let in on the label alone: the recording in Settings is phone
+        audio too, so a note is compared with it from the first one. (Someone else talking into this person's
+        phone, or a recording played to it, is held back.)"""
+        s = self.score(e, NOTE)
+        if any(p.score(e, NOTE) >= s for p in others.values()):
+            return False, "someone_else", s
+        if statistics.median(cosine(e, x) for x in self.phone_samples) < ADMIT_CORE:
+            return False, "unlike", s
+        if s >= self.threshold_for(NOTE):
+            return True, "recognised", s
+        nearest = max((cosine(e, c) for c in cohort), default=-1.0)
+        if s > nearest:
+            return True, "nearest", s
+        return False, "stranger", s
+
+    def add_note(self, e: Sequence[float], pieces: Sequence[Sequence[float]], q: Mapping[str, Any], heard: Any = None,
+                 now: Optional[float] = None) -> bool:
+        """Keep a voice note: the embedding of the whole, and up to :data:`NOTE_PIECES_KEPT` command-sized pieces
+        spread over a long one (the same day's evidence, as long as a command at the speaker). A near copy of a
+        note kept the same day is not added. Over :data:`NOTE_KEEP`, pieces go before whole notes, each time the
+        most alike of the best-covered day."""
+        now = time.time() if now is None else now
+        e = list(map(float, e))
+        day = _day(now)
+        if any(cosine(e, x) >= DUPLICATE and m.get("day") == day and not m.get("part")
+               for x, m in zip(self.notes, self.note_meta)):
+            return False
+        for k, x in enumerate([e] + [list(map(float, x)) for x in spread(pieces, NOTE_PIECES_KEPT)]):
+            self.notes.append(x)
+            self.note_meta.append({"at": round(now, 1), "day": day, "src": NOTE, "id": heard, "part": k,
+                                   "speech": q.get("speech"), "snr": q.get("snr"), "level": q.get("level")})
+        while len(self.notes) > NOTE_KEEP:
+            self._drop_note(heard)
+        return True
+
+    def _drop_note(self, newest: Any) -> None:
+        meta, sp = self.note_meta, self.notes
+        old = [i for i, m in enumerate(meta) if m.get("id") != newest or newest is None] or list(range(len(meta)))
+        cand = [i for i in old if meta[i].get("part")] or old
+        days: Dict[Any, int] = {}
+        for i in cand:
+            days[meta[i].get("day")] = days.get(meta[i].get("day"), 0) + 1
+        busiest = max(days, key=lambda d: days[d])
+        idx = [i for i in cand if meta[i].get("day") == busiest]
+        worst = max(idx, key=lambda i: max((cosine(sp[i], sp[j]) for j in range(len(sp)) if j != i), default=0.0))
+        gone = meta[worst]
+        self.notes.pop(worst)
+        self.note_meta.pop(worst)
+        if not gone.get("part"):                        # a whole note went: its pieces go with it
+            for i in reversed([k for k, m in enumerate(self.note_meta) if m.get("id") == gone.get("id") and gone.get("id") is not None]):
+                self.notes.pop(i)
+                self.note_meta.pop(i)
+
+    def forget_notes(self) -> int:
+        """Everything learned from voice notes goes (the person asked). How many notes that was."""
+        n = len(self.note_ids)
+        self.notes, self.note_meta, self.note_trials = [], [], []
+        self.note_state, self.note_threshold, self.note_cohort, self.speaker_notes = LEARNING, None, {}, False
+        return n
+
+    def record_note_trial(self, ok: Optional[bool], score: float, heard: Any = None, now: Optional[float] = None) -> None:
+        """One voice note: recognised (``ok``) or not by the print as it was; ``None``: held back."""
+        self.note_trials.append({"at": round(time.time() if now is None else now, 1),
+                                 "ok": None if ok is None else bool(ok), "score": round(float(score), 3), "id": heard, "src": NOTE})
+        self.note_trials = self.note_trials[-TRIALS_KEEP:]
+
+    def note_progress(self, false_accepts: int = 0) -> dict:
+        """How far the notes are from "recognised in voice notes", in numbers."""
+        tested = [t for t in self.note_trials if t.get("ok") is not None]
+        window = tested[-NOTE_ON_WINDOW:]
+        since = window[0]["at"] if len(window) >= NOTE_ON_WINDOW else 0.0
+        held = sum(1 for t in self.note_trials if t.get("ok") is None and float(t.get("at") or 0) >= since)
+        hits = sum(1 for t in window if t.get("ok"))
+        days: Dict[Any, int] = {}
+        for m in self.note_meta:
+            if not m.get("part"):
+                days[m.get("day")] = days.get(m.get("day"), 0) + 1
+        n = len(self.note_ids)
+        share = max(days.values()) / n if n else 1.0
+        over = int(self.note_cohort.get("over") or 0)
+        rate = hits / len(window) if window else 0.0
+        missing = []
+        if n < NOTE_ON_NOTES:
+            missing.append(f"{NOTE_ON_NOTES - n} more voice note{'s' if NOTE_ON_NOTES - n > 1 else ''}")
+        if len(days) < NOTE_ON_DAYS:
+            missing.append(f"voice notes on {NOTE_ON_DAYS - len(days)} more day{'s' if NOTE_ON_DAYS - len(days) > 1 else ''}")
+        elif share > ON_DAY_SHARE:
+            missing.append("more voice notes on other days")
+        if len(window) < NOTE_ON_WINDOW or rate < NOTE_ON_RATE:
+            missing.append(f"recognising you in {NOTE_ON_RATE:.0%} of the last {NOTE_ON_WINDOW}")
+        if held > NOTE_ON_HELD:
+            missing.append("fewer voice notes that did not sound like you")
+        if false_accepts or over:
+            missing.append("not taking anyone else for you")
+        if self.note_threshold is None:
+            missing.append("the reference voices")
+        return {"notes": n, "samples": len(self.notes), "days": len(days), "day_share": round(share, 2),
+                "window": len(window), "hits": hits, "rate": round(rate, 3), "held": held,
+                "false_accepts": int(false_accepts), "cohort_over": over, "ready": not missing, "missing": missing}
+
+    def note_review(self, false_accepts: int = 0, now: Optional[float] = None) -> Optional[str]:
+        """"Recognised in voice notes" when ready; back to learning when it gets worse. The new state, else None."""
+        now = time.time() if now is None else now
+        pr = self.note_progress(false_accepts)
+        if self.note_state == LEARNING and pr["ready"]:
+            self.note_state, self.note_since = ACTIVE, now
+            return ACTIVE
+        if self.note_state == ACTIVE and (false_accepts or (pr["window"] >= NOTE_ON_WINDOW and pr["rate"] < NOTE_OFF_RATE)):
+            self.note_state, self.note_since = LEARNING, now
+            return LEARNING
+        return None
+
+    def note_summary(self, false_accepts: int = 0) -> dict:
+        """What Settings shows about the voice notes: counts and states, never the embeddings."""
+        return {"on": not self.note_off, "state": self.note_state, "since": self.note_since,
+                "at_speaker": bool(self.speaker_notes and self.notes),
+                "threshold": round(self.note_threshold, 2) if self.note_threshold is not None else None,
+                "progress": self.note_progress(false_accepts)}
+
     # ── would it have known you (the self-test) ──
 
     def record_trial(self, ok: Optional[bool], score: float, heard: Any = None, now: Optional[float] = None,
@@ -486,13 +732,18 @@ class Profile:
                 "others": len(self.cohort), "others_top": round(self.cohort_top, 2) if self.cohort else None,
                 "speaker_others": self.speaker_cohort.get("n"), "speaker_others_top": self.speaker_cohort.get("top"),
                 "tested_others": len(self.impostors), "state": self.state, "since": self.since,
-                "speaker": len(self.speaker_samples), "progress": self.progress(false_accepts)}
+                "speaker": len(self.speaker_samples), "progress": self.progress(false_accepts),
+                "notes": self.note_summary()}
 
     def to_json(self) -> dict:
         return {"v": 2, "samples": [[round(x, 5) for x in s] for s in self.samples], "fixed": self.fixed,
                 "threshold": self.threshold, "genuine": self.genuine, "impostors": self.impostors,
                 "cohort": self.cohort, "meta": self.meta, "speaker_threshold": self.speaker_threshold,
-                "speaker_cohort": self.speaker_cohort, "state": self.state, "since": self.since, "trials": self.trials}
+                "speaker_cohort": self.speaker_cohort, "state": self.state, "since": self.since, "trials": self.trials,
+                "notes": {"samples": [[round(x, 5) for x in e] for e in self.notes], "meta": self.note_meta,
+                          "threshold": self.note_threshold, "cohort": self.note_cohort, "state": self.note_state,
+                          "since": self.note_since, "trials": self.note_trials, "off": self.note_off,
+                          "at_speaker": self.speaker_notes}}
 
     @classmethod
     def from_json(cls, d: Mapping[str, Any]) -> "Profile":
@@ -502,7 +753,8 @@ class Profile:
         return cls(samples, float(d.get("threshold") or FLOOR), fixed=min(int(d.get("fixed") or len(samples)), len(samples)),
                    genuine=d.get("genuine"), impostors=d.get("impostors"), cohort=d.get("cohort"), meta=d.get("meta"),
                    speaker_threshold=d.get("speaker_threshold"), speaker_cohort=d.get("speaker_cohort"),
-                   state=str(d.get("state") or LEARNING), since=float(d.get("since") or 0), trials=d.get("trials"))
+                   state=str(d.get("state") or LEARNING), since=float(d.get("since") or 0), trials=d.get("trials"),
+                   notes=d.get("notes"))
 
 
 def _day(at: float) -> str:
@@ -518,8 +770,11 @@ def enrol(embeddings: Sequence[Sequence[float]], cohort: Sequence[Sequence[float
     speaker = before.speaker_samples if before else []
     p = Profile(enrolment + speaker, fixed=len(enrolment), impostors=before.impostors if before else None,
                 meta=before.meta if before else None, state=before.state if before else LEARNING,
-                since=before.since if before else time.time(), trials=before.trials if before else None)
+                since=before.since if before else time.time(), trials=before.trials if before else None,
+                notes=before.to_json()["notes"] if before else None)
     p.calibrate(cohort)
+    if p.notes:
+        p.calibrate_notes(cohort)
     if speaker_cohort:
         p.calibrate_speaker(speaker_cohort)
     elif before is not None:
@@ -536,7 +791,8 @@ def identify(prints: Mapping[str, Profile], e: Optional[Sequence[float]], speech
              everyone: bool = False) -> Tuple[str, Optional[str], float]:
     """``(state, username, score)``: ``known`` (that person), ``not_sure`` or ``someone_else``.
     ``username`` is the closest person even when not sure (for the log and Settings, never acted on).
-    Only an ACTIVE print can be ``known`` (``everyone``: any print, for the self-test and Settings' tests);
+    Only an ACTIVE print can be ``known`` (``everyone``: any print, for the self-test and Settings' tests; for a
+    voice note, ``channel`` :data:`NOTE`, it is the notes' own state that must be ACTIVE);
     the closest being a print still learning is ``not_sure``. Under :data:`SHORT_S` of speech it is never
     ``someone_else``: too short to say it is not you."""
     if not prints or e is None:
@@ -547,7 +803,8 @@ def identify(prints: Mapping[str, Profile], e: Optional[Sequence[float]], speech
         return UNSURE, who, best
     if best >= thr:
         rival = next((s for s in scored[1:] if s[0] >= s[1]), None)
-        if (rival is None or best - rival[0] >= APART) and (everyone or prints[who].state == ACTIVE):
+        on = prints[who].note_state if channel == NOTE else prints[who].state
+        if (rival is None or best - rival[0] >= APART) and (everyone or on == ACTIVE):
             return ME, who, best
         return UNSURE, who, best
     if best >= thr - NOT_SURE or speech < SHORT_S:
