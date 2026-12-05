@@ -18,7 +18,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
   await page.evaluate(() => fetch('/api/v2/calendar/types?reset=1'));
-  const gear = page.locator('.cal-legend .cal-types');
+  const gear = page.locator('.cal-keyrow .cal-types');
   ok(await gear.isVisible() && await gear.locator('svg').count() === 1 && (await gear.textContent()).trim() === '', `${n}: a settings icon in place of Colours`);
   await gear.click(); await page.waitForTimeout(500);
   // First only the three choices; each opens its own part, with a way back.

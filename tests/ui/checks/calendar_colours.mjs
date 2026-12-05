@@ -34,7 +34,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await watchPrefs(page);
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
   const before = await chipColour(page, 'Other');
-  const btn = page.locator('.cal-legend .cal-colours');
+  const btn = page.locator('.cal-keyrow .cal-colours');
   ok(await btn.isVisible(), `${n}: the event types button beside the calendar switches`);
   await btn.click(); await page.waitForTimeout(250);
   await page.locator('.cal-types-pick[data-part="edit"]').click(); await page.waitForTimeout(250);   // 3 Dec: the colours are in Edit an event type
@@ -48,7 +48,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   if (await ev.count()) ok(/255, 0, 170/.test(await ev.evaluate((e) => getComputedStyle(e).getPropertyValue('--cal') + getComputedStyle(e).borderColor + getComputedStyle(e).backgroundColor + (e.querySelector('.dot') ? getComputedStyle(e.querySelector('.dot')).backgroundColor : ''))) || /#ff00aa/i.test(await ev.getAttribute('style') || ''), `${n}: and its events`);
   await page.reload(); await page.waitForTimeout(1200);
   ok(await chipColour(page, 'Other') === 'rgb(255, 0, 170)', `${n}: it comes back on the next visit`);
-  await page.locator('.cal-legend .cal-colours').click(); await page.waitForTimeout(250);
+  await page.locator('.cal-keyrow .cal-colours').click(); await page.waitForTimeout(250);
   await page.locator('.cal-types-pick[data-part="edit"]').click(); await page.waitForTimeout(250);
   await page.locator('.cal-colours-panel button', { hasText: 'Reset' }).click(); await page.waitForTimeout(300);
   ok(JSON.stringify(kept) === '{}', `${n}: Reset clears your colours`);

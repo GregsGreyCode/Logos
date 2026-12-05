@@ -518,7 +518,11 @@ export async function calendarView(root, rest, state) {
   // the drafts; then the month or the list. Wider than a phone the header row is the title band (the side bar already
   // names the screen, so "Calendar" is there only for a screen reader); on a phone ‹ December 2026 › is in the top bar
   // and the row under it has the views and Add.
-  const keyRow = h('div', { class: 'cal-keyrow' }, legend);
+  // Event types (the gear) sits after the calendars, outside their sideways row (5 Dec): inside it, four names of
+  // ordinary length pushed it past a phone's edge, under the fade, and nothing showed it was there.
+  const typesBtn = h('button', { type: 'button', class: 'cal-chip cal-colours cal-types', title: 'Event types: add, edit, delete', 'aria-label': 'Event types: add, edit, delete',
+    onclick: (ev) => colours(palNow, ev.currentTarget) }, icon(ICONS.gear));
+  const keyRow = h('div', { class: 'cal-keyrow' }, legend, typesBtn);
   const keySize = new ResizeObserver(fadeKey);
   keySize.observe(legend);
   // Draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email, to add or throw
@@ -605,8 +609,7 @@ export async function calendarView(root, rest, state) {
         saveHidden(hidden); draw();
       });
       return b;
-    }), h('button', { type: 'button', class: 'cal-chip cal-colours cal-types', title: 'Event types: add, edit, delete', 'aria-label': 'Event types: add, edit, delete',
-      onclick: (ev) => colours(pal, ev.currentTarget) }, icon(ICONS.gear)));
+    }));
     keyRow.hidden = legend.hidden;
     requestAnimationFrame(fadeKey);
   }

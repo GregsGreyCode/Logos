@@ -52,8 +52,10 @@
    Month · List and Add at its end); under it the calendars, one row that scrolls sideways, faded at an edge with more
    beyond it (calendar.js), Colours last; then what was said and the drafts; then the month or the list. */
 .cal-bar[hidden], .cal-keyrow[hidden] { display: none; }
-.cal-keyrow { min-width: 0; }
-.cal-legend { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+/* The calendars scroll sideways; Event types (the gear) stays in view at the row's end (5 Dec). */
+.cal-keyrow { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.cal-keyrow > .cal-types { flex: none; }
+.cal-legend { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .cal-legend::-webkit-scrollbar { display: none; }
 .cal-legend > .cal-chip { flex: none; white-space: nowrap; }
 .cal-legend.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
@@ -308,7 +310,7 @@
     box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
   .cal-tools .btn.small.cal-add .icon { width: 26px; height: 26px; }
   .page.calendar { padding-bottom: 88px; }
-  .cal-legend { margin: 0 -16px; padding: 0 16px; }
+  .cal-legend { margin-left: -16px; padding-left: 16px; }
   .cal-views button { min-width: 0; }
   .cal-chip { flex: none; min-height: 32px; }
   /* A day's sheet on a phone: the time over the words, so they have the whole width. */

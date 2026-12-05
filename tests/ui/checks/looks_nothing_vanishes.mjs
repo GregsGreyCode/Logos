@@ -32,6 +32,32 @@ const EXTRA_SETTINGS = ['settings/notifications/services', 'settings/quick/new',
 // Something to do on a screen before it is read: Permissions with an area opened.
 const PREP = { 'settings/permissions#open': async (page) => { await page.locator('.perm-fold').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); } };
 
+// Shown whole, without scrolling anything, in glass dark and every other look (5 Dec): the calendar's Event types button
+// sat at the end of the calendars' sideways row, past a phone's edge under the fade once four names were a little long,
+// in glass dark as well, so comparing with glass dark never saw it. Route → selectors.
+const WHOLE = { 'calendar/month': ['.cal-types'], 'calendar/list': ['.cal-types'] };
+function wholeIn(sels) {
+  const vw = document.documentElement.clientWidth, vh = innerHeight, bad = [];
+  for (const sel of sels) {
+    const el = document.querySelector(sel);
+    if (!el) { bad.push(`${sel} not drawn`); continue; }
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.left < -0.5 || r.top < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) { bad.push(`${sel} not all on the screen`); continue; }
+    let cut = '';
+    for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.overflowX === 'visible' && s.overflowY === 'visible' && (!s.maskImage || s.maskImage === 'none') && (!s.webkitMaskImage || s.webkitMaskImage === 'none')) continue;
+      const p = a.getBoundingClientRect();
+      if (r.left < p.left - 0.5 || r.right > p.right + 0.5 || r.top < p.top - 0.5 || r.bottom > p.bottom + 0.5) { cut = `${sel} cut off by ${a.className || a.tagName}`; break; }
+      if (s.maskImage && s.maskImage !== 'none' || s.webkitMaskImage && s.webkitMaskImage !== 'none') { cut = `${sel} under ${a.className || a.tagName}'s fade`; break; }
+    }
+    if (cut) { bad.push(cut); continue; }
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!t || !(el === t || el.contains(t))) bad.push(`${sel} covered by ${t ? t.className || t.tagName : 'nothing'}`);
+  }
+  return bad;
+}
+
 // In the page: every visible interactive element and heading, by key → how many; why the others are not seen.
 function snapshot() {
   const SEL = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=radio], [role=switch], [role=tab], [role=button], [role=checkbox], [role=menuitem], h1, h2, h3, h4, h5, h6';
@@ -135,7 +161,14 @@ async function runViewport(vpName, viewport) {
     const base = await page.evaluate(snapshot);
     if (!Object.keys(base.seen).length) { problems.push(`${vpName} ${route}: nothing drawn`); continue; }
     const per = [];
-    for (const look of LOOKS) { await setLook(page, look); per.push([look, await page.evaluate(snapshot)]); }
+    const notWhole = [];
+    if (WHOLE[route]) { const b = await page.evaluate(wholeIn, WHOLE[route]); if (b.length) notWhole.push(`${tag(BASE_LOOK)}: ${b.join('; ')}`); }
+    for (const look of LOOKS) { await setLook(page, look); per.push([look, await page.evaluate(snapshot)]);
+      if (WHOLE[route]) { const b = await page.evaluate(wholeIn, WHOLE[route]); if (b.length) notWhole.push(`${tag(look)}: ${b.join('; ')}`); } }
+    if (WHOLE[route]) {
+      ok(!notWhole.length, `${vpName} ${route}: ${WHOLE[route].join(', ')} shown whole in every look${notWhole.length ? ' — ' + notWhole.join(' | ') : ''}`);
+      if (notWhole.length) problems.push(`${vpName} ${route}`);
+    }
     await setLook(page, BASE_LOOK);
     const again = await page.evaluate(snapshot);      // glass dark once more: what came and went by itself is not a look's doing
     const lost = [];

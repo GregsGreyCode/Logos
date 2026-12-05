@@ -59,7 +59,10 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
         order: H.bottom <= K.top + 1 && K.bottom <= N.top + 1 && N.bottom <= D.top + 1 && D.bottom <= B.top + 1,
         draftsShown: vis(drafts) && /To add\?/.test(drafts.textContent) && vis(note),
         chipsOneRow: chips.length >= 3 && chips.every((c) => Math.abs(box(c).top - box(chips[0]).top) < 1)
-          && cs.flexWrap === 'nowrap' && /auto|scroll/.test(cs.overflowX) && chips[chips.length - 1].classList.contains('cal-colours'),
+          && cs.flexWrap === 'nowrap' && /auto|scroll/.test(cs.overflowX)
+          // Event types (the gear) after the row, outside it, on the same line and wholly on the screen (5 Dec)
+          && (() => { const g = key.querySelector(':scope > .cal-types'); if (!g) return false; const b = box(g), L = box(legend);
+            return b.left >= L.right - 1 && b.right <= innerWidth && Math.abs(mid(b) - mid(L)) < 4; })(),
         fade: legend.scrollWidth > legend.clientWidth + 1 ? legend.classList.contains('more-right') : true,
         fixed,
         wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -98,7 +101,7 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
     else ok(r.addWords, `${tag}: "+ Add" is a visible button in the header row`);
     ok(r.noCalendarTitle, `${tag}: no separate "Calendar" title on the page (the top bar or the side bar names it)`);
     ok(r.order && r.draftsShown, `${tag}: header row, then the calendars, then what is said and the drafts, then the ${v}`);
-    ok(r.chipsOneRow, `${tag}: the calendars are one row that scrolls sideways, Colours last`);
+    ok(r.chipsOneRow, `${tag}: the calendars are one row that scrolls sideways, Event types after it in view`);
     ok(r.fade, `${tag}: a cut-off row of calendars fades at its edge`);
     ok(w < 600 ? r.fixed.length === 1 && /cal-add/.test(r.fixed[0]) : r.fixed.length === 0, `${tag}: ${w < 600 ? 'only Add floats over the page' : 'no floating button on the page'} (${r.fixed.join(', ')})`);
     ok(!r.wide, `${tag}: nothing goes sideways`);
