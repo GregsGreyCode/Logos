@@ -44,12 +44,13 @@ the 30 days brings them back. A password reset keeps them.
 ### The template
 
 The new agent is like the first people's agents (`agents/<name>.yaml`): the general soul, the noticeboard, voice notes, web
-search, the nightly tidy-up, the weekly digest, the morning briefing (with chat and a calendar), the Claude advisor, owners
-`[<username>]` and chat only with them. The model, image and timezone are copied from the household agent. The advisor is on
-as for the first people (`advisor: {enabled: true, person: <username>}`, docs/advisor.md): nothing is sent or spent unless
-they approve each question, within the default monthly budget, and Settings › Permissions can turn "Ask Claude" off. They
-are never the budget admin (`admin: true`). Not included: the house speaker and the lights; add them to the definition by
-hand if wanted. People added before 5 Dec have no advisor until `advisor:` is added to their definition and
+search, the nightly tidy-up, the weekly digest, the morning briefing (with chat and a calendar), owners `[<username>]` and
+chat only with them. The model, image and timezone are copied from the household agent. The Claude advisor starts **off**
+(5 Dec): the definition has `advisor: {enabled: false, person: <username>}`, so turning it on later is setting
+`enabled: true` and running `scripts/logos-agent up <username>` (docs/advisor.md). Once on, nothing is sent or spent unless
+they approve each question, within the default monthly budget, and Settings › Permissions can turn "Ask Claude" off again.
+They are never the budget admin (`admin: true`). Not included: the house speaker and the lights; add them to the definition
+by hand if wanted. People added before 5 Dec have no advisor until `advisor:` is added to their definition and
 `scripts/logos-agent up <username>` is run.
 
 ### Where it is kept

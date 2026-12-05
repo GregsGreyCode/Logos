@@ -163,10 +163,10 @@ def template(runtime: Any, username: str, display_name: str, options: Mapping[st
     """A new person's agent, like the first people's (agents/<person>.yaml), without the parts that are
     one household's own (the house speaker, the lights).
 
-    The Claude advisor is on, as for the first people (``advisor: {enabled: true, person: <them>}``): nothing is
-    spent unless they approve each question, within the advisor's default monthly budget, which only whoever
-    manages Logos (or their household admin) can raise; Settings › Permissions can turn it off. Never ``admin``:
-    that stays the one admin set by hand."""
+    The Claude advisor starts off (5 Dec, the household admin's call): ``advisor: {enabled: false, person: <them>}``,
+    so turning it on later is only ``enabled: true`` and ``scripts/logos-agent up <them>``. Once on, nothing is
+    spent unless they approve each question, within the advisor's default monthly budget. Never ``admin``: that
+    stays the one admin set by hand."""
     base = base_agent(runtime)
     model = {k: base["model"][k] for k in ("provider", "base_url", "default", "context_length",
                                            "load_context_length", "gateway", "vision") if k in base["model"]}
@@ -187,7 +187,7 @@ def template(runtime: Any, username: str, display_name: str, options: Mapping[st
         "model": model,
         "budget": {"monthly_usd": float((base.get("budget") or {}).get("monthly_usd", 10))},
         "web": {"enabled": True},
-        "advisor": {"enabled": True, "person": username},
+        "advisor": {"enabled": False, "person": username},        # off until switched on (docs/people.md)
         "consolidation": {"enabled": True, "schedule": "15 2 * * *"},
         "digest": {"enabled": True, "schedule": "0 18 * * 0"},
         "session_reset": {"mode": "daily", "at_hour": 3},

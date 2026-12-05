@@ -247,9 +247,10 @@ def test_the_new_agent_is_defined_outside_the_repo_and_joins_the_household(world
     assert ann["calendar"] == {"enabled": True, "person": "ann"} and ann["mail"] == {"enabled": True, "person": "ann"}
     assert ann["model"]["base_url"] == HOUSEHOLD["model"]["base_url"]           # copied from the household agent
     assert "house" not in ann and "speaker_voice" not in ann
-    # The Claude advisor as the first people have it: on, for them, each question approved by them; never the admin.
+    # The Claude advisor starts off (5 Dec), with the person already set so switching it on is one change; never the admin.
     from gateway import advisor_host
-    assert ann["advisor"] == {"enabled": True, "person": "ann"} and advisor_host.uses_advisor(ann)
+    assert ann["advisor"] == {"enabled": False, "person": "ann"} and not advisor_host.uses_advisor(ann)
+    assert advisor_host.uses_advisor(dict(ann, advisor=dict(ann["advisor"], enabled=True)))
     assert advisor_host.admin_of({"ann": ann}) == ""
     house = rt.load("household")
     assert house["owners"] == ["gary", "ann"]
