@@ -9,6 +9,7 @@ Two halves, beside the speaker voices (gateway/tts_host.py):
       TTS_BIND=192.0.2.20      # this machine's LAN address, shared with the speaker voices
       WAKE_PORT=10400          # turns the wake words on (Wyoming's usual port for them)
       WAKE_GAIN=1              # optional: raise quiet speech before the spotter (off by default)
+      WAKE_FIXED_DB=18         # optional: a steady gain in dB (0-36) for a speaker that sends its unlevelled mic
 
   It starts on the ``up`` of an agent that speaks on the speaker (``speaker_voice:`` or
   ``speaker_name:``).
@@ -105,7 +106,7 @@ def _parse_env(text: str) -> dict:
 
 
 def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
-    """``{"bind", "port", "gain"}`` from ~/.config/logos/speaker; None when the wake words are off (no
+    """``{"bind", "port", "gain"}`` (and ``"fixed_db"`` when set) from ~/.config/logos/speaker; None when the wake words are off (no
     file, or no WAKE_PORT in it)."""
     env = os.environ if env is None else env
     path = config_dir(env) / SETTINGS_FILE
@@ -126,7 +127,16 @@ def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]
         port = 0
     if not 1 <= port <= 65535:
         raise WakeError(f"{path}: WAKE_PORT must be a port number")
-    return {"bind": bind, "port": port, "gain": values.get("WAKE_GAIN", "0") == "1"}
+    out = {"bind": bind, "port": port, "gain": values.get("WAKE_GAIN", "0") == "1"}
+    # A steady gain before the spotter (gateway/wake.py fixed_db): only there when set, so the container of an
+    # install without it is not restarted for it.
+    try:
+        fixed = max(0.0, min(float(values.get("WAKE_FIXED_DB") or 0), 36.0))
+    except ValueError:
+        raise WakeError(f"{path}: WAKE_FIXED_DB must be a number of dB (0 to 36)")
+    if fixed:
+        out["fixed_db"] = fixed
+    return out
 
 
 # ── The names ──────────────────────────────────────────────────────────────────────────────
@@ -443,6 +453,7 @@ class WakeHost:
                      "-e", "WAKE_STATE=/state", "-e", f"WAKE_PORT={PORT}", "-e", "HOME=/tmp",
                      *(["-e", f"WAKE_CHECK={check}"] if check else []),
                      "-e", f"WAKE_GAIN={1 if conf.get('gain') else 0}",
+                     *(["-e", f"WAKE_FIXED_DB={conf['fixed_db']:g}"] if conf.get("fixed_db") else []),
                      IMAGE, "python", "/app/wake.py"])
         self.wait(conf)
         return True

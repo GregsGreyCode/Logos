@@ -205,6 +205,23 @@ def test_up_runs_it_locked_down_and_writes_the_names(tmp_path):
     assert "Hey Finn" in (wake_host.state_dir(env) / "names.json").read_text()
 
 
+def test_a_steady_gain_reaches_the_container(tmp_path):
+    """WAKE_FIXED_DB in ~/.config/logos/speaker is passed to the container (gateway/wake.py fixed_db reads it there);
+    left out, nothing is passed and the settings are as before."""
+    assert "fixed_db" not in wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\nWAKE_FIXED_DB=0\n"))
+    assert wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\nWAKE_FIXED_DB=99\n"))["fixed_db"] == 36.0
+    with pytest.raises(wake_host.WakeError):
+        wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\nWAKE_FIXED_DB=loud\n"))
+    for text, part in (("WAKE_FIXED_DB=18\n", "WAKE_FIXED_DB=18"), ("", None)):
+        rt = Runtime({"greg": {"speaker_name": "Finn"}})
+        env = env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\n" + text)
+        assert wake_host.WakeHost(rt, env, probe=lambda a: True, user="1000:1000").up() is True
+        argv = next(a for a in rt.argvs if a[:2] == ["docker", "run"])
+        fixed = [a for a in argv if a.startswith("WAKE_FIXED_DB=")]
+        assert fixed == ([part] if part else [])
+    assert wake.fixed_db({"WAKE_FIXED_DB": "18"}) == 18.0                 # and read there as such
+
+
 def test_up_when_off_starts_nothing(tmp_path):
     rt = Runtime({"greg": {"speaker_name": "Finn"}})
     assert wake_host.WakeHost(rt, env_for(tmp_path, "TTS_BIND=192.0.2.20\n")).up() is None

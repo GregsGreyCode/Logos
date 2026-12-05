@@ -1407,6 +1407,7 @@ noted; wake word tuning therefore had no misses to work from. Fixed.
    ```
    WAKE_PORT=10400          # turns them on; listens on TTS_BIND (or WAKE_BIND)
    WAKE_GAIN=1              # optional, off by default: raise quiet speech (up to 18 dB) before the spotter
+   WAKE_FIXED_DB=18         # optional: a steady gain (0-36 dB) for a speaker that sends its unlevelled microphone
    ```
 
 2. `scripts/logos-agent up household`. The first time it builds `logos-wake:1` from
