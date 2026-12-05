@@ -7,10 +7,10 @@ from gateway import home
 
 
 def test_own_agent_is_the_one_that_is_yours_alone():
-    agents = {"household": {"owners": ["greg", "bere"]}, "greg": {"owners": ["greg"]}}
-    assert home.own_agent(agents, "greg") == "greg"
-    assert home.own_agent({"household": {"owners": ["greg", "bere"]}}, "bere") == "household"
-    assert home.own_agent({}, "greg") is None
+    agents = {"household": {"owners": ["gary", "bela"]}, "gary": {"owners": ["gary"]}}
+    assert home.own_agent(agents, "gary") == "gary"
+    assert home.own_agent({"household": {"owners": ["gary", "bela"]}}, "bela") == "household"
+    assert home.own_agent({}, "gary") is None
 
 
 def test_rpc_result_unwraps_a_tool_answer_and_raises_on_refusal():
@@ -40,7 +40,7 @@ def test_calendar_today_asks_for_today_and_tomorrow_with_the_agents_token(monkey
             return "tok-agent"
 
         def reader_token(self, name, kind=""):
-            return "tok-reader" if name == "greg" and not kind else ""
+            return "tok-reader" if name == "gary" and not kind else ""
 
         def service_url(self):
             return "http://svc/mcp"
@@ -53,20 +53,20 @@ def test_calendar_today_asks_for_today_and_tomorrow_with_the_agents_token(monkey
     def post(url, body, token):
         req = json.loads(body)
         seen.append((token, req["params"]["name"], req["params"]["arguments"]))
-        answer = ({"events": [{"title": "Dentist", "calendar": "bere"}]} if req["params"]["name"] == "list_events"
-                  else {"calendars": [{"name": "personal", "shows": "Your own calendar"}, {"name": "bere", "shows": "Béré"}]})
+        answer = ({"events": [{"title": "Dentist", "calendar": "bela"}]} if req["params"]["name"] == "list_events"
+                  else {"calendars": [{"name": "personal", "shows": "Your own calendar"}, {"name": "bela", "shows": "Béla"}]})
         return {"result": {"content": [{"type": "text", "text": json.dumps(answer)}]}}
 
-    out = home.calendar_today(object(), "greg", {"timezone": "Europe/London"}, "greg", post=post)
-    assert out == {"date": "2026-11-19", "events": [{"title": "Dentist", "calendar": "bere"}], "busy": [],
-                   "calendars": {"personal": "Your own calendar", "bere": "Béré"},
+    out = home.calendar_today(object(), "gary", {"timezone": "Europe/London"}, "gary", post=post)
+    assert out == {"date": "2026-11-19", "events": [{"title": "Dentist", "calendar": "bela"}], "busy": [],
+                   "calendars": {"personal": "Your own calendar", "bela": "Béla"},
                    "listed": [{"key": "personal", "name": "Your own calendar", "busy_only": False},
-                              {"key": "bere", "name": "Béré", "busy_only": False}]}
+                              {"key": "bela", "name": "Béla", "busy_only": False}]}
     assert seen[0] == ("tok-reader", "list_events", {"start": "2026-11-19", "end": "2026-11-20"})   # the person's key
     seen.clear()
     home.calendar_today(object(), "dev", {"timezone": "UTC"}, "review", post=post)
     assert seen[0][0] == "tok-agent"             # no calendar account: what the agent sees
-    failing = home.calendar_today(object(), "greg", {}, "greg", post=lambda *a: (_ for _ in ()).throw(OSError("down")))
+    failing = home.calendar_today(object(), "gary", {}, "gary", post=lambda *a: (_ for _ in ()).throw(OSError("down")))
     assert failing["error"] == "calendar_unavailable"
 
 
@@ -93,7 +93,7 @@ def test_coming_up_asks_from_tomorrow_for_two_weeks(monkeypatch):
         req = json.loads(body)
         seen.append(req["params"]["arguments"])
         return tool({"events": [{"title": "Sam's birthday"}]} if req["params"]["name"] == "list_events" else {"calendars": []})
-    out = home.calendar_coming(object(), "greg", {}, "greg", post=post)
+    out = home.calendar_coming(object(), "gary", {}, "gary", post=post)
     assert seen[0] == {"start": "2026-11-23", "end": "2026-12-06"} and out["events"][0]["title"] == "Sam's birthday"
     assert out["from"] == "2026-11-23"           # tomorrow (4 Dec): a day is shown whole or not at all
 
@@ -117,18 +117,18 @@ def test_home_is_told_each_calendars_colour_so_an_event_type_is_not_grey(monkeyp
     want = [{"key": "personal", "name": "Your own calendar", "busy_only": False},
             {"key": "household", "name": "Household", "busy_only": False},
             {"key": "x-sport-1", "name": "Sport", "busy_only": False, "extra": True, "colour": "#ff0000", "mine": True}]
-    assert home.calendar_coming(object(), "greg", {}, "greg", post=post)["listed"] == want
-    assert home.calendar_today(object(), "greg", {}, "greg", post=post)["listed"] == want
-    assert home.calendar_range(object(), "greg", {}, "greg", "2026-12-01", "2026-12-31", post=post)["calendars"] == want
+    assert home.calendar_coming(object(), "gary", {}, "gary", post=post)["listed"] == want
+    assert home.calendar_today(object(), "gary", {}, "gary", post=post)["listed"] == want
+    assert home.calendar_range(object(), "gary", {}, "gary", "2026-12-01", "2026-12-31", post=post)["calendars"] == want
 
 
 def test_lights_go_through_the_shared_agent_and_list_rooms_only(monkeypatch):
     from gateway import house_host
-    agents = {"household": {"owners": ["greg", "bere"], "definition": {"house": {"enabled": True}}},
-              "greg": {"owners": ["greg"], "definition": {"house": {"enabled": True}}},
-              "bere": {"owners": ["bere"], "definition": {}}}
-    assert home.house_agent(agents, "greg") == "household" and home.house_agent(agents, "bere") == "household"
-    assert home.house_agent({"greg": agents["greg"]}, "greg") == "greg" and home.house_agent({"greg": agents["greg"]}, "bere") is None
+    agents = {"household": {"owners": ["gary", "bela"], "definition": {"house": {"enabled": True}}},
+              "gary": {"owners": ["gary"], "definition": {"house": {"enabled": True}}},
+              "bela": {"owners": ["bela"], "definition": {}}}
+    assert home.house_agent(agents, "gary") == "household" and home.house_agent(agents, "bela") == "household"
+    assert home.house_agent({"gary": agents["gary"]}, "gary") == "gary" and home.house_agent({"gary": agents["gary"]}, "bela") is None
 
     class Host:
         def __init__(self, rt): pass
@@ -150,7 +150,7 @@ def test_lights_go_through_the_shared_agent_and_list_rooms_only(monkeypatch):
     assert calls[-1] == ("tok", "set_lights", {"targets": ["everything"], "on": False})
     home.set_lights(object(), "household", ["Lounge"], True, post=post, brightness=30)
     assert calls[-1] == ("tok", "set_lights", {"targets": ["Lounge"], "on": True, "brightness": 30})
-    assert home.lights(object(), "greg", post=post) == {"error": "no_house"}
+    assert home.lights(object(), "gary", post=post) == {"error": "no_house"}
 
 
 def test_lights_say_which_rooms_take_a_colour_and_send_one(monkeypatch):
@@ -219,8 +219,8 @@ def test_the_shared_lists_are_read_live_and_ticked_off_or_put_back(monkeypatch):
     assert calls[-1] == ("tok", "add_items", {"list": "Shopping", "items": ["pasta"]})        # added again: it goes back on
     refused = home.tick_item(object(), "household", "Shopping", "two things", post=post)
     assert refused["error"] == "refused" and "Say which" in refused["message"]
-    assert home.lists(object(), "greg", post=post) == {"error": "no_house"}
-    assert home.tick_item(object(), "greg", "Shopping", "pasta", post=post) == {"error": "no_house"}
+    assert home.lists(object(), "gary", post=post) == {"error": "no_house"}
+    assert home.tick_item(object(), "gary", "Shopping", "pasta", post=post) == {"error": "no_house"}
 
 
 def test_weather_sends_only_rounded_coordinates():
@@ -338,11 +338,11 @@ def test_routine_times_and_days_become_the_definition_keys():
 def test_choices_are_kept_and_laid_over_the_definition(tmp_path):
     from gateway import agent_runtime as ar
     env = {"LOGOS_HOME": str(tmp_path)}
-    ar.save_routines(env, "bere", {"briefing": {"weekdays": "30 6 * * 1-5"}, "nonsense": {"x": 1}})
-    ar.save_routines(env, "bere", {"digest": {"enabled": False}})
-    assert ar.load_routines(env) == {"bere": {"briefing": {"weekdays": "30 6 * * 1-5"}, "digest": {"enabled": False}}}
-    agent = {"briefing": {"weekends": "0 9 * * 0,6"}, "calendar": {"person": "bere"}, "matrix": {"enabled": True}}
-    ar.merge(agent, {k: v for k, v in ar.load_routines(env)["bere"].items() if k in ar.ROUTINE_KEYS})
+    ar.save_routines(env, "bela", {"briefing": {"weekdays": "30 6 * * 1-5"}, "nonsense": {"x": 1}})
+    ar.save_routines(env, "bela", {"digest": {"enabled": False}})
+    assert ar.load_routines(env) == {"bela": {"briefing": {"weekdays": "30 6 * * 1-5"}, "digest": {"enabled": False}}}
+    agent = {"briefing": {"weekends": "0 9 * * 0,6"}, "calendar": {"person": "bela"}, "matrix": {"enabled": True}}
+    ar.merge(agent, {k: v for k, v in ar.load_routines(env)["bela"].items() if k in ar.ROUTINE_KEYS})
     assert ar.briefing(agent) == {"weekdays": "30 6 * * 1-5", "weekends": "0 9 * * 0,6", "speaker": False}
     assert agent["digest"] == {"enabled": False}
 
@@ -359,7 +359,7 @@ def test_tips_seen_is_a_list_of_known_screens():
 class _CalHost:
     def __init__(self, rt): pass
     def token_for(self, name): return "tok-agent"
-    def reader_token(self, name, kind=""): return "" if kind else "tok-reader" if name in ("greg", "bere") else ""
+    def reader_token(self, name, kind=""): return "" if kind else "tok-reader" if name in ("gary", "bela") else ""
     def service_url(self): return "http://svc/mcp"
 
 
@@ -369,7 +369,7 @@ def _cal_post(seen):
         seen.append((token, req["params"]["name"], req["params"]["arguments"]))
         if req["params"]["name"] == "list_events":
             return tool({"events": [{"id": "household/a.ics", "calendar": "household", "title": "Bins", "start": "2026-11-30", "all_day": True}]})
-        return tool({"calendars": [{"name": "bere", "shows": "Béré"}, {"name": "household", "shows": "Household (shared by everyone)"},
+        return tool({"calendars": [{"name": "bela", "shows": "Béla"}, {"name": "household", "shows": "Household (shared by everyone)"},
                                    {"name": "personal", "shows": "Your own calendar"}]})
     return post
 
@@ -380,13 +380,13 @@ def test_calendar_range_reads_with_the_persons_own_key_in_one_call(monkeypatch):
     monkeypatch.setattr(calendar_host, "uses_calendar", lambda d: True)
     monkeypatch.setattr(home, "today_in", lambda tz, now=None: __import__("datetime").date(2026, 11, 27))
     seen = []
-    out = home.calendar_range(object(), "greg", {}, "greg", "2026-10-26", "2026-12-06", post=_cal_post(seen))
+    out = home.calendar_range(object(), "gary", {}, "gary", "2026-10-26", "2026-12-06", post=_cal_post(seen))
     assert seen[0] == ("tok-reader", "list_events", {"start": "2026-10-26", "end": "2026-12-06"})
     assert [s[1] for s in seen] == ["list_events", "list_calendars"]
     assert out["today"] == "2026-11-27" and out["start"] == "2026-10-26" and out["end"] == "2026-12-06"
     assert out["events"][0]["title"] == "Bins" and out["busy"] == []
     # yours first, then Household (its "(shared by everyone)" dropped), then the others
-    assert [(c["key"], c["name"]) for c in out["calendars"]] == [("personal", "Your own calendar"), ("household", "Household"), ("bere", "Béré")]
+    assert [(c["key"], c["name"]) for c in out["calendars"]] == [("personal", "Your own calendar"), ("household", "Household"), ("bela", "Béla")]
 
 
 def test_calendar_range_falls_back_to_what_the_agent_sees_and_says_when_there_is_none(monkeypatch):
@@ -399,7 +399,7 @@ def test_calendar_range_falls_back_to_what_the_agent_sees_and_says_when_there_is
     assert seen[0][0] == "tok-agent"             # no calendar account of their own
     uses["v"] = False
     assert home.calendar_range(object(), "household", {}, "guest", "2026-11-01", "2026-11-30", post=_cal_post([])) == {"error": "no_calendar"}
-    down = home.calendar_range(object(), "greg", {}, "greg", "2026-11-01", "2026-11-30", post=lambda *a: (_ for _ in ()).throw(OSError("down")))
+    down = home.calendar_range(object(), "gary", {}, "gary", "2026-11-01", "2026-11-30", post=lambda *a: (_ for _ in ()).throw(OSError("down")))
     assert down["error"] == "calendar_unavailable"
 
 
@@ -408,7 +408,7 @@ def test_calendar_range_refuses_odd_ranges_before_asking_anyone(monkeypatch):
     monkeypatch.setattr(calendar_host, "CalendarHost", _CalHost)
     asked = []
     for start, end in (("2026-11-30", "2026-11-01"), ("nope", "2026-11-01"), ("2026-01-01", "2026-12-31"), ("", "")):
-        assert home.calendar_range(object(), "greg", {}, "greg", start, end, post=lambda *a: asked.append(a)) == {"error": "bad_range"}
+        assert home.calendar_range(object(), "gary", {}, "gary", start, end, post=lambda *a: asked.append(a)) == {"error": "bad_range"}
     assert asked == []
     assert home.parse_range("2026-11-01", "2026-11-01") and home.parse_range("2026-10-26", "2026-12-26")   # 62 days is fine
 
@@ -418,11 +418,11 @@ def test_calendar_endpoint_answers_once_per_range_and_keeps_it_a_minute(monkeypa
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
     from gateway import dashboard_api as d
-    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "bere", "display_name": "Béré", "role": "user"})
+    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "bela", "display_name": "Béla", "role": "user"})
 
     async def visible(request, username):
-        return {"bere": {"owners": ["bere"], "definition": {"timezone": "Europe/Paris"}},
-                "household": {"owners": ["greg", "bere"], "definition": {}}}
+        return {"bela": {"owners": ["bela"], "definition": {"timezone": "Europe/Paris"}},
+                "household": {"owners": ["gary", "bela"], "definition": {}}}
     monkeypatch.setattr(d, "_visible_agents", visible)
     monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: object())
     calls = []
@@ -444,20 +444,20 @@ def test_calendar_endpoint_answers_once_per_range_and_keeps_it_a_minute(monkeypa
             return bad.status, first, again, week
     status, first, again, week = asyncio.run(run())
     assert status == 400
-    assert first == again and first["agent"] == "bere"           # "Add" goes to her own agent
-    assert calls == [("bere", "bere", "2026-10-26", "2026-12-06"), ("bere", "bere", "2026-11-23", "2026-11-29")]
+    assert first == again and first["agent"] == "bela"           # "Add" goes to her own agent
+    assert calls == [("bela", "bela", "2026-10-26", "2026-12-06"), ("bela", "bela", "2026-11-23", "2026-11-29")]
     assert week["start"] == "2026-11-23"
     assert first["can_change"] == []                             # her agent has no calendar of hers in this setup
 
 
 def test_changes_go_through_your_own_agent_with_your_own_calendar_only():
-    mine = {"owners": ["bere"], "definition": {"calendar": {"enabled": True, "person": "bere"}}}
-    shared = {"owners": ["greg", "bere"], "definition": {"calendar": {"enabled": True, "free_busy": {"bere": "Béré"}}}}
-    gregs = {"owners": ["greg"], "definition": {"calendar": {"enabled": True, "person": "greg"}}}
-    assert home.calendar_writer({"bere": mine, "household": shared, "greg": gregs}, "bere") == "bere"
-    assert home.calendar_writer({"household": shared, "greg": gregs}, "bere") is None      # never the shared one, nor Greg's
-    odd = {"owners": ["bere"], "definition": {"calendar": {"enabled": True, "person": "greg"}}}
-    assert home.calendar_writer({"x": odd}, "bere") is None                                   # her agent, but Greg's calendar
+    mine = {"owners": ["bela"], "definition": {"calendar": {"enabled": True, "person": "bela"}}}
+    shared = {"owners": ["gary", "bela"], "definition": {"calendar": {"enabled": True, "free_busy": {"bela": "Béla"}}}}
+    gary_agent = {"owners": ["gary"], "definition": {"calendar": {"enabled": True, "person": "gary"}}}
+    assert home.calendar_writer({"bela": mine, "household": shared, "gary": gary_agent}, "bela") == "bela"
+    assert home.calendar_writer({"household": shared, "gary": gary_agent}, "bela") is None      # never the shared one, nor Gary's
+    odd = {"owners": ["bela"], "definition": {"calendar": {"enabled": True, "person": "gary"}}}
+    assert home.calendar_writer({"x": odd}, "bela") is None                                   # her agent, but Gary's calendar
 
 
 def test_birthdays_on_the_calendar_screen_go_through_the_birthday_tools(monkeypatch):
@@ -470,27 +470,27 @@ def test_birthdays_on_the_calendar_screen_go_through_the_birthday_tools(monkeypa
         req = json.loads(body)
         seen.append((req["params"]["name"], req["params"]["arguments"]))
         return tool({"ok": True})
-    home.calendar_change(object(), "bere", "add", {"calendar": "birthdays", "title": "Jo", "start": "06-03"}, post=post)
-    home.calendar_change(object(), "bere", "update", {"id": "birthdays/b.ics", "title": "Jo M", "start": "1990-06-04"}, post=post)
-    home.calendar_change(object(), "bere", "cancel", {"id": "birthdays/b.ics"}, post=post)
-    home.calendar_change(object(), "bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"}, post=post)
+    home.calendar_change(object(), "bela", "add", {"calendar": "birthdays", "title": "Jo", "start": "06-03"}, post=post)
+    home.calendar_change(object(), "bela", "update", {"id": "birthdays/b.ics", "title": "Jo M", "start": "1990-06-04"}, post=post)
+    home.calendar_change(object(), "bela", "cancel", {"id": "birthdays/b.ics"}, post=post)
+    home.calendar_change(object(), "bela", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"}, post=post)
     assert seen == [("add_birthday", {"name": "Jo", "date": "06-03"}),
                     ("change_birthday", {"id": "birthdays/b.ics", "name": "Jo M", "date": "1990-06-04"}),
                     ("remove_birthday", {"id": "birthdays/b.ics"}),
                     ("add_event", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})]
     for args in ({"id": "personal/a.ics", "calendar": "birthdays"}, {"id": "birthdays/b.ics", "calendar": "household"}):
-        out = home.calendar_change(object(), "bere", "update", args, post=post)
+        out = home.calendar_change(object(), "bela", "update", args, post=post)
         assert out["error"] == "refused" and "stays in Birthdays" in out["message"]
     assert len(seen) == 4
     # Anniversaries (30 Nov): their own calendar and tools
-    home.calendar_change(object(), "bere", "add", {"calendar": "anniversaries", "title": "Our wedding", "start": "2019-07-06"}, post=post)
-    home.calendar_change(object(), "bere", "update", {"id": "anniversaries/a.ics", "start": "07-07"}, post=post)
-    home.calendar_change(object(), "bere", "cancel", {"id": "anniversaries/a.ics"}, post=post)
+    home.calendar_change(object(), "bela", "add", {"calendar": "anniversaries", "title": "Our wedding", "start": "2019-07-06"}, post=post)
+    home.calendar_change(object(), "bela", "update", {"id": "anniversaries/a.ics", "start": "07-07"}, post=post)
+    home.calendar_change(object(), "bela", "cancel", {"id": "anniversaries/a.ics"}, post=post)
     assert seen[4:] == [("add_anniversary", {"name": "Our wedding", "date": "2019-07-06"}),
                         ("change_anniversary", {"id": "anniversaries/a.ics", "date": "07-07"}),
                         ("remove_anniversary", {"id": "anniversaries/a.ics"})]
     for args in ({"id": "anniversaries/a.ics", "calendar": "birthdays"}, {"id": "personal/x.ics", "calendar": "anniversaries"}):
-        assert home.calendar_change(object(), "bere", "update", args, post=post)["error"] == "refused"
+        assert home.calendar_change(object(), "bela", "update", args, post=post)["error"] == "refused"
     assert len(seen) == 7
 
 
@@ -500,11 +500,11 @@ def test_change_arguments_are_checked_before_anything_is_sent():
     assert home.change_args("update", {"id": "personal/a.ics", "title": "Dentist", "location": ""}) == \
         {"id": "personal/a.ics", "title": "Dentist", "location": ""}
     assert home.change_args("cancel", {"id": "household/a.ics", "title": "ignored"}) == {"id": "household/a.ics"}
-    # Whose calendar it is the calendar service checks (30 Nov: Béré may write in Greg's); here only the shape.
-    assert home.change_args("add", {"calendar": "greg", "title": "x", "start": "2026-11-30"})["calendar"] == "greg"
-    assert home.change_args("update", {"id": "greg/a.ics", "calendar": "personal"})["calendar"] == "personal"
+    # Whose calendar it is the calendar service checks (30 Nov: Béla may write in Gary's); here only the shape.
+    assert home.change_args("add", {"calendar": "gary", "title": "x", "start": "2026-11-30"})["calendar"] == "gary"
+    assert home.change_args("update", {"id": "gary/a.ics", "calendar": "personal"})["calendar"] == "personal"
     for action, body in (("add", {"calendar": "../x", "title": "x", "start": "2026-11-30"}), ("add", {"calendar": "personal", "title": " "}),
-                         ("add", {"title": "x"}), ("update", {"id": "a/../b", "calendar": "Greg's"}),
+                         ("add", {"title": "x"}), ("update", {"id": "a/../b", "calendar": "Gary's"}),
                          ("cancel", {"id": "a.ics"}), ("delete_all", {})):
         with pytest.raises(ValueError):
             home.change_args(action, body)
@@ -521,9 +521,9 @@ def test_a_change_uses_the_agents_key_and_passes_a_refusal_on_in_plain_words(mon
         if req["params"]["name"] == "cancel_event":
             return {"result": {"isError": True, "content": [{"type": "text", "text": "Not done: This is a repeating event."}]}}
         return tool({"added": {"id": "personal/n.ics"}})
-    out = home.calendar_change(object(), "bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01 18:00"}, post=post)
+    out = home.calendar_change(object(), "bela", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01 18:00"}, post=post)
     assert out == {"added": {"id": "personal/n.ics"}} and seen[0][:2] == ("tok-agent", "add_event")
-    out = home.calendar_change(object(), "bere", "cancel", {"id": "personal/r.ics"}, post=post)
+    out = home.calendar_change(object(), "bela", "cancel", {"id": "personal/r.ics"}, post=post)
     assert out == {"error": "refused", "message": "This is a repeating event."}
 
 
@@ -532,8 +532,8 @@ def test_calendar_change_endpoint_refuses_without_your_own_agent_and_forgets_wha
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
     from gateway import dashboard_api as d
-    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "bere", "display_name": "Béré", "role": "user"})
-    agents = {"household": {"owners": ["greg", "bere"], "definition": {"calendar": {"enabled": True}}}}
+    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "bela", "display_name": "Béla", "role": "user"})
+    agents = {"household": {"owners": ["gary", "bela"], "definition": {"calendar": {"enabled": True}}}}
 
     async def visible(request, username):
         return agents
@@ -548,26 +548,26 @@ def test_calendar_change_endpoint_refuses_without_your_own_agent_and_forgets_wha
     async def run():
         app = web.Application()
         app.router.add_post("/api/v2/calendar/{action}", d.handle_calendar_change)
-        app["calendar_cache"] = {("greg", "a", "b"): (0, {})}
+        app["calendar_cache"] = {("gary", "a", "b"): (0, {})}
         async with TestClient(TestServer(app)) as c:
             none = await c.post("/api/v2/calendar/add", json={"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})
-            agents["bere"] = {"owners": ["bere"], "definition": {"calendar": {"enabled": True, "person": "bere"}}}
-            bad = await c.post("/api/v2/calendar/add", json={"calendar": "Greg's", "title": "Yoga", "start": "2026-12-01"})
+            agents["bela"] = {"owners": ["bela"], "definition": {"calendar": {"enabled": True, "person": "bela"}}}
+            bad = await c.post("/api/v2/calendar/add", json={"calendar": "Gary's", "title": "Yoga", "start": "2026-12-01"})
             good = await c.post("/api/v2/calendar/add", json={"calendar": "personal", "title": "Yoga", "start": "2026-12-01"})
             return none.status, bad.status, good.status, app["calendar_cache"]
     s_none, s_bad, s_good, cache = asyncio.run(run())
     assert (s_none, s_bad, s_good) == (403, 400, 200)
-    assert done[-1] == ("bere", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"}) and cache == {}
+    assert done[-1] == ("bela", "add", {"calendar": "personal", "title": "Yoga", "start": "2026-12-01"}) and cache == {}
 
 
 def test_your_own_changes_use_your_editor_key_even_in_someone_elses_calendar(monkeypatch):
-    # 30 Nov: Béré as herself may write in Greg's calendar (one household); the service decides, with her
-    # editor key, never her agent's key (her agent must ask Greg's agent through the noticeboard).
+    # 30 Nov: Béla as herself may write in Gary's calendar (one household); the service decides, with her
+    # editor key, never her agent's key (her agent must ask Gary's agent through the noticeboard).
     from gateway import calendar_host
 
     class Host(_CalHost):
         def reader_token(self, name, kind=""):
-            return "tok-edit-bere" if (name, kind) == ("bere", calendar_host.EDITOR) else ""
+            return "tok-edit-bela" if (name, kind) == ("bela", calendar_host.EDITOR) else ""
     monkeypatch.setattr(calendar_host, "CalendarHost", Host)
     seen = []
 
@@ -575,16 +575,16 @@ def test_your_own_changes_use_your_editor_key_even_in_someone_elses_calendar(mon
         req = json.loads(body)
         seen.append((token, req["params"]["name"]))
         if req["params"]["name"] == "list_calendars":
-            return tool({"calendars": [{"name": "greg", "access": "read and change"},
+            return tool({"calendars": [{"name": "gary", "access": "read and change"},
                                        {"name": "birthdays", "access": "read and change"},
                                        {"name": "personal", "access": "read and change"},
                                        {"name": "sam", "access": "read only (see, never change)"}]})
-        return tool({"added": {"id": "greg/n.ics"}})
-    out = home.calendar_change(object(), "bere", "add", {"calendar": "greg", "title": "Dinner", "start": "2026-12-01 19:00"},
-                               post=post, username="bere")
-    assert out == {"added": {"id": "greg/n.ics"}} and seen[-1] == ("tok-edit-bere", "add_event")
-    assert home.changeable(object(), "bere", post=post) == ["personal", "birthdays", "greg"]     # yours first
-    assert home.changeable(object(), "greg", post=post) is None                     # no editor key yet: as before
+        return tool({"added": {"id": "gary/n.ics"}})
+    out = home.calendar_change(object(), "bela", "add", {"calendar": "gary", "title": "Dinner", "start": "2026-12-01 19:00"},
+                               post=post, username="bela")
+    assert out == {"added": {"id": "gary/n.ics"}} and seen[-1] == ("tok-edit-bela", "add_event")
+    assert home.changeable(object(), "bela", post=post) == ["personal", "birthdays", "gary"]     # yours first
+    assert home.changeable(object(), "gary", post=post) is None                     # no editor key yet: as before
 
 
 def test_calendar_switches_reach_your_own_agent_for_its_briefing(monkeypatch):
@@ -603,12 +603,12 @@ def test_calendar_switches_reach_your_own_agent_for_its_briefing(monkeypatch):
         def update_user_settings(self, uid, **fields):
             self.rows.setdefault(uid, {}).update(fields)
     monkeypatch.setattr(d, "auth_db", Db())
-    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "bere", "display_name": "Béré", "role": "user"})
-    mine = {"owners": ["bere"], "definition": {"calendar": {"enabled": True, "person": "bere"}}}
-    shared = {"owners": ["greg", "bere"], "definition": {"calendar": {"enabled": True}}}
+    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "bela", "display_name": "Béla", "role": "user"})
+    mine = {"owners": ["bela"], "definition": {"calendar": {"enabled": True, "person": "bela"}}}
+    shared = {"owners": ["gary", "bela"], "definition": {"calendar": {"enabled": True}}}
 
     async def visible(request, username):
-        return {"bere": mine, "household": shared}
+        return {"bela": mine, "household": shared}
     monkeypatch.setattr(d, "_visible_agents", visible)
     monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: "rt")
     told = []
@@ -624,7 +624,7 @@ def test_calendar_switches_reach_your_own_agent_for_its_briefing(monkeypatch):
             await asyncio.gather(*list(app.get("calendar_hidden_tasks", ())))
             return ok.status, other.status, bad.status
     assert asyncio.run(run()) == (200, 200, 400)
-    assert told == [("rt", "bere", ["birthdays"])]                 # her own agent, once; never the shared one
+    assert told == [("rt", "bela", ["birthdays"])]                 # her own agent, once; never the shared one
 
 
 def test_share_hidden_writes_the_file_but_never_makes_a_volume():
@@ -644,10 +644,10 @@ def test_share_hidden_writes_the_file_but_never_makes_a_volume():
         def put(self, vol, rel, content, mode="0640"):
             self.puts.append((vol, rel, json.loads(content), mode))
     rt = Rt(True)
-    assert home.share_hidden(rt, "bere", ["household", "birthdays", "household"])
-    assert rt.puts == [("logos-home-bere", "calendar-hidden.json", {"hidden": ["birthdays", "household"]}, "0644")]
+    assert home.share_hidden(rt, "bela", ["household", "birthdays", "household"])
+    assert rt.puts == [("logos-home-bela", "calendar-hidden.json", {"hidden": ["birthdays", "household"]}, "0644")]
     rt = Rt(False)
-    assert not home.share_hidden(rt, "bere", []) and rt.puts == []
+    assert not home.share_hidden(rt, "bela", []) and rt.puts == []
 
 
 def test_drafts_on_the_calendar_screen_always_use_your_own_editor_key(monkeypatch):
@@ -656,7 +656,7 @@ def test_drafts_on_the_calendar_screen_always_use_your_own_editor_key(monkeypatc
 
     class Host(_CalHost):
         def reader_token(self, name, kind=""):
-            return "tok-edit" if (name, kind) == ("bere", calendar_host.EDITOR) else ""
+            return "tok-edit" if (name, kind) == ("bela", calendar_host.EDITOR) else ""
     monkeypatch.setattr(calendar_host, "CalendarHost", Host)
     seen = []
 
@@ -664,14 +664,14 @@ def test_drafts_on_the_calendar_screen_always_use_your_own_editor_key(monkeypatc
         req = json.loads(body)
         seen.append((token, req["params"]["name"], req["params"]["arguments"]))
         return tool({"ok": True})
-    home.drafts(object(), "bere", post=post)
-    home.draft_action(object(), "bere", "accept", "d1", "household", post=post)
-    home.draft_action(object(), "bere", "undo", "d1", post=post)
-    home.draft_action(object(), "bere", "forget", "a@x.example", post=post)
+    home.drafts(object(), "bela", post=post)
+    home.draft_action(object(), "bela", "accept", "d1", "household", post=post)
+    home.draft_action(object(), "bela", "undo", "d1", post=post)
+    home.draft_action(object(), "bela", "forget", "a@x.example", post=post)
     assert seen == [("tok-edit", "list_drafts", {}), ("tok-edit", "accept_draft", {"id": "d1", "calendar": "household"}),
                     ("tok-edit", "undo_draft", {"id": "d1"}), ("tok-edit", "forget_sender", {"address": "a@x.example"})]
-    assert home.drafts(object(), "greg", post=post) == {"error": "no_calendar"}
-    assert home.draft_action(object(), "bere", "delete_all", "x", post=post)["error"] == "refused"
+    assert home.drafts(object(), "gary", post=post) == {"error": "no_calendar"}
+    assert home.draft_action(object(), "bela", "delete_all", "x", post=post)["error"] == "refused"
 
 
 
@@ -764,13 +764,13 @@ class _TypesHost:
     """Event types (3 Dec): the host's file as a dict; who is in the household is fixed."""
     kept, calls = {}, []
     def __init__(self, rt): pass
-    def people(self): return ["bere", "greg", "sam"]
-    def reader_token(self, name, kind=""): return "tok-edit-" + name if kind and name in ("greg", "bere") else ""
+    def people(self): return ["bela", "gary", "sam"]
+    def reader_token(self, name, kind=""): return "tok-edit-" + name if kind and name in ("gary", "bela") else ""
     def service_url(self): return "http://svc/mcp"
     def new_key(self, name): return name.lower() + "-ab12"
     def types_for(self, name):
         return {"types": [{**t, "mine": t["owner"] == name} for t in self.kept.values() if name == t["owner"] or name in t["shared_with"]],
-                "people": [{"username": p, "name": p.title()} for p in [name] + [q for q in ("bere", "greg") if q != name]]}
+                "people": [{"username": p, "name": p.title()} for p in [name] + [q for q in ("bela", "gary") if q != name]]}
     def add_calendar(self, owner, key, name, seen_by=None, colour="", shared_with=None, agents_too=None):
         self.calls.append(("agents_too", key, agents_too))
         was = self.kept.get(key, {})
@@ -785,43 +785,43 @@ def test_event_types_are_added_changed_and_deleted_only_by_the_person_who_made_t
     monkeypatch.setattr(calendar_host, "CalendarHost", _TypesHost)
     _TypesHost.kept, _TypesHost.calls = {}, []
     rt = object()
-    assert [p["username"] for p in home.calendar_types(rt, "bere")["people"]] == ["bere", "greg"]
+    assert [p["username"] for p in home.calendar_types(rt, "bela")["people"]] == ["bela", "gary"]
     assert home.calendar_types(rt, "nobody")["error"] == "no_calendar"
-    for bad in ({"name": " "}, {"name": "x" * 41}, {"name": "Trips", "colour": "red"}, {"name": "Trips", "shared_with": "greg"},
+    for bad in ({"name": " "}, {"name": "x" * 41}, {"name": "Trips", "colour": "red"}, {"name": "Trips", "shared_with": "gary"},
                 {"name": "Trips", "shared_with": ["sam"]},            # not of her household
                 {"name": "household"}):                                # a name already on the screen
-        assert home.calendar_type_save(rt, "bere", bad)["error"] == "refused", bad
-    out = home.calendar_type_save(rt, "bere", {"name": "  Trips ", "colour": "#00AA55", "shared_with": ["bere", "greg"]})
-    assert out["key"] == "trips-ab12" and out["types"] == [{"key": "trips-ab12", "name": "Trips", "colour": "#00aa55", "owner": "bere",
-                                                             "shared_with": ["greg"], "mine": True}]
-    assert home.calendar_type_save(rt, "bere", {"name": "trips"})["message"] == "There is already one called trips."
-    # Greg has access but did not make it: he neither renames nor deletes it
-    assert home.calendar_type_save(rt, "greg", {"key": "trips-ab12", "name": "Mine now"})["message"] == "Only the person who made it changes it."
-    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel"})["types"][0]["shared_with"] == ["greg"]   # access kept
-    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "shared_with": []})["types"][0]["shared_with"] == []
+        assert home.calendar_type_save(rt, "bela", bad)["error"] == "refused", bad
+    out = home.calendar_type_save(rt, "bela", {"name": "  Trips ", "colour": "#00AA55", "shared_with": ["bela", "gary"]})
+    assert out["key"] == "trips-ab12" and out["types"] == [{"key": "trips-ab12", "name": "Trips", "colour": "#00aa55", "owner": "bela",
+                                                             "shared_with": ["gary"], "mine": True}]
+    assert home.calendar_type_save(rt, "bela", {"name": "trips"})["message"] == "There is already one called trips."
+    # Gary has access but did not make it: he neither renames nor deletes it
+    assert home.calendar_type_save(rt, "gary", {"key": "trips-ab12", "name": "Mine now"})["message"] == "Only the person who made it changes it."
+    assert home.calendar_type_save(rt, "bela", {"key": "trips-ab12", "name": "Travel"})["types"][0]["shared_with"] == ["gary"]   # access kept
+    assert home.calendar_type_save(rt, "bela", {"key": "trips-ab12", "name": "Travel", "shared_with": []})["types"][0]["shared_with"] == []
     # deleting: its events counted, then moved or deleted by the calendar service with her own key, then the type goes
     seen = []
     def post(url, body, token):
         req = json.loads(body)["params"]
         seen.append((token, req["name"], req["arguments"]))
-        if token != "tok-edit-bere":
+        if token != "tok-edit-bela":
             return {"result": {"isError": True, "content": [{"type": "text", "text": "Not done: Only the person who made it empties or deletes it, on the Calendar screen."}]}}
         return tool({"calendar": "trips-ab12", "events": 2})
     for bad in ({"key": "trips-ab12"}, {"key": "trips-ab12", "events": "move"}, {"key": "../x", "events": "delete"}):
-        assert home.calendar_type_delete(rt, "bere", bad, post=post)["error"] == "refused" and not seen
+        assert home.calendar_type_delete(rt, "bela", bad, post=post)["error"] == "refused" and not seen
     assert home.calendar_type_delete(rt, "sam", {"key": "trips-ab12", "events": "delete"}, post=post)["error"] == "no_calendar"
-    assert home.calendar_type_delete(rt, "greg", {"key": "trips-ab12", "events": "delete"}, post=post)["message"].startswith("Only the person")
-    assert home.calendar_type_delete(rt, "bere", {"key": "trips-ab12", "events": "count"}, post=post) == {"calendar": "trips-ab12", "events": 2}
+    assert home.calendar_type_delete(rt, "gary", {"key": "trips-ab12", "events": "delete"}, post=post)["message"].startswith("Only the person")
+    assert home.calendar_type_delete(rt, "bela", {"key": "trips-ab12", "events": "count"}, post=post) == {"calendar": "trips-ab12", "events": 2}
     assert [c[2] for c in _TypesHost.calls] == [None, None, None]        # the screen sent no agents_too: kept
-    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "agents_too": ["sam"]})["error"] == "refused"
-    assert home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "agents_too": "greg"})["error"] == "refused"
-    home.calendar_type_save(rt, "bere", {"key": "trips-ab12", "name": "Travel", "shared_with": ["greg"], "agents_too": ["greg", "bere"]})
-    assert _TypesHost.calls[-1] == ("agents_too", "trips-ab12", ["greg"])
+    assert home.calendar_type_save(rt, "bela", {"key": "trips-ab12", "name": "Travel", "agents_too": ["sam"]})["error"] == "refused"
+    assert home.calendar_type_save(rt, "bela", {"key": "trips-ab12", "name": "Travel", "agents_too": "gary"})["error"] == "refused"
+    home.calendar_type_save(rt, "bela", {"key": "trips-ab12", "name": "Travel", "shared_with": ["gary"], "agents_too": ["gary", "bela"]})
+    assert _TypesHost.calls[-1] == ("agents_too", "trips-ab12", ["gary"])
     _TypesHost.calls.clear()
     assert "trips-ab12" in _TypesHost.kept and _TypesHost.calls == []
-    out = home.calendar_type_delete(rt, "bere", {"key": "trips-ab12", "events": "move", "to": "household"}, post=post)
-    assert seen[-1] == ("tok-edit-bere", "empty_calendar", {"calendar": "trips-ab12", "to": "household"})
-    assert out["types"] == [] and _TypesHost.calls == [("remove", "bere", "trips-ab12")]
+    out = home.calendar_type_delete(rt, "bela", {"key": "trips-ab12", "events": "move", "to": "household"}, post=post)
+    assert seen[-1] == ("tok-edit-bela", "empty_calendar", {"calendar": "trips-ab12", "to": "household"})
+    assert out["types"] == [] and _TypesHost.calls == [("remove", "bela", "trips-ab12")]
 
 
 def test_signout_chat_pref_values():

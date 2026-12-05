@@ -7,7 +7,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import dashboard_api
 
-USERS = {"u-greg": {"username": "greg", "role": "admin"}, "u-bere": {"username": "bere", "role": "user"}}
+USERS = {"u-gary": {"username": "gary", "role": "admin"}, "u-bela": {"username": "bela", "role": "user"}}
 
 
 class Db:
@@ -59,12 +59,12 @@ def api(monkeypatch):
 
 def test_each_person_sees_their_own_and_the_admin_only_figures_of_others(api):
     go, calls = api
-    status, body = go("u-bere", "GET", "/api/v2/advisor")
-    assert status == 200 and body["person"] == "bere" and body["can_approve"] is True
-    assert calls[-1][:2] == ("GET", "/approvals/bere") and calls[-1][3] == "dash-token"
-    assert go("u-bere", "GET", "/api/v2/advisor?person=greg")[0] == 403        # not someone else's
+    status, body = go("u-bela", "GET", "/api/v2/advisor")
+    assert status == 200 and body["person"] == "bela" and body["can_approve"] is True
+    assert calls[-1][:2] == ("GET", "/approvals/bela") and calls[-1][3] == "dash-token"
+    assert go("u-bela", "GET", "/api/v2/advisor?person=gary")[0] == 403        # not someone else's
     assert "SECRET-Q1" in str(body) and "SECRET-A1" in str(body)                # your own: everything
-    status, body = go("u-greg", "GET", "/api/v2/advisor?person=bere")          # the admin: figures only (4 Dec)
+    status, body = go("u-gary", "GET", "/api/v2/advisor?person=bela")          # the admin: figures only (4 Dec)
     assert status == 200 and body["can_approve"] is False and body["figures_only"] is True
     assert "SECRET" not in str(body) and "finn" not in str(body)
     assert body["pending"] == [] and body["history"] == [] and body["waiting"] == 1
@@ -74,22 +74,22 @@ def test_each_person_sees_their_own_and_the_admin_only_figures_of_others(api):
 
 def test_a_decision_is_always_for_the_signed_in_person(api):
     go, calls = api
-    assert go("u-greg", "POST", "/api/v2/advisor/abc123/send", {"model": "opus"})[0] == 200
-    assert calls[-1][:3] == ("POST", "/approvals/greg/abc123/send", {"approver": "greg", "model": "opus"})
-    go("u-bere", "POST", "/api/v2/advisor/abc123/decline", {})
-    assert calls[-1][1] == "/approvals/bere/abc123/decline"                    # Béré can only act as Béré
-    assert go("u-greg", "POST", "/api/v2/advisor/abc123/delete", {})[0] == 404
+    assert go("u-gary", "POST", "/api/v2/advisor/abc123/send", {"model": "opus"})[0] == 200
+    assert calls[-1][:3] == ("POST", "/approvals/gary/abc123/send", {"approver": "gary", "model": "opus"})
+    go("u-bela", "POST", "/api/v2/advisor/abc123/decline", {})
+    assert calls[-1][1] == "/approvals/bela/abc123/decline"                    # Béla can only act as Béla
+    assert go("u-gary", "POST", "/api/v2/advisor/abc123/delete", {})[0] == 404
 
 
 def test_budget_asks_are_your_own_and_changes_are_admin_only(api):
     go, calls = api
-    assert go("u-bere", "POST", "/api/v2/advisor-budget/ask", {"reason": "honeymoon planning"})[0] == 200
-    assert calls[-1][:3] == ("POST", "/approvals/bere/budget/ask", {"reason": "honeymoon planning"})
-    assert go("u-bere", "POST", "/api/v2/advisor-budget/bere/raise", {"dollars": 50})[0] == 403   # a member: not even her own
+    assert go("u-bela", "POST", "/api/v2/advisor-budget/ask", {"reason": "honeymoon planning"})[0] == 200
+    assert calls[-1][:3] == ("POST", "/approvals/bela/budget/ask", {"reason": "honeymoon planning"})
+    assert go("u-bela", "POST", "/api/v2/advisor-budget/bela/raise", {"dollars": 50})[0] == 403   # a member: not even her own
     n = len(calls)
-    assert go("u-greg", "POST", "/api/v2/advisor-budget/bere/raise", {"dollars": 10})[0] == 200
-    assert calls[n][:3] == ("POST", "/approvals/bere/budget/raise", {"admin": "greg", "dollars": 10, "checked": "logos"})
+    assert go("u-gary", "POST", "/api/v2/advisor-budget/bela/raise", {"dollars": 10})[0] == 200
+    assert calls[n][:3] == ("POST", "/approvals/bela/budget/raise", {"admin": "gary", "dollars": 10, "checked": "logos"})
     # Another amount (4 Dec: $5, $25 or any other) goes the same way; the advisor checks it is 1 to 200.
-    assert go("u-greg", "POST", "/api/v2/advisor-budget/bere/raise", {"dollars": 37.5})[0] == 200
-    assert calls[-1][:3] == ("POST", "/approvals/bere/budget/raise", {"admin": "greg", "dollars": 37.5, "checked": "logos"})
-    assert go("u-greg", "POST", "/api/v2/advisor-budget/bere/delete", {})[0] == 404
+    assert go("u-gary", "POST", "/api/v2/advisor-budget/bela/raise", {"dollars": 37.5})[0] == 200
+    assert calls[-1][:3] == ("POST", "/approvals/bela/budget/raise", {"admin": "gary", "dollars": 37.5, "checked": "logos"})
+    assert go("u-gary", "POST", "/api/v2/advisor-budget/bela/delete", {})[0] == 404

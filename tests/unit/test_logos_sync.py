@@ -10,11 +10,11 @@ _loader.exec_module(sync)
 def test_agents_come_from_brain_mounts_only():
     mounts = [
         {"Destination": "/var/syncthing/config", "Name": "logos-sync"},
-        {"Destination": "/var/syncthing/brains/greg", "Name": "logos-brain-greg"},
-        {"Destination": "/var/syncthing/brains/bere", "Name": "logos-brain-bere"},
+        {"Destination": "/var/syncthing/brains/gary", "Name": "logos-brain-gary"},
+        {"Destination": "/var/syncthing/brains/bela", "Name": "logos-brain-bela"},
         {"Destination": "/var/syncthing", "Name": "anonymous"},
     ]
-    assert sync.agents_from_mounts(mounts) == ["bere", "greg"]
+    assert sync.agents_from_mounts(mounts) == ["bela", "gary"]
 
 
 def test_no_mounts_means_no_agents():

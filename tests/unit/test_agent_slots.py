@@ -15,9 +15,9 @@ PERSON = {"matrix": {"enabled": True}, "noticeboard": True, "calendar": {"enable
           "mail": {"enabled": True, "person": "sam", "calendar": True}, "model": {"gateway": True}}
 
 
-def household_repo(repo, greg="", bere=""):
-    """house (the household agent), then greg, then bere, created in that order."""
-    for i, (name, extra) in enumerate((("house", "role: household\n"), ("greg", greg), ("bere", bere))):
+def household_repo(repo, gary="", bela=""):
+    """house (the household agent), then gary, then bela, created in that order."""
+    for i, (name, extra) in enumerate((("house", "role: household\n"), ("gary", gary), ("bela", bela))):
         path = repo / "agents" / f"{name}.yaml"
         path.write_text(AGENT_YAML + extra)
         os.utime(path, (1_000_000 + i, 1_000_000 + i))
@@ -42,15 +42,15 @@ def created(runner):
 
 def test_household_first_then_people_in_creation_order_and_kept(repo):
     household_repo(repo)
-    r = rt(repo, FakeRunner(listing=running("bere", "greg", "house")))
-    assert r.slot("bere") == 2                 # the first deploy ups bere first: all three are numbered at once
-    assert json.loads((repo / ".logos" / "agent-slots.json").read_text()) == {"house": 0, "greg": 1, "bere": 2}
-    assert (r.slot("house"), r.slot("greg")) == (0, 1)
+    r = rt(repo, FakeRunner(listing=running("bela", "gary", "house")))
+    assert r.slot("bela") == 2                 # the first deploy ups bela first: all three are numbered at once
+    assert json.loads((repo / ".logos" / "agent-slots.json").read_text()) == {"house": 0, "gary": 1, "bela": 2}
+    assert (r.slot("house"), r.slot("gary")) == (0, 1)
     # Kept: an agent taken away leaves the others where they were; a new one gets the next free number.
-    (repo / "agents" / "greg.yaml").unlink()
+    (repo / "agents" / "gary.yaml").unlink()
     (repo / "agents" / "zoe.yaml").write_text(AGENT_YAML)
-    r = rt(repo, FakeRunner(listing=running("bere", "house", "zoe")))
-    assert (r.slot("zoe"), r.slot("bere"), r.slot("house")) == (3, 2, 0)
+    r = rt(repo, FakeRunner(listing=running("bela", "house", "zoe")))
+    assert (r.slot("zoe"), r.slot("bela"), r.slot("house")) == (3, 2, 0)
 
 
 def test_a_person_first_seen_alone_never_takes_the_households_slot(repo):
@@ -99,10 +99,10 @@ def test_briefings_move_only_when_they_would_go_together():
 
 def test_each_agents_cron_jobs(repo):
     person = "matrix: {enabled: true}\ncalendar: {enabled: true, person: someone}\n"
-    household_repo(repo, greg=person, bere=person)
+    household_repo(repo, gary=person, bela=person)
     jobs = {}
-    for name in ("bere", "greg", "house"):               # the order a deploy ups them in
-        runner = FakeRunner(listing=running("bere", "greg", "house"))
+    for name in ("bela", "gary", "house"):               # the order a deploy ups them in
+        runner = FakeRunner(listing=running("bela", "gary", "house"))
         r = rt(repo, runner)
         agent = r.load(name)
         agent.update(PERSON if name != "house" else {"matrix": {"enabled": True}, "noticeboard": True,
@@ -112,87 +112,87 @@ def test_each_agents_cron_jobs(repo):
         agent["consolidation"] = {"enabled": True}       # no time of its own (the test definition has one)
         r.ensure_jobs(name, agent, f"logos-home-{name}")
         jobs[name] = created(runner)
-    house, greg, bere = jobs["house"], jobs["greg"], jobs["bere"]
+    house, gary, bela = jobs["house"], jobs["gary"], jobs["bela"]
     # Model jobs: each agent at its own minutes.
-    assert (house["plan-kinds"], greg["plan-kinds"], bere["plan-kinds"]) == (
+    assert (house["plan-kinds"], gary["plan-kinds"], bela["plan-kinds"]) == (
         "*/15 * * * *", "5,20,35,50 * * * *", "10,25,40,55 * * * *")
-    assert (greg["mail-calendar"], bere["mail-calendar"]) == ("5,20,35,50 * * * *", "10,25,40,55 * * * *")
-    assert (house["noticeboard-check"], greg["noticeboard-check"], bere["noticeboard-check"]) == (
+    assert (gary["mail-calendar"], bela["mail-calendar"]) == ("5,20,35,50 * * * *", "10,25,40,55 * * * *")
+    assert (house["noticeboard-check"], gary["noticeboard-check"], bela["noticeboard-check"]) == (
         "*/10 * * * *", "3,13,23,33,43,53 * * * *", "6,16,26,36,46,56 * * * *")
-    assert (house["vault-digest"], greg["vault-digest"], bere["vault-digest"]) == (
+    assert (house["vault-digest"], gary["vault-digest"], bela["vault-digest"]) == (
         "*/10 * * * *", "3,13,23,33,43,53 * * * *", "6,16,26,36,46,56 * * * *")
-    assert (house["consolidate"], greg["consolidate"], bere["consolidate"]) == ("0 3 * * *", "20 3 * * *", "40 3 * * *")
-    assert (house["weekly-digest"], greg["weekly-digest"], bere["weekly-digest"]) == (
+    assert (house["consolidate"], gary["consolidate"], bela["consolidate"]) == ("0 3 * * *", "20 3 * * *", "40 3 * * *")
+    assert (house["weekly-digest"], gary["weekly-digest"], bela["weekly-digest"]) == (
         "0 18 * * 0", "20 18 * * 0", "40 18 * * 0")
     assert (house["changes-daily"], house["changes-week"], house["changes-check"]) == (
         "0 16 * * *", "10 16 * * 0", "20 16 * * *")
     # Jobs that never call the model: the same for everyone.
     for job, when in (("brain-commit", "0 * * * *"), ("brain-index", "50 * * * *"),
                       ("noticeboard-urgent", "* * * * *"), ("rerun-after-outage", "*/5 * * * *")):
-        assert house[job] == greg[job] == bere[job] == when, job
+        assert house[job] == gary[job] == bela[job] == when, job
     assert house["model-watch"] == "* * * * *"
-    # Briefings: each person's own time; bere's would go with greg's, so it goes 3 minutes later (its check too).
-    assert (greg["morning-briefing"], greg["morning-briefing-check"]) == ("0 7 * * 1-5", "15 7 * * 1-5")
-    assert (bere["morning-briefing"], bere["morning-briefing-check"]) == ("3 7 * * 1-5", "18 7 * * 1-5")
-    assert (greg["morning-briefing-weekend"], bere["morning-briefing-weekend"]) == ("0 9 * * 0,6", "3 9 * * 0,6")
+    # Briefings: each person's own time; bela's would go with gary's, so it goes 3 minutes later (its check too).
+    assert (gary["morning-briefing"], gary["morning-briefing-check"]) == ("0 7 * * 1-5", "15 7 * * 1-5")
+    assert (bela["morning-briefing"], bela["morning-briefing-check"]) == ("3 7 * * 1-5", "18 7 * * 1-5")
+    assert (gary["morning-briefing-weekend"], bela["morning-briefing-weekend"]) == ("0 9 * * 0,6", "3 9 * * 0,6")
     assert "morning-briefing" not in house
 
 
 def test_a_chosen_briefing_time_is_never_moved_unless_it_clashes(repo):
-    household_repo(repo, greg="matrix: {enabled: true}\ncalendar: {enabled: true, person: alex}\n",
-                   bere="briefing: {weekdays: '30 6 * * 1-5'}\n")
-    runner = FakeRunner(listing=running("bere", "greg", "house"))
+    household_repo(repo, gary="matrix: {enabled: true}\ncalendar: {enabled: true, person: alex}\n",
+                   bela="briefing: {weekdays: '30 6 * * 1-5'}\n")
+    runner = FakeRunner(listing=running("bela", "gary", "house"))
     r = rt(repo, runner)
-    for n in ("house", "greg"):
+    for n in ("house", "gary"):
         r.slot(n)
-    r.ensure_jobs("bere", {**r.load("bere"), **PERSON}, "logos-home-bere")
+    r.ensure_jobs("bela", {**r.load("bela"), **PERSON}, "logos-home-bela")
     jobs = created(runner)
     assert (jobs["morning-briefing"], jobs["morning-briefing-weekend"]) == ("30 6 * * 1-5", "3 9 * * 0,6")
 
 
 def test_explicit_schedules_in_the_definition_win(repo):
     household_repo(repo)
-    runner = FakeRunner(listing=running("bere", "greg", "house"))
+    runner = FakeRunner(listing=running("bela", "gary", "house"))
     r = rt(repo, runner)
-    agent = {**r.load("bere"), **PERSON, "consolidation": {"schedule": "15 4 * * *"},
+    agent = {**r.load("bela"), **PERSON, "consolidation": {"schedule": "15 4 * * *"},
              "digest": {"schedule": "0 20 * * 5"}, "schedules": {"plan-kinds": "*/30 * * * *"}}
-    r.ensure_jobs("bere", agent, "logos-home-bere")
+    r.ensure_jobs("bela", agent, "logos-home-bela")
     jobs = created(runner)
     assert (jobs["consolidate"], jobs["weekly-digest"], jobs["plan-kinds"]) == ("15 4 * * *", "0 20 * * 5", "*/30 * * * *")
     assert jobs["mail-calendar"] == "10,25,40,55 * * * *"         # the rest still at its slot
 
 
 def test_routines_page_shows_the_times_the_jobs_run(repo):
-    household_repo(repo, greg="matrix: {enabled: true}\ncalendar: {enabled: true, person: alex}\n",
-                   bere="matrix: {enabled: true}\ncalendar: {enabled: true, person: sam}\n")
-    r = rt(repo, FakeRunner(listing=running("bere", "greg", "house")))
-    r.slot("bere")
-    view = dashboard_api.routines_view(r, "bere")
+    household_repo(repo, gary="matrix: {enabled: true}\ncalendar: {enabled: true, person: alex}\n",
+                   bela="matrix: {enabled: true}\ncalendar: {enabled: true, person: sam}\n")
+    r = rt(repo, FakeRunner(listing=running("bela", "gary", "house")))
+    r.slot("bela")
+    view = dashboard_api.routines_view(r, "bela")
     assert view["digest"] == {"enabled": True, "time": "18:40", "day": 0}
     assert view["briefing"]["weekdays"] == "07:00" and view["briefing"]["runs"] == {"weekdays": "07:03", "weekends": "09:03"}
-    assert "runs" not in dashboard_api.routines_view(r, "greg")["briefing"]
-    assert dashboard_api.routines_view(r, "greg")["digest"]["time"] == "18:20"
+    assert "runs" not in dashboard_api.routines_view(r, "gary")["briefing"]
+    assert dashboard_api.routines_view(r, "gary")["digest"]["time"] == "18:20"
 
 
 def test_moving_one_briefing_puts_back_the_jobs_of_an_agent_it_moved(repo):
-    """greg (earlier slot) moves his weekday briefing away from 07:00: bere's, which went at 07:03 to avoid
+    """gary (earlier slot) moves his weekday briefing away from 07:00: bela's, which went at 07:03 to avoid
     his, now goes at her own 07:00, and her jobs are put back at once (not only her Routines card)."""
     from gateway import agent_runtime as ar
-    household_repo(repo, greg="matrix: {enabled: true}\ncalendar: {enabled: true, person: alex}\n",
-                   bere="matrix: {enabled: true}\ncalendar: {enabled: true, person: sam}\n")
-    runner = FakeRunner(listing=running("bere", "greg", "house"))
+    household_repo(repo, gary="matrix: {enabled: true}\ncalendar: {enabled: true, person: alex}\n",
+                   bela="matrix: {enabled: true}\ncalendar: {enabled: true, person: sam}\n")
+    runner = FakeRunner(listing=running("bela", "gary", "house"))
     r = rt(repo, runner)
-    r.slot("bere")
-    before = dashboard_api.briefing_runs(r, "greg")
-    assert before["bere"]["weekdays"] == "3 7 * * 1-5" and "greg" not in before
-    ar.save_routines(r.env, "greg", {"briefing": {"enabled": True, "weekdays": "30 6 * * 1-5",
+    r.slot("bela")
+    before = dashboard_api.briefing_runs(r, "gary")
+    assert before["bela"]["weekdays"] == "3 7 * * 1-5" and "gary" not in before
+    ar.save_routines(r.env, "gary", {"briefing": {"enabled": True, "weekdays": "30 6 * * 1-5",
                                                   "weekends": "0 9 * * 0,6"}})
     runner.calls.clear()
-    assert dashboard_api.refresh_moved_briefings(r, "greg", before) == ["bere"]
+    assert dashboard_api.refresh_moved_briefings(r, "gary", before) == ["bela"]
     jobs = created(runner)
     assert (jobs["morning-briefing"], jobs["morning-briefing-weekend"]) == ("0 7 * * 1-5", "3 9 * * 0,6")
-    assert dashboard_api.routines_view(r, "bere")["briefing"].get("runs") == {"weekends": "09:03"}
+    assert dashboard_api.routines_view(r, "bela")["briefing"].get("runs") == {"weekends": "09:03"}
     # Nothing moved: nobody else's jobs are touched.
     runner.calls.clear()
-    assert dashboard_api.refresh_moved_briefings(r, "greg", dashboard_api.briefing_runs(r, "greg")) == []
+    assert dashboard_api.refresh_moved_briefings(r, "gary", dashboard_api.briefing_runs(r, "gary")) == []
     assert created(runner) == {}

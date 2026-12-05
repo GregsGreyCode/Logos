@@ -406,15 +406,15 @@ class FakeRuntime:
 def test_up_starts_a_locked_down_container(tmp_path):
     env = write_settings(tmp_path, "HA_URL=http://192.0.2.10\nHA_TOKEN=ha-secret\n")
     agents = {"household": {"name": "household", "role": "household", "house": {"enabled": True}},
-              "greg": {"name": "greg", "house": {"enabled": True}}}
+              "gary": {"name": "gary", "house": {"enabled": True}}}
     rt = FakeRuntime(env, agents, {"logos-home-household": "LOGOS_HOUSE_TOKEN=tok\n",
-                                   "logos-home-greg": "LOGOS_HOUSE_TOKEN=gtok\n"})
+                                   "logos-home-gary": "LOGOS_HOUSE_TOKEN=gtok\n"})
     assert hh.HouseHost(rt).up() is True
     (config,) = [i for i in rt.inputs if i]
     cfg = json.loads(config)
-    assert sorted(cfg["agents"]) == ["greg", "household"]               # each with its own token
+    assert sorted(cfg["agents"]) == ["gary", "household"]               # each with its own token
     assert cfg["ha_token"] == "ha-secret" and cfg["agents"]["household"]["token"] == "tok"
-    assert cfg["agents"]["greg"]["token"] == "gtok"
+    assert cfg["agents"]["gary"]["token"] == "gtok"
     (start,) = [c for c in rt.calls if c[:3] == ["docker", "run", "-d"]]
     for flag in ("--read-only", "--cap-drop", "ALL", "--user", "1000:1000", "--memory", "64m", "--dns", "127.0.0.1",
                  "--network", "logos-house", "172.17.0.1:8098:8098"):
@@ -775,7 +775,7 @@ def test_create_list_checks_the_name():
         with pytest.raises(hs.Refused):
             svc.create_list("household", bad)
     assert flow_calls(fake) == []
-    assert svc.create_list("household", "Béré's presents")["list"] == "Béré's presents"
+    assert svc.create_list("household", "Béla's presents")["list"] == "Béla's presents"
     assert svc.create_list("household", "x" * 40)["created"] is True
     svc, _, _, _ = creating()
     svc.agents["household"]["domains"] = ["light"]

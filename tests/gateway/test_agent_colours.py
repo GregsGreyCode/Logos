@@ -11,7 +11,7 @@ from tests.gateway import test_dashboard_api as base
 
 class Db(base.FakeDb):
     def __init__(self):
-        self.colours, self.settings = {}, {"u-greg": {}, "u-bere": {}}
+        self.colours, self.settings = {}, {"u-gary": {}, "u-bela": {}}
 
     def get_agent_colours(self):
         return dict(self.colours)
@@ -55,18 +55,18 @@ def api(monkeypatch):
 
 def test_you_colour_your_own_agent_and_either_of_you_the_household(api):
     go, db = api
-    assert go("u-greg", "PUT", "/api/v2/agents/greg/colour", {"colour": "#7C8CFF"})[0] == 200
-    assert go("u-bere", "PUT", "/api/v2/agents/household/colour", {"colour": "#5be3a6"})[0] == 200
-    assert go("u-bere", "PUT", "/api/v2/agents/greg/colour", {"colour": "#ff0000"})[0] == 404   # not hers
-    assert go("u-greg", "PUT", "/api/v2/agents/greg/colour", {"colour": "red"})[0] == 400
-    assert db.colours == {"greg": "#7c8cff", "household": "#5be3a6"}
-    assert go("u-bere", "GET", "/api/v2/me")[1]["agent_colours"] == {"greg": "#7c8cff", "household": "#5be3a6"}  # everyone sees them
+    assert go("u-gary", "PUT", "/api/v2/agents/gary/colour", {"colour": "#7C8CFF"})[0] == 200
+    assert go("u-bela", "PUT", "/api/v2/agents/household/colour", {"colour": "#5be3a6"})[0] == 200
+    assert go("u-bela", "PUT", "/api/v2/agents/gary/colour", {"colour": "#ff0000"})[0] == 404   # not hers
+    assert go("u-gary", "PUT", "/api/v2/agents/gary/colour", {"colour": "red"})[0] == 400
+    assert db.colours == {"gary": "#7c8cff", "household": "#5be3a6"}
+    assert go("u-bela", "GET", "/api/v2/me")[1]["agent_colours"] == {"gary": "#7c8cff", "household": "#5be3a6"}  # everyone sees them
 
 
 def test_your_own_colours_motion_and_names_are_kept_with_your_login(api):
     go, db = api
-    assert go("u-greg", "PUT", "/api/v2/me/prefs", {"primary": "#2f9e8f", "attention": "#ff8a6b", "motion": "still", "names": "always"})[0] == 200
-    assert go("u-greg", "GET", "/api/v2/me")[1]["prefs"] == {"primary": "#2f9e8f", "attention": "#ff8a6b", "motion": "still", "names": "always"}
-    assert go("u-greg", "PUT", "/api/v2/me/prefs", {"primary": ""})[1]["primary"] == ""          # back to the look's own
-    assert go("u-greg", "PUT", "/api/v2/me/prefs", {"primary": "url(x)"})[0] == 400
-    assert go("u-greg", "PUT", "/api/v2/me/prefs", {"motion": "wild"})[0] == 400
+    assert go("u-gary", "PUT", "/api/v2/me/prefs", {"primary": "#2f9e8f", "attention": "#ff8a6b", "motion": "still", "names": "always"})[0] == 200
+    assert go("u-gary", "GET", "/api/v2/me")[1]["prefs"] == {"primary": "#2f9e8f", "attention": "#ff8a6b", "motion": "still", "names": "always"}
+    assert go("u-gary", "PUT", "/api/v2/me/prefs", {"primary": ""})[1]["primary"] == ""          # back to the look's own
+    assert go("u-gary", "PUT", "/api/v2/me/prefs", {"primary": "url(x)"})[0] == 400
+    assert go("u-gary", "PUT", "/api/v2/me/prefs", {"motion": "wild"})[0] == 400

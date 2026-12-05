@@ -171,13 +171,13 @@ from aiohttp.test_utils import TestClient, TestServer
 from gateway import households as hh
 
 # Made-up people. Two households: "household" (Ann, its household admin, and Bob) and "rivers" (Sam, its household
-# admin, and Tom). Greg manages Logos and is in no household.
-GREG = {"id": "u-greg", "username": "greg", "display_name": "Greg", "role": "admin"}
+# admin, and Tom). Gary manages Logos and is in no household.
+GARY = {"id": "u-gary", "username": "gary", "display_name": "Gary", "role": "admin"}
 ANN = {"id": "u-ann", "username": "ann", "display_name": "Ann", "role": "user"}
 BOB = {"id": "u-bob", "username": "bob", "display_name": "Bob", "role": "user"}
 SAM = {"id": "u-sam", "username": "sam", "display_name": "Sam", "role": "user"}
 TOM = {"id": "u-tom", "username": "tom", "display_name": "Tom", "role": "user"}
-USERS = {u["id"]: u for u in (GREG, ANN, BOB, SAM, TOM)}
+USERS = {u["id"]: u for u in (GARY, ANN, BOB, SAM, TOM)}
 
 
 def _person_agent(n):
@@ -186,7 +186,7 @@ def _person_agent(n):
 
 
 HH_AGENTS = {
-    **{n: _person_agent(n) for n in ("ann", "bob", "sam", "tom", "greg")},
+    **{n: _person_agent(n) for n in ("ann", "bob", "sam", "tom", "gary")},
     "household": {"name": "household", "display_name": "Household agent", "role": "household", "owners": ["ann", "bob"],
                   "noticeboard": True, "calendar": {"enabled": True}, "model": {"provider": "lmstudio", "default": "m"}},
     "household-rivers": {"name": "household-rivers", "display_name": "Rivers agent", "role": "household",
@@ -260,32 +260,32 @@ def test_the_two_roles_and_their_scopes(two):
     assert hcaps and lcaps
     assert rbac.household_admin_of(ANN) == ["household"] and rbac.household_admin_of(SAM) == ["rivers"]
     assert rbac.household_admin_of({"sub": "u-ann", "role": "user"}) == ["household"]       # a login token: by its id
-    assert rbac.household_admin_of(BOB) == [] and rbac.household_admin_of(GREG) == []
+    assert rbac.household_admin_of(BOB) == [] and rbac.household_admin_of(GARY) == []
     for cap in hcaps:
         assert rbac.is_admin(ANN, cap, household="household"), cap
         assert not rbac.is_admin(ANN, cap, household="rivers"), cap
         assert not rbac.is_admin(ANN, cap) and not rbac.is_admin(ANN, cap, household=None), cap
         assert not rbac.is_admin(BOB, cap, household="household"), cap
         assert not rbac.is_admin(TOM, cap, household="rivers"), cap
-        assert rbac.is_admin(GREG, cap) and rbac.is_admin(GREG, cap, household="rivers"), cap
+        assert rbac.is_admin(GARY, cap) and rbac.is_admin(GARY, cap, household="rivers"), cap
         assert rbac.is_admin_anywhere(ANN, cap) and not rbac.is_admin_anywhere(BOB, cap)
     for cap in lcaps:
         for hid in (None, "household", "rivers"):
             assert not rbac.is_admin(ANN, cap, household=hid), (cap, hid)
-        assert not rbac.is_admin_anywhere(ANN, cap) and rbac.is_admin(GREG, cap)
-    assert not rbac.is_admin(ANN) and rbac.is_admin(GREG)                     # "Manages Logos": Greg alone
-    assert rbac.admin_capabilities(ANN) == [] and rbac.admin_capabilities(GREG) == list(rbac.ADMIN)
+        assert not rbac.is_admin_anywhere(ANN, cap) and rbac.is_admin(GARY, cap)
+    assert not rbac.is_admin(ANN) and rbac.is_admin(GARY)                     # "Manages Logos": Gary alone
+    assert rbac.admin_capabilities(ANN) == [] and rbac.admin_capabilities(GARY) == list(rbac.ADMIN)
     acaps = [n for n, c in rbac.ADMIN.items() if c.scope == rbac.ADMINS]
     assert acaps == ["updates"]
     for cap in acaps:                                 # any household's admin, whatever household is named; no member
         for hid in (None, "household", "rivers"):
             assert rbac.is_admin(ANN, cap, household=hid) and rbac.is_admin(SAM, cap, household=hid), (cap, hid)
             assert not rbac.is_admin(BOB, cap, household=hid) and not rbac.is_admin(TOM, cap, household=hid)
-        assert rbac.is_admin(GREG, cap) and rbac.is_admin_anywhere(ANN, cap) and not rbac.is_admin_anywhere(BOB, cap)
+        assert rbac.is_admin(GARY, cap) and rbac.is_admin_anywhere(ANN, cap) and not rbac.is_admin_anywhere(BOB, cap)
     with_admins = [n for n, c in rbac.ADMIN.items() if c.scope in (rbac.HOUSEHOLD, rbac.ADMINS)]
     assert rbac.household_capabilities(ANN) == {"household": with_admins}
-    assert rbac.household_capabilities(GREG) == {} and rbac.household_capabilities(BOB) == {}
-    assert rbac.admin_households(GREG) is None and rbac.admin_households(ANN) == ["household"]
+    assert rbac.household_capabilities(GARY) == {} and rbac.household_capabilities(BOB) == {}
+    assert rbac.admin_households(GARY) is None and rbac.admin_households(ANN) == ["household"]
     with pytest.raises(ValueError):
         rbac.require_admin("updates", household=lambda r: "household")       # a Logos capability has no household
 
@@ -296,7 +296,7 @@ def test_me_says_both_roles(two):
     assert out == {"logos_admin": False, "household_admin": [{"id": "household", "name": "Household"}],
                    "household_capabilities": {"household": [n for n, c in rbac.ADMIN.items()
                                                             if c.scope in (rbac.HOUSEHOLD, rbac.ADMINS)]}}
-    assert d._admin_roles(GREG) == {"logos_admin": True, "household_admin": [], "household_capabilities": {}}
+    assert d._admin_roles(GARY) == {"logos_admin": True, "household_admin": [], "household_capabilities": {}}
     assert d._admin_roles(BOB) == {"logos_admin": False, "household_admin": [], "household_capabilities": {}}
 
 
@@ -318,8 +318,8 @@ def test_an_install_from_before_has_no_household_admins_and_its_admin_keeps_ever
     for u in (ANN, BOB, SAM):
         assert rbac.household_admin_of(u) == [] and rbac.admin_capabilities(u) == [] and rbac.household_capabilities(u) == {}
         assert not any(rbac.is_admin(u, c, household=h) for c in rbac.ADMIN for h in (None, "household", "rivers"))
-    assert rbac.admin_capabilities(GREG) == list(rbac.ADMIN)
-    assert all(rbac.is_admin(GREG, c, household=h) for c in rbac.ADMIN for h in (None, "household", "rivers"))
+    assert rbac.admin_capabilities(GARY) == list(rbac.ADMIN)
+    assert all(rbac.is_admin(GARY, c, household=h) for c in rbac.ADMIN for h in (None, "household", "rivers"))
     # Reading never writes: the file is as it was (or still absent).
     assert hh.path(env).exists() == (old == "file_without_admins")
     if data is not None:
@@ -343,17 +343,17 @@ def test_whoever_manages_logos_makes_a_member_household_admin(two):
     import gateway.households_api as ha
     routes = [("PUT", "/api/v2/households/{hid}/admins/{username}", ha.handle_admin),
               ("GET", "/api/v2/households", ha.handle_list)]
-    s, out = hit(routes, GREG, "PUT", "/api/v2/households/household/admins/bob", {"on": True})
+    s, out = hit(routes, GARY, "PUT", "/api/v2/households/household/admins/bob", {"on": True})
     assert s == 200
     first = next(x for x in out["households"] if x["id"] == "household")
     assert first["admins"] == ["ann", "bob"] and {m["username"]: m["household_admin"] for m in first["members"]} == {
         "ann": True, "bob": True}
     assert rbac.household_admin_of(BOB) == ["household"]
-    s, out = hit(routes, GREG, "PUT", "/api/v2/households/rivers/admins/bob", {"on": True})
+    s, out = hit(routes, GARY, "PUT", "/api/v2/households/rivers/admins/bob", {"on": True})
     assert s == 400 and "Only someone in this household" in out["message"]
-    s, out = hit(routes, GREG, "PUT", "/api/v2/households/household/admins/bob", {"on": "yes"})
+    s, out = hit(routes, GARY, "PUT", "/api/v2/households/household/admins/bob", {"on": "yes"})
     assert s == 400
-    s, _ = hit(routes, GREG, "PUT", "/api/v2/households/household/admins/bob", {"on": False})
+    s, _ = hit(routes, GARY, "PUT", "/api/v2/households/household/admins/bob", {"on": False})
     assert s == 200 and rbac.household_admin_of(BOB) == []
     # Through the route as registered: Logos only (a household admin cannot make more of them).
     app = web.Application()
@@ -386,7 +386,7 @@ def test_permissions_a_household_admin_sees_and_changes_only_their_household(two
     assert s == 403 and pt.load(two.env, "rivers")["agents"] == {}
     s, out = put(ANN, agent="sam")                                                      # not an agent of her household
     assert s == 400 and pt.load(two.env, "household")["agents"] == {"bob": {"calendar.own_write": "none"}}
-    s, _ = put(ANN, agent="greg")                                                       # one of no household
+    s, _ = put(ANN, agent="gary")                                                       # one of no household
     assert s == 400
     s, _ = put(BOB, agent="bob")                                                        # a member
     assert s == 403
@@ -399,9 +399,9 @@ def test_permissions_a_household_admin_sees_and_changes_only_their_household(two
     assert s == 403
     s, out = hit(routes, TOM, "GET", "/api/v2/permissions", items=items)
     assert s == 200 and not out["admin"] and not out["editable"]
-    s, out = hit(routes, GREG, "GET", "/api/v2/permissions", items=items)
+    s, out = hit(routes, GARY, "GET", "/api/v2/permissions", items=items)
     assert [h["id"] for h in out["households"]] == ["household", "rivers"]              # whoever manages Logos: every one
-    s, _ = put(GREG, agent="sam", household="rivers")
+    s, _ = put(GARY, agent="sam", household="rivers")
     assert s == 200
 
 
@@ -417,7 +417,7 @@ def test_the_speaker_button_its_households_admin_only(two, monkeypatch):
     routes = [("GET", "/api/v2/speaker/button", sb.handle_get), ("PUT", "/api/v2/speaker/button", sb.handle_put)]
     assert sb.handle_put.admin_household == "route"
     # By default the speaker is its agent's household: the first.
-    for user in (ANN, GREG):
+    for user in (ANN, GARY):
         s, out = hit(routes, user, "PUT", "/api/v2/speaker/button", {"hold": "other"})
         assert s == 200 and saved[-1] == "household", user
         s, out = hit(routes, user, "GET", "/api/v2/speaker/button")
@@ -440,7 +440,7 @@ def test_the_speaker_button_its_households_admin_only(two, monkeypatch):
     assert hit(routes, TOM, "GET", "/api/v2/speaker/button")[1]["household_name"] == "The Rivers"
     assert hit(routes, ANN, "PUT", "/api/v2/speaker/button", {"hold": "other"})[0] == 403
     assert hit(routes, ANN, "GET", "/api/v2/speaker/button")[0] == 403
-    assert hit(routes, GREG, "PUT", "/api/v2/speaker/button", {"hold": "other"})[0] == 200 and saved[-1] == "rivers"
+    assert hit(routes, GARY, "PUT", "/api/v2/speaker/button", {"hold": "other"})[0] == 200 and saved[-1] == "rivers"
     # The environment wins over the file; a household that does not exist is ignored.
     monkeypatch.setenv(hh.SPEAKER_ENV, "household")
     assert hh.speaker_config(two.env | {hh.SPEAKER_ENV: "household"}) == "household"
@@ -467,12 +467,12 @@ def test_voice_tuning_is_the_speakers_household(two, monkeypatch):
               ("GET", "/api/v2/voice-learn/wake", vl.handle_wake)]
     assert hh.SPEAKER_HOUSEHOLD == hh.FIRST
     assert hit(routes, ANN, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
-    assert hit(routes, GREG, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
+    assert hit(routes, GARY, "POST", "/api/v2/voice-learn/wake/reset")[0] == 200
     for user in (SAM, BOB, TOM):
         assert hit(routes, user, "POST", "/api/v2/voice-learn/wake/reset")[0] == 403, user
     assert len(resets) == 2
     tuning = lambda user: hit(routes, user, "GET", "/api/v2/voice-learn/wake")[1]  # noqa: E731
-    assert tuning(ANN)["admin"] and tuning(ANN)["household_name"] == "Household" and tuning(GREG)["admin"]
+    assert tuning(ANN)["admin"] and tuning(ANN)["household_name"] == "Household" and tuning(GARY)["admin"]
     assert not tuning(SAM)["admin"] and "threshold" not in tuning(SAM)["phrases"][0]
     # The speaker configured to the Rivers: its tuning is now the Rivers' admin's.
     hh.write(two.env, {**hh.read(two.env), "speaker": "rivers"})
@@ -496,10 +496,10 @@ def test_voice_tuning_is_the_speakers_household(two, monkeypatch):
     assert shown(SAM) == {"sam": True}
     assert shown(BOB) == {"ann": False, "bob": False}
     assert shown(TOM) == {"sam": False}
-    assert shown(GREG) == {"ann": True, "bob": True, "sam": True}
+    assert shown(GARY) == {"ann": True, "bob": True, "sam": True}
     people = lambda user: hit(routes, user, "GET", "/api/v2/voiceprint/people")[1]  # noqa: E731
     # Whoever manages Logos sees which household each one is in; someone who sees one household is not told.
-    assert {r["username"]: r.get("household") for r in people(GREG)["people"]} == {"ann": "Household", "bob": "Household", "sam": "The Rivers"}
+    assert {r["username"]: r.get("household") for r in people(GARY)["people"]} == {"ann": "Household", "bob": "Household", "sam": "The Rivers"}
     assert all("household" not in r for r in people(ANN)["people"]) and people(ANN)["admin"] and people(SAM)["admin"]
     assert not people(BOB)["admin"] and not people(TOM)["admin"]
     # A household admin of the Rivers who lives in the first household: both households listed, numbers for the Rivers.
@@ -520,10 +520,10 @@ def test_every_agent_of_their_household_and_no_other(two, monkeypatch):
               ("POST", "/api/chat", http_api._handle_chat)]
     # Stop and start (its settings pages share the same check): the household's agents; another's is not there (404).
     for user, name, status, power in ((ANN, "bob", 200, True), (ANN, "household", 200, True), (ANN, "sam", 404, None),
-                                      (ANN, "household-rivers", 404, None), (ANN, "greg", 404, None),
+                                      (ANN, "household-rivers", 404, None), (ANN, "gary", 404, None),
                                       (SAM, "tom", 200, True), (SAM, "ann", 404, None),
                                       (BOB, "ann", 404, None), (BOB, "household", 200, True),   # one of its owners
-                                      (GREG, "sam", 200, True)):
+                                      (GARY, "sam", 200, True)):
         s, out = hit(routes, user, "GET", f"/api/v2/agents/{name}/power")
         assert s == status, (user["username"], name)
         if power is not None:
@@ -533,18 +533,18 @@ def test_every_agent_of_their_household_and_no_other(two, monkeypatch):
     assert s == 200 and out["admin_view"] and {a["name"] for a in out["agents"]} == {"ann", "bob", "household"}
     assert hit(routes, ANN, "GET", "/api/v2/agents/sam/timeline")[0] == 404
     assert hit(routes, TOM, "GET", "/api/v2/agents/sam/timeline")[0] == 404
-    assert hit(routes, GREG, "GET", "/api/v2/agents/sam/timeline")[0] == 200
+    assert hit(routes, GARY, "GET", "/api/v2/agents/sam/timeline")[0] == 200
     # Chat with a private agent: past the check is "message is required" (400); refused is "not found" (404).
     monkeypatch.setattr(http_api.auth_db, "get_agent", lambda i: {"name": i, "shared": False, "creator_id": f"u-{i}"})
     chat = lambda user, agent: hit(routes, user, "POST", "/api/chat", {"agent_id": agent, "message": ""})[0]  # noqa: E731
-    assert chat(ANN, "bob") == 400 and chat(ANN, "sam") == 404 and chat(ANN, "greg") == 404
+    assert chat(ANN, "bob") == 400 and chat(ANN, "sam") == 404 and chat(ANN, "gary") == 404
     assert chat(SAM, "tom") == 400 and chat(SAM, "bob") == 404
-    assert chat(BOB, "ann") == 404 and chat(GREG, "sam") == 400
+    assert chat(BOB, "ann") == 404 and chat(GARY, "sam") == 400
     # The skills page's agents.
     req = lambda: make_mocked_request("GET", "/", app=web.Application())     # noqa: E731
     seen = lambda user: set(asyncio.run(sl._agents(req(), user)))            # noqa: E731
     assert seen(ANN) == {"ann", "bob", "household"} and seen(SAM) == {"sam", "tom", "household-rivers"}
-    assert seen(BOB) == {"bob", "household"} and seen(GREG) == set(HH_AGENTS)
+    assert seen(BOB) == {"bob", "household"} and seen(GARY) == set(HH_AGENTS)
 
 
 def test_skills_a_household_admin_takes_out_only_their_households(two):
@@ -555,8 +555,8 @@ def test_skills_a_household_admin_takes_out_only_their_households(two):
     routes = [("POST", "/api/v2/skills/library/{id}/unshare", sl.handle_unshare)]
     go = lambda user, sid: hit(routes, user, "POST", f"/api/v2/skills/library/{sid}/unshare", items={"skills_library": lib})[0]  # noqa: E731
     assert go(ANN, "bob-1") == 200 and go(ANN, "household-2") == 200
-    assert go(ANN, "sam-3") == 404 and go(ANN, "greg-4") == 404           # another household's: not even there
-    assert go(TOM, "sam-5") == 403 and go(SAM, "tom-6") == 200 and go(GREG, "sam-7") == 200
+    assert go(ANN, "sam-3") == 404 and go(ANN, "gary-4") == 404           # another household's: not even there
+    assert go(TOM, "sam-5") == 403 and go(SAM, "tom-6") == 200 and go(GARY, "sam-7") == 200
     assert out == ["bob-1", "household-2", "tom-6", "sam-7"]
 
 
@@ -586,15 +586,15 @@ def test_the_skills_library_is_each_households_own(two, monkeypatch, tmp_path):
     listed = lambda user: {e["id"]: e for e in hit(routes, user, "GET", "/api/v2/skills", items=items)[1]["library"]}  # noqa: E731
     assert set(listed(ANN)) == {ann["id"]} and set(listed(SAM)) == {sam["id"]}
     assert hit(routes, ANN, "GET", "/api/v2/skills?brief=1", items=items)[1] == {"library": 1}
-    every = listed(GREG)
+    every = listed(GARY)
     assert set(every) == {ann["id"], sam["id"]} and every[sam["id"]]["household_name"] == "The Rivers"
     assert "household_name" not in listed(ANN)[ann["id"]]                 # one household on show: not said
     text = lambda user, sid: hit(routes, user, "GET", f"/api/v2/skills/library/{sid}", items=items)[0]  # noqa: E731
     assert text(ANN, ann["id"]) == 200 and text(SAM, ann["id"]) == 404 and text(TOM, ann["id"]) == 404
-    assert text(GREG, ann["id"]) == 200 and text(TOM, sam["id"]) == 200
+    assert text(GARY, ann["id"]) == 200 and text(TOM, sam["id"]) == 200
     # The agents: each finds and takes only its own household's.
     tok = lambda a: sl.token_for(a, key=b"k")                             # noqa: E731
-    ask = lambda agent, **b: hit(routes, GREG, "POST", sl.AGENT_PATH, {"agent": agent, "token": tok(agent), **b}, items)  # noqa: E731
+    ask = lambda agent, **b: hit(routes, GARY, "POST", sl.AGENT_PATH, {"agent": agent, "token": tok(agent), **b}, items)  # noqa: E731
     assert [x["id"] for x in ask("sam", action="search", query="bin")[1]["skills"]] == [sam["id"]]
     assert [x["id"] for x in ask("household", action="search", query="bin")[1]["skills"]] == [ann["id"]]
     assert ask("sam", action="take", id=ann["id"])[0] == 404 and ask("ann", action="take", id=ann["id"])[0] == 200
@@ -611,13 +611,13 @@ def test_skills_shared_before_belong_to_their_sharers_household(two, tmp_path):
     lib = sl.Library(tmp_path / "skills-library.json")
     lib.share(agent="bob", skill="bin-day", text=SKILL_TEXT, by="bob", now=1)
     lib.share(agent="tom", skill="piano", text=SKILL_TEXT.replace("bin-day", "piano"), by="tom", now=2)
-    lib.share(agent="greg", skill="plants", text=SKILL_TEXT.replace("bin-day", "plants"), by="greg", now=3)
+    lib.share(agent="gary", skill="plants", text=SKILL_TEXT.replace("bin-day", "plants"), by="gary", now=3)
     assert all("household" not in e for e in lib._load().values())          # as written before 4 Dec
     routes = [("GET", "/api/v2/skills", sl.handle_list)]
     got = hit(routes, ANN, "GET", "/api/v2/skills?brief=1", items={"skills_library": lib})[1]
     assert got == {"library": 1}
     homes = {e["skill"]: e["household"] for e in lib._load().values()}
-    assert homes == {"bin-day": "household", "piano": "rivers", "plants": ""}    # Greg is in no household
+    assert homes == {"bin-day": "household", "piano": "rivers", "plants": ""}    # Gary is in no household
     before = lib.file.stat().st_mtime_ns
     hit(routes, SAM, "GET", "/api/v2/skills?brief=1", items={"skills_library": lib})
     assert lib.file.stat().st_mtime_ns == before                                 # once only
@@ -653,8 +653,8 @@ def test_household_words_are_each_households_own(two, monkeypatch):
     # Another household's list: only for whoever manages Logos or that household's admin.
     assert hit(routes, ANN, "GET", hwa.PATH + "?household=rivers", items=items)[0] == 403
     assert hit(routes, ANN, "PUT", hwa.PATH + "?household=rivers", {"words": []}, items)[0] == 403
-    assert words(GREG, "?household=rivers")[0] == "Quill"
-    got = hit(routes, GREG, "GET", hwa.PATH, items=items)[1]                                # in no household: the first
+    assert words(GARY, "?household=rivers")[0] == "Quill"
+    got = hit(routes, GARY, "GET", hwa.PATH, items=items)[1]                                # in no household: the first
     assert got["household"] == "household" and [c["id"] for c in got["households"]] == ["household", "rivers"]
     assert hit(routes, ANN, "GET", hwa.PATH, items=items)[1]["households"] == []             # one to choose: no choice
     # Names known automatically: each household's.
@@ -687,10 +687,10 @@ def test_household_words_go_to_each_households_speech_to_text_and_agents(two, mo
     assert "Zoé" in notes["logos-home-ann"] and "Quill" not in notes["logos-home-ann"]
     assert "Quill" in notes["logos-home-sam"] and "Zoé" not in notes["logos-home-sam"]
     assert "Quill" in notes["logos-home-household-rivers"] and "Zoé" in notes["logos-home-household"]
-    assert notes["logos-home-greg"] == ""                                       # Greg's agent: in no household
+    assert notes["logos-home-gary"] == ""                                       # Gary's agent: in no household
     top, names, extra = voice[-1]
     assert [e["word"] for e in top][0] == "Zoé" and names == ["Melody"]
-    assert extra["agents"]["sam"] == "rivers" and extra["agents"]["bob"] == "household" and "greg" not in extra["agents"]
+    assert extra["agents"]["sam"] == "rivers" and extra["agents"]["bob"] == "household" and "gary" not in extra["agents"]
     assert [e["word"] for e in extra["households"]["rivers"]["words"]][0] == "Quill" and extra["households"]["rivers"]["names"] == ["Carnac"]
     # The speaker configured to the Rivers: it gets theirs.
     sync(speaker="rivers")
@@ -750,10 +750,10 @@ def test_sites_a_household_admin_sees_and_takes_back_their_households(two):
     items = {"network_approvals": net}
     listed = lambda user: {a["name"] for a in hit(routes, user, "GET", "/api/v2/network", items=items)[1]["agents"]}  # noqa: E731
     assert listed(ANN) == {"ann", "bob", "household"} and listed(SAM) == {"sam", "tom", "household-rivers"}
-    assert listed(BOB) == {"bob", "household"} and listed(GREG) == set(HH_AGENTS)
+    assert listed(BOB) == {"bob", "household"} and listed(GARY) == set(HH_AGENTS)
     rm = lambda user, a: hit(routes, user, "POST", f"/api/v2/network/agents/{a}/remove", {"host": "example.org", "port": 443}, items)[0]  # noqa: E731
-    assert rm(ANN, "bob") == 200 and rm(ANN, "sam") == 403 and rm(ANN, "greg") == 403
-    assert rm(BOB, "ann") == 403 and rm(SAM, "household-rivers") == 200 and rm(GREG, "tom") == 200
+    assert rm(ANN, "bob") == 200 and rm(ANN, "sam") == 403 and rm(ANN, "gary") == 403
+    assert rm(BOB, "ann") == 403 and rm(SAM, "household-rivers") == 200 and rm(GARY, "tom") == 200
     assert revoked == ["bob", "household-rivers", "tom"]
 
 
@@ -766,21 +766,21 @@ def test_advisor_budgets_of_their_households_people(two, monkeypatch):
               ("POST", "/api/v2/advisor-budget/{person}/{action}", d.handle_advisor_budget)]
     log = lambda user, person: hit(routes, user, "GET", f"/api/v2/advisor?person={person}")[0]  # noqa: E731
     budget = lambda user, person: hit(routes, user, "POST", f"/api/v2/advisor-budget/{person}/raise", {"dollars": 5})[0]  # noqa: E731
-    assert log(ANN, "bob") == 200 and log(ANN, "sam") == 403 and log(ANN, "greg") == 403
-    assert log(BOB, "ann") == 403 and log(SAM, "tom") == 200 and log(GREG, "sam") == 200
+    assert log(ANN, "bob") == 200 and log(ANN, "sam") == 403 and log(ANN, "gary") == 403
+    assert log(BOB, "ann") == 403 and log(SAM, "tom") == 200 and log(GARY, "sam") == 200
     assert budget(ANN, "bob") == 200 and budget(ANN, "tom") == 403 and budget(TOM, "sam") == 403
     assert budget(ANN, "ann") == 200                     # a household admin's own budget too (decided 4 Dec)
     assert budget(BOB, "bob") == 403 and budget(BOB, "ann") == 403   # a member: not even their own
-    assert budget(GREG, "greg") == 200 and budget(SAM, "tom") == 200
+    assert budget(GARY, "gary") == 200 and budget(SAM, "tom") == 200
     assert calls == ["/approvals/bob", "/approvals/tom", "/approvals/sam", "/approvals/bob/budget/raise",
-                     "/approvals/ann/budget/raise", "/approvals/greg/budget/raise", "/approvals/tom/budget/raise"]
+                     "/approvals/ann/budget/raise", "/approvals/gary/budget/raise", "/approvals/tom/budget/raise"]
     # Their own page: everyone's figures (asked for with ?everyone=1), kept to the people they may change.
-    everyone = {p: {"budget": {}} for p in ("ann", "bob", "sam", "tom", "greg")}
+    everyone = {p: {"budget": {}} for p in ("ann", "bob", "sam", "tom", "gary")}
     monkeypatch.setattr(d, "_advisor_call", lambda host, token, method, path, body=None:
                         (calls.append(path) or 200, {"everyone": dict(everyone)}))
     seen = lambda user: hit(routes, user, "GET", "/api/v2/advisor")[1]["everyone"]  # noqa: E731
     assert set(seen(ANN)) == {"ann", "bob"} and set(seen(SAM)) == {"sam", "tom"} and seen(BOB) is None
-    assert set(seen(GREG)) == set(everyone) and calls[-1] == "/approvals/greg?everyone=1"
+    assert set(seen(GARY)) == set(everyone) and calls[-1] == "/approvals/gary?everyone=1"
 
 
 def test_people_screen_its_households_admin_only(two, monkeypatch):
@@ -798,8 +798,8 @@ def test_people_screen_its_households_admin_only(two, monkeypatch):
     items = {"people_factory": lambda: None}
     listed = lambda user: hit(routes, user, "GET", "/api/v2/people", items=items)  # noqa: E731
     page = lambda user, who: hit(routes, user, "GET", f"/api/v2/people/{who}", items=items)[0]  # noqa: E731
-    s, out = listed(GREG)
-    assert s == 200 and {p["username"] for p in out["people"]} == {"greg", "ann", "bob", "sam", "tom"} and "offers" in out
+    s, out = listed(GARY)
+    assert s == 200 and {p["username"] for p in out["people"]} == {"gary", "ann", "bob", "sam", "tom"} and "offers" in out
     s, out = listed(ANN)                                          # household admin of the first household
     assert s == 200 and {p["username"] for p in out["people"]} == {"ann", "bob"} and out["is_admin"] is False
     assert {a["name"] for a in out["agents"]} == {"ann", "bob", "household"}
@@ -809,10 +809,10 @@ def test_people_screen_its_households_admin_only(two, monkeypatch):
     assert {a["name"] for a in out["agents"]} == {"sam", "tom", "household-rivers"}
     assert listed(BOB)[0] == 403 and listed(TOM)[0] == 403        # plain members
     assert page(ANN, "bob") == 200 and page(ANN, "ann") == 200    # their household (themselves too)
-    assert page(ANN, "sam") == 403 and page(ANN, "greg") == 403   # another household, or none
+    assert page(ANN, "sam") == 403 and page(ANN, "gary") == 403   # another household, or none
     assert page(SAM, "tom") == 200 and page(SAM, "bob") == 403
     assert page(BOB, "bob") == 403 and page(BOB, "ann") == 403    # a member: not even their own
-    assert page(GREG, "tom") == 200 and page(GREG, "greg") == 200
+    assert page(GARY, "tom") == 200 and page(GARY, "gary") == 200
     s, out = hit(routes, ANN, "GET", "/api/v2/people/bob", items=items)
     assert "email" not in out and "steps" not in out and "removable" not in out     # whoever manages Logos's alone
     s, out = hit(routes, TOM, "GET", "/api/v2/me/people", items=items)
@@ -827,19 +827,19 @@ def test_homelab_answers_are_whoever_manages_logoss_only(two):
     assert rbac.ADMIN["homelab_approve"].scope == rbac.LOGOS
     now = time.time()
     hg.save(two.env, {"requests": {
-        "r1": {"id": "r1", "agent": "household", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann", "greg"]},
-        "r2": {"id": "r2", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["sam", "greg"]},
+        "r1": {"id": "r1", "agent": "household", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann", "gary"]},
+        "r2": {"id": "r2", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["sam", "gary"]},
         "r3": {"id": "r3", "agent": "household-rivers", "action": "a", "label": "Restart", "ts": now, "approvers": ["ann"]}},
         "log": []})
     decide = lambda user, rid: hg.decide(two.env, rid, "deny", user, where=ha.where_sync(two.runtime, user))[0]  # noqa: E731
     seen = lambda user: {i["rid"] for i in hg.notification_items(two.env, user, {}, now, now - 60,     # noqa: E731
                                                                  where=ha.where_sync(two.runtime, user)) if i.get("rid")}
     assert seen(ANN) == set() and seen(SAM) == set() and seen(BOB) == set()
-    assert seen(GREG) == {"r1", "r2"}                                     # the ones he is an approver of
+    assert seen(GARY) == {"r1", "r2"}                                     # the ones he is an approver of
     assert decide(ANN, "r1") == 403 and decide(SAM, "r2") == 403          # household admins: never
     assert decide(BOB, "r1") == 403
-    assert decide(GREG, "r3") == 403                                      # not one of its approvers
-    assert decide(GREG, "r1") == 200 and decide(GREG, "r2") == 200
+    assert decide(GARY, "r3") == 403                                      # not one of its approvers
+    assert decide(GARY, "r1") == 200 and decide(GARY, "r2") == 200
 
 
 def test_household_admin_from_the_persons_page_their_household_only(two, monkeypatch):
@@ -858,19 +858,19 @@ def test_household_admin_from_the_persons_page_their_household_only(two, monkeyp
     items = {"people_factory": lambda: None}
     go = lambda user, who, on=True: hit(routes, user, "PUT", f"/api/v2/people/{who}/household-admin", {"on": on}, items)[0]  # noqa: E731
     assert go(ANN, "bob") == 200 and rbac.household_admin_of(BOB) == ["household"]
-    assert go(ANN, "tom") == 403 and go(ANN, "greg") == 403          # another household, or none
+    assert go(ANN, "tom") == 403 and go(ANN, "gary") == 403          # another household, or none
     assert go(BOB, "ann", False) == 200 and rbac.household_admin_of(ANN) == []   # Bob is one now: Ann no longer
     assert go(TOM, "sam", False) == 403 and go(ANN, "bob") == 403     # members (Ann is one again only if made so)
     assert go(SAM, "tom") == 200 and go(SAM, "bob", False) == 403
-    assert go(GREG, "tom", False) == 200 and go(GREG, "greg") == 409  # Greg is in no household
+    assert go(GARY, "tom", False) == 200 and go(GARY, "gary") == 409  # Gary is in no household
     assert [n["title"] for n in an.notifications_for("bob", env=two.env)] == ["Ann made you the household admin of Household"]
     assert [n["title"] for n in an.notifications_for("ann", env=two.env)] == [
         "Bob made you no longer the household admin of Household"]
     # What the page offers each viewer.
     can = lambda user, who: hit(routes, user, "GET", f"/api/v2/people/{who}", items=items)[1]["can"]  # noqa: E731
     assert can(SAM, "tom") == {"role": False, "household_admin": True, "password_reset": False}
-    assert can(GREG, "tom") == {"role": True, "household_admin": True, "password_reset": True}
-    assert can(GREG, "greg") == {"role": True, "household_admin": False, "password_reset": False}
+    assert can(GARY, "tom") == {"role": True, "household_admin": True, "password_reset": True}
+    assert can(GARY, "gary") == {"role": True, "household_admin": False, "password_reset": False}
     # As registered: each route behind its capability.
     app = web.Application()
     pa.register(app)
@@ -974,7 +974,7 @@ def test_restart_and_discard_its_households_admin_only(two, monkeypatch):
     # Her own household's agent with nothing waiting: allowed past the checks.
     assert hit(routes, ANN, "POST", "/api/v2/permissions/restart", {"agent": "bob"}, items)[0] == 409
     assert hit(routes, ANN, "POST", "/api/v2/permissions/discard", {"agent": "bob"}, items)[0] == 200
-    assert hit(routes, GREG, "POST", "/api/v2/permissions/discard", {"agent": "sam", "household": "rivers"}, items)[0] == 200
+    assert hit(routes, GARY, "POST", "/api/v2/permissions/discard", {"agent": "sam", "household": "rivers"}, items)[0] == 200
 
 
 def test_no_wipe_route_for_anyone(app):
@@ -1029,12 +1029,12 @@ def test_any_admin_updates_logos_and_a_member_never(upd):
     assert go(SAM, "POST", "/api/v2/updates", {}) == (200, {"started": True})
     assert upd.started == [(None, "Ann"), (None, "Sam")]       # who pressed it goes with the update
     # whoever manages Logos: everything, as before
-    s, d = go(GREG, "GET", "/api/v2/updates?check=1")
+    s, d = go(GARY, "GET", "/api/v2/updates?check=1")
     assert s == 200 and d["output"] and d["back"] == {"1111111": {"ok": True}} and d["can_go_back"] is True
     assert d["status"]["error"].startswith("git:")
-    assert go(GREG, "GET", "/api/v2/updates/back?to=1111111")[0] == 200
-    assert go(GREG, "POST", "/api/v2/updates", {"to": "1111111"})[0] == 200
-    assert upd.started[-1] == ("1111111", "Greg")
+    assert go(GARY, "GET", "/api/v2/updates/back?to=1111111")[0] == 200
+    assert go(GARY, "POST", "/api/v2/updates", {"to": "1111111"})[0] == 200
+    assert upd.started[-1] == ("1111111", "Gary")
 
 
 def test_a_household_admin_is_told_plainly_why_logos_cannot_update(upd, monkeypatch):
@@ -1047,12 +1047,12 @@ def test_a_household_admin_is_told_plainly_why_logos_cannot_update(upd, monkeypa
     for user in (ANN, SAM):
         s, d = go(user, "GET", "/api/v2/updates?check=1&fresh=1")
         assert s == 200 and d["plan"]["refused"] == u.LOCAL_CHANGES and "example.py" not in json.dumps(d)
-    s, d = go(GREG, "GET", "/api/v2/updates?check=1&fresh=1")
+    s, d = go(GARY, "GET", "/api/v2/updates?check=1&fresh=1")
     assert d["plan"]["refused"] == why
     monkeypatch.setattr(u, "start", lambda to=None, by="": "systemd-run: unit /run/x failed")
     s, d = go(ANN, "POST", "/api/v2/updates")
     assert s == 409 and d["error"] == u.CANNOT_UPDATE
-    assert go(GREG, "POST", "/api/v2/updates")[1]["error"].startswith("systemd-run")
+    assert go(GARY, "POST", "/api/v2/updates")[1]["error"].startswith("systemd-run")
     assert u.plain_refusal("An update is already running.") == "An update is already running."
     assert u.plain_refusal("Could not check for updates: timed out") == u.NOT_CHECKED
     assert u.plain_refusal("Local v2 has commits that origin/v2 does not; not updating.") == u.LOCAL_CHANGES

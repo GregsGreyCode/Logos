@@ -146,7 +146,7 @@ def test_a_broken_file_is_ignored_not_fatal(env):
 
 # ── the endpoints (admin only) ────────────────────────────────────────────────────────────────
 
-from tests.unit.test_people import GREG, HOUSEHOLD, Runtime  # noqa: E402
+from tests.unit.test_people import GARY, HOUSEHOLD, Runtime  # noqa: E402
 
 
 @pytest.fixture
@@ -162,14 +162,14 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setenv("LOGOS_JWT_SECRET", "test-secret-" + "x" * 32)
     repo = tmp_path / "repo"
     (repo / "agents").mkdir(parents=True)
-    (repo / "agents" / "household.yaml").write_text(yaml.safe_dump({**HOUSEHOLD, "owners": ["greg", "bere"]}))
-    (repo / "agents" / "greg.yaml").write_text(yaml.safe_dump(GREG))
+    (repo / "agents" / "household.yaml").write_text(yaml.safe_dump({**HOUSEHOLD, "owners": ["gary", "bela"]}))
+    (repo / "agents" / "gary.yaml").write_text(yaml.safe_dump(GARY))
     env = {"HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
     rt = Runtime(repo, env)
     monkeypatch.setattr(auth_db, "_DB_PATH", None)
     auth_db.init_db(tmp_path / "db")
-    admin = auth_db.create_user("g@example.org", "greg", "x", role="admin", display_name="Alex")
-    member = auth_db.create_user("b@example.org", "bere", "x", display_name="Sam")
+    admin = auth_db.create_user("g@example.org", "gary", "x", role="admin", display_name="Alex")
+    member = auth_db.create_user("b@example.org", "bela", "x", display_name="Sam")
     auth_db.create_user("k@example.org", "kim", "x", display_name="Kim")
     applied = []
     monkeypatch.setattr(households_api, "apply_walls", lambda r: applied.append(1) or "ok")
@@ -200,7 +200,7 @@ def test_the_page_lists_the_one_household_and_an_admin_only_sees_it(api):
     assert code == 200 and d["walls"] and not d["saved"]
     [first] = d["households"]
     assert first["id"] == "household" and first["agent"] == "household" and first["agent_name"] == "Household agent"
-    assert [m["username"] for m in first["members"]] == ["bere", "greg"]
+    assert [m["username"] for m in first["members"]] == ["bela", "gary"]
     assert [p["username"] for p in d["outside"]] == ["kim"]
     assert api["call"]("GET", "/api/v2/households", who=api["member"])[0] == 403
     assert api["call"]("POST", "/api/v2/households", {"name": "X"}, who=api["member"])[0] == 403
@@ -219,16 +219,16 @@ def test_an_admin_makes_a_household_and_moves_people(api):
     assert code == 200 and api["applied"]                    # the calendars follow at once
     assert [m["username"] for m in next(h for h in d["households"] if h["id"] == "rivers")["members"]] == ["kim"]
     assert d["outside"] == []
-    code, d = call("PUT", "/api/v2/households/people/bere", {"household": "rivers"})
-    assert [m["username"] for m in d["households"][0]["members"]] == ["greg"]
-    assert hh.homes(api["env"], {"household": {**HOUSEHOLD, "owners": ["greg", "bere"]}}) == \
-        {"greg": "household", "bere": "rivers", "kim": "rivers"}
+    code, d = call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})
+    assert [m["username"] for m in d["households"][0]["members"]] == ["gary"]
+    assert hh.homes(api["env"], {"household": {**HOUSEHOLD, "owners": ["gary", "bela"]}}) == \
+        {"gary": "household", "bela": "rivers", "kim": "rivers"}
     assert call("PUT", "/api/v2/households/people/nobody", {"household": "rivers"})[0] == 400
     assert call("PUT", "/api/v2/households/people/kim", {"household": "nowhere"})[0] == 400
     assert call("DELETE", "/api/v2/households/rivers")[0] == 400           # not while people are in it
     assert call("PATCH", "/api/v2/households/rivers", {"name": "Rivers"})[1]["households"][1]["name"] == "Rivers"
     call("PUT", "/api/v2/households/people/kim", {"household": ""})
-    call("PUT", "/api/v2/households/people/bere", {"household": "household"})
+    call("PUT", "/api/v2/households/people/bela", {"household": "household"})
     code, d = call("DELETE", "/api/v2/households/rivers")
     assert code == 200 and [h["id"] for h in d["households"]] == ["household"]
     assert call("DELETE", "/api/v2/households/household")[0] == 400
@@ -298,9 +298,9 @@ def test_another_household_gets_its_own_agent(api):
     # The agents' calendars: each household's agent sees its own people's busy times only.
     agents = {n: rt.load(n) for n in rt.defined()}
     homes = hh.homes(env, agents)
-    assert homes == {"greg": "household", "bere": "household", "kim": "rivers"}
+    assert homes == {"gary": "household", "bela": "household", "kim": "rivers"}
     cal_agents = {n: a for n, a in agents.items() if (a.get("calendar") or {}).get("enabled")}
-    cfg = ch.service_config(cal_agents, {n: "t" for n in cal_agents}, ["bere", "greg", "kim"], "pw", None, homes)["agents"]
+    cfg = ch.service_config(cal_agents, {n: "t" for n in cal_agents}, ["bela", "gary", "kim"], "pw", None, homes)["agents"]
     assert set(cfg["household-rivers"]["busy"]) == {"kim"} and "kim" not in cfg["household"]["busy"]
     # Its own Household, Other, Birthdays and Anniversaries (phase 3), never the first household's; Kim's the same.
     for key in ("household-rivers", "kim"):
@@ -313,9 +313,9 @@ def test_another_household_gets_its_own_agent(api):
     steps = ha.set_up(rt, env, "rivers", auth_db, matrix=mx, calendar=cal)
     assert {s["id"]: s["detail"] for s in steps}["definition"] == "Kept from before" and len(mx.rooms) == 1
     # Someone moved in later becomes one of its owners; the page shows its agent.
-    api["call"]("PUT", "/api/v2/households/people/greg", {"household": "rivers"})
-    assert rt.load("household-rivers")["owners"] == ["kim", "greg"]
-    assert "greg" not in rt.load("household")["owners"]
+    api["call"]("PUT", "/api/v2/households/people/gary", {"household": "rivers"})
+    assert rt.load("household-rivers")["owners"] == ["kim", "gary"]
+    assert "gary" not in rt.load("household")["owners"]
     rivers = next(h for h in api["call"]("GET", "/api/v2/households")[1]["households"] if h["id"] == "rivers")
     assert rivers["agent"] == "household-rivers" and rivers["agent_state"] == "running"
 
@@ -410,7 +410,7 @@ def test_home_and_lists_follow_the_household_agents_owners(api):
     assert "household" not in shown("kim")                    # no Home, Lists, chats or notifications of theirs
     assert home.lists_agent(shown("kim"), "kim") == (None, False)
     assert home.house_agent(shown("kim"), "kim") is None
-    assert "household" in shown("bere")
+    assert "household" in shown("bela")
 
 
 from tests.unit.test_people import world  # noqa: E402,F401  (the People fixture)
@@ -455,22 +455,22 @@ def test_add_ons_change_nothing_without_the_file_and_switch_parts_off_with_it(ap
     hfile = repo / "household.yaml"
     hfile.write_text(yaml.safe_dump({**yaml.safe_load(hfile.read_text()), "house": house, "speaker_name": "Home",
                                      "speaker_wake": ["Hey Home"]}))
-    gfile = repo / "greg.yaml"
+    gfile = repo / "gary.yaml"
     gfile.write_text(yaml.safe_dump({**yaml.safe_load(gfile.read_text()), "house": house, "speaker_name": "Finn",
-                                     "mail": {"enabled": True, "person": "greg", "calendar": True}}))
-    before = {n: rt.load(n) for n in ("household", "greg")}
-    assert before["household"]["house"]["enabled"] and before["greg"]["mail"]["enabled"]
+                                     "mail": {"enabled": True, "person": "gary", "calendar": True}}))
+    before = {n: rt.load(n) for n in ("household", "gary")}
+    assert before["household"]["house"]["enabled"] and before["gary"]["mail"]["enabled"]
     api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})    # the file now exists, nothing switched off
-    assert {n: rt.load(n) for n in ("household", "greg")} == before
+    assert {n: rt.load(n) for n in ("household", "gary")} == before
     # Switched off for the first household: its agents' definitions follow, so every part that reads them does.
     code, d = api["call"]("PATCH", "/api/v2/households/household", {"addons": {"lists": False, "voice": False, "drafts": False}})
     assert code == 200 and d["households"][0]["lists_mode"] == "off"
-    hh_agent, greg = rt.load("household"), rt.load("greg")
+    hh_agent, gary = rt.load("household"), rt.load("gary")
     assert hh_agent["house"]["enabled"] and hh_agent["house"]["domains"] == ["light", "scene"]
-    assert "speaker_name" not in hh_agent and "speaker_wake" not in hh_agent and "speaker_name" not in greg
-    assert greg["mail"]["enabled"] and greg["mail"]["calendar"] is False
+    assert "speaker_name" not in hh_agent and "speaker_wake" not in hh_agent and "speaker_name" not in gary
+    assert gary["mail"]["enabled"] and gary["mail"]["calendar"] is False
     api["call"]("PATCH", "/api/v2/households/household", {"addons": {"house": False, "email": False, "lists": True}})
-    assert rt.load("household")["house"]["enabled"] is False and rt.load("greg")["mail"]["enabled"] is False
+    assert rt.load("household")["house"]["enabled"] is False and rt.load("gary")["mail"]["enabled"] is False
     d = api["call"]("GET", "/api/v2/households")[1]
     assert d["households"][0]["lists_mode"] == "prepared"
     # Another household cannot have Home Assistant or the speaker yet.
@@ -526,7 +526,7 @@ def test_prepared_lists_are_kept_by_logos(api):
     assert households_api.person_addon(rt, "kim", "widgets") is True
     api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
     api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
-    assert pl.get(rt, "greg") is None                         # the first household's lists are Home Assistant's
+    assert pl.get(rt, "gary") is None                         # the first household's lists are Home Assistant's
     assert pl.get(rt, "kim") == {"lists": [], "note": pl.NOTE, "prepared": True}
     assert pl.apply(rt, "kim", "create", {"name": "Shopping", "shared": True})["ok"]
     assert pl.apply(rt, "kim", "add", {"list": "shopping", "items": ["Milk"]})["ok"]
@@ -557,7 +557,7 @@ def test_prepared_lists_are_kept_by_logos(api):
     # Lists switched off: none at all; widgets off: only each person's own.
     api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"lists": False, "widgets": False}})
     assert pl.get(rt, "kim") is None
-    assert households_api.person_addon(rt, "kim", "widgets") is False and households_api.person_addon(rt, "greg", "widgets")
+    assert households_api.person_addon(rt, "kim", "widgets") is False and households_api.person_addon(rt, "gary", "widgets")
 
 
 def test_prepared_lists_are_deleted_and_edited_in_their_own_household_only(api):
@@ -569,22 +569,22 @@ def test_prepared_lists_are_deleted_and_edited_in_their_own_household_only(api):
     api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
     api["call"]("POST", "/api/v2/households", {"name": "The Hills"})
     api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
-    api["call"]("PUT", "/api/v2/households/people/bere", {"household": "hills"})
+    api["call"]("PUT", "/api/v2/households/people/bela", {"household": "hills"})
     assert pl.apply(rt, "kim", "create", {"name": "Garden", "shared": True})["ok"]
     assert pl.apply(rt, "kim", "add", {"list": "Garden", "items": [{"item": "Seeds", "due": "2027-03-01", "details": "peas"}]})["ok"]
     assert pl.get(rt, "kim")["lists"][0]["items"] == [{"text": "Seeds", "due": "2027-03-01", "details": "peas", "done": False}]
     assert pl.apply(rt, "kim", "change", {"list": "Garden", "item": "Seeds", "due": "", "details": "beans"})["ok"]
     assert pl.get(rt, "kim")["lists"][0]["items"][0] == {"text": "Seeds", "due": "", "details": "beans", "done": False}
     # The Hills: none of the Rivers' lists, and nothing of theirs deleted or changed.
-    assert pl.get(rt, "bere")["lists"] == []
+    assert pl.get(rt, "bela")["lists"] == []
     for action, args in (("delete", {"name": "Garden"}), ("change", {"list": "Garden", "item": "Seeds", "due": ""})):
-        assert pl.apply(rt, "bere", action, args)["error"] == "refused"
+        assert pl.apply(rt, "bela", action, args)["error"] == "refused"
     assert [l["name"] for l in pl.get(rt, "kim")["lists"]] == ["Garden"]
     # Who else sees a household list, by name, for the screen's words: nobody yet, then one more.
     assert housemates(rt, "kim") == []
-    api["call"]("PUT", "/api/v2/households/people/bere", {"household": "rivers"})
-    assert housemates(rt, "kim") == ["Sam"] and housemates(rt, "bere") == ["Kim"]
-    assert pl.apply(rt, "bere", "delete", {"name": "garden"})["ok"] and pl.get(rt, "kim")["lists"] == []
+    api["call"]("PUT", "/api/v2/households/people/bela", {"household": "rivers"})
+    assert housemates(rt, "kim") == ["Sam"] and housemates(rt, "bela") == ["Kim"]
+    assert pl.apply(rt, "bela", "delete", {"name": "garden"})["ok"] and pl.get(rt, "kim")["lists"] == []
 
 
 def test_household_usernames_are_kept_for_household_agents(api):

@@ -16,7 +16,7 @@ EVENTS = [
     {"calendar": "personal", "title": "Dentist", "start": "2026-11-19 16:30", "end": "2026-11-19 17:00",
      "location": "Smile Clinic"},
     {"calendar": "personal", "title": "Holiday", "start": "2026-11-19", "end": "2026-11-20", "all_day": True},
-    {"calendar": "bere", "title": "Pilates", "start": "2026-11-19 18:00", "end": "2026-11-19 19:00", "read_only": True},
+    {"calendar": "bela", "title": "Pilates", "start": "2026-11-19 18:00", "end": "2026-11-19 19:00", "read_only": True},
 ]
 
 
@@ -66,7 +66,7 @@ def test_facts_list_the_day_in_order_with_others_marked(bt):
         "- 16:30 to 17:00: Dentist, at Smile Clinic (personal)",
         "- 18:00 to 19:00: Boiler service (household)",
         "Other people's events today (read only; mention one only if it matters to your person's day):",
-        "- 18:00 to 19:00: Pilates (bere)",
+        "- 18:00 to 19:00: Pilates (bela)",
     ]
     cal, ahead = [c for c in bt.state["calls"] if c[0] == ENV["LOGOS_CALENDAR_URL"] and c[2]["params"]["name"] == "list_events"]
     assert cal[1] == "ct" and cal[2]["params"] == {"name": "list_events", "arguments": {"start": "2026-11-19"}}
@@ -182,7 +182,7 @@ def test_birthdays_on_the_day_and_a_week_before(bt, monkeypatch, tmp_path):
     assert lines[2] == "Your person's events today (1):"         # the birthday is not listed again as an event
     assert not [l for l in lines if "Sam's birthday" in l]
     # Birthdays switched off on the Calendar screen: no birthday lines
-    (tmp_path / "hidden.json").write_text(json.dumps({"hidden": ["birthdays", "bere"]}))
+    (tmp_path / "hidden.json").write_text(json.dumps({"hidden": ["birthdays", "bela"]}))
     monkeypatch.setattr(bt, "HIDDEN", str(tmp_path / "hidden.json"))
     lines = bt.facts(TODAY)
     assert not [l for l in lines if l.startswith("Birthdays")] and not [l for l in lines if "Sam" in l]

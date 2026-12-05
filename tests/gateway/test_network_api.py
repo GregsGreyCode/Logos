@@ -9,7 +9,7 @@ from gateway import network_api
 from gateway import network_approvals as na
 from tests.unit.test_network_approvals import AGENTS, PENDING, Shell, public
 
-USERS = {"u-greg": ("greg", "user"), "u-bere": ("bere", "user"), "u-admin": ("alex", "admin")}
+USERS = {"u-gary": ("gary", "user"), "u-bela": ("bela", "user"), "u-admin": ("alex", "admin")}
 
 
 def make(tmp_path):
@@ -43,22 +43,22 @@ def test_the_question_is_for_the_agents_people_and_the_list_for_the_admin_too(tm
     net, shell = make(tmp_path)
     shell.rules["finn"] = PENDING
     [req] = net.poll(["finn"])
-    status, body = call(net, monkeypatch, "u-greg", "GET", "/api/v2/network")
+    status, body = call(net, monkeypatch, "u-gary", "GET", "/api/v2/network")
     assert status == 200 and [r["host"] for r in body["requests"]] == ["example.org"]
     assert [a["name"] for a in body["agents"]] == ["finn", "household"]
-    status, body = call(net, monkeypatch, "u-bere", "GET", "/api/v2/network")
+    status, body = call(net, monkeypatch, "u-bela", "GET", "/api/v2/network")
     assert body["requests"] == [] and [a["name"] for a in body["agents"]] == ["household"]
     status, body = call(net, monkeypatch, "u-admin", "GET", "/api/v2/network")
     assert body["requests"] == [] and {a["name"] for a in body["agents"]} == {"finn", "household", "nobody"}
-    # Neither Béré nor the admin may answer Finn's question; Greg may.
-    assert call(net, monkeypatch, "u-bere", "POST", f"/api/v2/network/{req['id']}/always")[0] == 403
+    # Neither Béla nor the admin may answer Finn's question; Gary may.
+    assert call(net, monkeypatch, "u-bela", "POST", f"/api/v2/network/{req['id']}/always")[0] == 403
     assert call(net, monkeypatch, "u-admin", "POST", f"/api/v2/network/{req['id']}/always")[0] == 403
-    assert call(net, monkeypatch, "u-greg", "POST", f"/api/v2/network/{req['id']}/always")[0] == 200
+    assert call(net, monkeypatch, "u-gary", "POST", f"/api/v2/network/{req['id']}/always")[0] == 200
     status, body = call(net, monkeypatch, "u-admin", "GET", "/api/v2/network")
     assert [e["host"] for a in body["agents"] if a["name"] == "finn" for e in a["always"]] == ["example.org"]
-    # Taking it away: not Béré (not hers), but the admin may.
+    # Taking it away: not Béla (not hers), but the admin may.
     site = {"host": "example.org", "port": 443}
-    assert call(net, monkeypatch, "u-bere", "POST", "/api/v2/network-sites/finn/remove", site)[0] == 403
+    assert call(net, monkeypatch, "u-bela", "POST", "/api/v2/network-sites/finn/remove", site)[0] == 403
     assert call(net, monkeypatch, "u-admin", "POST", "/api/v2/network-sites/finn/remove", site)[0] == 200
 
 
@@ -97,7 +97,7 @@ def test_a_new_question_says_what_the_agent_was_doing_and_alerts_its_people(tmp_
     [req] = asyncio.run(network_api.poll_once(app))
     assert net.pending()[0]["for"] == "Your chat “Train times to Lyon”"
     assert net.pending()[0]["asker"] == {"kind": "chat", "text": "Your chat “Train times to Lyon” · using curl"}
-    assert sent == [("pk-greg", {"title": "Finn wants to reach example.org",
+    assert sent == [("pk-gary", {"title": "Finn wants to reach example.org",
                                  "body": "Unknown: ask the agent. Allow once, always allow or deny, in Logos Notifications.",
                                  "link": "#/noticeboard", "room": f"net-{req['id']}"})]
 
@@ -145,16 +145,16 @@ def test_several_agents_asking_at_once_is_one_alert_each(tmp_path, monkeypatch):
     sent, app = _fakes(monkeypatch, {})
     app["network_approvals"] = net
     asyncio.run(network_api.poll_once(app))
-    assert sorted(sent) == [("pk-bere", "Household agent wants to reach models.dev"),
-                            ("pk-greg", "Finn and Household agent want to reach models.dev")]
+    assert sorted(sent) == [("pk-bela", "Household agent wants to reach models.dev"),
+                            ("pk-gary", "Finn and Household agent want to reach models.dev")]
     assert {r["asker"]["kind"] for r in net.pending()} == {"background"}
     # Asked again (a higher hit count) is not a second alert while the question is open.
     shell.rules["finn"] = MODELS_DEV + "  Hits: 3 (first seen x, last seen y)\n"
     asyncio.run(network_api.poll_once(app))
     assert len(sent) == 2
-    # One answer over HTTP decides Greg's two agents.
+    # One answer over HTTP decides Gary's two agents.
     gid = net.pending()[0]["group"]
-    status, body = call(net, monkeypatch, "u-greg", "POST", f"/api/v2/network/{gid}/deny")
+    status, body = call(net, monkeypatch, "u-gary", "POST", f"/api/v2/network/{gid}/deny")
     assert status == 200 and body["agents"] == ["finn", "household"] and net.pending() == []
 
 
@@ -171,7 +171,7 @@ def test_a_job_says_what_it_does_and_a_shared_agents_chat_stays_private(tmp_path
     got = {r["agent"]: r["asker"]["text"] for r in net.pending()}
     assert got["finn"] == "Scheduled job “morning-briefing”: Morning briefing (weekdays) · using curl"
     assert "secret" not in got["household"] and got["household"].startswith("A chat with one of you")
-    status, body = call(net, monkeypatch, "u-greg", "GET", "/api/v2/network")
+    status, body = call(net, monkeypatch, "u-gary", "GET", "/api/v2/network")
     assert {r["site"]["domain"] for r in body["requests"]} == {"example.org"}
     assert network_api.job_about("") == "A scheduled job"
     assert network_api.job_about("pay rent · Nov 28 09:00") == "Scheduled job “pay rent” (one the agent set up)"
@@ -183,16 +183,16 @@ def test_a_site_added_by_hand_passes_the_same_checks_and_only_for_its_people(tmp
     audit = []
     net.audit = lambda *a: audit.append(a)
     site = {"host": "Example.org", "port": 443}
-    assert call(net, monkeypatch, "u-bere", "POST", "/api/v2/network-sites/finn/add", site)[0] == 403     # not her agent
+    assert call(net, monkeypatch, "u-bela", "POST", "/api/v2/network-sites/finn/add", site)[0] == 403     # not her agent
     assert call(net, monkeypatch, "u-admin", "POST", "/api/v2/network-sites/finn/add", site)[0] == 403    # owners only
-    status, body = call(net, monkeypatch, "u-greg", "POST", "/api/v2/network-sites/finn/add", site)
+    status, body = call(net, monkeypatch, "u-gary", "POST", "/api/v2/network-sites/finn/add", site)
     assert status == 200 and body["host"] == "example.org"
     assert shell.did("openshell", "policy", "update", "finn")
     assert [e["host"] for e in net.allowed("finn")["finn"]["always"]] == ["example.org"]
     assert audit[-1][1:] == ("network_added", "agent", "finn", {"host": "example.org", "port": 443})
     # Never: a home-network name, an address, the agent's model server or its people's own domain.
     for bad in ("nas.local", "192.0.2.117", "home.example.net", "*.example.org", "not a site"):
-        status, body = call(net, monkeypatch, "u-greg", "POST", "/api/v2/network-sites/finn/add", {"host": bad, "port": 443})
+        status, body = call(net, monkeypatch, "u-gary", "POST", "/api/v2/network-sites/finn/add", {"host": bad, "port": 443})
         assert status == 400 and "cannot be allowed" in body["message"], bad
     assert [e["host"] for e in net.allowed("finn")["finn"]["always"]] == ["example.org"]
 
@@ -201,9 +201,9 @@ def test_a_deny_can_be_lifted_early_by_the_agents_people(tmp_path, monkeypatch):
     net, shell = make(tmp_path)
     shell.rules["finn"] = PENDING
     [req] = net.poll(["finn"])
-    assert call(net, monkeypatch, "u-greg", "POST", f"/api/v2/network/{req['id']}/deny")[0] == 200
+    assert call(net, monkeypatch, "u-gary", "POST", f"/api/v2/network/{req['id']}/deny")[0] == 200
     site = {"host": "example.org", "port": 443}
     assert call(net, monkeypatch, "u-admin", "POST", "/api/v2/network-sites/finn/undeny", site)[0] == 403
-    assert call(net, monkeypatch, "u-greg", "POST", "/api/v2/network-sites/finn/undeny", site)[0] == 200
+    assert call(net, monkeypatch, "u-gary", "POST", "/api/v2/network-sites/finn/undeny", site)[0] == 200
     assert net.allowed("finn")["finn"]["deny"] == []
-    assert call(net, monkeypatch, "u-greg", "POST", "/api/v2/network-sites/finn/undeny", site)[0] == 404
+    assert call(net, monkeypatch, "u-gary", "POST", "/api/v2/network-sites/finn/undeny", site)[0] == 404

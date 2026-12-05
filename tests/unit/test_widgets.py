@@ -335,9 +335,9 @@ def test_jellyfin_now_playing():
     async def sessions(r):
         assert r.headers.get("X-Emby-Token") == "k"
         return web.json_response([
-            {"DeviceName": "Living room TV", "UserName": "Béré", "PlayState": {"PositionTicks": 3720 * 10**7, "IsPaused": False},
+            {"DeviceName": "Living room TV", "UserName": "Béla", "PlayState": {"PositionTicks": 3720 * 10**7, "IsPaused": False},
              "NowPlayingItem": {"Name": "A film", "RunTimeTicks": 6420 * 10**7}},
-            {"DeviceName": "Laptop", "UserName": "Greg", "PlayState": {"IsPaused": True},
+            {"DeviceName": "Laptop", "UserName": "Gary", "PlayState": {"IsPaused": True},
              "NowPlayingItem": {"Name": "Ep", "SeriesName": "A series", "ParentIndexNumber": 2, "IndexNumber": 4}},
             {"DeviceName": "Phone"}])
     d = run_with([("GET", "/Sessions", sessions)], lambda base, s: w.fetch_playing({"url": base, "api_key": "k"}, s, {}))
@@ -492,7 +492,7 @@ def test_plex_now_playing():
         assert r.headers.get("X-Plex-Token") == "tok"
         return web.json_response({"MediaContainer": {"Metadata": [
             {"title": "Ep", "grandparentTitle": "A series", "parentIndex": 2, "index": 4, "duration": 2800000, "viewOffset": 600000,
-             "Player": {"title": "Laptop", "state": "paused"}, "User": {"title": "Greg"}}]}})
+             "Player": {"title": "Laptop", "state": "paused"}, "User": {"title": "Gary"}}]}})
     d = run_with([("GET", "/status/sessions", sessions)],
                  lambda base, s: w.fetch_playing({"product": "plex", "url": base, "api_key": "tok"}, s, {}))
     assert d["items"][0]["title"] == "A series · S2 E4" and d["items"][0]["paused"] and d["items"][0]["percent"] == 21
@@ -655,8 +655,8 @@ def test_calendar_colours_are_validated_by_the_server():
 def test_calendar_switches_are_kept_with_the_login_and_validated():
     # F53: the Calendar screen's on/off switches, a list of calendar keys switched off
     from gateway import dashboard_api as d
-    assert d._pref_ok("calendar_hidden", []) and d._pref_ok("calendar_hidden", ["bere", "household", "birthdays"])
-    for bad in ({}, "bere", ["bere", "bere"], ["Béré"], [1], [""], [f"k{i}" for i in range(41)], None):
+    assert d._pref_ok("calendar_hidden", []) and d._pref_ok("calendar_hidden", ["bela", "household", "birthdays"])
+    for bad in ({}, "bela", ["bela", "bela"], ["Béla"], [1], [""], [f"k{i}" for i in range(41)], None):
         assert not d._pref_ok("calendar_hidden", bad), bad
 
 

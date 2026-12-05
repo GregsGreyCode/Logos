@@ -34,24 +34,24 @@ def agent(**model):
 
 class TestConfig:
     def test_local_only(self):
-        cfg = mg.build_config({"greg": {**agent(), "budget": {"monthly_usd": 7}}}, {"greg": "sk-bf-g"}, {})
+        cfg = mg.build_config({"gary": {**agent(), "budget": {"monthly_usd": 7}}}, {"gary": "sk-bf-g"}, {})
         assert cfg["client"] == {"enforce_auth_on_inference": True}
         local = cfg["providers"]["lm-studio"]
         assert local["network_config"]["base_url"] == "http://10.0.0.5:1234"
         assert local["network_config"]["allow_private_network"] is True
         assert list(cfg["providers"]) == ["lm-studio"]
         vk = cfg["governance"]["virtual_keys"][0]
-        assert (vk["id"], vk["value"]) == ("vk-greg", "sk-bf-g")
+        assert (vk["id"], vk["value"]) == ("vk-gary", "sk-bf-g")
         assert [p["provider"] for p in vk["provider_configs"]] == ["lm-studio"]
         assert cfg["governance"]["budgets"] == [
-            {"id": "budget-greg", "virtual_key_id": "vk-greg", "max_limit": 7.0, "reset_duration": "1M"}]
+            {"id": "budget-gary", "virtual_key_id": "vk-gary", "max_limit": 7.0, "reset_duration": "1M"}]
 
     def test_paid_provider_only_for_agents_that_allow_it(self, paid_allowed):
-        agents = {"greg": agent(allow=["anthropic", "openai"]), "bere": agent()}
-        cfg = mg.build_config(agents, {"greg": "k1", "bere": "k2"}, {"anthropic": "ANTHROPIC_API_KEY"})
+        agents = {"gary": agent(allow=["anthropic", "openai"]), "bela": agent()}
+        cfg = mg.build_config(agents, {"gary": "k1", "bela": "k2"}, {"anthropic": "ANTHROPIC_API_KEY"})
         assert cfg["providers"]["anthropic"]["keys"][0]["value"] == "env.ANTHROPIC_API_KEY"
         by = {v["name"]: [p["provider"] for p in v["provider_configs"]] for v in cfg["governance"]["virtual_keys"]}
-        assert by == {"agent-bere": ["lm-studio"], "agent-greg": ["lm-studio", "anthropic"]}   # openai has no key
+        assert by == {"agent-bela": ["lm-studio"], "agent-gary": ["lm-studio", "anthropic"]}   # openai has no key
         assert all(b["max_limit"] == mg.DEFAULT_MONTHLY_USD for b in cfg["governance"]["budgets"])
 
     def test_rejects_bad_input(self):
@@ -132,15 +132,15 @@ class FakeRuntime:
 
 class TestLifecycle:
     def test_up_is_idempotent_and_restarts_on_change(self, tmp_path, paid_allowed):
-        rt = FakeRuntime(tmp_path, {"greg": agent(), "plain": {"model": {"base_url": "http://x/v1"}}})
+        rt = FakeRuntime(tmp_path, {"gary": agent(), "plain": {"model": {"base_url": "http://x/v1"}}})
         gw = mg.ModelGateway(rt)
         assert gw.up() is True
         cfg = json.loads(rt.runner.config)
-        assert [v["value"] for v in cfg["governance"]["virtual_keys"]] == ["sk-bf-logos-home-greg"]
+        assert [v["value"] for v in cfg["governance"]["virtual_keys"]] == ["sk-bf-logos-home-gary"]
         start = next(c for c in rt.runner.calls if c[:3] == ["docker", "run", "-d"])
         assert "172.17.0.1:8089:8080" in start and start[-1] == mg.IMAGE and "--env-file" not in start
         assert gw.up() is False                                   # nothing changed
-        rt.defs["greg"]["budget"] = {"monthly_usd": 9}
+        rt.defs["gary"]["budget"] = {"monthly_usd": 9}
         assert gw.up() is True                                    # budget changed
         (tmp_path / "models.env").write_text("ANTHROPIC_API_KEY=sk-ant-test\n")
         assert gw.up() is True                                    # provider key added
@@ -148,10 +148,10 @@ class TestLifecycle:
         assert start[start.index("--env-file") + 1] == str(tmp_path / "models.env")
         assert "sk-ant-test" not in rt.runner.config
         assert gw.base_url() == "http://172.17.0.1:8089/v1"
-        assert "greg: $9.00 a month, may use local" in gw.status()
+        assert "gary: $9.00 a month, may use local" in gw.status()
 
     def test_missing_agent_key(self, tmp_path):
-        rt = FakeRuntime(tmp_path, {"greg": agent()})
+        rt = FakeRuntime(tmp_path, {"gary": agent()})
         rt.get = lambda vol, rel: ""
         with pytest.raises(ValueError, match="has a key yet"):
             mg.ModelGateway(rt).up()
@@ -191,7 +191,7 @@ class TestGuard:
         assert not [c for c in again.calls if c[:3] == ["docker", "run", "-d"]]
 
     def test_config_sends_local_calls_to_the_guard(self):
-        cfg = mg.build_config({"greg": agent()}, {"greg": "sk-bf-x"}, {}, "http://172.17.0.1:8094")
+        cfg = mg.build_config({"gary": agent()}, {"gary": "sk-bf-x"}, {}, "http://172.17.0.1:8094")
         assert cfg["providers"]["lm-studio"]["network_config"]["base_url"] == "http://172.17.0.1:8094"
 
 
@@ -233,34 +233,34 @@ class TestFallbacks:
             mg.fallback_chain(chained(["anthropic"]), PAID)
 
     def test_config_puts_the_limit_on_each_paid_provider_never_on_the_key(self):
-        cfg = mg.build_config({"greg": chained([{"model": "anthropic/claude-haiku-5-5", "monthly_usd": 4},
+        cfg = mg.build_config({"gary": chained([{"model": "anthropic/claude-haiku-5-5", "monthly_usd": 4},
                                                 "openrouter/google/gemini-2.5-flash-lite"])},
-                              {"greg": "sk-bf-x"}, PAID)
+                              {"gary": "sk-bf-x"}, PAID)
         gov = cfg["governance"]
         assert gov["budgets"] == []                      # a key-wide limit would also refuse the free local model
         local, anthropic, openrouter = gov["virtual_keys"][0]["provider_configs"]
         assert local == {"provider": "lm-studio", "weight": 1.0, "allowed_models": ["*"], "key_ids": ["*"]}
         assert anthropic["allowed_models"] == ["claude-haiku-5-5"]
-        assert anthropic["budgets"] == [{"id": "budget-greg-anthropic", "max_limit": 4.0, "reset_duration": "1M"}]
-        assert openrouter["budgets"] == [{"id": "budget-greg-openrouter", "max_limit": 1.0, "reset_duration": "1M"}]
+        assert anthropic["budgets"] == [{"id": "budget-gary-anthropic", "max_limit": 4.0, "reset_duration": "1M"}]
+        assert openrouter["budgets"] == [{"id": "budget-gary-openrouter", "max_limit": 1.0, "reset_duration": "1M"}]
         rule = gov["routing_rules"][0]
         assert rule["fallbacks"] == ["anthropic/claude-haiku-5-5", "openrouter/google/gemini-2.5-flash-lite"]
-        assert (rule["scope"], rule["scope_id"], rule["targets"]) == ("virtual_key", "vk-greg", [{"weight": 1.0}])
+        assert (rule["scope"], rule["scope_id"], rule["targets"]) == ("virtual_key", "vk-gary", [{"weight": 1.0}])
         assert rule["cel_expression"] == 'provider == "lm-studio"'
-        assert mg.budget_ids(cfg) == ["budget-greg-anthropic", "budget-greg-openrouter"]
+        assert mg.budget_ids(cfg) == ["budget-gary-anthropic", "budget-gary-openrouter"]
 
     def test_two_models_from_one_provider_share_one_limit(self):
-        cfg = mg.build_config({"greg": chained(["anthropic/small", "anthropic/large"], monthly=4)},
-                              {"greg": "sk-bf-x"}, PAID)
+        cfg = mg.build_config({"gary": chained(["anthropic/small", "anthropic/large"], monthly=4)},
+                              {"gary": "sk-bf-x"}, PAID)
         _local, anthropic = cfg["governance"]["virtual_keys"][0]["provider_configs"]
         assert anthropic["allowed_models"] == ["small", "large"]
         assert anthropic["budgets"][0]["max_limit"] == 4.0
 
     def test_without_fallbacks_the_config_is_as_before(self):
-        cfg = mg.build_config({"greg": agent()}, {"greg": "sk-bf-x"}, PAID)
+        cfg = mg.build_config({"gary": agent()}, {"gary": "sk-bf-x"}, PAID)
         assert "routing_rules" not in cfg["governance"]
-        assert [b["id"] for b in cfg["governance"]["budgets"]] == ["budget-greg"]
-        assert mg.budget_ids(cfg) == ["budget-greg"]
+        assert [b["id"] for b in cfg["governance"]["budgets"]] == ["budget-gary"]
+        assert mg.budget_ids(cfg) == ["budget-gary"]
 
 
 def _no_dns(name, port):
@@ -270,7 +270,7 @@ def _no_dns(name, port):
 class TestBrainStaysLocal:
     def test_every_kind_of_way_out_is_refused(self):
         assert mg.BRAIN_STAYS_LOCAL is True
-        assert mg.local_only_problems("greg", agent()) == []
+        assert mg.local_only_problems("gary", agent()) == []
         cases = {
             "model.fallbacks": agent(fallbacks=["anthropic/claude-haiku-5-5"]),
             "model.allow": agent(allow=["anthropic"]),
@@ -280,10 +280,10 @@ class TestBrainStaysLocal:
             "digest.provider": {**agent(), "digest": {"provider": "openai"}},
         }
         for words, definition in cases.items():
-            problems = " ".join(mg.local_only_problems("greg", definition))
+            problems = " ".join(mg.local_only_problems("gary", definition))
             assert words in problems, words
             with pytest.raises(ValueError, match="brain stays local"):
-                mg.build_config({"greg": definition}, {"greg": "k"}, {"anthropic": "ANTHROPIC_API_KEY"})
+                mg.build_config({"gary": definition}, {"gary": "k"}, {"anthropic": "ANTHROPIC_API_KEY"})
 
     def test_the_model_server_must_be_in_the_house(self):
         """model.base_url: this machine, the LAN or the tailnet; a public address is refused (privacy audit, 4 Dec)."""
@@ -293,14 +293,14 @@ class TestBrainStaysLocal:
                      "http://lmstudio:1234/v1", "http://gpu.local:1234", "http://host.docker.internal:1234",
                      "http://box.home.arpa:1234/v1", "", None):
             assert mg.model_server_problem(fine, resolve=_no_dns) is None, fine
-            assert mg.local_only_problems("greg", agent(base_url=fine)) == [] or fine in ("", None), fine
+            assert mg.local_only_problems("gary", agent(base_url=fine)) == [] or fine in ("", None), fine
         for public in ("http://8.8.8.8:1234/v1", "https://1.1.1.1/v1", "http://[2001:4860:4860::8888]:1234",
                        "http://[::ffff:8.8.8.8]:1234", "http://100.128.0.1:1234"):
             problem = mg.model_server_problem(public, resolve=_no_dns)
             assert problem and "public address" in problem, public
-            assert "public address" in " ".join(mg.local_only_problems("greg", agent(base_url=public)))
+            assert "public address" in " ".join(mg.local_only_problems("gary", agent(base_url=public)))
             with pytest.raises(ValueError, match="brain stays local.*public address"):
-                mg.require_local_only("greg", agent(base_url=public))
+                mg.require_local_only("gary", agent(base_url=public))
 
     def test_a_name_is_checked_by_what_it_resolves_to(self):
         table = {"gpu.tail1234.ts.net": ["100.90.1.2"], "models.example.org": ["93.184.216.35", "10.0.0.1"],
@@ -317,17 +317,17 @@ class TestBrainStaysLocal:
         assert "could not be looked up" in mg.model_server_problem("http://nowhere.example.net:1234", resolve=resolve)
 
     def test_tool_credentials_are_not_model_keys(self):
-        assert mg.local_only_problems("greg", {**agent(), "providers": ["github"]}) == []
+        assert mg.local_only_problems("gary", {**agent(), "providers": ["github"]}) == []
 
     def test_a_key_in_models_env_configures_no_paid_provider(self):
-        cfg = mg.build_config({"greg": agent()}, {"greg": "k"}, {"anthropic": "ANTHROPIC_API_KEY"})
+        cfg = mg.build_config({"gary": agent()}, {"gary": "k"}, {"anthropic": "ANTHROPIC_API_KEY"})
         assert set(cfg["providers"]) == {mg.LOCAL_PROVIDER}
         assert "routing_rules" not in cfg["governance"]
         configs = cfg["governance"]["virtual_keys"][0]["provider_configs"]
         assert [c["provider"] for c in configs] == [mg.LOCAL_PROVIDER]
 
     def test_the_gateway_container_never_gets_the_keys(self, tmp_path):
-        rt = FakeRuntime(tmp_path, {"greg": agent()})
+        rt = FakeRuntime(tmp_path, {"gary": agent()})
         (tmp_path / "models.env").write_text("ANTHROPIC_API_KEY=sk-ant-test\n")
         assert mg.ModelGateway(rt).up() is True
         start = next(c for c in rt.runner.calls if c[:3] == ["docker", "run", "-d"])
@@ -356,7 +356,7 @@ def test_one_off_calls_go_to_the_local_model_server_whatever_it_is():
 
 
 def test_a_slow_local_model_is_not_cut_off_mid_reply():
-    cfg = mg.build_config({"greg": agent()}, {"greg": "sk-bf-x"}, {}, "http://172.17.0.1:8094")
+    cfg = mg.build_config({"gary": agent()}, {"gary": "sk-bf-x"}, {}, "http://172.17.0.1:8094")
     net = cfg["providers"]["lm-studio"]["network_config"]
     assert net["stream_idle_timeout_in_seconds"] == net["default_request_timeout_in_seconds"] == 900
     assert 5 <= net["stream_idle_timeout_in_seconds"] <= 3600        # Bifrost's accepted range
@@ -376,7 +376,7 @@ def test_left_over_providers_are_removed_from_bifrosts_database(tmp_path):
         create table routing_targets (rule_id text, provider text, model text, key_id text);
         insert into config_providers values (1, 'lm-studio'), (14, 'anthropic');
         insert into config_keys values (1, 'local', 1, 'lm-studio'), (2, 'anthropic-key', 14, 'anthropic');
-        insert into governance_virtual_key_provider_configs values (10, 'vk-greg', 'lm-studio'), (11, 'vk-greg', 'anthropic');
+        insert into governance_virtual_key_provider_configs values (10, 'vk-gary', 'lm-studio'), (11, 'vk-gary', 'anthropic');
         insert into governance_virtual_key_provider_config_keys values (10, 1), (11, 2);
         insert into routing_targets values ('r', 'anthropic', 'claude', '2');
     """)

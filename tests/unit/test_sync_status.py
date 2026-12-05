@@ -5,7 +5,7 @@ import types
 from gateway import sync_status as s
 
 NOW = 1_800_000_000.0
-ME, PHONE, WORK, BERE = "AAAAAAA-1", "PHONE00-2", "WORK000-3", "BERE000-4"
+ME, PHONE, WORK, BELA = "AAAAAAA-1", "PHONE00-2", "WORK000-3", "BELA000-4"
 
 
 class Runner:
@@ -27,27 +27,27 @@ def stamp(t):
     return dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def data(phone_seen, phone_need, bere_connected=True):
+def data(phone_seen, phone_need, bela_connected=True):
     return {
         "/rest/system/status": {"myID": ME},
-        "/rest/config/devices": [{"deviceID": ME, "name": "server"}, {"deviceID": PHONE, "name": "Greg's phone"},
-                                 {"deviceID": WORK, "name": "dev-workstation"}, {"deviceID": BERE, "name": "Béré's phone"}],
+        "/rest/config/devices": [{"deviceID": ME, "name": "server"}, {"deviceID": PHONE, "name": "Gary's phone"},
+                                 {"deviceID": WORK, "name": "dev-workstation"}, {"deviceID": BELA, "name": "Béla's phone"}],
         "/rest/system/connections": {"connections": {PHONE: {"connected": False}, WORK: {"connected": False},
-                                                     BERE: {"connected": bere_connected}}},
+                                                     BELA: {"connected": bela_connected}}},
         "/rest/stats/device": {PHONE: {"lastSeen": stamp(phone_seen)}, WORK: {"lastSeen": "1970-01-01T00:00:00Z"},
-                               BERE: {"lastSeen": stamp(NOW)}},
-        "/rest/config/folders": [{"id": "brain-greg", "devices": [{"deviceID": ME}, {"deviceID": PHONE}, {"deviceID": WORK}]},
-                                 {"id": "brain-household", "devices": [{"deviceID": PHONE}, {"deviceID": BERE}]},
+                               BELA: {"lastSeen": stamp(NOW)}},
+        "/rest/config/folders": [{"id": "brain-gary", "devices": [{"deviceID": ME}, {"deviceID": PHONE}, {"deviceID": WORK}]},
+                                 {"id": "brain-household", "devices": [{"deviceID": PHONE}, {"deviceID": BELA}]},
                                  {"id": "other", "devices": [{"deviceID": PHONE}]}],
-        f"/rest/db/completion?folder=brain-greg&device={PHONE}": {"needItems": phone_need, "needDeletes": 0},
-        f"/rest/db/completion?folder=brain-greg&device={WORK}": {"needItems": 0, "needDeletes": 0},
+        f"/rest/db/completion?folder=brain-gary&device={PHONE}": {"needItems": phone_need, "needDeletes": 0},
+        f"/rest/db/completion?folder=brain-gary&device={WORK}": {"needItems": 0, "needDeletes": 0},
         f"/rest/db/completion?folder=brain-household&device={PHONE}": {"needItems": 0, "needDeletes": 0},
     }
 
 
 def test_a_quiet_phone_missing_changes_is_behind():
     out = s.behind(Runner(data(NOW - 3 * 86400, 6)), NOW)
-    assert out == [{"agent": "greg", "device": "Greg's phone", "last_seen": NOW - 3 * 86400, "missing": 6}]
+    assert out == [{"agent": "gary", "device": "Gary's phone", "last_seen": NOW - 3 * 86400, "missing": 6}]
 
 
 def test_recently_seen_up_to_date_or_connected_is_not():

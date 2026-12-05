@@ -15,7 +15,7 @@ def ev(**kw):
             "end": "2026-12-02 16:30", "all_day": False, "alert": 30, **kw}
 
 
-def keys(events, user="bere", since=NOW - 30, now=NOW):
+def keys(events, user="bela", since=NOW - 30, now=NOW):
     return [k for k, _, _ in ca.due(events, user, since, now, TZ)]
 
 
@@ -33,12 +33,12 @@ def test_a_reminder_rings_at_its_time_and_a_late_one_is_dropped():
 
 
 def test_whose_alert_it_is():
-    shared = ev(calendar="household", id="household/b.ics", who=["bere"])
-    assert keys([shared], "greg") and keys([shared], "bere")                  # Household: always both of them
-    going = ev(calendar="other", id="other/c.ics", who=["bere"])
-    assert keys([going], "bere") and not keys([going], "greg")                # only who goes
-    assert not keys([ev(calendar="greg", id="greg/d.ics")], "bere")           # another person's: theirs to ring
-    assert not keys([ev(calendar="birthdays", id="birthdays/e.ics")], "bere")
+    shared = ev(calendar="household", id="household/b.ics", who=["bela"])
+    assert keys([shared], "gary") and keys([shared], "bela")                  # Household: always both of them
+    going = ev(calendar="other", id="other/c.ics", who=["bela"])
+    assert keys([going], "bela") and not keys([going], "gary")                # only who goes
+    assert not keys([ev(calendar="gary", id="gary/d.ics")], "bela")           # another person's: theirs to ring
+    assert not keys([ev(calendar="birthdays", id="birthdays/e.ics")], "bela")
 
 
 def test_the_alert_says_what_and_when():
@@ -55,7 +55,7 @@ class Store:
         self.folder = folder
 
     def usernames(self):
-        return ["bere", "greg"]
+        return ["bela", "gary"]
 
 
 def test_check_once_sends_each_alert_once_and_remembers_across_restarts(tmp_path, monkeypatch):
@@ -74,12 +74,12 @@ def test_check_once_sends_each_alert_once_and_remembers_across_restarts(tmp_path
     monkeypatch.setattr(dash, "_visible_agents", visible)
     monkeypatch.setattr(agent_chat, "runtime_of", lambda b: object())
     monkeypatch.setattr(auth_db, "get_user_by_username", lambda u: {"id": 1, "status": "active"})
-    events = {"bere": [ev(start="2026-12-02 15:00", alert=0, reminder=True, title="Test")],
-              "greg": [ev(calendar="other", id="other/b.ics", who=["bere"])]}
+    events = {"bela": [ev(start="2026-12-02 15:00", alert=0, reminder=True, title="Test")],
+              "gary": [ev(calendar="other", id="other/b.ics", who=["bela"])]}
     monkeypatch.setattr(ca, "events_for", lambda rt, agents, u, now: (events[u], TZ))
     app = {"push_store": Store(tmp_path)}
     assert asyncio.run(ca.check_once(app, NOW)) == 1
-    assert sent == [("bere", "calendar_alerts", "Test")]                      # Greg is not going to the one in Other
+    assert sent == [("bela", "calendar_alerts", "Test")]                      # Gary is not going to the one in Other
     assert asyncio.run(ca.check_once(app, NOW + 20)) == 0                     # sent once
     kept = json.loads((tmp_path / "calendar-alerts.json").read_text())
     assert kept["last"] == NOW + 20 and len(kept["sent"]) == 1
@@ -89,7 +89,7 @@ def test_check_once_sends_each_alert_once_and_remembers_across_restarts(tmp_path
 
 class OneStore(Store):
     def usernames(self):
-        return ["bere"]
+        return ["bela"]
 
 
 def _clocked(folder, monkeypatch, calendar):
@@ -133,7 +133,7 @@ def test_an_alert_two_days_ahead_rings_at_its_time(tmp_path, monkeypatch):
     party = ev(id="personal/p.ics", title="Party", start="2026-12-04 15:00", end="2026-12-04 18:00", alert=2 * 1440)
     app, sent, reads = _clocked(tmp_path, monkeypatch, [party])
     assert _run_clock(app, NOW - 300, NOW + 300) == [NOW]              # 2 Dec 14:55 to 15:05; its time is 15:00
-    assert sent == [("bere", "Party", "Fri 4 Dec at 15:00")]
+    assert sent == [("bela", "Party", "Fri 4 Dec at 15:00")]
     assert reads[0] == ("2026-12-01", "2026-12-10")                   # yesterday to a week and a day ahead
 
 
@@ -141,7 +141,7 @@ def test_an_alert_a_week_ahead_rings_at_its_time_and_once(tmp_path, monkeypatch)
     trip = ev(id="personal/t.ics", title="Trip", start="2026-12-09 15:00", end="2026-12-09 18:00", alert=7 * 1440)
     app, sent, _ = _clocked(tmp_path, monkeypatch, [trip])
     assert _run_clock(app, NOW - 120, NOW + 120) == [NOW]
-    assert sent == [("bere", "Trip", "Wed 9 Dec at 15:00")]
+    assert sent == [("bela", "Trip", "Wed 9 Dec at 15:00")]
     assert _run_clock(app, NOW + 150, NOW + 3600, step=600) == []      # never twice
 
 
@@ -150,7 +150,7 @@ def test_a_day_ahead_says_tomorrow(tmp_path, monkeypatch):
     app, sent, _ = _clocked(tmp_path, monkeypatch, [dinner])
     at = NOW + 4 * 3600                                               # 2 Dec 19:00
     assert _run_clock(app, at - 60, at + 60) == [at]
-    assert sent == [("bere", "Dinner", "Tomorrow at 19:00")]
+    assert sent == [("bela", "Dinner", "Tomorrow at 19:00")]
 
 
 def test_a_long_alert_missed_while_down_comes_a_little_late_never_much_later(tmp_path, monkeypatch):

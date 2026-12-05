@@ -157,7 +157,7 @@ def test_an_agent_that_is_down_is_spoken_about_not_raised(home):
 
 
 def test_french_is_answered_in_french_in_a_french_voice(home):
-    """V3.4: Béré speaks French; Home Assistant still says the pipeline's "en"."""
+    """V3.4: Béla speaks French; Home Assistant still says the pipeline's "en"."""
     links = FakeLinks(FakeClient([ev("run_completed", "C'est fait, la cuisine est allumée.")]))
 
     def app():
@@ -574,7 +574,7 @@ def test_a_restart_of_the_agent_starts_the_speaker_conversation_afresh(tmp_path)
     assert vc.session_for("household", "pe1", noon, env=env) == before                      # not before it happened
     after = vc.session_for("household", "pe1", datetime(2026, 11, 27, 14), env=env)
     assert after == "voice-household-pe1-20261127-r130509"
-    assert vc.session_for("greg", "pe1", datetime(2026, 11, 27, 14), env=env) == "voice-greg-pe1-20261127"   # the agent restarted only
+    assert vc.session_for("gary", "pe1", datetime(2026, 11, 27, 14), env=env) == "voice-gary-pe1-20261127"   # the agent restarted only
     assert vc.session_for("household", "pe1", datetime(2026, 11, 28, 9), env=env) == "voice-household-pe1-20261128"   # a new day: as ever
     (tmp_path / "logos" / "agent-up" / "household").write_text("rubbish")
     assert vc.session_for("household", "pe1", datetime(2026, 11, 27, 14), env=env) == before

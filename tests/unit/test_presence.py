@@ -17,33 +17,33 @@ def home(tmp_path, monkeypatch):
 
 def test_trackers_come_from_the_presence_file(home):
     assert pr.trackers() == {}
-    (home / "presence").write_text("# whose phone\ngreg=device_tracker.greg_phone\nbere = person.bere\nbad=rm -rf\n")
-    assert pr.trackers() == {"greg": "device_tracker.greg_phone", "bere": "person.bere"}
+    (home / "presence").write_text("# whose phone\ngary=device_tracker.gary_phone\nbela = person.bela\nbad=rm -rf\n")
+    assert pr.trackers() == {"gary": "device_tracker.gary_phone", "bela": "person.bela"}
 
 
 def test_home_only_when_the_tracker_says_home(home, monkeypatch):
-    (home / "presence").write_text("greg=device_tracker.greg_phone\n")
-    states = {"device_tracker.greg_phone": "home"}
+    (home / "presence").write_text("gary=device_tracker.gary_phone\n")
+    states = {"device_tracker.gary_phone": "home"}
     monkeypatch.setattr(pr, "_state", lambda entity, env: states[entity])
-    assert asyncio.run(pr.at_home("greg")) is True
+    assert asyncio.run(pr.at_home("gary")) is True
     pr._cache.clear()
-    states["device_tracker.greg_phone"] = "not_home"
-    assert asyncio.run(pr.at_home("greg")) is False
-    assert asyncio.run(pr.at_home("bere")) is False            # no tracker: away
+    states["device_tracker.gary_phone"] = "not_home"
+    assert asyncio.run(pr.at_home("gary")) is False
+    assert asyncio.run(pr.at_home("bela")) is False            # no tracker: away
     assert asyncio.run(pr.at_home(None)) is False               # nobody recognised: away
 
 
 def test_home_assistant_down_counts_as_away_and_is_cached(home, monkeypatch):
-    (home / "presence").write_text("greg=device_tracker.greg_phone\n")
+    (home / "presence").write_text("gary=device_tracker.gary_phone\n")
     calls = []
     def boom(entity, env):
         calls.append(entity)
         raise OSError("down")
     monkeypatch.setattr(pr, "_state", boom)
     t = [100.0]
-    assert asyncio.run(pr.at_home("greg", clock=lambda: t[0])) is False
+    assert asyncio.run(pr.at_home("gary", clock=lambda: t[0])) is False
     t[0] += 10
-    assert asyncio.run(pr.at_home("greg", clock=lambda: t[0])) is False
+    assert asyncio.run(pr.at_home("gary", clock=lambda: t[0])) is False
     assert len(calls) == 1                                       # within 30 s: asked once
 
 
@@ -57,10 +57,10 @@ def test_only_the_part_before_details_is_read_out():
 
 def test_the_wake_name_is_taken_off_the_words():
     finn = {"speaker_name": "Finn"}
-    assert vc.without_wake("Hey Finn, what's on today?", "greg", finn) == "what's on today?"
-    assert vc.without_wake("hey finn what's on", "greg", finn) == "what's on"
-    assert vc.without_wake("Finn. Add milk", "greg", finn) == "Add milk"
-    assert vc.without_wake("Finnish lessons tomorrow?", "greg", finn) == "Finnish lessons tomorrow?"
-    assert vc.without_wake("Hey Finn", "greg", finn) == "Hey Finn"          # nothing else said: keep it
+    assert vc.without_wake("Hey Finn, what's on today?", "gary", finn) == "what's on today?"
+    assert vc.without_wake("hey finn what's on", "gary", finn) == "what's on"
+    assert vc.without_wake("Finn. Add milk", "gary", finn) == "Add milk"
+    assert vc.without_wake("Finnish lessons tomorrow?", "gary", finn) == "Finnish lessons tomorrow?"
+    assert vc.without_wake("Hey Finn", "gary", finn) == "Hey Finn"          # nothing else said: keep it
     assert vc.without_wake("Hey Home, lights off", "household", {"speaker_name": "Home", "speaker_wake": ["Hey Home"]}) == "lights off"
     assert vc.without_wake("What's on?", "household", {}) == "What's on?"

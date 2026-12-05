@@ -84,7 +84,7 @@ def test_only_this_agents_speaker_sessions(monkeypatch, tmp_path):
     m = load(monkeypatch, tmp_path)
     assert m.is_speaker_session("voice-household-satellite1-20261127", "household")
     assert not m.is_speaker_session("voice-probe-household-20261127-043000", "household")   # the nightly check
-    assert not m.is_speaker_session("voice-greg-satellite1-20261127", "household")
+    assert not m.is_speaker_session("voice-gary-satellite1-20261127", "household")
     assert not m.is_speaker_session("20261127_101010_abcd", "household")                  # a Matrix chat
     assert not m.is_speaker_session("voice-household-x", "")
 
@@ -194,26 +194,26 @@ def test_no_room_conversation_yet_means_no_mirror(monkeypatch, tmp_path, mirrore
 
 def test_who_spoke_is_named_when_logos_recognised_the_voice(monkeypatch, tmp_path, mirrored):
     m = load(monkeypatch, tmp_path)
-    assert m.speaker_of("[Speaker: Béré] Add milk") == ("Béré", "Add milk")
+    assert m.speaker_of("[Speaker: Béla] Add milk") == ("Béla", "Add milk")
     assert m.speaker_of("Add milk") == ("", "Add milk")
     assert m.speaker_of("[Speaker: ] x")[0] == ""
-    c = m.content_for("Add milk", "Done.", False, who="Béré")
-    assert c["body"].startswith("🔊 Béré at the house speaker:\n> “Add milk”")
-    assert c["org.logos.speaker"] == {"heard": "Add milk", "late": False, "who": "Béré"}
-    assert "Béré at the house speaker:" in c["formatted_body"]
-    assert "Béré said it" in m.mirror_text("Add milk", "Done.", "Béré")
+    c = m.content_for("Add milk", "Done.", False, who="Béla")
+    assert c["body"].startswith("🔊 Béla at the house speaker:\n> “Add milk”")
+    assert c["org.logos.speaker"] == {"heard": "Add milk", "late": False, "who": "Béla"}
+    assert "Béla at the house speaker:" in c["formatted_body"]
+    assert "Béla said it" in m.mirror_text("Add milk", "Done.", "Béla")
     assert "who said it is not known" in m.mirror_text("Add milk", "Done.")
     adapter = MatrixAdapter()
     runner = Runner(adapter)
     monkeypatch.setattr(m, "_runner", lambda: runner)
     try:
         m.finished(session_id="voice-household-sat-20261127", turn_id="t9",
-                   user_message="[Speaker: Greg] What's on today?", assistant_response="Nothing much.")
+                   user_message="[Speaker: Gary] What's on today?", assistant_response="Nothing much.")
         runner.drain()
     finally:
         runner.stop()
     (_, content), = adapter.sent
-    assert content["org.logos.speaker"]["heard"] == "What's on today?" and content["org.logos.speaker"]["who"] == "Greg"
+    assert content["org.logos.speaker"]["heard"] == "What's on today?" and content["org.logos.speaker"]["who"] == "Gary"
 
 
 # ── a private answer held from the speaker (3 Dec): the post alerts ─────────────────────────────────────────────────

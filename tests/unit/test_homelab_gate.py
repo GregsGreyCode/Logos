@@ -25,7 +25,7 @@ HOUSE = """\
 name: house
 display_name: Household agent
 role: household
-owners: [greg, bere]
+owners: [gary, bela]
 image: logos-agent:0.23.1
 soul: souls/general/soul.md
 policy: infra/agent-image/policy.yaml
@@ -36,14 +36,14 @@ model: {provider: lmstudio, base_url: http://10.0.0.5:1234/v1, default: some/mod
 """
 MENU = {
     "live": True,
-    "approvers": ["greg"],
+    "approvers": ["gary"],
     "actions": {
         "jellyfin_health": {"label": "Is Jellyfin up?", "kind": "read", "url": "http://192.0.2.30:8096/health"},
         "restart_jellyfin": {"label": "Restart Jellyfin", "kind": "change", "method": "POST",
                              "url": "http://192.0.2.40:9000/hooks/restart", "secret": "hooks", "about": "Restarts the container"},
     },
 }
-ADMINS = ["greg", "alex"]
+ADMINS = ["gary", "alex"]
 
 
 @pytest.fixture
@@ -146,7 +146,7 @@ def test_practice_mode_calls_nothing(env):
     assert r.calls == [] and req is None and out["reason"] == "practice" and line["event"] == "read_practice"
     out, req, line = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
     assert req is not None and r.calls == []                                   # asked, not run
-    status, body, line = hg.decide(env, req["id"], "approve", {"username": "greg", "role": "admin"}, runner=r)
+    status, body, line = hg.decide(env, req["id"], "approve", {"username": "gary", "role": "admin"}, runner=r)
     assert status == 200 and r.calls == [] and line["event"] == "approved_practice" and "nothing was called" in body["message"]
 
 
@@ -191,14 +191,14 @@ def test_a_change_is_asked_never_run_on_the_agents_word(env):
     write_menu(env)
     r = Recorder()
     out, req, line = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
-    assert out["asked"] and r.calls == [] and req["approvers"] == ["greg"] and line["event"] == "asked"
+    assert out["asked"] and r.calls == [] and req["approvers"] == ["gary"] and line["event"] == "asked"
     assert "Nothing changes until they tap Approve" in out["tell"]
     again, req2, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
     assert again["reason"] == "waiting" and req2 is None and len(hg.pending(env)) == 1
 
 
 def test_approvers_must_be_admins_else_every_admin(env):
-    assert hg.approvers_of({"approvers": ["greg", "mallory"]}, ADMINS) == ["greg"]
+    assert hg.approvers_of({"approvers": ["gary", "mallory"]}, ADMINS) == ["gary"]
     assert hg.approvers_of({"approvers": ["mallory"]}, ADMINS) == ADMINS
     assert hg.approvers_of({"approvers": []}, []) == []
     write_menu(env, {**MENU, "approvers": []})
@@ -225,8 +225,8 @@ def test_only_an_approver_who_is_an_admin_decides(env):
     write_menu(env)
     r = Recorder()
     _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
-    for user in ({"username": "bere", "role": "user"}, {"username": "alex", "role": "admin"},
-                 {"username": "greg", "role": "user"}):                        # greg, demoted
+    for user in ({"username": "bela", "role": "user"}, {"username": "alex", "role": "admin"},
+                 {"username": "gary", "role": "user"}):                        # gary, demoted
         status, body, line = hg.decide(env, req["id"], "approve", user, runner=r)
         assert status == 403 and line["event"] == "refused_not_approver"
     assert r.calls == [] and len(hg.pending(env)) == 1
@@ -235,14 +235,14 @@ def test_only_an_approver_who_is_an_admin_decides(env):
 def test_deny_runs_nothing_and_approve_runs_once(env):
     write_menu(env)
     r = Recorder(text="restarted")
-    greg = {"username": "greg", "role": "admin"}
+    gary = {"username": "gary", "role": "admin"}
     _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
-    status, body, line = hg.decide(env, req["id"], "deny", greg, runner=r)
-    assert status == 200 and r.calls == [] and line["event"] == "denied" and line["by"] == "greg"
+    status, body, line = hg.decide(env, req["id"], "deny", gary, runner=r)
+    assert status == 200 and r.calls == [] and line["event"] == "denied" and line["by"] == "gary"
     _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
-    status, body, line = hg.decide(env, req["id"], "approve", greg, runner=r)
+    status, body, line = hg.decide(env, req["id"], "approve", gary, runner=r)
     assert status == 200 and r.calls == ["restart_jellyfin"] and line["event"] == "done" and body["result"] == "restarted"
-    status, _, _ = hg.decide(env, req["id"], "approve", greg, runner=r)                # answered already
+    status, _, _ = hg.decide(env, req["id"], "approve", gary, runner=r)                # answered already
     assert status == 404 and r.calls == ["restart_jellyfin"]
     states = [q["state"] for q in hg.menu_for(env, "house", HOUSE_DEF)["your_requests"]]
     assert states == ["denied", "done"]
@@ -253,7 +253,7 @@ def test_a_change_taken_off_the_menu_is_not_run(env):
     r = Recorder()
     _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
     write_menu(env, {**MENU, "actions": {"jellyfin_health": MENU["actions"]["jellyfin_health"]}})
-    status, body, line = hg.decide(env, req["id"], "approve", {"username": "greg", "role": "admin"}, runner=r)
+    status, body, line = hg.decide(env, req["id"], "approve", {"username": "gary", "role": "admin"}, runner=r)
     assert status == 409 and r.calls == [] and line["event"] == "failed"
 
 
@@ -261,7 +261,7 @@ def test_a_question_not_answered_in_a_day_cannot_be_approved(env):
     write_menu(env)
     r = Recorder()
     _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, now=1000.0, runner=r)
-    status, _, _ = hg.decide(env, req["id"], "approve", {"username": "greg", "role": "admin"},
+    status, _, _ = hg.decide(env, req["id"], "approve", {"username": "gary", "role": "admin"},
                              now=1000.0 + hg.ASK_KEEP_S + 1, runner=r)
     assert status == 404 and r.calls == []
 
@@ -274,14 +274,14 @@ def test_notifications_only_for_approvers_and_without_results(env):
     _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
     vis = {"house": "Household agent"}
     now = req["ts"] + 1
-    items = hg.notification_items(env, {"username": "greg", "role": "admin"}, vis, now, 0)
+    items = hg.notification_items(env, {"username": "gary", "role": "admin"}, vis, now, 0)
     assert [i["kind"] for i in items] == ["homelab"]
     assert items[0]["title"] == "Household agent wants to: Restart Jellyfin" and items[0]["rid"] == req["id"]
     assert "Restarts the container" in items[0]["text"]
     assert hg.notification_items(env, {"username": "alex", "role": "admin"}, vis, now, 0) == []   # not its approver
-    assert hg.notification_items(env, {"username": "bere", "role": "user"}, vis, now, 0) == []
-    hg.decide(env, req["id"], "approve", {"username": "greg", "role": "admin"}, runner=r)
-    items = hg.notification_items(env, {"username": "greg", "role": "admin"}, vis, now + 5, 0)
+    assert hg.notification_items(env, {"username": "bela", "role": "user"}, vis, now, 0) == []
+    hg.decide(env, req["id"], "approve", {"username": "gary", "role": "admin"}, runner=r)
+    items = hg.notification_items(env, {"username": "gary", "role": "admin"}, vis, now + 5, 0)
     assert [i["kind"] for i in items] == ["homelab_done"] and items[0]["text"] == "Done · You"
     assert "SECRET-RESULT" not in json.dumps(items)
     assert [i["kind"] for i in hg.notification_items(env, {"username": "alex", "role": "admin"}, vis, now + 5, 0)] == ["homelab_done"]
@@ -366,11 +366,11 @@ def http(repo, monkeypatch):
     audits = []
     import gateway.auth.db as auth_db
     monkeypatch.setattr(auth_db, "write_audit_log", lambda *a, **k: audits.append((a, k)))
-    monkeypatch.setattr(auth_db, "list_users", lambda **k: ([{"username": "greg"}], 1))
+    monkeypatch.setattr(auth_db, "list_users", lambda **k: ([{"username": "gary"}], 1))
     roles = {"u1": "admin", "u2": "user"}
     monkeypatch.setattr(auth_db, "get_user_by_id", lambda uid: {"role": roles.get(uid)})
     from gateway import dashboard_api as d
-    who = {"id": "u1", "username": "greg", "display_name": "Greg", "role": "admin"}
+    who = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "admin"}
     monkeypatch.setattr(d, "_user", lambda request: dict(who))
     pushed = []
 
@@ -429,7 +429,7 @@ def test_the_approvers_door(http):
     t = hg.token_for("house", key=KEY)
     run(make, ("POST", hg.PATH, {"agent": "house", "token": t, "op": "run", "action": "restart_jellyfin"}))
     rid = hg.pending(env)[0]["id"]
-    who.update(id="u2", username="greg", role="admin")       # the login token says admin; the database does not
+    who.update(id="u2", username="gary", role="admin")       # the login token says admin; the database does not
     (s, _), = run(make, ("POST", f"/api/v2/homelab/{rid}/approve", None))
     assert s == 403 and runs.calls == []
     who.update(id="u1")
@@ -437,7 +437,7 @@ def test_the_approvers_door(http):
     assert s == 404
     (s, out), = run(make, ("POST", f"/api/v2/homelab/{rid}/approve", None))
     assert s == 200 and out["ok"] and runs.calls == ["restart_jellyfin"]
-    assert audits[-1][0][:2] == ("u1", "homelab_done") and audits[-1][1]["metadata"]["by"] == "greg"
+    assert audits[-1][0][:2] == ("u1", "homelab_done") and audits[-1][1]["metadata"]["by"] == "gary"
 
 
 def test_only_the_agents_door_needs_no_login():

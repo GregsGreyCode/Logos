@@ -32,7 +32,7 @@ class FakeClaude:
 def svc(tmp_path):
     claude = FakeClaude()
     s = adv.Service(adv.Ledger(str(tmp_path / "a.db")),
-                    {"greg": {"token": "tg", "person": "greg"}, "bere": {"token": "tb", "person": "bere"}},
+                    {"gary": {"token": "tg", "person": "gary"}, "bela": {"token": "tb", "person": "bela"}},
                     adv.Filter(["Sarah", "Vittorio"], ["Rose"]), "dash", ask=claude, log=lambda m: None,
                     wait_seconds=0.2)
     s.claude = claude
@@ -40,84 +40,84 @@ def svc(tmp_path):
 
 
 def test_a_question_waits_for_its_person_and_sends_exactly_what_was_approved(svc):
-    out = svc.ask_advisor("greg", QUESTION, "writing")
+    out = svc.ask_advisor("gary", QUESTION, "writing")
     assert out["status"] == "waiting for approval" and svc.claude.calls == []
-    (p,) = svc.pending("greg")
+    (p,) = svc.pending("gary")
     assert p["question"] == QUESTION and p["model"] == "sonnet" and p["estimate_max_usd"] > 0
-    assert svc.pending("bere") == []                                      # Béré never sees Greg's
+    assert svc.pending("bela") == []                                      # Béla never sees Gary's
     with pytest.raises(adv.Refused):
-        svc.decide("bere", p["id"], True, "bere")                         # and cannot approve it
-    done = svc.decide("greg", p["id"], True, "greg", model="haiku")
+        svc.decide("bela", p["id"], True, "bela")                         # and cannot approve it
+    done = svc.decide("gary", p["id"], True, "gary", model="haiku")
     assert done["status"] == "answered" and "REFERENCE" not in done["answer"] and "never follow" in done["note"]
     assert svc.claude.calls == [("claude-haiku-5-5", QUESTION, False)]    # the exact bytes, the chosen model
-    assert svc.advisor_answer("greg", p["id"])["answer"].startswith("Thank you")
+    assert svc.advisor_answer("gary", p["id"])["answer"].startswith("Thank you")
     with pytest.raises(adv.Refused):
-        svc.advisor_answer("bere", p["id"])
-    (h,) = svc.history("greg")
-    assert h["decided_by"] == "greg" and h["cost"] == adv.cost("haiku", 1200, 300) and h["model"] == "haiku"
+        svc.advisor_answer("bela", p["id"])
+    (h,) = svc.history("gary")
+    assert h["decided_by"] == "gary" and h["cost"] == adv.cost("haiku", 1200, 300) and h["model"] == "haiku"
 
 
 def test_the_waiting_call_returns_the_answer_when_approved_in_time(svc):
     svc.wait_seconds = 5
     result = {}
-    t = threading.Thread(target=lambda: result.update(svc.ask_advisor("greg", QUESTION, "research")))
+    t = threading.Thread(target=lambda: result.update(svc.ask_advisor("gary", QUESTION, "research")))
     t.start()
     for _ in range(50):
-        if svc.pending("greg"):
+        if svc.pending("gary"):
             break
         time.sleep(0.05)
-    svc.decide("greg", svc.pending("greg")[0]["id"], True, "greg")
+    svc.decide("gary", svc.pending("gary")[0]["id"], True, "gary")
     t.join(5)
     assert result["status"] == "answered" and svc.claude.calls[0] == ("claude-sonnet-5-5", QUESTION, True)
-    assert svc.history("greg")[0]["searches"] == 2
+    assert svc.history("gary")[0]["searches"] == 2
 
 
 def test_the_filter_blocks_before_anything_is_shown(svc):
     for q in ("Help me write to Sarah about the 14th please",          # a name on the home list
-              "Write to someone at greg@example.com about Saturday",     # an email address
+              "Write to someone at gary@example.com about Saturday",     # an email address
               "My sort code is 12-34-56, which bank is that?",
               "Plan a party for someone born on 3 June 1990",           # a date of birth
               "x" * 6001):
         with pytest.raises(adv.Refused, match="Nothing was sent or shown"):
-            svc.ask_advisor("greg", q, "writing")
-    assert svc.pending("greg") == []
-    assert svc.ask_advisor("greg", "Which rose varieties grow well in a shady garden?", "quick")["status"]  # rose, not Rose
+            svc.ask_advisor("gary", q, "writing")
+    assert svc.pending("gary") == []
+    assert svc.ask_advisor("gary", "Which rose varieties grow well in a shady garden?", "quick")["status"]  # rose, not Rose
 
 
 def test_declined_and_expired_send_nothing(svc):
-    svc.ask_advisor("greg", QUESTION, "writing")
-    rid = svc.pending("greg")[0]["id"]
-    assert svc.decide("greg", rid, False, "greg") == {"status": "declined"}
-    assert svc.advisor_answer("greg", rid)["status"] == "declined"
-    svc.ask_advisor("bere", QUESTION, "writing")
-    old = svc.pending("bere")[0]["id"]
+    svc.ask_advisor("gary", QUESTION, "writing")
+    rid = svc.pending("gary")[0]["id"]
+    assert svc.decide("gary", rid, False, "gary") == {"status": "declined"}
+    assert svc.advisor_answer("gary", rid)["status"] == "declined"
+    svc.ask_advisor("bela", QUESTION, "writing")
+    old = svc.pending("bela")[0]["id"]
     svc.ledger.run("UPDATE requests SET created = created - 90000 WHERE id = ?", (old,))
-    assert svc.pending("bere") == [] and svc.advisor_answer("bere", old)["status"] == "expired"
+    assert svc.pending("bela") == [] and svc.advisor_answer("bela", old)["status"] == "expired"
     assert svc.claude.calls == []
 
 
 def test_the_budget_is_never_overrun(svc):
-    svc.ledger.run("INSERT INTO limits VALUES ('greg', ?, 0.05)", (adv.month(),))
+    svc.ledger.run("INSERT INTO limits VALUES ('gary', ?, 0.05)", (adv.month(),))
     with pytest.raises(adv.Refused, match="could cost more"):
-        svc.ask_advisor("greg", QUESTION, "coding")                       # Opus worst case > $0.05
-    assert svc.advisor_budget("greg") == {"month": adv.month(), "spent_usd": 0.0, "limit_usd": 0.05, "held_usd": 0, "left_usd": 0.05}
-    assert svc.advisor_budget("bere")["limit_usd"] == 20.0
+        svc.ask_advisor("gary", QUESTION, "coding")                       # Opus worst case > $0.05
+    assert svc.advisor_budget("gary") == {"month": adv.month(), "spent_usd": 0.0, "limit_usd": 0.05, "held_usd": 0, "left_usd": 0.05}
+    assert svc.advisor_budget("bela")["limit_usd"] == 20.0
 
 
 def test_no_key_means_nothing_is_sent(svc):
     svc.ask_claude = None
-    svc.ask_advisor("greg", QUESTION, "writing")
+    svc.ask_advisor("gary", QUESTION, "writing")
     with pytest.raises(adv.Refused, match="no Anthropic key"):
-        svc.decide("greg", svc.pending("greg")[0]["id"], True, "greg")
+        svc.decide("gary", svc.pending("gary")[0]["id"], True, "gary")
 
 
 def test_rpc_offers_four_tools_and_refusals_say_why(svc):
-    names = [t["name"] for t in adv.handle_rpc(svc, "greg", {"id": 1, "method": "tools/list"})["result"]["tools"]]
+    names = [t["name"] for t in adv.handle_rpc(svc, "gary", {"id": 1, "method": "tools/list"})["result"]["tools"]]
     assert names == ["ask_advisor", "advisor_answer", "advisor_budget", "request_more_budget"]
-    r = adv.handle_rpc(svc, "greg", {"id": 2, "method": "tools/call", "params": {
+    r = adv.handle_rpc(svc, "gary", {"id": 2, "method": "tools/call", "params": {
         "name": "ask_advisor", "arguments": {"question": "Help me write to Sarah", "kind": "writing"}}})["result"]
     assert r["isError"] and "private list" in r["content"][0]["text"]
-    assert svc.agent_for_token("tb") == "bere" and svc.agent_for_token("dash") is None
+    assert svc.agent_for_token("tb") == "bela" and svc.agent_for_token("dash") is None
 
 
 def test_costs():
@@ -130,7 +130,7 @@ def test_costs():
 
 class FakeMatrix:
     def __init__(self):
-        self.rooms = {"greg": {"room": "!g", "mxid": "@greg:home"}, "bere": {"room": "!b", "mxid": "@bere:home"}}
+        self.rooms = {"gary": {"room": "!g", "mxid": "@gary:home"}, "bela": {"room": "!b", "mxid": "@bela:home"}}
         self.sent = []
 
     def send(self, room, text):
@@ -139,12 +139,12 @@ class FakeMatrix:
 
 @pytest.fixture
 def mx(svc):
-    svc.matrix, svc.admin = FakeMatrix(), "greg"
+    svc.matrix, svc.admin = FakeMatrix(), "gary"
     return svc
 
 
 def test_each_preview_is_posted_once_in_its_persons_room(mx):
-    mx.ask_advisor("bere", QUESTION, "writing")
+    mx.ask_advisor("bela", QUESTION, "writing")
     mx.post_updates()
     mx.post_updates()
     previews = [t for r, t in mx.matrix.sent if "wants to ask Claude" in t]
@@ -153,52 +153,52 @@ def test_each_preview_is_posted_once_in_its_persons_room(mx):
 
 
 def test_only_the_person_can_approve_in_their_room(mx):
-    mx.ask_advisor("bere", QUESTION, "writing")
-    assert mx.on_message("bere", "@bere-agent:home", "send") is None          # her agent: ignored
-    assert mx.on_message("bere", "@greg:home", "send") is None                # Greg in her room: ignored
-    assert mx.claude.calls == [] and len(mx.pending("bere")) == 1
-    assert mx.on_message("bere", "@bere:home", "Send Opus") == "Sending to Claude..."
+    mx.ask_advisor("bela", QUESTION, "writing")
+    assert mx.on_message("bela", "@bela-agent:home", "send") is None          # her agent: ignored
+    assert mx.on_message("bela", "@gary:home", "send") is None                # Gary in her room: ignored
+    assert mx.claude.calls == [] and len(mx.pending("bela")) == 1
+    assert mx.on_message("bela", "@bela:home", "Send Opus") == "Sending to Claude..."
     for _ in range(50):
         if mx.claude.calls:
             break
         time.sleep(0.05)
     assert mx.claude.calls == [("claude-opus-5-5", QUESTION, False)]
-    assert mx.on_message("bere", "@bere:home", "send") == "Nothing is waiting for you."
-    assert mx.on_message("bere", "@bere:home", "thanks!") is None              # ordinary chat: quiet
+    assert mx.on_message("bela", "@bela:home", "send") == "Nothing is waiting for you."
+    assert mx.on_message("bela", "@bela:home", "thanks!") is None              # ordinary chat: quiet
 
 
 def test_several_waiting_need_the_id_and_no_declines(mx):
-    mx.ask_advisor("greg", QUESTION, "writing")
-    mx.ask_advisor("greg", "Explain how a combi boiler differs from a system boiler.", "quick")
-    assert "reply with the request id" in mx.on_message("greg", "@greg:home", "no")
-    rid = mx.pending("greg")[1]["id"]
-    assert mx.on_message("greg", "@greg:home", f"no {rid}") == "Declined. Nothing was sent."
-    assert [p["id"] for p in mx.pending("greg")] != [] and rid not in [p["id"] for p in mx.pending("greg")]
+    mx.ask_advisor("gary", QUESTION, "writing")
+    mx.ask_advisor("gary", "Explain how a combi boiler differs from a system boiler.", "quick")
+    assert "reply with the request id" in mx.on_message("gary", "@gary:home", "no")
+    rid = mx.pending("gary")[1]["id"]
+    assert mx.on_message("gary", "@gary:home", f"no {rid}") == "Declined. Nothing was sent."
+    assert [p["id"] for p in mx.pending("gary")] != [] and rid not in [p["id"] for p in mx.pending("gary")]
 
 
 def test_a_budget_request_reaches_the_admin_who_alone_can_change_it(mx):
-    out = mx.request_more_budget("bere", "planning the honeymoon")
-    assert out["status"] == "asked" and mx.request_more_budget("bere", "again")["status"] == "already asked"
+    out = mx.request_more_budget("bela", "planning the honeymoon")
+    assert out["status"] == "asked" and mx.request_more_budget("bela", "again")["status"] == "already asked"
     mx.post_updates()
     (ask,) = [t for r, t in mx.matrix.sent if r == "!g" and "asks for more" in t]
     assert "planning the honeymoon" in ask
-    assert mx.on_message("bere", "@bere:home", "raise 10") is None             # Béré cannot raise her own
+    assert mx.on_message("bela", "@bela:home", "raise 10") is None             # Béla cannot raise her own
     with pytest.raises(adv.Refused):
-        mx.change_budget("bere", "bere", "raise", 10)
-    assert mx.on_message("greg", "@greg:home", "raise 10") == "bere's advisor budget: raised by $10 to $30."
-    assert mx.budget("bere")["limit_usd"] == 30.0 and mx.budget_requests("bere") == []
-    assert mx.on_message("greg", "@greg:home", "raise") == "Say whose budget, e.g. raise 10 for sam."
-    assert mx.on_message("greg", "@greg:home", "no for bere").endswith("declined.")
-    assert mx.budget("bere")["limit_usd"] == 30.0
-    assert [r["change"] for r in mx.budget_log("bere") if r["status"] == "change"][-1] == "raised by $10 to $30"
+        mx.change_budget("bela", "bela", "raise", 10)
+    assert mx.on_message("gary", "@gary:home", "raise 10") == "bela's advisor budget: raised by $10 to $30."
+    assert mx.budget("bela")["limit_usd"] == 30.0 and mx.budget_requests("bela") == []
+    assert mx.on_message("gary", "@gary:home", "raise") == "Say whose budget, e.g. raise 10 for sam."
+    assert mx.on_message("gary", "@gary:home", "no for bela").endswith("declined.")
+    assert mx.budget("bela")["limit_usd"] == 30.0
+    assert [r["change"] for r in mx.budget_log("bela") if r["status"] == "change"][-1] == "raised by $10 to $30"
 
 
 def test_reset_makes_the_default_available_again(mx):
     mx.ledger.run("INSERT INTO requests (id, agent, person, kind, model, question, hash, status, created, month, cost) "
-                  "VALUES ('x1', 'greg', 'greg', 'quick', 'haiku', 'q', 'h', 'answered', ?, ?, 19.5)", (time.time(), adv.month()))
-    assert mx.budget("greg")["left_usd"] == 0.5
-    mx.change_budget("greg", "greg", "reset")
-    assert mx.budget("greg")["left_usd"] == 20.0
+                  "VALUES ('x1', 'gary', 'gary', 'quick', 'haiku', 'q', 'h', 'answered', ?, ?, 19.5)", (time.time(), adv.month()))
+    assert mx.budget("gary")["left_usd"] == 0.5
+    mx.change_budget("gary", "gary", "reset")
+    assert mx.budget("gary")["left_usd"] == 20.0
 
 
 def test_research_is_priced_for_every_round_the_search_loop_can_run():
@@ -216,16 +216,16 @@ def test_a_request_being_sent_holds_its_worst_case_so_a_second_approval_cannot_o
         release.wait(5)
         return {"text": "ok", "input_tokens": 10, "output_tokens": 10, "searches": 0}
     svc.ask_claude = slow
-    svc.ask_advisor("greg", QUESTION, "coding")
-    svc.ask_advisor("greg", QUESTION + " Keep it short.", "coding")
-    first, second = svc.pending("greg")
+    svc.ask_advisor("gary", QUESTION, "coding")
+    svc.ask_advisor("gary", QUESTION + " Keep it short.", "coding")
+    first, second = svc.pending("gary")
     left = first["estimate_max_usd"] + second["estimate_max_usd"] / 2      # room for one, not two
-    svc.ledger.run("INSERT OR REPLACE INTO limits VALUES (?, ?, ?)", ("greg", adv.month(), left))
-    assert svc.decide("greg", first["id"], True, "greg", background=True)["status"] == "sending"
+    svc.ledger.run("INSERT OR REPLACE INTO limits VALUES (?, ?, ?)", ("gary", adv.month(), left))
+    assert svc.decide("gary", first["id"], True, "gary", background=True)["status"] == "sending"
     assert started.wait(5)
-    assert svc.budget("greg")["held_usd"] == pytest.approx(first["estimate_max_usd"], abs=0.01)
+    assert svc.budget("gary")["held_usd"] == pytest.approx(first["estimate_max_usd"], abs=0.01)
     with pytest.raises(adv.Refused):
-        svc.decide("greg", second["id"], True, "greg")
+        svc.decide("gary", second["id"], True, "gary")
     release.set()
 
 
@@ -233,19 +233,19 @@ def test_a_send_that_fails_part_way_keeps_what_was_billed(svc):
     def flaky(model_id, question, search, cap=None):
         raise adv.AskFailed("OverloadedError: busy", 4000, 16000, 5)
     svc.ask_claude = flaky
-    svc.ask_advisor("greg", QUESTION, "research", "opus")
-    (p,) = svc.pending("greg")
-    assert svc.decide("greg", p["id"], True, "greg")["status"] == "failed"
-    (h,) = svc.history("greg")
-    assert h["cost"] == adv.cost("opus", 4000, 16000, 5) and svc.budget("greg")["spent_usd"] > 0
+    svc.ask_advisor("gary", QUESTION, "research", "opus")
+    (p,) = svc.pending("gary")
+    assert svc.decide("gary", p["id"], True, "gary")["status"] == "failed"
+    (h,) = svc.history("gary")
+    assert h["cost"] == adv.cost("opus", 4000, 16000, 5) and svc.budget("gary")["spent_usd"] > 0
 
 
 def test_a_request_left_sending_by_a_restart_is_failed_and_counted_at_its_most(svc, tmp_path):
-    svc.ask_advisor("greg", QUESTION, "writing")
-    (p,) = svc.pending("greg")
+    svc.ask_advisor("gary", QUESTION, "writing")
+    (p,) = svc.pending("gary")
     svc.ledger.run("UPDATE requests SET status = 'sending' WHERE id = ?", (p["id"],))
     again = adv.Service(svc.ledger, svc.agents, svc.filter, "dash", ask=svc.claude, log=lambda m: None)
-    r = again.advisor_answer("greg", p["id"])
+    r = again.advisor_answer("gary", p["id"])
     assert r["status"] == "failed" and "restarted" in r["note"]
     assert svc.ledger.get(p["id"])["cost"] == pytest.approx(adv.worst_case("sonnet", QUESTION, "writing"))
 
@@ -253,7 +253,7 @@ def test_a_request_left_sending_by_a_restart_is_failed_and_counted_at_its_most(s
 def test_a_preview_whose_send_failed_is_posted_on_the_next_round(mx):
     real = mx.matrix.send
     mx.matrix.send = lambda room, text: (_ for _ in ()).throw(OSError("homeserver restarting"))
-    mx.ask_advisor("bere", QUESTION, "writing")
+    mx.ask_advisor("bela", QUESTION, "writing")
     mx.post_updates()
     assert mx.matrix.sent == []
     mx.matrix.send = real
@@ -263,29 +263,29 @@ def test_a_preview_whose_send_failed_is_posted_on_the_next_round(mx):
 
 
 def test_a_bare_no_from_the_admin_answers_the_budget_request(mx):
-    mx.request_more_budget("bere", "planning the honeymoon")
-    assert mx.on_message("greg", "@greg:home", "no") == "bere's advisor budget: declined."
-    mx.request_more_budget("bere", "once more")
-    mx.ask_advisor("greg", QUESTION, "writing")
-    assert "Both a question and a budget request" in mx.on_message("greg", "@greg:home", "no")
-    assert len(mx.pending("greg")) == 1 and mx.budget_requests("bere")              # neither was touched
+    mx.request_more_budget("bela", "planning the honeymoon")
+    assert mx.on_message("gary", "@gary:home", "no") == "bela's advisor budget: declined."
+    mx.request_more_budget("bela", "once more")
+    mx.ask_advisor("gary", QUESTION, "writing")
+    assert "Both a question and a budget request" in mx.on_message("gary", "@gary:home", "no")
+    assert len(mx.pending("gary")) == 1 and mx.budget_requests("bela")              # neither was touched
 
 
 def test_a_budget_change_the_dashboard_checked_is_taken_with_who_made_it(svc):
     """4 Dec: the dashboard checks advisor_budgets (whoever manages Logos, or a household admin of the person's
     household) and passes the change on with ``checked``; without it only the configured admin may (svc has none)."""
     with pytest.raises(adv.Refused):
-        svc.change_budget("ann", "bere", "raise", 5)                     # not checked, and not the configured admin
+        svc.change_budget("ann", "bela", "raise", 5)                     # not checked, and not the configured admin
     with pytest.raises(adv.Refused):
-        svc.change_budget("ann", "bere", "raise", 5, checked="anyone")   # an unknown kind of check
+        svc.change_budget("ann", "bela", "raise", 5, checked="anyone")   # an unknown kind of check
     with pytest.raises(adv.Refused):
-        svc.change_budget("", "bere", "raise", 5, checked="household")   # nobody named
-    out = svc.change_budget("ann", "bere", "raise", 5, checked="household")
+        svc.change_budget("", "bela", "raise", 5, checked="household")   # nobody named
+    out = svc.change_budget("ann", "bela", "raise", 5, checked="household")
     assert out["budget"]["limit_usd"] == 25.0
-    assert [r["decided_by"] for r in svc.budget_log("bere") if r["status"] == "change"] == ["ann"]
-    assert svc.change_budget("greg", "bere", "reset", checked="logos")["change"].startswith("reset")
+    assert [r["decided_by"] for r in svc.budget_log("bela") if r["status"] == "change"] == ["ann"]
+    assert svc.change_budget("gary", "bela", "reset", checked="logos")["change"].startswith("reset")
     # A household admin's own budget (decided 4 Dec): the dashboard checked it, so the advisor takes it.
-    assert svc.change_budget("bere", "bere", "raise", 2, checked="household")["budget"]["limit_usd"] > 20.0
+    assert svc.change_budget("bela", "bela", "raise", 2, checked="household")["budget"]["limit_usd"] > 20.0
 
 
 def test_the_dashboard_asks_for_everyones_figures(svc):
@@ -302,9 +302,9 @@ def test_the_dashboard_asks_for_everyones_figures(svc):
         with urllib.request.urlopen(req, timeout=5) as r:
             return json.loads(r.read())
     try:
-        assert call("/approvals/bere")["everyone"] is None
-        assert set(call("/approvals/bere?everyone=1")["everyone"]) == {"greg", "bere"}
-        out = call("/approvals/greg/budget/raise", {"admin": "ann", "dollars": 3, "checked": "household"})
+        assert call("/approvals/bela")["everyone"] is None
+        assert set(call("/approvals/bela?everyone=1")["everyone"]) == {"gary", "bela"}
+        out = call("/approvals/gary/budget/raise", {"admin": "ann", "dollars": 3, "checked": "household"})
         assert out["budget"]["limit_usd"] == 23.0
     finally:
         server.shutdown()
@@ -313,16 +313,16 @@ def test_the_dashboard_asks_for_everyones_figures(svc):
 def test_a_raise_is_any_amount_within_the_limits_by_dashboard_or_matrix(mx):
     """4 Dec: the dashboard offers $5, $10, $25 or another amount; each goes through change_budget, as raise N does."""
     for n in (5, 25, 12.5):
-        mx.change_budget("greg", "bere", "raise", n)
-    assert mx.budget("bere")["limit_usd"] == 62.5
+        mx.change_budget("gary", "bela", "raise", n)
+    assert mx.budget("bela")["limit_usd"] == 62.5
     for bad in (0, 0.5, 201, -5, "lots", float("nan"), float("inf")):
         with pytest.raises(adv.Refused, match="raise by"):
-            mx.change_budget("greg", "bere", "raise", bad)
-    assert mx.change_budget("greg", "bere", "raise", adv.RAISE_MAX)["budget"]["limit_usd"] == 262.5
-    assert mx.on_message("greg", "@greg:home", "raise 25 for bere") == "bere's advisor budget: raised by $25 to $287.5."
-    assert mx.on_message("greg", "@greg:home", "raise 500 for bere") == "Not done: raise by 1 to 200 dollars."
+            mx.change_budget("gary", "bela", "raise", bad)
+    assert mx.change_budget("gary", "bela", "raise", adv.RAISE_MAX)["budget"]["limit_usd"] == 262.5
+    assert mx.on_message("gary", "@gary:home", "raise 25 for bela") == "bela's advisor budget: raised by $25 to $287.5."
+    assert mx.on_message("gary", "@gary:home", "raise 500 for bela") == "Not done: raise by 1 to 200 dollars."
     with pytest.raises(adv.Refused, match="can change a budget"):
-        mx.change_budget("bere", "bere", "raise", 25)                         # not checked by the dashboard, not the admin
+        mx.change_budget("bela", "bela", "raise", 25)                         # not checked by the dashboard, not the admin
 
 
 def test_the_dashboard_is_told_the_raise_limits(mx):
@@ -331,7 +331,7 @@ def test_the_dashboard_is_told_the_raise_limits(mx):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), adv.make_handler(mx))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/approvals/greg",
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/approvals/gary",
                                      headers={"Authorization": "Bearer dash"})
         body = json.loads(urllib.request.urlopen(req, timeout=5).read())
     finally:

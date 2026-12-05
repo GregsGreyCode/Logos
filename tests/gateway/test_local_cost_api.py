@@ -23,7 +23,7 @@ def call(monkeypatch, tmp_path, steps):
 
         @web.middleware
         async def as_user(request, handler):
-            request["current_user"] = {"sub": "greg", "role": role["v"]}
+            request["current_user"] = {"sub": "gary", "role": role["v"]}
             return await handler(request)
 
         app = web.Application(middlewares=[as_user])

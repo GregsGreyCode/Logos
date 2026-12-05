@@ -117,7 +117,7 @@ class Matrix:
 
     def __init__(self):
         self.people, self.rooms, self.closed, self.agents = {}, [], [], []
-        self.taken = {"greg"}
+        self.taken = {"gary"}
 
     def settings(self):
         return {"MATRIX_SERVER_NAME": self.server}
@@ -168,15 +168,15 @@ class Calendar:
         self.purged.append(name)
 
 
-HOUSEHOLD = {"name": "household", "display_name": "Household agent", "role": "household", "owners": ["greg"],
+HOUSEHOLD = {"name": "household", "display_name": "Household agent", "role": "household", "owners": ["gary"],
              "image": "logos-agent:0.23.1", "soul": "souls/household/soul.md", "policy": "infra/agent-image/policy.yaml",
              "timezone": "Europe/London",
-             "calendar": {"enabled": True, "free_busy": {"greg": "Greg"}},
+             "calendar": {"enabled": True, "free_busy": {"gary": "Gary"}},
              "matrix": {"enabled": True, "allowed_users": []},
              "model": {"provider": "lmstudio", "base_url": "http://192.0.2.117:1234/v1", "default": "qwen/q",
                        "context_length": 65536, "gateway": True}}
-GREG = {"name": "greg", "display_name": "Greg's agent", "owners": ["greg"], "image": "logos-agent:0.23.1",
-        "calendar": {"enabled": True, "person": "greg"}, "model": {"provider": "lmstudio", "default": "qwen/q"}}
+GARY = {"name": "gary", "display_name": "Gary's agent", "owners": ["gary"], "image": "logos-agent:0.23.1",
+        "calendar": {"enabled": True, "person": "gary"}, "model": {"provider": "lmstudio", "default": "qwen/q"}}
 
 
 @pytest.fixture
@@ -184,13 +184,13 @@ def world(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / "agents").mkdir(parents=True)
     (repo / "agents" / "household.yaml").write_text(yaml.safe_dump(HOUSEHOLD))
-    (repo / "agents" / "household.local.yaml").write_text(yaml.safe_dump({"matrix": {"allowed_users": ["@greg:home.test"]}}))
-    (repo / "agents" / "greg.yaml").write_text(yaml.safe_dump(GREG))
+    (repo / "agents" / "household.local.yaml").write_text(yaml.safe_dump({"matrix": {"allowed_users": ["@gary:home.test"]}}))
+    (repo / "agents" / "gary.yaml").write_text(yaml.safe_dump(GARY))
     env = {"HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
     rt = Runtime(repo, env)
     monkeypatch.setattr(auth_db, "_DB_PATH", None)
     auth_db.init_db(tmp_path / "db")
-    auth_db.create_user("g@example.org", "greg", "x", role="admin", display_name="Greg")
+    auth_db.create_user("g@example.org", "gary", "x", role="admin", display_name="Gary")
     mx, cal = Matrix(), Calendar()
     clock = {"now": 1_800_000_000.0}
     mgr = pp.People(rt, auth_db, matrix=lambda r: mx, calendar=lambda r: cal, now=lambda: clock["now"])
@@ -213,9 +213,9 @@ def add_ann(world, opts=OPTS):
 
 def test_names_that_are_something_else_are_refused(world):
     rt = world["rt"]
-    for bad in ("Ann", "a", "household", "greg-agent", "logos-admin", "logosx", "dev", "1ann", "an n", "x" * 32):
+    for bad in ("Ann", "a", "household", "gary-agent", "logos-admin", "logosx", "dev", "1ann", "an n", "x" * 32):
         assert pp.check_new_person(bad, "Ann", "", rt, auth_db), bad
-    assert "already signs in" in pp.check_new_person("greg", "Greg", "", rt, auth_db)
+    assert "already signs in" in pp.check_new_person("gary", "Gary", "", rt, auth_db)
     assert pp.check_new_person("ann", "Ann", "not-an-email", rt, auth_db)
     assert pp.check_new_person("ann", "", "", rt, auth_db)
     rt.runner.vols["logos-brain-ann"] = {}                  # an old agent's storage is never taken over
@@ -240,7 +240,7 @@ def test_the_new_agent_is_defined_outside_the_repo_and_joins_the_household(world
     path = ar.private_agents_dir(world["env"]) / "ann.yaml"
     assert path.exists() and not (repo / "agents" / "ann.yaml").exists()        # never in the public repo
     assert path.stat().st_mode & 0o777 == 0o600 and path.parent.stat().st_mode & 0o777 == 0o700
-    assert "ann" in rt.defined() and rt.is_private("ann") and not rt.is_private("greg")
+    assert "ann" in rt.defined() and rt.is_private("ann") and not rt.is_private("gary")
     ann = rt.load("ann")
     assert ann["owners"] == ["ann"] and ann["display_name"] == "Ann's agent"
     assert ann["matrix"]["allowed_users"] == ["@ann:home.test"] and ann["matrix"]["home_room"] == "!dm:home.test"
@@ -252,9 +252,9 @@ def test_the_new_agent_is_defined_outside_the_repo_and_joins_the_household(world
     assert ann["advisor"] == {"enabled": True, "person": "ann"} and advisor_host.uses_advisor(ann)
     assert advisor_host.admin_of({"ann": ann}) == ""
     house = rt.load("household")
-    assert house["owners"] == ["greg", "ann"]
-    assert house["matrix"]["allowed_users"] == ["@greg:home.test", "@ann:home.test"]
-    assert house["calendar"]["free_busy"] == {"greg": "Greg", "ann": "Ann"}
+    assert house["owners"] == ["gary", "ann"]
+    assert house["matrix"]["allowed_users"] == ["@gary:home.test", "@ann:home.test"]
+    assert house["calendar"]["free_busy"] == {"gary": "Gary", "ann": "Ann"}
     assert rt.ups == ["ann", "household"]                                        # the household agent restarted
     # Accounts made with the password they chose; the agent's chat account made before its first start.
     assert world["mx"].people == {"ann": "a long password"} and world["cal"].people == {"ann": "a long password"}
@@ -271,7 +271,7 @@ def test_the_new_agent_is_defined_outside_the_repo_and_joins_the_household(world
 
 def test_household_left_alone_when_not_asked_or_not_running(world):
     steps = add_ann(world, {**OPTS, "household": False})
-    assert world["rt"].load("household")["owners"] == ["greg"]
+    assert world["rt"].load("household")["owners"] == ["gary"]
     assert next(s for s in steps if s["id"] == "household")["state"] == "skipped"
     world["rt"].phases_.pop("household")
     user = auth_db.create_user("bo@example.org", "bo", "x", display_name="Bo")
@@ -303,22 +303,22 @@ def test_visibility(world):
     add_ann(world)
     rt = world["rt"]
     agents = {n: rt.load(n) for n in rt.defined()}
-    v = pp.visibility("ann", agents, {"ann": "Ann", "greg": "Greg"})
+    v = pp.visibility("ann", agents, {"ann": "Ann", "gary": "Gary"})
     assert v["own_agent"] == "ann"
     assert [u["name"] for u in v["uses"]] == ["ann", "household"]
-    assert next(u for u in v["uses"] if u["name"] == "household")["shared_with"] == ["Greg"]
+    assert next(u for u in v["uses"] if u["name"] == "household")["shared_with"] == ["Gary"]
     seen = {s["what"]: s["who"] for s in v["seen_by"]}
     assert seen["Ann's agent: its chats and its brain"] == ["Ann"]
     # The people of their household read and change it (calendar_host.py: view-* links are rw, within one household).
-    assert seen["Their own calendar"] == ["Greg: read and change"]
+    assert seen["Their own calendar"] == ["Gary: read and change"]
     assert not any("read only" in w for s in v["seen_by"] for w in s["who"])
-    # Walls: Greg in another household, or in none, does not see it.
-    assert pp.visibility("ann", agents, {}, {"ann": "household", "greg": "rivers"})["seen_by"][1]["who"] == ["No one else"]
-    assert pp.visibility("ann", agents, {}, {"greg": "household"})["seen_by"][1]["who"] == ["No one else"]
-    assert pp.visibility("ann", agents, {"greg": "Greg"}, None)["seen_by"][1]["who"] == ["Greg: read and change"]
+    # Walls: Gary in another household, or in none, does not see it.
+    assert pp.visibility("ann", agents, {}, {"ann": "household", "gary": "rivers"})["seen_by"][1]["who"] == ["No one else"]
+    assert pp.visibility("ann", agents, {}, {"gary": "household"})["seen_by"][1]["who"] == ["No one else"]
+    assert pp.visibility("ann", agents, {"gary": "Gary"}, None)["seen_by"][1]["who"] == ["Gary: read and change"]
     assert any("email" in r.lower() for r in v["reach"])
-    g = pp.visibility("greg", agents, {"ann": "Ann", "greg": "Greg"})
-    assert [u["name"] for u in g["uses"]] == ["greg", "household"]
+    g = pp.visibility("gary", agents, {"ann": "Ann", "gary": "Gary"})
+    assert [u["name"] for u in g["uses"]] == ["gary", "household"]
 
 
 # ── removing, restoring, deleting for good ─────────────────────────────────────────────────────
@@ -326,15 +326,15 @@ def test_visibility(world):
 def test_remove_keeps_a_backup_then_restore_brings_everything_back(world):
     rt, mgr = world["rt"], world["mgr"]
     add_ann(world)
-    rt.runner.vols["logos-brain-ann"]["people/greg.md"] = b"# Greg\n"
+    rt.runner.vols["logos-brain-ann"]["people/gary.md"] = b"# Gary\n"
     home_before = dict(rt.runner.vols["logos-home-ann"])
-    assert mgr.removable("greg")                                                 # set up by hand: not from here
+    assert mgr.removable("gary")                                                 # set up by hand: not from here
     meta = mgr.remove("ann", "usr_admin")
     user = auth_db.get_user_by_username("ann")
     assert user["status"] == "suspended"
     assert "logos-home-ann" not in rt.runner.vols and "logos-brain-ann" not in rt.runner.vols
     assert "ann" not in rt.defined() and rt.downs == ["ann"]
-    assert rt.load("household")["owners"] == ["greg"]                            # off the household agent
+    assert rt.load("household")["owners"] == ["gary"]                            # off the household agent
     assert world["cal"].removed == ["ann"]
     grave = mgr.graveyard.root / "ann"
     assert grave.stat().st_mode & 0o777 == 0o700
@@ -346,10 +346,10 @@ def test_remove_keeps_a_backup_then_restore_brings_everything_back(world):
     # Restore within the 30 days.
     out = mgr.restore("ann")
     assert out["notes"] == []
-    assert rt.runner.vols["logos-brain-ann"]["people/greg.md"] == b"# Greg\n"
+    assert rt.runner.vols["logos-brain-ann"]["people/gary.md"] == b"# Gary\n"
     assert rt.runner.vols["logos-home-ann"] == home_before
     assert auth_db.get_user_by_username("ann")["status"] == "active"
-    assert "ann" in rt.defined() and rt.load("household")["owners"] == ["greg", "ann"]
+    assert "ann" in rt.defined() and rt.load("household")["owners"] == ["gary", "ann"]
     assert world["cal"].restored == ["ann:$2b$12$hash"] and not grave.exists()
 
 
@@ -359,7 +359,7 @@ def test_remove_and_restore_restart_every_household_agent_of_theirs(world):
     from gateway import households as hh
     rt, mgr, repo = world["rt"], world["mgr"], world["repo"]
     (repo / "agents" / "household-rivers.yaml").write_text(yaml.safe_dump(
-        {**HOUSEHOLD, "name": "household-rivers", "household_id": "rivers", "owners": ["greg"]}))
+        {**HOUSEHOLD, "name": "household-rivers", "household_id": "rivers", "owners": ["gary"]}))
     hh.write(world["env"], {"households": [{"id": "household", "name": "Household", "agent": "household", "addons": {}},
                                            {"id": "rivers", "name": "The Rivers", "agent": "household-rivers", "addons": {}}],
                             "people": {"ann": "rivers"}})
@@ -422,12 +422,12 @@ def test_a_backup_that_does_not_read_back_deletes_nothing(world):
 def test_calendar_remove_and_purge(tmp_path):
     root = tmp_path / "radicale"
     (root / "etc").mkdir(parents=True)
-    (root / "etc" / "users").write_text("ann:$2b$a\ngreg:$2b$g\nlogos-service:$2b$04$s\n")
+    (root / "etc" / "users").write_text("ann:$2b$a\ngary:$2b$g\nlogos-service:$2b$04$s\n")
     (root / "etc" / "service-password").write_text("pw\n")
     top = root / "collections" / "collection-root"
-    for p in ("ann", "greg"):
+    for p in ("ann", "gary"):
         (top / p / "personal").mkdir(parents=True)
-    (top / "greg" / "view-ann").symlink_to("../ann/personal")
+    (top / "gary" / "view-ann").symlink_to("../ann/personal")
 
     def run(**req):
         base = {"config": "", "rights": "", "gitignore": "", "shared_props": "{}", "add": None, "service": "logos-service"}
@@ -435,12 +435,12 @@ def test_calendar_remove_and_purge(tmp_path):
                              capture_output=True, text=True, check=True).stdout
         return json.loads(out.strip().splitlines()[-1])
     found = run(remove="ann")
-    assert found["people"] == ["greg"] and found["removed"] == "ann:$2b$a"
-    assert not os.path.lexists(top / "greg" / "view-ann") and (top / "ann" / "personal").is_dir()   # kept
+    assert found["people"] == ["gary"] and found["removed"] == "ann:$2b$a"
+    assert not os.path.lexists(top / "gary" / "view-ann") and (top / "ann" / "personal").is_dir()   # kept
     found = run(add={"name": "ann", "hash": "$2b$a", "props": "{}"})                           # restored
-    assert found["people"] == ["ann", "greg"] and os.path.lexists(top / "greg" / "view-ann")
+    assert found["people"] == ["ann", "gary"] and os.path.lexists(top / "gary" / "view-ann")
     run(purge="ann")
-    assert not (top / "ann").exists() and not os.path.lexists(top / "greg" / "view-ann")
+    assert not (top / "ann").exists() and not os.path.lexists(top / "gary" / "view-ann")
 
 
 # ── the endpoints ───────────────────────────────────────────────────────────────────────────────
@@ -451,8 +451,8 @@ def api(world, monkeypatch):
     from gateway.auth.tokens import issue_access_token
     monkeypatch.setenv("LOGOS_JWT_SECRET", "test-secret-" + "x" * 32)
     people_api.check_rate_limit.__globals__["_rate_store"].clear()
-    admin = auth_db.get_user_by_username("greg")
-    member = auth_db.create_user("b@example.org", "bere", "x", display_name="Béré")
+    admin = auth_db.get_user_by_username("gary")
+    member = auth_db.create_user("b@example.org", "bela", "x", display_name="Béla")
 
     class Backend:
         runtime = world["rt"]
@@ -498,7 +498,7 @@ def test_only_an_admin_invites_and_csrf_is_checked(api):
     assert call("POST", "/api/v2/people", body, who=None)[0] == 401
     assert call("GET", "/api/v2/people/audit", who=api["member"])[0] == 403
     assert call("GET", "/api/v2/people/ann", who=api["member"])[0] == 403          # the People screen: admins only (4 Dec)
-    assert call("GET", "/api/v2/people/bere", who=api["member"])[0] == 403         # their own page too
+    assert call("GET", "/api/v2/people/bela", who=api["member"])[0] == 403         # their own page too
     assert call("GET", "/api/v2/people", who=api["member"])[0] == 403
     assert call("GET", "/api/v2/people", who=None)[0] == 401
     assert call("POST", "/api/v2/people/ann/remove", {"confirm": "ann"}, who=api["member"])[0] == 403
@@ -513,7 +513,7 @@ def test_the_invitation_works_once_and_the_secret_is_never_kept_or_logged(api, c
     assert auth_db.get_user_by_username("ann")["status"] == "pending"
     call = api["call"]
     code, who, _ = call("POST", "/auth/invite/check", {"token": token}, who=None, csrf=False)
-    assert code == 200 and who["display_name"] == "Ann" and who["invited_by"] == "Greg"
+    assert code == 200 and who["display_name"] == "Ann" and who["invited_by"] == "Gary"
     assert who["chat_id"] == "@ann:home.test" and who["calendar"] is True
     assert call("POST", "/auth/invite/check", {"token": token + "x"}, who=None, csrf=False)[0] == 410
     assert call("POST", "/auth/invite/accept", {"token": token, "password": "short"}, who=None, csrf=False)[0] == 400
@@ -564,14 +564,14 @@ def test_a_removed_person_is_signed_out_at_once_and_can_be_restored(api):
     assert call("GET", "/api/v2/people/ann", who=ann)[0] == 403                       # no People page, not even their own
     code, page, _ = call("GET", "/api/v2/people/ann")
     assert page["removable"] is True and page["visibility"]["own_agent"] == "ann"
-    assert call("GET", "/api/v2/people/greg")[1]["removable"] is False              # yourself
+    assert call("GET", "/api/v2/people/gary")[1]["removable"] is False              # yourself
     assert call("POST", "/api/v2/people/ann/remove", {"confirm": "nope"})[0] == 400
     assert call("POST", "/api/v2/people/ann/remove", {"confirm": "ann"})[0] == 202
     assert call("GET", "/api/v2/me/people", who=ann)[0] == 401                       # their session stops now
     code, listing, _ = call("GET", "/api/v2/people")
     assert [p["username"] for p in listing["removed"]] == ["ann"]
     assert "ann" not in [p["username"] for p in listing["people"]]
-    assert call("GET", "/api/v2/people/ann")[1]["removed"]["by"] == "Greg"
+    assert call("GET", "/api/v2/people/ann")[1]["removed"]["by"] == "Gary"
     assert call("POST", "/api/v2/people/ann/restore", {})[0] == 202
     assert call("GET", "/api/v2/me/people", who=ann)[0] == 200
     actions = [a["action"] for a in call("GET", "/api/v2/people/audit")[1]["actions"]]
@@ -586,12 +586,12 @@ def test_members_get_names_only_of_their_household(api, monkeypatch):
     auth_db.create_user("c@example.org", "cleo", "x", display_name="Cléo")
     monkeypatch.setattr(people_api, "_homes", lambda runtime, agents: None)
     code, out, _ = call("GET", "/api/v2/me/people", who=api["member"])
-    assert code == 200 and out["people"][0] == {"username": "bere", "display_name": "Béré", "is_you": True}
-    assert {p["username"] for p in out["people"]} == {"bere", "greg", "cleo"}          # no households: everyone
+    assert code == 200 and out["people"][0] == {"username": "bela", "display_name": "Béla", "is_you": True}
+    assert {p["username"] for p in out["people"]} == {"bela", "gary", "cleo"}          # no households: everyone
     assert all(set(p) == {"username", "display_name", "is_you"} for p in out["people"])
-    monkeypatch.setattr(people_api, "_homes", lambda runtime, agents: {"bere": "h1", "greg": "h1", "cleo": "h2"})
-    assert {p["username"] for p in call("GET", "/api/v2/me/people", who=api["member"])[1]["people"]} == {"bere", "greg"}
-    assert {p["username"] for p in call("GET", "/api/v2/me/people")[1]["people"]} == {"bere", "greg", "cleo"}
+    monkeypatch.setattr(people_api, "_homes", lambda runtime, agents: {"bela": "h1", "gary": "h1", "cleo": "h2"})
+    assert {p["username"] for p in call("GET", "/api/v2/me/people", who=api["member"])[1]["people"]} == {"bela", "gary"}
+    assert {p["username"] for p in call("GET", "/api/v2/me/people")[1]["people"]} == {"bela", "gary", "cleo"}
 
 
 def test_the_invite_page_keeps_the_secret_out_of_addresses(api):
@@ -614,15 +614,15 @@ def _told(world, who):
 
 
 def test_whoever_manages_logos_changes_roles_but_never_leaves_none(api):
-    call, greg = api["call"], api["admin"]
+    call, gary = api["call"], api["admin"]
     ann = _accepted_ann(api)
     assert call("PUT", "/api/v2/people/ann/role", {"role": "admin"}, who=api["member"])[0] == 403    # a member
     assert call("PUT", "/api/v2/people/ann/role", {"role": "admin"}, csrf=False)[0] == 403         # CSRF
     assert call("PUT", "/api/v2/people/ann/role", {"role": "owner"})[0] == 400
     # The last Logos admin cannot be made an ordinary member, not even by himself.
-    code, out, _ = call("PUT", "/api/v2/people/greg/role", {"role": "user"})
+    code, out, _ = call("PUT", "/api/v2/people/gary/role", {"role": "user"})
     assert code == 409 and out["error"] == "last_admin" and "You are the last Logos admin" in out["message"]
-    page = call("GET", "/api/v2/people/greg")[1]
+    page = call("GET", "/api/v2/people/gary")[1]
     assert page["last_admin"] is True and page["can"]["role"] is True and page["can"]["password_reset"] is False
     # Ann becomes a Logos admin at once: her old access token is turned away, her refresh token still works.
     assert call("GET", "/api/v2/me/people", who=ann)[0] == 200
@@ -631,19 +631,19 @@ def test_whoever_manages_logos_changes_roles_but_never_leaves_none(api):
     assert code == 200 and out["changed"] is True and auth_db.get_user_by_username("ann")["role"] == "admin"
     assert call("GET", "/api/v2/me/people", who=ann, sv=before)[0] == 401              # the token from before
     assert call("GET", "/api/v2/me/people", who=ann)[0] == 200                       # a new one
-    assert _told(api["world"], "ann") == ["Greg made you a Logos admin"]
+    assert _told(api["world"], "ann") == ["Gary made you a Logos admin"]
     assert call("PUT", "/api/v2/people/ann/role", {"role": "admin"})[1]["changed"] is False
-    # Two Logos admins: Greg may step down himself; then Ann is the last one.
+    # Two Logos admins: Gary may step down himself; then Ann is the last one.
     ann = auth_db.get_user_by_username("ann")
-    assert call("PUT", "/api/v2/people/greg/role", {"role": "user"})[0] == 200
-    assert _told(api["world"], "greg") == []                                     # not told of his own change
-    greg = auth_db.get_user_by_username("greg")
-    assert call("PUT", "/api/v2/people/ann/role", {"role": "user"}, who=greg)[0] == 403   # no longer a Logos admin
+    assert call("PUT", "/api/v2/people/gary/role", {"role": "user"})[0] == 200
+    assert _told(api["world"], "gary") == []                                     # not told of his own change
+    gary = auth_db.get_user_by_username("gary")
+    assert call("PUT", "/api/v2/people/ann/role", {"role": "user"}, who=gary)[0] == 403   # no longer a Logos admin
     code, out, _ = call("PUT", "/api/v2/people/ann/role", {"role": "user"}, who=ann)
     assert code == 409 and "You are the last" in out["message"]
     actions = [a["action"] for a in call("GET", "/api/v2/people/audit", who=ann)[1]["actions"]]
     assert actions[:2] == ["person_role_set", "person_role_set"]
-    history = call("GET", "/api/v2/people/greg", who=ann)[1]["history"]
+    history = call("GET", "/api/v2/people/gary", who=ann)[1]["history"]
     assert history[0]["action"] == "person_role_set" and history[0]["role"] == "user"
 
 
@@ -660,7 +660,7 @@ def test_a_password_reset_link_ends_every_session_and_works_once(api, caplog):
     call, world = api["call"], api["world"]
     ann = _accepted_ann(api)
     assert call("POST", "/api/v2/people/ann/password-reset", {}, who=api["member"])[0] == 403
-    assert call("POST", "/api/v2/people/greg/password-reset", {})[0] == 409              # yourself: Settings
+    assert call("POST", "/api/v2/people/gary/password-reset", {})[0] == 409              # yourself: Settings
     assert call("GET", "/api/v2/me/people", who=ann)[0] == 200
     before = auth_db.get_user_by_id(ann["id"]).get("session_version") or 0
     code, out, _ = call("POST", "/api/v2/people/ann/password-reset", {"days": 3})
@@ -671,11 +671,11 @@ def test_a_password_reset_link_ends_every_session_and_works_once(api, caplog):
     assert not verify_password(auth_db.get_user_by_username("ann")["password_hash"], "a long password")   # old one gone
     stored = auth_db.latest_password_reset(ann["id"])
     assert stored["token_hash"] == pp.hash_token(token) and token not in json.dumps(stored)
-    assert _told(world, "ann") == ["Your password was reset by Greg"]
+    assert _told(world, "ann") == ["Your password was reset by Gary"]
     assert call("GET", "/api/v2/people/ann")[1]["password_reset"]["expires_at"] == out["expires_at"]
     # The person's side.
     code, who, _ = call("POST", "/auth/reset/check", {"token": token}, who=None, csrf=False)
-    assert code == 200 and who["username"] == "ann" and who["reset_by"] == "Greg" and who["min_password"] == 10
+    assert code == 200 and who["username"] == "ann" and who["reset_by"] == "Gary" and who["min_password"] == 10
     assert call("POST", "/auth/reset/check", {"token": token + "x"}, who=None, csrf=False)[0] == 410
     assert call("POST", "/auth/reset/accept", {"token": token, "password": "short"}, who=None, csrf=False)[0] == 400
     code, done, cookies = call("POST", "/auth/reset/accept", {"token": token, "password": "a new long password"},
@@ -710,7 +710,7 @@ def test_a_household_admin_is_made_from_the_persons_page(api):
     assert code == 200 and out["household"]["admins"] == ["ann"]
     page = call("GET", "/api/v2/people/ann")[1]
     assert page["household"]["id"] == "household" and page["household_admin"] and page["can"]["household_admin"]
-    assert _told(api["world"], "ann") == ["Greg made you the household admin of Household"]
+    assert _told(api["world"], "ann") == ["Gary made you the household admin of Household"]
     assert call("PUT", "/api/v2/people/ann/household-admin", {"on": False})[1]["household"]["admins"] == []
 
 
@@ -721,28 +721,28 @@ def test_deleting_a_calendar_for_good_also_drops_its_read_only_key(tmp_path, mon
     monkeypatch.setattr(host, "_setup", lambda add=None, **extra: [])
     path = ch.readers_file(Rt.env)
     path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"ann": "a", "greg": "g"}))
+    path.write_text(json.dumps({"ann": "a", "gary": "g"}))
     host.purge_person("ann")
-    assert json.loads(path.read_text()) == {"greg": "g"} and path.stat().st_mode & 0o777 == 0o600
+    assert json.loads(path.read_text()) == {"gary": "g"} and path.stat().st_mode & 0o777 == 0o600
 
 
 def test_admin_actions_say_who_what_and_to_whom(api):
     """People › Admin actions (4 Dec, a table): each row names who it was about from the account (not an email), and
     what it changed in plain words; an old "setup_wipe" row stays readable; nothing secret is sent."""
     assert invite(api)[0] == 201
-    greg, ann = auth_db.get_user_by_username("greg"), auth_db.get_user_by_username("ann")
-    auth_db.write_audit_log(greg["id"], "admin_set_password", target_type="user", target_id=ann["id"],
+    gary, ann = auth_db.get_user_by_username("gary"), auth_db.get_user_by_username("ann")
+    auth_db.write_audit_log(gary["id"], "admin_set_password", target_type="user", target_id=ann["id"],
                             metadata={"email": "ann@example.org"})
-    auth_db.write_audit_log(greg["id"], "update_user", target_type="user", target_id=ann["id"], metadata={"role": "admin"})
+    auth_db.write_audit_log(gary["id"], "update_user", target_type="user", target_id=ann["id"], metadata={"role": "admin"})
     auth_db.write_audit_log(None, "setup_wipe", metadata={"agents": 3, "users": 0})
-    auth_db.write_audit_log(greg["id"], "person_role_set", target_type="user", target_id=ann["id"],
+    auth_db.write_audit_log(gary["id"], "person_role_set", target_type="user", target_id=ann["id"],
                             metadata={"username": "ann", "role": "user", "was": "admin"})
     rows = api["call"]("GET", "/api/v2/people/audit")[1]["actions"]
     by = {r["action"]: r for r in rows}
     assert by["admin_set_password"]["about"] == "Ann" and by["admin_set_password"]["about_username"] == "ann"
     assert by["update_user"]["detail"] == {"role": "manages Logos"}
     invited = by["person_invited"]
-    assert invited["by"] == "Greg" and invited["by_username"] == "greg" and invited["about"] == "Ann"
+    assert invited["by"] == "Gary" and invited["by_username"] == "gary" and invited["about"] == "Ann"
     assert invited["detail"]["set_up"] == ["chat", "calendar", "household agent", "reading email"] and invited["detail"]["until"] > 0
     assert by["setup_wipe"]["about"] == "" and by["setup_wipe"]["by"] == ""
     assert by["person_role_set"]["detail"] == {"role": "member"} and by["person_role_set"]["about"] == "Ann"

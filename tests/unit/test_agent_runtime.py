@@ -27,9 +27,9 @@ REPO = Path(__file__).resolve().parents[2]
 # coloured phase in the last column.
 LISTING = (
     "\x1b[1mNAME\x1b[0m    \x1b[1mNAMESPACE\x1b[0m  \x1b[1mCREATED\x1b[0m              \x1b[1mPHASE\x1b[0m\n"
-    "greg    openshell  2026-11-15 09:12:44  \x1b[32mReady\x1b[0m\n"
+    "gary    openshell  2026-11-15 09:12:44  \x1b[32mReady\x1b[0m\n"
     "bench   openshell  2026-11-15 21:03:10  \x1b[33mProvisioning\x1b[0m\n"
-    "bere    openshell  2026-11-14 18:40:02  \x1b[2mStopped\x1b[0m\n"
+    "bela    openshell  2026-11-14 18:40:02  \x1b[2mStopped\x1b[0m\n"
     "broken  openshell  2026-11-13 07:00:00  \x1b[31mError\x1b[0m\n"
     "stray   openshell  2026-11-12 07:00:00  \x1b[32mReady\x1b[0m\n"
 )
@@ -287,14 +287,14 @@ def _no_real_processes(monkeypatch):
 class TestPhases:
     def test_parse_strips_ansi_and_reads_first_and_last_column(self):
         phases = art.parse_phases(LISTING)
-        assert phases["greg"] == "Ready"
+        assert phases["gary"] == "Ready"
         assert phases["bench"] == "Provisioning"
-        assert phases["bere"] == "Stopped"
+        assert phases["bela"] == "Stopped"
         assert phases["broken"] == "Error"
 
     def test_phase_of_each_sandbox(self, repo):
         r = rt(repo, FakeRunner(LISTING))
-        assert r.phase("greg") == "Ready"
+        assert r.phase("gary") == "Ready"
         assert r.phase("bench") == "Provisioning"
         assert r.phase("nobody") == "Missing"
         assert r.runner.calls[0] == ["openshell", "sandbox", "list"]
@@ -303,10 +303,10 @@ class TestPhases:
         assert rt(repo, FakeRunner(LISTING)).phase("gre") == "Missing"
 
     def test_empty_or_failed_listing_is_missing(self, repo):
-        assert rt(repo, FakeRunner("")).phase("greg") == "Missing"
+        assert rt(repo, FakeRunner("")).phase("gary") == "Missing"
         runner = FakeRunner(LISTING)
         runner.fail[("openshell", "sandbox", "list")] = Completed(1, "", "gateway unreachable")
-        assert rt(repo, runner).phase("greg") == "Missing"
+        assert rt(repo, runner).phase("gary") == "Missing"
 
 
 # ── definitions ──────────────────────────────────────────────────────────────
@@ -867,22 +867,22 @@ network_policies:
         (repo / "souls/_shared/mail.md").write_text("## Your person's email\n")
         r = rt(repo)
         base = r.load("alpha")
-        for agent in (base, {**base, "mail": {"enabled": True}}, {**base, "mail": {"enabled": False, "person": "greg"}}):
+        for agent in (base, {**base, "mail": {"enabled": True}}, {**base, "mail": {"enabled": False, "person": "gary"}}):
             assert "LOGOS_MAIL_TOKEN" not in r.env_file(agent, "logos-home-alpha")
             assert "mail" not in (yaml.safe_load(r.config_text("alpha", agent, mail_token="tm")).get("mcp_servers") or {})
             assert "mail" not in yaml.safe_load(r.policy_path("alpha", agent).read_text())["network_policies"]
             assert "person's email" not in r.soul_text(agent)
-        greg = {**base, "mail": {"enabled": True, "person": "greg"}}
-        env = r.env_file(greg, "logos-home-alpha")
+        gary = {**base, "mail": {"enabled": True, "person": "gary"}}
+        env = r.env_file(gary, "logos-home-alpha")
         assert "LOGOS_MAIL_TOKEN=" in env and "LOGOS_MAIL_URL=http://172.17.0.1:8099/mcp" in env
-        cfg = yaml.safe_load(r.config_text("alpha", greg, mail_token="tm"))
+        cfg = yaml.safe_load(r.config_text("alpha", gary, mail_token="tm"))
         assert cfg["mcp_servers"]["mail"] == {"url": "http://172.17.0.1:8099/mcp", "headers": {"Authorization": "Bearer tm"}}
-        ep = yaml.safe_load(r.policy_path("alpha", greg).read_text())["network_policies"]["mail"]["endpoints"][0]
+        ep = yaml.safe_load(r.policy_path("alpha", gary).read_text())["network_policies"]["mail"]["endpoints"][0]
         assert (ep["host"], ep["port"]) == ("172.17.0.1", 8099)
         assert ep["rules"][-1] == {"allow": {"method": "tools/call", "tool": {"any": [
             "mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
             "mail_calendar_done", "mail_save_draft"]}}}   # read, and save a draft: nothing that sends
-        assert "## Your person's email" in r.soul_text(greg)
+        assert "## Your person's email" in r.soul_text(gary)
 
     def test_house_only_when_the_definition_asks(self, repo):
         path = repo / "infra/agent-image/policy.yaml"
@@ -891,7 +891,7 @@ network_policies:
         (repo / "souls/_shared/house.md").write_text("## The lights\n")
         r = rt(repo)
         base = r.load("alpha")
-        # Only with house on: the household agent, or a person's agent (Greg and 19 Nov).
+        # Only with house on: the household agent, or a person's agent (Gary and 19 Nov).
         for agent in (base, {**base, "role": "household"}, {**base, "house": {"enabled": False}}):
             assert "LOGOS_HOUSE_TOKEN" not in r.env_file(agent, "logos-home-alpha")
             assert "house" not in (yaml.safe_load(r.config_text("alpha", agent, house_token="th")).get("mcp_servers") or {})
@@ -1114,7 +1114,7 @@ network_policies:
     def test_morning_briefing_jobs(self, repo):
         runner = FakeRunner()
         r = rt(repo, runner)
-        agent = {**r.load("alpha"), "matrix": {"enabled": True}, "calendar": {"enabled": True, "person": "greg"}}
+        agent = {**r.load("alpha"), "matrix": {"enabled": True}, "calendar": {"enabled": True, "person": "gary"}}
         r.ensure_jobs("alpha", agent, "logos-home-alpha")
         created = [c[-1] for c in runner.matching("openshell", "sandbox", "exec") if "cron create" in c[-1]]
         (weekday,) = [c for c in created if "--name morning-briefing " in c]
@@ -1190,7 +1190,7 @@ network_policies:
                 assert '"* * * * *"' in watches[0] and "--deliver matrix" in watches[0]
 
     def test_no_briefing_for_household_without_matrix_or_person_or_when_off(self, repo):
-        person = {"calendar": {"enabled": True, "person": "greg"}, "matrix": {"enabled": True}}
+        person = {"calendar": {"enabled": True, "person": "gary"}, "matrix": {"enabled": True}}
         for extra in ({**person, "role": "household"}, {"calendar": person["calendar"]},
                       {"matrix": {"enabled": True}}, {**person, "briefing": {"enabled": False}}):
             runner = FakeRunner()
@@ -1335,9 +1335,9 @@ network_policies:
 class TestDown:
     def test_deletes_and_waits(self, repo):
         runner = FakeRunner(LISTING)
-        rt(repo, runner).down("greg")
-        assert runner.matching("openshell", "sandbox", "delete") == [["openshell", "sandbox", "delete", "greg"]]
-        assert "greg" not in art.parse_phases(runner.listing)
+        rt(repo, runner).down("gary")
+        assert runner.matching("openshell", "sandbox", "delete") == [["openshell", "sandbox", "delete", "gary"]]
+        assert "gary" not in art.parse_phases(runner.listing)
         assert runner.matching("docker") == []          # volumes are kept
 
     def test_missing_sandbox_is_a_no_op(self, repo):
@@ -1349,7 +1349,7 @@ class TestDown:
         runner = FakeRunner(LISTING)
         runner.fail[("openshell", "sandbox", "delete")] = Completed(1, "", "permission denied")
         with pytest.raises(AgentRuntimeError, match="permission denied"):
-            rt(repo, runner).down("greg")
+            rt(repo, runner).down("gary")
 
 
 def test_exec_passes_command_through(repo):
@@ -1362,7 +1362,7 @@ def test_exec_passes_command_through(repo):
 
 @pytest.fixture
 def backend(repo):
-    for n in ("greg", "bench", "bere", "broken", "ghost"):
+    for n in ("gary", "bench", "bela", "broken", "ghost"):
         (repo / "agents" / f"{n}.yaml").write_text(AGENT_YAML.replace("alpha", n))
     return OpenShellBackend(rt(repo, FakeRunner(LISTING)))
 
@@ -1384,7 +1384,7 @@ class TestOpenShellBackend:
         assert st.state == "error" and "Hibernating" in st.detail
 
     @pytest.mark.parametrize("name,state", [
-        ("greg", "running"), ("bench", "creating"), ("bere", "stopped"), ("broken", "error"),
+        ("gary", "running"), ("bench", "creating"), ("bela", "stopped"), ("broken", "error"),
     ])
     def test_status(self, backend, name, state):
         st = backend.status(name)
@@ -1398,14 +1398,14 @@ class TestOpenShellBackend:
 
     def test_status_never_raises(self, backend):
         backend.runtime.runner.run = lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("openshell"))
-        st = backend.status("greg")
+        st = backend.status("gary")
         assert st.state == "error" and "openshell" in st.detail
         assert backend.list() == []
 
     def test_list_is_defined_agents_that_have_a_sandbox(self, backend):
         got = {st.name: st.state for st in backend.list()}
         # "stray" has no definition, "ghost" and "alpha" have no sandbox, the header row is not an agent
-        assert got == {"bench": "creating", "bere": "stopped", "broken": "error", "greg": "running"}
+        assert got == {"bench": "creating", "bela": "stopped", "broken": "error", "gary": "running"}
         assert len(backend.runtime.runner.matching("openshell", "sandbox", "list")) == 1
 
     def test_create_uses_the_named_definition(self, backend, capsys):
@@ -1427,13 +1427,13 @@ class TestOpenShellBackend:
         assert backend.runtime.runner.calls == []
 
     def test_start_is_a_no_op_when_running(self, backend):
-        assert backend.start("greg").state == "running"
+        assert backend.start("gary").state == "running"
         assert backend.runtime.runner.matching("openshell", "sandbox", "create") == []
 
     def test_start_starts_a_stopped_sandbox_as_it_was(self, backend, capsys):
-        assert backend.start("bere").state == "running"
+        assert backend.start("bela").state == "running"
         runner = backend.runtime.runner
-        assert runner.matching("openshell", "sandbox", "start") == [["openshell", "sandbox", "start", "bere"]]
+        assert runner.matching("openshell", "sandbox", "start") == [["openshell", "sandbox", "start", "bela"]]
         assert runner.matching("openshell", "sandbox", "delete") == []
         assert runner.matching("openshell", "sandbox", "create") == []
 
@@ -1443,13 +1443,13 @@ class TestOpenShellBackend:
 
     def test_stop_keeps_the_sandbox_and_the_volumes(self, backend, capsys):
         """F12 (30 Nov): stop no longer deletes the sandbox."""
-        st = backend.stop("greg", by="greg")
+        st = backend.stop("gary", by="gary")
         assert st.state == "stopped"
         runner = backend.runtime.runner
-        assert runner.matching("openshell", "sandbox", "stop") == [["openshell", "sandbox", "stop", "greg"]]
+        assert runner.matching("openshell", "sandbox", "stop") == [["openshell", "sandbox", "stop", "gary"]]
         assert runner.matching("openshell", "sandbox", "delete") == []
         assert runner.matching("docker") == []
-        assert backend.runtime.is_stopped("greg")
+        assert backend.runtime.is_stopped("gary")
 
     def test_stop_of_an_agent_with_no_sandbox_is_an_error_status(self, backend):
         st = backend.stop("ghost")
@@ -1457,9 +1457,9 @@ class TestOpenShellBackend:
         assert not backend.runtime.is_stopped("ghost")
 
     def test_delete(self, backend):
-        assert backend.delete("greg") is None
+        assert backend.delete("gary") is None
         runner = backend.runtime.runner
-        assert runner.matching("openshell", "sandbox", "delete") == [["openshell", "sandbox", "delete", "greg"]]
+        assert runner.matching("openshell", "sandbox", "delete") == [["openshell", "sandbox", "delete", "gary"]]
         assert runner.matching("docker") == []
         backend.delete("ghost")                       # already gone: nothing to do
         assert len(runner.matching("openshell", "sandbox", "delete")) == 1
@@ -1517,21 +1517,21 @@ class TestCli:
     def test_unknown_or_incomplete_command_is_usage_error(self, cli, capsys):
         assert cli.main(["logos-agent", "frobnicate"]) == 2
         assert cli.main(["logos-agent", "up"]) == 2
-        assert cli.main(["logos-agent", "exec", "greg", "ls"]) == 2
+        assert cli.main(["logos-agent", "exec", "gary", "ls"]) == 2
         assert cli.runner.calls == []
 
     def test_status_all_and_one(self, cli, repo, capsys):
-        (repo / "agents" / "greg.yaml").write_text("name: greg\n")
-        (repo / "agents" / "greg.local.yaml").write_text("{}\n")
+        (repo / "agents" / "gary.yaml").write_text("name: gary\n")
+        (repo / "agents" / "gary.local.yaml").write_text("{}\n")
         assert cli.main(["logos-agent", "status"]) == 0
-        assert capsys.readouterr().out == "alpha: Missing\ngreg: Ready\n"
+        assert capsys.readouterr().out == "alpha: Missing\ngary: Ready\n"
         assert cli.main(["logos-agent", "status", "bench"]) == 0
         assert capsys.readouterr().out == "bench: Provisioning\n"
 
     def test_down(self, cli, capsys):
-        assert cli.main(["logos-agent", "down", "greg"]) == 0
-        assert capsys.readouterr().out == "greg: deleted (volumes kept)\n"
-        assert cli.runner.matching("openshell", "sandbox", "delete") == [["openshell", "sandbox", "delete", "greg"]]
+        assert cli.main(["logos-agent", "down", "gary"]) == 0
+        assert capsys.readouterr().out == "gary: deleted (volumes kept)\n"
+        assert cli.runner.matching("openshell", "sandbox", "delete") == [["openshell", "sandbox", "delete", "gary"]]
 
     def test_up(self, cli, capsys):
         assert cli.main(["logos-agent", "up", "alpha"]) == 0
@@ -1543,9 +1543,9 @@ class TestCli:
         assert "no agent definition at" in str(e.value.code)
 
     def test_exec_returns_the_command_exit_code(self, cli):
-        assert cli.main(["logos-agent", "exec", "greg", "--", "ls", "-la"]) == 7
+        assert cli.main(["logos-agent", "exec", "gary", "--", "ls", "-la"]) == 7
         assert cli.runner.calls == [
-            ["openshell", "sandbox", "exec", "--name", "greg", "--no-tty", "--", "ls", "-la"]]
+            ["openshell", "sandbox", "exec", "--name", "gary", "--no-tty", "--", "ls", "-la"]]
 
     def test_real_module_loads_by_path(self):
         path = REPO / "scripts" / "logos-agent"
@@ -1560,7 +1560,7 @@ class TestCli:
 def test_only_the_household_digest_speaks_of_the_household(tmp_path):
     from gateway.agent_runtime import digest_prompt
     (tmp_path / "weekly_digest.md").write_text((Path(__file__).resolve().parents[2] / "infra/agent-jobs/weekly_digest.md").read_text())
-    private = digest_prompt(tmp_path, {"name": "bere"})
+    private = digest_prompt(tmp_path, {"name": "bela"})
     house = digest_prompt(tmp_path, {"name": "household", "role": "household"})
     assert "household" not in private.lower() and "Do not send it" in private
     assert "The household's week" in house and "Do not send it" in house
@@ -1574,11 +1574,11 @@ def test_the_household_answers_its_own_peoples_questions_back_to_their_agent(tmp
     # decide it. The household agent's check now answers a member's own agent's question on the noticeboard.
     from gateway.agent_runtime import noticeboard_check_prompt
     (tmp_path / "noticeboard_check.md").write_text((Path(__file__).resolve().parents[2] / "infra/agent-jobs/noticeboard_check.md").read_text())
-    private = noticeboard_check_prompt(tmp_path, {"name": "bere"}, ["greg"])
-    house = noticeboard_check_prompt(tmp_path, {"name": "household", "role": "household"}, ["bere", "greg"])
+    private = noticeboard_check_prompt(tmp_path, {"name": "bela"}, ["gary"])
+    house = noticeboard_check_prompt(tmp_path, {"name": "household", "role": "household"}, ["bela", "gary"])
     assert "household agent" not in private and "must not call send_message" in private
     extra = house[len(private):]
-    assert "`bere`, `greg`" in extra and 'kind "answer"' in extra and "[SILENT]" in extra
+    assert "`bela`, `gary`" in extra and 'kind "answer"' in extra and "[SILENT]" in extra
     assert "Do not pass it on to the group" in extra and "reminder or a shared change from them still" in extra
     assert noticeboard_check_prompt(tmp_path, {"name": "household", "role": "household"}, []) == private
 
@@ -1586,12 +1586,12 @@ def test_the_household_answers_its_own_peoples_questions_back_to_their_agent(tmp
 def test_member_agents_are_those_of_one_household_person_alone(repo):
     from gateway.agent_runtime import AgentRuntime
     rt = AgentRuntime(repo)
-    defs = {"household": {"role": "household", "owners": ["greg", "bere"]}, "greg": {"owners": ["greg"]},
-            "bere": {"owners": ["bere"]}, "shared": {"owners": ["greg", "bere"]}, "sam": {"owners": ["sam"]}}
+    defs = {"household": {"role": "household", "owners": ["gary", "bela"]}, "gary": {"owners": ["gary"]},
+            "bela": {"owners": ["bela"]}, "shared": {"owners": ["gary", "bela"]}, "sam": {"owners": ["sam"]}}
     rt.defined = lambda: sorted(defs)
     rt.load = lambda n, settings=True: defs[n]
-    assert rt.member_agents("household", defs["household"]) == ["bere", "greg"]
-    assert rt.member_agents("greg", defs["greg"]) == []
+    assert rt.member_agents("household", defs["household"]) == ["bela", "gary"]
+    assert rt.member_agents("gary", defs["gary"]) == []
 
 
 def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
@@ -1612,9 +1612,9 @@ def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
     runner = Runner(listing=LISTING)
     r = rt(repo, runner)
     monkeypatch.setattr(r, "load", lambda name: {"timezone": "Europe/London", "matrix": {"enabled": True},
-                                                 "calendar": {"person": "greg"}, "model": {"provider": "lmstudio"},
+                                                 "calendar": {"person": "gary"}, "model": {"provider": "lmstudio"},
                                                  "briefing": {"weekdays": "45 6 * * 1-5"}, "digest": {"schedule": "0 19 * * 5"}})
-    r.refresh_routines("greg")
+    r.refresh_routines("gary")
     scripts = [c[-1] for c in runner.calls if c[:3] == ["openshell", "sandbox", "exec"]]
     removed = [s.split()[-1] for s in scripts if "cron remove" in s]
     assert removed == ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]                 # not brain-commit, not daily-question
@@ -1630,14 +1630,14 @@ class TestStopStart:
     def test_stop_then_start_keeps_the_sandbox(self, repo, capsys):
         runner = FakeRunner(LISTING)
         r = rt(repo, runner)
-        assert r.stop("greg", by="admin") == "Stopped" and r.is_stopped("greg")
-        assert art.stopped_agents(r.env)["greg"]["by"] == "admin"
-        assert r.start("greg") == 0 and not r.is_stopped("greg") and r.phase("greg") == "Ready"
+        assert r.stop("gary", by="admin") == "Stopped" and r.is_stopped("gary")
+        assert art.stopped_agents(r.env)["gary"]["by"] == "admin"
+        assert r.start("gary") == 0 and not r.is_stopped("gary") and r.phase("gary") == "Ready"
         assert runner.matching("openshell", "sandbox", "delete") == []
         assert runner.matching("openshell", "sandbox", "create") == []
 
     def test_a_stopped_agent_is_never_recreated_by_up(self, repo, capsys):
-        runner = FakeRunner(LISTING.replace("greg ", "alpha"), volumes=["logos-home-alpha", "logos-brain-alpha"])
+        runner = FakeRunner(LISTING.replace("gary ", "alpha"), volumes=["logos-home-alpha", "logos-brain-alpha"])
         r = rt(repo, runner)
         r.stop("alpha")
         with pytest.raises(AgentRuntimeError, match="stopped on purpose"):
@@ -1656,17 +1656,17 @@ class TestStopStart:
 
     def test_down_forgets_the_stop(self, repo, capsys):
         r = rt(repo, FakeRunner(LISTING))
-        r.stop("greg")
-        r.down("greg")
-        assert not r.is_stopped("greg")
+        r.stop("gary")
+        r.down("gary")
+        assert not r.is_stopped("gary")
 
     def test_cli_stop_and_start(self, cli, capsys):
-        assert cli.main(["logos-agent", "stop", "greg"]) == 0
-        assert cli.runner.matching("openshell", "sandbox", "stop") == [["openshell", "sandbox", "stop", "greg"]]
-        assert cli.main(["logos-agent", "status", "greg"]) == 0
-        assert "greg: Stopped (stopped on purpose)" in capsys.readouterr().out
-        assert cli.main(["logos-agent", "start", "greg"]) == 0
-        assert cli.runner.matching("openshell", "sandbox", "start") == [["openshell", "sandbox", "start", "greg"]]
+        assert cli.main(["logos-agent", "stop", "gary"]) == 0
+        assert cli.runner.matching("openshell", "sandbox", "stop") == [["openshell", "sandbox", "stop", "gary"]]
+        assert cli.main(["logos-agent", "status", "gary"]) == 0
+        assert "gary: Stopped (stopped on purpose)" in capsys.readouterr().out
+        assert cli.main(["logos-agent", "start", "gary"]) == 0
+        assert cli.runner.matching("openshell", "sandbox", "start") == [["openshell", "sandbox", "start", "gary"]]
 
 
 class TestRevive:
@@ -1691,7 +1691,7 @@ class TestRevive:
         runner = FakeRunner("NAME  CREATED  PHASE\nalpha  openshell  then  \x1b[31mError\x1b[0m\n",
                             volumes=["logos-home-alpha", "logos-brain-alpha"])
         r = rt(repo, runner)
-        art.set_stopped(r.env, "alpha", True, "greg")
+        art.set_stopped(r.env, "alpha", True, "gary")
         assert r.revive() == []
         assert runner.matching("openshell", "sandbox", "create") == []
         assert "stopped on purpose" in capsys.readouterr().out
@@ -1745,10 +1745,10 @@ def test_context_with_no_window_ever_seen_keeps_the_definition(repo, tmp_path):
 
 def test_mail_calendar_is_switched_on_per_agent_and_its_check_wakes_the_model_only_for_new_mail(tmp_path):
     from gateway.agent_runtime import mail_calendar
-    base = {"mail": {"enabled": True, "person": "greg"}, "calendar": {"enabled": True, "person": "greg"}}
+    base = {"mail": {"enabled": True, "person": "gary"}, "calendar": {"enabled": True, "person": "gary"}}
     assert not mail_calendar(base)
     assert mail_calendar({**base, "mail": {**base["mail"], "calendar": True}})
-    assert not mail_calendar({"mail": {"enabled": True, "person": "greg", "calendar": True}, "calendar": {"enabled": True}})
+    assert not mail_calendar({"mail": {"enabled": True, "person": "gary", "calendar": True}, "calendar": {"enabled": True}})
     import importlib.util
     spec = importlib.util.spec_from_file_location("mcs", Path(__file__).resolve().parents[2] / "infra/agent-jobs/mail_calendar_state.py")
     mcs = importlib.util.module_from_spec(spec)

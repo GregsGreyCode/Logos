@@ -46,11 +46,11 @@ class FakeHost:
 def test_a_failed_room_does_not_lose_the_login(tmp_path, monkeypatch):
     monkeypatch.setattr(ah, "_sibling", lambda m: types.SimpleNamespace(MatrixHost=FakeHost))
     host = ah.AdvisorHost(types.SimpleNamespace(env={"XDG_CONFIG_HOME": str(tmp_path)}))
-    agents = {"bere": {"advisor": {"enabled": True, "person": "bere"}, "matrix": {"allowed_users": ["@bere:home"]}}}
+    agents = {"bela": {"advisor": {"enabled": True, "person": "bela"}, "matrix": {"allowed_users": ["@bela:home"]}}}
     with pytest.raises(ah.AdvisorError):
         host.matrix(agents)                                   # the account is made, then the room fails
     saved = json.loads((tmp_path / "logos" / ah.MATRIX_FILE).read_text())
     assert saved["token"] == "tok" and saved["password"]
     FakeHost.fail_rooms = False
     out = host.matrix(agents)                                 # no second registration
-    assert FakeHost.registered == 1 and out["rooms"]["bere"]["room"] == "!r"
+    assert FakeHost.registered == 1 and out["rooms"]["bela"]["room"] == "!r"

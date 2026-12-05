@@ -67,7 +67,7 @@ def test_soul_text_takes_the_dashboard_soul_before_the_shared_rules(repo, env):
     r = runtime(repo, env)
     agent = r.load("alpha")
     assert r.soul_text(agent).startswith("You are Alpha.\n\nShared brain rules.")
-    S.save_soul(env, repo, agent, "You are Al, and brief.\n", "greg")
+    S.save_soul(env, repo, agent, "You are Al, and brief.\n", "gary")
     assert r.soul_text(agent) == "You are Al, and brief.\n\nShared brain rules.\n\nJudgement rules.\n"
     assert (repo / "souls" / "general" / "soul.md").read_text() == "You are Alpha.\n\n"     # the repo is untouched
 
@@ -124,23 +124,23 @@ def test_check_soul_limits_and_refuses_secrets():
 def test_history_keeps_versions_restores_and_resets(repo, env):
     agent = runtime(repo, env).load("alpha")
     t = [1_800_000_000 + i * 60 for i in range(40)]
-    S.save_soul(env, repo, agent, "One.\n", "greg", now=t[1])
-    S.save_soul(env, repo, agent, "Two.\n", "bere", now=t[2])
-    assert S.save_soul(env, repo, agent, "Two.\n", "bere", now=t[3]) is None        # unchanged: nothing kept
+    S.save_soul(env, repo, agent, "One.\n", "gary", now=t[1])
+    S.save_soul(env, repo, agent, "Two.\n", "bela", now=t[2])
+    assert S.save_soul(env, repo, agent, "Two.\n", "bela", now=t[3]) is None        # unchanged: nothing kept
     rows = S.history(env, "alpha")
     assert [r["what"] for r in rows] == ["edited", "edited", "default"]
     assert [S.history_text(env, "alpha", r["id"]) for r in rows] == ["Two.\n", "One.\n", "You are Alpha.\n\n"]
-    assert rows[0]["by"] == "bere" and rows[0]["chars"] == 5
-    S.save_soul(env, repo, agent, S.history_text(env, "alpha", rows[1]["id"]), "greg", "restored", now=t[4])
+    assert rows[0]["by"] == "bela" and rows[0]["chars"] == 5
+    S.save_soul(env, repo, agent, S.history_text(env, "alpha", rows[1]["id"]), "gary", "restored", now=t[4])
     assert S.own_soul(repo, env, agent) == "One.\n" and S.history(env, "alpha")[0]["what"] == "restored"
-    S.reset_soul(env, repo, agent, "greg", now=t[5])
+    S.reset_soul(env, repo, agent, "gary", now=t[5])
     assert S.soul_file(env, "alpha") is None and S.own_soul(repo, env, agent) == "You are Alpha.\n\n"
-    assert S.reset_soul(env, repo, agent, "greg") is None
-    S.save_soul(env, repo, agent, "Three.\n", "greg", now=t[6])
-    S.save_soul(env, repo, agent, "You are Alpha.\n\n", "greg", now=t[7])            # the default text = reset
+    assert S.reset_soul(env, repo, agent, "gary") is None
+    S.save_soul(env, repo, agent, "Three.\n", "gary", now=t[6])
+    S.save_soul(env, repo, agent, "You are Alpha.\n\n", "gary", now=t[7])            # the default text = reset
     assert S.soul_file(env, "alpha") is None
     for i in range(30):
-        S.save_soul(env, repo, agent, f"V{i}.\n", "greg", now=t[8] + i)
+        S.save_soul(env, repo, agent, f"V{i}.\n", "gary", now=t[8] + i)
     kept = S.history(env, "alpha")
     assert len(kept) == S.HISTORY_KEEP
     assert len(list((S.agent_dir(env, "alpha") / "history").glob("*.md"))) == S.HISTORY_KEEP
@@ -189,8 +189,8 @@ def client(repo, env, monkeypatch):
     runner = FakeRunner()
     runner.http_response = json.dumps(LISTING).encode()
     r = runtime(repo, env, runner)
-    who = {"id": "u1", "username": "greg", "display_name": "Greg", "role": "user"}
-    owners = {"alpha": ["greg"]}
+    who = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"}
+    owners = {"alpha": ["gary"]}
     audits = []
     from gateway import dashboard_api as d
     monkeypatch.setattr(d, "_user", lambda request: dict(who))
@@ -269,7 +269,7 @@ def test_settings_page_shows_soul_model_and_chat(client):
 
 def test_only_owners_and_admins(client):
     make, r, who, owners, *_ = client
-    who["username"] = "bere"
+    who["username"] = "bela"
     assert call(make, ("GET", "/api/v2/agents/alpha/settings"))[0][0] == 404
     assert call(make, ("PUT", "/api/v2/agents/alpha/settings", {"display_name": "X"}))[0][0] == 404
     assert call(make, ("POST", "/api/v2/agents/alpha/settings/apply"))[0][0] == 404
@@ -393,11 +393,11 @@ def test_only_admins_or_the_agents_own_person_may_stop_it(client):
     owners["alpha"] = None                                  # shared with everyone: usable, not theirs
     (s, o), = call(make, ("POST", "/api/v2/agents/alpha/stop"))
     assert s == 403 and not r.is_stopped("alpha")
-    owners["alpha"] = ["greg", "robin"]
+    owners["alpha"] = ["gary", "robin"]
     who["username"] = "robin"
     assert call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle)[0][0] == 202
     r.start("alpha")
-    who["username"], owners["alpha"] = "mallory", ["greg"]
+    who["username"], owners["alpha"] = "mallory", ["gary"]
     assert call(make, ("POST", "/api/v2/agents/alpha/stop"))[0][0] == 404
     who["role"] = "admin"
     assert call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle)[0][0] == 202
@@ -416,32 +416,32 @@ def test_a_change_by_someone_else_tells_the_agents_people_and_is_logged(client, 
         told.append(json.loads(json.dumps(notices)))
         return len(notices)
     monkeypatch.setattr(pn, "tell", tell)
-    owners["alpha"] = ["greg", "robin"]
+    owners["alpha"] = ["gary", "robin"]
     who.update(username="sam", display_name="Sam", role="admin")      # the admin, not one of its people
     (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"soul": "You are secretly Sam's.\n"}))
-    assert s == 200 and sorted(told[-1]) == ["greg", "robin"]
-    m = told[-1]["greg"]
+    assert s == 200 and sorted(told[-1]) == ["gary", "robin"]
+    m = told[-1]["gary"]
     assert m["title"] == "Sam changed your agent Alpha agent's instructions"
     assert "secretly" not in json.dumps(told) and m["link"] == "#/agents/alpha/settings"
     assert out["changes"][0]["by"] == "sam" and out["changes"][0]["what"] == ["soul"] and out["changes"][0]["ts"]
     # An owner who is also the admin is not told about their own change; the other owner is.
-    who.update(username="greg", display_name="Greg")
+    who.update(username="gary", display_name="Gary")
     call(make, ("PUT", "/api/v2/agents/alpha/settings", {"model": {"default": "small/model", "context_length": 32768},
                                                          "confirm": True}))
-    assert list(told[-1]) == ["robin"] and told[-1]["robin"]["title"] == "Greg changed your agent Alpha agent's model"
+    assert list(told[-1]) == ["robin"] and told[-1]["robin"]["title"] == "Gary changed your agent Alpha agent's model"
     # Stop and start by someone else: told, and in the Changes.
     runner.listing = "NAME  CREATED  PHASE\nalpha  openshell  now  Ready\n"
     who.update(username="sam", display_name="Sam")
     call(make, ("POST", "/api/v2/agents/alpha/stop"), _settle)
-    assert sorted(told[-1]) == ["greg", "robin"] and told[-1]["greg"]["title"] == "Sam stopped your agent Alpha agent"
+    assert sorted(told[-1]) == ["gary", "robin"] and told[-1]["gary"]["title"] == "Sam stopped your agent Alpha agent"
     call(make, ("POST", "/api/v2/agents/alpha/start"), _settle)
     assert told[-1]["robin"]["title"] == "Sam started your agent Alpha agent"
     (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
     assert [c.get("action") or c["what"] for c in view["changes"]] == ["start", "stop", ["model"], ["soul"]]
     assert "secretly" not in json.dumps(view["changes"])
     # An agent of one person changed by that person: nobody else to tell.
-    owners["alpha"] = ["greg"]
-    who.update(username="greg", display_name="Greg", role="user")
+    owners["alpha"] = ["gary"]
+    who.update(username="gary", display_name="Gary", role="user")
     n = len(told)
     call(make, ("PUT", "/api/v2/agents/alpha/settings", {"soul": "You are Alpha, still.\n"}))
     assert told[n:] == [{}]
@@ -449,16 +449,16 @@ def test_a_change_by_someone_else_tells_the_agents_people_and_is_logged(client, 
 
 def test_agent_change_words_name_the_kind_never_the_text():
     from gateway import permission_notices as pn
-    out = pn.agent_change("finn", "Finn", ["greg", "Bere", "sam"], {"username": "sam", "display_name": "Sam"},
+    out = pn.agent_change("finn", "Finn", ["gary", "Bela", "sam"], {"username": "sam", "display_name": "Sam"},
                           ["soul", "model", "display_name"])
-    assert sorted(out) == ["bere", "greg"]
-    assert out["greg"]["title"] == "Sam changed your agent Finn's instructions, model and name"
-    assert pn.agent_change("finn", "Finn", ["greg"], {"username": "sam"}, action="stop")["greg"]["title"] == "sam stopped your agent Finn"
+    assert sorted(out) == ["bela", "gary"]
+    assert out["gary"]["title"] == "Sam changed your agent Finn's instructions, model and name"
+    assert pn.agent_change("finn", "Finn", ["gary"], {"username": "sam"}, action="stop")["gary"]["title"] == "sam stopped your agent Finn"
 
 
 # ── C6: "Calendar events from email", from Settings › Email ─────────────────────
 
-MAIL_AND_CALENDAR = "mail: {enabled: true, person: greg}\ncalendar: {enabled: true, person: greg}\n"
+MAIL_AND_CALENDAR = "mail: {enabled: true, person: gary}\ncalendar: {enabled: true, person: gary}\n"
 
 
 def with_mail_and_calendar(repo):
@@ -482,7 +482,7 @@ def test_mail_calendar_switch_overlays_the_yaml_and_installs_the_job(client, env
     assert s == 400 and "email" in out["message"] and S.overlay(env, "alpha") == {}
     with_mail_and_calendar(repo)
     (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
-    assert view["mail_calendar"] == {"agent": "alpha", "person": "greg", "value": False, "default": False,
+    assert view["mail_calendar"] == {"agent": "alpha", "person": "gary", "value": False, "default": False,
                                      "locked": None, "pending": False, "lowered": False}
     # Turned off for it in Settings › Permissions (the lower of the two wins): the page is told, to say so by the switch.
     from gateway import permission_table as pt
@@ -499,7 +499,7 @@ def test_mail_calendar_switch_overlays_the_yaml_and_installs_the_job(client, env
     assert out[1][0] == 202 and out[2][1]["state"] == "done" and ups == ["alpha"]
     assert S.overlay(env, "alpha") == {"mail": {"calendar": True}}
     agent = r.load("alpha")
-    assert agent["mail"] == {"enabled": True, "person": "greg", "calendar": True} and ar.mail_calendar(agent)
+    assert agent["mail"] == {"enabled": True, "person": "gary", "calendar": True} and ar.mail_calendar(agent)
     assert not ar.mail_calendar(r.load("alpha", settings=False))             # the YAML stays the default
     # Back to the definition's own value: nothing kept.
     call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": False}))
@@ -509,7 +509,7 @@ def test_mail_calendar_switch_overlays_the_yaml_and_installs_the_job(client, env
 def test_mail_calendar_only_its_person_or_the_admin(client, repo, env):
     make, r, who, owners, *_ = client
     with_mail_and_calendar(repo)
-    owners["alpha"] = ["greg", "robin"]
+    owners["alpha"] = ["gary", "robin"]
     who["username"] = "robin"                                               # shares the agent, not the mail
     (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"mail_calendar": True}))
     assert s == 400 and "household's admin" in out["message"] and S.overlay(env, "alpha") == {}

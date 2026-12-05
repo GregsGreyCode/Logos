@@ -37,8 +37,8 @@ def decrypt(body: bytes, key, auth: str) -> bytes:
 
 def test_a_push_decrypts_on_the_phone():
     key, p256dh, auth = phone()
-    body = push.encrypt(b'{"title":"Greg\'s agent"}', p256dh, auth)
-    assert decrypt(body, key, auth) == b'{"title":"Greg\'s agent"}'
+    body = push.encrypt(b'{"title":"Gary\'s agent"}', p256dh, auth)
+    assert decrypt(body, key, auth) == b'{"title":"Gary\'s agent"}'
     assert push.encrypt(b"x", p256dh, auth) != push.encrypt(b"x", p256dh, auth)      # fresh salt and key each time
     with pytest.raises(ValueError):
         push.encrypt(b"x" * 5000, p256dh, auth)
@@ -63,20 +63,20 @@ def test_the_key_is_made_once_and_kept_private(tmp_path):
 
 def test_subscriptions(tmp_path):
     s = push.Store(tmp_path)
-    k1 = s.add("greg", "https://push.example/1", "p", "a", "Pixel")
-    k2 = s.add("greg", "https://push.example/1", "p", "a", "Pixel")          # the same phone again: one entry
+    k1 = s.add("gary", "https://push.example/1", "p", "a", "Pixel")
+    k2 = s.add("gary", "https://push.example/1", "p", "a", "Pixel")          # the same phone again: one entry
     assert s.get(k1) is None and s.get(k2)["device"] == "Pixel"
-    assert not s.remove(k2, "bere") and s.remove(k2, "greg") and s.get(k2) is None
+    assert not s.remove(k2, "bela") and s.remove(k2, "gary") and s.get(k2) is None
 
 
 def test_what_a_notification_says():
-    dm = push.message_for({"event_id": "$e", "room_id": "!r", "sender": "@greg-agent:x", "sender_display_name": "Greg's agent",
+    dm = push.message_for({"event_id": "$e", "room_id": "!r", "sender": "@gary-agent:x", "sender_display_name": "Gary's agent",
                            "content": {"body": "SECRET"}, "counts": {"unread": 1}})
-    assert dm == {"title": "Greg's agent", "body": "New message", "room": "!r", "link": "#/chat/room/!r?event=%24e",
+    assert dm == {"title": "Gary's agent", "body": "New message", "room": "!r", "link": "#/chat/room/!r?event=%24e",
                   "event": "$e", "unread": 1}
-    group = push.message_for({"event_id": "$e", "room_id": "!g", "room_name": "Household Group", "sender_display_name": "Béré",
+    group = push.message_for({"event_id": "$e", "room_id": "!g", "room_name": "Household Group", "sender_display_name": "Béla",
                               "counts": {"unread": 3}})
-    assert group["title"] == "Household Group" and group["body"] == "Béré: 3 new messages"
+    assert group["title"] == "Household Group" and group["body"] == "Béla: 3 new messages"
     assert "SECRET" not in json.dumps(dm)
     assert push.message_for({"room_id": "!r", "counts": {"unread": 0}}) == {"clear": "!r", "unread": 0}
 
@@ -110,16 +110,16 @@ def post(app, body):
 
 def test_notify_sends_to_each_known_phone_and_rejects_the_rest(app):
     store = app["push_store"]
-    good = store.add("greg", "https://push.example/1", "p", "a", "Pixel")
-    gone = store.add("greg", "https://push.example/2", "p", "a", "gone")
+    good = store.add("gary", "https://push.example/1", "p", "a", "Pixel")
+    gone = store.add("gary", "https://push.example/2", "p", "a", "gone")
     status, out = post(app, {"notification": {
-        "event_id": "$e", "room_id": "!r", "sender_display_name": "Greg's agent", "counts": {"unread": 1},
+        "event_id": "$e", "room_id": "!r", "sender_display_name": "Gary's agent", "counts": {"unread": 1},
         "devices": [{"app_id": "logos.web", "pushkey": good}, {"app_id": "logos.web", "pushkey": gone},
                     {"app_id": "logos.web", "pushkey": "unknown"}, {"app_id": "im.vector.app", "pushkey": "element"}]}})
     assert status == 200
     assert sorted(out["rejected"]) == sorted([gone, "unknown"])
     assert [k for k, _ in app["sent"]] == [good, gone]
-    assert app["sent"][0][1]["title"] == "Greg's agent"
+    assert app["sent"][0][1]["title"] == "Gary's agent"
     assert store.get(gone) is None and store.get(good)
 
 
@@ -132,7 +132,7 @@ def test_notify_from_elsewhere_is_refused(app, monkeypatch):
 def test_the_alert_opens_the_chat_at_that_message():
     # 4 Dec: a tapped agent reply scrolls to it. The event id goes in the address (encoded: v3 ids hold + and /),
     # never the words, private alerts too.
-    n = {"event_id": "$Ab+c/d=e", "room_id": "!r:x", "sender": "@greg-agent:x", "counts": {"unread": 1},
+    n = {"event_id": "$Ab+c/d=e", "room_id": "!r:x", "sender": "@gary-agent:x", "counts": {"unread": 1},
          "content": {"body": "SECRET words"}}
     for msg in (push.message_for(n), push.message_for(n, private=True), push.message_for(n, said="Your dentist moved")):
         assert msg["event"] == "$Ab+c/d=e"
@@ -145,48 +145,48 @@ def test_the_alert_opens_the_chat_at_that_message():
 
 def test_a_read_room_sends_nothing(app):
     store = app["push_store"]
-    good = store.add("greg", "https://push.example/1", "p", "a", "Pixel")
+    good = store.add("gary", "https://push.example/1", "p", "a", "Pixel")
     status, out = post(app, {"notification": {"room_id": "!r", "counts": {"unread": 0},
                                               "devices": [{"app_id": "logos.web", "pushkey": good}]}})
     assert status == 200 and out == {"rejected": []} and app["sent"] == []
 
 
 def test_a_private_alert_says_nothing_about_who_or_where():
-    n = {"event_id": "$e", "room_id": "!g", "room_name": "Household Group", "sender_display_name": "Béré", "counts": {"unread": 3}}
+    n = {"event_id": "$e", "room_id": "!g", "room_name": "Household Group", "sender_display_name": "Béla", "counts": {"unread": 3}}
     msg = push.message_for(n, private=True)
     assert msg["title"] == "Logos" and msg["body"] == "3 new messages" and msg["link"] == "#/chat/room/!g?event=%24e"
-    assert "Béré" not in json.dumps(msg) and "Household" not in json.dumps(msg)
+    assert "Béla" not in json.dumps(msg) and "Household" not in json.dumps(msg)
 
 
 def test_notify_uses_each_persons_choice(app, monkeypatch):
     store = app["push_store"]
-    g = store.add("greg", "https://push.example/1", "p", "a", "Pixel")
-    b = store.add("bere", "https://push.example/2", "p", "a", "Pixel")
-    monkeypatch.setattr(push, "alerts_private", lambda who: who == "bere")
-    post(app, {"notification": {"event_id": "$e", "room_id": "!r", "sender_display_name": "Greg's agent", "counts": {"unread": 1},
+    g = store.add("gary", "https://push.example/1", "p", "a", "Pixel")
+    b = store.add("bela", "https://push.example/2", "p", "a", "Pixel")
+    monkeypatch.setattr(push, "alerts_private", lambda who: who == "bela")
+    post(app, {"notification": {"event_id": "$e", "room_id": "!r", "sender_display_name": "Gary's agent", "counts": {"unread": 1},
                                 "devices": [{"app_id": "logos.web", "pushkey": g}, {"app_id": "logos.web", "pushkey": b}]}})
     by = dict(app["sent"])
-    assert by[g]["title"] == "Greg's agent" and by[b]["title"] == "Logos"
+    assert by[g]["title"] == "Gary's agent" and by[b]["title"] == "Logos"
 
 
 # ── one chat muted (1 Dec) ─────────────────────────────────────────────────────────────
 
 def _muted_app(app, monkeypatch, mutes):
     store = app["push_store"]
-    g = store.add("greg", "https://push.example/1", "p", "a", "Pixel")
+    g = store.add("gary", "https://push.example/1", "p", "a", "Pixel")
     from gateway import notify_prefs
-    monkeypatch.setattr(notify_prefs, "prefs_of_username", lambda who: {"chat_mutes": mutes} if who == "greg" else {})
+    monkeypatch.setattr(notify_prefs, "prefs_of_username", lambda who: {"chat_mutes": mutes} if who == "gary" else {})
     monkeypatch.setattr(push, "alerts_private", lambda who: False)
-    monkeypatch.setattr(push, "person_names", lambda who: [who, "Greg"])
+    monkeypatch.setattr(push, "person_names", lambda who: [who, "Gary"])
     monkeypatch.setattr(push, "MENTION_WAIT_S", 0.05)
     return g
 
 
-def _note(event_id="$e", sender="@bere:x", room="!g", key="", tweaks=None):
+def _note(event_id="$e", sender="@bela:x", room="!g", key="", tweaks=None):
     d = {"app_id": "logos.web", "pushkey": key}
     if tweaks:
         d["tweaks"] = tweaks
-    return {"notification": {"event_id": event_id, "room_id": room, "sender": sender, "sender_display_name": "Béré",
+    return {"notification": {"event_id": event_id, "room_id": room, "sender": sender, "sender_display_name": "Béla",
                              "counts": {"unread": 1}, "devices": [d]}}
 
 
@@ -226,13 +226,13 @@ def test_mentions_only_lets_through_a_highlight_a_named_agent_and_a_senders_note
     counts = post_all(app, [
         _note(key=g),                                                 # a person's message, no mention: held back
         _note(key=g, tweaks={"highlight": True}),                     # the Matrix server saw a mention
-        lambda: kept.put("$a", "household", "Greg, the bins go out tonight"),
+        lambda: kept.put("$a", "household", "Gary, the bins go out tonight"),
         _note(event_id="$a", key=g, sender="@household-agent:x"),     # an agent's words name him
         lambda: kept.put("$b", "household", "The bins go out tonight"),
         _note(event_id="$b", key=g, sender="@household-agent:x"),     # ...and these do not
-        lambda: app["push_mentions"].put("$c", "bere", "greg"),
-        _note(event_id="$c", key=g),                                  # Béré's page: her message answers Greg
-        lambda: app["push_mentions"].put("$d", "mallory", "greg"),
+        lambda: app["push_mentions"].put("$c", "bela", "gary"),
+        _note(event_id="$c", key=g),                                  # Béla's page: her message answers Gary
+        lambda: app["push_mentions"].put("$d", "mallory", "gary"),
         _note(event_id="$d", key=g),                                  # a note from someone other than the sender
     ])
     assert counts == [0, 1, 2, 2, 3, 3]
@@ -240,17 +240,17 @@ def test_mentions_only_lets_through_a_highlight_a_named_agent_and_a_senders_note
 
 def test_the_senders_note_is_kept_for_its_own_messages_only(app, monkeypatch):
     from gateway import dashboard_api
-    monkeypatch.setattr(dashboard_api, "_user", lambda request: {"username": "bere"})
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: {"username": "bela"})
 
     async def run():
         async with TestClient(TestServer(app)) as client:
             headers = {"X-CSRF-Token": "t", "Cookie": "csrf_token=t"}
-            r = await client.post("/api/v2/push/mentions", json={"event_id": "$x", "users": ["@greg:x", "@bere:x"]}, headers=headers)
-            bad = await client.post("/api/v2/push/mentions", json={"event_id": "nope", "users": ["greg"]}, headers=headers)
+            r = await client.post("/api/v2/push/mentions", json={"event_id": "$x", "users": ["@gary:x", "@bela:x"]}, headers=headers)
+            bad = await client.post("/api/v2/push/mentions", json={"event_id": "nope", "users": ["gary"]}, headers=headers)
             return r.status, await r.json(), bad.status
     status, out, bad = asyncio.run(run())
     assert status == 200 and out == {"kept": 1} and bad == 400
-    assert app["push_mentions"].get("$x") == ("bere", "greg")
+    assert app["push_mentions"].get("$x") == ("bela", "gary")
 
 
 # ── private alerts: every kind, through the one choke point (send_to) ────────────────────────

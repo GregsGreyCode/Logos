@@ -392,12 +392,12 @@ def test_a_person_goes_before_scheduled_work():
     t1 = threading.Thread(target=go, args=(model_guard.SCHEDULED, "digest"), daemon=True)
     t1.start()
     time.sleep(0.1)
-    t2 = threading.Thread(target=go, args=(model_guard.PERSON, "greg"), daemon=True)
+    t2 = threading.Thread(target=go, args=(model_guard.PERSON, "gary"), daemon=True)
     t2.start()
     time.sleep(0.1)
     gate.leave(first)
     t1.join(2); t2.join(2)
-    assert order == ["greg", "digest"]                             # arrived later, served first
+    assert order == ["gary", "digest"]                             # arrived later, served first
 
 
 def test_the_house_speaker_goes_first_and_soon_runs_alongside_a_huge_request():
@@ -622,7 +622,7 @@ def _thinking(n=400, seed=7):
     import random
     rnd = random.Random(seed)
     words = ("the user asked about calendar events tomorrow morning dentist appointment bins collection "
-             "rent payment trains delayed Béré wedding tiles kitchen budget shopping list milk eggs check "
+             "rent payment trains delayed Béla wedding tiles kitchen budget shopping list milk eggs check "
              "whether brain page notes mention previous conversation answer briefly politely include time "
              "source date maybe ask clarify first second third option better worse because however then").split()
     return [" ".join(rnd.choice(words) for _ in range(rnd.randint(12, 30))) + ". " for _ in range(n)]
@@ -876,8 +876,8 @@ def test_other_models_and_a_refused_load_leave_things_as_they_were():
 
 def test_the_windows_come_from_the_agents():
     from gateway import model_gateway
-    agents = {"greg": {"model": {"provider": "lmstudio", "default": QWEN, "context_length": 65536, "load_context_length": WIN}},
-              "bere": {"model": {"provider": "lmstudio", "default": QWEN, "context_length": 32768}},
+    agents = {"gary": {"model": {"provider": "lmstudio", "default": QWEN, "context_length": 65536, "load_context_length": WIN}},
+              "bela": {"model": {"provider": "lmstudio", "default": QWEN, "context_length": 32768}},
               "paid": {"model": {"provider": "anthropic", "default": "claude-x"}}}
     assert model_gateway.load_windows(agents) == {QWEN: WIN}
 

@@ -16,11 +16,11 @@ from aiohttp.test_utils import TestClient, TestServer
 from gateway import brain_api, brain_reader as b, dashboard_api
 from gateway.agent_runtime import Completed
 
-USERS = {"u-greg": {"username": "greg", "display_name": "Greg"}, "u-bere": {"username": "bere", "display_name": "Béré"},
+USERS = {"u-gary": {"username": "gary", "display_name": "Gary"}, "u-bela": {"username": "bela", "display_name": "Béla"},
          "u-admin": {"username": "admin", "display_name": "Admin", "role": "admin"}}
 DEFS = {
-    "greg": {"display_name": "Greg's agent", "owners": ["greg"], "model": {"default": "m"}},
-    "household": {"display_name": "Household agent", "owners": ["greg", "bere"], "model": {"default": "m"}},
+    "gary": {"display_name": "Gary's agent", "owners": ["gary"], "model": {"default": "m"}},
+    "household": {"display_name": "Household agent", "owners": ["gary", "bela"], "model": {"default": "m"}},
 }
 PAGES = {
     "README.md": "# How this brain works\n\nSee [[Quotes]] and [Timeline](projects/House/Kitchen refit/Timeline.md).\n",
@@ -136,13 +136,13 @@ class Db:
 @pytest.fixture()
 def brains(tmp_path):
     roots = {}
-    for agent in ("greg", "household"):
+    for agent in ("gary", "household"):
         roots[agent] = tmp_path / agent
         roots[agent].mkdir()
         make_brain(roots[agent])
-    b.forget("greg"), b.forget("household")
+    b.forget("gary"), b.forget("household")
     yield FakeDocker(roots)
-    b.forget("greg"), b.forget("household")
+    b.forget("gary"), b.forget("household")
 
 
 @pytest.fixture()
@@ -181,7 +181,7 @@ def api(brains, monkeypatch):
 # ── the listing ──────────────────────────────────────────────────────────────
 
 def test_listing_gives_each_page_its_full_folder_and_skips_hidden_ones(brains):
-    d = b.list_index(Runtime(brains), "greg")
+    d = b.list_index(Runtime(brains), "gary")
     by = {p["path"]: p for p in d["pages"]}
     assert by["projects/House/Kitchen refit/Quotes.md"]["folder"] == "projects/House/Kitchen refit"
     assert by["projects/House/Kitchen refit/Quotes.md"]["title"] == "Quotes"
@@ -215,33 +215,33 @@ def test_changes_are_parsed_apart_from_the_listing():
 
 def test_one_reader_is_started_and_then_reused(brains):
     rt = Runtime(brains)
-    b.list_index(rt, "greg")
-    b.read_page(rt, "greg", "README.md")
-    b.search(rt, "greg", "quotes")
+    b.list_index(rt, "gary")
+    b.read_page(rt, "gary", "README.md")
+    b.search(rt, "gary", "quotes")
     starts = [c for c in brains.calls if c[:3] == ["docker", "run", "-d"]]
     execs = [c for c in brains.calls if c[:2] == ["docker", "exec"]]
-    assert len(starts) == 1 and "logos-brainfs-greg" in starts[0]
+    assert len(starts) == 1 and "logos-brainfs-gary" in starts[0]
     assert len(execs) >= 4                                     # the first failed (no reader yet), then each call
     assert not [c for c in brains.calls if c[:3] == ["docker", "run", "--rm"]]     # no container per call
     # the reader went away (idle): started again on the next call
-    brains.up.clear(); b.forget("greg")
-    b.list_index(rt, "greg")
+    brains.up.clear(); b.forget("gary")
+    b.list_index(rt, "gary")
     assert len([c for c in brains.calls if c[:3] == ["docker", "run", "-d"]]) == 2
 
 
 def test_the_listing_is_kept_a_moment_and_dropped_on_a_write(brains):
     rt = Runtime(brains)
-    v1 = b.list_index(rt, "greg")["version"]
+    v1 = b.list_index(rt, "gary")["version"]
     n = len(brains.calls)
-    assert b.list_index(rt, "greg")["version"] == v1 and len(brains.calls) == n        # cached
-    page = b.read_page(rt, "greg", "projects/Garden shed.md")
-    b.write_page(rt, "greg", "projects/Garden shed.md", "# Garden shed\n\nNew roof.\n", page["modified"])
-    assert b.list_index(rt, "greg")["version"] != v1
+    assert b.list_index(rt, "gary")["version"] == v1 and len(brains.calls) == n        # cached
+    page = b.read_page(rt, "gary", "projects/Garden shed.md")
+    b.write_page(rt, "gary", "projects/Garden shed.md", "# Garden shed\n\nNew roof.\n", page["modified"])
+    assert b.list_index(rt, "gary")["version"] != v1
 
 
 def test_without_a_reader_it_still_reads_the_old_way(brains):
     brains.can_start = False
-    page = b.read_page(Runtime(brains), "greg", "README.md")
+    page = b.read_page(Runtime(brains), "gary", "README.md")
     assert page["title"] == "How this brain works" and len(page["version"]) == 64
     assert [c for c in brains.calls if c[:3] == ["docker", "run", "--rm"]]
 
@@ -256,9 +256,9 @@ def test_reading_paths_stay_inside_the_brain(brains):
     rt = Runtime(brains)
     for bad in ("../x.md", "/etc/passwd.md", ".trash/old.md", "projects/.hidden/x.md", "a//b.md"):
         with pytest.raises(b.BrainError):
-            b.read_page(rt, "greg", bad)
+            b.read_page(rt, "gary", bad)
     with pytest.raises(b.PageMissing):
-        b.read_page(rt, "greg", "projects/Nothing.md")
+        b.read_page(rt, "gary", "projects/Nothing.md")
     for bad in ("..", "a/../b", ".git", "a/.x/b"):
         with pytest.raises(b.BrainError):
             b.safe_folder(bad)
@@ -286,7 +286,7 @@ def test_links_resolve_like_the_page_view():
 
 
 def test_backlinks_find_every_way_of_linking_a_page(brains):
-    out = b.backlinks(Runtime(brains), "greg", "projects/House/Kitchen refit/Quotes.md")
+    out = b.backlinks(Runtime(brains), "gary", "projects/House/Kitchen refit/Quotes.md")
     assert [l["path"] for l in out["links"]] == ["daily/2026-12-01.md", "README.md", "projects/House/Kitchen refit/Timeline.md"]
     assert "Builder C" in out["links"][0]["context"]
     # the garden page only says the word; a hidden page's link and an external link do not count
@@ -296,94 +296,94 @@ def test_backlinks_find_every_way_of_linking_a_page(brains):
 # ── the endpoints ────────────────────────────────────────────────────────────
 
 def test_listing_has_an_etag_and_answers_304_when_nothing_changed(api):
-    status, body, headers = api("u-greg", "GET", "/api/v2/agents/greg/brain")
+    status, body, headers = api("u-gary", "GET", "/api/v2/agents/gary/brain")
     assert status == 200 and "changes" not in body
     tag = headers["ETag"]
     assert tag == f'"{body["version"]}"' and "no-cache" in headers["Cache-Control"]
-    status, body, _ = api("u-greg", "GET", "/api/v2/agents/greg/brain", headers={"If-None-Match": tag})
+    status, body, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain", headers={"If-None-Match": tag})
     assert status == 304 and body is None
-    assert api("u-greg", "GET", "/api/v2/agents/greg/brain", headers={"If-None-Match": '"old"'})[0] == 200
+    assert api("u-gary", "GET", "/api/v2/agents/gary/brain", headers={"If-None-Match": '"old"'})[0] == 200
 
 
 def test_changes_page_backlinks_and_search_answer(api):
-    status, body, _ = api("u-greg", "GET", "/api/v2/agents/greg/brain/changes")
+    status, body, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain/changes")
     assert status == 200 and body["changes"] == [] and len(body["conflicts"]) == 1         # not a git repo here
-    status, page, _ = api("u-greg", "GET", "/api/v2/agents/greg/brain/page?path=projects/House/Kitchen%20refit/Quotes.md")
+    status, page, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain/page?path=projects/House/Kitchen%20refit/Quotes.md")
     assert status == 200 and page["folder"] == "projects/House/Kitchen refit" and page["title"] == "Quotes"
-    assert api("u-greg", "GET", "/api/v2/agents/greg/brain/page?path=nope/x.md")[0] == 404
-    status, links, _ = api("u-greg", "GET", "/api/v2/agents/greg/brain/backlinks?path=projects/House/Kitchen%20refit/Quotes.md")
+    assert api("u-gary", "GET", "/api/v2/agents/gary/brain/page?path=nope/x.md")[0] == 404
+    status, links, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain/backlinks?path=projects/House/Kitchen%20refit/Quotes.md")
     assert status == 200 and len(links["links"]) == 3
-    status, hits, _ = api("u-greg", "GET", "/api/v2/agents/greg/brain/search?q=oak")
+    status, hits, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain/search?q=oak")
     assert status == 200 and [h["path"] for h in hits["hits"]] == ["projects/House/Kitchen refit/Worktops.md"]
     assert hits["hits"][0]["title"] == "Worktops" and hits["hits"][0]["folder"] == "projects/House/Kitchen refit"
 
 
 def test_pins_and_recent_are_kept_per_login(api):
-    assert api("u-greg", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": []}
-    assert api("u-greg", "PUT", "/api/v2/agents/household/brain/pins", {"path": "README.md", "pinned": True})[1] == {"pins": ["README.md"]}
-    api("u-greg", "PUT", "/api/v2/agents/household/brain/pins", {"path": "projects/House/", "pinned": True})
-    api("u-greg", "GET", "/api/v2/agents/household/brain/page?path=people/Sam%20Rivers.md")
-    api("u-greg", "GET", "/api/v2/agents/household/brain/page?path=README.md")
-    api("u-greg", "GET", "/api/v2/agents/household/brain/page?path=people/Sam%20Rivers.md")
-    assert api("u-greg", "GET", "/api/v2/agents/household/brain/shelf")[1] == {
+    assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": []}
+    assert api("u-gary", "PUT", "/api/v2/agents/household/brain/pins", {"path": "README.md", "pinned": True})[1] == {"pins": ["README.md"]}
+    api("u-gary", "PUT", "/api/v2/agents/household/brain/pins", {"path": "projects/House/", "pinned": True})
+    api("u-gary", "GET", "/api/v2/agents/household/brain/page?path=people/Sam%20Rivers.md")
+    api("u-gary", "GET", "/api/v2/agents/household/brain/page?path=README.md")
+    api("u-gary", "GET", "/api/v2/agents/household/brain/page?path=people/Sam%20Rivers.md")
+    assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1] == {
         "pins": ["README.md", "projects/House/"], "recent": ["people/Sam Rivers.md", "README.md"]}
     # the other member of the household has her own; his brain's are apart from the household's
-    assert api("u-bere", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": []}
-    assert api("u-greg", "GET", "/api/v2/agents/greg/brain/shelf")[1] == {"pins": [], "recent": []}
-    api("u-greg", "PUT", "/api/v2/agents/household/brain/pins", {"path": "README.md", "pinned": False})
-    assert api("u-greg", "GET", "/api/v2/agents/household/brain/shelf")[1]["pins"] == ["projects/House/"]
+    assert api("u-bela", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": []}
+    assert api("u-gary", "GET", "/api/v2/agents/gary/brain/shelf")[1] == {"pins": [], "recent": []}
+    api("u-gary", "PUT", "/api/v2/agents/household/brain/pins", {"path": "README.md", "pinned": False})
+    assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1]["pins"] == ["projects/House/"]
     # changing an option in Settings keeps them (they are valid prefs)
-    assert api("u-greg", "PUT", "/api/v2/me/prefs", {"motion": "calm"})[0] == 200
-    assert api("u-greg", "GET", "/api/v2/agents/household/brain/shelf")[1]["pins"] == ["projects/House/"]
+    assert api("u-gary", "PUT", "/api/v2/me/prefs", {"motion": "calm"})[0] == 200
+    assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1]["pins"] == ["projects/House/"]
     for bad in ("../x.md", ".git/", "x.txt", "", "/"):
-        assert api("u-greg", "PUT", "/api/v2/agents/household/brain/pins", {"path": bad, "pinned": True})[0] == 400
+        assert api("u-gary", "PUT", "/api/v2/agents/household/brain/pins", {"path": bad, "pinned": True})[0] == 400
 
 
 @pytest.mark.parametrize("method,path", [
-    ("GET", "/api/v2/agents/greg/brain"), ("GET", "/api/v2/agents/greg/brain/changes"),
-    ("GET", "/api/v2/agents/greg/brain/page?path=README.md"), ("GET", "/api/v2/agents/greg/brain/search?q=quotes"),
-    ("GET", "/api/v2/agents/greg/brain/backlinks?path=README.md"), ("GET", "/api/v2/agents/greg/brain/shelf"),
-    ("PUT", "/api/v2/agents/greg/brain/pins"), ("PUT", "/api/v2/agents/greg/brain/page"),
-    ("POST", "/api/v2/agents/greg/brain/page")])
+    ("GET", "/api/v2/agents/gary/brain"), ("GET", "/api/v2/agents/gary/brain/changes"),
+    ("GET", "/api/v2/agents/gary/brain/page?path=README.md"), ("GET", "/api/v2/agents/gary/brain/search?q=quotes"),
+    ("GET", "/api/v2/agents/gary/brain/backlinks?path=README.md"), ("GET", "/api/v2/agents/gary/brain/shelf"),
+    ("PUT", "/api/v2/agents/gary/brain/pins"), ("PUT", "/api/v2/agents/gary/brain/page"),
+    ("POST", "/api/v2/agents/gary/brain/page")])
 def test_someone_elses_brain_is_a_404_even_for_the_admin(api, method, path):
     body = {"path": "README.md", "pinned": True, "text": "x", "modified": 1, "folder": "projects", "title": "X"}
-    for who in ("u-bere", "u-admin"):
+    for who in ("u-bela", "u-admin"):
         assert api(who, method, path, body)[0] == 404
     assert not [c for c in api.docker.calls if c[:2] in (["docker", "exec"], ["docker", "run"])]   # nothing was read
-    assert api.db.settings.get("u-bere") is None
+    assert api.db.settings.get("u-bela") is None
 
 
 def test_a_save_through_logos_rebuilds_the_agents_index_soon(api):
-    page = api("u-greg", "GET", "/api/v2/agents/greg/brain/page?path=projects/Garden%20shed.md")[1]
-    status, out, _ = api("u-greg", "PUT", "/api/v2/agents/greg/brain/page",
+    page = api("u-gary", "GET", "/api/v2/agents/gary/brain/page?path=projects/Garden%20shed.md")[1]
+    status, out, _ = api("u-gary", "PUT", "/api/v2/agents/gary/brain/page",
                          {"path": page["path"], "text": "# Garden shed\n\nNew roof.\n", "modified": page["modified"]})
     assert status == 200 and out["version"] == b.version_of("# Garden shed\n\nNew roof.\n")
-    assert [n for n, _ in api.runtime.sbx_calls] == ["greg"]
+    assert [n for n, _ in api.runtime.sbx_calls] == ["gary"]
     assert "brain_index.py" in api.runtime.sbx_calls[0][1]
-    status, made, _ = api("u-greg", "POST", "/api/v2/agents/greg/brain/page", {"folder": "topics", "title": "Wine"})
+    status, made, _ = api("u-gary", "POST", "/api/v2/agents/gary/brain/page", {"folder": "topics", "title": "Wine"})
     assert status == 200 and made["path"] == "topics/Wine.md"
     assert len(api.runtime.sbx_calls) == 2
     # the new page is in the very next listing (the gateway's copy was dropped)
-    assert "topics/Wine.md" in [p["path"] for p in api("u-greg", "GET", "/api/v2/agents/greg/brain")[1]["pages"]]
+    assert "topics/Wine.md" in [p["path"] for p in api("u-gary", "GET", "/api/v2/agents/gary/brain")[1]["pages"]]
 
 
 def test_pins_pref_is_checked():
     ok = dashboard_api._pref_ok
-    assert ok("brain_pins", {"greg": ["README.md", "projects/House/"]})
-    assert not ok("brain_pins", {"greg": ["../x.md"]})
-    assert not ok("brain_pins", {"Greg!": ["README.md"]})
-    assert not ok("brain_recent", {"greg": ["README.md", "README.md"]})
+    assert ok("brain_pins", {"gary": ["README.md", "projects/House/"]})
+    assert not ok("brain_pins", {"gary": ["../x.md"]})
+    assert not ok("brain_pins", {"Gary!": ["README.md"]})
+    assert not ok("brain_recent", {"gary": ["README.md", "README.md"]})
     assert not ok("brain_pins", ["README.md"])
 
 
 def test_this_weeks_changes_come_from_the_brains_history(brains):
-    root = brains.roots["greg"]
+    root = brains.roots["gary"]
     g = lambda *a: subprocess.run(["git", "-c", "user.email=a@b.c", "-c", "user.name=agent", *a], cwd=root,   # noqa: E731
                                   capture_output=True, check=True)
     g("init", "-q", "."); g("add", "-A"); g("commit", "-qm", "seed")
     (root / "people/Sam Rivers.md").write_text("# Sam Rivers\n\n- Birthday is **3 June**\n")
     g("add", "-A"); g("commit", "-qm", "sam")
-    out = b.list_changes(Runtime(brains), "greg")
+    out = b.list_changes(Runtime(brains), "gary")
     first = out["changes"][0]
     assert first["path"] == "people/Sam Rivers.md" and first["title"] == "Sam Rivers"
     assert first["summary"] == "Birthday is 3 June" and first["added"] == 3

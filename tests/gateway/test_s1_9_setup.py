@@ -26,8 +26,8 @@ from gateway.auth.password import hash_password, verify_password
 
 GATEWAY_DIR = Path(__file__).resolve().parents[2] / "gateway"
 
-GREG = {"name": "Greg", "email": "greg@example.com", "password": "correct-horse"}
-BERE = {"name": "Béré", "email": "bere@example.com", "password": "battery-staple"}
+GARY = {"name": "Gary", "email": "gary@example.com", "password": "correct-horse"}
+BELA = {"name": "Béla", "email": "bela@example.com", "password": "battery-staple"}
 
 
 @pytest.fixture
@@ -80,12 +80,12 @@ def test_fresh_db_setup_creates_admin_and_login_works(fresh_db):
         r = await client.get("/setup")
         assert r.status == 200 and "Create your account" in await r.text()
 
-        r = await client.post("/api/setup/complete", json=GREG)
+        r = await client.post("/api/setup/complete", json=GARY)
         assert r.status == 200
         body = await r.json()
         assert body["ok"] is True and body["second_user"] is None
-        assert body["user"]["email"] == "greg@example.com"
-        assert body["user"]["username"] == "greg"
+        assert body["user"]["email"] == "gary@example.com"
+        assert body["user"]["username"] == "gary"
         assert body["user"]["role"] == "admin"
 
         r = await client.get("/api/setup/status")
@@ -94,20 +94,20 @@ def test_fresh_db_setup_creates_admin_and_login_works(fresh_db):
         # The response logged the admin in: the dashboard's first call works.
         r = await client.get("/auth/me")
         assert r.status == 200
-        assert (await r.json())["user"]["email"] == "greg@example.com"
+        assert (await r.json())["user"]["email"] == "gary@example.com"
 
         # And a cold login works too, by email or by username.
         jar.clear()
         assert (await client.get("/auth/me")).status == 401
-        r = await _login(client, "greg@example.com", "correct-horse")
+        r = await _login(client, "gary@example.com", "correct-horse")
         assert r.status == 200
         login = await r.json()
         assert login["setup_required"] is False
-        assert login["user"]["display_name"] == "Greg"
+        assert login["user"]["display_name"] == "Gary"
         jar.clear()
-        assert (await _login(client, "greg", "correct-horse")).status == 200
+        assert (await _login(client, "gary", "correct-horse")).status == 200
         jar.clear()
-        assert (await _login(client, "greg", "wrong-password")).status == 401
+        assert (await _login(client, "gary", "wrong-password")).status == 401
 
     _with_client(flow)
     users, total = auth_db.list_users(page=1, limit=10)
@@ -116,22 +116,22 @@ def test_fresh_db_setup_creates_admin_and_login_works(fresh_db):
 
 def test_setup_with_optional_second_user(fresh_db):
     async def flow(client, jar):
-        r = await client.post("/api/setup/complete", json={**GREG, "second": BERE})
+        r = await client.post("/api/setup/complete", json={**GARY, "second": BELA})
         assert r.status == 200
         body = await r.json()
-        assert body["second_user"]["email"] == "bere@example.com"
-        assert body["second_user"]["username"] == "bere"   # accent folded
+        assert body["second_user"]["email"] == "bela@example.com"
+        assert body["second_user"]["username"] == "bela"   # accent folded
         assert body["second_user"]["role"] == "user"
 
         jar.clear()
-        r = await _login(client, "bere@example.com", "battery-staple")
+        r = await _login(client, "bela@example.com", "battery-staple")
         assert r.status == 200
         login = await r.json()
         assert login["user"]["role"] == "user"
-        assert login["user"]["display_name"] == "Béré"
+        assert login["user"]["display_name"] == "Béla"
         assert login["setup_required"] is False
         jar.clear()
-        assert (await _login(client, "greg@example.com", "correct-horse")).status == 200
+        assert (await _login(client, "gary@example.com", "correct-horse")).status == 200
 
     _with_client(flow)
     _, total = auth_db.list_users(page=1, limit=10)
@@ -140,7 +140,7 @@ def test_setup_with_optional_second_user(fresh_db):
 
 def test_second_call_to_setup_is_refused(fresh_db):
     async def flow(client, jar):
-        assert (await client.post("/api/setup/complete", json=GREG)).status == 200
+        assert (await client.post("/api/setup/complete", json=GARY)).status == 200
         jar.clear()
 
         intruder = {"name": "Mallory", "email": "m@example.com", "password": "hunter2-hunter2"}
@@ -150,7 +150,7 @@ def test_second_call_to_setup_is_refused(fresh_db):
         assert _cookie(jar, "access_token") is None   # no session handed out
 
         # Same answer when replaying the original payload.
-        r = await client.post("/api/setup/complete", json={**GREG, "second": BERE})
+        r = await client.post("/api/setup/complete", json={**GARY, "second": BELA})
         assert r.status == 409
 
         # /setup bounces to the dashboard once completed.
@@ -158,12 +158,12 @@ def test_second_call_to_setup_is_refused(fresh_db):
         assert r.status == 302 and r.headers["Location"] == "/"
 
     _with_client(flow)
-    # Nothing changed: one user, original password, no Mallory, no Béré.
+    # Nothing changed: one user, original password, no Mallory, no Béla.
     users, total = auth_db.list_users(page=1, limit=10)
     assert total == 1
     assert auth_db.get_user_by_email("m@example.com") is None
-    assert auth_db.get_user_by_email("bere@example.com") is None
-    admin = auth_db.get_user_by_email("greg@example.com")
+    assert auth_db.get_user_by_email("bela@example.com") is None
+    admin = auth_db.get_user_by_email("gary@example.com")
     assert verify_password(admin["password_hash"], "correct-horse")
 
 
@@ -173,12 +173,12 @@ def test_already_set_up_install_is_unaffected(fresh_db):
     auth_db.mark_setup_completed()
 
     async def flow(client, jar):
-        assert (await client.post("/api/setup/complete", json=GREG)).status == 409
+        assert (await client.post("/api/setup/complete", json=GARY)).status == 409
         r = await _login(client, "old@example.com", "old-password")
         assert r.status == 200 and (await r.json())["setup_required"] is False
 
     _with_client(flow)
-    assert auth_db.get_user_by_email("greg@example.com") is None
+    assert auth_db.get_user_by_email("gary@example.com") is None
 
 
 # ── Seeded admin, validation, wipe ─────────────────────────────────────────
@@ -193,28 +193,28 @@ def test_setup_takes_over_the_seeded_default_admin(fresh_db):
     assert seeded["email"] == "admin@example.com"
 
     async def flow(client, jar):
-        assert (await client.post("/api/setup/complete", json=GREG)).status == 200
+        assert (await client.post("/api/setup/complete", json=GARY)).status == 200
         jar.clear()
         assert (await _login(client, "admin@example.com", "admin")).status == 401
         assert (await _login(client, "admin", "admin")).status == 401
-        assert (await _login(client, "greg@example.com", "correct-horse")).status == 200
+        assert (await _login(client, "gary@example.com", "correct-horse")).status == 200
 
     _with_client(flow)
     users, total = auth_db.list_users(page=1, limit=10)
     assert total == 1 and users[0]["id"] == seeded["id"]
-    assert users[0]["username"] == "greg" and users[0]["display_name"] == "Greg"
+    assert users[0]["username"] == "gary" and users[0]["display_name"] == "Gary"
 
 
 @pytest.mark.parametrize("payload, error", [
-    ({**GREG, "name": "  "}, "invalid_name"),
-    ({**GREG, "email": "not-an-email"}, "invalid_email"),
-    ({**GREG, "password": "short"}, "password_too_short"),
-    ({**GREG, "password": None}, "password_too_short"),
-    ({**GREG, "second": {**BERE, "password": "short"}}, "password_too_short"),
-    ({**GREG, "second": {**BERE, "email": ""}}, "invalid_email"),
-    ({**GREG, "second": {**BERE, "email": GREG["email"]}}, "duplicate_email"),
-    ({**GREG, "second": {**BERE, "name": "greg"}}, "duplicate_name"),
-    ({**GREG, "second": "bere"}, "invalid_account"),
+    ({**GARY, "name": "  "}, "invalid_name"),
+    ({**GARY, "email": "not-an-email"}, "invalid_email"),
+    ({**GARY, "password": "short"}, "password_too_short"),
+    ({**GARY, "password": None}, "password_too_short"),
+    ({**GARY, "second": {**BELA, "password": "short"}}, "password_too_short"),
+    ({**GARY, "second": {**BELA, "email": ""}}, "invalid_email"),
+    ({**GARY, "second": {**BELA, "email": GARY["email"]}}, "duplicate_email"),
+    ({**GARY, "second": {**BELA, "name": "gary"}}, "duplicate_name"),
+    ({**GARY, "second": "bela"}, "invalid_account"),
 ])
 def test_invalid_input_is_rejected_and_writes_nothing(fresh_db, payload, error):
     async def flow(client, jar):
@@ -234,7 +234,7 @@ def test_blank_second_account_means_none(fresh_db):
     blank = {"name": "", "email": " ", "password": ""}
 
     async def flow(client, jar):
-        r = await client.post("/api/setup/complete", json={**GREG, "second": blank})
+        r = await client.post("/api/setup/complete", json={**GARY, "second": blank})
         assert r.status == 200 and (await r.json())["second_user"] is None
 
     _with_client(flow)
@@ -243,7 +243,7 @@ def test_blank_second_account_means_none(fresh_db):
 
 def test_non_object_body_is_rejected(fresh_db):
     async def flow(client, jar):
-        r = await client.post("/api/setup/complete", json=["greg"])
+        r = await client.post("/api/setup/complete", json=["gary"])
         assert r.status == 400
         r = await client.post("/api/setup/complete", data=b"{not json")
         assert r.status == 400
@@ -254,12 +254,12 @@ def test_non_object_body_is_rejected(fresh_db):
 
 def test_username_from_name():
     f = setup_handlers.username_from_name
-    assert f("Greg", "g@example.com") == "greg"
-    assert f("Béré D.", "b@example.com") == "bere-d"
+    assert f("Gary", "g@example.com") == "gary"
+    assert f("Béla D.", "b@example.com") == "bela-d"
     assert f("日本", "nihon.go@example.com") == "nihon-go"
     assert f("!!!", "@") == "user"
     # Always passes the /auth/register username rule.
-    for name in ("Greg", "Béré D.", "a b_c", "x" * 200):
+    for name in ("Gary", "Béla D.", "a b_c", "x" * 200):
         u = f(name, "e@example.com")
         assert u.replace("_", "").replace("-", "").isalnum() and len(u) <= 64
 
@@ -268,7 +268,7 @@ def test_there_is_no_wipe(fresh_db):
     """4 Dec: "Remove all accounts and start again" was removed from People, and its route with it."""
     assert not hasattr(http_api, "_handle_setup_wipe")
     async def flow(client, jar):
-        assert (await client.post("/api/setup/complete", json={**GREG, "second": BERE})).status == 200
+        assert (await client.post("/api/setup/complete", json={**GARY, "second": BELA})).status == 200
         csrf = {"X-CSRF-Token": _cookie(jar, "csrf_token")}
         r = await client.post("/api/setup/wipe", json={"confirm": "WIPE"}, headers=csrf)
         assert r.status in (404, 405)
@@ -339,7 +339,7 @@ def test_setup_token_gate(fresh_db, tmp_path):
     assert not setup_handlers.setup_allowed("192.0.2.50", "wrong")
     assert not setup_handlers.setup_allowed("192.0.2.50", "")
     assert setup_handlers.setup_allowed("192.0.2.50", token)
-    setup_handlers.complete_setup(GREG)
+    setup_handlers.complete_setup(GARY)
     assert not (tmp_path / ".setup_token").exists()                         # used up
     assert not setup_handlers.setup_allowed("192.0.2.50", token)
     assert setup_handlers.ensure_setup_token(tmp_path) is None
@@ -348,4 +348,4 @@ def test_setup_token_gate(fresh_db, tmp_path):
 def test_bad_emails_are_rejected(fresh_db):
     for email in ("@", "a@", "@b.com", "a@b", "a b@c.com"):
         with pytest.raises(setup_handlers.SetupError):
-            setup_handlers.complete_setup({**GREG, "email": email})
+            setup_handlers.complete_setup({**GARY, "email": email})

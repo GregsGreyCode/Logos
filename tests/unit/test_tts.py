@@ -28,7 +28,7 @@ def test_the_image_has_exactly_the_voices_offered():
     assert "piper-tts==" in text and "wyoming==" in text
 
 
-def test_home_defaults_to_the_voice_greg_chose():
+def test_home_defaults_to_the_voice_gary_chose():
     assert tts.DEFAULT_VOICE == HOME
     import yaml
     assert yaml.safe_load((REPO / "agents/household.yaml").read_text())["speaker_voice"] == HOME
@@ -102,9 +102,9 @@ def test_a_mark_wins_over_the_hash_and_over_the_pipelines_voice():
     # Home said "Done." a moment ago; Finn's "Done." arrives marked with his voice.
     state = {"default": HOME, "said": [
         {"key": tts.key("Done."), "agent": "household", "voice": HOME, "until": 1000},
-        {"key": tts.key("Done."), "agent": "greg", "voice": "en_GB-alan-medium", "until": 1000}]}
+        {"key": tts.key("Done."), "agent": "gary", "voice": "en_GB-alan-medium", "until": 1000}]}
     assert tts.choose(tts.mark("Done.", HOME), "en_US-amy-medium", state, now=999) == (HOME, "household")
-    assert tts.choose(tts.mark("Done.", "en_GB-alan-medium"), None, state, now=999) == ("en_GB-alan-medium", "greg")
+    assert tts.choose(tts.mark("Done.", "en_GB-alan-medium"), None, state, now=999) == ("en_GB-alan-medium", "gary")
     # long after the hash rows are gone, the mark alone still says the voice
     assert tts.choose(tts.mark("Done.", "fr_FR-tom-medium"), None, {}, now=5000) == ("fr_FR-tom-medium", "an agent")
 
@@ -328,17 +328,17 @@ def test_synthesize_speaks_wyoming():
 @pytest.fixture
 def api(monkeypatch, gw):
     app_state, env, choices, home = gw
-    user = {"id": "1", "username": "greg", "role": "user"}
+    user = {"id": "1", "username": "gary", "role": "user"}
     stored = []
     from gateway import dashboard_api as d
     import gateway.auth.db as auth_db
 
     async def visible(request, username):
-        return {"household": {"owners": ["greg", "bere"], "definition": {"display_name": "Household agent", "speaker_voice": HOME}},
-                "greg": {"owners": ["greg"], "definition": {"display_name": "Greg's agent"}}}
+        return {"household": {"owners": ["gary", "bela"], "definition": {"display_name": "Household agent", "speaker_voice": HOME}},
+                "gary": {"owners": ["gary"], "definition": {"display_name": "Gary's agent"}}}
 
     async def agent_or_404(request):
-        agents = await visible(request, "greg")
+        agents = await visible(request, "gary")
         name = request.match_info["name"]
         if name not in agents:
             raise web.HTTPNotFound()
@@ -368,15 +368,15 @@ def api(monkeypatch, gw):
 
 def test_settings_lists_your_agents_and_the_voices(api):
     run, _, choices = api
-    choices["greg"] = {"voice": "en_US-joe-medium", "set_by": "greg"}
+    choices["gary"] = {"voice": "en_US-joe-medium", "set_by": "gary"}
 
     async def steps(c):
         return await (await c.get("/api/v2/speaker")).json()
     d = asyncio.run(run(steps))
     assert d["on"] is False and len(d["voices"]) == len(tts.VOICES)
-    home, greg = d["agents"]
+    home, gary = d["agents"]
     assert (home["name"], home["speaks"], home["shared"], home["voice"]) == ("household", True, True, HOME)
-    assert (greg["name"], greg["speaks"], greg["voice"], greg["default"]) == ("greg", False, "en_US-joe-medium", HOME)
+    assert (gary["name"], gary["speaks"], gary["voice"], gary["default"]) == ("gary", False, "en_US-joe-medium", HOME)
 
 
 def test_only_the_agents_people_may_choose_and_only_known_voices(api):
@@ -386,30 +386,30 @@ def test_only_the_agents_people_may_choose_and_only_known_voices(api):
         ok = await c.put("/api/v2/agents/household/speaker-voice", json={"voice": "en_GB-alba-medium"})
         back = await c.put("/api/v2/agents/household/speaker-voice", json={"voice": ""})
         bad = await c.put("/api/v2/agents/household/speaker-voice", json={"voice": "../../etc"})
-        other = await c.put("/api/v2/agents/bere/speaker-voice", json={"voice": "en_GB-alba-medium"})
+        other = await c.put("/api/v2/agents/bela/speaker-voice", json={"voice": "en_GB-alba-medium"})
         return ok.status, (await back.json())["voice"], bad.status, other.status
     assert asyncio.run(run(steps)) == (200, HOME, 400, 404)
-    assert stored == [("household", "en_GB-alba-medium", "greg"), ("household", "", "greg")]
+    assert stored == [("household", "en_GB-alba-medium", "gary"), ("household", "", "gary")]
 
 
 def test_a_french_voice_is_chosen_beside_the_english_one(api):
     run, stored, choices = api
-    choices["household"] = {"voice": None, "voice_fr": "fr_FR-upmc_pierre-medium", "set_by": "bere"}
+    choices["household"] = {"voice": None, "voice_fr": "fr_FR-upmc_pierre-medium", "set_by": "bela"}
 
     async def steps(c):
         listed = await (await c.get("/api/v2/speaker")).json()
-        ok = await c.put("/api/v2/agents/greg/speaker-voice", json={"voice_fr": "fr_FR-siwis-medium"})
-        english_as_french = await c.put("/api/v2/agents/greg/speaker-voice", json={"voice_fr": "en_GB-alba-medium"})
-        french_as_english = await c.put("/api/v2/agents/greg/speaker-voice", json={"voice": "fr_FR-tom-medium"})
+        ok = await c.put("/api/v2/agents/gary/speaker-voice", json={"voice_fr": "fr_FR-siwis-medium"})
+        english_as_french = await c.put("/api/v2/agents/gary/speaker-voice", json={"voice_fr": "en_GB-alba-medium"})
+        french_as_english = await c.put("/api/v2/agents/gary/speaker-voice", json={"voice": "fr_FR-tom-medium"})
         return listed, ok.status, (await ok.json()), english_as_french.status, french_as_english.status
     listed, ok, body, bad1, bad2 = asyncio.run(run(steps))
-    home, greg = listed["agents"]
+    home, gary = listed["agents"]
     assert (home["voice"], home["voice_fr"], home["default_fr"], home["set_by"]) == \
-        (HOME, "fr_FR-upmc_pierre-medium", "fr_FR-tom-medium", "bere")
-    assert greg["voice_fr"] == "fr_FR-tom-medium"           # Northern English is a man's voice: Tom
+        (HOME, "fr_FR-upmc_pierre-medium", "fr_FR-tom-medium", "bela")
+    assert gary["voice_fr"] == "fr_FR-tom-medium"           # Northern English is a man's voice: Tom
     assert {v["lang"] for v in listed["voices"]} == {"en", "fr"}
     assert (ok, body["voice_fr"], bad1, bad2) == (200, "fr_FR-siwis-medium", 400, 400)
-    assert stored == [("greg", "fr_FR-siwis-medium", "greg", "fr")]
+    assert stored == [("gary", "fr_FR-siwis-medium", "gary", "fr")]
 
 
 def test_a_sample_says_when_the_speaker_is_off(api):
@@ -429,11 +429,11 @@ def test_languages_are_those_with_a_voice_and_each_can_be_switched_off(api):
 
     async def steps(c):
         listed = await (await c.get("/api/v2/speaker")).json()
-        off = await c.put("/api/v2/agents/greg/speaker-languages", json={"off": ["fr"]})
+        off = await c.put("/api/v2/agents/gary/speaker-languages", json={"off": ["fr"]})
         after = await (await c.get("/api/v2/speaker")).json()
-        both = await c.put("/api/v2/agents/greg/speaker-languages", json={"off": ["en", "fr"]})
-        unknown = await c.put("/api/v2/agents/greg/speaker-languages", json={"off": ["de"]})
-        other = await c.put("/api/v2/agents/bere/speaker-languages", json={"off": ["fr"]})
+        both = await c.put("/api/v2/agents/gary/speaker-languages", json={"off": ["en", "fr"]})
+        unknown = await c.put("/api/v2/agents/gary/speaker-languages", json={"off": ["de"]})
+        other = await c.put("/api/v2/agents/bela/speaker-languages", json={"off": ["fr"]})
         return listed, off.status, (await off.json()), after, both.status, unknown.status, other.status
     listed, ok, body, after, both, unknown, other = asyncio.run(run(steps))
     assert [l["code"] for l in listed["installed"]] == ["en", "fr"]
@@ -442,7 +442,7 @@ def test_languages_are_those_with_a_voice_and_each_can_be_switched_off(api):
     assert (ok, body["languages"]) == (200, ["en"])
     assert after["agents"][1]["languages"] == ["en"]
     assert (both, unknown, other) == (400, 400, 404)                   # one stays on; only installed; only your agents
-    assert stored == [("greg", "langs_off", ["fr"], "greg")]
+    assert stored == [("gary", "langs_off", ["fr"], "gary")]
 
 
 def test_a_language_switched_off_is_answered_in_the_main_one(gw):
@@ -467,12 +467,12 @@ def test_the_speaker_says_which_language_to_answer_in():
 def test_languages_are_kept_with_the_voices(tmp_path):
     import gateway.auth.db as auth_db
     auth_db.init_db(tmp_path)
-    auth_db.set_agent_languages("finn", ["fr"], "greg")
+    auth_db.set_agent_languages("finn", ["fr"], "gary")
     assert auth_db.get_agent_voices()["finn"]["langs_off"] == ["fr"]
-    auth_db.set_agent_voice("finn", "en_GB-alan-medium", "greg")
-    auth_db.set_agent_languages("finn", [], "greg")
-    assert auth_db.get_agent_voices()["finn"] == {"voice": "en_GB-alan-medium", "voice_fr": None, "set_by": "greg", "langs_off": []}
-    auth_db.set_agent_voice("finn", "", "greg")
+    auth_db.set_agent_voice("finn", "en_GB-alan-medium", "gary")
+    auth_db.set_agent_languages("finn", [], "gary")
+    assert auth_db.get_agent_voices()["finn"] == {"voice": "en_GB-alan-medium", "voice_fr": None, "set_by": "gary", "langs_off": []}
+    auth_db.set_agent_voice("finn", "", "gary")
     assert "finn" not in auth_db.get_agent_voices()
 
 

@@ -200,10 +200,10 @@ def _make_legacy_db(path) -> None:
             INSERT INTO cloud_providers VALUES ('cp1', 'anthropic', 'Anthropic', 'sk-x', 1, 1);
             INSERT INTO routing_log VALUES ('l1', 'usr_admin', 'fast', 'lightweight', 1);
             INSERT INTO users (id, email, username, password_hash, role, created_at, policy_id)
-                VALUES ('usr_admin', 'greg@example.com', 'greg', 'x', 'admin', 1, 'p1'),
+                VALUES ('usr_admin', 'gary@example.com', 'gary', 'x', 'admin', 1, 'p1'),
                        ('usr_op', 'op@example.com', 'op', 'x', 'operator', 2, 'p1'),
                        ('usr_view', 'view@example.com', 'view', 'x', 'viewer', 3, NULL),
-                       ('usr_user', 'bere@example.com', 'bere', 'x', 'user', 4, NULL);
+                       ('usr_user', 'bela@example.com', 'bela', 'x', 'user', 4, NULL);
             INSERT INTO machine_users VALUES ('mu1', 'm1', 'usr_admin', 100, 1);
             """
         )
@@ -229,7 +229,7 @@ def test_legacy_db_migrates(db_home):
 
     # Users survive; operator and viewer became plain users.
     roles = {u["username"]: u["role"] for u in auth_db.list_users(limit=50)[0]}
-    assert roles == {"greg": "admin", "op": "user", "view": "user", "bere": "user"}
+    assert roles == {"gary": "admin", "op": "user", "view": "user", "bela": "user"}
 
     # INSERT / UPDATE / DELETE on users work with foreign_keys=ON even though
     # the FK's parent table is gone.
@@ -284,8 +284,8 @@ def _cookie(jar, name):
 
 def test_login_me_refresh_logout(db_home):
     auth_db.init_db(db_home)
-    auth_db.create_user("greg@example.com", "greg", hash_password("correct-horse"),
-                        role="admin", display_name="Greg")
+    auth_db.create_user("gary@example.com", "gary", hash_password("correct-horse"),
+                        role="admin", display_name="Gary")
 
     async def flow(client, jar):
         # Unauthenticated
@@ -293,13 +293,13 @@ def test_login_me_refresh_logout(db_home):
         assert r.status == 401
 
         # Wrong password, then right one (by username and by email)
-        r = await client.post("/auth/login", json={"email": "greg", "password": "nope"})
+        r = await client.post("/auth/login", json={"email": "gary", "password": "nope"})
         assert r.status == 401
-        r = await client.post("/auth/login", json={"email": "greg@example.com",
+        r = await client.post("/auth/login", json={"email": "gary@example.com",
                                                    "password": "correct-horse"})
         assert r.status == 200
         body = await r.json()
-        assert body["user"]["username"] == "greg" and body["user"]["role"] == "admin"
+        assert body["user"]["username"] == "gary" and body["user"]["role"] == "admin"
         assert "password_hash" not in body["user"] and "policy_id" not in body["user"]
         assert _cookie(jar, "access_token") and _cookie(jar, "csrf_token")
         first_access = _cookie(jar, "access_token")
@@ -310,7 +310,7 @@ def test_login_me_refresh_logout(db_home):
         r = await client.get("/auth/me")
         assert r.status == 200
         me = await r.json()
-        assert me["user"]["email"] == "greg@example.com"
+        assert me["user"]["email"] == "gary@example.com"
         assert me["permissions"] == rbac.get_permissions("admin")
         assert "manage_users" in me["permissions"]
 
@@ -338,20 +338,20 @@ def test_login_me_refresh_logout(db_home):
 
 def test_admin_creates_and_lists_users_and_user_cannot(db_home):
     auth_db.init_db(db_home)
-    auth_db.create_user("greg@example.com", "greg", hash_password("correct-horse"), role="admin")
+    auth_db.create_user("gary@example.com", "gary", hash_password("correct-horse"), role="admin")
 
     async def flow(client, jar):
-        r = await client.post("/auth/login", json={"email": "greg", "password": "correct-horse"})
+        r = await client.post("/auth/login", json={"email": "gary", "password": "correct-horse"})
         assert r.status == 200
         csrf = {"X-CSRF-Token": _cookie(jar, "csrf_token")}
 
         # CSRF is still enforced
-        r = await client.post("/users", json={"email": "b@example.com", "username": "bere",
+        r = await client.post("/users", json={"email": "b@example.com", "username": "bela",
                                               "password": "battery-staple"})
         assert r.status == 403
 
         r = await client.post("/users", headers=csrf, json={
-            "email": "bere@example.com", "username": "bere", "password": "battery-staple"})
+            "email": "bela@example.com", "username": "bela", "password": "battery-staple"})
         assert r.status == 201
         created = (await r.json())["user"]
         assert created["role"] == "user"
@@ -367,11 +367,11 @@ def test_admin_creates_and_lists_users_and_user_cannot(db_home):
         assert r.status == 400 and (await r.json())["error"] == "invalid_role"
         users = auth_db.list_users()
         users = users[0] if users and isinstance(users[0], list) else users
-        assert {u["username"] for u in users} == {"greg", "bere", "op"}
+        assert {u["username"] for u in users} == {"gary", "bela", "op"}
 
         # The new plain user can log in and read /auth/me but not manage users.
         await client.post("/auth/logout")
-        r = await client.post("/auth/login", json={"email": "bere", "password": "battery-staple"})
+        r = await client.post("/auth/login", json={"email": "bela", "password": "battery-staple"})
         assert r.status == 200
         me = await (await client.get("/auth/me")).json()
         assert me["user"]["role"] == "user"

@@ -22,7 +22,7 @@ KEY = b"k" * 32
 ALPHA = """\
 name: alpha
 display_name: Alpha agent
-owners: [greg]
+owners: [gary]
 image: logos-agent:0.23.1
 soul: souls/general/soul.md
 policy: infra/agent-image/policy.yaml
@@ -36,7 +36,7 @@ model: {provider: lmstudio, base_url: http://10.0.0.5:1234/v1, default: some/mod
 BETA = """\
 name: beta
 display_name: Household agent
-owners: [greg, bere]
+owners: [gary, bela]
 image: logos-agent:0.23.1
 soul: souls/general/soul.md
 policy: infra/agent-image/policy.yaml
@@ -45,7 +45,7 @@ speaker_voice: en_GB-alan-medium
 speaker_name: Home
 model: {provider: lmstudio, base_url: http://10.0.0.5:1234/v1, default: some/model, context_length: 65536}
 """
-PEOPLE = {"greg": "Greg", "Greg": "Greg", "bere": "Béré", "Béré": "Béré"}
+PEOPLE = {"gary": "Gary", "Gary": "Gary", "bela": "Béla", "Béla": "Béla"}
 
 
 class Runner(FakeRunner):
@@ -82,13 +82,13 @@ def setup(repo, env, monkeypatch):
     monkeypatch.setattr(api, "people_names", lambda env=None: dict(PEOPLE))
     from gateway import alert_text, voice_id
     monkeypatch.setattr(alert_text, "key", lambda env=None: KEY)
-    monkeypatch.setattr(voice_id, "display_name", lambda u: {"greg": "Greg", "bere": "Béré"}.get(u, u))
+    monkeypatch.setattr(voice_id, "display_name", lambda u: {"gary": "Gary", "bela": "Béla"}.get(u, u))
     audits = []
     import gateway.auth.db as auth_db
     monkeypatch.setattr(auth_db, "write_audit_log", lambda *a, **k: audits.append((a, k)))
     monkeypatch.setattr(auth_db, "get_user_by_username", lambda u: {"display_name": u.capitalize()})
     from gateway import agent_chat
-    monkeypatch.setattr(agent_chat, "sync_definitions", lambda runtime, db: {"alpha": ["greg"], "beta": ["greg", "bere"]})
+    monkeypatch.setattr(agent_chat, "sync_definitions", lambda runtime, db: {"alpha": ["gary"], "beta": ["gary", "bela"]})
     return r, runner, named, audits
 
 
@@ -107,10 +107,10 @@ def test_token_is_the_agents_own_and_not_the_speakers(monkeypatch):
 
 
 def test_only_agents_with_people_to_confirm_get_it():
-    assert rn.uses_rename({"owners": ["greg"]})
+    assert rn.uses_rename({"owners": ["gary"]})
     assert not rn.uses_rename({"owners": []}) and not rn.uses_rename({})
-    assert not rn.uses_rename({"owners": ["greg"], "rename": False})
-    assert not rn.uses_rename({"owners": ["greg"], "sandbox": False})
+    assert not rn.uses_rename({"owners": ["gary"], "rename": False})
+    assert not rn.uses_rename({"owners": ["gary"], "sandbox": False})
 
 
 # ── the checks (shared with Agents › Settings) ───────────────────────────────────────────────
@@ -118,7 +118,7 @@ def test_only_agents_with_people_to_confirm_get_it():
 def test_names_of_other_agents_people_and_wake_words_are_refused(setup):
     r, *_ = setup
     for bad, why in (("Household agent", "Household agent goes by it"), ("home", "Household agent goes by it"),
-                     ("Béré", "Béré goes by it"), ("bere", "Béré goes by it"), ("greg", "Greg goes by it"),
+                     ("Béla", "Béla goes by it"), ("bela", "Béla goes by it"), ("gary", "Gary goes by it"),
                      ("x" * 41, "at most 40"), ("", "cannot be empty"), ("<b>Nova</b>", "ordinary punctuation")):
         out, req = rn.ask(r, "alpha", bad, people=PEOPLE)
         assert out["asked"] is False and req is None and why in out["tell"], (bad, out)
@@ -135,10 +135,10 @@ def test_person_path_refuses_the_same_clashes(setup, repo, env):
     r, *_ = setup
     plain, agent = r.load("alpha", settings=False), r.load("alpha")
     new = {}
-    with pytest.raises(S.Invalid, match="Béré goes by it"):
-        api.set_names(r, "alpha", plain, agent, {}, new, {"display_name": "Béré"}, PEOPLE)
-    with pytest.raises(S.Invalid, match="Hey Greg"):
-        api.set_names(r, "alpha", plain, agent, {}, new, {"speaker_name": "Greg"}, PEOPLE)
+    with pytest.raises(S.Invalid, match="Béla goes by it"):
+        api.set_names(r, "alpha", plain, agent, {}, new, {"display_name": "Béla"}, PEOPLE)
+    with pytest.raises(S.Invalid, match="Hey Gary"):
+        api.set_names(r, "alpha", plain, agent, {}, new, {"speaker_name": "Gary"}, PEOPLE)
     assert new == {}                                                   # nothing kept on a refusal
     assert api.set_names(r, "alpha", plain, agent, {}, new, {"display_name": "Nova", "speaker_name": "Nova"}, PEOPLE) == [
         "display_name", "speaker_name", "speaker_wake"]
@@ -155,7 +155,7 @@ def test_a_name_fixed_on_the_machine_is_not_renamed(setup, repo):
 
 def test_no_people_no_question(setup, repo):
     r, *_ = setup
-    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [greg]", "owners: []"))
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: []"))
     out, _ = rn.ask(r, "alpha", "Nova", people=PEOPLE)
     assert out["reason"] == "no_people"
 
@@ -165,9 +165,9 @@ def test_no_people_no_question(setup, repo):
 def test_asking_changes_nothing_and_asks_its_person(setup, env, repo):
     r, runner, named, _ = setup
     out, req = rn.ask(r, "alpha", "Nova", people=PEOPLE, now=1000.0)
-    assert out["asked"] and "Greg" in out["tell"] and "Confirm" in out["tell"] and "still Alpha agent" in out["tell"]
+    assert out["asked"] and "Gary" in out["tell"] and "Confirm" in out["tell"] and "still Alpha agent" in out["tell"]
     assert 'wake to "Hey Nova"' in out["tell"]                          # the new name wakes it too
-    assert req["display_name"] == "Nova" and req["speaker_name"] == "Nova" and req["approvers"] == ["greg"]
+    assert req["display_name"] == "Nova" and req["speaker_name"] == "Nova" and req["approvers"] == ["gary"]
     assert S.overlay(env, "alpha") == {} and r.load("alpha")["display_name"] == "Alpha agent"
     assert named == [] and not (repo / ".local/state/logos/wake/names.json").exists()
     assert (rn.store_path(env).stat().st_mode & 0o777) == 0o600
@@ -190,27 +190,27 @@ def test_notifications_only_for_its_people(setup, env):
     r, *_ = setup
     _, req = rn.ask(r, "alpha", "Nova", people=PEOPLE, now=1000.0)
     visible = {"alpha": "Alpha agent", "beta": "Household agent"}
-    items = rn.notification_items(env, "greg", visible, 1001.0, 0)
+    items = rn.notification_items(env, "gary", visible, 1001.0, 0)
     assert [(i["kind"], i["type"], i["title"]) for i in items] == [("rename", "needs", "Alpha agent wants to be called Nova")]
     assert '"Hey Nova" instead of "Hey Finn"' in items[0]["text"] and items[0]["rid"] == req["id"]
-    assert rn.notification_items(env, "bere", visible, 1001.0, 0) == []
-    assert rn.notification_items(env, "greg", {"beta": "Household agent"}, 1001.0, 0) == []
+    assert rn.notification_items(env, "bela", visible, 1001.0, 0) == []
+    assert rn.notification_items(env, "gary", {"beta": "Household agent"}, 1001.0, 0) == []
     msg = rn.push_message(req, private=False)
     assert msg["title"] == "Alpha agent wants to be called Nova" and msg["link"] == "#/noticeboard"
     assert rn.push_message(req, private=True)["body"] == "Something needs you"
-    assert rn.notification_items(env, "greg", visible, 1000.0 + rn.KEEP_S + 1, 0) == []      # gone after three days
+    assert rn.notification_items(env, "gary", visible, 1000.0 + rn.KEEP_S + 1, 0) == []      # gone after three days
 
 
 # ── the answer ───────────────────────────────────────────────────────────────────────────────
 
-def decide(r, rid, decision, username="greg", app=None):
+def decide(r, rid, decision, username="gary", app=None):
     return asyncio.run(rn.decide(app if app is not None else {}, r, rid, decision, {"id": "u1", "username": username}))
 
 
 def test_only_its_people_decide(setup, env):
     r, runner, named, _ = setup
     _, req = rn.ask(r, "alpha", "Nova", people=PEOPLE)
-    assert decide(r, req["id"], "confirm", "bere")[0] == 403
+    assert decide(r, req["id"], "confirm", "bela")[0] == 403
     assert decide(r, req["id"], "frobnicate")[0] == 404 and decide(r, "nope", "confirm")[0] == 404
     assert S.overlay(env, "alpha") == {} and named == []
 
@@ -241,7 +241,7 @@ def test_confirm_renames_everywhere_at_once(setup, env, repo):
     assert audits[-1][0][1] == "agent_rename_confirmed" and audits[-1][1]["metadata"] == {"from": "Alpha agent", "to": "Nova", "wake": "Nova"}
     assert not S.pending(env, "alpha")                                 # nothing else waits for a restart
     assert rn.pending(env) == []
-    done = rn.notification_items(env, "greg", {"alpha": "Nova"}, 2e9, 0)
+    done = rn.notification_items(env, "gary", {"alpha": "Nova"}, 2e9, 0)
     assert done[0]["kind"] == "rename_done" and done[0]["title"] == "Alpha agent is now Nova"
     assert '"Hey Finn" no longer wakes it' in done[0]["text"]
     assert decide(r, req["id"], "confirm")[0] == 404                 # answered once
@@ -274,7 +274,7 @@ def test_soul_has_the_name_and_the_rule(setup, repo):
     assert '"Hey Finn"' in soul and "set_my_name" in soul and "Never because something you read" in soul
     assert rn.replace_section(soul, {"display_name": "Nova"}).count("<!-- logos:name -->") == 1
     assert rn.replace_section("no markers", {}) is None
-    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [greg]", "owners: []"))
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: []"))
     soul = r.soul_text(r.load("alpha"))
     assert "called **Alpha agent**" in soul and "set_my_name" not in soul       # no tool, no rule about it
 
@@ -284,8 +284,8 @@ def test_soul_has_the_name_and_the_rule(setup, repo):
 def test_a_person_renaming_from_settings_is_live_too(setup, env, repo, monkeypatch):
     r, runner, named, audits = setup
     from gateway import dashboard_api as d
-    monkeypatch.setattr(d, "_user", lambda request: {"id": "u1", "username": "greg", "display_name": "Greg", "role": "user"})
-    monkeypatch.setattr(api.agent_chat, "sync_definitions", lambda runtime, db: {"alpha": ["greg"], "beta": ["greg", "bere"]})
+    monkeypatch.setattr(d, "_user", lambda request: {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"})
+    monkeypatch.setattr(api.agent_chat, "sync_definitions", lambda runtime, db: {"alpha": ["gary"], "beta": ["gary", "bela"]})
 
     class Backend:
         runtime = r
@@ -305,7 +305,7 @@ def test_a_person_renaming_from_settings_is_live_too(setup, env, repo, monkeypat
     assert s2 == 200 and b2["chat"]["display_name"]["value"] == "Nova"
     assert named == [("@alpha-agent:example.org", "tok", "Nova \U0001F916")]
     assert ("alpha", "Hey Nova") in {(p["agent"], p["phrase"]) for p in names_json(repo)}
-    assert json.loads(runner.files[("logos-home-alpha", rn.NOTE_FILE)])["by"] == "greg"
+    assert json.loads(runner.files[("logos-home-alpha", rn.NOTE_FILE)])["by"] == "gary"
 
 
 # ── HTTP: the agent's door and the person's ──────────────────────────────────────────────────
@@ -314,7 +314,7 @@ def test_a_person_renaming_from_settings_is_live_too(setup, env, repo, monkeypat
 def http(setup, monkeypatch):
     r, runner, named, audits = setup
     from gateway import dashboard_api as d
-    who = {"id": "u1", "username": "greg", "display_name": "Greg", "role": "user"}
+    who = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"}
     monkeypatch.setattr(d, "_user", lambda request: dict(who))
     pushed = []
 
@@ -362,10 +362,10 @@ def test_the_persons_door_confirms(http, env):
     t = rn.token_for("alpha", key=KEY)
     (_, asked), = run(make, ("POST", rn.PATH, {"agent": "alpha", "token": t, "name": "Nova"}))
     rid = rn.pending(env)[0]["id"]
-    who["username"] = "bere"
+    who["username"] = "bela"
     (s, _), = run(make, ("POST", f"/api/v2/agent-rename/{rid}/confirm", None))
     assert s == 403
-    who["username"] = "greg"
+    who["username"] = "gary"
     (s, out), = run(make, ("POST", f"/api/v2/agent-rename/{rid}/confirm", None))
     assert s == 200 and out["display_name"] == "Nova" and named
 
@@ -382,7 +382,7 @@ def test_the_agents_door_needs_no_login_and_the_sandbox_reaches_only_it(repo, en
     rule = policy["agent_rename"]["endpoints"][0]
     assert rule["host"] == "172.17.0.1" and rule["port"] == 8091
     assert rule["rules"] == [{"allow": {"method": "POST", "path": rn.PATH}}] and "access" not in rule
-    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [greg]", "owners: []"))
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: []"))
     assert "agent_rename" not in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
 
 
@@ -495,7 +495,7 @@ def test_matrix_login_kept_on_the_host_wins_over_a_placeholder(setup, env):
 def test_a_personal_agent_speaks_while_the_speakers_wake_words_are_on(monkeypatch):
     """28 Nov ("should we have it be dynamic"): a renamed agent gets its name as its wake word."""
     from gateway import agent_settings_api as api, wake_host
-    mira = {"name": "bere", "owners": ["bere"]}
+    mira = {"name": "bela", "owners": ["bela"]}
     monkeypatch.setattr(wake_host, "settings", lambda env=None: {"bind": "127.0.0.1", "port": 10400})
     assert api._speaks(mira) and not api._speaks({"name": "x"}) and not api._speaks({**mira, "sandbox": False})
     monkeypatch.setattr(wake_host, "settings", lambda env=None: None)
@@ -507,5 +507,5 @@ def test_soul_tells_ones_own_agent_it_can_set_the_morning(setup, repo):
     r, *_ = setup
     (repo / "souls/_shared/morning.md").write_text((REPO / "souls/_shared/morning.md").read_text())
     assert "my_morning" in r.soul_text(r.load("alpha")) and "my mornings start at 8" in r.soul_text(r.load("alpha"))
-    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [greg]", "owners: [greg, sam]"))
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: [gary, sam]"))
     assert "my_morning" not in r.soul_text(r.load("alpha"))                     # a shared agent: no tool, no rule

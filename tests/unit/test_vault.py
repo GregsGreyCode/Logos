@@ -40,33 +40,33 @@ def cached(home, name, data=b"hello"):
     return str(p)
 
 
-def event(kind, paths, mimes=None, text="", who="Greg", room="!r:x", mid="$e1"):
+def event(kind, paths, mimes=None, text="", who="Gary", room="!r:x", mid="$e1"):
     return types.SimpleNamespace(message_type=types.SimpleNamespace(value=kind), media_urls=paths, media_types=mimes or ["application/pdf"] * len(paths),
-                                 text=text, message_id=mid, source=types.SimpleNamespace(user_name=who, user_id="@greg:x", chat_id=room))
+                                 text=text, message_id=mid, source=types.SimpleNamespace(user_name=who, user_id="@gary:x", chat_id=room))
 
 
 # ── keeping ──────────────────────────────────────────────────────────────────────────────────
 
 def test_a_file_is_kept_privately_with_who_when_and_where(vault, home):
     p = cached(home, "doc_3fa9c1d2e4b7_Revised Bin Rota - May.pdf", b"%PDF rota")
-    m = vault.keep_file(p, mime="application/pdf", who="Greg", room="!r:x", caption="the bin rota", message_id="$e1", now=1_795_400_000, home=str(home))
-    assert m["name"] == "Revised Bin Rota - May.pdf" and m["from"] == "Greg" and m["state"] == "new" and m["caption"] == "the bin rota"
+    m = vault.keep_file(p, mime="application/pdf", who="Gary", room="!r:x", caption="the bin rota", message_id="$e1", now=1_795_400_000, home=str(home))
+    assert m["name"] == "Revised Bin Rota - May.pdf" and m["from"] == "Gary" and m["state"] == "new" and m["caption"] == "the bin rota"
     kept = home / "vault" / m["path"]
     assert kept.read_bytes() == b"%PDF rota" and m["path"].startswith("files/2026/11/") and m["id"] == m["sha256"][:12]
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     meta = json.loads((home / "vault" / "meta" / f"{m['id']}.json").read_text())
-    assert meta["room"] == "!r:x" and meta["seen"][0]["from"] == "Greg"
+    assert meta["room"] == "!r:x" and meta["seen"][0]["from"] == "Gary"
     assert stat.S_IMODE((home / "vault" / "meta" / f"{m['id']}.json").stat().st_mode) == 0o600
 
 
 def test_the_same_file_sent_again_is_kept_once_and_remembered(vault, home):
-    a = vault.keep_file(cached(home, "a.pdf", b"same"), mime="application/pdf", who="Greg", room="!r", caption="", message_id="$1", home=str(home))
-    b = vault.keep_file(cached(home, "b.pdf", b"same"), mime="application/pdf", who="Béré", room="!r", caption="again", message_id="$2", home=str(home))
-    c = vault.keep_file(cached(home, "c.pdf", b"same"), mime="application/pdf", who="Béré", room="!r", caption="again", message_id="$2", home=str(home))   # the same message again
+    a = vault.keep_file(cached(home, "a.pdf", b"same"), mime="application/pdf", who="Gary", room="!r", caption="", message_id="$1", home=str(home))
+    b = vault.keep_file(cached(home, "b.pdf", b"same"), mime="application/pdf", who="Béla", room="!r", caption="again", message_id="$2", home=str(home))
+    c = vault.keep_file(cached(home, "c.pdf", b"same"), mime="application/pdf", who="Béla", room="!r", caption="again", message_id="$2", home=str(home))   # the same message again
     assert a["id"] == b["id"] and b["again"] and "again" not in a
     assert len(list((home / "vault" / "files").rglob("*.pdf"))) == 1
     seen = json.loads((home / "vault" / "meta" / f"{a['id']}.json").read_text())["seen"]
-    assert [s["from"] for s in seen] == ["Greg", "Béré"]
+    assert [s["from"] for s in seen] == ["Gary", "Béla"]
 
 
 def test_what_is_missing_empty_or_too_big_is_not_kept(vault, home, monkeypatch):
@@ -185,7 +185,7 @@ def digest(home, monkeypatch, vault, model):
 
 
 def kept(vault, home, name, data, mime, **kw):
-    return vault.keep_file(cached(home, name, data), mime=mime, who=kw.get("who", "Greg"), room="!r", caption=kw.get("caption", ""),
+    return vault.keep_file(cached(home, name, data), mime=mime, who=kw.get("who", "Gary"), room="!r", caption=kw.get("caption", ""),
                            message_id=kw.get("mid", "$" + name), now=1_795_400_000, home=str(home))
 
 
@@ -194,7 +194,7 @@ def test_a_photo_becomes_a_note_with_its_table_kept_and_is_asked_for_behind_the_
     m = kept(vault, home, "rota.png", b"\x89PNG fake", "image/png", caption="the bin rota")
     assert mod.run(conf) == [m["id"]]
     note = (home / json.loads((home / "vault" / "meta" / f"{m['id']}.json").read_text())["note"]).read_text()
-    assert note.startswith("# Bin rota") and "| 5-23 | 22 Nov |" in note and f"Sent by Greg on {time.strftime('%Y-%m-%d', time.localtime(1_795_400_000))}" in note     # the day in this zone
+    assert note.startswith("# Bin rota") and "| 5-23 | 22 Nov |" in note and f"Sent by Gary on {time.strftime('%Y-%m-%d', time.localtime(1_795_400_000))}" in note     # the day in this zone
     assert f"`{m['id']}`" in note and "Sent with the words: the bin rota" in note
     req = model.requests[0]
     assert req["model"] == "lm-studio/qwen/qwen3.6-35b-a3b" and "scheduled cron job" in req["messages"][0]["content"]
@@ -239,7 +239,7 @@ def test_three_files_a_run_at_most_and_the_oldest_first(digest, vault, home, mod
     mod, conf = digest
     ids = []
     for i in range(4):
-        ids.append(vault.keep_file(cached(home, f"f{i}.txt", f"file {i} ".encode() * 10), mime="text/plain", who="Greg", room="!r", caption="",
+        ids.append(vault.keep_file(cached(home, f"f{i}.txt", f"file {i} ".encode() * 10), mime="text/plain", who="Gary", room="!r", caption="",
                                    message_id=f"$m{i}", now=1_795_400_000 + i, home=str(home))["id"])
     assert mod.run(conf) == ids[:3] and mod.run(conf) == ids[3:]
 
@@ -265,10 +265,10 @@ def test_a_model_that_is_off_is_asked_once_cheaply_not_with_a_big_request(digest
 
 def test_what_cannot_be_read_is_still_noted_with_its_details(digest, vault, home):
     mod, conf = digest
-    m = kept(vault, home, "thing.xyz", b"\x00\x01binary", "application/octet-stream", who="Béré")
+    m = kept(vault, home, "thing.xyz", b"\x00\x01binary", "application/octet-stream", who="Béla")
     assert mod.run(conf) == [m["id"]]
     note = next((home / "brain" / "files").glob("*thing*.md")).read_text()
-    assert "kept but not read yet" in note and "Sent by Béré" in note
+    assert "kept but not read yet" in note and "Sent by Béla" in note
     assert mod.slug("Revised Bin Rota - May.pdf") == "revised-bin-rota-may" and mod.human(69 * 1024) == "69 KB" and mod.human(500) == "500 bytes" and mod.human(3 * 1048576) == "3.0 MB"
 
 
@@ -331,9 +331,9 @@ def test_file_request_pictures_go_from_the_vault_to_the_reader_and_onto_the_page
     from gateway import web_service as ws
 
     png = b"\x89PNG\r\n\x1a\n" + b"\x01" * 64
-    shot = vault.keep_file(cached(home, "img_abcdef123456_Screenshot.png", png), mime="image/png", who="@greg",
+    shot = vault.keep_file(cached(home, "img_abcdef123456_Screenshot.png", png), mime="image/png", who="@gary",
                            room="!r", caption="", message_id="$1", home=str(home))
-    doc = vault.keep_file(cached(home, "doc_abcdef123456_notes.txt", b"words"), mime="text/plain", who="@greg",
+    doc = vault.keep_file(cached(home, "doc_abcdef123456_notes.txt", b"words"), mime="text/plain", who="@gary",
                           room="!r", caption="", message_id="$2", home=str(home))
 
     class Page:
@@ -348,8 +348,8 @@ def test_file_request_pictures_go_from_the_vault_to_the_reader_and_onto_the_page
             return {"id": "att1", "fileName": name}
 
     page = Page()
-    svc = ws.Service("http://searx.invalid", {"greg": {"token": "tg"}}, ws.Filter([]), log=lambda m: None)
-    svc.requests = ws.Requests(page, {"greg": "Greg"}, log=lambda m: None)
+    svc = ws.Service("http://searx.invalid", {"gary": {"token": "tg"}}, ws.Filter([]), log=lambda m: None)
+    svc.requests = ws.Requests(page, {"gary": "Gary"}, log=lambda m: None)
     server = ThreadingHTTPServer(("127.0.0.1", 0), ws.make_weather_handler(svc))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("LOGOS_ATTACH_URL", f"http://127.0.0.1:{server.server_address[1]}/attachment")
@@ -364,7 +364,7 @@ def test_file_request_pictures_go_from_the_vault_to_the_reader_and_onto_the_page
         files = out["args"]["files"]
         assert ws.ATTACH_REF.match(files[0])
         assert files[1:] == [f"skip:{doc['id']}:not a picture", "skip:ffffffffffff:not in the vault", "../../etc/passwd"]
-        filed = svc.requests.file("greg", {**args, **out["args"]})
+        filed = svc.requests.file("gary", {**args, **out["args"]})
         assert filed["pictures"] == 1 and len(filed["not_attached"]) == 3
         assert page.uploads == [("Screenshot.png", "image/png", png)]
         assert "![Screenshot.png](/api/files/att1/Screenshot.png)" in page.entries[0]

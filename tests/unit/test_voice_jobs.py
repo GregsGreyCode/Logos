@@ -12,7 +12,7 @@ from gateway import dashboard_api as d
 @pytest.fixture
 def setup(monkeypatch):
     seen = {"calls": 0, "sizes": [], "answer": "Hello, this is a long note.", "hold": False, "status": 200}
-    user = {"id": "1", "username": "greg", "role": "user"}
+    user = {"id": "1", "username": "gary", "role": "user"}
 
     async def stand_in(request):                       # the voice service
         seen["calls"] += 1
@@ -72,7 +72,7 @@ def test_a_recording_is_still_answered_directly_for_the_other_screens(setup):
     run, seen, _ = setup
 
     async def steps(c, app):
-        r = await post(c, "/api/v2/agents/greg/voice")
+        r = await post(c, "/api/v2/agents/gary/voice")
         return r.status, await r.json()
     assert asyncio.run(run(steps)) == (200, {"text": "Hello, this is a long note."})
 
@@ -82,12 +82,12 @@ def test_a_job_answers_at_once_and_the_words_are_fetched_when_ready(setup):
     seen["hold"] = True
 
     async def steps(c, app):
-        r = await post(c, "/api/v2/agents/greg/voice?job=1")
+        r = await post(c, "/api/v2/agents/gary/voice?job=1")
         job = (await r.json())["job"]
-        first = await (await c.get(f"/api/v2/agents/greg/voice/{job}")).json()
+        first = await (await c.get(f"/api/v2/agents/gary/voice/{job}")).json()
         seen["hold"] = False
-        later = await settled(c, f"/api/v2/agents/greg/voice/{job}")
-        again = await (await c.get(f"/api/v2/agents/greg/voice/{job}")).json()          # still there if the page reloaded
+        later = await settled(c, f"/api/v2/agents/gary/voice/{job}")
+        again = await (await c.get(f"/api/v2/agents/gary/voice/{job}")).json()          # still there if the page reloaded
         return r.status, first, later, again
     status, first, later, again = asyncio.run(run(steps))
     assert status == 202 and first == {"state": "working"}
@@ -99,8 +99,8 @@ def test_a_failed_job_says_so_in_plain_words(setup):
     seen["status"] = 422
 
     async def steps(c, app):
-        job = (await (await post(c, "/api/v2/agents/greg/voice?job=1")).json())["job"]
-        return await settled(c, f"/api/v2/agents/greg/voice/{job}")
+        job = (await (await post(c, "/api/v2/agents/gary/voice?job=1")).json())["job"]
+        return await settled(c, f"/api/v2/agents/gary/voice/{job}")
     assert asyncio.run(run(steps)) == {"state": "failed", "message": "That recording could not be read. Try again."}
 
 
@@ -108,13 +108,13 @@ def test_a_job_is_the_persons_own_and_unknown_ones_are_404(setup):
     run, seen, user = setup
 
     async def steps(c, app):
-        job = (await (await post(c, "/api/v2/agents/greg/voice?job=1")).json())["job"]
-        await settled(c, f"/api/v2/agents/greg/voice/{job}")
+        job = (await (await post(c, "/api/v2/agents/gary/voice?job=1")).json())["job"]
+        await settled(c, f"/api/v2/agents/gary/voice/{job}")
         user["id"] = "2"                                   # someone else
-        other = (await c.get(f"/api/v2/agents/greg/voice/{job}")).status
+        other = (await c.get(f"/api/v2/agents/gary/voice/{job}")).status
         user["id"] = "1"
         wrong_agent = (await c.get(f"/api/v2/agents/household/voice/{job}")).status
-        nothing = (await c.get("/api/v2/agents/greg/voice/nope")).status
+        nothing = (await c.get("/api/v2/agents/gary/voice/nope")).status
         return other, wrong_agent, nothing
     assert asyncio.run(run(steps)) == (404, 404, 404)
 
@@ -123,8 +123,8 @@ def test_recordings_that_are_not_audio_or_empty_are_refused(setup):
     run, seen, _ = setup
 
     async def steps(c, app):
-        a = await post(c, "/api/v2/agents/greg/voice?job=1", ctype="application/json")
-        b = await post(c, "/api/v2/agents/greg/voice?job=1", body=b"")
+        a = await post(c, "/api/v2/agents/gary/voice?job=1", ctype="application/json")
+        b = await post(c, "/api/v2/agents/gary/voice?job=1", body=b"")
         return a.status, b.status
     assert asyncio.run(run(steps)) == (415, 400)
 
@@ -133,9 +133,9 @@ def test_old_jobs_are_forgotten(setup):
     run, seen, _ = setup
 
     async def steps(c, app):
-        job = (await (await post(c, "/api/v2/agents/greg/voice?job=1")).json())["job"]
+        job = (await (await post(c, "/api/v2/agents/gary/voice?job=1")).json())["job"]
         app["voice_jobs"][job]["at"] -= d.VOICE_JOB_KEEP_S + 1
-        await post(c, "/api/v2/agents/greg/voice?job=1")                 # the next one tidies up
+        await post(c, "/api/v2/agents/gary/voice?job=1")                 # the next one tidies up
         return job in app["voice_jobs"]
     assert asyncio.run(run(steps)) is False
 

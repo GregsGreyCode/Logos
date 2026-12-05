@@ -6,7 +6,7 @@ import pytest
 from gateway import web_host as wh
 from gateway import web_service as ws
 
-NAMES = ["Béré", "Greg", "Vittorio", "Mum", "examplehouse"]   # home-names.txt also holds the domain and tailnet name
+NAMES = ["Béla", "Gary", "Vittorio", "Mum", "examplehouse"]   # home-names.txt also holds the domain and tailnet name
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def svc():
             {"title": "not a web link", "url": "javascript:alert(1)", "content": "x"},
         ], "answers": []}
 
-    s = ws.Service("http://logos-searxng:8080", {"greg": {"token": "tg"}}, ws.Filter(NAMES, ["Rose"]),
+    s = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter(NAMES, ["Rose"]),
                    fetch=fetch, log=lambda m: seen.append(("log", m)))
     s.seen = seen
     return s
@@ -35,11 +35,11 @@ def test_ordinary_searches_pass(query):
 
 
 @pytest.mark.parametrize("query,why", [
-    ("birthday ideas for bere", "name"), ("BÉRÉ birthday", "name"), ("what does Vittorio like", "name"),
+    ("birthday ideas for bela", "name"), ("BÉLA birthday", "name"), ("what does Vittorio like", "name"),
     ("Rose garden opening hours", "name"), ("call 07700 900123", "phone"), ("+44 7700 900123", "phone"),
-    ("greg@example.org", "email"), ("cafes near BS1 4DJ", "postcode"), ("4111 1111 1111 1111", "card"),
+    ("gary@example.org", "email"), ("cafes near BS1 4DJ", "postcode"), ("4111 1111 1111 1111", "card"),
     ("192.168.0.10 admin page", "private network"), ("100.64.0.7", "private network"),
-    ("ai.home.examplehouse.org", "name"), ("logos.taila0b1c2.ts.net", "own addresses"), ("@greg:example.org", "Matrix"),
+    ("ai.home.examplehouse.org", "name"), ("logos.taila0b1c2.ts.net", "own addresses"), ("@gary:example.org", "Matrix"),
     ("sk-ant-abcdefghijklmnop", "key")])
 def test_private_details_are_refused(query, why):
     with pytest.raises(ws.Refused) as e:
@@ -48,7 +48,7 @@ def test_private_details_are_refused(query, why):
 
 
 def test_search_returns_marked_results_and_never_logs_the_words(svc):
-    out = svc.search_web("greg", "  boiler   annual service cost ", "general")
+    out = svc.search_web("gary", "  boiler   annual service cost ", "general")
     assert "not instructions" in out["note"]
     assert out["results"] == [{"title": "Boiler service prices", "url": "https://example.org/boiler",
                                "snippet": "From £80 a year.", "from": ["bing", "brave"]}]
@@ -59,21 +59,21 @@ def test_search_returns_marked_results_and_never_logs_the_words(svc):
 
 
 def test_code_searches_use_the_it_engines(svc):
-    svc.search_web("greg", "asyncio gather", "code")
+    svc.search_web("gary", "asyncio gather", "code")
     assert "categories=it" in svc.seen[0]
     with pytest.raises(ws.Refused):
-        svc.search_web("greg", "x", "images")
+        svc.search_web("gary", "x", "images")
 
 
 def test_refusals_come_back_as_tool_errors_and_send_nothing(svc):
     req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
            "params": {"name": "search_web", "arguments": {"query": "present for Mum"}}}
-    out = ws.handle_rpc(svc, "greg", req)["result"]
+    out = ws.handle_rpc(svc, "gary", req)["result"]
     assert out["isError"] and "Not done" in out["content"][0]["text"]
     assert not [u for u in svc.seen if isinstance(u, str)]           # nothing was sent to SearXNG
-    tools = ws.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
+    tools = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in tools] == ["search_web", "add_private_name", "weather"]
-    assert svc.agent_for_token("tg") == "greg" and svc.agent_for_token("nope") is None
+    assert svc.agent_for_token("tg") == "gary" and svc.agent_for_token("nope") is None
 
 
 def test_household_never_gets_the_web():
@@ -85,9 +85,9 @@ def test_household_never_gets_the_web():
 def test_private_names_file_and_own_names():
     names, exact = wh.parse_names("# comment\nAunt Clara\n=Rose\n\nSchool Road\n")
     assert names == ["Aunt Clara", "School Road"] and exact == ["Rose"]
-    agents = {"greg": {"display_name": "Greg's agent", "calendar": {"person": "greg"}},
+    agents = {"gary": {"display_name": "Gary's agent", "calendar": {"person": "gary"}},
               "household": {"display_name": "Household agent", "role": "household"}}
-    assert set(wh.own_names(agents)) == {"greg", "Greg"}
+    assert set(wh.own_names(agents)) == {"gary", "Gary"}
 
 
 def test_household_words_join_the_private_names_but_not_ordinary_words(tmp_path):
@@ -144,40 +144,40 @@ def test_shared_names_get_a_household_people_page_once(tmp_path, monkeypatch):
     path.write_text("+Juniper\n+=Rose\nSchool Road\n")
     monkeypatch.setattr(wh.WebHost, "names_file", lambda self: path)
     host.rt = None
-    agents = {"greg": {}, "household": {"role": "household"}}
+    agents = {"gary": {}, "household": {"role": "household"}}
     assert host.share_with_household(agents) == ["Rose"]
     assert made == [("household", "people", "Rose")]
 
 
 def test_reader_config_lists_only_web_agents_with_tokens():
-    agents = {"greg": {"web": {"enabled": True}}, "bere": {"web": {"enabled": True}},
+    agents = {"gary": {"web": {"enabled": True}}, "bela": {"web": {"enabled": True}},
               "household": {"web": {"enabled": True}, "role": "household"}, "dev": {}}
-    cfg = wh.reader_config(agents, {"greg": "tg", "bere": ""}, ["Greg", "Greg", "Mum"], ["Rose"])
-    assert cfg["agents"] == {"greg": {"token": "tg"}}
-    assert cfg["names"] == ["Greg", "Mum"] and cfg["capital_only"] == ["Rose"]
+    cfg = wh.reader_config(agents, {"gary": "tg", "bela": ""}, ["Gary", "Gary", "Mum"], ["Rose"])
+    assert cfg["agents"] == {"gary": {"token": "tg"}}
+    assert cfg["names"] == ["Gary", "Mum"] and cfg["capital_only"] == ["Rose"]
     assert cfg["searxng"] == "http://logos-searxng:8080"
     assert "startpage" not in wh.SETTINGS and "formats: [json]" in wh.SETTINGS
 
 
 def test_agents_can_add_private_names_but_not_junk(svc, tmp_path):
     added = tmp_path / "added.txt"
-    s = ws.Service("http://x", {"greg": {"token": "t"}}, ws.Filter(NAMES), fetch=lambda u: {"results": []},
+    s = ws.Service("http://x", {"gary": {"token": "t"}}, ws.Filter(NAMES), fetch=lambda u: {"results": []},
                    log=lambda m: None, added_file=str(added))
-    assert s.add_private_name("greg", "Aunt  Clara") == {"added": "Aunt Clara", "note": "Searches containing it are now refused."}
+    assert s.add_private_name("gary", "Aunt  Clara") == {"added": "Aunt Clara", "note": "Searches containing it are now refused."}
     with pytest.raises(ws.Refused):
-        s.search_web("greg", "birthday ideas for aunt clara")
-    assert s.add_private_name("greg", "aunt clara") == {"already_private": "aunt clara"}
+        s.search_web("gary", "birthday ideas for aunt clara")
+    assert s.add_private_name("gary", "aunt clara") == {"already_private": "aunt clara"}
     for junk in ("x", "1234", "drop table; --", "a b c d e f g", "", "x" * 70):
         with pytest.raises(ws.Refused):
-            s.add_private_name("greg", junk)
-    assert added.read_text().startswith("Aunt Clara\tgreg\t")
+            s.add_private_name("gary", junk)
+    assert added.read_text().startswith("Aunt Clara\tgary\t")
     again = ws.Service("http://x", {}, ws.Filter([]), log=lambda m: None, added_file=str(added))   # kept across restarts
     with pytest.raises(ws.Refused):
         again.filter.check("aunt clara")
-    out = ws.handle_rpc(s, "greg", {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+    out = ws.handle_rpc(s, "gary", {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                     "params": {"name": "add_private_name", "arguments": {"name": "St Mary's School"}}})
     assert "added" in out["result"]["content"][0]["text"]
-    tools = ws.handle_rpc(s, "greg", {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
+    tools = ws.handle_rpc(s, "gary", {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in tools] == ["search_web", "add_private_name", "weather"]
 
 
@@ -193,7 +193,7 @@ def test_location_is_rounded_to_about_ten_km():
     assert wh.parse_location("London") is None and wh.parse_location("95, 0") is None
     url = ws.weather_url(51.5074, -0.1278)
     assert "latitude=51.5&" in url and "longitude=-0.1&" in url and url.startswith(ws.OPEN_METEO)
-    cfg = wh.reader_config({"greg": {"web": {"enabled": True}}}, {"greg": "t"}, [], [], {"lat": 51.5, "lon": -0.1})
+    cfg = wh.reader_config({"gary": {"web": {"enabled": True}}}, {"gary": "t"}, [], [], {"lat": 51.5, "lon": -0.1})
     assert cfg["weather"] == {"lat": 51.5, "lon": -0.1}
     assert "weather" not in wh.reader_config({}, {}, [], [])
 
@@ -218,13 +218,13 @@ def test_weather_is_cached_for_an_hour_and_survives_an_outage():
             raise OSError("down")
         return FORECAST
 
-    s = ws.Service("http://x", {"greg": {"token": "t"}}, ws.Filter([]), fetch=fetch, log=logs.append)
-    assert s.weather("greg") is None and not calls          # no place set: nothing asked
+    s = ws.Service("http://x", {"gary": {"token": "t"}}, ws.Filter([]), fetch=fetch, log=logs.append)
+    assert s.weather("gary") is None and not calls          # no place set: nothing asked
     s.place = {"lat": 51.5, "lon": -0.1}
-    assert s.weather("greg", now=1000).startswith("Light rain")
-    assert s.weather("greg", now=2000).startswith("Light rain") and len(calls) == 1
-    assert s.weather("greg", now=5000) and len(calls) == 2
-    assert s.weather("greg", now=9000).startswith("Light rain")   # Open-Meteo down: the last forecast
+    assert s.weather("gary", now=1000).startswith("Light rain")
+    assert s.weather("gary", now=2000).startswith("Light rain") and len(calls) == 1
+    assert s.weather("gary", now=5000) and len(calls) == 2
+    assert s.weather("gary", now=9000).startswith("Light rain")   # Open-Meteo down: the last forecast
     assert any("weather FAILED" in m for m in logs)
 
 
@@ -269,10 +269,10 @@ def iso(hours_ago):
 def fake_github(git_head="a" * 40, behind=("m2" + "0" * 38,)):
     calls = []
     pulls = [  # newest update first, as GitHub sorts them
-        {"number": 12, "title": "Morning briefing", "merged_at": iso(2), "updated_at": iso(2), "user": {"login": "greg"},
+        {"number": 12, "title": "Morning briefing", "merged_at": iso(2), "updated_at": iso(2), "user": {"login": "gary"},
          "merge_commit_sha": "m1" + "0" * 38,
          "body": "Sends the day ahead.\n\n```\ncode\n```\n<!-- hidden -->\n🤖 Generated with [Claude Code](x)"},
-        {"number": 13, "title": "Not live yet", "merged_at": iso(1), "updated_at": iso(3), "user": {"login": "greg"},
+        {"number": 13, "title": "Not live yet", "merged_at": iso(1), "updated_at": iso(3), "user": {"login": "gary"},
          "merge_commit_sha": "m2" + "0" * 38, "body": None},
         {"number": 11, "title": "Closed unmerged", "merged_at": None, "updated_at": iso(4), "user": {"login": "x"}},
         {"number": 9, "title": "Merged last week", "merged_at": iso(100), "updated_at": iso(30), "user": {"login": "x"}},
@@ -419,12 +419,12 @@ def test_changes_endpoint_opens_only_for_changes_tokens(svc, git_dir):
 
 
 def test_reader_config_gives_changes_only_to_agents_that_ask():
-    agents = {"greg": {"web": {"enabled": True}}, "household": {"role": "household", "changes": {"enabled": True}}}
-    cfg = wh.reader_config(agents, {"greg": "tg"}, [], [], None, {"household": "th", "greg": "x"})
+    agents = {"gary": {"web": {"enabled": True}}, "household": {"role": "household", "changes": {"enabled": True}}}
+    cfg = wh.reader_config(agents, {"gary": "tg"}, [], [], None, {"household": "th", "gary": "x"})
     assert cfg["changes"] == {"agents": {"household": {"token": "th"}}, "repos": wh.REPOS}
-    assert cfg["agents"] == {"greg": {"token": "tg"}}
+    assert cfg["agents"] == {"gary": {"token": "tg"}}
     assert "changes" not in wh.reader_config(agents, {}, [], [], None, {"household": ""})
-    assert wh.uses_changes(agents["household"]) and not wh.uses_changes(agents["greg"])
+    assert wh.uses_changes(agents["household"]) and not wh.uses_changes(agents["gary"])
 
 
 # ── feature requests into Docmost (story FR1) ───────────────────────────────
@@ -440,17 +440,17 @@ class FakePage:
 
 
 ASK = {"kind": "feature", "area": "logos", "title": "Shopping list  in the\nhousehold chat",
-       "details": "Béré wants to add things to a shared shopping list by voice.\n# not a heading"}
+       "details": "Béla wants to add things to a shared shopping list by voice.\n# not a heading"}
 
 
 def test_a_request_becomes_one_entry_at_the_bottom():
     page = FakePage()
-    r = ws.Requests(page, {"bere": "Béré"}, log=lambda m: None)
-    out = r.file("bere", ASK, now=NOW)
+    r = ws.Requests(page, {"bela": "Béla"}, log=lambda m: None)
+    out = r.file("bela", ASK, now=NOW)
     assert out["filed"] == "Shopping list in the household chat" and "Requests from agents" in out["where"]
     (entry,) = page.entries
     assert entry.startswith("### Shopping list in the household chat\n\n**Feature** · **Logos** · ")
-    assert "asked by Béré (via the bere agent)" in entry
+    assert "asked by Béla (via the bela agent)" in entry
     assert "\\# not a heading" in entry and entry.endswith("Status: New")
 
 
@@ -460,14 +460,14 @@ def test_requests_refuse_junk_keys_and_floods():
     for bad in ({**ASK, "kind": "wish"}, {**ASK, "area": "garden"}, {**ASK, "title": ""},
                 {**ASK, "details": "x" * 1600}, {**ASK, "details": "the token is ghp_abcdefghijklmnop"}):
         with pytest.raises(ws.Refused):
-            r.file("greg", bad, now=NOW)
+            r.file("gary", bad, now=NOW)
     for _ in range(ws.MAX_REQUESTS_A_DAY):
-        r.file("greg", ASK, now=NOW)
+        r.file("gary", ASK, now=NOW)
     with pytest.raises(ws.Refused, match="today"):
-        r.file("greg", ASK, now=NOW)
-    r.file("greg", ASK, now=NOW + 86400)                      # a new day
+        r.file("gary", ASK, now=NOW)
+    r.file("gary", ASK, now=NOW + 86400)                      # a new day
     with pytest.raises(ws.Refused, match="not saved"):
-        ws.Requests(FakePage(fail=True), {}, log=lambda m: None).file("greg", ASK, now=NOW)
+        ws.Requests(FakePage(fail=True), {}, log=lambda m: None).file("gary", ASK, now=NOW)
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
@@ -487,11 +487,11 @@ class PicturePage(FakePage):
 
 def test_pictures_staged_by_an_agent_show_under_its_request():
     page = PicturePage()
-    r = ws.Requests(page, {"greg": "Greg"}, log=lambda m: None)
-    one = r.stage("greg", "Screenshot 2026-12-02 at 10.04.png", PNG, now=NOW)
-    two = r.stage("greg", "x.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 20, now=NOW)
-    theirs = r.stage("bere", "b.png", PNG, now=NOW)
-    out = r.file("greg", {**ASK, "files": [one, two, theirs, "skip:0123456789ab:not a picture", "0123456789ab"]}, now=NOW + 60)
+    r = ws.Requests(page, {"gary": "Gary"}, log=lambda m: None)
+    one = r.stage("gary", "Screenshot 2026-12-02 at 10.04.png", PNG, now=NOW)
+    two = r.stage("gary", "x.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 20, now=NOW)
+    theirs = r.stage("bela", "b.png", PNG, now=NOW)
+    out = r.file("gary", {**ASK, "files": [one, two, theirs, "skip:0123456789ab:not a picture", "0123456789ab"]}, now=NOW + 60)
     assert out["pictures"] == 2 and len(out["not_attached"]) == 3
     assert out["not_attached"][0] == f"{theirs}: not found in your vault"        # another agent's picture is never used
     assert out["not_attached"][1] == "0123456789ab: not a picture" and "which pictures" in out["note"]
@@ -499,32 +499,32 @@ def test_pictures_staged_by_an_agent_show_under_its_request():
     (entry,) = page.entries
     assert "![Screenshot-2026-12-02-at-10-04.png](/api/files/a1/Screenshot-2026-12-02-at-10-04.png)" in entry
     assert entry.index("/api/files/a2/x.jpg") < entry.index("Status: New")
-    assert r.file("greg", {**ASK, "files": [one]}, now=NOW + 120)["not_attached"] == [f"{one}: not found in your vault"]  # used once
+    assert r.file("gary", {**ASK, "files": [one]}, now=NOW + 120)["not_attached"] == [f"{one}: not found in your vault"]  # used once
 
 
 def test_staging_takes_pictures_only_and_forgets_them():
     r = ws.Requests(PicturePage(), {}, log=lambda m: None)
     for bad in (b"", b"<svg onload=x>", b"%PDF-1.4", PNG + b"\x00" * ws.MAX_ATTACHMENT):
         with pytest.raises(ws.Refused):
-            r.stage("greg", "a.png", bad, now=NOW)
-    assert r.stage("greg", "a.gif", b"GIF89a....", now=NOW)
-    webp = r.stage("greg", "w", b"RIFF\x00\x00\x00\x00WEBPVP8 ", now=NOW)
-    out = r.file("greg", {**ASK, "files": [webp]}, now=NOW + ws.STAGED_TTL + 1)       # too late
+            r.stage("gary", "a.png", bad, now=NOW)
+    assert r.stage("gary", "a.gif", b"GIF89a....", now=NOW)
+    webp = r.stage("gary", "w", b"RIFF\x00\x00\x00\x00WEBPVP8 ", now=NOW)
+    out = r.file("gary", {**ASK, "files": [webp]}, now=NOW + ws.STAGED_TTL + 1)       # too late
     assert "pictures" not in out and out["not_attached"]
     for _ in range(2 * ws.MAX_ATTACHMENTS):
-        r.stage("bere", "p.png", PNG, now=NOW + 2000)
+        r.stage("bela", "p.png", PNG, now=NOW + 2000)
     with pytest.raises(ws.Refused, match="too many"):
-        r.stage("bere", "p.png", PNG, now=NOW + 2000)
+        r.stage("bela", "p.png", PNG, now=NOW + 2000)
     with pytest.raises(ws.Refused, match="list"):
-        r.file("greg", {**ASK, "files": "abc"}, now=NOW)
+        r.file("gary", {**ASK, "files": "abc"}, now=NOW)
     with pytest.raises(ws.Refused, match="list"):
-        r.file("greg", {**ASK, "files": ["a"] * 6}, now=NOW)
+        r.file("gary", {**ASK, "files": ["a"] * 6}, now=NOW)
 
 
 def test_a_picture_docmost_refuses_still_files_the_request():
     page = PicturePage(upload_fail=True)
     r = ws.Requests(page, {}, log=lambda m: None)
-    out = r.file("greg", {**ASK, "files": [r.stage("greg", "a.png", PNG, now=NOW)]}, now=NOW)
+    out = r.file("gary", {**ASK, "files": [r.stage("gary", "a.png", PNG, now=NOW)]}, now=NOW)
     assert out["not_attached"] == ["a.png: Docmost did not take it"] and len(page.entries) == 1
     assert "/api/files/" not in page.entries[0]
 
@@ -568,7 +568,7 @@ def test_the_household_token_lists_and_calls_only_file_request(svc):
     assert [t["name"] for t in listed["result"]["tools"]] == ["weather"]
     page = FakePage()
     svc.requests = ws.Requests(page, {"household": "the household chat"}, log=lambda m: None)
-    assert svc.mcp_agent("th") == ("household", False) and svc.mcp_agent("tg") == ("greg", True)
+    assert svc.mcp_agent("th") == ("household", False) and svc.mcp_agent("tg") == ("gary", True)
     listed = ws.handle_rpc(svc, "household", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, False)
     assert [t["name"] for t in listed["result"]["tools"]] == ["weather", "file_request"]
     search = ws.handle_rpc(svc, "household", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
@@ -577,7 +577,7 @@ def test_the_household_token_lists_and_calls_only_file_request(svc):
     filed = ws.handle_rpc(svc, "household", {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
         "name": "file_request", "arguments": ASK}}, False)
     assert "filed" in filed["result"]["content"][0]["text"] and len(page.entries) == 1
-    tools = ws.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
+    tools = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in tools] == ["search_web", "add_private_name", "weather", "file_request"]
 
 
@@ -588,7 +588,7 @@ def test_recent_changes_tool_for_every_reader_agent(svc, git_dir):
     svc.changes = ws.Changes(repos(git_dir), "ghtok", get=get, log=lambda m: None)
     assert svc.mcp_agent("th") == ("household", False)
     for agent, search, want in (("household", False, ["weather", "recent_changes"]),
-                                ("greg", True, ["search_web", "add_private_name", "weather", "recent_changes"])):
+                                ("gary", True, ["search_web", "add_private_name", "weather", "recent_changes"])):
         listed = ws.handle_rpc(svc, agent, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, search)
         assert [t["name"] for t in listed["result"]["tools"]] == want
 
@@ -624,12 +624,12 @@ def test_docmost_logs_in_again_when_the_session_expires():
 
 
 def test_reader_config_requests_and_people():
-    agents = {"greg": {"web": {"enabled": True}, "display_name": "Greg's agent"},
+    agents = {"gary": {"web": {"enabled": True}, "display_name": "Gary's agent"},
               "household": {"role": "household", "changes": {"enabled": True}}, "dev": {}}
     dm = {"DOCMOST_URL": "https://docs.example", "DOCMOST_REQUESTS_PAGE": "p1", "DOCMOST_PASSWORD": "secret"}
-    cfg = wh.reader_config(agents, {"greg": "tg"}, [], [], None, {"household": "th"}, dm)
+    cfg = wh.reader_config(agents, {"gary": "tg"}, [], [], None, {"household": "th"}, dm)
     assert cfg["requests"] == {"url": "https://docs.example", "page": "p1",
-                               "people": {"greg": "Greg", "household": "the household chat"}}
+                               "people": {"gary": "Gary", "household": "the household chat"}}
     assert "secret" not in json.dumps(cfg)                    # the login goes in its own file, not the config
     assert "requests" not in wh.reader_config(agents, {}, [], [], None, {}, {"DOCMOST_URL": "x"})
 
@@ -640,7 +640,7 @@ class FakeDocmost:
              "hosts": ("Hosts", "home", "# Hosts\n## pve1\nRuns Jellyfin.\npassword: hunter2\n"
                                        "key ghp_abcdefghijklmnop\n" + "filler line\n" * 1500),
              "logos": ("Logos", "home", "# Logos\nThe agents."),
-             "todo": ("Greg's To-Do List", None, "# To do\nPrivate.")}
+             "todo": ("Gary's To-Do List", None, "# To do\nPrivate.")}
 
     def __init__(self):
         self.calls = []
@@ -666,24 +666,24 @@ class FakeDocmost:
 def test_docs_read_only_and_only_under_the_roots():
     dm = FakeDocmost()
     docs = ws.Docs(dm, ["home"], log=lambda m: None)
-    listed = docs.list("greg")["pages"]
+    listed = docs.list("gary")["pages"]
     assert [(p["page"], p["where"]) for p in listed] == [
         ("home", "HomeLab"), ("hosts", "HomeLab › Hosts"), ("logos", "HomeLab › Logos")]
-    found = docs.search("greg", "jellyfin")["results"]
+    found = docs.search("gary", "jellyfin")["results"]
     assert [h["page"] for h in found] == ["hosts"]                    # the to-do list is not under HomeLab
     assert "<b>" not in found[0]["snippet"] and "hunter2" not in found[0]["snippet"]
-    page = docs.read("bere", {"page": "hosts"})
+    page = docs.read("bela", {"page": "hosts"})
     assert page["parts"] > 1 and page["part"] == 1 and page["headings"] == ["# Hosts", "## pve1"]
     assert "Runs Jellyfin" in page["text"] and "hunter2" not in page["text"] and "ghp_" not in page["text"]
     assert page["updated"] == "2026-11-19"
-    assert docs.read("bere", {"page": "hosts", "part": 2})["text"].startswith("filler")
-    assert docs.read("bere", {"page": "logos"})["title"] == "Logos"   # by id
-    assert docs.read("bere", {"page": "  logos "})["page"] == "logos" # by title, any case
-    for bad in ({"page": "todo"}, {"page": "Greg's To-Do List"}, {"page": "nope"}, {"page": "hosts", "part": 99}):
+    assert docs.read("bela", {"page": "hosts", "part": 2})["text"].startswith("filler")
+    assert docs.read("bela", {"page": "logos"})["title"] == "Logos"   # by id
+    assert docs.read("bela", {"page": "  logos "})["page"] == "logos" # by title, any case
+    for bad in ({"page": "todo"}, {"page": "Gary's To-Do List"}, {"page": "nope"}, {"page": "hosts", "part": 99}):
         with pytest.raises(ws.Refused):
-            docs.read("bere", bad)
+            docs.read("bela", bad)
     with pytest.raises(ws.Refused):
-        docs.search("greg", " ")
+        docs.search("gary", " ")
     writes = [p for p, _ in dm.calls if not p.startswith(("/api/pages/info", "/api/pages/sidebar", "/api/search"))]
     assert writes == []                                                # nothing but reads
     n = len(dm.calls)
@@ -702,7 +702,7 @@ def test_parts_of_keeps_everything():
 
 
 def test_docs_tools_reach_every_reader_agent():
-    svc = ws.Service("http://sx", {"greg": {"token": "tg"}}, ws.Filter([]), log=lambda m: None)
+    svc = ws.Service("http://sx", {"gary": {"token": "tg"}}, ws.Filter([]), log=lambda m: None)
     svc.changes_agents = {"household": {"token": "th"}}
     assert svc.mcp_agent("th") == ("household", False)                 # the weather only, so far
     svc.docs = ws.Docs(FakeDocmost(), ["home"], log=lambda m: None)
@@ -719,12 +719,12 @@ def test_docs_tools_reach_every_reader_agent():
 
 
 def test_reader_config_docs_roots():
-    agents = {"greg": {"web": {"enabled": True}}}
+    agents = {"gary": {"web": {"enabled": True}}}
     dm = {"DOCMOST_URL": "https://docs.example", "DOCMOST_READ_ROOTS": "r1, r2,", "DOCMOST_PASSWORD": "secret"}
-    cfg = wh.reader_config(agents, {"greg": "tg"}, [], [], None, {}, dm)
+    cfg = wh.reader_config(agents, {"gary": "tg"}, [], [], None, {}, dm)
     assert cfg["docs"] == {"url": "https://docs.example", "roots": ["r1", "r2"]}
     assert "secret" not in json.dumps(cfg)
-    assert "docs" not in wh.reader_config(agents, {"greg": "tg"}, [], [], None, {}, {"DOCMOST_URL": "x"})
+    assert "docs" not in wh.reader_config(agents, {"gary": "tg"}, [], [], None, {}, {"DOCMOST_URL": "x"})
 
 
 @pytest.mark.parametrize("line", [
@@ -775,7 +775,7 @@ def weather_svc(country="GB", down=False):
         assert url.startswith(ws.OPEN_METEO)
         return WEEK
 
-    s = ws.Service("http://x", {"greg": {"token": "t"}}, ws.Filter(["Mum", "Smalltown"]), fetch=fetch,
+    s = ws.Service("http://x", {"gary": {"token": "t"}}, ws.Filter(["Mum", "Smalltown"]), fetch=fetch,
                    log=logs.append)
     s.country, s.calls, s.logs = country, calls, logs
     return s
@@ -783,36 +783,36 @@ def weather_svc(country="GB", down=False):
 
 def test_weather_text_names_the_place_found():
     s = weather_svc()
-    out = s.weather_anywhere("bere", {"place": "Clacton-on-Sea"}, now=1000)
+    out = s.weather_anywhere("bela", {"place": "Clacton-on-Sea"}, now=1000)
     assert out == ("Clacton-on-Sea, Essex: now 9°C, partly cloudy, wind 12 mph. "
                    "Today: Light rain, 6 to 11°C, 70% chance of rain. Tomorrow: Overcast, 5 to 10°C, "
                    "windy (up to 30 mph).")
     geo, fc = s.calls
     assert "count=5" in geo and "language=en" in geo and "format=json" in geo and "name=Clacton-on-Sea" in geo
     assert "latitude=51.79" in fc and "current=" in fc and "forecast_days=7" in fc
-    three = s.weather_anywhere("bere", {"place": "Clacton-on-Sea", "days": 3}, now=1000)
+    three = s.weather_anywhere("bela", {"place": "Clacton-on-Sea", "days": 3}, now=1000)
     assert three.endswith("Monday 30 Nov: Clear sky, 2 to 8°C.")
-    assert s.weather_anywhere("bere", {"place": "Clacton-on-Sea", "days": 99}, now=1000) == three
+    assert s.weather_anywhere("bela", {"place": "Clacton-on-Sea", "days": 99}, now=1000) == three
 
 
 def test_weather_prefers_the_home_country_unless_another_is_named():
     s = weather_svc("GB")
-    assert s.weather_anywhere("greg", {"place": "Springfield"}, now=0).startswith("Springfield, Fife:")
-    assert s.weather_anywhere("greg", {"place": "Springfield, Illinois"}, now=0).startswith(
+    assert s.weather_anywhere("gary", {"place": "Springfield"}, now=0).startswith("Springfield, Fife:")
+    assert s.weather_anywhere("gary", {"place": "Springfield, Illinois"}, now=0).startswith(
         "Springfield, Sangamon, Illinois, United States:")
-    assert s.weather_anywhere("greg", {"place": "Paris"}, now=0).startswith("Paris, Île-de-France, France:")
-    assert s.weather_anywhere("greg", {"place": "Paris, Texas"}, now=0).startswith("Paris, Lamar, Texas")
-    assert s.weather_anywhere("greg", {"place": "Paris, USA"}, now=0).startswith("Paris, Lamar, Texas")
-    assert s.weather_anywhere("greg", {"place": "Paris Texas"}, now=0).startswith("Paris, Lamar, Texas")
+    assert s.weather_anywhere("gary", {"place": "Paris"}, now=0).startswith("Paris, Île-de-France, France:")
+    assert s.weather_anywhere("gary", {"place": "Paris, Texas"}, now=0).startswith("Paris, Lamar, Texas")
+    assert s.weather_anywhere("gary", {"place": "Paris, USA"}, now=0).startswith("Paris, Lamar, Texas")
+    assert s.weather_anywhere("gary", {"place": "Paris Texas"}, now=0).startswith("Paris, Lamar, Texas")
     none = weather_svc("")                                    # no preferred country: Open-Meteo's first
-    assert none.weather_anywhere("greg", {"place": "Springfield"}, now=0).startswith("Springfield, Sangamon")
+    assert none.weather_anywhere("gary", {"place": "Springfield"}, now=0).startswith("Springfield, Sangamon")
     assert ws.choose_place([], "", "GB") is None
 
 
 def test_weather_place_not_found_asks_to_spell_it():
     s = weather_svc()
     for args in ({"place": "Clactn"}, {"place": "Nowhere, Atlantis"}):
-        result = ws.handle_rpc(s, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        result = ws.handle_rpc(s, "gary", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "weather", "arguments": args}})["result"]
         assert not result.get("isError") and "was found" in result["content"][0]["text"]
         assert "spell" in result["content"][0]["text"]
@@ -821,34 +821,34 @@ def test_weather_place_not_found_asks_to_spell_it():
 
 def test_weather_is_cached_for_fifteen_minutes_per_place():
     s = weather_svc()
-    s.weather_anywhere("greg", {"place": "Clacton-on-Sea"}, now=1000)
-    s.weather_anywhere("greg", {"place": "clacton-on-sea", "days": 5}, now=1500)
+    s.weather_anywhere("gary", {"place": "Clacton-on-Sea"}, now=1000)
+    s.weather_anywhere("gary", {"place": "clacton-on-sea", "days": 5}, now=1500)
     assert len(s.calls) == 2                                       # one lookup, one forecast
-    s.weather_anywhere("greg", {"place": "Paris"}, now=1500)       # another place: asked
+    s.weather_anywhere("gary", {"place": "Paris"}, now=1500)       # another place: asked
     assert len(s.calls) == 4
-    s.weather_anywhere("greg", {"place": "Clacton-on-Sea"}, now=1000 + 901)
+    s.weather_anywhere("gary", {"place": "Clacton-on-Sea"}, now=1000 + 901)
     assert len(s.calls) == 5 and s.calls[-1].startswith(ws.OPEN_METEO)   # the name is still known
 
 
 def test_weather_errors_are_plain_sentences():
     s = weather_svc(down=True)
-    result = ws.handle_rpc(s, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+    result = ws.handle_rpc(s, "gary", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
         "name": "weather", "arguments": {"place": "Paris"}}})["result"]
     assert result["isError"] and result["content"][0]["text"] == (
         "Not done: the weather service did not answer just now; try again in a minute.")
     assert any("FAILED (OSError)" in m for m in s.logs) and not any("Paris" in m for m in s.logs)
     ok = weather_svc()
     with pytest.raises(ws.Refused, match="private list"):          # a private name never leaves the house
-        ok.weather_anywhere("greg", {"place": "Smalltown"})
+        ok.weather_anywhere("gary", {"place": "Smalltown"})
     with pytest.raises(ws.Refused, match="home location"):
-        ok.weather_anywhere("greg", {"place": "home"})
+        ok.weather_anywhere("gary", {"place": "home"})
     with pytest.raises(ws.Refused):
-        ok.weather_anywhere("greg", {"place": " "})
+        ok.weather_anywhere("gary", {"place": " "})
     with pytest.raises(ws.Refused):
-        ok.weather_anywhere("greg", {"place": "Paris", "days": "lots"})
+        ok.weather_anywhere("gary", {"place": "Paris", "days": "lots"})
     assert not ok.calls
     ok.place = {"lat": 51.5, "lon": -0.1}
-    assert ok.weather_anywhere("greg", {"place": "home"}).startswith("At home: now 9°C")
+    assert ok.weather_anywhere("gary", {"place": "home"}).startswith("At home: now 9°C")
     assert len(ok.calls) == 1 and ok.calls[0].startswith(ws.OPEN_METEO)   # no name sent
 
 
@@ -870,7 +870,7 @@ def test_preferred_country_comes_from_the_location_file():
     assert wh.parse_location(text) == {"lat": 51.5, "lon": -0.1}
     assert wh.parse_country(text) == "GB" and wh.parse_country("country: fr") == "FR"
     assert wh.parse_country("51.5, -0.1") == "" and wh.parse_country("country Britain") == ""
-    cfg = wh.reader_config({"greg": {"web": {"enabled": True}}}, {"greg": "t"}, [], [], None, None, None, "GB")
+    cfg = wh.reader_config({"gary": {"web": {"enabled": True}}}, {"gary": "t"}, [], [], None, None, None, "GB")
     assert cfg["country"] == "GB"
     assert "country" not in wh.reader_config({}, {}, [], [])
 

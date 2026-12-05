@@ -283,7 +283,7 @@ def test_collector_gathers_the_agents_servers_and_the_guard_log():
         runner = Runner()
 
         def defined(self):
-            return ["greg"]
+            return ["gary"]
 
         def load(self, name):
             return {"model": {"provider": "lmstudio", "base_url": BASE + "/v1", "default": MODEL, "context_length": 65536}}

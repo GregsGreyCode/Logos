@@ -12,16 +12,16 @@ from gateway import mail_connect as mc
 
 def test_files_are_private_and_keep_exclusions(tmp_path):
     env = {"XDG_CONFIG_HOME": str(tmp_path)}
-    box = mc.save_box(env, "greg", {"kind": "gmail", "address": "g@x.example", "app_password": "a" * 16,
+    box = mc.save_box(env, "gary", {"kind": "gmail", "address": "g@x.example", "app_password": "a" * 16,
                                     "exclude": ["bank.example"]})
-    p = tmp_path / "logos" / "mail" / "greg" / f"{box['id']}.json"
+    p = tmp_path / "logos" / "mail" / "gary" / f"{box['id']}.json"
     assert p.stat().st_mode & 0o777 == 0o600 and p.parent.stat().st_mode & 0o777 == 0o700
-    again = mc.save_box(env, "greg", {"kind": "gmail", "address": "G@x.example", "app_password": "b" * 16})
+    again = mc.save_box(env, "gary", {"kind": "gmail", "address": "G@x.example", "app_password": "b" * 16})
     assert again["id"] == box["id"]                                             # the same mailbox, a new login
-    (only,) = mc.boxes(env, "greg")
+    (only,) = mc.boxes(env, "gary")
     assert only["exclude"] == ["bank.example"] and only["app_password"] == "b" * 16   # a new login keeps them
-    assert mc.remove_box(env, "greg", box["id"]) and mc.boxes(env, "greg") == []
-    assert not mc.remove_box(env, "greg", box["id"]) and not mc.remove_box(env, "greg", "../../x")
+    assert mc.remove_box(env, "gary", box["id"]) and mc.boxes(env, "gary") == []
+    assert not mc.remove_box(env, "gary", box["id"]) and not mc.remove_box(env, "gary", "../../x")
 
 
 def test_outlook_app_id(tmp_path):
@@ -67,7 +67,7 @@ def test_outlook_wait():
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     env = {"XDG_CONFIG_HOME": str(tmp_path)}
-    who = {"username": "greg", "role": "admin"}
+    who = {"username": "gary", "role": "admin"}
     restarts = []
     monkeypatch.setattr(mc, "_user", lambda r: dict(who))
     monkeypatch.setattr(mc, "_env", lambda r: env)
@@ -113,7 +113,7 @@ def call(make, method, path, body=None):
 def test_connect_gmail_then_status_never_returns_the_password(client):
     app, env, who, restarts = client
     assert call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "wrong"})[0] == 400
-    assert mc.boxes(env, "greg") == [] and restarts == []
+    assert mc.boxes(env, "gary") == [] and restarts == []
     s, out = call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})
     bid = out["id"]
     assert s == 200 and out == {"connected": True, "inbox": 42, "id": bid} and restarts == [(bid, False)]
@@ -126,25 +126,25 @@ def test_connect_gmail_then_status_never_returns_the_password(client):
 def test_each_person_only_their_own(client):
     app, env, who, _ = client
     call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})
-    bid = mc.boxes(env, "greg")[0]["id"]
-    who["username"] = "bere"
+    bid = mc.boxes(env, "gary")[0]["id"]
+    who["username"] = "bela"
     assert call(app, "GET", "/m")[1]["mailboxes"] == []
     assert call(app, "DELETE", "/m")[1] == {"disconnected": False}
     assert call(app, "DELETE", f"/m?box={bid}")[1] == {"disconnected": False}        # not hers
     assert call(app, "POST", "/m/exclude", {"box": bid, "sender": "x.example"})[0] == 409
-    assert len(mc.boxes(env, "greg")) == 1
+    assert len(mc.boxes(env, "gary")) == 1
 
 
 def test_exclude_and_disconnect(client):
     app, env, _, restarts = client
     assert call(app, "POST", "/m/exclude", {"sender": "bank.example"})[0] == 409            # nothing connected
     call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})
-    bid = mc.boxes(env, "greg")[0]["id"]
+    bid = mc.boxes(env, "gary")[0]["id"]
     assert call(app, "POST", "/m/exclude", {"sender": "not a domain"})[0] == 400
     assert call(app, "POST", "/m/exclude", {"sender": "Bank.Example"})[1] == {"exclude": ["bank.example"], "id": bid}
     assert call(app, "POST", "/m/exclude", {"box": bid, "sender": "bank.example", "remove": True})[1] == {"exclude": [], "id": bid}
     assert call(app, "DELETE", "/m")[1] == {"disconnected": True}
-    assert mc.boxes(env, "greg") == [] and restarts[-1] == (bid, True)
+    assert mc.boxes(env, "gary") == [] and restarts[-1] == (bid, True)
 
 
 def test_several_mailboxes_each_with_its_own_private_senders(client):
@@ -152,7 +152,7 @@ def test_several_mailboxes_each_with_its_own_private_senders(client):
     app, env, _, restarts = client
     first = call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})[1]["id"]
     second = call(app, "POST", "/m/gmail", {"address": "work@y.example", "app_password": "abcdefghijklmnop"})[1]["id"]
-    mc.save_box(env, "greg", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c", "refresh_token": "r"})
+    mc.save_box(env, "gary", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c", "refresh_token": "r"})
     out = call(app, "GET", "/m")[1]
     assert [b["address"] for b in out["mailboxes"]] == ["g@x.example", "work@y.example", "g@hotmail.example"]
     assert call(app, "POST", "/m/exclude", {"sender": "bank.example"})[0] == 409        # which one?
@@ -161,18 +161,18 @@ def test_several_mailboxes_each_with_its_own_private_senders(client):
     assert by[second]["exclude"] == ["bank.example"] and by[first]["exclude"] == []
     assert call(app, "DELETE", "/m")[1] == {"disconnected": False}                     # which one?
     assert call(app, "DELETE", f"/m?box={first}")[1] == {"disconnected": True}
-    assert {b["address"] for b in mc.boxes(env, "greg")} == {"work@y.example", "g@hotmail.example"}
+    assert {b["address"] for b in mc.boxes(env, "gary")} == {"work@y.example", "g@hotmail.example"}
     assert restarts[-1] == (first, True)
 
 
 def test_the_mailbox_from_before_f43_carries_over_without_reconnecting(client, tmp_path):
     app, env, _, _ = client
-    old = tmp_path / "logos" / "mail" / "greg.json"
+    old = tmp_path / "logos" / "mail" / "gary.json"
     old.parent.mkdir(parents=True)
     old.write_text('{"kind": "gmail", "address": "g@x.example", "app_password": "abcdefghijklmnop", "exclude": ["bank.example"]}')
     (box,) = call(app, "GET", "/m")[1]["mailboxes"]
     assert box["address"] == "g@x.example" and box["exclude"] == ["bank.example"] and not old.exists()
-    (kept,) = mc.boxes(env, "greg")
+    (kept,) = mc.boxes(env, "gary")
     assert kept["carried_over"] is True and kept["app_password"] == "abcdefghijklmnop"
 
 
@@ -201,14 +201,14 @@ def test_status_has_the_calendar_switch_once_mail_is_connected(client, monkeypat
     from gateway import agent_settings_api as asa
     app, env, who, _ = client
     monkeypatch.setattr(mc, "_runtime", lambda r: object())
-    views = {"greg-agent": {"agent": "greg-agent", "person": "greg", "value": False, "default": False,
+    views = {"gary-agent": {"agent": "gary-agent", "person": "gary", "value": False, "default": False,
                             "locked": None, "pending": False}}
     monkeypatch.setattr(asa, "mail_calendar_view", lambda rt, name: views.get(name))
     monkeypatch.setattr(mc, "_health", lambda rt: {})
     assert call(app, "GET", "/m")[1]["calendar"] is None                      # nothing connected yet
     call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})
     out = call(app, "GET", "/m")[1]["calendar"]
-    assert out["agent"] == "greg-agent" and out["value"] is False and out["apply"] == {"state": "idle"}
+    assert out["agent"] == "gary-agent" and out["value"] is False and out["apply"] == {"state": "idle"}
     views.clear()                                                             # an agent without their calendar
     assert call(app, "GET", "/m")[1]["calendar"] is None
 
@@ -219,7 +219,7 @@ def test_the_drafts_switch_and_a_read_only_outlook_sign_in(client):
     from gateway import mail_host
     app, env, who, restarts = client
     gm = call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})[1]["id"]
-    ol = mc.save_box(env, "greg", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c",
+    ol = mc.save_box(env, "gary", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c",
                                    "refresh_token": "r"})["id"]
     by = {b["id"]: b for b in call(app, "GET", "/m")[1]["mailboxes"]}
     assert (by[gm]["drafts"], by[gm]["can_draft"]) == (False, True)
@@ -230,13 +230,13 @@ def test_the_drafts_switch_and_a_read_only_outlook_sign_in(client):
     s, out = call(app, "PUT", "/m/drafts", {"box": ol, "on": True})
     assert out["needs_reconnect"] and out["drafts_state"] == "reconnect"
     # Reconnected (a new sign-in for the same address): Mail.ReadWrite granted, the switch kept.
-    mc.save_box(env, "greg", {"kind": "outlook", "address": "G@hotmail.example", "client_id": "c", "refresh_token": "r2",
+    mc.save_box(env, "gary", {"kind": "outlook", "address": "G@hotmail.example", "client_id": "c", "refresh_token": "r2",
                               "scope": "openid Mail.Read Mail.ReadWrite User.Read"})
     by = {b["id"]: b for b in call(app, "GET", "/m")[1]["mailboxes"]}
     assert by[ol]["drafts_state"] == "on" and len(by) == 2
     who["username"] = "robin"
     assert call(app, "PUT", "/m/drafts", {"box": gm, "on": False})[0] == 409           # not theirs
-    assert mail_host.box_of(env, "greg", gm)["drafts"] is True
+    assert mail_host.box_of(env, "gary", gm)["drafts"] is True
 
 
 def test_new_outlook_sign_ins_ask_to_save_drafts_never_to_send():
@@ -256,9 +256,9 @@ def test_sending_scope_is_asked_only_to_allow_sending():
 def test_reconnect_to_allow_sending_is_per_mailbox_and_kept_afterwards(client, monkeypatch):
     make, env, who, restarts = client
     mc.set_outlook_app(env, "1a2b3c4d-1111-2222-3333-444455556666")
-    plain = mc.save_box(env, "greg", {"kind": "outlook", "address": "a@hotmail.example", "client_id": "c",
+    plain = mc.save_box(env, "gary", {"kind": "outlook", "address": "a@hotmail.example", "client_id": "c",
                                       "refresh_token": "r", "scope": "Mail.Read Mail.ReadWrite"})
-    sender = mc.save_box(env, "greg", {"kind": "outlook", "address": "b@hotmail.example", "client_id": "c",
+    sender = mc.save_box(env, "gary", {"kind": "outlook", "address": "b@hotmail.example", "client_id": "c",
                                        "refresh_token": "r", "scope": "Mail.Read Mail.ReadWrite Mail.Send"})
     starts = []
 
@@ -310,13 +310,13 @@ def test_the_outbox_acts_only_as_the_person_signed_in(client, monkeypatch):
         return a
     assert call(app, "GET", "/o")[0] == 200
     call(app, "GET", "/o/k1")
-    call(app, "PUT", "/o/k1", {"version": "v", "subject": "S", "text": "T", "person": "bere", "op": "send"})
-    s, out = call(app, "POST", "/o/k1/send", {"version": "v", "confirm_outside": "true", "person": "bere"})
+    call(app, "PUT", "/o/k1", {"version": "v", "subject": "S", "text": "T", "person": "bela", "op": "send"})
+    s, out = call(app, "POST", "/o/k1/send", {"version": "v", "confirm_outside": "true", "person": "bela"})
     assert s == 409 and out["code"] == "confirm_outside" and out["outside"] == ["x@y.example"]
     call(app, "POST", "/o/k1/send", {"version": "v", "confirm_outside": True})
     call(app, "POST", "/o/k1/undo")
     call(app, "DELETE", "/o/k1")
-    assert {p for p, _ in seen} == {"greg"}                                 # whatever the page sends
+    assert {p for p, _ in seen} == {"gary"}                                 # whatever the page sends
     assert [b["op"] for _, b in seen] == ["list", "view", "edit", "send", "send", "undo", "discard"]
     assert seen[2][1] == {"op": "edit", "key": "k1", "version": "v", "subject": "S", "text": "T"}
     assert seen[3][1]["confirm_outside"] is False and seen[4][1]["confirm_outside"] is True
@@ -324,16 +324,16 @@ def test_the_outbox_acts_only_as_the_person_signed_in(client, monkeypatch):
     call(app, "POST", "/o/k1/send", {"version": "v", "confirm_outside": True, "wait": 0})
     assert seen.pop()[1]["wait"] == 300
     call(app, "POST", "/o/k1/now", {"person": "robin"})
-    assert seen.pop() == ("greg", {"op": "send_now", "key": "k1"})
-    who["username"] = "bere"
+    assert seen.pop() == ("gary", {"op": "send_now", "key": "k1"})
+    who["username"] = "bela"
     call(app, "GET", "/o/k1")
-    assert seen[-1][0] == "bere"
+    assert seen[-1][0] == "bela"
 
 
 def test_without_a_key_or_a_service_nothing_is_sent(tmp_path, monkeypatch):
     from gateway import mail_host
     monkeypatch.setattr(mail_host, "person_token", lambda env, person: "")
-    status, out = mc._service_drafts(object(), {}, "greg", {"op": "send", "key": "k"})
+    status, out = mc._service_drafts(object(), {}, "gary", {"op": "send", "key": "k"})
     assert status == 503 and "message" in out
 
 
@@ -364,7 +364,7 @@ def test_one_notification_per_waiting_draft_naming_only_the_sender():
 
 def test_the_feed_asks_as_that_person_only_and_follows_send_and_discard(client, monkeypatch):
     make, env, who, restarts = client
-    asked, state = [], {"greg": [dict(DRAFTS[0])], "robin": []}
+    asked, state = [], {"gary": [dict(DRAFTS[0])], "robin": []}
 
     def service(rt, env_, person, body):
         asked.append((person, body["op"]))
@@ -376,17 +376,17 @@ def test_the_feed_asks_as_that_person_only_and_follows_send_and_discard(client, 
     rt = type("Rt", (), {"env": env})()
     app_ = {}
     run = lambda who_, now=100.0: asyncio.run(mc.drafts_notifications(app_, rt, who_, now))
-    assert [i["id"] for i in run("greg")] == ["maildraft:k1"]
+    assert [i["id"] for i in run("gary")] == ["maildraft:k1"]
     assert run("robin") == [] and run("nobox") == []                    # the owner only; no mailbox: not even asked
-    assert asked == [("greg", "list"), ("robin", "list")]
-    run("greg", 130.0)
+    assert asked == [("gary", "list"), ("robin", "list")]
+    run("gary", 130.0)
     assert len(asked) == 2                                             # kept for a minute
-    state["greg"] = []
-    assert [i["id"] for i in run("greg", 170.0)] == [] and asked[-1] == ("greg", "list")
+    state["gary"] = []
+    assert [i["id"] for i in run("gary", 170.0)] == [] and asked[-1] == ("gary", "list")
     # a Send or a Discard on the person's own screen drops their copy at once
-    state["greg"] = [dict(DRAFTS[0])]
+    state["gary"] = [dict(DRAFTS[0])]
     app_.clear()
-    assert len(run("greg", 200.0)) == 1
+    assert len(run("gary", 200.0)) == 1
 
     made = []
 
@@ -397,10 +397,10 @@ def test_the_feed_asks_as_that_person_only_and_follows_send_and_discard(client, 
         made.append(a)
         return a
     assert call(routes, "DELETE", "/o/k1")[0] == 200
-    assert "greg" not in made[0]["mail_drafts_cache"]                  # not the minute-old copy
+    assert "gary" not in made[0]["mail_drafts_cache"]                  # not the minute-old copy
     app_.clear()
-    assert run("greg", 201.0) == []
-    assert mc.drafts_notifications.__doc__ and asyncio.run(mc.drafts_notifications({}, None, "greg", 1.0)) == []
+    assert run("gary", 201.0) == []
+    assert mc.drafts_notifications.__doc__ and asyncio.run(mc.drafts_notifications({}, None, "gary", 1.0)) == []
 
 
 def test_a_silent_mail_service_shows_nothing_and_is_not_asked_again_at_once(client, monkeypatch):
@@ -409,8 +409,8 @@ def test_a_silent_mail_service_shows_nothing_and_is_not_asked_again_at_once(clie
     monkeypatch.setattr(mc, "boxes", lambda env_, person: [{}])
     monkeypatch.setattr(mc, "_service_drafts", lambda *a: (n.append(1), (503, {"error": "x"}))[1])
     rt, app_ = type("Rt", (), {"env": env})(), {}
-    assert asyncio.run(mc.drafts_notifications(app_, rt, "greg", 1.0)) == []
-    assert asyncio.run(mc.drafts_notifications(app_, rt, "greg", 2.0)) == [] and len(n) == 1
+    assert asyncio.run(mc.drafts_notifications(app_, rt, "gary", 1.0)) == []
+    assert asyncio.run(mc.drafts_notifications(app_, rt, "gary", 2.0)) == [] and len(n) == 1
 
 
 def test_a_failure_is_dated_from_when_it_was_first_seen(client, monkeypatch):
@@ -418,8 +418,8 @@ def test_a_failure_is_dated_from_when_it_was_first_seen(client, monkeypatch):
     monkeypatch.setattr(mc, "boxes", lambda env_, person: [{}])
     monkeypatch.setattr(mc, "_service_drafts", lambda *a: (200, {"drafts": [dict(DRAFTS[1])]}))
     rt, app_ = type("Rt", (), {"env": env})(), {}
-    first = asyncio.run(mc.drafts_notifications(app_, rt, "greg", 500.0))[0]
-    again = asyncio.run(mc.drafts_notifications(app_, rt, "greg", 900.0))[0]
+    first = asyncio.run(mc.drafts_notifications(app_, rt, "gary", 500.0))[0]
+    again = asyncio.run(mc.drafts_notifications(app_, rt, "gary", 900.0))[0]
     assert first["ts"] == again["ts"] == 500.0 and first["type"] == "problem"
 
 

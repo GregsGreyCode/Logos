@@ -160,15 +160,15 @@ def test_recording_again_adds_to_the_print():
 
 
 def test_who_is_it():
-    greg, grng, gbase = enrolled(seed=1)
-    bere, brng, bbase = enrolled(seed=2)
-    prints = {"greg": greg, "bere": bere}
-    assert vp.identify(prints, near(gbase, grng), 2.0)[:2] == (vp.UNSURE, "greg")     # still learning: nobody named
-    assert vp.identify(prints, near(gbase, grng), 2.0, everyone=True)[:2] == (vp.ME, "greg")
-    greg.state = bere.state = vp.ACTIVE
+    gary, grng, gbase = enrolled(seed=1)
+    bela, brng, bbase = enrolled(seed=2)
+    prints = {"gary": gary, "bela": bela}
+    assert vp.identify(prints, near(gbase, grng), 2.0)[:2] == (vp.UNSURE, "gary")     # still learning: nobody named
+    assert vp.identify(prints, near(gbase, grng), 2.0, everyone=True)[:2] == (vp.ME, "gary")
+    gary.state = bela.state = vp.ACTIVE
     state, who, score = vp.identify(prints, near(gbase, grng), 2.0)
-    assert (state, who) == (vp.ME, "greg") and score >= greg.threshold
-    assert vp.identify(prints, near(bbase, brng), 2.0)[:2] == (vp.ME, "bere")
+    assert (state, who) == (vp.ME, "gary") and score >= gary.threshold
+    assert vp.identify(prints, near(bbase, brng), 2.0)[:2] == (vp.ME, "bela")
     _, guest = voice(3)
     assert vp.identify(prints, guest, 2.0)[0] == vp.OTHER
     assert vp.identify(prints, near(gbase, grng), 0.5)[0] == vp.UNSURE          # too short to tell
@@ -178,17 +178,17 @@ def test_who_is_it():
 
 
 def test_close_calls_are_not_sure():
-    greg, rng, base = enrolled(seed=1)
+    gary, rng, base = enrolled(seed=1)
     # A voice scoring just under the strictness: not sure, rather than "someone else".
-    greg.threshold = greg.score(near(base, rng, 0.6)) + 0.03
+    gary.threshold = gary.score(near(base, rng, 0.6)) + 0.03
     e = near(base, rng, 0.6)
-    s = greg.score(e)
-    if greg.threshold - vp.NOT_SURE <= s < greg.threshold:
-        assert vp.identify({"greg": greg}, e, 2.0, vp.PHONE)[0] == vp.UNSURE
+    s = gary.score(e)
+    if gary.threshold - vp.NOT_SURE <= s < gary.threshold:
+        assert vp.identify({"gary": gary}, e, 2.0, vp.PHONE)[0] == vp.UNSURE
     # Two people both above their strictness and too close together: not sure which.
-    twin = vp.Profile(greg.samples, greg.threshold)
-    greg.state = twin.state = vp.ACTIVE
-    assert vp.identify({"greg": greg, "twin": twin}, near(base, rng), 2.0)[0] == vp.UNSURE
+    twin = vp.Profile(gary.samples, gary.threshold)
+    gary.state = twin.state = vp.ACTIVE
+    assert vp.identify({"gary": gary, "twin": twin}, near(base, rng), 2.0)[0] == vp.UNSURE
 
 
 def test_an_old_print_is_read_as_learning_with_its_learned_samples_from_the_speaker():
@@ -276,9 +276,9 @@ def test_a_voice_unlike_the_print_is_held_back():
     ok, why, _ = p.admission(near(base, rng), {}, cohort(seed=7))
     assert ok and why == "recognised"
     assert p.admission(guest, {}, cohort(seed=7))[:2] == (False, "unlike")
-    bere, brng, bbase = enrolled(seed=2)
-    assert p.admission(near(bbase, brng), {"bere": bere}, cohort(seed=7))[:2] == (False, "someone_else")
-    assert fresh.admission(near(bbase, brng), {"bere": bere}, cohort(seed=7))[:2] == (False, "someone_else")
+    bela, brng, bbase = enrolled(seed=2)
+    assert p.admission(near(bbase, brng), {"bela": bela}, cohort(seed=7))[:2] == (False, "someone_else")
+    assert fresh.admission(near(bbase, brng), {"bela": bela}, cohort(seed=7))[:2] == (False, "someone_else")
     # Borderline (above the core, under the strictness): in only when nearer this person than any reference voice.
     p.speaker_threshold = 0.99
     e = near(base, rng)

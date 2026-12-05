@@ -63,10 +63,10 @@ class Shell:
 
 
 AGENTS = {
-    "finn": {"name": "finn", "display_name": "Finn", "owners": ["greg"],
+    "finn": {"name": "finn", "display_name": "Finn", "owners": ["gary"],
              "model": {"base_url": "http://192.0.2.117:1234/v1"},
-             "matrix": {"allowed_users": ["@greg:home.example.net"]}},
-    "household": {"name": "household", "display_name": "Household agent", "owners": ["greg", "bere"]},
+             "matrix": {"allowed_users": ["@gary:home.example.net"]}},
+    "household": {"name": "household", "display_name": "Household agent", "owners": ["gary", "bela"]},
     "nobody": {"name": "nobody", "owners": []},
 }
 
@@ -129,7 +129,7 @@ def test_a_refused_site_asks_the_agents_person_once(setup):
     setup.shell.rules["finn"] = PENDING
     new = setup.net.poll(["finn"])
     assert [(r["agent"], r["host"], r["port"], r["approvers"], r["binaries"]) for r in new] == [
-        ("finn", "example.org", 443, ["greg"], ["/usr/bin/curl"])]
+        ("finn", "example.org", 443, ["gary"], ["/usr/bin/curl"])]
     assert setup.net.poll(["finn"]) == []                       # asked once, not on every look
     assert len(setup.net.pending()) == 1
     saved = setup.tmp / "cfg" / "logos" / "network-approvals.json"
@@ -140,24 +140,24 @@ def test_the_household_agents_question_goes_to_both_and_an_ownerless_agent_asks_
     setup.shell.rules["household"] = PENDING
     setup.shell.rules["nobody"] = PENDING
     new = {r["agent"]: r for r in setup.net.poll(["household", "nobody"])}
-    assert new["household"]["approvers"] == ["greg", "bere"]
+    assert new["household"]["approvers"] == ["gary", "bela"]
     assert new["nobody"]["approvers"] == []
-    code, _ = setup.net.decide(new["nobody"]["id"], "always", "greg")
+    code, _ = setup.net.decide(new["nobody"]["id"], "always", "gary")
     assert code == 403
 
 
 def test_only_the_agents_own_person_may_decide(setup):
     setup.shell.rules["finn"] = PENDING
     [req] = setup.net.poll(["finn"])
-    code, body = setup.net.decide(req["id"], "always", "bere")
+    code, body = setup.net.decide(req["id"], "always", "bela")
     assert code == 403 and not setup.shell.did("openshell", "policy", "update")
-    assert setup.net.decide(req["id"], "sideways", "greg")[0] == 404
+    assert setup.net.decide(req["id"], "sideways", "gary")[0] == 404
 
 
 def test_always_allow_opens_it_live_keeps_it_and_logs_it(setup):
     setup.shell.rules["finn"] = PENDING
     [req] = setup.net.poll(["finn"])
-    code, body = setup.net.decide(req["id"], "always", "greg", "u-greg")
+    code, body = setup.net.decide(req["id"], "always", "gary", "u-gary")
     assert code == 200
     [update] = setup.shell.did("openshell", "policy", "update")
     assert update[:8] == ["openshell", "policy", "update", "finn", "--rule-name", "logos_net_example_org_443",
@@ -167,7 +167,7 @@ def test_always_allow_opens_it_live_keeps_it_and_logs_it(setup):
     assert setup.shell.did("openshell", "rule", "reject", "finn", "--chunk-id", "2bee005c-588a-43e3-8fd7-6ada97d2865f")
     assert setup.net.pending() == []
     assert setup.net.allowed("finn")["finn"]["always"][0]["host"] == "example.org"
-    assert setup.audit == [("u-greg", "network_always", "agent", "finn", {"host": "example.org", "port": 443})]
+    assert setup.audit == [("u-gary", "network_always", "agent", "finn", {"host": "example.org", "port": 443})]
     # Kept for the next `logos-agent up`, checked again by name.
     rules = na.rules_for(setup.env, "finn")
     assert rules == {"logos_net_example_org_443": {"endpoints": [{"host": "example.org", "port": 443}],
@@ -181,14 +181,14 @@ def test_a_sandbox_that_will_not_take_it_leaves_the_question_open(setup):
     setup.shell.rules["finn"] = PENDING
     [req] = setup.net.poll(["finn"])
     setup.shell.fail_update = True
-    code, _ = setup.net.decide(req["id"], "once", "greg")
+    code, _ = setup.net.decide(req["id"], "once", "gary")
     assert code == 502 and len(setup.net.pending()) == 1
 
 
 def test_allow_once_lasts_an_hour_then_a_new_attempt_asks_again(setup):
     setup.shell.rules["finn"] = PENDING
     [req] = setup.net.poll(["finn"])
-    assert setup.net.decide(req["id"], "once", "greg")[0] == 200
+    assert setup.net.decide(req["id"], "once", "gary")[0] == 200
     assert na.rules_for(setup.env, "finn") == {}                 # not for the next start
     setup.clock[0] += na.ONCE_S + 1
     setup.shell.rules["finn"] = REJECTED_AGAIN.format(hits=1)
@@ -202,7 +202,7 @@ def test_allow_once_lasts_an_hour_then_a_new_attempt_asks_again(setup):
 def test_deny_is_remembered_for_a_week(setup):
     setup.shell.rules["finn"] = PENDING
     [req] = setup.net.poll(["finn"])
-    assert setup.net.decide(req["id"], "deny", "greg")[0] == 200
+    assert setup.net.decide(req["id"], "deny", "gary")[0] == 200
     assert not setup.shell.did("openshell", "policy", "update")
     setup.shell.rules["finn"] = REJECTED_AGAIN.format(hits=4)
     assert setup.net.poll(["finn"]) == []                          # retries in the week: no question
@@ -227,11 +227,11 @@ def test_a_chunk_decided_in_openshell_itself_is_left_alone(setup):
 def test_revoke_takes_it_out_of_the_sandbox_and_the_list(setup):
     setup.shell.rules["finn"] = PENDING
     [req] = setup.net.poll(["finn"])
-    setup.net.decide(req["id"], "always", "greg")
-    assert setup.net.revoke("finn", "example.org", 443, "greg")[0] == 200
+    setup.net.decide(req["id"], "always", "gary")
+    assert setup.net.revoke("finn", "example.org", 443, "gary")[0] == 200
     assert setup.shell.did("openshell", "policy", "update", "finn", "--remove-rule", "logos_net_example_org_443")
     assert na.rules_for(setup.env, "finn") == {}
-    assert setup.net.revoke("finn", "example.org", 443, "greg")[0] == 404
+    assert setup.net.revoke("finn", "example.org", 443, "gary")[0] == 404
 
 
 def test_notifications_show_the_question_to_its_people_only(setup):
@@ -239,19 +239,19 @@ def test_notifications_show_the_question_to_its_people_only(setup):
     [req] = setup.net.poll(["household"])
     setup.net.set_for(req["id"], "Morning briefing")
     vis = {"household": "Household agent"}
-    [item] = na.notification_items(setup.net, "bere", vis, setup.clock[0], 0)
+    [item] = na.notification_items(setup.net, "bela", vis, setup.clock[0], 0)
     assert item["type"] == "needs" and item["kind"] == "network"
     assert item["title"] == "Household agent wants to reach example.org"
     assert item["text"] == "Not a site Logos knows. Unknown: ask the agent."
     assert item["site"]["domain"] == "example.org" and item["site"]["known"] is False
     assert [a["asker"] for a in item["agents"]] == [{"kind": "agent", "text": "Busy with “Morning briefing” · using curl"}]
     assert na.notification_items(setup.net, "alex", vis, setup.clock[0], 0) == []
-    setup.net.decide(req["id"], "deny", "bere")
-    [done] = na.notification_items(setup.net, "greg", vis, setup.clock[0], 0)
+    setup.net.decide(req["id"], "deny", "bela")
+    [done] = na.notification_items(setup.net, "gary", vis, setup.clock[0], 0)
     assert done["type"] == "update" and done["title"] == "Household agent · example.org"
-    [done] = na.notification_items(setup.net, "greg", vis, setup.clock[0], 0, names={"bere": "Béré"})
-    assert done["text"] == "Béré said no; it will not ask again for a week"
-    [mine] = na.notification_items(setup.net, "bere", vis, setup.clock[0], 0)
+    [done] = na.notification_items(setup.net, "gary", vis, setup.clock[0], 0, names={"bela": "Béla"})
+    assert done["text"] == "Béla said no; it will not ask again for a week"
+    [mine] = na.notification_items(setup.net, "bela", vis, setup.clock[0], 0)
     assert mine["text"].startswith("You said no")
 
 
@@ -328,21 +328,21 @@ def test_the_same_site_from_several_agents_is_one_question_each_still_decided_by
     reqs = setup.net.poll(["finn", "household"])
     assert len(reqs) == 2 and reqs[0]["group"] == reqs[1]["group"] == reqs[0]["id"]
     vis = {"finn": "Finn", "household": "Household agent"}
-    [item] = na.notification_items(setup.net, "greg", vis, setup.clock[0], 0)
+    [item] = na.notification_items(setup.net, "gary", vis, setup.clock[0], 0)
     assert item["title"] == "Finn and Household agent want to reach models.dev"
     assert item["rid"] == reqs[0]["group"] and [a["agent"] for a in item["agents"]] == ["finn", "household"]
     assert item["agents"][0]["asker"]["kind"] == "background" and item["site"]["recommend"] == "Not needed"
-    [hers] = na.notification_items(setup.net, "bere", vis, setup.clock[0], 0)
+    [hers] = na.notification_items(setup.net, "bela", vis, setup.clock[0], 0)
     assert hers["title"] == "Household agent wants to reach models.dev" and len(hers["agents"]) == 1
-    # Béré answers the group: only the household agent is decided; Finn is Greg's alone.
+    # Béla answers the group: only the household agent is decided; Finn is Gary's alone.
     assert setup.net.decide_group(item["rid"], "deny", "alex")[0] == 403
-    code, out = setup.net.decide_group(item["rid"], "deny", "bere")
+    code, out = setup.net.decide_group(item["rid"], "deny", "bela")
     assert code == 200 and out["agents"] == ["household"]
     assert [r["agent"] for r in setup.net.pending()] == ["finn"]
-    code, out = setup.net.decide_group(item["rid"], "once", "greg")
+    code, out = setup.net.decide_group(item["rid"], "once", "gary")
     assert code == 200 and out["agents"] == ["finn"] and setup.net.pending() == []
     assert {(a[1], a[3]) for a in setup.audit} >= {("network_deny", "household"), ("network_once", "finn")}
-    assert setup.net.decide_group(item["rid"], "once", "greg")[0] == 404
+    assert setup.net.decide_group(item["rid"], "once", "gary")[0] == 404
 
 
 def test_a_later_ask_is_a_new_question(setup):
@@ -365,10 +365,10 @@ def test_always_allow_is_for_web_ports_only(setup):
     setup.shell.rules["finn"] = PENDING.replace("example.org:443", "example.org:8443").replace("_443", "_8443")
     [req] = setup.net.poll(["finn"])
     assert int(req["port"]) == 8443
-    code, body = setup.net.decide(req["id"], "always", "greg", "u-greg")
+    code, body = setup.net.decide(req["id"], "always", "gary", "u-gary")
     assert code == 400 and "once" in body["message"]
     assert not setup.shell.did("openshell", "policy", "update")
-    code, _ = setup.net.decide(req["id"], "once", "greg", "u-greg")
+    code, _ = setup.net.decide(req["id"], "once", "gary", "u-gary")
     assert code == 200
     # an old always-allowed entry on another port is left out of the policy
     data = na.load(setup.env)

@@ -399,7 +399,7 @@ def test_learning_from_the_agent_and_replaying_it(tmp_path):
 def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_replayed(tmp_path):
     # 1 Dec: "Yes." to the agent's offer about a light was learnt, and a later "Yes" to a calendar
     # question set that light to 80%.
-    f, svc = fast(tmp_path, definitions={"household": HOUSEHOLD, "greg": {**HOUSEHOLD, "name": "greg"}})
+    f, svc = fast(tmp_path, definitions={"household": HOUSEHOLD, "gary": {**HOUSEHOLD, "name": "gary"}})
     assert not f.learn("household", "Yes.", {"targets": ["Lounge"], "on": False})
     assert not f.learn("household", "Yes, increase the brightness.", {"targets": ["Lounge"], "on": True})
     assert not f.learn("household", "ok do it", {"targets": ["Lounge"], "on": True})
@@ -413,7 +413,7 @@ def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_repl
     assert fh.learnable("brighter in the lounge", ["Lounge"]) and not fh.learnable("brighter please", ["Lounge"])
     # A learnt phrase is the agent's own: Home's words do nothing in Finn's chat (1 Dec).
     assert f.attempt("household", "make it dark in the lounge", "c").handled
-    assert not f.attempt("greg", "make it dark in the lounge", "d").handled
+    assert not f.attempt("gary", "make it dark in the lounge", "d").handled
 
 
 # ── asking before learning (1 Dec: learning must be explicit) ──────────────────────────
@@ -423,7 +423,7 @@ ASK = "Want me to remember “darkness in the lounge” for the lounge lights?"
 
 
 def test_an_offer_then_yes_saves_the_phrase_for_that_agent_without_the_agent(tmp_path):
-    f, svc = fast(tmp_path, definitions={"household": HOUSEHOLD, "greg": {**HOUSEHOLD, "name": "greg"}})
+    f, svc = fast(tmp_path, definitions={"household": HOUSEHOLD, "gary": {**HOUSEHOLD, "name": "gary"}})
     assert f.offer("household", "darkness in the lounge", DARK, "chat:household:!r") == ASK
     lib = f.library("household")
     assert lib.lookup("darkness in the lounge") is None                 # nothing saved before the yes
@@ -435,7 +435,7 @@ def test_an_offer_then_yes_saves_the_phrase_for_that_agent_without_the_agent(tmp
     key, entry = f.library("household").lookup("darkness in the lounge")
     assert entry["agent"] == "household" and entry["entities"] == ["area.lounge"]
     assert f.attempt("household", "darkness in the lounge", "chat:household:!r").reply == "Done: lounge lights off."
-    assert not f.attempt("greg", "darkness in the lounge", "chat:greg:!r").handled          # that agent's own
+    assert not f.attempt("gary", "darkness in the lounge", "chat:gary:!r").handled          # that agent's own
     assert not f.attempt("household", "yes", "chat:household:!r").handled                   # asked once, answered once
 
 
@@ -945,7 +945,7 @@ def test_the_plugin_offers_one_light_call_that_worked_at_the_end_of_the_reply(mo
                                              ("mcp_house_set_lights", {"targets": ["Hall"], "on": False}, "{}")]) is None
     assert turn("c", "attic on", [("mcp_house_set_lights", {"targets": ["Attic"], "on": True}, "Not done: no room")]) is None
     assert sent == []
-    # One scene (3 Dec, Greg: scenes and lists are offered too): sent with the tool it was.
+    # One scene (3 Dec, Gary: scenes and lists are offered too): sent with the tool it was.
     assert turn("d", "cosy lounge", [("mcp_house_activate_scene", {"scene": "Relax"}, "{}")]) == \
         f"Done, the lounge is dark.\n\n{question}"
     assert sent[-1]["call"] == {"scene": "Relax", "tool": "activate_scene"}

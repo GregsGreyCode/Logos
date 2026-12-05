@@ -341,8 +341,8 @@ def test_why_a_file_was_found_says_where_and_never_more_than_the_screen_has():
 
 # ── the endpoints: only the agent's own person(s), as for the brain ──────────────────────────
 
-USERS = {"u-greg": {"username": "greg", "display_name": "Greg"}, "u-bere": {"username": "bere", "display_name": "Béré"}}
-DEFS = {"greg": {"display_name": "Greg's agent", "owners": ["greg"]}, "household": {"display_name": "Household", "owners": ["greg", "bere"]}}
+USERS = {"u-gary": {"username": "gary", "display_name": "Gary"}, "u-bela": {"username": "bela", "display_name": "Béla"}}
+DEFS = {"gary": {"display_name": "Gary's agent", "owners": ["gary"]}, "household": {"display_name": "Household", "owners": ["gary", "bela"]}}
 
 
 class Db:
@@ -370,7 +370,7 @@ def call(monkeypatch):
     def go(user_id, method, path, csrf=True, extra=None):
         @web.middleware
         async def as_user(request, handler):
-            request["current_user"] = {"sub": user_id, "role": "admin" if user_id == "u-greg" else "user"}
+            request["current_user"] = {"sub": user_id, "role": "admin" if user_id == "u-gary" else "user"}
             return await handler(request)
 
         async def flow():
@@ -390,32 +390,32 @@ def call(monkeypatch):
 
 
 def test_someone_elses_files_are_a_404_even_for_whoever_manages_logos(call):
-    assert call("u-bere", "GET", "/api/v2/agents/greg/files")[0] == 404
-    assert call("u-bere", "GET", "/api/v2/agents/greg/files/a1b2c3d4e5f6/content")[0] == 404
-    assert call("u-bere", "POST", "/api/v2/agents/greg/files/a1b2c3d4e5f6/delete")[0] == 404
-    DEFS["bere"] = {"display_name": "Béré's agent", "owners": ["bere"]}
+    assert call("u-bela", "GET", "/api/v2/agents/gary/files")[0] == 404
+    assert call("u-bela", "GET", "/api/v2/agents/gary/files/a1b2c3d4e5f6/content")[0] == 404
+    assert call("u-bela", "POST", "/api/v2/agents/gary/files/a1b2c3d4e5f6/delete")[0] == 404
+    DEFS["bela"] = {"display_name": "Béla's agent", "owners": ["bela"]}
     try:
-        assert call("u-greg", "GET", "/api/v2/agents/bere/files")[0] == 404        # the admin: no exception
+        assert call("u-gary", "GET", "/api/v2/agents/bela/files")[0] == 404        # the admin: no exception
     finally:
-        del DEFS["bere"]
-    s, body, _ = call("u-bere", "GET", "/api/v2/agents/household/files")             # the household's: its household
+        del DEFS["bela"]
+    s, body, _ = call("u-bela", "GET", "/api/v2/agents/household/files")             # the household's: its household
     assert s == 200 and body["files"][0]["id"] == "a1b2c3d4e5f6" and body["keep_days"] == 90
 
 
 def test_a_file_that_could_run_script_is_only_ever_downloaded(call):
-    s, body, headers = call("u-greg", "GET", "/api/v2/agents/greg/files/a1b2c3d4e5f6/content")
+    s, body, headers = call("u-gary", "GET", "/api/v2/agents/gary/files/a1b2c3d4e5f6/content")
     assert s == 200 and body == b"<html>hi</html>"
     assert headers["Content-Type"].startswith("application/octet-stream") and headers["Content-Disposition"].startswith("attachment")
     assert headers["X-Content-Type-Options"] == "nosniff" and headers["Content-Security-Policy"].startswith("sandbox")
-    assert call("u-greg", "GET", "/api/v2/agents/greg/files/zz/content")[0] == 404
+    assert call("u-gary", "GET", "/api/v2/agents/gary/files/zz/content")[0] == 404
 
 
 def test_changes_need_the_csrf_token_and_are_in_the_audit_log(call):
-    assert call("u-greg", "POST", "/api/v2/agents/greg/files/a1b2c3d4e5f6/pin", csrf=False)[0] == 403
-    s, body, _ = call("u-greg", "POST", "/api/v2/agents/greg/files/a1b2c3d4e5f6/pin")
+    assert call("u-gary", "POST", "/api/v2/agents/gary/files/a1b2c3d4e5f6/pin", csrf=False)[0] == 403
+    s, body, _ = call("u-gary", "POST", "/api/v2/agents/gary/files/a1b2c3d4e5f6/pin")
     assert s == 200 and body["file"]["pinned"]
-    assert call.db.audit[-1][0][1] == "vault_file_pin" and call.db.audit[-1][1]["target_id"] == "greg:a1b2c3d4e5f6"
-    assert call("u-greg", "POST", "/api/v2/agents/greg/files/a1b2c3d4e5f6/chmod")[0] in (404, 405)
+    assert call.db.audit[-1][0][1] == "vault_file_pin" and call.db.audit[-1][1]["target_id"] == "gary:a1b2c3d4e5f6"
+    assert call("u-gary", "POST", "/api/v2/agents/gary/files/a1b2c3d4e5f6/chmod")[0] in (404, 405)
 
 
 # ── the Vault's overview by type (4 Dec) ────────────────────────────────────────────────────
@@ -463,11 +463,11 @@ def test_the_overview_counts_kept_files_and_bytes_per_type_and_extension():
 
 
 def test_the_listing_has_types_and_an_etag_and_answers_304_when_nothing_changed(call):
-    s, body, headers = call("u-greg", "GET", "/api/v2/agents/greg/files")
+    s, body, headers = call("u-gary", "GET", "/api/v2/agents/gary/files")
     assert s == 200 and body["files"][0]["type"] == "code" and body["types"][0]["type"] == "code"     # page.html
     tag = headers["ETag"]
     assert tag.startswith('W/"') and headers["Cache-Control"] == "private, no-cache"
-    s, body, _ = call("u-greg", "GET", "/api/v2/agents/greg/files", extra={"If-None-Match": tag})
+    s, body, _ = call("u-gary", "GET", "/api/v2/agents/gary/files", extra={"If-None-Match": tag})
     assert s == 304 and body is None
-    assert call("u-greg", "GET", "/api/v2/agents/greg/files", extra={"If-None-Match": 'W/"old"'})[0] == 200
-    assert call("u-bere", "GET", "/api/v2/agents/greg/files", extra={"If-None-Match": tag})[0] == 404   # the tag opens nothing
+    assert call("u-gary", "GET", "/api/v2/agents/gary/files", extra={"If-None-Match": 'W/"old"'})[0] == 200
+    assert call("u-bela", "GET", "/api/v2/agents/gary/files", extra={"If-None-Match": tag})[0] == 404   # the tag opens nothing

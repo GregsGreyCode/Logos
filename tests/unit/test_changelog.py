@@ -260,7 +260,7 @@ def test_days_kept_while_the_reader_refused_are_sent_at_the_next_run(tmp_path):
 # ── the reader ───────────────────────────────────────────────────────────
 
 def test_the_reader_takes_the_changelog_only_with_a_changes_token():
-    svc = ws.Service("http://x", {"greg": {"token": "tg"}}, ws.Filter([], []), log=lambda m: None)
+    svc = ws.Service("http://x", {"gary": {"token": "tg"}}, ws.Filter([], []), log=lambda m: None)
     svc.changes_agents = {"household": {"token": "th"}}
     server = ws.ThreadingHTTPServer(("127.0.0.1", 0), ws.make_weather_handler(svc))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -398,7 +398,7 @@ class FakeRuntime:
         self.repo, self.env, self.files, self.ran = repo, {"HOME": str(repo)}, {}, []
 
     def defined(self):
-        return ["greg", "household"]
+        return ["gary", "household"]
 
     def load(self, name):
         return {"role": "household", "changes": {"enabled": True}, "timezone": "UTC"} if name == "household" else {}

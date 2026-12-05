@@ -10,12 +10,12 @@ SUNDAY = datetime.date(2026, 11, 22)
 THURSDAY = datetime.date(2026, 11, 19)
 
 LOGOS = {"repo": "logos", "days": 1, "running": "23a81e4", "prs": [
-    {"number": 104, "title": "Morning briefing in Element X", "live": True, "author": "greg",
+    {"number": 104, "title": "Morning briefing in Element X", "live": True, "author": "gary",
      "summary": "Sends the day ahead at 07:00.\n- weather"},
-    {"number": 106, "title": "Model downtime D2", "live": False, "author": "greg"}]}
+    {"number": 106, "title": "Model downtime D2", "live": False, "author": "gary"}]}
 HOMELAB = {"repo": "homelab", "days": 1, "prs": [
     {"number": 5, "title": "Update Jellyfin to 10.10.4", "author": "renovate[bot]"}],
-    "commits": [{"sha": "2ebe5e0", "title": "stack-update: automatic rollback", "author": "GregsGreyCode",
+    "commits": [{"sha": "2ebe5e0", "title": "stack-update: automatic rollback", "author": "example-dev",
                  "detail": "One service at a time."}]}
 
 

@@ -516,7 +516,7 @@ def test_mail_to_calendar_is_one_switch_per_person_and_nothing_in_it_is_one_pers
     # The job, its monitor script and the tools name no one: the person comes from the agent's own token.
     import re
     for f in ("mail_calendar.md", "mail_calendar_state.py"):
-        assert not re.search(r"(?i)\b(greg|bere|béré|alex|sam)\b", (JOBS / f).read_text()), f
+        assert not re.search(r"(?i)\b(gary|bela|béla|alex|sam)\b", (JOBS / f).read_text()), f
 
 
 def test_a_second_persons_new_email_becomes_their_draft_and_only_theirs(tmp_path, calendar):

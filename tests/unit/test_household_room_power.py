@@ -6,7 +6,7 @@ import yaml
 
 from gateway import household_room_power as hrp
 from gateway import households as hh
-from tests.unit.test_people import GREG, HOUSEHOLD, Runtime
+from tests.unit.test_people import GARY, HOUSEHOLD, Runtime
 
 AGENT, ALEX, SAM, KIM = "@household-agent:home.test", "@alex:home.test", "@sam:home.test", "@kim:home.test"
 
@@ -100,7 +100,7 @@ def home(tmp_path):
     household = {**HOUSEHOLD, "owners": ["alex", "sam", "kim"],
                  "matrix": {"enabled": True, "allowed_users": [], "home_room": "!group:home.test"}}
     (repo / "agents" / "household.yaml").write_text(yaml.safe_dump(household))
-    (repo / "agents" / "greg.yaml").write_text(yaml.safe_dump(GREG))
+    (repo / "agents" / "gary.yaml").write_text(yaml.safe_dump(GARY))
     env = {"HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
     rt = Runtime(repo, env)
     log = []
@@ -184,8 +184,8 @@ def test_a_change_of_household_admin_or_household_brings_the_levels_up_to_date(a
     monkeypatch.setattr(hrp, "schedule", lambda app, only=None, by=None: calls.append(only))
     api["call"]("PUT", "/api/v2/households/people/kim", {"household": "household"})
     assert calls == [None]                                       # a move: every household
-    assert api["call"]("PUT", "/api/v2/households/household/admins/bere", {"on": True})[0] == 200
-    assert api["call"]("PUT", "/api/v2/households/household/admins/bere", {"on": False})[0] == 200
+    assert api["call"]("PUT", "/api/v2/households/household/admins/bela", {"on": True})[0] == 200
+    assert api["call"]("PUT", "/api/v2/households/household/admins/bela", {"on": False})[0] == 200
     assert calls == [None, "household", "household"]
 
 
@@ -223,7 +223,7 @@ def test_a_new_household_group_gets_its_admins_levels_as_it_is_made(api, monkeyp
 
 @pytest.fixture
 def levels(api, monkeypatch):
-    """The Settings › Households fixture (greg manages Logos, bere a member, kim in no household) with the household's
+    """The Settings › Households fixture (gary manages Logos, bela a member, kim in no household) with the household's
     group, and its chat server."""
     from gateway import matrix_host as mh
     from tests.unit.test_households import FakeMatrix
@@ -233,7 +233,7 @@ def levels(api, monkeypatch):
     d["matrix"] = {"enabled": True, "allowed_users": [], "home_room": "!group:home.test"}
     path.write_text(yaml.safe_dump(d))
     mx = FakeMatrix()
-    mx.taken |= {"bere", "kim"}
+    mx.taken |= {"bela", "kim"}
     monkeypatch.setattr(mh, "MatrixHost", lambda runtime: mx)
     return {**api, "mx": mx}
 
@@ -243,22 +243,22 @@ def test_a_member_is_told_what_logos_wants_in_their_households_group(levels):
     assert status == 200, got
     assert got["room_id"] == "!group:home.test" and got["household"] == "household"
     assert got["agent_id"] == "@household-agent:home.test"
-    assert got["want"]["users"] == {"@greg:home.test": 50}             # whoever manages Logos, in the household
+    assert got["want"]["users"] == {"@gary:home.test": 50}             # whoever manages Logos, in the household
     assert got["want"]["rules"] == hrp.RULES and hrp.RULES["at_most"] == {"kick": 50, "invite": 50}
     assert hrp.RULES["kept_above"] == ["ban", "redact", "state_default"]
     # A household admin made: they are wanted too.
-    assert levels["call"]("PUT", "/api/v2/households/household/admins/bere", {"on": True})[0] == 200
+    assert levels["call"]("PUT", "/api/v2/households/household/admins/bela", {"on": True})[0] == 200
     _, got = levels["call"]("GET", "/api/v2/households/household/room-levels")
-    assert got["want"]["users"] == {"@greg:home.test": 50, "@bere:home.test": 50}
+    assert got["want"]["users"] == {"@gary:home.test": 50, "@bela:home.test": 50}
 
 
 def test_the_wanted_levels_are_those_the_household_agent_would_set(levels):
     """The same people as reconcile gives 50, and the rules it keeps (plan, on the room as the agent made it)."""
-    assert levels["call"]("PUT", "/api/v2/households/household/admins/bere", {"on": True})[0] == 200
+    assert levels["call"]("PUT", "/api/v2/households/household/admins/bela", {"on": True})[0] == 200
     _, got = levels["call"]("GET", "/api/v2/households/household/room-levels", who=levels["member"])
     agent = got["agent_id"]
     s = Server(levels={**PRESET, "users": {agent: 100}})
-    s.taken = {"greg", "bere", "kim"}
+    s.taken = {"gary", "bela", "kim"}
     hrp.reconcile(levels["rt"], levels["env"], matrix=s, who=hrp.accounts(), login=lambda n: (agent, "tok"))
     after = s.levels["!group:home.test"]
     assert {u: lvl for u, lvl in after["users"].items() if u != agent} == got["want"]["users"]
@@ -278,23 +278,23 @@ def test_someone_of_no_household_or_another_is_refused(levels):
     assert levels["call"]("GET", "/api/v2/households/rivers/room-levels", who=kim)[0] == 404
     assert levels["call"]("POST", "/api/v2/households/household/room-levels/applied", {"set": []}, who=kim)[0] == 403
     # Whoever manages Logos, moved out of the household, is refused it too: members only.
-    levels["call"]("PUT", "/api/v2/households/people/greg", {"household": "rivers"})
+    levels["call"]("PUT", "/api/v2/households/people/gary", {"household": "rivers"})
     assert levels["call"]("GET", "/api/v2/households/household/room-levels")[0] == 403
 
 
 def test_what_the_chat_did_is_logged_by_name_only(levels):
     import gateway.auth.db as auth_db
     status, got = levels["call"]("POST", "/api/v2/households/household/room-levels/applied",
-                                 {"set": ["@greg:home.test", "@stranger:elsewhere.test"], "unset": ["@old:home.test", "not an id"],
+                                 {"set": ["@gary:home.test", "@stranger:elsewhere.test"], "unset": ["@old:home.test", "not an id"],
                                   "rules": {"kick": 50, "ban": 100, "events.m.room.name": 100, "bad key!": 1, "x": "y"}},
                                  who=levels["member"])
     assert status == 200 and got["logged"] == 3
     rows = auth_db.list_audit(["household_room_admin_level_set", "household_room_admin_level_unset", "household_room_rules_set"])
     metas = [{k: v for k, v in r["metadata"].items() if k != "household"} for r in rows]
-    assert {"username": "greg", "level": 50, "via": "chat"} in metas and {"username": "old", "via": "chat"} in metas
+    assert {"username": "gary", "level": 50, "via": "chat"} in metas and {"username": "old", "via": "chat"} in metas
     assert {"rules": {"kick": 50, "ban": 100, "events.m.room.name": 100}, "via": "chat"} in metas
     assert "@" not in str(metas) and "!" not in str(metas) and "stranger" not in str(metas)
-    assert all(r["by_username"] == "bere" and r["target_id"] == "household" for r in rows)
+    assert all(r["by_username"] == "bela" and r["target_id"] == "household" for r in rows)
 
 
 def test_asking_changes_nothing_on_the_chat_server(levels):

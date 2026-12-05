@@ -12,7 +12,7 @@ from gateway.agent_runtime import Completed
 QWEN = "qwen/qwen3.6-35b-a3b"
 PC, BOX = "http://192.0.2.17:1234", "http://10.0.0.9:1234"
 DEFS = {
-    "greg": {"model": {"provider": "lmstudio", "base_url": PC + "/v1", "default": QWEN, "context_length": 65536,
+    "gary": {"model": {"provider": "lmstudio", "base_url": PC + "/v1", "default": QWEN, "context_length": 65536,
                        "load_context_length": 96512}},
     "box": {"model": {"provider": "lmstudio", "base_url": BOX + "/v1", "default": "big/model", "context_length": 32768}},
     "hidden": {"dashboard": False, "model": {"provider": "lmstudio", "base_url": "http://192.0.2.1:1/v1", "default": "x"}},
@@ -72,7 +72,7 @@ def api(monkeypatch, tmp_path):
     def go(method, path, body=None, role="admin"):
         @web.middleware
         async def as_user(request, handler):
-            request["current_user"] = {"sub": "greg", "role": role}
+            request["current_user"] = {"sub": "gary", "role": role}
             return await handler(request)
 
         async def flow():

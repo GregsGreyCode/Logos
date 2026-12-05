@@ -12,7 +12,7 @@ import pytest
 
 from gateway import voice, voice_host
 
-TOKENS = {"greg": "tok-greg", "bere": "tok-bere"}
+TOKENS = {"gary": "tok-gary", "bela": "tok-bela"}
 
 
 def form(fields, file=None, boundary="XbOuNdArY"):
@@ -37,9 +37,9 @@ def test_parse_form_keeps_binary_audio_intact():
 
 
 def test_agent_for_needs_an_exact_bearer_token():
-    assert voice.agent_for(TOKENS, "Bearer tok-bere") == "bere"
-    assert voice.agent_for(TOKENS, "bearer tok-greg") == "greg"
-    for bad in ("", "Bearer", "Bearer nope", "Basic tok-greg", "tok-greg"):
+    assert voice.agent_for(TOKENS, "Bearer tok-bela") == "bela"
+    assert voice.agent_for(TOKENS, "bearer tok-gary") == "gary"
+    for bad in ("", "Bearer", "Bearer nope", "Basic tok-gary", "tok-gary"):
         assert voice.agent_for(TOKENS, bad) is None
     assert voice.agent_for({"x": ""}, "Bearer ") is None
 
@@ -62,7 +62,7 @@ def server():
     srv.shutdown()
 
 
-def call(port, method="POST", path=voice.PATH, token="tok-greg", fields=None, file=("note.ogg", b"OggS-audio")):
+def call(port, method="POST", path=voice.PATH, token="tok-gary", fields=None, file=("note.ogg", b"OggS-audio")):
     ctype, body = form(fields or {}, file)
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     headers = {"Content-Type": ctype}
@@ -98,7 +98,7 @@ def test_refusals(server):
 
 
 def test_host_config_lists_only_tokens():
-    assert voice_host.build_config({"greg": "a", "bere": "b"}) == {"agents": {"bere": "b", "greg": "a"}}
+    assert voice_host.build_config({"gary": "a", "bela": "b"}) == {"agents": {"bela": "b", "gary": "a"}}
     assert voice_host.uses_voice({"voice": True}) and not voice_host.uses_voice({})
 
 
@@ -293,7 +293,7 @@ def test_the_log_has_engine_and_gain_and_the_reply_keeps_its_shape(capsys):
         srv.shutdown()
     assert status == 200 and json.loads(body) == {"text": "secret words", "language": "en", "duration": 3.0}
     out = capsys.readouterr().out
-    assert "greg: 3.0 s of en in" in out and "(parakeet, +12.5 dB)" in out and "secret" not in out
+    assert "gary: 3.0 s of en in" in out and "(parakeet, +12.5 dB)" in out and "secret" not in out
 
 
 def test_the_image_is_rebuilt_and_takes_parakeet_from_the_speaker_image():

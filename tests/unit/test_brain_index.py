@@ -28,8 +28,8 @@ def page(mod, rel, text, mtime):
 
 
 def test_describe_uses_title_and_first_line_of_substance(bi):
-    p = page(bi, "people/bere.md", "# Béré\n\nGreg's partner.\n\n- Birthday: 3 June\n", 100)
-    assert bi.describe(p) == "Béré: Greg's partner."
+    p = page(bi, "people/bela.md", "# Béla\n\nGary's partner.\n\n- Birthday: 3 June\n", 100)
+    assert bi.describe(p) == "Béla: Gary's partner."
 
 
 def test_describe_falls_back_to_filename_and_strips_bullets(bi):
@@ -39,7 +39,7 @@ def test_describe_falls_back_to_filename_and_strips_bullets(bi):
 
 
 def test_index_lists_pages_newest_first_and_mentions_inbox(bi):
-    page(bi, "people/bere.md", "# Béré\nPartner.\n", 100)
+    page(bi, "people/bela.md", "# Béla\nPartner.\n", 100)
     page(bi, "projects/boiler.md", "# Boiler\nService booked.\n", 300)
     page(bi, "topics/wifi.md", "# Wifi\nRouter in the hall.\n", 200)
     page(bi, "inbox/2026-11-15.md", "- 22:00 something\n", 50)
@@ -47,7 +47,7 @@ def test_index_lists_pages_newest_first_and_mentions_inbox(bi):
     text = bi.build_index(bi.BRAIN, 6000, 1_800_000_000)
     lines = text.splitlines()
     assert lines[0].startswith("BRAIN INDEX")
-    assert [l.split(" — ")[0] for l in lines[1:4]] == ["projects/boiler.md", "topics/wifi.md", "people/bere.md"]
+    assert [l.split(" — ")[0] for l in lines[1:4]] == ["projects/boiler.md", "topics/wifi.md", "people/bela.md"]
     assert "inbox/ has 1 day file(s), latest 2026-11-15." in text
     assert "daily/" not in text
 
@@ -62,8 +62,8 @@ def test_index_respects_budget_and_says_what_it_left_out(bi):
 
 
 def test_sync_conflict_copies_are_not_listed(bi):
-    page(bi, "people/bere.md", "# Béré\n", 100)
-    page(bi, "people/bere.sync-conflict-20261115-AAAA.md", "# Béré\n", 200)
+    page(bi, "people/bela.md", "# Béla\n", 100)
+    page(bi, "people/bela.sync-conflict-20261115-AAAA.md", "# Béla\n", 200)
     assert "sync-conflict" not in bi.build_index(bi.BRAIN, 6000, 1_800_000_000)
 
 
@@ -73,19 +73,19 @@ def test_empty_brain(bi):
 
 def test_merge_replaces_only_the_managed_entry(bi):
     existing = "User prefers short answers\n§\nBRAIN INDEX (automatic, old).\nold line\n§\nUses LM Studio\n"
-    out = bi.merge(existing, "BRAIN INDEX (automatic, new).\npeople/bere.md — Béré")
+    out = bi.merge(existing, "BRAIN INDEX (automatic, new).\npeople/bela.md — Béla")
     entries = [e.strip() for e in out.split("§")]
-    assert entries == ["BRAIN INDEX (automatic, new).\npeople/bere.md — Béré", "User prefers short answers", "Uses LM Studio"]
+    assert entries == ["BRAIN INDEX (automatic, new).\npeople/bela.md — Béla", "User prefers short answers", "Uses LM Studio"]
     assert "old line" not in out
 
 
 def test_main_writes_memory_and_is_idempotent(bi):
-    page(bi, "people/bere.md", "# Béré\nPartner.\n", 100)
+    page(bi, "people/bela.md", "# Béla\nPartner.\n", 100)
     bi.MEMORY.parent.mkdir(parents=True)
     bi.MEMORY.write_text("Agent's own note\n")
     assert bi.main() == 0
     first = bi.MEMORY.read_text()
-    assert first.startswith("BRAIN INDEX") and "Agent's own note" in first and "people/bere.md — Béré: Partner." in first
+    assert first.startswith("BRAIN INDEX") and "Agent's own note" in first and "people/bela.md — Béla: Partner." in first
     stamp = first.splitlines()[0]
     assert bi.main() == 0
     assert bi.MEMORY.read_text().splitlines()[1:] == first.splitlines()[1:]

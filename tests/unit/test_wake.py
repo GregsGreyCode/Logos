@@ -37,28 +37,28 @@ def test_the_image_is_pinned_and_checks_the_model():
 
 def test_names_are_spelled_the_way_the_model_knows_them():
     assert wake.spell("Hey Finn") == "HEY FINN"
-    assert wake.spell("Béré") == "BERE"
+    assert wake.spell("Béla") == "BELA"
     assert wake.spell("  hey,  Home! ") == "HEY HOME"
     assert wake.phrase_id("Hey Finn") == "hey_finn"
-    assert wake.phrase_id("Hey Béré") == wake_host._id("Hey Béré") == "hey_bere"
+    assert wake.phrase_id("Hey Béla") == wake_host._id("Hey Béla") == "hey_bela"
     assert wake.phrase_id("!!") == ""
 
 
 def test_keyword_lines_carry_each_phrases_threshold():
-    phrases = wake.clean_phrases([{"phrase": "Hey Finn", "agent": "greg", "threshold": 0.3},
-                                  {"phrase": "Finn", "agent": "greg"}])
+    phrases = wake.clean_phrases([{"phrase": "Hey Finn", "agent": "gary", "threshold": 0.3},
+                                  {"phrase": "Finn", "agent": "gary"}])
     pieces = {"HEY FINN": ["▁HE", "Y", "▁F", "IN", "N"], "FINN": ["▁F", "IN", "N"]}
     lines = wake.keyword_lines(phrases, lambda t: pieces[t])
     assert lines == ["▁HE Y ▁F IN N :1 #0.3 @hey_finn", "▁F IN N :1 #0.25 @finn"]
 
 
 def test_bad_rows_in_the_names_file_are_left_out():
-    rows = [{"phrase": "Hey Finn", "agent": "greg"}, {"phrase": "hey finn", "agent": "bere"},   # repeat
+    rows = [{"phrase": "Hey Finn", "agent": "gary"}, {"phrase": "hey finn", "agent": "bela"},   # repeat
             {"phrase": "", "agent": "x"}, {"phrase": "Home"}, "junk", {"phrase": "logos any", "agent": "x"},
             {"phrase": "Hey Home", "agent": "household", "threshold": "high"},
             {"phrase": "Bob", "agent": "b", "threshold": 7}]
     out = wake.clean_phrases(rows)
-    assert [(p["id"], p["agent"]) for p in out] == [("hey_finn", "greg"), ("hey_home", "household"), ("bob", "b")]
+    assert [(p["id"], p["agent"]) for p in out] == [("hey_finn", "gary"), ("hey_home", "household"), ("bob", "b")]
     assert out[1]["threshold"] == wake.THRESHOLD and out[2]["threshold"] == wake.MAX_THRESHOLD
 
 
@@ -75,7 +75,7 @@ def test_which_names_to_listen_for_and_what_to_report():
 
 def test_heard_keeps_a_few_recent_detections(tmp_path):
     path = str(tmp_path / "heard.json")
-    wake.note_heard(path, {"agent": "greg", "phrase": "Hey Finn"}, now=1000.0)
+    wake.note_heard(path, {"agent": "gary", "phrase": "Hey Finn"}, now=1000.0)
     for i in range(wake.KEEP_HEARD + 3):
         wake.note_heard(path, {"agent": "household", "phrase": "Hey Home"}, now=1100.0 + i)
     rows = json.loads(Path(path).read_text())["heard"]
@@ -105,19 +105,19 @@ class Defs:
 
 
 def test_each_name_gives_hey_and_bare_with_their_thresholds():
-    rows = wake_host.phrases_of("greg", {"speaker_name": "Finn"})
-    assert rows == [{"phrase": "Hey Finn", "agent": "greg", "threshold": wake_host.HEY_THRESHOLD},
-                    {"phrase": "Finn", "agent": "greg", "threshold": wake_host.BARE_THRESHOLD}]
+    rows = wake_host.phrases_of("gary", {"speaker_name": "Finn"})
+    assert rows == [{"phrase": "Hey Finn", "agent": "gary", "threshold": wake_host.HEY_THRESHOLD},
+                    {"phrase": "Finn", "agent": "gary", "threshold": wake_host.BARE_THRESHOLD}]
     assert wake_host.phrases_of("bench", {}) == []
 
 
 def test_speaker_wake_chooses_the_phrases():
     rows = wake_host.phrases_of("household", {"speaker_name": "Home", "speaker_wake": {"Hey Home": 0.2}})
     assert rows == [{"phrase": "Hey Home", "agent": "household", "threshold": 0.2}]
-    rows = wake_host.phrases_of("greg", {"speaker_name": "Finn", "speaker_wake": ["Hey Finn", "Okay Finn"]})
+    rows = wake_host.phrases_of("gary", {"speaker_name": "Finn", "speaker_wake": ["Hey Finn", "Okay Finn"]})
     assert [r["phrase"] for r in rows] == ["Hey Finn", "Okay Finn"]
     with pytest.raises(wake_host.WakeError):
-        wake_host.phrases_of("greg", {"speaker_name": "Finn", "speaker_wake": {"Finn": "loud"}})
+        wake_host.phrases_of("gary", {"speaker_name": "Finn", "speaker_wake": {"Finn": "loud"}})
 
 
 def test_a_name_two_agents_share_wakes_neither():
@@ -136,7 +136,7 @@ def test_the_shipped_agents_have_names():
 
 def test_names_file_is_written_only_where_the_wake_words_are_set_up(tmp_path):
     env = {"HOME": str(tmp_path)}
-    rt = Defs({"greg": {"speaker_name": "Finn"}, "household": {"speaker_name": "Home"}, "broken": None, "dev": {}})
+    rt = Defs({"gary": {"speaker_name": "Finn"}, "household": {"speaker_name": "Home"}, "broken": None, "dev": {}})
     assert wake_host.write_names(rt, env) is None
     assert not wake_host.state_dir(env).exists()
     phrases = wake_host.write_names(rt, env, create=True)
@@ -145,7 +145,7 @@ def test_names_file_is_written_only_where_the_wake_words_are_set_up(tmp_path):
     mtime = path.stat().st_mtime_ns
     wake_host.write_names(rt, env)                                   # unchanged: not rewritten (no reload)
     assert path.stat().st_mtime_ns == mtime
-    rt.defs["greg"] = {"speaker_name": "Rowan"}                      # renamed: the file follows
+    rt.defs["gary"] = {"speaker_name": "Rowan"}                      # renamed: the file follows
     wake_host.write_names(rt, env)
     assert "Hey Rowan" in path.read_text() and "Finn" not in path.read_text()
     # and the container reads it the same way
@@ -193,7 +193,7 @@ class Runtime(Defs):
 
 
 def test_up_runs_it_locked_down_and_writes_the_names(tmp_path):
-    rt = Runtime({"greg": {"speaker_name": "Finn"}})
+    rt = Runtime({"gary": {"speaker_name": "Finn"}})
     env = env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\n")
     probed = []
     assert wake_host.WakeHost(rt, env, probe=lambda a: probed.append(a) or True, user="1000:1000").up() is True
@@ -213,7 +213,7 @@ def test_a_steady_gain_reaches_the_container(tmp_path):
     with pytest.raises(wake_host.WakeError):
         wake_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\nWAKE_FIXED_DB=loud\n"))
     for text, part in (("WAKE_FIXED_DB=18\n", "WAKE_FIXED_DB=18"), ("", None)):
-        rt = Runtime({"greg": {"speaker_name": "Finn"}})
+        rt = Runtime({"gary": {"speaker_name": "Finn"}})
         env = env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\n" + text)
         assert wake_host.WakeHost(rt, env, probe=lambda a: True, user="1000:1000").up() is True
         argv = next(a for a in rt.argvs if a[:2] == ["docker", "run"])
@@ -223,7 +223,7 @@ def test_a_steady_gain_reaches_the_container(tmp_path):
 
 
 def test_up_when_off_starts_nothing(tmp_path):
-    rt = Runtime({"greg": {"speaker_name": "Finn"}})
+    rt = Runtime({"gary": {"speaker_name": "Finn"}})
     assert wake_host.WakeHost(rt, env_for(tmp_path, "TTS_BIND=192.0.2.20\n")).up() is None
     assert rt.argvs == [] and not wake_host.state_dir(env_for(tmp_path)).exists()
 
@@ -245,31 +245,31 @@ def heard(tmp_path):
 
 def test_the_name_just_heard_picks_the_agent_once(heard):
     env, write = heard
-    write({"agent": "greg", "phrase": "Hey Finn", "at": 1000.0})
-    assert wake_host.agent_for("", env, now=1005.0) == "greg"
+    write({"agent": "gary", "phrase": "Hey Finn", "at": 1000.0})
+    assert wake_host.agent_for("", env, now=1005.0) == "gary"
     assert wake_host.agent_for("", env, now=1006.0) is None            # used: a typed request later is Home's
 
 
 def test_a_stale_detection_is_ignored(heard):
     env, write = heard
-    write({"agent": "greg", "phrase": "Hey Finn", "at": 1000.0})
+    write({"agent": "gary", "phrase": "Hey Finn", "at": 1000.0})
     assert wake_host.agent_for("", env, now=1000.0 + wake_host.HEARD_S + 1) is None
 
 
 def test_the_latest_name_wins(heard):
     env, write = heard
-    write({"agent": "greg", "at": 1000.0}, {"agent": "household", "at": 1003.0})
+    write({"agent": "gary", "at": 1000.0}, {"agent": "household", "at": 1003.0})
     assert wake_host.agent_for("", env, now=1004.0) == "household"
     assert wake_host.agent_for("", env, now=1005.0) is None             # the older one was superseded
 
 
 def test_a_follow_up_stays_with_the_agent_called(heard):
     env, write = heard
-    write({"agent": "greg", "at": 1000.0})
-    assert wake_host.agent_for("conv-1", env, now=1004.0) == "greg"
-    assert wake_host.agent_for("conv-1", env, now=1030.0) == "greg"     # no new wake word: same conversation
+    write({"agent": "gary", "at": 1000.0})
+    assert wake_host.agent_for("conv-1", env, now=1004.0) == "gary"
+    assert wake_host.agent_for("conv-1", env, now=1030.0) == "gary"     # no new wake word: same conversation
     assert wake_host.agent_for("conv-2", env, now=1031.0) is None
-    write({"agent": "greg", "at": 1000.0}, {"agent": "household", "at": 1040.0})
+    write({"agent": "gary", "at": 1000.0}, {"agent": "household", "at": 1040.0})
     assert wake_host.agent_for("conv-1", env, now=1041.0) == "household"   # a new name moves it
     assert wake_host.agent_for("conv-1", env, now=1041.0 + wake_host.CONVERSATION_S + 1) is None
 
@@ -298,17 +298,17 @@ def test_voice_converse_answers_with_the_agent_called(heard, monkeypatch, tmp_pa
         return a
     auth = {"Authorization": f"Bearer {vc.token()}"}
     import time
-    write({"agent": "greg", "phrase": "Hey Finn", "at": time.time()})
+    write({"agent": "gary", "phrase": "Hey Finn", "at": time.time()})
     status, out = _post(app, auth, {"text": "what is on tonight", "device_id": "pe1", "conversation_id": "c1"})
-    assert status == 200 and out["agent"] == "greg" and out["conversation_id"].startswith("voice-greg-pe1-")
+    assert status == 200 and out["agent"] == "gary" and out["conversation_id"].startswith("voice-gary-pe1-")
     status, out = _post(app, auth, {"text": "and tomorrow?", "device_id": "pe1", "conversation_id": "c1"})
-    assert out["agent"] == "greg"                                        # the follow-up stays with Finn
+    assert out["agent"] == "gary"                                        # the follow-up stays with Finn
     status, out = _post(app, auth, {"text": "lights off", "device_id": "pe1", "conversation_id": "c2"})
     assert out["agent"] == "household"                                   # nobody named: Home
-    assert links.asked == ["greg", "greg", "household"]
+    assert links.asked == ["gary", "gary", "household"]
     status, out = _post(app, auth, {"text": "and the hall", "device_id": "pe1", "conversation_id": "c2"})
     assert out["speech"] == "" and out["continue"] is False   # a third in a row without a name: not answered (1 Dec)
-    assert links.asked == ["greg", "greg", "household"]
+    assert links.asked == ["gary", "gary", "household"]
 
 
 def test_quiet_speech_is_raised_and_silence_is_left_alone():
@@ -417,13 +417,13 @@ def test_a_recording_in_logos_keeps_its_agents_name_quiet(tmp_path):
     env = {"XDG_STATE_HOME": str(tmp_path), "HOME": str(tmp_path)}
     folder = wake_host.state_dir(env)
     folder.mkdir(parents=True, exist_ok=True)
-    wake_host.set_quiet("bere", True, env, now=1000)
+    wake_host.set_quiet("bela", True, env, now=1000)
     path = str(folder / wake_host.QUIET_FILE)
-    assert wake.quiet(path, "bere", now=1005) and not wake.quiet(path, "greg", now=1005)
-    assert not wake.quiet(path, "bere", now=1000 + wake_host.QUIET_WHILE_S + 1)     # the app stopped saying so
-    wake_host.set_quiet("bere", False, env, now=1006)
-    assert wake.quiet(path, "bere", now=1008) and not wake.quiet(path, "bere", now=1006 + wake_host.QUIET_AFTER_S + 1)
-    assert not wake.quiet(str(tmp_path / "missing.json"), "bere")
+    assert wake.quiet(path, "bela", now=1005) and not wake.quiet(path, "gary", now=1005)
+    assert not wake.quiet(path, "bela", now=1000 + wake_host.QUIET_WHILE_S + 1)     # the app stopped saying so
+    wake_host.set_quiet("bela", False, env, now=1006)
+    assert wake.quiet(path, "bela", now=1008) and not wake.quiet(path, "bela", now=1006 + wake_host.QUIET_AFTER_S + 1)
+    assert not wake.quiet(str(tmp_path / "missing.json"), "bela")
     assert wake.QUIET_FILE == wake_host.QUIET_FILE
 
 

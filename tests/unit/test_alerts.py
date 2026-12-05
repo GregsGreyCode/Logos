@@ -221,9 +221,9 @@ class FakeRuntime:
 def test_up_starts_a_locked_down_container(tmp_path):
     env = {"XDG_CONFIG_HOME": str(tmp_path)}
     agents = {"household": {"name": "household", "role": "household", "homelab_alerts": {"enabled": True}},
-              "greg": {"name": "greg", "homelab_alerts": {"enabled": True}}}
+              "gary": {"name": "gary", "homelab_alerts": {"enabled": True}}}
     rt = FakeRuntime(env, agents, {"logos-home-household": "LOGOS_HOMELAB_ALERTS_TOKEN=tok\n",
-                                   "logos-home-greg": "LOGOS_HOMELAB_ALERTS_TOKEN=gtok\n"})
+                                   "logos-home-gary": "LOGOS_HOMELAB_ALERTS_TOKEN=gtok\n"})
     assert alh.AlertsHost(rt).up() is True
     (config,) = [i for i in rt.inputs if i]
     cfg = json.loads(config)

@@ -20,7 +20,7 @@ def deploy():
     return mod
 
 
-RUNNING = ["bere", "greg", "household"]
+RUNNING = ["bela", "gary", "household"]
 
 
 def test_dashboard_only_change_restarts_only_the_dashboard(deploy):
@@ -29,7 +29,7 @@ def test_dashboard_only_change_restarts_only_the_dashboard(deploy):
 
 
 def test_one_agent_definition_recreates_only_that_agent(deploy):
-    assert deploy.plan(["agents/greg.yaml"], RUNNING)["agents"] == ["greg"]
+    assert deploy.plan(["agents/gary.yaml"], RUNNING)["agents"] == ["gary"]
 
 
 def test_agents_that_are_not_running_here_are_never_started(deploy):
@@ -204,8 +204,8 @@ def test_each_step_is_reported_as_it_starts(deploy, tmp_path, monkeypatch):
                        "install_units": lambda: []}.items():
         monkeypatch.setattr(deploy, name, fake)
     monkeypatch.setattr(deploy, "LOG", tmp_path / "deploy.log")
-    p = {"package": False, "image": True, "units": False, "dashboard": True, "agents": ["greg", "household"]}
-    info = {"plan": p, "before": "a" * 40, "after": "b" * 40, "running": ["greg", "household"], "steps": deploy.describe(p)}
+    p = {"package": False, "image": True, "units": False, "dashboard": True, "agents": ["gary", "household"]}
+    info = {"plan": p, "before": "a" * 40, "after": "b" * 40, "running": ["gary", "household"], "steps": deploy.describe(p)}
     seen = []
     assert deploy.deploy(info, progress=seen.append)
     assert seen == list(range(len(info["steps"]) + 1))      # every step in order, then the health checks

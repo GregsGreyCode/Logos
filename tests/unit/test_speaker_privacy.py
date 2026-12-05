@@ -278,12 +278,12 @@ def test_a_list_naming_a_private_calendar_is_private():
 def test_the_calendar_service_counts_its_private_calendars_first():
     from tests.unit import test_calendar_service as tcs
     svc = tcs.cs.Service(tcs.FakeDAV(), tcs.agents(), log=lambda m: None, clock=lambda: tcs.NOW)
-    out = svc.calendars("greg")
+    out = svc.calendars("gary")
     assert next(iter(out)) == "private_calendars" and out["private_calendars"] == 0
     assert not sp.private_result(LIST, preview_of(out))
-    svc.agents["greg"].setdefault("read", {})["clinic"] = {"path": "/greg/clinic/", "label": "Clinic", "extra": True,
-                                            "colour": "#0ea5e9", "owner": "greg"}
-    out = svc.calendars("greg")
+    svc.agents["gary"].setdefault("read", {})["clinic"] = {"path": "/gary/clinic/", "label": "Clinic", "extra": True,
+                                            "colour": "#0ea5e9", "owner": "gary"}
+    out = svc.calendars("gary")
     assert out["private_calendars"] == 1 and [c for c in out["calendars"] if c.get("private")][0]["name"] == "clinic"
     assert sp.private_result(LIST, preview_of(out))
 

@@ -7,12 +7,12 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import dashboard_api
 
-USERS = {"u-greg": {"username": "greg", "role": "admin"}, "u-bere": {"username": "bere", "role": "user"}}
+USERS = {"u-gary": {"username": "gary", "role": "admin"}, "u-bela": {"username": "bela", "role": "user"}}
 
 
 class Db:
     def __init__(self):
-        self.settings = {"u-greg": {"ui_theme": "midnight"}, "u-bere": {"ui_theme": "midnight"}}
+        self.settings = {"u-gary": {"ui_theme": "midnight"}, "u-bela": {"ui_theme": "midnight"}}
 
     def get_user_by_id(self, uid):
         return USERS.get(uid)
@@ -50,26 +50,26 @@ def api(monkeypatch):
 
 def test_no_look_until_chosen_then_it_is_yours_only(api):
     go, db = api
-    assert go("u-bere", "GET", "/api/v2/me")[1]["look"] is None          # the old "midnight" means not chosen
-    assert go("u-bere", "PUT", "/api/v2/me/look", {"look": "warm", "mode": "auto"}) == (200, {"look": "warm", "mode": "auto"})
-    assert go("u-bere", "GET", "/api/v2/me")[1]["look"] == {"look": "warm", "mode": "auto"}
-    assert go("u-greg", "GET", "/api/v2/me")[1]["look"] is None          # Greg's is untouched
+    assert go("u-bela", "GET", "/api/v2/me")[1]["look"] is None          # the old "midnight" means not chosen
+    assert go("u-bela", "PUT", "/api/v2/me/look", {"look": "warm", "mode": "auto"}) == (200, {"look": "warm", "mode": "auto"})
+    assert go("u-bela", "GET", "/api/v2/me")[1]["look"] == {"look": "warm", "mode": "auto"}
+    assert go("u-gary", "GET", "/api/v2/me")[1]["look"] is None          # Gary's is untouched
 
 
 def test_hud_is_dark_only_and_nonsense_is_refused(api):
     go, db = api
-    assert go("u-greg", "PUT", "/api/v2/me/look", {"look": "hud", "mode": "light"})[1] == {"look": "hud", "mode": "dark"}
-    assert go("u-greg", "PUT", "/api/v2/me/look", {"look": "neon", "mode": "dark"})[0] == 400
-    assert go("u-greg", "PUT", "/api/v2/me/look", {"look": "glass", "mode": "sepia"})[0] == 400
-    assert db.settings["u-greg"]["ui_theme"] == "hud:dark"
+    assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "hud", "mode": "light"})[1] == {"look": "hud", "mode": "dark"}
+    assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "neon", "mode": "dark"})[0] == 400
+    assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "glass", "mode": "sepia"})[0] == 400
+    assert db.settings["u-gary"]["ui_theme"] == "hud:dark"
 
 
 def test_chat_options_are_kept_with_the_login_and_only_known_ones(api):
     go, db = api
-    assert go("u-bere", "GET", "/api/v2/me")[1]["prefs"] == {}
-    assert go("u-bere", "PUT", "/api/v2/me/prefs", {"panel": "open"}) == (200, {"panel": "open"})
-    assert go("u-bere", "PUT", "/api/v2/me/prefs", {"thinking": True})[1] == {"panel": "open", "thinking": True}
-    assert go("u-bere", "PUT", "/api/v2/me/prefs", {"panel": "sideways"})[0] == 400
-    assert go("u-bere", "PUT", "/api/v2/me/prefs", {"admin": True})[0] == 400
-    assert go("u-bere", "GET", "/api/v2/me")[1]["prefs"] == {"panel": "open", "thinking": True}
-    assert go("u-greg", "GET", "/api/v2/me")[1]["prefs"] == {}
+    assert go("u-bela", "GET", "/api/v2/me")[1]["prefs"] == {}
+    assert go("u-bela", "PUT", "/api/v2/me/prefs", {"panel": "open"}) == (200, {"panel": "open"})
+    assert go("u-bela", "PUT", "/api/v2/me/prefs", {"thinking": True})[1] == {"panel": "open", "thinking": True}
+    assert go("u-bela", "PUT", "/api/v2/me/prefs", {"panel": "sideways"})[0] == 400
+    assert go("u-bela", "PUT", "/api/v2/me/prefs", {"admin": True})[0] == 400
+    assert go("u-bela", "GET", "/api/v2/me")[1]["prefs"] == {"panel": "open", "thinking": True}
+    assert go("u-gary", "GET", "/api/v2/me")[1]["prefs"] == {}

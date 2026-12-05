@@ -343,8 +343,8 @@ def test_chat_mutes_are_checked_and_end_on_time():
 
 def test_names_person():
     from gateway.notify_prefs import names_person
-    assert names_person("Greg, the bins", ["greg", "Greg"]) and names_person("ask @greg", ["greg"])
-    assert not names_person("Gregory said", ["greg"]) and not names_person("", ["greg"]) and not names_person("hi", ["g"])
+    assert names_person("Gary, the bins", ["gary", "Gary"]) and names_person("ask @gary", ["gary"])
+    assert not names_person("Gustav said", ["gary"]) and not names_person("", ["gary"]) and not names_person("hi", ["g"])
 
 
 def test_each_kind_has_one_short_line():

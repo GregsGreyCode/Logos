@@ -41,9 +41,9 @@ class FakeRuntime:
         return "172.17.0.1\n" if cmd[:3] == ["docker", "network", "inspect"] else ""
 
 
-AGENTS = {"greg": {"mail": {"enabled": True, "person": "greg"}}, "bere": {"mail": {"enabled": True, "person": "bere"}},
+AGENTS = {"gary": {"mail": {"enabled": True, "person": "gary"}}, "bela": {"mail": {"enabled": True, "person": "bela"}},
           "household": {"role": "household"}}
-HOMES = {"logos-home-greg": "LOGOS_MAIL_TOKEN=tg\n", "logos-home-bere": "LOGOS_MAIL_TOKEN=tb\n"}
+HOMES = {"logos-home-gary": "LOGOS_MAIL_TOKEN=tg\n", "logos-home-bela": "LOGOS_MAIL_TOKEN=tb\n"}
 
 
 def write_box(tmp_path, person, box):
@@ -68,19 +68,19 @@ def test_the_last_mailbox_disconnected_stops_the_service(tmp_path, monkeypatch):
 
 
 def test_up_passes_logins_on_stdin_and_locks_the_container_down(tmp_path):
-    env = write_box(tmp_path, "greg", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "cid",
+    env = write_box(tmp_path, "gary", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "cid",
                                        "refresh_token": "SECRET-R"})
-    write_box(tmp_path, "bere", {"kind": "gmail", "address": "b@gmail.example"})          # no password: ignored
+    write_box(tmp_path, "bela", {"kind": "gmail", "address": "b@gmail.example"})          # no password: ignored
     rt = FakeRuntime(env, AGENTS, HOMES)
     assert mh.MailHost(rt).up() is True
     (config,) = [i for i in rt.inputs if i]
     cfg = json.loads(config)
-    assert cfg["agents"] == {"bere": {"token": "tb", "person": "bere", "role": "person"},
-                             "greg": {"token": "tg", "person": "greg", "role": "person"}}
+    assert cfg["agents"] == {"bela": {"token": "tb", "person": "bela", "role": "person"},
+                             "gary": {"token": "tg", "person": "gary", "role": "person"}}
     (bid,) = cfg["mailboxes"]
     box = cfg["mailboxes"][bid]
-    assert mh.BOX_ID.match(bid) and box["person"] == "greg" and box["refresh_token"] == "SECRET-R"
-    assert box["carried_over"] is True                                                  # migrated from greg.json
+    assert mh.BOX_ID.match(bid) and box["person"] == "gary" and box["refresh_token"] == "SECRET-R"
+    assert box["carried_over"] is True                                                  # migrated from gary.json
     (start,) = [c for c in rt.calls if c[:3] == ["docker", "run", "-d"]]
     for flag in ("--read-only", "--cap-drop", "ALL", "--user", "1000:1000", "--network", "logos-mail",
                  "172.17.0.1:8099:8099", "logos-mail:/data:ro", "logos-mail-state:/state"):
@@ -89,20 +89,20 @@ def test_up_passes_logins_on_stdin_and_locks_the_container_down(tmp_path):
 
 
 def test_who_uses_mail():
-    assert mh.uses_mail({"mail": {"enabled": True, "person": "greg"}})
+    assert mh.uses_mail({"mail": {"enabled": True, "person": "gary"}})
     assert not mh.uses_mail({"mail": {"enabled": True}}) and not mh.uses_mail({"role": "household"})
 
 
 def test_the_household_agent_never_reads_email_even_with_a_mail_block():
-    home = {"role": "household", "mail": {"enabled": True, "person": "greg"}}
+    home = {"role": "household", "mail": {"enabled": True, "person": "gary"}}
     assert not mh.uses_mail(home)
     with pytest.raises(ValueError, match="household agent never reads email"):
         mh.refuse_household("household", home)
     mh.refuse_household("household", {"role": "household"})                     # none: fine
-    mh.refuse_household("greg", {"mail": {"enabled": True, "person": "greg"}})  # a person's agent: fine
-    cfg = mh.service_config({"household": home, "greg": {"mail": {"enabled": True, "person": "greg"}}},
-                            {"household": "th", "greg": "tg"}, {})
-    assert list(cfg["agents"]) == ["greg"]                                       # no token for it
+    mh.refuse_household("gary", {"mail": {"enabled": True, "person": "gary"}})  # a person's agent: fine
+    cfg = mh.service_config({"household": home, "gary": {"mail": {"enabled": True, "person": "gary"}}},
+                            {"household": "th", "gary": "tg"}, {})
+    assert list(cfg["agents"]) == ["gary"]                                       # no token for it
 
 
 def test_the_permissions_table_lowers_drafts_for_the_service():
@@ -118,8 +118,8 @@ def test_the_permissions_table_lowers_drafts_for_the_service():
 
 
 def test_up_gives_the_household_agent_no_mail_token(tmp_path):
-    env = write_box(tmp_path, "greg", {"kind": "gmail", "address": "g@gmail.example", "app_password": "pw"})
-    agents = {**AGENTS, "household": {"role": "household", "mail": {"enabled": True, "person": "greg"}}}
+    env = write_box(tmp_path, "gary", {"kind": "gmail", "address": "g@gmail.example", "app_password": "pw"})
+    agents = {**AGENTS, "household": {"role": "household", "mail": {"enabled": True, "person": "gary"}}}
     rt = FakeRuntime(env, agents, {**HOMES, "logos-home-household": "LOGOS_MAIL_TOKEN=th\n"})
     assert mh.MailHost(rt).up() is True
     (config,) = [i for i in rt.inputs if i]
@@ -127,18 +127,18 @@ def test_up_gives_the_household_agent_no_mail_token(tmp_path):
 
 
 def test_one_file_per_mailbox_and_the_old_file_moves_once(tmp_path):
-    env = write_box(tmp_path, "greg", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c",
+    env = write_box(tmp_path, "gary", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c",
                                        "refresh_token": "r", "exclude": ["bank.example"]})
-    (old,) = mh.boxes_of(env, "greg")
+    (old,) = mh.boxes_of(env, "gary")
     assert old["carried_over"] and old["exclude"] == ["bank.example"] and old["added"]
-    assert not (tmp_path / "logos" / "mail" / "greg.json").exists()
-    assert mh.migrate(env, "greg") is None                                   # nothing left to move
-    new = mh.save_box(env, "greg", {"kind": "gmail", "address": "g@gmail.example", "app_password": "p" * 16})
+    assert not (tmp_path / "logos" / "mail" / "gary.json").exists()
+    assert mh.migrate(env, "gary") is None                                   # nothing left to move
+    new = mh.save_box(env, "gary", {"kind": "gmail", "address": "g@gmail.example", "app_password": "p" * 16})
     assert new["id"] != old["id"] and "carried_over" not in new
-    assert [b["id"] for b in mh.boxes_of(env, "greg")] == [old["id"], new["id"]]          # oldest first
-    boxes = mh.mailboxes(env, ["greg", "bere"])
-    assert set(boxes) == {old["id"], new["id"]} and {b["person"] for b in boxes.values()} == {"greg"}
-    assert mh.remove_box(env, "greg", old["id"]) and list(mh.mailboxes(env, ["greg"])) == [new["id"]]
+    assert [b["id"] for b in mh.boxes_of(env, "gary")] == [old["id"], new["id"]]          # oldest first
+    boxes = mh.mailboxes(env, ["gary", "bela"])
+    assert set(boxes) == {old["id"], new["id"]} and {b["person"] for b in boxes.values()} == {"gary"}
+    assert mh.remove_box(env, "gary", old["id"]) and list(mh.mailboxes(env, ["gary"])) == [new["id"]]
 
 
 def test_forget_token_takes_only_a_mailbox_id(tmp_path):
@@ -146,7 +146,7 @@ def test_forget_token_takes_only_a_mailbox_id(tmp_path):
     host = mh.MailHost(rt)
     host.forget_token("0a1b2c3d")
     assert "rm -f /s/outlook-0a1b2c3d.token" in rt.calls[-1][-1]
-    for bad in ("greg", "../x", "0a1b2c3d; rm -rf /"):
+    for bad in ("gary", "../x", "0a1b2c3d; rm -rf /"):
         with pytest.raises(mh.MailError):
             host.forget_token(bad)
 
@@ -154,17 +154,17 @@ def test_forget_token_takes_only_a_mailbox_id(tmp_path):
 # ── E3 step 2: the person's own token for sending their drafts ──────────────────────────────────
 
 def test_each_person_with_a_mailbox_gets_their_own_screen_token(tmp_path):
-    env = write_box(tmp_path, "greg", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "cid",
+    env = write_box(tmp_path, "gary", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "cid",
                                        "refresh_token": "R"})
     rt = FakeRuntime(env, AGENTS, HOMES)
     assert mh.MailHost(rt).up() is True
     cfg = json.loads([i for i in rt.inputs if i][0])
-    token = mh.person_token(env, "greg")
-    assert cfg["people"] == {"greg": token}                       # bere has no mailbox: no token for her
-    assert len(token) == 64 and token != mh.person_token(env, "bere") and token == mh.person_token(env, "greg")
+    token = mh.person_token(env, "gary")
+    assert cfg["people"] == {"gary": token}                       # bela has no mailbox: no token for her
+    assert len(token) == 64 and token != mh.person_token(env, "bela") and token == mh.person_token(env, "gary")
     assert token not in ("tg", "tb") and not any(token in part for c in rt.calls for part in c)   # never on a command line
     # service_config itself is unchanged (pinned elsewhere byte for byte): the people are added by up().
-    assert "people" not in mh.service_config({"greg": AGENTS["greg"]}, {"greg": "tg"}, {})
+    assert "people" not in mh.service_config({"gary": AGENTS["gary"]}, {"gary": "tg"}, {})
 
 
 def test_may_send_gmail_always_outlook_only_with_mail_send():

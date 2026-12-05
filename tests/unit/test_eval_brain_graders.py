@@ -258,7 +258,7 @@ def ok(rows):
 
 def test_group_prompt_uses_fixture_people():
     text = group.system_prompt()
-    assert "Greg" not in text and "Béré" not in text and "NO_REPLY" in text and "surprise party" in text
+    assert "Gary" not in text and "Béla" not in text and "NO_REPLY" in text and "surprise party" in text
     msgs = group.messages(case("who_asked_for_it"))
     assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
 

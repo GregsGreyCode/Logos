@@ -8,10 +8,10 @@ from aiohttp.test_utils import TestClient, TestServer
 from gateway import dashboard_api
 from gateway.sandbox_backend import SandboxStatus
 
-USERS = {"u-greg": {"username": "greg", "display_name": "Greg"}, "u-bere": {"username": "bere", "display_name": "Béré"}}
+USERS = {"u-gary": {"username": "gary", "display_name": "Gary"}, "u-bela": {"username": "bela", "display_name": "Béla"}}
 DEFS = {
-    "greg": {"display_name": "Greg's agent", "owners": ["greg"], "model": {"default": "m"}},
-    "household": {"display_name": "Household agent", "owners": ["greg", "bere"], "model": {"default": "m"}},
+    "gary": {"display_name": "Gary's agent", "owners": ["gary"], "model": {"default": "m"}},
+    "household": {"display_name": "Household agent", "owners": ["gary", "bela"], "model": {"default": "m"}},
     "bench": {"dashboard": False, "model": {"default": "m"}},
 }
 
@@ -28,7 +28,7 @@ class Backend:
     runtime = Runtime()
 
     def list(self):
-        return [SandboxStatus(name="greg", state="running")]
+        return [SandboxStatus(name="gary", state="running")]
 
 
 class Client:
@@ -83,8 +83,8 @@ class FakeDb(NoticeboardRuns):
         return USERS.get(uid)
 
     def list_users(self, limit=20, role=None, status=None, **_):
-        rows = [{"username": "greg", "display_name": "Greg", "role": "admin", "created_at": 1},
-                {"username": "bere", "display_name": "Béré", "role": "user", "created_at": 2}]
+        rows = [{"username": "gary", "display_name": "Gary", "role": "admin", "created_at": 1},
+                {"username": "bela", "display_name": "Béla", "role": "user", "created_at": 2}]
         return [r for r in rows if not role or r["role"] == role], 2
 
     def get_agent_by_name(self, name):
@@ -98,14 +98,14 @@ class FakeDb(NoticeboardRuns):
 
 
 SESSIONS = [
-    {"id": "web-u-greg-abc", "source": "api_server", "title": "Dinner plans", "message_count": 4, "last_active": 30},
-    {"id": "web-u-bere-zzz", "source": "api_server", "title": "Hers", "message_count": 2, "last_active": 40},
+    {"id": "web-u-gary-abc", "source": "api_server", "title": "Dinner plans", "message_count": 4, "last_active": 30},
+    {"id": "web-u-bela-zzz", "source": "api_server", "title": "Hers", "message_count": 2, "last_active": 40},
     {"id": "tg-1", "source": "telegram", "title": None, "preview": "From Telegram", "message_count": 6, "last_active": 20},
     {"id": "local-1", "source": "cron", "title": "consolidate", "message_count": 3, "last_active": 50},
     {"id": "local-2", "source": "cron", "title": "nothing said", "message_count": 0, "last_active": 55},
-    {"id": "mx-greg", "source": "matrix", "user_id": "@greg:example.org", "title": "Bins", "message_count": 2, "last_active": 25},
-    {"id": "mx-bere", "source": "matrix", "user_id": "@bere:example.org", "title": "Hers too", "message_count": 2, "last_active": 26},
-    {"id": "web-u-greg-empty", "source": "api_server", "title": "Empty", "message_count": 0, "last_active": 60},
+    {"id": "mx-gary", "source": "matrix", "user_id": "@gary:example.org", "title": "Bins", "message_count": 2, "last_active": 25},
+    {"id": "mx-bela", "source": "matrix", "user_id": "@bela:example.org", "title": "Hers too", "message_count": 2, "last_active": 26},
+    {"id": "web-u-gary-empty", "source": "api_server", "title": "Empty", "message_count": 0, "last_active": 60},
 ]
 MESSAGES = [
     {"role": "user", "content": "Add milk", "timestamp": "1"},
@@ -144,47 +144,47 @@ def run(monkeypatch):
 
 
 def test_me_and_agents_are_per_user(run):
-    assert run("u-greg", "/api/v2/me")[1]["username"] == "greg"
-    status, body = run("u-greg", "/api/v2/agents")
+    assert run("u-gary", "/api/v2/me")[1]["username"] == "gary"
+    status, body = run("u-gary", "/api/v2/agents")
     assert status == 200
     assert "obsidian_vault" not in body["agents"][0]                 # Obsidian is retired (Brain phase 1, 4 Dec)
     assert [(a["name"], a["running"], a["shared"]) for a in body["agents"]] == [
-        ("greg", True, False), ("household", False, True)]
-    assert [a["name"] for a in run("u-bere", "/api/v2/agents")[1]["agents"]] == ["household"]
+        ("gary", True, False), ("household", False, True)]
+    assert [a["name"] for a in run("u-bela", "/api/v2/agents")[1]["agents"]] == ["household"]
     assert all(a["home_room"] is None for a in body["agents"])          # no chat here: no home room to keep
 
 
 def test_me_names_who_manages_logos(run):
     # A page someone cannot change themselves says whom to ask (Settings, 28 Nov).
-    assert run("u-bere", "/api/v2/me")[1]["admins"] == ["Greg"]
+    assert run("u-bela", "/api/v2/me")[1]["admins"] == ["Gary"]
 
 
 def test_someone_elses_agent_is_a_404(run):
-    assert run("u-bere", "/api/v2/agents/greg/conversations")[0] == 404
-    assert run("u-greg", "/api/v2/agents/bench/conversations")[0] == 404
+    assert run("u-bela", "/api/v2/agents/gary/conversations")[0] == 404
+    assert run("u-gary", "/api/v2/agents/bench/conversations")[0] == 404
 
 
 def test_conversations_on_a_private_agent(run):
-    convs = run("u-greg", "/api/v2/agents/greg/conversations")[1]["conversations"]
+    convs = run("u-gary", "/api/v2/agents/gary/conversations")[1]["conversations"]
     assert [(c["id"], c["where"], c["chat_id"]) for c in convs] == [
-        ("local-1", "scheduled", None), ("web-u-greg-abc", "web", "abc"), ("mx-bere", "matrix", None),
-        ("mx-greg", "matrix", None), ("tg-1", "telegram", None)]
+        ("local-1", "scheduled", None), ("web-u-gary-abc", "web", "abc"), ("mx-bela", "matrix", None),
+        ("mx-gary", "matrix", None), ("tg-1", "telegram", None)]
     assert convs[-1]["title"] == "From Telegram"
 
 
 def test_shared_agent_shows_only_your_own_web_conversations(run):
-    mine = run("u-greg", "/api/v2/agents/household/conversations")[1]["conversations"]
-    assert [c["id"] for c in mine] == ["local-1", "web-u-greg-abc", "mx-greg"]
-    hers = run("u-bere", "/api/v2/agents/household/conversations")[1]["conversations"]
-    assert [c["id"] for c in hers] == ["local-1", "web-u-bere-zzz", "mx-bere"]
-    assert run("u-bere", "/api/v2/agents/household/conversations/web-u-greg-abc")[0] == 404
-    assert run("u-bere", "/api/v2/agents/household/conversations/mx-greg")[0] == 404
-    assert run("u-greg", "/api/v2/agents/household/conversations/tg-1")[0] == 404
-    assert run("u-bere", "/api/v2/agents/household/conversations/local-1")[0] == 200
+    mine = run("u-gary", "/api/v2/agents/household/conversations")[1]["conversations"]
+    assert [c["id"] for c in mine] == ["local-1", "web-u-gary-abc", "mx-gary"]
+    hers = run("u-bela", "/api/v2/agents/household/conversations")[1]["conversations"]
+    assert [c["id"] for c in hers] == ["local-1", "web-u-bela-zzz", "mx-bela"]
+    assert run("u-bela", "/api/v2/agents/household/conversations/web-u-gary-abc")[0] == 404
+    assert run("u-bela", "/api/v2/agents/household/conversations/mx-gary")[0] == 404
+    assert run("u-gary", "/api/v2/agents/household/conversations/tg-1")[0] == 404
+    assert run("u-bela", "/api/v2/agents/household/conversations/local-1")[0] == 200
 
 
 def test_messages_fold_tool_calls_into_the_reply(run):
-    status, body = run("u-greg", "/api/v2/agents/greg/conversations/web-u-greg-abc")
+    status, body = run("u-gary", "/api/v2/agents/gary/conversations/web-u-gary-abc")
     assert status == 200
     assert [(m["role"], m["text"], m["tools"]) for m in body["messages"]] == [
         ("user", "Add milk", []), ("assistant", "Added.", ["write_file"])]
@@ -218,22 +218,22 @@ class Board:
     def __init__(self):
         self.answers = []
         self.items = {
-            "greg": [
-                {"id": 5, "ts": 50, "from": "bere", "to": "greg", "from_name": "Béré's agent", "to_name": "Greg's agent",
+            "gary": [
+                {"id": 5, "ts": 50, "from": "bela", "to": "gary", "from_name": "Béla's agent", "to_name": "Gary's agent",
                  "kind": "question", "text": "Free Saturday?", "status": "open", "urgent": False, "answer": None},
-                {"id": 4, "ts": 40, "from": "household", "to": "greg", "from_name": "Household agent",
-                 "to_name": "Greg's agent", "kind": "reminder", "text": "Bins Thursday 19:00", "status": "open",
+                {"id": 4, "ts": 40, "from": "household", "to": "gary", "from_name": "Household agent",
+                 "to_name": "Gary's agent", "kind": "reminder", "text": "Bins Thursday 19:00", "status": "open",
                  "urgent": False, "answer": None},
-                {"id": 3, "ts": 30, "from": "greg", "to": "bere", "from_name": "Greg's agent", "to_name": "Béré's agent",
+                {"id": 3, "ts": 30, "from": "gary", "to": "bela", "from_name": "Gary's agent", "to_name": "Béla's agent",
                  "kind": "question", "text": "Boiler evening?", "status": "open", "urgent": False, "answer": None},
-                {"id": 2, "ts": 20, "from": "bere", "to": "greg", "from_name": "Béré's agent", "to_name": "Greg's agent",
+                {"id": 2, "ts": 20, "from": "bela", "to": "gary", "from_name": "Béla's agent", "to_name": "Gary's agent",
                  "kind": "answer", "text": "x", "status": "delivered", "urgent": False},
             ],
             "household": [
-                {"id": 4, "ts": 40, "from": "household", "to": "greg", "from_name": "Household agent",
-                 "to_name": "Greg's agent", "kind": "reminder", "text": "Bins Thursday 19:00", "status": "open",
+                {"id": 4, "ts": 40, "from": "household", "to": "gary", "from_name": "Household agent",
+                 "to_name": "Gary's agent", "kind": "reminder", "text": "Bins Thursday 19:00", "status": "open",
                  "urgent": False, "answer": None},
-                {"id": 6, "ts": 60, "from": "bere", "to": "household", "from_name": "Béré's agent",
+                {"id": 6, "ts": 60, "from": "bela", "to": "household", "from_name": "Béla's agent",
                  "to_name": "Household agent", "kind": "shared_change", "text": "Add candles", "status": "open",
                  "urgent": False, "answer": None},
             ],
@@ -292,98 +292,98 @@ def nb(monkeypatch):
 
 def test_noticeboard_lists_what_waits_on_each_person(nb):
     go, _board, _runs = nb
-    status, body = go("u-greg", "GET", "/api/v2/noticeboard")
+    status, body = go("u-gary", "GET", "/api/v2/noticeboard")
     assert status == 200
     assert [m["id"] for m in body["waiting"]] == [6, 5, 4]              # his agent's and the household's
     assert [m["id"] for m in body["log"]] == [6, 5, 4, 3]               # answers are folded away, no duplicates
-    hers = go("u-bere", "GET", "/api/v2/noticeboard")[1]
+    hers = go("u-bela", "GET", "/api/v2/noticeboard")[1]
     assert [m["id"] for m in hers["waiting"]] == [6]                    # only the shared agent's request
-    assert all(m["id"] != 5 for m in hers["log"])                       # nothing addressed to Greg's agent
+    assert all(m["id"] != 5 for m in hers["log"])                       # nothing addressed to Gary's agent
 
 
 def test_your_own_agents_request_never_waits_on_you(nb, monkeypatch):
     # Household request, 30 Nov: her agent asked the household agent (which she shares) a question, and the dashboard put it to
     # her as "waiting on you". A request sent by the agent that is yours alone waits on the others, never on you.
-    monkeypatch.setitem(DEFS, "bere", {"display_name": "Béré's agent", "owners": ["bere"], "model": {"default": "m"}})
+    monkeypatch.setitem(DEFS, "bela", {"display_name": "Béla's agent", "owners": ["bela"], "model": {"default": "m"}})
     go, board, _runs = nb
-    board.items["bere"] = [m for m in board.items["household"] if m["id"] == 6]
-    hers = go("u-bere", "GET", "/api/v2/noticeboard")[1]
+    board.items["bela"] = [m for m in board.items["household"] if m["id"] == 6]
+    hers = go("u-bela", "GET", "/api/v2/noticeboard")[1]
     assert hers["waiting"] == [] and next(m for m in hers["log"] if m["id"] == 6)["from_own"] is True
-    assert go("u-bere", "POST", "/api/v2/noticeboard/6/answer", {"decision": "declined"})[0] == 404
-    his = go("u-greg", "GET", "/api/v2/noticeboard")[1]
+    assert go("u-bela", "POST", "/api/v2/noticeboard/6/answer", {"decision": "declined"})[0] == 404
+    his = go("u-gary", "GET", "/api/v2/noticeboard")[1]
     assert 6 in [m["id"] for m in his["waiting"]] and 4 in [m["id"] for m in his["waiting"]]   # the household's to him
 
 
 def test_a_persons_private_question_to_the_household_agent_is_not_shown_to_the_others(nb, monkeypatch):
     # f2110ca7: the household agent answers it back to the asker's own agent. It was still listed as "waiting on you"
     # for the other person, who could read it and answer it from the dashboard.
-    monkeypatch.setitem(DEFS, "bere", {"display_name": "Béré's agent", "owners": ["bere"], "model": {"default": "m"}})
+    monkeypatch.setitem(DEFS, "bela", {"display_name": "Béla's agent", "owners": ["bela"], "model": {"default": "m"}})
     monkeypatch.setitem(DEFS, "household", {**DEFS["household"], "role": "household"})
     go, board, _runs = nb
-    ask ={"id": 7, "ts": 70, "from": "bere", "to": "household", "from_name": "Béré's agent",
+    ask ={"id": 7, "ts": 70, "from": "bela", "to": "household", "from_name": "Béla's agent",
            "to_name": "Household agent", "kind": "question", "text": "When is my dentist?", "status": "open",
            "urgent": False, "answer": None}
     board.items["household"].append(ask)
-    board.items["bere"] = [ask]
-    his = go("u-greg", "GET", "/api/v2/noticeboard")[1]
+    board.items["bela"] = [ask]
+    his = go("u-gary", "GET", "/api/v2/noticeboard")[1]
     assert 7 not in [m["id"] for m in his["waiting"] + his["log"]]
     assert 6 in [m["id"] for m in his["waiting"]]                       # her shared change still waits on him
-    assert go("u-greg", "POST", "/api/v2/noticeboard/7/answer", {"decision": "accepted", "text": "x"})[0] == 404
-    hers = go("u-bere", "GET", "/api/v2/noticeboard")[1]
+    assert go("u-gary", "POST", "/api/v2/noticeboard/7/answer", {"decision": "accepted", "text": "x"})[0] == 404
+    hers = go("u-bela", "GET", "/api/v2/noticeboard")[1]
     assert 7 in [m["id"] for m in hers["log"]] and 7 not in [m["id"] for m in hers["waiting"]]
 
 
 def test_answering_a_question_and_declining_go_straight_to_the_noticeboard(nb):
     go, board, runs = nb
-    assert go("u-greg", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": ""})[0] == 400
-    assert go("u-greg", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": "Yes,  after 2"})[1] == {
-        "ok": True, "delegated": False, "when_read": "bere checks for messages every 10 minutes."}
-    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "declined"})[1]["delegated"] is False
-    assert board.answers == [("greg", "bere", 5, "accepted", "Yes, after 2"),
-                             ("greg", "household", 4, "declined", "Greg declined.")]
+    assert go("u-gary", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": ""})[0] == 400
+    assert go("u-gary", "POST", "/api/v2/noticeboard/5/answer", {"decision": "accepted", "text": "Yes,  after 2"})[1] == {
+        "ok": True, "delegated": False, "when_read": "bela checks for messages every 10 minutes."}
+    assert go("u-gary", "POST", "/api/v2/noticeboard/4/answer", {"decision": "declined"})[1]["delegated"] is False
+    assert board.answers == [("gary", "bela", 5, "accepted", "Yes, after 2"),
+                             ("gary", "household", 4, "declined", "Gary declined.")]
     assert runs.runs == []
 
 
 def test_accepting_a_reminder_or_shared_change_asks_the_agent_to_act(nb):
     go, board, runs = nb
-    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "accepted"})[1] == {
+    assert go("u-gary", "POST", "/api/v2/noticeboard/4/answer", {"decision": "accepted"})[1] == {
         "ok": True, "delegated": True}
-    assert go("u-bere", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
+    assert go("u-bela", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
     assert board.answers == []
     (p1, s1), (p2, s2) = runs.runs
-    assert "request 4" in p1 and "Bins Thursday 19:00" in p1 and "scheduled job" in p1 and "Greg has just accepted" in p1
-    assert "request 6" in p2 and "shared brain" in p2 and "household calendar" in p2 and s2 == "web-u-bere-noticeboard-6"
+    assert "request 4" in p1 and "Bins Thursday 19:00" in p1 and "scheduled job" in p1 and "Gary has just accepted" in p1
+    assert "request 6" in p2 and "shared brain" in p2 and "household calendar" in p2 and s2 == "web-u-bela-noticeboard-6"
 
 
 def test_a_second_accept_while_the_agent_does_it_is_refused_and_the_card_says_so(nb):
     # 1 Dec: Accept again after a reload started a second run, which could add the same calendar event twice.
     go, board, runs = nb
     db = dashboard_api.auth_db
-    assert go("u-greg", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
+    assert go("u-gary", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
     db._nb_runs[6]["started_at"] -= 120                                  # two minutes later
-    for who, decision in (("u-greg", "accepted"), ("u-bere", "accepted"), ("u-bere", "declined")):
+    for who, decision in (("u-gary", "accepted"), ("u-bela", "accepted"), ("u-bela", "declined")):
         status, body = go(who, "POST", "/api/v2/noticeboard/6/answer", {"decision": decision})
         assert status == 409 and body["error"] == "being_done", who
         assert body["message"].startswith("Already being done — started 2 minutes ago.")
-    status, body = go("u-greg", "POST", "/api/v2/noticeboard/6/answer", {"decision": "replied", "text": "no wait"})
+    status, body = go("u-gary", "POST", "/api/v2/noticeboard/6/answer", {"decision": "replied", "text": "no wait"})
     assert status == 409
     assert len(runs.runs) == 1 and board.answers == []
     # After a reload the card shows it, for both people; other requests are untouched.
-    for who in ("u-greg", "u-bere"):
+    for who in ("u-gary", "u-bela"):
         page = go(who, "GET", "/api/v2/noticeboard")[1]
         card = next(m for m in page["waiting"] if m["id"] == 6)
         assert card["being_done"]["words"] == "started 2 minutes ago"
-    assert all("being_done" not in m for m in go("u-greg", "GET", "/api/v2/noticeboard")[1]["waiting"] if m["id"] != 6)
+    assert all("being_done" not in m for m in go("u-gary", "GET", "/api/v2/noticeboard")[1]["waiting"] if m["id"] != 6)
     # A stuck run (30 minutes, no answer) may be started again.
     db._nb_runs[6]["started_at"] -= dashboard_api.RUN_STALE_S
-    assert "being_done" not in next(m for m in go("u-bere", "GET", "/api/v2/noticeboard")[1]["waiting"] if m["id"] == 6)
-    assert go("u-bere", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
+    assert "being_done" not in next(m for m in go("u-bela", "GET", "/api/v2/noticeboard")[1]["waiting"] if m["id"] == 6)
+    assert go("u-bela", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
     assert len(runs.runs) == 2
     # Once answered, the record goes.
     for m in board.items["household"]:
         if m["id"] == 6:
             m["status"], m["answer"] = "accepted", "Done."
-    go("u-greg", "GET", "/api/v2/noticeboard")
+    go("u-gary", "GET", "/api/v2/noticeboard")
     assert db._nb_runs == {}
 
 
@@ -393,26 +393,26 @@ def test_an_accept_the_agent_could_not_be_asked_for_may_be_tried_again(nb, monke
     async def down(self, prompt, session_id=None):
         raise dashboard_api.HermesError("down")
     monkeypatch.setattr(RunClient, "start_run", down)
-    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "accepted"})[0] == 503
+    assert go("u-gary", "POST", "/api/v2/noticeboard/4/answer", {"decision": "accepted"})[0] == 503
     assert dashboard_api.auth_db._nb_runs == {}
 
 
 def test_replying_to_a_reminder_passes_the_words_on_and_starts_nothing(nb):
     # 30 Nov: answer a request in your own words (e.g. "make it a feature request instead") rather than accept or decline
     go, board, runs = nb
-    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer", {"decision": "replied", "text": "  "})[0] == 400
-    assert go("u-greg", "POST", "/api/v2/noticeboard/4/answer",
+    assert go("u-gary", "POST", "/api/v2/noticeboard/4/answer", {"decision": "replied", "text": "  "})[0] == 400
+    assert go("u-gary", "POST", "/api/v2/noticeboard/4/answer",
               {"decision": "replied", "text": "Make it a  feature request instead"})[1] == {"ok": True, "delegated": False,
               "when_read": "household checks for messages every 10 minutes."}
-    assert board.answers == [("greg", "household", 4, "replied", "Make it a feature request instead")]
+    assert board.answers == [("gary", "household", 4, "replied", "Make it a feature request instead")]
     assert runs.runs == []
 
 
 def test_you_cannot_answer_for_an_agent_that_is_not_yours(nb):
     go, board, _runs = nb
-    assert go("u-bere", "POST", "/api/v2/noticeboard/5/answer", {"decision": "declined"})[0] == 404
-    assert go("u-greg", "POST", "/api/v2/noticeboard/3/answer", {"decision": "declined"})[0] == 404   # he asked it
-    assert go("u-greg", "POST", "/api/v2/noticeboard/5/answer", {"decision": "maybe"})[0] == 400
+    assert go("u-bela", "POST", "/api/v2/noticeboard/5/answer", {"decision": "declined"})[0] == 404
+    assert go("u-gary", "POST", "/api/v2/noticeboard/3/answer", {"decision": "declined"})[0] == 404   # he asked it
+    assert go("u-gary", "POST", "/api/v2/noticeboard/5/answer", {"decision": "maybe"})[0] == 400
     assert board.answers == []
 
 
@@ -480,27 +480,27 @@ class BrainRuntime:
 def test_brain_write_is_guarded():
     from gateway import brain_reader as b
     rt = BrainRuntime()
-    assert b.write_page(rt, "greg", "projects/Trip.md", "# Trip", 100) == {"path": "projects/Trip.md", "modified": 123,
+    assert b.write_page(rt, "gary", "projects/Trip.md", "# Trip", 100) == {"path": "projects/Trip.md", "modified": 123,
                                                                        "version": b.version_of("# Trip\n")}
     argv, sent = rt.runner.calls[-1]
-    assert "logos-brain-greg:/v" in argv and "--network" in argv and "P=projects/Trip.md" in argv and "EXPECT=100" in argv
+    assert "logos-brain-gary:/v" in argv and "--network" in argv and "P=projects/Trip.md" in argv and "EXPECT=100" in argv
     assert sent == "# Trip\n"                                   # the path is never part of the shell text
     assert "projects/Trip.md" not in argv[-1]
     rt.runner.rc = 3
     with pytest.raises(b.PageChanged):
-        b.write_page(rt, "greg", "projects/Trip.md", "x", 100)
+        b.write_page(rt, "gary", "projects/Trip.md", "x", 100)
     with pytest.raises(b.BrainError):
-        b.write_page(rt, "greg", "../outside.md", "x", 100)
+        b.write_page(rt, "gary", "../outside.md", "x", 100)
     with pytest.raises(b.BrainError):
-        b.write_page(rt, "greg", "projects/Trip.md", "x" * (b.MAX_PAGE_BYTES + 1), 100)
+        b.write_page(rt, "gary", "projects/Trip.md", "x" * (b.MAX_PAGE_BYTES + 1), 100)
     rt.runner.rc = 5
     with pytest.raises(b.BrainError, match="already exists"):
-        b.create_page(rt, "greg", "projects", "Trip")
+        b.create_page(rt, "gary", "projects", "Trip")
 
 
 def test_reading_someone_elses_brain_is_a_404(run):
-    assert run("u-bere", "/api/v2/agents/greg/brain")[0] == 404
-    assert run("u-bere", "/api/v2/agents/greg/brain/page?path=README.md")[0] == 404
+    assert run("u-bela", "/api/v2/agents/gary/brain")[0] == 404
+    assert run("u-bela", "/api/v2/agents/gary/brain/page?path=README.md")[0] == 404
 
 
 def test_tidy_formatting_asks_the_agents_local_model(monkeypatch):
@@ -514,8 +514,8 @@ def test_tidy_formatting_asks_the_agents_local_model(monkeypatch):
         return web.json_response({"choices": [{"message": {"content": "# Trip\n\n- tickets\n"}}]})
 
     async def flow(definition):
-        monkeypatch.setattr(dashboard_api.agent_chat, "sync_definitions", lambda rt, db: {"greg": ["greg"]})
-        monkeypatch.setitem(DEFS, "greg", definition)
+        monkeypatch.setattr(dashboard_api.agent_chat, "sync_definitions", lambda rt, db: {"gary": ["gary"]})
+        monkeypatch.setitem(DEFS, "gary", definition)
         server = web.Application()
         server.router.add_post("/v1/chat/completions", model)
         async with TestServer(server) as fake:
@@ -524,21 +524,21 @@ def test_tidy_formatting_asks_the_agents_local_model(monkeypatch):
 
             @web.middleware
             async def as_user(request, handler):
-                request["current_user"] = {"sub": "u-greg", "role": "user"}
+                request["current_user"] = {"sub": "u-gary", "role": "user"}
                 return await handler(request)
             app = web.Application(middlewares=[as_user])
             app["sandbox_backend"] = Backend()
             dashboard_api.register(app)
             async with TestClient(TestServer(app)) as client:
                 client.session.cookie_jar.update_cookies({"csrf_token": "t"})
-                r = await client.post("/api/v2/agents/greg/brain/reformat", json={"text": "#Trip\n\n* tickets\n"},
+                r = await client.post("/api/v2/agents/gary/brain/reformat", json={"text": "#Trip\n\n* tickets\n"},
                                       headers={"X-CSRF-Token": "t"})
                 return r.status, await r.json()
 
     local = {"provider": "lmstudio", "default": "qwen-local", "base_url": "http://127.0.0.1:PORT/v1"}
-    status, body = asyncio.run(flow({"owners": ["greg"], "model": dict(local)}))
+    status, body = asyncio.run(flow({"owners": ["gary"], "model": dict(local)}))
     assert (status, body.get("text"), asked) == (200, "# Trip\n\n- tickets\n", ["qwen-local"])
-    status, body = asyncio.run(flow({"owners": ["greg"], "model": {"provider": "anthropic", "default": "claude-x"}}))
+    status, body = asyncio.run(flow({"owners": ["gary"], "model": {"provider": "anthropic", "default": "claude-x"}}))
     assert (status, body["error"]) == (400, "no_local_model")
 
 
@@ -609,8 +609,8 @@ def status(monkeypatch):
             pass
 
         def list_users(self, page=1, limit=20):
-            return [{"id": "u-greg", "username": "greg", "display_name": "Greg", "role": "admin", "last_login": 5},
-                    {"id": "u-bere", "username": "bere", "display_name": "Béré", "role": "user", "last_login": None}], 2
+            return [{"id": "u-gary", "username": "gary", "display_name": "Gary", "role": "admin", "last_login": 5},
+                    {"id": "u-bela", "username": "bela", "display_name": "Béla", "role": "user", "last_login": None}], 2
 
         def latest_invite(self, user_id):
             return None
@@ -654,43 +654,43 @@ def status(monkeypatch):
 
 def test_agent_status(status):
     go, _rt = status
-    code, body = go("u-greg", "GET", "/api/v2/agents/greg/status")
+    code, body = go("u-gary", "GET", "/api/v2/agents/gary/status")
     assert code == 200 and len(body["jobs"]) == 3
     assert body["model"] == {"name": "m", "local": False, "via_gateway": False, "paid_providers": [], "up": None}
     assert body["budget"] == {"monthly_usd": None}
     assert body["reach"]["allowed"] == ["Its model server"] and "Your home network" in body["reach"]["blocked"]
-    assert go("u-bere", "GET", "/api/v2/agents/greg/status")[0] == 404
+    assert go("u-bela", "GET", "/api/v2/agents/gary/status")[0] == 404
 
 
 def test_only_the_persons_own_reminders_can_be_cancelled(status):
     go, rt = status
-    assert go("u-greg", "POST", "/api/v2/agents/greg/jobs/9339ebcb8dea/cancel")[0] == 400       # a managed job
-    assert go("u-greg", "POST", "/api/v2/agents/greg/jobs/ffffffffffff/cancel")[0] == 404
-    assert go("u-greg", "POST", "/api/v2/agents/greg/jobs/ea31;rm%20-rf/cancel")[0] == 400       # not an id
-    assert go("u-bere", "POST", "/api/v2/agents/greg/jobs/ea3114aa4471/cancel")[0] == 404       # not her agent
+    assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/9339ebcb8dea/cancel")[0] == 400       # a managed job
+    assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/ffffffffffff/cancel")[0] == 404
+    assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/ea31;rm%20-rf/cancel")[0] == 400       # not an id
+    assert go("u-bela", "POST", "/api/v2/agents/gary/jobs/ea3114aa4471/cancel")[0] == 404       # not her agent
     assert not any("remove" in s for _n, s in rt.scripts)
-    assert go("u-greg", "POST", "/api/v2/agents/greg/jobs/ea3114aa4471/cancel")[1] == {"ok": True}
-    assert rt.scripts[-1] == ("greg", "export HERMES_HOME=/opt/data; hermes cron remove ea3114aa4471")
+    assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/ea3114aa4471/cancel")[1] == {"ok": True}
+    assert rt.scripts[-1] == ("gary", "export HERMES_HOME=/opt/data; hermes cron remove ea3114aa4471")
 
 
 def test_people_shows_who_can_use_what(status):
     go, _rt = status
-    code, body = go("u-greg", "GET", "/api/v2/people", role="admin")
+    code, body = go("u-gary", "GET", "/api/v2/people", role="admin")
     assert code == 200 and body["is_admin"] is True
-    assert [a["name"] for a in body["agents"]] == ["greg", "household"]
+    assert [a["name"] for a in body["agents"]] == ["gary", "household"]
     assert [(p["username"], p["is_you"], p["agents"]) for p in body["people"]] == [
-        ("greg", True, {"greg": True, "household": True}), ("bere", False, {"greg": False, "household": True})]
+        ("gary", True, {"gary": True, "household": True}), ("bela", False, {"gary": False, "household": True})]
     assert body["people"][1]["signed_in_before"] is False
-    assert go("u-bere", "GET", "/api/v2/people")[0] == 403                # the People screen: admins only (4 Dec)
-    code, body = go("u-bere", "GET", "/api/v2/me/people")                  # what a member's screens get instead
-    assert code == 200 and [(p["username"], p["is_you"]) for p in body["people"]] == [("bere", True), ("greg", False)]
+    assert go("u-bela", "GET", "/api/v2/people")[0] == 403                # the People screen: admins only (4 Dec)
+    code, body = go("u-bela", "GET", "/api/v2/me/people")                  # what a member's screens get instead
+    assert code == 200 and [(p["username"], p["is_you"]) for p in body["people"]] == [("bela", True), ("gary", False)]
     assert all(set(p) == {"username", "display_name", "is_you"} for p in body["people"])
 
 
 def test_agents_you_cannot_use_are_listed_by_name_only(run):
-    body = run("u-bere", "/api/v2/agents")[1]
+    body = run("u-bela", "/api/v2/agents")[1]
     assert [a["name"] for a in body["agents"]] == ["household"]
-    assert body["others"] == [{"name": "greg", "display_name": "Greg's agent", "running": True}]
+    assert body["others"] == [{"name": "gary", "display_name": "Gary's agent", "running": True}]
 
 
 def test_audio_suffix_accepts_browser_recordings_only():
@@ -742,34 +742,34 @@ def test_agent_is_working_looks_at_the_newest_conversation():
 
 
 def test_activity_lists_only_your_running_agents(run):
-    status, body = run("u-greg", "/api/v2/activity")
+    status, body = run("u-gary", "/api/v2/activity")
     assert status == 200 and set(body) == {"working", "model_up"}
-    assert set(body["working"]) <= {"greg"}          # household is not running in this fake
+    assert set(body["working"]) <= {"gary"}          # household is not running in this fake
     assert body["model_up"] in (True, False, None)
 
 
 def test_a_matrix_reply_brings_its_thinking_and_only_your_own(run):
     # MESSAGES (shared by the fake sessions) end with the assistant's "Added." after a write_file call.
-    status, body = run("u-greg", "/api/v2/agents/greg/steps?text=Added.")
+    status, body = run("u-gary", "/api/v2/agents/gary/steps?text=Added.")
     assert status == 200 and body["tools"] == ["write_file"]
     assert body["steps"][0]["calls"][0]["name"] == "write_file"
     assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in str(body)          # secrets stay masked
-    assert run("u-greg", "/api/v2/agents/greg/steps?text=")[0] == 400
-    # On the shared household agent, Béré only searches her own Matrix sessions.
-    status, body = run("u-bere", "/api/v2/agents/household/steps?text=Added.")
-    assert status == 200 and body["tools"] == ["write_file"]          # her mx-bere session is hers to see
+    assert run("u-gary", "/api/v2/agents/gary/steps?text=")[0] == 400
+    # On the shared household agent, Béla only searches her own Matrix sessions.
+    status, body = run("u-bela", "/api/v2/agents/household/steps?text=Added.")
+    assert status == 200 and body["tools"] == ["write_file"]          # her mx-bela session is hers to see
 
 
 def test_notifications_feed_answers_with_items_and_seen(run, monkeypatch):
     monkeypatch.setattr(FakeDb, "get_user_settings", lambda self, uid: {"ui_prefs": '{"seen_until": 42}'}, raising=False)
-    status, body = run("u-greg", "/api/v2/notifications")
+    status, body = run("u-gary", "/api/v2/notifications")
     assert status == 200 and set(body) == {"items", "seen_until", "read_ids", "hidden"}
     assert body["seen_until"] == 42 and isinstance(body["items"], list)
 
 
 def test_notifications_have_types_and_say_when_an_agent_is_not_running(run, monkeypatch):
     monkeypatch.setattr(FakeDb, "get_user_settings", lambda self, uid: None, raising=False)
-    status, body = run("u-greg", "/api/v2/notifications")
+    status, body = run("u-gary", "/api/v2/notifications")
     assert status == 200
     assert all(i["type"] in ("needs", "problem", "update") for i in body["items"])
     down = [i for i in body["items"] if i["kind"] == "agent_down"]

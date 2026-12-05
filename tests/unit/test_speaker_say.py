@@ -17,9 +17,9 @@ from gateway import presence, speaker_say as ss, speaker_voice as sv, tts
 
 REPO = Path(__file__).resolve().parents[2]
 HOME_VOICE = "en_GB-northern_english_male-medium"
-FINN = {"name": "greg", "speaker_voice": "en_GB-alan-medium", "speaker_name": "Finn", "owners": ["greg"],
+FINN = {"name": "gary", "speaker_voice": "en_GB-alan-medium", "speaker_name": "Finn", "owners": ["gary"],
         "timezone": "Europe/London"}
-HOUSEHOLD = {"name": "household", "role": "household", "speaker_voice": HOME_VOICE, "owners": ["greg", "bere"]}
+HOUSEHOLD = {"name": "household", "role": "household", "speaker_voice": HOME_VOICE, "owners": ["gary", "bela"]}
 DAY = datetime(2026, 11, 27, 18, 30)
 NIGHT = datetime(2026, 11, 27, 23, 15)
 
@@ -32,7 +32,7 @@ def env(tmp_path, monkeypatch):
     (tmp_path / ".local/state/logos/speaker").mkdir(parents=True)
     e = {"HOME": str(tmp_path)}
     monkeypatch.setattr(sv, "_choices", lambda: {})
-    monkeypatch.setattr(sv, "_definition", lambda app, agent: {"greg": FINN, "household": HOUSEHOLD}.get(agent, {}))
+    monkeypatch.setattr(sv, "_definition", lambda app, agent: {"gary": FINN, "household": HOUSEHOLD}.get(agent, {}))
     sv._cache.clear(), sv._said.clear()
     presence._cache.clear()
     yield e
@@ -62,31 +62,31 @@ def say(app, agent, definition, text, env, private=False, person=None, now=DAY):
 def test_a_reminder_is_said_in_the_agents_own_voice(env, caplog):
     speaker = Speaker()
     caplog.set_level(logging.INFO, logger="gateway.speaker_say")
-    out = say(app_with(speaker), "greg", FINN, "Greg, it's time to call the plumber.", env)
+    out = say(app_with(speaker), "gary", FINN, "Gary, it's time to call the plumber.", env)
     assert out == {"spoken": True}
     entity, message, chime = speaker.said[0]
     assert entity == "assist_satellite.test_speaker_assist_satellite" and chime is True
-    assert tts.unmark(message) == ("Greg, it's time to call the plumber.", "en_GB-alan-medium")
+    assert tts.unmark(message) == ("Gary, it's time to call the plumber.", "en_GB-alan-medium")
     # and the container meeting those words without their mark would still know whose they are
     state = json.loads((Path(env["HOME"]) / ".local/state/logos/speaker/said.json").read_text())
-    assert tts.choose("Greg, it's time to call the plumber.", None, state)[0] == "en_GB-alan-medium"
+    assert tts.choose("Gary, it's time to call the plumber.", None, state)[0] == "en_GB-alan-medium"
     # the log has who and how long, never the words
-    assert "plumber" not in caplog.text and "greg: spoken (36 characters)" in caplog.text
+    assert "plumber" not in caplog.text and "gary: spoken (36 characters)" in caplog.text
 
 
 def test_french_is_said_in_the_french_voice(env):
     speaker = Speaker()
-    say(app_with(speaker), "household", HOUSEHOLD, "Béré, n'oublie pas d'appeler ta mère.", env)
+    say(app_with(speaker), "household", HOUSEHOLD, "Béla, n'oublie pas d'appeler ta mère.", env)
     assert tts.unmark(speaker.said[0][1])[1] == "fr_FR-tom-medium"
 
 
 def test_nothing_is_said_in_quiet_hours(env):
     speaker = Speaker()
-    out = say(app_with(speaker), "greg", FINN, "The bins go out tonight.", env, now=NIGHT)
+    out = say(app_with(speaker), "gary", FINN, "The bins go out tonight.", env, now=NIGHT)
     assert out["spoken"] is False and out["reason"] == "quiet_hours" and "chat" in out["tell"]
     assert "22:00 to 08:00" in out["tell"] and speaker.said == []
-    assert say(app_with(speaker), "greg", FINN, "x y", env, now=datetime(2026, 11, 28, 7, 59))["reason"] == "quiet_hours"
-    assert say(app_with(speaker), "greg", FINN, "x y", env, now=datetime(2026, 11, 28, 8, 0))["spoken"] is True
+    assert say(app_with(speaker), "gary", FINN, "x y", env, now=datetime(2026, 11, 28, 7, 59))["reason"] == "quiet_hours"
+    assert say(app_with(speaker), "gary", FINN, "x y", env, now=datetime(2026, 11, 28, 8, 0))["spoken"] is True
 
 
 def test_quiet_hours_can_be_changed_or_switched_off(env):
@@ -110,70 +110,70 @@ def test_quiet_hours_are_in_the_agents_time_zone():
 
 def test_private_only_while_that_persons_phone_is_home(env, monkeypatch):
     speaker = Speaker()
-    home = {"greg": False}
+    home = {"gary": False}
 
     async def at_home(user, env=None, clock=None):
         return home.get(user, False)
     monkeypatch.setattr(presence, "at_home", at_home)
-    text = "Greg, your dentist is at four."
-    out = say(app_with(speaker), "greg", FINN, text, env, private=True)        # Finn's person: Greg
+    text = "Gary, your dentist is at four."
+    out = say(app_with(speaker), "gary", FINN, text, env, private=True)        # Finn's person: Gary
     assert out["reason"] == "private_away" and "phone is not at home" in out["tell"] and speaker.said == []
-    home["greg"] = True
-    assert say(app_with(speaker), "greg", FINN, text, env, private=True)["spoken"] is True
+    home["gary"] = True
+    assert say(app_with(speaker), "gary", FINN, text, env, private=True)["spoken"] is True
     # the household agent has two people: it must say whose
     assert say(app_with(speaker), "household", HOUSEHOLD, text, env, private=True)["reason"] == "private_no_person"
-    assert say(app_with(speaker), "household", HOUSEHOLD, text, env, private=True, person="bere")["reason"] == "private_away"
+    assert say(app_with(speaker), "household", HOUSEHOLD, text, env, private=True, person="bela")["reason"] == "private_away"
     # shared household things are said whoever is home
     assert say(app_with(speaker), "household", HOUSEHOLD, "The bins go out tonight.", env)["spoken"] is True
 
 
 def test_private_with_no_presence_set_up_is_away(env):
-    out = say(app_with(Speaker()), "greg", FINN, "Greg, your dentist is at four.", env, private=True)
+    out = say(app_with(Speaker()), "gary", FINN, "Gary, your dentist is at four.", env, private=True)
     assert out["reason"] == "private_away"
 
 
 def test_short_only(env):
     speaker = Speaker()
-    out = say(app_with(speaker), "greg", FINN, "Word " * 80, env)
+    out = say(app_with(speaker), "gary", FINN, "Word " * 80, env)
     assert out["reason"] == "too_long" and str(ss.MAX_CHARS) in out["tell"] and speaker.said == []
-    assert say(app_with(speaker), "greg", FINN, "**Dinner** is *ready* 🍝", env)["spoken"] is True
+    assert say(app_with(speaker), "gary", FINN, "**Dinner** is *ready* 🍝", env)["spoken"] is True
     assert tts.unmark(speaker.said[0][1])[0] == "Dinner is ready."             # as heard: no Markdown or emoji
-    assert say(app_with(speaker), "greg", FINN, "  ", env)["reason"] == "empty"
+    assert say(app_with(speaker), "gary", FINN, "  ", env)["reason"] == "empty"
 
 
 def test_not_too_often(env):
     t = [1000.0]
     speaker = Speaker()
     app = app_with(speaker, clock=lambda: t[0])
-    assert say(app, "greg", FINN, "One.", env)["spoken"] is True
+    assert say(app, "gary", FINN, "One.", env)["spoken"] is True
     t[0] += 10
     assert say(app, "household", HOUSEHOLD, "Two.", env)["reason"] == "busy"   # the speaker just spoke
     for _ in range(ss.PER_HOUR - 1):
         t[0] += ss.GAP_S + 1
-        assert say(app, "greg", FINN, "Again.", env)["spoken"] is True
+        assert say(app, "gary", FINN, "Again.", env)["spoken"] is True
     t[0] += ss.GAP_S + 1
-    out = say(app, "greg", FINN, "Once more.", env)
+    out = say(app, "gary", FINN, "Once more.", env)
     assert out["reason"] == "rate_limited" and "last hour" in out["tell"]
     assert say(app, "household", HOUSEHOLD, "Mine.", env)["spoken"] is True    # per agent
     t[0] += 3600
-    assert say(app, "greg", FINN, "Later.", env)["spoken"] is True
+    assert say(app, "gary", FINN, "Later.", env)["spoken"] is True
     assert len(speaker.said) == ss.PER_HOUR + 2
 
 
 def test_only_agents_on_the_speaker_and_only_where_it_is_set_up(env):
     speaker = Speaker()
-    assert say(app_with(speaker), "bere", {"name": "bere"}, "Hi.", env)["reason"] == "not_on_speaker"
-    assert say(app_with(speaker), "greg", {**FINN, "speaker_say": False}, "Hi.", env)["reason"] == "not_on_speaker"
+    assert say(app_with(speaker), "bela", {"name": "bela"}, "Hi.", env)["reason"] == "not_on_speaker"
+    assert say(app_with(speaker), "gary", {**FINN, "speaker_say": False}, "Hi.", env)["reason"] == "not_on_speaker"
     assert ss.speaks({"speaker_name": "Finn"}) and not ss.speaks({"voice": True})
     (Path(env["HOME"]) / ".config/logos/speaker").write_text("TTS_BIND=192.0.2.20\n")
-    assert say(app_with(speaker), "greg", FINN, "Hi.", env)["reason"] == "off"
+    assert say(app_with(speaker), "gary", FINN, "Hi.", env)["reason"] == "off"
     (Path(env["HOME"]) / ".config/logos/speaker").write_text("ANNOUNCE_ENTITY=light.kitchen\n")
-    assert say(app_with(speaker), "greg", FINN, "Hi.", env)["reason"] == "off"   # only a speaker entity
+    assert say(app_with(speaker), "gary", FINN, "Hi.", env)["reason"] == "off"   # only a speaker entity
     assert speaker.said == []
 
 
 def test_home_assistant_failing_is_told_not_raised(env):
-    out = say(app_with(Speaker(fail="answer 500")), "greg", FINN, "Hi there.", env)
+    out = say(app_with(Speaker(fail="answer 500")), "gary", FINN, "Hi there.", env)
     assert out["reason"] == "failed" and "answer 500" in out["tell"] and "do not retry" in out["tell"]
 
 
@@ -224,19 +224,19 @@ def test_the_endpoint_takes_only_the_agents_own_token(env, monkeypatch):
         ss.register(app)
         app["speaker_say_announce"] = speaker
         async with TestClient(TestServer(app)) as c:
-            good = ss.token_for("greg")
-            ok = await c.post(ss.PATH, json={"agent": "greg", "token": good, "text": "Time for the plumber."})
+            good = ss.token_for("gary")
+            ok = await c.post(ss.PATH, json={"agent": "gary", "token": good, "text": "Time for the plumber."})
             other = await c.post(ss.PATH, json={"agent": "household", "token": good, "text": "x"})
-            bad = await c.post(ss.PATH, json={"agent": "greg"})
+            bad = await c.post(ss.PATH, json={"agent": "gary"})
             # E7: the token in the Authorization header (where OpenShell resolves a placeholder) also works.
-            header = await c.post(ss.PATH, json={"agent": "greg", "text": "Time for the plumber."},
+            header = await c.post(ss.PATH, json={"agent": "gary", "text": "Time for the plumber."},
                                   headers={"Authorization": "Bearer " + good})
-            wrong = await c.post(ss.PATH, json={"agent": "greg", "text": "x"}, headers={"Authorization": "Bearer nope"})
+            wrong = await c.post(ss.PATH, json={"agent": "gary", "text": "x"}, headers={"Authorization": "Bearer nope"})
             return ok.status, await ok.json(), other.status, bad.status, header.status, wrong.status
     status, out, other, bad, header, wrong = asyncio.run(run())
     assert (status, other, bad, header, wrong) == (200, 403, 403, 200, 403)
     assert out["spoken"] is True or out["reason"] == "quiet_hours"           # it depends on when the test runs
-    assert ss.token_for("greg", key=b"k") != ss.token_for("household", key=b"k")
+    assert ss.token_for("gary", key=b"k") != ss.token_for("household", key=b"k")
 
 
 def test_the_path_is_public_to_the_dashboards_login_but_checks_its_token():
@@ -248,7 +248,7 @@ def test_the_path_is_public_to_the_dashboards_login_but_checks_its_token():
 
 def load_plugin(monkeypatch, tmp_path, url):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    for k, v in (("LOGOS_SPEAKER_SAY_TOKEN", "t0k"), ("LOGOS_SPEAKER_SAY_URL", url), ("LOGOS_AGENT_NAME", "greg")):
+    for k, v in (("LOGOS_SPEAKER_SAY_TOKEN", "t0k"), ("LOGOS_SPEAKER_SAY_URL", url), ("LOGOS_AGENT_NAME", "gary")):
         monkeypatch.setenv(k, v)
     spec = importlib.util.spec_from_file_location(
         "logos_speaker_say_plugin", REPO / "infra/agent-plugins/logos-speaker-say/__init__.py")
@@ -276,12 +276,12 @@ def test_the_plugin_posts_and_relays_the_answer(monkeypatch, tmp_path):
     try:
         mod = load_plugin(monkeypatch, tmp_path, f"http://127.0.0.1:{server.server_port}{ss.PATH}")
         assert mod.available()
-        first = json.loads(mod.handle({"text": "Plumber at four.", "private": True, "person": "greg"}))
+        first = json.loads(mod.handle({"text": "Plumber at four.", "private": True, "person": "gary"}))
         second = json.loads(mod.handle({"text": "Bins.", "chime": False}))
     finally:
         server.shutdown()
-    assert seen[0] == {"agent": "greg", "token": "t0k", "text": "Plumber at four.", "private": True, "chime": True,
-                       "person": "greg"}
+    assert seen[0] == {"agent": "gary", "token": "t0k", "text": "Plumber at four.", "private": True, "chime": True,
+                       "person": "gary"}
     assert seen[1]["chime"] is False and "person" not in seen[1]
     assert first["spoken"] is True and "chat" in first["note"]
     assert second == {"spoken": False, "reason": "quiet_hours", "tell": "Put it in the chat."}
@@ -306,11 +306,11 @@ def test_the_sandbox_may_post_only_that_path():
 
 def test_the_briefing_can_also_be_spoken():
     from gateway import agent_runtime as art
-    agent = {"calendar": {"person": "greg"}, "matrix": {"enabled": True}, "speaker_voice": "en_GB-alan-medium",
+    agent = {"calendar": {"person": "gary"}, "matrix": {"enabled": True}, "speaker_voice": "en_GB-alan-medium",
              "briefing": {"speaker": True}}
     assert art.briefing(agent)["speaker"] is True
     text = art.briefing_prompt(REPO / "infra/agent-jobs", agent)
-    assert "say_on_speaker" in text and "`person: greg`" in text and text.startswith(art.LOGOS_JOB_MARK)
+    assert "say_on_speaker" in text and "`person: gary`" in text and text.startswith(art.LOGOS_JOB_MARK)
     plain = art.briefing_prompt(REPO / "infra/agent-jobs", {**agent, "briefing": {}})
     assert "say_on_speaker" not in plain
     # an agent that is not on the speaker never gets it, whatever the yaml says

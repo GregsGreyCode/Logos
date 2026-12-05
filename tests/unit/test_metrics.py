@@ -16,23 +16,23 @@ from gateway import activity, alert_text, metrics
 def test_counts_messages_per_agent_and_day_and_survives_a_restart(tmp_path):
     now = [1_795_400_000.0]                                    # 23 Nov 2026
     a = activity.Activity(tmp_path, clock=lambda: now[0])
-    a.record("greg", "$1")
-    a.record("greg", "$2")
-    a.record("greg", "$2")                                     # the same note again: counted once
+    a.record("gary", "$1")
+    a.record("gary", "$2")
+    a.record("gary", "$2")                                     # the same note again: counted once
     a.record("household", "$3")
     now[0] += 86400
-    a.record("greg", "$4")
-    assert a.today("greg") == {"messages": 1, "last": int(now[0])} and a.total("greg") == 3
+    a.record("gary", "$4")
+    assert a.today("gary") == {"messages": 1, "last": int(now[0])} and a.total("gary") == 3
     now[0] -= 86400
-    assert a.today("greg")["messages"] == 2 and a.today("household")["messages"] == 1
+    assert a.today("gary")["messages"] == 2 and a.today("household")["messages"] == 1
     b = activity.Activity(tmp_path, clock=lambda: now[0])      # a new start reads what was kept
-    assert b.today("greg")["messages"] == 2 and b.total("greg") == 3 and b.last_ever("greg") == int(now[0]) + 86400
+    assert b.today("gary")["messages"] == 2 and b.total("gary") == 3 and b.last_ever("gary") == int(now[0]) + 86400
     assert stat.S_IMODE((tmp_path / "activity.json").stat().st_mode) == 0o600
 
 
 def test_only_numbers_are_kept(tmp_path):
     a = activity.Activity(tmp_path)
-    a.record("greg", "$secret-looking-event-id")
+    a.record("gary", "$secret-looking-event-id")
     saved = (tmp_path / "activity.json").read_text()
     assert "secret-looking" not in saved and set(json.loads(saved)) == {"days", "totals", "stops"}   # stops: times only (S6.6)
 
@@ -41,9 +41,9 @@ def test_old_days_are_dropped(tmp_path):
     now = [1_795_400_000.0]
     a = activity.Activity(tmp_path, clock=lambda: now[0])
     for _ in range(70):
-        a.record("greg")
+        a.record("gary")
         now[0] += 86400
-    assert len(a.data["days"]) == activity.KEEP_DAYS and a.total("greg") == 70
+    assert len(a.data["days"]) == activity.KEEP_DAYS and a.total("gary") == 70
 
 
 def test_a_note_from_an_agent_is_counted_never_its_text(tmp_path, monkeypatch):
@@ -54,30 +54,30 @@ def test_a_note_from_an_agent_is_counted_never_its_text(tmp_path, monkeypatch):
 
     async def run():
         async with TestClient(TestServer(app)) as c:
-            r = await c.post(alert_text.PATH, json={"agent": "greg", "token": alert_text.token_for("greg"),
+            r = await c.post(alert_text.PATH, json={"agent": "gary", "token": alert_text.token_for("gary"),
                                                     "event_id": "$e1", "text": "The dentist is at 10:30"})
-            bad = await c.post(alert_text.PATH, json={"agent": "greg", "token": "wrong", "event_id": "$e2", "text": "x"})
+            bad = await c.post(alert_text.PATH, json={"agent": "gary", "token": "wrong", "event_id": "$e2", "text": "x"})
             return r.status, bad.status
     assert asyncio.run(run()) == (200, 403)
-    assert app["activity"].today("greg")["messages"] == 1                # the refused note is not counted
+    assert app["activity"].today("gary")["messages"] == 1                # the refused note is not counted
     assert "dentist" not in (tmp_path / "activity.json").read_text()
 
 
 # ── the endpoint ─────────────────────────────────────────────────────────────────────────────
 
-ROWS = [{"agent": "greg", "name": "Greg's agent", "ready": True, "messages": 5, "last": 1_795_400_000, "total": 120, "today": True},
-        {"agent": "bere", "name": "Béré's agent", "ready": False, "messages": 0, "last": 0, "total": 3, "today": False}]
+ROWS = [{"agent": "gary", "name": "Gary's agent", "ready": True, "messages": 5, "last": 1_795_400_000, "total": 120, "today": True},
+        {"agent": "bela", "name": "Béla's agent", "ready": False, "messages": 0, "last": 0, "total": 3, "today": False}]
 
 
 def test_the_exposition_has_numbers_only():
     text = metrics.render(ROWS, True, {"services": True, "backups": False}, {"commit": "abc1234"})
-    assert 'logos_agent_up{agent="greg"} 1' in text and 'logos_agent_up{agent="bere"} 0' in text
-    assert 'logos_agent_messages_today{agent="greg"} 5' in text
-    assert 'logos_agent_messages_total{agent="greg"} 120' in text
-    assert 'logos_agent_last_message_timestamp_seconds{agent="bere"} 0' in text
+    assert 'logos_agent_up{agent="gary"} 1' in text and 'logos_agent_up{agent="bela"} 0' in text
+    assert 'logos_agent_messages_today{agent="gary"} 5' in text
+    assert 'logos_agent_messages_total{agent="gary"} 120' in text
+    assert 'logos_agent_last_message_timestamp_seconds{agent="bela"} 0' in text
     assert "logos_model_up 1" in text and 'logos_widget_needs{widget="services"} 1' in text
     assert "# TYPE logos_agent_messages_total counter" in text and 'logos_info{version="abc1234"} 1' in text
-    assert "Béré" not in text and "Greg's" not in text                       # display names are not exported
+    assert "Béla" not in text and "Gary's" not in text                       # display names are not exported
     assert "logos_model_up" not in metrics.render(ROWS, None, {}, {})        # no local model: no metric
 
 
@@ -135,7 +135,7 @@ def test_off_by_default_then_on_with_a_token_shown_once(app, tmp_path):
     off, on, saved, good, text, wrong, none, status = asyncio.run(run())
     assert off == (404, False) and on["enabled"] and len(on["token"]) >= 40
     assert on["token"] not in saved and stat.S_IMODE((tmp_path / "metrics.json").stat().st_mode) == 0o600
-    assert good == 200 and 'logos_agent_messages_today{agent="greg"} 5' in text
+    assert good == 200 and 'logos_agent_messages_today{agent="gary"} 5' in text
     assert (wrong, none) == (404, 404)                                         # wrong or no token: not there
     assert status["enabled"] is True and "token" not in status
 
@@ -177,7 +177,7 @@ def test_the_agents_widget_is_per_person_and_needs_no_setup(monkeypatch, tmp_pat
     from gateway import dashboard_api, widgets as w
 
     async def visible(request, username):
-        return {"greg": {"definition": {}}} if username == "greg" else {"household": {"definition": {}}}
+        return {"gary": {"definition": {}}} if username == "gary" else {"household": {"definition": {}}}
 
     async def rows(app, names=None):
         return [r for r in ROWS if r["agent"] in (names or {})] or [dict(ROWS[0], agent="household", name="Household agent")]
@@ -187,7 +187,7 @@ def test_the_agents_widget_is_per_person_and_needs_no_setup(monkeypatch, tmp_pat
     monkeypatch.setattr(dashboard_api, "_visible_agents", visible)
     monkeypatch.setattr(metrics, "agent_rows", rows)
     monkeypatch.setattr(metrics, "model_up", model)
-    who = {"username": "greg", "role": "user", "id": "1"}
+    who = {"username": "gary", "role": "user", "id": "1"}
     monkeypatch.setattr(w, "_who", lambda request: who)
     a = web.Application()
     w.register(a, tmp_path / "widgets.json")
@@ -196,13 +196,13 @@ def test_the_agents_widget_is_per_person_and_needs_no_setup(monkeypatch, tmp_pat
         async with TestClient(TestServer(a)) as c:
             listing = (await (await c.get("/api/v2/widgets")).json())["widgets"]
             mine = await (await c.get("/api/v2/widgets/agents")).json()
-            who["username"] = "bere"
+            who["username"] = "bela"
             hers = await (await c.get("/api/v2/widgets/agents")).json()
             return listing, mine, hers
     listing, mine, hers = asyncio.run(run())
     entry = next(k for k in listing if k["id"] == "agents")
     assert entry["set_up"] and entry["who"] == "home"
-    assert [i["agent"] for i in mine["items"]] == ["greg"] and [i["agent"] for i in hers["items"]] == ["household"]
+    assert [i["agent"] for i in mine["items"]] == ["gary"] and [i["agent"] for i in hers["items"]] == ["household"]
     assert mine["state"] == "ok" and mine["summary"] == "AI computer off" and mine["model_up"] is False
 
 
@@ -226,7 +226,7 @@ def test_the_vault_helper_output_is_read_and_cached(monkeypatch):
             return types.SimpleNamespace(returncode=0, stdout="files 2\nbytes 10\n")
     rt = types.SimpleNamespace(runner=R())
     vault_stats._cache.clear()
-    assert vault_stats.read(rt, "greg", now=1000)["files"] == 2 and vault_stats.read(rt, "greg", now=1100)["files"] == 2
+    assert vault_stats.read(rt, "gary", now=1000)["files"] == 2 and vault_stats.read(rt, "gary", now=1100)["files"] == 2
     assert calls == ["volume", "run"]                                  # the second read came from the cache
     seen = []
     vault_stats._cache.clear()
@@ -238,7 +238,7 @@ def test_the_vault_helper_output_is_read_and_cached(monkeypatch):
     vault_stats.read(types.SimpleNamespace(runner=R2()), "x", now=1)
     run = seen[1]
     assert run[run.index("--entrypoint") + 1] == "sh" and "--network" in run and run[run.index("-v") + 1].endswith(":ro")   # alpine/git's entrypoint is git: sh must be asked for
-    assert vault_stats.read(rt, "greg", now=1400) is not None and calls.count("run") == 2
+    assert vault_stats.read(rt, "gary", now=1400) is not None and calls.count("run") == 2
 
 
 def test_the_model_queue_and_disk_numbers():

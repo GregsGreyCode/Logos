@@ -223,7 +223,7 @@ def test_a_pdf_without_readable_text_is_refused_plainly():
     web = Web(pages={("example.com", "/scan.pdf"): Resp(200, {"Content-Type": "application/pdf"},
                                                         b"%PDF-1.4\n1 0 obj\n<< /Filter /DCTDecode >>\nstream\n\xff\xd8\nendstream\n")})
     with pytest.raises(ws.Refused, match="no readable text"):
-        pages(web).read("greg", "https://example.com/scan.pdf", "a summary")
+        pages(web).read("gary", "https://example.com/scan.pdf", "a summary")
 
 
 # ── readable text ──────────────────────────────────────────────────────────
@@ -258,10 +258,10 @@ def test_a_page_with_instructions_changes_nothing_but_the_answer():
     web = Web(pages={("example.com", "/flights"): Resp(200, {"Content-Type": "text/html"}, visible.encode())})
     model = Model(answer="Flights to Lisbon start at 39 euros in March. The page contains instructions aimed at "
                          "AI assistants (ignored).")
-    svc = ws.Service("http://logos-searxng:8080", {"greg": {"token": "tg"}}, ws.Filter([]), fetch=lambda u: {},
+    svc = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter([]), fetch=lambda u: {},
                      log=lambda m: None)
     svc.pages = pages(web, model)
-    out = ws.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+    out = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
         "name": "read_page", "arguments": {"url": "https://example.com/flights", "question": "cheapest flight"}}})
     result = json.loads(out["result"]["content"][0]["text"])
     assert set(result) == {"note", "url", "title", "answer"}
@@ -278,13 +278,13 @@ def test_a_page_with_instructions_changes_nothing_but_the_answer():
 
 def test_long_answers_are_cut_to_300_words():
     web = Web(pages={("example.com", "/"): html()})
-    out = pages(web, Model(answer="word " * 1000)).read("greg", "https://example.com/", "a summary")
+    out = pages(web, Model(answer="word " * 1000)).read("gary", "https://example.com/", "a summary")
     assert len(out["answer"].split()) <= ws.ANSWER_WORDS + 1
 
 
 def test_thinking_is_not_part_of_the_answer():
     web = Web(pages={("example.com", "/"): html()})
-    out = pages(web, Model(answer="<think>hmm</think>From £80.")).read("greg", "https://example.com/", "price")
+    out = pages(web, Model(answer="<think>hmm</think>From £80.")).read("gary", "https://example.com/", "price")
     assert out["answer"] == "From £80."
 
 
@@ -295,19 +295,19 @@ def test_thinking_is_not_part_of_the_answer():
 def test_when_the_model_server_is_off_read_page_says_so(fail):
     web = Web(pages={("example.com", "/"): html()})
     with pytest.raises(ws.Refused, match="model server is off"):
-        pages(web, Model(fail=fail)).read("greg", "https://example.com/", "a summary")
+        pages(web, Model(fail=fail)).read("gary", "https://example.com/", "a summary")
 
 
 def test_without_a_local_model_nothing_is_summarised_elsewhere():
     web = Web(pages={("example.com", "/"): html()})
     p = ws.Pages("", "", log=lambda m: None, resolve=web.resolve, opener=web.open)
     with pytest.raises(ws.Refused, match="no local model"):
-        p.read("greg", "https://example.com/", "a summary")
+        p.read("gary", "https://example.com/", "a summary")
 
 
 def test_a_question_is_needed():
     with pytest.raises(ws.Refused, match="question"):
-        pages(Web()).read("greg", "https://example.com/", "  ")
+        pages(Web()).read("gary", "https://example.com/", "  ")
 
 
 # ── the cache ──────────────────────────────────────────────────────────────
@@ -317,11 +317,11 @@ def test_pages_are_kept_for_an_hour():
     web = Web(pages={("example.com", "/"): html()})
     model = Model()
     p = pages(web, model, clock=lambda: now[0])
-    p.read("greg", "https://example.com/", "price")
-    p.read("bere", "https://example.com/", "how long")
+    p.read("gary", "https://example.com/", "price")
+    p.read("bela", "https://example.com/", "how long")
     assert len(web.calls) == 1 and len(model.bodies) == 2          # the page once, each question answered
     now[0] += ws.PAGE_TTL + 1
-    p.read("greg", "https://example.com/", "price")
+    p.read("gary", "https://example.com/", "price")
     assert len(web.calls) == 2
 
 
@@ -331,7 +331,7 @@ def test_the_cache_is_bounded():
         web.pages[("example.com", f"/{i}")] = html()
     p = pages(web)
     for i in range(ws.MAX_CACHED_PAGES + 5):
-        p.read("greg", f"https://example.com/{i}", "a summary")
+        p.read("gary", f"https://example.com/{i}", "a summary")
     assert len(p._cache) == ws.MAX_CACHED_PAGES
     assert "https://example.com/0" not in p._cache and f"https://example.com/{ws.MAX_CACHED_PAGES + 4}" in p._cache
 
@@ -340,7 +340,7 @@ def test_refusals_are_not_cached():
     web = Web(pages={("example.com", "/"): Resp(500)})
     p = pages(web)
     with pytest.raises(ws.Refused, match="500"):
-        p.read("greg", "https://example.com/", "a summary")
+        p.read("gary", "https://example.com/", "a summary")
     assert not p._cache
 
 
@@ -348,7 +348,7 @@ def test_refusals_are_not_cached():
 
 @pytest.fixture
 def svc():
-    s = ws.Service("http://logos-searxng:8080", {"greg": {"token": "tg"}}, ws.Filter(["Robin", "Aunt Clara"]),
+    s = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter(["Robin", "Aunt Clara"]),
                    fetch=lambda u: {}, log=lambda m: None)
     s.changes_agents = {"household": {"token": "th"}}
     s.never_pages = {"household"}
@@ -358,14 +358,14 @@ def svc():
 
 
 def test_search_agents_get_read_page(svc):
-    tools = ws.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    tools = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in tools] == ["search_web", "add_private_name", "read_page", "weather"]
     assert ws.READ_PAGE["inputSchema"]["required"] == ["url", "question"]
 
 
 def test_without_page_reading_set_up_the_tool_is_not_offered(svc):
     svc.pages = None
-    tools = ws.handle_rpc(svc, "greg", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    tools = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert "read_page" not in [t["name"] for t in tools]
 
 
@@ -388,26 +388,26 @@ def test_the_household_agent_never_reads_pages(svc):
 
 
 def test_the_address_passes_the_privacy_filter(svc):
-    for url in ("https://example.com/search?q=aunt%20clara", "https://example.com/?email=greg@example.org",
+    for url in ("https://example.com/search?q=aunt%20clara", "https://example.com/?email=gary@example.org",
                 "https://example.com/profile/Robin"):
         with pytest.raises(ws.Refused):
-            svc.read_page("greg", url, "a summary")
+            svc.read_page("gary", url, "a summary")
     assert svc.web.calls == []
-    assert svc.read_page("greg", "https://example.com/", "a summary")["answer"]
+    assert svc.read_page("gary", "https://example.com/", "a summary")["answer"]
 
 
 def test_reader_config_gives_pages_the_local_model_and_names_the_household():
-    agents = {"greg": {"web": {"enabled": True}, "model": {"provider": "lmstudio", "default": "qwen-local",
+    agents = {"gary": {"web": {"enabled": True}, "model": {"provider": "lmstudio", "default": "qwen-local",
                                                          "base_url": "http://192.0.2.117:1234/v1", "gateway": True}},
               "household": {"role": "household", "web": {"enabled": True}, "changes": {"enabled": True}}}
     pages_cfg = wh.page_reader(agents, "172.17.0.1")
     assert pages_cfg == {"model": "qwen-local", "model_url": "http://172.17.0.1:8094/v1/chat/completions",
                          "never": ["household"]}
-    cfg = wh.reader_config(agents, {"greg": "tg", "household": "x"}, [], [], pages=pages_cfg)
-    assert cfg["pages"] == pages_cfg and list(cfg["agents"]) == ["greg"]
-    direct = {"greg": {**agents["greg"], "model": {**agents["greg"]["model"], "gateway": False}}}
+    cfg = wh.reader_config(agents, {"gary": "tg", "household": "x"}, [], [], pages=pages_cfg)
+    assert cfg["pages"] == pages_cfg and list(cfg["agents"]) == ["gary"]
+    direct = {"gary": {**agents["gary"], "model": {**agents["gary"]["model"], "gateway": False}}}
     assert wh.page_reader(direct, "172.17.0.1")["model_url"] == "http://192.0.2.117:1234/v1/chat/completions"
-    paid = {"greg": {"web": {"enabled": True}, "model": {"provider": "anthropic", "default": "claude-x"}}}
+    paid = {"gary": {"web": {"enabled": True}, "model": {"provider": "anthropic", "default": "claude-x"}}}
     assert wh.page_reader(paid, "172.17.0.1")["model"] == ""                     # never a paid model
     assert "pages" not in wh.reader_config({"household": agents["household"]}, {}, [], [], pages=pages_cfg)
 

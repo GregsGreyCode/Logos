@@ -9,8 +9,8 @@ import pytest
 
 PLUGIN = Path(__file__).resolve().parents[2] / "infra" / "agent-plugins" / "logos-reactions" / "__init__.py"
 ROOM = "!room:logos"
-BOT = "@greg-agent:logos"
-GREG = "@greg:logos"
+BOT = "@gary-agent:logos"
+GARY = "@gary:logos"
 REPLY = "The dentist is on Tuesday at 10:30. " + "Bring the forms. " * 20
 
 
@@ -71,7 +71,7 @@ def adapter_class():
         async def _resolve_message_context(self, room_id, sender, event_id, body, content, relates, mention_claimed=False):
             if not (self.gate or mention_claimed):
                 return None
-            return body, True, "dm", None, "Greg", types.SimpleNamespace(chat_id=room_id, user_id=sender)
+            return body, True, "dm", None, "Gary", types.SimpleNamespace(chat_id=room_id, user_id=sender)
 
         async def _build_inbound_event(self, room_id, sender, event_id, body, content, relates, ctx=None, **extra):
             body = ctx[0]                       # as hermes does: the text comes from the context
@@ -105,10 +105,10 @@ def test_what_the_agent_sends_and_edits_is_remembered(rx):
 def test_a_thumbs_up_is_told_at_the_next_turn_and_not_answered(rx):
     cls = adapter_class()
     a, eid = sent_reply(rx, cls)
-    assert run(a._handle_choice_picker_reaction(ROOM, eid, "👍🏽", GREG)) is True
+    assert run(a._handle_choice_picker_reaction(ROOM, eid, "👍🏽", GARY)) is True
     assert a.handled == []
     got = rx._note_for_next_turn(session_id="sess-1")["context"]
-    assert got.startswith('Greg reacted 👍 to your message: "The dentist is on Tuesday at 10:30.')
+    assert got.startswith('Gary reacted 👍 to your message: "The dentist is on Tuesday at 10:30.')
     assert "…" in got and "needs no reply" in got and "lessons.md" not in got
     assert rx._note_for_next_turn(session_id="sess-1") is None     # told once
 
@@ -116,14 +116,14 @@ def test_a_thumbs_up_is_told_at_the_next_turn_and_not_answered(rx):
 def test_thumbs_down_and_heart_go_into_lessons(rx, tmp_path):
     cls = adapter_class()
     a, eid = sent_reply(rx, cls)
-    run(a._handle_choice_picker_reaction(ROOM, eid, "👎", GREG))
-    run(a._handle_choice_picker_reaction(ROOM, eid, "❤", GREG))
+    run(a._handle_choice_picker_reaction(ROOM, eid, "👎", GARY))
+    run(a._handle_choice_picker_reaction(ROOM, eid, "❤", GARY))
     lines = (tmp_path / "brain" / "topics" / "lessons.md").read_text().splitlines()
     assert lines[0] == "# Lessons" and lines[3:4] == [lines[3]]
     lines = lines[4:]
     assert len(lines) == 2
-    assert "Greg didn't like this reply (👎 reaction): \"The dentist" in lines[0] and lines[0].startswith("- 20")
-    assert "Greg loved this reply (❤️ reaction)" in lines[1]
+    assert "Gary didn't like this reply (👎 reaction): \"The dentist" in lines[0] and lines[0].startswith("- 20")
+    assert "Gary loved this reply (❤️ reaction)" in lines[1]
     note = rx._note_for_next_turn(session_id="sess-1")["context"]
     assert note.count("reacted") == 2 and "noted in topics/lessons.md" in note
 
@@ -131,8 +131,8 @@ def test_thumbs_down_and_heart_go_into_lessons(rx, tmp_path):
 def test_question_mark_and_repeat_start_a_turn_as_a_reply(rx):
     cls = adapter_class()
     a, eid = sent_reply(rx, cls)
-    run(a._handle_choice_picker_reaction(ROOM, eid, "❓", GREG))
-    run(a._handle_choice_picker_reaction(ROOM, eid, "🔁", GREG))
+    run(a._handle_choice_picker_reaction(ROOM, eid, "❓", GARY))
+    run(a._handle_choice_picker_reaction(ROOM, eid, "🔁", GARY))
     assert [e.text for e in a.handled] == ["Explain that more.", "Try that again a different way."]
     assert all(e.reply_to_message_id == eid and e.reply_to_text == REPLY and e.reply_to_author_id == BOT
                for e in a.handled)
@@ -143,9 +143,9 @@ def test_question_mark_and_repeat_start_a_turn_as_a_reply(rx):
 def test_reactions_on_other_messages_and_hermes_prompts_are_left_alone(rx, tmp_path):
     cls = adapter_class()
     a, eid = sent_reply(rx, cls)
-    assert run(a._handle_choice_picker_reaction(ROOM, "$someone-else", "👎", GREG)) is False
+    assert run(a._handle_choice_picker_reaction(ROOM, "$someone-else", "👎", GARY)) is False
     a.prompts[eid] = True                                          # hermes's own picker claims it
-    assert run(a._handle_choice_picker_reaction(ROOM, eid, "👎", GREG)) is True
+    assert run(a._handle_choice_picker_reaction(ROOM, eid, "👎", GARY)) is True
     assert not (tmp_path / "brain").exists() and rx.NOTES == {}
 
 
@@ -188,19 +188,19 @@ def test_repeat_on_your_own_message_sends_it_again(rx, monkeypatch):
     """23 Nov: 🔁 on his question after its answer failed (the model was unloaded)."""
     cls = adapter_class()
     a, _ = sent_reply(rx, cls)
-    mine = {"$q": (GREG, "When is it our turn for the bins?"), "$b": ("@bere:logos", "Béré's message")}
+    mine = {"$q": (GARY, "When is it our turn for the bins?"), "$b": ("@bela:logos", "Béla's message")}
 
     async def own_text(adapter, room_id, event_id, sender):
         who, body = mine[event_id]
         return body if who == sender else None
     monkeypatch.setattr(rx, "_own_text", own_text)
-    assert run(a._handle_choice_picker_reaction(ROOM, "$q", "🔁", GREG)) is True
+    assert run(a._handle_choice_picker_reaction(ROOM, "$q", "🔁", GARY)) is True
     assert [e.text for e in a.handled] == ["When is it our turn for the bins?"]
     # an id of its own (hermes admits each id once), which maps back to the real message
     assert a.handled[0].message_id.startswith("$q#again-") and rx.real_id(a.handled[0].message_id) == "$q"
     # someone else's message, or another emoji on your own: left alone
-    assert run(a._handle_choice_picker_reaction(ROOM, "$b", "🔁", GREG)) is False
-    assert run(a._handle_choice_picker_reaction(ROOM, "$q", "👍", GREG)) is False
+    assert run(a._handle_choice_picker_reaction(ROOM, "$b", "🔁", GARY)) is False
+    assert run(a._handle_choice_picker_reaction(ROOM, "$q", "👍", GARY)) is False
     assert len(a.handled) == 1
 
 
@@ -211,7 +211,7 @@ def test_repeat_on_a_message_that_cannot_be_read_does_nothing(rx, monkeypatch):
     async def broken(*_a):
         raise RuntimeError("no session key")
     monkeypatch.setattr(rx, "_own_text", broken)
-    assert run(a._handle_choice_picker_reaction(ROOM, "$q", "🔁", GREG)) is False and a.handled == []
+    assert run(a._handle_choice_picker_reaction(ROOM, "$q", "🔁", GARY)) is False and a.handled == []
 
 
 def test_repeat_on_your_own_message_needs_you_to_be_allowed(rx, monkeypatch):

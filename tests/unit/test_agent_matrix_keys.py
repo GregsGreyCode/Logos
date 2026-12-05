@@ -348,7 +348,7 @@ def test_records_are_owner_only_and_the_newest_counts(tmp_path):
     env = {"LOGOS_HOME": str(tmp_path / "lh")}
     ai.record(env, "home", UID, "KEYONE", at=100)
     ai.record(env, "home", UID, "KEYTWO", by="Admin", at=200)
-    ai.record(env, "greg", "@greg-agent:example.test", "KEYG", at=150)
+    ai.record(env, "gary", "@gary-agent:example.test", "KEYG", at=150)
     p = ai.path(env)
     assert stat.S_IMODE(p.stat().st_mode) == 0o600 and stat.S_IMODE(p.parent.stat().st_mode) == 0o700
     assert ai.latest(ai.load(env))["home"]["master_key"] == "KEYTWO"

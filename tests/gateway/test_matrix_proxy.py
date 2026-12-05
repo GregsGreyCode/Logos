@@ -15,7 +15,7 @@ def run(signed_in, method, path, headers=None, body=None, matrix=None, active=Tr
 
         async def fake_matrix(request):
             seen.update(path=request.path_qs, auth=request.headers.get("Authorization"), body=await request.read())
-            return web.json_response({"ok": True, "user_id": "@greg:home"})
+            return web.json_response({"ok": True, "user_id": "@gary:home"})
         upstream = web.Application(client_max_size=matrix_proxy.MAX_BODY + 1)
         upstream.router.add_route("*", "/{tail:.*}", fake_matrix)
         async with TestServer(upstream) as up:

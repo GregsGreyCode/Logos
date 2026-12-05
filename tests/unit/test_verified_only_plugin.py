@@ -29,7 +29,7 @@ def test_only_messages_from_devices_cross_signed_by_their_owner_get_through():
     vo.patch_adapter(Adapter)
     for eid, trust in (("$verified", 300), ("$tofu", 100), ("$unverified", 0), ("$unknown", 10), ("$forwarded", 20)):
         vo.note_trust(Event(eid, trust))
-    run = lambda eid: asyncio.run(Adapter()._resolve_message_context("!r", "@greg:home", eid, "hi"))
+    run = lambda eid: asyncio.run(Adapter()._resolve_message_context("!r", "@gary:home", eid, "hi"))
     assert run("$verified") == ("ok", "hi") and run("$tofu") == ("ok", "hi")
     assert run("$unverified") is None and run("$unknown") is None and run("$forwarded") is None
     assert run("$never-decrypted") is None                  # unencrypted: the agents' rooms are all encrypted

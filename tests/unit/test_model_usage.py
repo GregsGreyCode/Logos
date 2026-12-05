@@ -8,14 +8,14 @@ T = "2026-11-20 {}:00.123456789+00:00"
 
 
 def test_current_model_is_the_latest_success_and_since_is_the_start_of_that_run():
-    rows = [["agent-greg", T.format("15:20"), "anthropic", "claude-haiku-5-5", "success"],
-            ["agent-greg", T.format("15:10"), "lm-studio", "qwen/q", "error"],        # failed attempts do not count
-            ["agent-greg", T.format("14:05"), "anthropic", "claude-haiku-5-5", "success"],
-            ["agent-greg", T.format("11:00"), "lm-studio", "qwen/q", "success"]]
+    rows = [["agent-gary", T.format("15:20"), "anthropic", "claude-haiku-5-5", "success"],
+            ["agent-gary", T.format("15:10"), "lm-studio", "qwen/q", "error"],        # failed attempts do not count
+            ["agent-gary", T.format("14:05"), "anthropic", "claude-haiku-5-5", "success"],
+            ["agent-gary", T.format("11:00"), "lm-studio", "qwen/q", "success"]]
     cur = mu.current_model(rows)
     assert (cur["provider"], cur["kind"], cur["model"]) == ("anthropic", "paid", "claude-haiku-5-5")
     assert cur["since"] == "2026-11-20T14:05:00+00:00" and cur["last_call"] == "2026-11-20T15:20:00+00:00"
-    assert mu.current_model([["agent-greg", T.format("15:10"), "lm-studio", "qwen/q", "error"]]) is None
+    assert mu.current_model([["agent-gary", T.format("15:10"), "lm-studio", "qwen/q", "error"]]) is None
     assert mu.current_model([]) is None
 
 
@@ -38,35 +38,35 @@ def test_projection_with_less_than_a_week_of_records_averages_over_what_exists()
 
 RAW = {
     "first": "2026-11-01 00:00:00.000000000+00:00",
-    "month": [["agent-greg", "lm-studio", "qwen/q", 80, 800000, 6000, 0, 0.0],
-              ["agent-greg", "anthropic", "claude-haiku-5-5", 40, 400000, 3000, 300000, 0.0415],
-              ["agent-bere", "lm-studio", "qwen/q", 45, 450000, 4000, 0, 0.0],
+    "month": [["agent-gary", "lm-studio", "qwen/q", 80, 800000, 6000, 0, 0.0],
+              ["agent-gary", "anthropic", "claude-haiku-5-5", 40, 400000, 3000, 300000, 0.0415],
+              ["agent-bela", "lm-studio", "qwen/q", 45, 450000, 4000, 0, 0.0],
               ["agent-bench", "anthropic", "claude-haiku-5-5", 5, 50000, 300, 0, 0.0052]],
-    "daily": [["2026-11-19", "agent-greg", "lm-studio", 50, 0.0], ["2026-11-19", "agent-greg", "anthropic", 30, 0.03],
-              ["2026-11-20", "agent-greg", "anthropic", 10, 0.0115], ["2026-11-20", "agent-bere", "lm-studio", 45, 0.0],
+    "daily": [["2026-11-19", "agent-gary", "lm-studio", 50, 0.0], ["2026-11-19", "agent-gary", "anthropic", 30, 0.03],
+              ["2026-11-20", "agent-gary", "anthropic", 10, 0.0115], ["2026-11-20", "agent-bela", "lm-studio", 45, 0.0],
               ["2026-11-20", "agent-stranger", "anthropic", 99, 9.0]],
-    "hourly": [["2026-11-19", 20, "agent-greg", 0.03]],
-    "last": [["agent-greg", T.format("15:20"), "anthropic", "claude-haiku-5-5", "success"],
-             ["agent-bere", T.format("09:00"), "lm-studio", "qwen/q", "success"]],
-    "budgets": [["budget-greg-anthropic", 10.0, 0.0415], ["budget-bere-anthropic", 10.0, 10.0]],
+    "hourly": [["2026-11-19", 20, "agent-gary", 0.03]],
+    "last": [["agent-gary", T.format("15:20"), "anthropic", "claude-haiku-5-5", "success"],
+             ["agent-bela", T.format("09:00"), "lm-studio", "qwen/q", "success"]],
+    "budgets": [["budget-gary-anthropic", 10.0, 0.0415], ["budget-bela-anthropic", 10.0, 10.0]],
 }
-AGENTS = {"greg": {"display_name": "Greg's agent", "budget": {"monthly_usd": 10}},
-          "bere": {"display_name": "Béré's agent", "budget": {"monthly_usd": 10}}}
+AGENTS = {"gary": {"display_name": "Gary's agent", "budget": {"monthly_usd": 10}},
+          "bela": {"display_name": "Béla's agent", "budget": {"monthly_usd": 10}}}
 CHAINS = {n: [{"provider": "anthropic", "model": "claude-haiku-5-5", "monthly_usd": 10.0}] for n in AGENTS}
 
 
 def test_summary_per_agent_and_only_for_the_agents_asked_for():
     s = mu.summarise(RAW, AGENTS, CHAINS, NOW)
-    greg = next(a for a in s["agents"] if a["name"] == "greg")
-    bere = next(a for a in s["agents"] if a["name"] == "bere")
-    assert [a["name"] for a in s["agents"]] == ["bere", "greg"]              # bench was not asked for
-    assert greg["month_usd"] == 0.0415 and greg["left_usd"] == 9.9585 and greg["limit_usd"] == 10.0
-    assert greg["models"][0]["model"] == "claude-haiku-5-5" and greg["models"][0]["cached_tokens"] == 300000
-    assert greg["current"]["kind"] == "paid" and bere["current"]["kind"] == "local"
-    assert greg["fallbacks"] == [{"provider": "anthropic", "model": "claude-haiku-5-5", "limit_usd": 10.0,
+    gary = next(a for a in s["agents"] if a["name"] == "gary")
+    bela = next(a for a in s["agents"] if a["name"] == "bela")
+    assert [a["name"] for a in s["agents"]] == ["bela", "gary"]              # bench was not asked for
+    assert gary["month_usd"] == 0.0415 and gary["left_usd"] == 9.9585 and gary["limit_usd"] == 10.0
+    assert gary["models"][0]["model"] == "claude-haiku-5-5" and gary["models"][0]["cached_tokens"] == 300000
+    assert gary["current"]["kind"] == "paid" and bela["current"]["kind"] == "local"
+    assert gary["fallbacks"] == [{"provider": "anthropic", "model": "claude-haiku-5-5", "limit_usd": 10.0,
                                   "used_usd": 0.0415, "spent_out": False}]
-    assert bere["fallbacks"][0]["spent_out"] is True
-    assert greg["projected_usd"] > greg["month_usd"] and greg["over"] is False
+    assert bela["fallbacks"][0]["spent_out"] is True
+    assert gary["projected_usd"] > gary["month_usd"] and gary["over"] is False
     assert s["total"]["month_usd"] == 0.0415 and s["total"]["limit_usd"] == 20.0
     assert [(p["provider"], p["requests"]) for p in s["providers"]] == [("anthropic", 40), ("lm-studio", 125)]
 

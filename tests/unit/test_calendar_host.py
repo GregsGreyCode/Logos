@@ -42,9 +42,9 @@ def test_rights_only_ever_name_the_signed_in_user():
 
 
 def test_calendar_props():
-    props = json.loads(ch.calendar_props("Béré", "#1565c0"))
+    props = json.loads(ch.calendar_props("Béla", "#1565c0"))
     assert props["tag"] == "VCALENDAR"
-    assert props["D:displayname"] == "Béré"
+    assert props["D:displayname"] == "Béla"
     assert "VEVENT" in props["C:supported-calendar-component-set"]
 
 
@@ -58,42 +58,42 @@ class FakeRuntime:
         return ""
 
 
-@pytest.mark.parametrize("bad", ["Greg", "g", "household", "../x", "a b", "x" * 40])
+@pytest.mark.parametrize("bad", ["Gary", "g", "household", "../x", "a b", "x" * 40])
 def test_add_person_refuses_unusable_names(bad):
     with pytest.raises(ch.CalendarError):
         ch.CalendarHost(FakeRuntime()).add_person(bad)
 
 
 def test_password_file_is_under_config(tmp_path):
-    assert ch.password_file({"XDG_CONFIG_HOME": str(tmp_path)}, "greg") == tmp_path / "logos" / "calendar-greg-password"
+    assert ch.password_file({"XDG_CONFIG_HOME": str(tmp_path)}, "gary") == tmp_path / "logos" / "calendar-gary-password"
 
 
 def test_what_each_agent_sees():
-    people = ["bere", "greg"]
-    greg = ch.calendars_for({"name": "greg", "calendar": {"enabled": True, "person": "greg"}}, people)
-    assert greg["full"]["personal"]["path"] == "/greg/personal/"
-    assert greg["full"]["household"]["path"] == "/household/calendar/"
-    assert greg["busy"] == {}
+    people = ["bela", "gary"]
+    gary = ch.calendars_for({"name": "gary", "calendar": {"enabled": True, "person": "gary"}}, people)
+    assert gary["full"]["personal"]["path"] == "/gary/personal/"
+    assert gary["full"]["household"]["path"] == "/household/calendar/"
+    assert gary["busy"] == {}
     # The other person's calendar: seen in full, never changed (it is not in "full")
-    agents = {"bere": {"display_name": "Béré's agent", "calendar": {"person": "bere"}}}
-    greg = ch.calendars_for({"name": "greg", "calendar": {"enabled": True, "person": "greg"}}, people, agents)
-    assert greg["read"] == {"bere": {"path": "/bere/personal/", "label": "Béré"}}
-    assert "bere" not in greg["full"]
+    agents = {"bela": {"display_name": "Béla's agent", "calendar": {"person": "bela"}}}
+    gary = ch.calendars_for({"name": "gary", "calendar": {"enabled": True, "person": "gary"}}, people, agents)
+    assert gary["read"] == {"bela": {"path": "/bela/personal/", "label": "Béla"}}
+    assert "bela" not in gary["full"]
     house = ch.calendars_for({"name": "household", "calendar": {"enabled": True,
-                                                                "free_busy": {"greg": "Greg", "bere": "Béré"}}}, people)
+                                                                "free_busy": {"gary": "Gary", "bela": "Béla"}}}, people)
     assert list(house["full"]) == ["household", "other", "birthdays", "anniversaries"]   # no one's personal calendar in full
-    assert greg["full"]["other"]["path"] == "/household/other/"      # Other: shared, like Household
+    assert gary["full"]["other"]["path"] == "/household/other/"      # Other: shared, like Household
     assert house["read"] == {}                                       # the household agent: busy times only
-    assert house["busy"]["bere"] == {"paths": ["/bere/personal/"], "label": "Béré"}
+    assert house["busy"]["bela"] == {"paths": ["/bela/personal/"], "label": "Béla"}
     with pytest.raises(ch.CalendarError):
         ch.calendars_for({"name": "x", "calendar": {"enabled": True, "person": "nobody"}}, people)
 
 
 def test_service_config_and_rights():
-    cfg = ch.service_config({"greg": {"timezone": "Europe/London", "calendar": {"enabled": True, "person": "greg"}}},
-                            {"greg": "tok"}, ["greg"], "pw")
+    cfg = ch.service_config({"gary": {"timezone": "Europe/London", "calendar": {"enabled": True, "person": "gary"}}},
+                            {"gary": "tok"}, ["gary"], "pw")
     assert cfg["radicale"] == "http://logos-calendar:5232" and cfg["user"] == "logos-service"
-    assert cfg["agents"]["greg"]["token"] == "tok"
+    assert cfg["agents"]["gary"]["token"] == "tok"
     rights = parse(ch.RIGHTS)
     assert rights["service"]["user"] == "logos-service"
     assert "W" not in rights["service"]["permissions"]              # cannot create or delete calendars
@@ -102,84 +102,84 @@ def test_service_config_and_rights():
 
 
 def test_people_get_read_only_reader_keys():
-    agents = {"greg": {"display_name": "Greg's agent", "calendar": {"enabled": True, "person": "greg"}, "timezone": "Europe/London"},
-              "bere": {"display_name": "Béré's agent", "calendar": {"enabled": True, "person": "bere"}}}
-    cfg = ch.service_config(agents, {"greg": "tg", "bere": "tb"}, ["bere", "greg"], "pw", {"greg": "rg", "nobody": "x"})
-    reader = cfg["agents"]["person:greg"]
+    agents = {"gary": {"display_name": "Gary's agent", "calendar": {"enabled": True, "person": "gary"}, "timezone": "Europe/London"},
+              "bela": {"display_name": "Béla's agent", "calendar": {"enabled": True, "person": "bela"}}}
+    cfg = ch.service_config(agents, {"gary": "tg", "bela": "tb"}, ["bela", "gary"], "pw", {"gary": "rg", "nobody": "x"})
+    reader = cfg["agents"]["person:gary"]
     assert reader["token"] == "rg" and reader["read_only"] is True and reader["busy"] == {}
     assert reader["timezone"] == "Europe/London"
     assert {k: v["path"] for k, v in reader["full"].items()} == {
-        "personal": "/greg/personal/", "household": "/household/calendar/", "other": "/household/other/",
-        "birthdays": "/household/birthdays/", "anniversaries": "/household/anniversaries/", "bere": "/bere/personal/"}
-    assert reader["full"]["bere"]["label"] == "Béré"
+        "personal": "/gary/personal/", "household": "/household/calendar/", "other": "/household/other/",
+        "birthdays": "/household/birthdays/", "anniversaries": "/household/anniversaries/", "bela": "/bela/personal/"}
+    assert reader["full"]["bela"]["label"] == "Béla"
     assert "person:nobody" not in cfg["agents"]                      # only people with a calendar account
-    assert "read_only" not in cfg["agents"]["greg"]                  # the agents keep what they had
+    assert "read_only" not in cfg["agents"]["gary"]                  # the agents keep what they had
 
 
 def test_household_and_other_are_the_households_alone():
-    # Greg and Béré are the household; Sam was added from the dashboard but is not a member.
-    agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
+    # Gary and Béla are the household; Sam was added from the dashboard but is not a member.
+    agents = {"gary": {"calendar": {"enabled": True, "person": "gary"}},
               "sam": {"calendar": {"enabled": True, "person": "sam"}},
-              "household": {"role": "household", "owners": ["greg", "bere"],
-                            "calendar": {"enabled": True, "free_busy": {"greg": "Greg"}}}}
-    people = ["bere", "greg", "sam"]
-    assert ch.household_people(agents) == ["bere", "greg"]
-    assert "other" in ch.calendars_for(agents["greg"], people, agents, ["bere", "greg"])["full"]
-    assert "other" in ch.calendars_for(agents["household"], people, agents, ["bere", "greg"])["full"]
-    assert list(ch.calendars_for(agents["sam"], people, agents, ["bere", "greg"])["full"]) == ["personal"]
-    cfg = ch.service_config(agents, {"greg": "tg", "sam": "ts", "household": "th"}, people, "pw",
-                            {"greg": "rg", "bere": "rb", "sam": "rs"})
+              "household": {"role": "household", "owners": ["gary", "bela"],
+                            "calendar": {"enabled": True, "free_busy": {"gary": "Gary"}}}}
+    people = ["bela", "gary", "sam"]
+    assert ch.household_people(agents) == ["bela", "gary"]
+    assert "other" in ch.calendars_for(agents["gary"], people, agents, ["bela", "gary"])["full"]
+    assert "other" in ch.calendars_for(agents["household"], people, agents, ["bela", "gary"])["full"]
+    assert list(ch.calendars_for(agents["sam"], people, agents, ["bela", "gary"])["full"]) == ["personal"]
+    cfg = ch.service_config(agents, {"gary": "tg", "sam": "ts", "household": "th"}, people, "pw",
+                            {"gary": "rg", "bela": "rb", "sam": "rs"})
     seen = {n: "other" in a["full"] for n, a in cfg["agents"].items()}
     assert seen == {n: "household" in a["full"] for n, a in cfg["agents"].items()}
     assert seen == {n: "birthdays" in a["full"] for n, a in cfg["agents"].items()}     # F53: Birthdays the same way
-    assert seen == {"greg": True, "household": True, "sam": False,
-                    "person:greg": True, "person:bere": True, "person:sam": False}
+    assert seen == {"gary": True, "household": True, "sam": False,
+                    "person:gary": True, "person:bela": True, "person:sam": False}
     # No household agent at all: everyone is the household, as before.
-    assert ch.household_people({"greg": agents["greg"]}) is None
+    assert ch.household_people({"gary": agents["gary"]}) is None
     assert "other" in ch.calendars_for(agents["sam"], people, agents, None)["full"]
 
 
 def test_people_may_change_their_households_calendars_themselves_but_their_agents_may_not():
-    # 30 Nov: Béré (one household with Greg) may write in Greg's calendar from the Calendar screen, with her
+    # 30 Nov: Béla (one household with Gary) may write in Gary's calendar from the Calendar screen, with her
     # own editor key. Sam, not in the household, may not, and no one may write in Sam's. The agents keep read only.
-    agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
-              "bere": {"display_name": "Béré's agent", "calendar": {"enabled": True, "person": "bere"}},
-              "household": {"role": "household", "owners": ["greg", "bere"], "calendar": {"enabled": True}}}
-    people = ["bere", "greg", "sam"]
-    cfg = ch.service_config(agents, {"greg": "tg", "bere": "tb", "household": "th"}, people, "pw",
-                            {"bere": "rb"}, None, {"bere": "eb", "sam": "es", "nobody": "x"})
-    bere = cfg["agents"]["edit:bere"]
-    assert bere["token"] == "eb" and "read_only" not in bere
-    assert set(bere["full"]) == {"personal", "household", "other", "birthdays", "anniversaries", "greg"}
-    assert bere["full"]["greg"]["path"] == "/greg/personal/" and bere["read"] == {}      # Sam's: not even seen
+    agents = {"gary": {"calendar": {"enabled": True, "person": "gary"}},
+              "bela": {"display_name": "Béla's agent", "calendar": {"enabled": True, "person": "bela"}},
+              "household": {"role": "household", "owners": ["gary", "bela"], "calendar": {"enabled": True}}}
+    people = ["bela", "gary", "sam"]
+    cfg = ch.service_config(agents, {"gary": "tg", "bela": "tb", "household": "th"}, people, "pw",
+                            {"bela": "rb"}, None, {"bela": "eb", "sam": "es", "nobody": "x"})
+    bela = cfg["agents"]["edit:bela"]
+    assert bela["token"] == "eb" and "read_only" not in bela
+    assert set(bela["full"]) == {"personal", "household", "other", "birthdays", "anniversaries", "gary"}
+    assert bela["full"]["gary"]["path"] == "/gary/personal/" and bela["read"] == {}      # Sam's: not even seen
     sam = cfg["agents"]["edit:sam"]
     assert set(sam["full"]) == {"personal"} and sam["read"] == {}                          # nothing of ours
     assert "edit:nobody" not in cfg["agents"]
-    assert "greg" in cfg["agents"]["bere"]["read"] and "greg" not in cfg["agents"]["bere"]["full"]   # her agent: never
-    assert cfg["agents"]["person:bere"]["read_only"] is True
+    assert "gary" in cfg["agents"]["bela"]["read"] and "gary" not in cfg["agents"]["bela"]["full"]   # her agent: never
+    assert cfg["agents"]["person:bela"]["read_only"] is True
 
 
 def test_no_one_outside_the_household_sees_any_of_its_calendars_nor_is_seen():
     # 30 Nov: someone outside the household (Sam, added from the dashboard) sees none of the household's
     # calendars, not even busy times, through the dashboard, their agent or their phone; the household's don't see Sam's.
-    agents = {"greg": {"calendar": {"enabled": True, "person": "greg"}},
-              "bere": {"calendar": {"enabled": True, "person": "bere"}},
-              "sam": {"calendar": {"enabled": True, "person": "sam", "free_busy": {"greg": "Greg"}}},
-              "household": {"role": "household", "owners": ["greg", "bere"],
-                            "calendar": {"enabled": True, "free_busy": {"greg": "Greg", "sam": "Sam"}}},
-              "helper": {"owners": ["greg", "sam"], "calendar": {"enabled": True, "free_busy": {"bere": "Béré"}}}}
-    people, hh = ["bere", "greg", "sam"], ["bere", "greg"]
+    agents = {"gary": {"calendar": {"enabled": True, "person": "gary"}},
+              "bela": {"calendar": {"enabled": True, "person": "bela"}},
+              "sam": {"calendar": {"enabled": True, "person": "sam", "free_busy": {"gary": "Gary"}}},
+              "household": {"role": "household", "owners": ["gary", "bela"],
+                            "calendar": {"enabled": True, "free_busy": {"gary": "Gary", "sam": "Sam"}}},
+              "helper": {"owners": ["gary", "sam"], "calendar": {"enabled": True, "free_busy": {"bela": "Béla"}}}}
+    people, hh = ["bela", "gary", "sam"], ["bela", "gary"]
     cfg = ch.service_config(agents, {n: "t" + n for n in agents}, people, "pw",
                             {p: "r" + p for p in people}, hh, {p: "e" + p for p in people})
     a = cfg["agents"]
     paths = lambda v: {c["path"] for k in ("full", "read") for c in v[k].values()} | {p for c in v["busy"].values() for p in c["paths"]}
     for key in ("sam", "person:sam", "edit:sam", "helper"):
-        assert not {"/greg/personal/", "/bere/personal/"} & paths(a[key]), key
+        assert not {"/gary/personal/", "/bela/personal/"} & paths(a[key]), key
         assert not {"/household/calendar/", "/household/other/", "/household/birthdays/"} & paths(a[key]), key
-    for key in ("greg", "bere", "household", "person:greg", "edit:bere"):
+    for key in ("gary", "bela", "household", "person:gary", "edit:bela"):
         assert "/sam/personal/" not in paths(a[key]), key
-    assert set(a["greg"]["read"]) == {"bere"} and set(a["person:bere"]["full"]) >= {"greg"}
-    assert set(a["household"]["busy"]) == {"greg"}
+    assert set(a["gary"]["read"]) == {"bela"} and set(a["person:bela"]["full"]) >= {"gary"}
+    assert set(a["household"]["busy"]) == {"gary"}
 
 
 def test_energy_budget_people_follow_the_household_walls():
@@ -204,40 +204,40 @@ def test_phones_outside_the_household_get_no_view_links(tmp_path):
     etc = tmp_path / "etc"
     etc.mkdir()
     (etc / "service-password").write_text("pw\n")
-    (etc / "users").write_text("logos-service:$2b$04$x\ngreg:$2b$12$g\nbere:$2b$12$b\nsam:$2b$12$s\n")
+    (etc / "users").write_text("logos-service:$2b$04$x\ngary:$2b$12$g\nbela:$2b$12$b\nsam:$2b$12$s\n")
     coll = tmp_path / "collections" / "collection-root"
-    for p in ("greg", "bere", "sam"):
+    for p in ("gary", "bela", "sam"):
         (coll / p / "personal").mkdir(parents=True)
-    (coll / "sam" / "view-greg").symlink_to("../greg/personal")          # made before the rule: taken away
+    (coll / "sam" / "view-gary").symlink_to("../gary/personal")          # made before the rule: taken away
     req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service", "shared_props": ch.calendar_props("Household", "#2e7d32"),
            "other_props": ch.calendar_props("Other", "#eab308"), "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
-           "add": None, "members": ["bere", "greg"]}
+           "add": None, "members": ["bela", "gary"]}
     out = subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req), capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     links = lambda p: sorted(x.name for x in (coll / p).iterdir() if x.name.startswith("view-"))
-    assert links("greg") == ["view-bere"] and links("bere") == ["view-greg"] and links("sam") == []
+    assert links("gary") == ["view-bela"] and links("bela") == ["view-gary"] and links("sam") == []
 
 
 def test_editor_keys_are_kept_beside_the_reader_keys_and_purged_with_them(tmp_path):
     rt = FakeRuntime()
     rt.env = {"XDG_CONFIG_HOME": str(tmp_path)}
     host = ch.CalendarHost(rt)
-    readers, editors = host.reader_tokens(["bere"]), host.reader_tokens(["bere"], ch.EDITOR)
-    assert readers["bere"] != editors["bere"]
-    assert host.reader_token("bere") == readers["bere"] and host.reader_token("bere", ch.EDITOR) == editors["bere"]
-    assert host.reader_tokens(["bere"], ch.EDITOR) == editors                     # made once
+    readers, editors = host.reader_tokens(["bela"]), host.reader_tokens(["bela"], ch.EDITOR)
+    assert readers["bela"] != editors["bela"]
+    assert host.reader_token("bela") == readers["bela"] and host.reader_token("bela", ch.EDITOR) == editors["bela"]
+    assert host.reader_tokens(["bela"], ch.EDITOR) == editors                     # made once
     assert oct(ch.readers_file(rt.env).stat().st_mode & 0o777) == "0o600"
 
 
 def test_birthdays_is_a_shared_pink_calendar_like_other():
     # F53: the household's Birthdays calendar, beside Household and Other
-    greg = ch.calendars_for({"name": "greg", "calendar": {"enabled": True, "person": "greg"}}, ["greg"])
-    assert greg["full"]["birthdays"]["path"] == "/household/birthdays/"
-    assert "add_birthday" in greg["full"]["birthdays"]["label"]          # the agent reads how it is changed
+    gary = ch.calendars_for({"name": "gary", "calendar": {"enabled": True, "person": "gary"}}, ["gary"])
+    assert gary["full"]["birthdays"]["path"] == "/household/birthdays/"
+    assert "add_birthday" in gary["full"]["birthdays"]["label"]          # the agent reads how it is changed
     assert ch.BIRTHDAYS_COLOUR == "#ec4899"
     # Anniversaries (30 Nov): the same, violet, with its own tools
-    assert greg["full"]["anniversaries"]["path"] == "/household/anniversaries/"
-    assert "add_anniversary" in greg["full"]["anniversaries"]["label"]
+    assert gary["full"]["anniversaries"]["path"] == "/household/anniversaries/"
+    assert "add_anniversary" in gary["full"]["anniversaries"]["label"]
     assert ch.ANNIVERSARIES_COLOUR == "#8b5cf6"
 
 
@@ -248,11 +248,11 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
     etc = tmp_path / "etc"
     etc.mkdir()
     (etc / "service-password").write_text("pw\n")
-    (etc / "users").write_text("logos-service:$2b$04$x\ngreg:$2b$12$g\nbere:$2b$12$b\nsam:$2b$12$s\n")
+    (etc / "users").write_text("logos-service:$2b$04$x\ngary:$2b$12$g\nbela:$2b$12$b\nsam:$2b$12$s\n")
     req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service",
            "shared_props": ch.calendar_props("Household", "#2e7d32"), "other_props": ch.calendar_props("Other", "#eab308"),
            "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
-           "anniversaries_props": ch.calendar_props("Anniversaries", ch.ANNIVERSARIES_COLOUR), "add": None, "members": ["bere", "greg"]}
+           "anniversaries_props": ch.calendar_props("Anniversaries", ch.ANNIVERSARIES_COLOUR), "add": None, "members": ["bela", "gary"]}
 
     def run():
         subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req),
@@ -261,30 +261,30 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
     top = tmp_path / "collections" / "collection-root"
     props = json.loads((top / "household" / "birthdays" / ".Radicale.props").read_text())
     assert props["D:displayname"] == "Birthdays" and props["ICAL:calendar-color"] == "#ec4899"
-    assert (top / "greg" / "birthdays").is_symlink() and (top / "bere" / "birthdays").is_symlink()
+    assert (top / "gary" / "birthdays").is_symlink() and (top / "bela" / "birthdays").is_symlink()
     assert not (top / "sam" / "birthdays").exists()                    # not a member: not linked in
-    assert str((top / "greg" / "birthdays").readlink()) == "../household/birthdays"
+    assert str((top / "gary" / "birthdays").readlink()) == "../household/birthdays"
     props = json.loads((top / "household" / "anniversaries" / ".Radicale.props").read_text())
     assert props["D:displayname"] == "Anniversaries" and props["ICAL:calendar-color"] == "#8b5cf6"
-    assert str((top / "bere" / "anniversaries").readlink()) == "../household/anniversaries"
+    assert str((top / "bela" / "anniversaries").readlink()) == "../household/anniversaries"
     assert not (top / "sam" / "anniversaries").exists()
-    req["members"] = ["greg"]                                           # Béré leaves the household: taken away
+    req["members"] = ["gary"]                                           # Béla leaves the household: taken away
     run()
-    assert not (top / "bere" / "birthdays").exists() and (top / "greg" / "birthdays").is_symlink()
-    assert not (top / "bere" / "anniversaries").exists() and (top / "greg" / "anniversaries").is_symlink()
+    assert not (top / "bela" / "birthdays").exists() and (top / "gary" / "birthdays").is_symlink()
+    assert not (top / "bela" / "anniversaries").exists() and (top / "gary" / "anniversaries").is_symlink()
 
 
 def test_a_person_is_named_by_their_login_never_their_agents_own_name(monkeypatch):
-    # 2 Dec: the agents are called Finn and Mira now; the calendar and "who goes" say Greg and Béré.
+    # 2 Dec: the agents are called Finn and Mira now; the calendar and "who goes" say Gary and Béla.
     import gateway.auth.db as auth_db
-    named = {"bere": {"display_name": "Béré"}}
+    named = {"bela": {"display_name": "Béla"}}
     monkeypatch.setattr(auth_db, "_DB_PATH", Path("/nowhere/auth.db"))
     monkeypatch.setattr(auth_db, "get_user_by_username", lambda u: named.get(u))
-    agents = {"bere": {"display_name": "Mira", "calendar": {"person": "bere"}},
-              "greg": {"display_name": "Finn", "calendar": {"person": "greg"}},
+    agents = {"bela": {"display_name": "Mira", "calendar": {"person": "bela"}},
+              "gary": {"display_name": "Finn", "calendar": {"person": "gary"}},
               "sam": {"display_name": "Sam's agent", "calendar": {"person": "sam"}}}
-    assert ch.person_label("bere", agents) == "Béré"
-    assert ch.person_label("greg", agents) == "Greg"          # no login name: the username, never "Finn"
+    assert ch.person_label("bela", agents) == "Béla"
+    assert ch.person_label("gary", agents) == "Gary"          # no login name: the username, never "Finn"
     assert ch.person_label("sam", agents) == "Sam"
 
 
@@ -295,8 +295,8 @@ def test_without_the_gateway_the_login_name_is_read_from_the_auth_db(monkeypatch
     monkeypatch.setenv("LOGOS_HOME", str(tmp_path))
     with sqlite3.connect(tmp_path / "auth.db") as c:
         c.execute("CREATE TABLE users (username TEXT, display_name TEXT)")
-        c.execute("INSERT INTO users VALUES ('bere', 'Béré')")
-    assert ch.person_label("bere", {"bere": {"display_name": "Mira", "calendar": {"person": "bere"}}}) == "Béré"
+        c.execute("INSERT INTO users VALUES ('bela', 'Béla')")
+    assert ch.person_label("bela", {"bela": {"display_name": "Mira", "calendar": {"person": "bela"}}}) == "Béla"
 
 
 EXTRA_AGENTS = {"alex": {"display_name": "Alex's agent", "calendar": {"enabled": True, "person": "alex"}},

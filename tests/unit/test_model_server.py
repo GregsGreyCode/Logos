@@ -21,12 +21,12 @@ LOADED = {"context_length": 96512, "parallel": 4, "flash_attention": True, "offl
 
 def defs(load=96512):
     m = {"provider": "lmstudio", "base_url": BASE + "/v1", "default": QWEN, "context_length": 65536}
-    return {"greg": {"model": {**m, "load_context_length": load}}, "bere": {"model": dict(m)},
+    return {"gary": {"model": {**m, "load_context_length": load}}, "bela": {"model": dict(m)},
             "other": {"model": {"provider": "anthropic", "default": "x"}}}
 
 
 def test_wanted_names_the_agents_and_both_windows():
-    assert ms.wanted(defs()) == {BASE: {QWEN: {"agents": ["bere", "greg"], "uses": 65536, "load": 96512}}}
+    assert ms.wanted(defs()) == {BASE: {QWEN: {"agents": ["bela", "gary"], "uses": 65536, "load": 96512}}}
 
 
 def levels(out):
@@ -52,13 +52,13 @@ def test_several_slots_on_the_server_are_a_warning_naming_the_fix():
 
 def test_each_agent_s_context_follows_the_slots_and_shows_a_stale_one():
     d = defs()
-    d["bere"]["model"]["context_auto"] = False
-    one = ms.contexts(d, QWEN, 135168, 1, {"agent greg": 101376, "agent bere": 65536}, lambda n: False)
-    assert one == [{"agent": "bere", "gets": 65536, "runs": 65536, "fixed": True, "restart": False},
-                   {"agent": "greg", "gets": 118784, "runs": 101376, "fixed": False, "restart": True}]
-    three = ms.contexts(d, QWEN, 135168, 3, {"agent greg": 101376}, lambda n: False)
-    assert three[1] == {"agent": "greg", "gets": 101376, "runs": 101376, "fixed": False, "restart": False}
-    picked = ms.contexts(d, QWEN, 135168, 1, {}, lambda n: n == "greg")
+    d["bela"]["model"]["context_auto"] = False
+    one = ms.contexts(d, QWEN, 135168, 1, {"agent gary": 101376, "agent bela": 65536}, lambda n: False)
+    assert one == [{"agent": "bela", "gets": 65536, "runs": 65536, "fixed": True, "restart": False},
+                   {"agent": "gary", "gets": 118784, "runs": 101376, "fixed": False, "restart": True}]
+    three = ms.contexts(d, QWEN, 135168, 3, {"agent gary": 101376}, lambda n: False)
+    assert three[1] == {"agent": "gary", "gets": 101376, "runs": 101376, "fixed": False, "restart": False}
+    picked = ms.contexts(d, QWEN, 135168, 1, {}, lambda n: n == "gary")
     assert picked[1]["gets"] == 65536 and picked[1]["fixed"] and not picked[1]["restart"]
 
 

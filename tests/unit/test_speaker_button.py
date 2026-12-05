@@ -19,10 +19,10 @@ from gateway import wake_host
 from tests.unit.test_fast_home import HOUSEHOLD, FakeLinks, fast
 from tests.unit.test_timers import svc
 
-FINN = {"name": "greg", "display_name": "Finn", "owners": ["sam"], "speaker_name": "Finn", "speaker_voice": "x"}
+FINN = {"name": "gary", "display_name": "Finn", "owners": ["sam"], "speaker_name": "Finn", "speaker_voice": "x"}
 QUIET = {"name": "notes", "display_name": "Notes", "owners": ["sam"]}                 # no voice: not on the speaker
 AWAY = {"name": "household-rivers", "role": "household", "household_id": "rivers", "speaker_voice": "y"}
-AGENTS = {"household": {**HOUSEHOLD, "display_name": "Home", "speaker_name": "Home"}, "greg": FINN, "notes": QUIET,
+AGENTS = {"household": {**HOUSEHOLD, "display_name": "Home", "speaker_name": "Home"}, "gary": FINN, "notes": QUIET,
           "household-rivers": AWAY}
 
 
@@ -57,11 +57,11 @@ def test_the_choices_and_the_defaults(tmp_path):
     phrases = [{"key": "darkness lounge", "phrase": "darkness in the lounge", "source": "learned", "does": "lounge off"},
                {"key": "x", "phrase": "x", "source": "blocked", "does": "goes to the agent"}]
     opts = sb.options(AGENTS, "household", env, phrases, lambda: ["sam"])
-    assert [o["value"] for o in opts["hold"]] == ["household", "greg", "nothing"]          # Home first; not Notes, not Rivers
+    assert [o["value"] for o in opts["hold"]] == ["household", "gary", "nothing"]          # Home first; not Notes, not Rivers
     assert opts["hold"][0]["label"] == "Talk to Home" and opts["hold"][1]["label"] == "Talk to Finn"
     assert [o["value"] for o in opts["double"]] == ["nothing", "stop_timers", "quick:darkness lounge"]
     assert sb.chosen({}, opts) == {"hold": "household", "double": "nothing"}
-    assert sb.chosen({"hold": "greg", "double": "stop_timers"}, opts) == {"hold": "greg", "double": "stop_timers"}
+    assert sb.chosen({"hold": "gary", "double": "stop_timers"}, opts) == {"hold": "gary", "double": "stop_timers"}
     assert sb.chosen({"hold": "gone-agent", "double": "quick:forgotten"}, opts) == {"hold": "household", "double": "nothing"}
 
 
@@ -70,20 +70,20 @@ def test_hold_leaves_out_an_agent_not_allowed_to_answer_at_the_speaker(tmp_path)
     offered; the page is told why it is missing (its display name)."""
     from gateway import permission_table as pt
     env = {"HOME": str(tmp_path)}
-    pt.save(env, "household", {"agents": {"greg": {"speaker.answers": "none"}}, "log": []})
+    pt.save(env, "household", {"agents": {"gary": {"speaker.answers": "none"}}, "log": []})
     opts = sb.options(AGENTS, "household", env, [], lambda: ["sam"])
     assert [o["value"] for o in opts["hold"]] == ["household", "nothing"]
     assert sb.turned_off(AGENTS, "household", env, lambda: ["sam"]) == ["Finn"]
-    assert sb.chosen({"hold": "greg"}, opts)["hold"] == "household"          # a saved choice since turned off: the default
+    assert sb.chosen({"hold": "gary"}, opts)["hold"] == "household"          # a saved choice since turned off: the default
 
 
 def test_saved_privately_and_read_back(tmp_path):
     env = {"HOME": str(tmp_path)}
     assert sb.load(env, "household") == {}
-    sb.save(env, "household", {"hold": "greg", "double": "nothing", "other": "x"})
+    sb.save(env, "household", {"hold": "gary", "double": "nothing", "other": "x"})
     path = sb.folder(env) / "household.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and json.loads(path.read_text()) == {"hold": "greg", "double": "nothing"}
-    assert sb.load(env, "household") == {"hold": "greg", "double": "nothing"} and sb.load(env, "../etc") == {}
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and json.loads(path.read_text()) == {"hold": "gary", "double": "nothing"}
+    assert sb.load(env, "household") == {"hold": "gary", "double": "nothing"} and sb.load(env, "../etc") == {}
     with pytest.raises(ValueError):
         sb.save(env, "../x", {})
 
@@ -114,7 +114,7 @@ def test_the_page_everyone_sees_and_only_an_admin_changes(tmp_path, monkeypatch)
             c.session.cookie_jar.update_cookies({"csrf_token": "t"})
             h = {"X-CSRF-Token": "t"}
             first = await (await c.get(sb.PATH)).json()
-            put = await (await c.put(sb.PATH, json={"hold": "greg", "double": "stop_timers"}, headers=h)).json()
+            put = await (await c.put(sb.PATH, json={"hold": "gary", "double": "stop_timers"}, headers=h)).json()
             bad = await c.put(sb.PATH, json={"hold": "household-rivers"}, headers=h)       # another household's agent
             no_csrf = await c.put(sb.PATH, json={"hold": "nothing"})
             who["u"] = {"id": "u2", "username": "alex", "display_name": "Alex", "role": "user"}
@@ -125,10 +125,10 @@ def test_the_page_everyone_sees_and_only_an_admin_changes(tmp_path, monkeypatch)
             return first, put, bad.status, no_csrf.status, seen, refused.status, outsider.status
     first, put, bad, no_csrf, seen, refused, outsider = asyncio.run(run())
     assert first["hold"] == "household" and first["double"] == "nothing" and first["can_change"] is True
-    assert first["press"] == sb.PRESS_TEXT and [o["value"] for o in first["options"]["hold"]] == ["household", "greg", "nothing"]
-    assert put["hold"] == "greg" and put["double"] == "stop_timers"
+    assert first["press"] == sb.PRESS_TEXT and [o["value"] for o in first["options"]["hold"]] == ["household", "gary", "nothing"]
+    assert put["hold"] == "gary" and put["double"] == "stop_timers"
     assert bad == 400 and no_csrf == 403
-    assert seen["hold"] == "greg" and seen["can_change"] is False and refused == 403
+    assert seen["hold"] == "gary" and seen["can_change"] is False and refused == 403
     assert outsider == 403
 
 
@@ -175,10 +175,10 @@ def test_hold_talks_to_home_without_its_name(tmp_path, monkeypatch):
 def test_hold_to_another_agent_or_to_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(wake_host, "in_use", lambda env=None: True)
     env = {"HOME": str(tmp_path)}
-    sb.save(env, "household", {"hold": "greg"})
+    sb.save(env, "household", {"hold": "gary"})
     links = FakeLinks()
     (_, held), (_, answered) = _press(tmp_path, _app(tmp_path, links=links), ("button", "long_press"), ("say", "hello"))
-    assert held["agent"] == "greg" and answered["agent"] == "greg"
+    assert held["agent"] == "gary" and answered["agent"] == "gary"
     sb.save(env, "household", {"hold": "nothing"})
     vc._chains.clear()
     links = FakeLinks()
@@ -187,13 +187,13 @@ def test_hold_to_another_agent_or_to_nothing(tmp_path, monkeypatch):
 
 
 def test_a_hold_is_used_once_and_not_for_long(tmp_path):
-    wake_host.press("greg", now=1000.0)
+    wake_host.press("gary", now=1000.0)
     assert wake_host.agent_for("c1", now=1000.0 + wake_host.PRESS_S + 1) is None             # too late
-    wake_host.press("greg", now=2000.0)
-    assert wake_host.agent_for("c2", now=2001.0) == "greg"
+    wake_host.press("gary", now=2000.0)
+    assert wake_host.agent_for("c2", now=2001.0) == "gary"
     assert wake_host.last_detection(2000.5)["how"] == "button" and wake_host.last_detection(2000.5)["id"] == ""
     assert wake_host.agent_for("c3", now=2002.0) is None                                     # used
-    assert wake_host.agent_for("c2", now=2003.0) == "greg"                                   # its follow-ups stay with it
+    assert wake_host.agent_for("c2", now=2003.0) == "gary"                                   # its follow-ups stay with it
 
 
 def test_double_press_stops_all_timers(tmp_path):

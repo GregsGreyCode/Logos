@@ -236,7 +236,7 @@ class FakeDb:
         self.ui = {}
 
     def get_user_by_id(self, uid):
-        return {"username": uid, "role": "admin" if uid == "greg" else "user"}
+        return {"username": uid, "role": "admin" if uid == "gary" else "user"}
 
     def get_user_settings(self, uid):
         return {"ui_prefs": json.dumps(self.ui.get(uid, {}))}
@@ -257,7 +257,7 @@ def server(monkeypatch):
 
     @web.middleware
     async def who(request, handler):
-        request["current_user"] = {"sub": request.headers.get("X-Who", "bere")}
+        request["current_user"] = {"sub": request.headers.get("X-Who", "bela")}
         return await handler(request)
 
     def make():
@@ -288,9 +288,9 @@ def run(make, steps):
 def test_endpoints_first_visit_then_an_update_then_got_it(server):
     db, world, make = server
     (s1, first), = run(make, [("GET", "/api/v2/whats-new?tz=Europe/London", None)])
-    assert s1 == 200 and first["first"] and not first["show"] and db.ui["bere"][wn.STATE_KEY]["commit"] == "a" * 40
+    assert s1 == 200 and first["first"] and not first["show"] and db.ui["bela"][wn.STATE_KEY]["commit"] == "a" * 40
     world["running"] = "b" * 40                                    # an update
-    db.ui["bere"][wn.STATE_KEY]["visited"] = "2000-01-01"          # yesterday's look
+    db.ui["bela"][wn.STATE_KEY]["visited"] = "2000-01-01"          # yesterday's look
     (_, got), (_, shown), (_, again), (_, seen), (_, after) = run(make, [
         ("GET", "/api/v2/whats-new?tz=Europe/London", None),
         ("POST", "/api/v2/whats-new/shown", {}),
@@ -305,10 +305,10 @@ def test_endpoints_first_visit_then_an_update_then_got_it(server):
 
 def test_switch_and_seen_survive_other_settings(server):
     db, world, make = server
-    db.ui["bere"] = {wn.STATE_KEY: {"commit": "a" * 40, "shown": "", "visited": ""}, "seen_until": 5}
+    db.ui["bela"] = {wn.STATE_KEY: {"commit": "a" * 40, "shown": "", "visited": ""}, "seen_until": 5}
     out = run(make, [("PUT", "/api/v2/me/prefs", {"whats_new": "off"}), ("PUT", "/api/v2/me/prefs", {"thinking": True})])
     assert [s for s, _ in out] == [200, 200]
-    assert db.ui["bere"]["whats_new"] == "off" and db.ui["bere"][wn.STATE_KEY]["commit"] == "a" * 40
+    assert db.ui["bela"]["whats_new"] == "off" and db.ui["bela"][wn.STATE_KEY]["commit"] == "a" * 40
     world["running"] = "b" * 40
     (_, got), = run(make, [("GET", "/api/v2/whats-new", None)])
     assert not got["show"] and not got["enabled"]
@@ -515,7 +515,7 @@ def test_history_endpoint_gives_details_to_the_admin_only(server, monkeypatch, l
         async with TestClient(TestServer(make())) as client:
             r = await client.get("/api/v2/whats-new/history?tz=UTC", headers={"X-Who": who})
             return await r.json()
-    admin, member = asyncio.run(go("greg")), asyncio.run(go("bere"))
+    admin, member = asyncio.run(go("gary")), asyncio.run(go("bela"))
     assert admin["groups"][0]["details"][0]["commits"][0] == {"sha": "a" * 7, "title": "feat(cal): one bar", "url": GH.replace("{sha}", "a" * 40)}
     assert member["groups"][0]["items"] == ["Calendar: one bar"]
     assert "details" not in member["groups"][0] and "aaaaaaa" not in json.dumps(member)

@@ -123,7 +123,7 @@ class FakeRuntime:
 
 class FakeAuthDb:
     def __init__(self):
-        self.rows, self.users = {}, {"u1": {"username": "Greg"}}
+        self.rows, self.users = {}, {"u1": {"username": "Gary"}}
 
     def get_agent_by_name(self, name):
         return self.rows.get(name)
@@ -140,26 +140,26 @@ class FakeAuthDb:
 
 class TestDefinitionsAndOwners:
     DEFS = {
-        "greg": {"display_name": "Greg's agent", "owners": ["Greg"], "model": {"default": "m1"}},
+        "gary": {"display_name": "Gary's agent", "owners": ["Gary"], "model": {"default": "m1"}},
         "house": {"display_name": "Household", "model": {"default": "m1"}},
         "bench": {"dashboard": False, "model": {"default": "m1"}},
     }
 
     def test_sync_creates_updates_and_hides(self):
         db, rt = FakeAuthDb(), FakeRuntime(dict(self.DEFS))
-        assert agent_chat.sync_definitions(rt, db) == {"greg": ["greg"], "house": None}
-        assert set(db.rows) == {"greg", "house"}
-        assert db.rows["greg"]["model"] == "m1" and db.rows["greg"]["description"] == "Greg's agent"
-        rt.defs["greg"] = {**self.DEFS["greg"], "model": {"default": "m2"}}
+        assert agent_chat.sync_definitions(rt, db) == {"gary": ["gary"], "house": None}
+        assert set(db.rows) == {"gary", "house"}
+        assert db.rows["gary"]["model"] == "m1" and db.rows["gary"]["description"] == "Gary's agent"
+        rt.defs["gary"] = {**self.DEFS["gary"], "model": {"default": "m2"}}
         agent_chat.sync_definitions(rt, db)
-        assert db.rows["greg"]["model"] == "m2"
+        assert db.rows["gary"]["model"] == "m2"
 
     def test_owners_and_usernames(self):
-        assert agent_chat.may_use(["greg"], "Greg") and not agent_chat.may_use(["greg"], "bere")
-        assert agent_chat.may_use(None, "anyone") and not agent_chat.may_use([], "greg")
-        assert agent_chat.owners_of({"owners": "Bere"}) == ["bere"]
+        assert agent_chat.may_use(["gary"], "Gary") and not agent_chat.may_use(["gary"], "bela")
+        assert agent_chat.may_use(None, "anyone") and not agent_chat.may_use([], "gary")
+        assert agent_chat.owners_of({"owners": "Bela"}) == ["bela"]
         db = FakeAuthDb()
-        assert agent_chat.username_of({"sub": "u1"}, db) == "Greg"
+        assert agent_chat.username_of({"sub": "u1"}, db) == "Gary"
         assert agent_chat.username_of({"sub": "nobody"}, db) == "" and agent_chat.username_of({}, db) == ""
 
 
@@ -201,11 +201,11 @@ class TestAgentLinks:
     def test_one_forward_per_agent_and_reuse(self):
         async def go():
             links, rt, procs = self.make()
-            c1 = await links.client("greg")
-            c2 = await links.client("greg")
+            c1 = await links.client("gary")
+            c2 = await links.client("gary")
             assert c1 is c2 and len(procs) == 1
             assert (c1.base_url, c1.key) == ("http://127.0.0.1:40001", "secret-key")
-            assert rt.reads == [("logos-home-greg", ".env")]
+            assert rt.reads == [("logos-home-gary", ".env")]
             await links.close()
             assert procs[0].terminated and c1.closed
         asyncio.run(go())
@@ -213,17 +213,17 @@ class TestAgentLinks:
     def test_dead_forward_is_replaced(self):
         async def go():
             links, _rt, procs = self.make()
-            c1 = await links.client("greg")
+            c1 = await links.client("gary")
             procs[0].returncode = 1
-            c2 = await links.client("greg")
+            c2 = await links.client("gary")
             assert c2 is not c1 and c1.closed and c2.base_url.endswith(":40002")
         asyncio.run(go())
 
     def test_health_retries_on_a_fresh_link(self):
         async def go():
             links, _rt, procs = self.make()
-            (await links.client("greg")).fail = True
-            assert await links.health("greg") == {"status": "ok"}
+            (await links.client("gary")).fail = True
+            assert await links.health("gary") == {"status": "ok"}
             assert len(procs) == 2 and procs[0].terminated
         asyncio.run(go())
 
@@ -231,14 +231,14 @@ class TestAgentLinks:
         async def go():
             links, _rt, procs = self.make(env="TZ=UTC\n")
             with pytest.raises(AgentLinkError, match="API_SERVER_KEY"):
-                await links.client("greg")
+                await links.client("gary")
             assert procs == []
         asyncio.run(go())
 
 
 def test_helpers():
     assert api_key_from_env("A=1\nAPI_SERVER_KEY='k'\n") == "k" and api_key_from_env("") == ""
-    assert forward_argv("greg") == ["openshell", "forward", "service", "greg",
+    assert forward_argv("gary") == ["openshell", "forward", "service", "gary",
                                     "--target-port", "8642", "--local", "127.0.0.1:0"]
 
 

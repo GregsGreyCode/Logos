@@ -234,7 +234,7 @@ def test_use_model_changes_only_the_bench_agent_in_this_process():
     cli.use_model(rt, "candidate-model")
     assert rt.load("bench")["model"]["default"] == "candidate-model"
     assert rt.load("bench", settings=False)["model"]["base_url"].endswith(":8080/v1")
-    assert rt.load("greg")["model"]["default"] == "base-model"
+    assert rt.load("gary")["model"]["default"] == "base-model"
 
 
 def test_compare_command_prints_the_table(tmp_path, capsys):

@@ -190,13 +190,13 @@ def test_your_households_admin_by_name(tmp_path, monkeypatch):
     rt = Runtime(tmp_path)
     names = {"ann": "Ann", "bob": "Bob"}
     me = {"username": "bob", "display_name": "Bob", "role": "user"}
-    d = visibility_api.gather(rt, me, names, ["Greg"])
+    d = visibility_api.gather(rt, me, names, ["Gary"])
     assert d["household_admins"] == [] and d["you_household_admin"] is False          # an install from before: none
     hh.write(rt.env, {"households": [{"id": "household", "name": "Home", "agent": "household", "addons": {}, "admins": ["ann"]}],
                       "people": {}})
-    d = visibility_api.gather(rt, me, names, ["Greg"])
+    d = visibility_api.gather(rt, me, names, ["Gary"])
     assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is False
-    d = visibility_api.gather(rt, {"username": "ann", "display_name": "Ann", "role": "user"}, names, ["Greg"])
+    d = visibility_api.gather(rt, {"username": "ann", "display_name": "Ann", "role": "user"}, names, ["Gary"])
     assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is True
     assert d["others_agents"] == ["Bob's agent"]                                     # their agents, by name: never Home
 

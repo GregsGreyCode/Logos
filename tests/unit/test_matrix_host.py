@@ -147,7 +147,7 @@ def test_no_name_suffix_and_no_announcements_call():
 
 
 def test_agent_display_name():
-    assert mh.agent_display_name({"name": "greg", "display_name": "Greg's agent"}) == "Greg's agent \U0001F916"
+    assert mh.agent_display_name({"name": "gary", "display_name": "Gary's agent"}) == "Gary's agent \U0001F916"
     assert mh.agent_display_name({"name": "household", "display_name": "Household agent",
                                   "matrix": {"display_name": "Household \U0001F916"}}) == "Household \U0001F916"
     assert mh.agent_display_name({"name": "dev"}) == "dev \U0001F916"
@@ -197,9 +197,9 @@ def reset_host(monkeypatch, server):
 def test_a_reset_gives_a_working_password_and_leaves_no_trace_in_the_admin_room(monkeypatch):
     server = ResetServer()
     host = reset_host(monkeypatch, server)
-    password = host.reset_password("bere", sleep=lambda s: None)
-    assert server.sent == [f"!admin users reset-password bere {password}"]       # no --logout: her phone stays in
-    assert len(password) >= 16 and server.logins == ["logos-admin", "bere"]          # proven by signing in once
+    password = host.reset_password("bela", sleep=lambda s: None)
+    assert server.sent == [f"!admin users reset-password bela {password}"]       # no --logout: her phone stays in
+    assert len(password) >= 16 and server.logins == ["logos-admin", "bela"]          # proven by signing in once
     assert server.redacted == ["%24cmd", "%24ans"]                                   # command and answer redacted
 
 
@@ -208,6 +208,6 @@ def test_a_failed_reset_says_so_and_bad_names_are_refused(monkeypatch):
     host = reset_host(monkeypatch, ResetServer(works=False))
     with pytest.raises(MatrixError, match="did not take: No such user"):
         host.reset_password("nobody", sleep=lambda s: None)
-    for bad in ("", "Bere Smith", "logos-admin", "../x"):
+    for bad in ("", "Bela Smith", "logos-admin", "../x"):
         with pytest.raises(MatrixError):
             host.reset_password(bad, sleep=lambda s: None)
