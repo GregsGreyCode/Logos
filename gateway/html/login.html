@@ -310,7 +310,7 @@
 
           <!-- 5 Dec: sign in with this device's fingerprint or face (a passkey; gateway/auth/passkeys.py). Shown only
                when Logos has passkeys set up and this browser has a fingerprint, face or screen-lock check; the
-               password form above is as it always was, and comes first (5 Dec, Greg: not at the top). -->
+               password form above is as it always was, and comes first (5 Dec: asked for, not at the top). -->
           <div x-show="passkey && mode === 'login' && !needsSetup" x-cloak class="passkey-box">
             <p class="passkey-or" aria-hidden="true"><span>or</span></p>
             <button type="button" id="passkey-btn" class="btn-passkey" :disabled="loading || passkeyBusy"
